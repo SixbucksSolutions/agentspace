@@ -56,7 +56,7 @@ $ErrorActionPreference = 'Stop'
 # Copied from docs/operator.md, the Help block of each section, by key: the top level, then each command.
 $helpText = [ordered]@{
   'top' = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
@@ -77,10 +77,12 @@ Commands:
   grow       Grow a host's disk by -GiB (default 2), and its filesystem with it
   guard      Stop every running host no live lease explains, after a
              15-minute grace, and send each running host its lease horizon
+  retire     Destroy a host for good: its stack, its disk, its record and
+             its laptop files
 
 Parameters:
   -Host <project>  The project whose host to act on (default: the box);
-                   provision needs it, and ca and guard take none
+                   provision and retire need it, and ca and guard take none
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
@@ -90,6 +92,8 @@ Parameters:
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
+  -Confirm <host name>
+                   For retire: the host's name, typed out
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
@@ -264,8 +268,10 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 '@
 }
 
+# The ten commands whose help and system-folder refusal this file shows. Retire's help, and its refusals, which come before
+# the system folder, are test-unmet-host-retire.ps1's (docs/conformance.md, v0.12-T06's case X1).
 $commands = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard'
-$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.'
+$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.'
 $tab = [string][char]9
 $lf = [string][char]10
 $soh = [string][char]1
@@ -390,7 +396,7 @@ try {
 
     # =============== Usage errors, one each (Command line, the table) ===============
     $c = 'operator.md#command-line'
-    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard." }
+    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire." }
     $cases = @(
       @{ N = 'no arguments is No command given'; A = @(); M = $noCommand }
       @{ N = '-Quiet alone is No command given (the command is found missing once the whole line is read)'; A = @('-Quiet'); M = $noCommand }

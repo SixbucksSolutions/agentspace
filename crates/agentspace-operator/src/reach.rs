@@ -121,6 +121,14 @@ impl Reach for SystemReach {
             .unwrap_or_else(|| ctx.home.join(".agentspace"))
     }
 
+    fn ssh_dir(&self, ctx: &Context) -> std::path::PathBuf {
+        if self.access.ssh_dir.as_os_str().is_empty() {
+            ctx.home.join(".ssh")
+        } else {
+            self.access.ssh_dir.clone()
+        }
+    }
+
     fn push(
         &self,
         ctx: &Context,

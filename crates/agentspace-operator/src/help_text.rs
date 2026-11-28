@@ -5,7 +5,7 @@
 //! Each text MUST equal its block in docs/operator.md, with a line feed after every line, the last
 //! included and no carriage return (gap FA-13). A change to either MUST change both.
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
@@ -26,10 +26,12 @@ Commands:
   grow       Grow a host's disk by -GiB (default 2), and its filesystem with it
   guard      Stop every running host no live lease explains, after a
              15-minute grace, and send each running host its lease horizon
+  retire     Destroy a host for good: its stack, its disk, its record and
+             its laptop files
 
 Parameters:
   -Host <project>  The project whose host to act on (default: the box);
-                   provision needs it, and ca and guard take none
+                   provision and retire need it, and ca and guard take none
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
@@ -39,6 +41,8 @@ Parameters:
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
+  -Confirm <host name>
+                   For retire: the host's name, typed out
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
@@ -210,4 +214,26 @@ The keeper runs it every 5 minutes; you can also run it yourself. A guard
 that finds another one running exits at once.
 
 Exit codes: 0 success, or another guard is running; 1 failure.
+"##;
+
+pub(crate) const RETIRE: &str = r##"Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
+
+Destroys a host for good: deletes its CloudFormation stack in us-west-2,
+which deletes the host's instance and its root volume, waits for the delete
+to end, then removes the host's record from ~/.agentspace/hosts.json, its
+folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
+volume, and everything on it, is gone for good. The project's next lease on
+that platform makes a new host.
+
+  -Host <project>       The project whose host to retire; never the box.
+  -Platform <os/arch>   The host's platform (default: linux/arm64).
+  -Confirm <host name>  The host's name, typed out: <project> on linux/arm64,
+                        <project>.<os>-<arch> on any other platform.
+
+Refuses, before any AWS call, the box, a host with a live lease of its
+project on its platform, and a host that a provisioning run or a deploy is
+working on. A host with no record has nothing to retire. Run it again to
+finish a retire that stopped part way.
+
+Exit codes: 0 retired, or nothing to retire; 1 failure.
 "##;

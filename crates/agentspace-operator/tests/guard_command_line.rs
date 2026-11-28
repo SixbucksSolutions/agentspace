@@ -60,11 +60,11 @@ fn the_two_command_list_messages_name_guard() {
     // operator.md, Command line, Usage errors: the text, byte for byte.
     assert_failure::<&str>(
         &[],
-        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.",
+        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.",
     );
     assert_failure(
         &["bogus"],
-        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.",
+        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.",
     );
 }
 
@@ -253,7 +253,7 @@ fn the_top_levels_help_lists_guard() {
         ),
         "the extracted block names guard"
     );
-    assert!(doc.contains("provision needs it, and ca and guard take none"));
+    assert!(doc.contains("provision and retire need it, and ca and guard take none"));
     for spelling in ["-h", "--help"] {
         assert_help(&[spelling], "top");
     }

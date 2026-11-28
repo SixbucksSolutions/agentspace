@@ -668,11 +668,16 @@ with no grace, since the pass starts nothing; or it stops it (`stopped` or `fail
 not, and the grace follows that stop as after any other ([Release grace](#release-grace)).
 
 **A host that a person's edit takes out of `ready` has its holder stopped**, a safeguard for a hand
-edit. Nothing in agentspace moves a record out of `ready` or removes one: a provisioning run never
-takes a `ready` host out of `ready` (D48; [state.md, Its states](state.md#its-states)). Only a
-person's edit or removal of `hosts.json` can. When such an edit leaves a host's record `creating`
-or `failed`, or removes the record or the file (a missing file reads as the box alone), while a
-holder runs on that host, which is never the box, none of the ready leases is on that host any more
+edit. Nothing in agentspace moves a record out of `ready`, and nothing removes one but
+`agentspace-operator retire`: a provisioning run never takes a `ready` host out of `ready` (D48;
+[state.md, Its states](state.md#its-states)). **From v0.12-T06, `retire` removes one host's record,
+never the box's, and only once no live lease of its project on its platform exists** (D104;
+[operator.md, retire](operator.md#retire)), so no ready lease is on that host then, and a holder
+still running there is stopped by the next pass as for a removed record, below. The keeper never
+runs `retire`. Otherwise only a person's edit or removal of `hosts.json` can. When such an edit
+leaves a host's record `creating` or `failed`, or removes the record or the file (a missing file
+reads as the box alone), while a holder runs on that host, which is never the box, none of the
+ready leases is on that host any more
 ([Which host a lease is on](#which-host-a-lease-is-on)), so the holder's lease is not one of the
 host's ready leases, and the next pass stops it under [Stopping a holder](#stopping-a-holder)'s
 rules, with the release grace after it. A holder is never kept on a host that the registry does

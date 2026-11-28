@@ -234,9 +234,9 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   Test-Usage "${a}: a bad -Host comes before a later unknown parameter" @('status', '-Host', 'bad!', '-Foo') (& $hostMsg 'bad!')
   Test-Usage "${a}: an unknown parameter before a bad -Host is reported first" @('status', '-Foo', '-Host', 'bad!') "agentspace: Unknown parameter '-Foo'."
   Test-Usage "${a}: a second positional argument is found before the host checks: ca -Host x extra" @('ca', '-Host', 'x', 'extra') "agentspace: Unexpected argument 'extra'."
-  Test-Usage "${a}: a missing command is found only once the whole line is read: -Host x" @('-Host', 'x') 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.'
-  Test-Usage "${a}: a missing command is found only once the whole line is read: -All" @('-All') 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.'
-  Test-Usage "${a}: an unknown command is reported, whatever host parameters follow: bogus -Host x -All" @('bogus', '-Host', 'x', '-All') "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard."
+  Test-Usage "${a}: a missing command is found only once the whole line is read: -Host x" @('-Host', 'x') 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.'
+  Test-Usage "${a}: a missing command is found only once the whole line is read: -All" @('-All') 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.'
+  Test-Usage "${a}: an unknown command is reported, whatever host parameters follow: bogus -Host x -All" @('bogus', '-Host', 'x', '-All') "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
   Test-Usage "${a}: -Quiet does not hide a host check's failure: status -Host x -All -Quiet" @('status', '-Host', 'x', '-All', '-Quiet') $m3
 
   # ---- The checks read no file and start nothing: a registry that is not valid, a missing stack
@@ -329,8 +329,8 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   foreach ($case in @(
       @('where a value is expected: status -Host --help names status', @('status', '-Host', '--help'), 'Usage: agentspace-operator status [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]'),
       @('where a value is expected: -Host -h up names up', @('-Host', '-h', 'up'), 'Usage: agentspace-operator up [-Host <project>] [-Platform <os/arch>] [-Alias <alias>] [-Quiet]'),
-      @('a value never names a command: -Host up -h prints the top level''s help', @('-Host', 'up', '-h'), 'Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Quiet] [--help]'),
-      @('a value never names a command: -InstanceType deploy -h prints the top level''s help', @('-InstanceType', 'deploy', '-h'), 'Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Quiet] [--help]'),
+      @('a value never names a command: -Host up -h prints the top level''s help', @('-Host', 'up', '-h'), 'Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]'),
+      @('a value never names a command: -InstanceType deploy -h prints the top level''s help', @('-InstanceType', 'deploy', '-h'), 'Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]'),
       @('where a value is expected: deploy -Host x -InstanceType -h names deploy', @('deploy', '-Host', 'x', '-InstanceType', '-h'), 'Usage: agentspace-operator deploy [-Host <project>] [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]'),
       @('help hides a bad -Host: sync -Host bad! --help', @('sync', '-Host', 'bad!', '--help'), 'Usage: agentspace-operator sync [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]'),
       @('help hides the host checks: ca -Host x --help', @('ca', '-Host', 'x', '--help'), 'Usage: agentspace-operator ca [-Quiet]'),

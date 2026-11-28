@@ -204,6 +204,13 @@ pub trait Reach {
     fn lease_state_dir(&self, ctx: &Context) -> PathBuf {
         ctx.home.join(".agentspace")
     }
+    /// The ssh folder, where a host's operator alias is: `AGENTSPACE_SSH_DIR` when it is set and
+    /// not empty, made full, else `<home>\.ssh` (operator.md, Environment variables), which
+    /// `retire` removes the alias from (retire, step 9.1). The default is the home's, for a
+    /// stand-in that moves nothing.
+    fn ssh_dir(&self, ctx: &Context) -> PathBuf {
+        ctx.home.join(".ssh")
+    }
     /// The text `status -All`'s `Guard` line gives the stop time at the instant `unix`:
     /// `<h:mm><am|pm>`, rounded up to the next whole minute, in the zone the system is set to when
     /// the line is printed, with that instant's daylight saving rule applied; `AGENTSPACE_TIMEZONE`
@@ -402,6 +409,9 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
                 parts.remote,
             );
         }
+        // `retire` finds its own record, and takes its own path when there is none (operator.md,
+        // retire, step 2; D104). The command line gives it a `-Host` always, never the box's.
+        Command::Retire => return crate::retire::retire(parts, &request.host_key()),
         Command::Sync if request.all => {
             return parts.reach.sync_all(
                 parts.ctx,
@@ -454,7 +464,7 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
             parts.aws,
             parts.remote,
         ),
-        Command::Ca | Command::Provision | Command::Guard => Ok(()),
+        Command::Ca | Command::Provision | Command::Guard | Command::Retire => Ok(()),
     }
 }
 

@@ -564,6 +564,14 @@ Three things stop a host:
   live lease's end. A host started with no lease at all is stopped within 25 minutes of its launch.
 - **A stopped host stays `ready`** in the host registry, and its project's next lease starts it with
   its first connection, as before.
+- **A host is kept until it is retired, and nothing in agentspace removes one on its own.** Once
+  v0.12-T06 is installed, `agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm
+  <host name>` removes one host: its stack, and with it its instance and its root volume, then its
+  record and its laptop files. **The volume, and everything on it, is gone for good**
+  ([D104](docs/decisions.md#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun);
+  [operator.md, retire](docs/operator.md#retire)). It refuses the box and a host with a live lease
+  of its project on its platform. **An agent MUST NOT run it for any host but a test host without
+  Terry's yes for that host** (D104), and no agentspace program runs it.
 - **Each guard run sends every running host its lease horizon, or its launch time when that is
   later**, in short the latest `expires_at` among its project's live leases, which the host keeps
   until its next boot ([operator.md, guard](docs/operator.md#guard)). With the laptop off or
@@ -677,7 +685,8 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
 7. **The host's laptop files are agentspace's and MUST NOT be edited by hand:** the operator's alias
    `agentspace-host.<project>` and its key. A new host adds nothing to Terry's `~/.ssh/config` but
    agentspace's `Include` line, when it is missing, and never writes his `known_hosts` (D47);
-   agentspace's host keys are in `%USERPROFILE%\.agentspace\known_hosts`, written only by ssh.
+   agentspace's host keys are in `%USERPROFILE%\.agentspace\known_hosts`, written only by ssh,
+   but for `agentspace-operator retire`'s removal of a retired host's lines (D104).
 8. **Release the lease** once the sign-ins and the clone are done, with step 1's `id`. Step 4's
    connection is the operator's, which the release does not end; close it first:
 
