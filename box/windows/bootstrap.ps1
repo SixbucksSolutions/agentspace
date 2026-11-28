@@ -7,12 +7,21 @@
 #
 # agent-windows' tools (D97), each by winget where a package exists and winget answers in this
 # session, and by the tool's own installer otherwise: PowerShell 7, Git for Windows with Git Bash,
-# Node's newest LTS, uv, Claude Code and gh. Not installed: Codex and Rust. After the tools, it
+# Node's newest LTS, uv, Claude Code and gh. PowerShell 7 is the one exception: it is always the
+# release $PowerShell7Version names, its x64 MSI checked against $PowerShell7MsiSha256, never by
+# winget, which installs the newest (D103). Not installed: Codex and Rust. After the tools, it
 # applies DefaultShell's rule, Git Bash now that Git is in place, and Windows Update's policy, as
 # the install does. It exits 1 when any tool could not be installed, after trying every one.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# The PowerShell 7 release the bootstrap installs, pinned, never the newest (D103; docs/operator.md,
+# Windows hosts, Which PowerShell 7 a host gets): its version, the SHA-256 that release publishes for
+# PowerShell-<version>-win-x64.msi, and where its assets are. install.ps1 holds the same three, and a
+# move MUST change both files together.
+$PowerShell7Version = '7.6.10'
+$PowerShell7MsiSha256 = '7d8daea48b450d4d62fcd1ac4d6faa7ac2db5e11aba5061ee81b7496adca8c07'
+$PowerShell7ReleaseBase = 'https://github.com/PowerShell/PowerShell/releases/download'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
@@ -114,6 +123,34 @@ function Install-AgentspaceWinget([string]$PackageId) {
     if ($code -ne 0) { throw ('winget install ' + $PackageId + ' exited ' + $code) }
 }
 
+# Installs PowerShell 7 from one release: downloads PowerShell-<Version>-win-x64.msi from
+# <ReleaseBase>/v<Version>/, checks its SHA-256 against Sha256 before msiexec sees it, and installs it
+# for every user onto the system PATH. A failed download, a hash that differs, a failed msiexec or a
+# missing pwsh.exe afterwards throws, naming the release; the download is removed whatever happens.
+# install.ps1 holds the same function, text for text.
+function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$MsiexecPath, [string]$Pwsh7Path) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $release = 'v' + $Version
+    $msiName = 'PowerShell-' + $Version + '-win-x64.msi'
+    $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
+    try {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri ($ReleaseBase + '/' + $release + '/' + $msiName) -OutFile $msiPath
+        } catch {
+            throw ($msiName + ' could not be downloaded from release ' + $release + ': ' + $_.Exception.Message)
+        }
+        $actual = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -cne $Sha256.ToLowerInvariant()) {
+            throw ($msiName + ' from release ' + $release + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed')
+        }
+        $code = Invoke-AgentspaceProgram $MsiexecPath @('/i', $msiPath, '/quiet', '/norestart', 'ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
+    } finally {
+        Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
+    }
+    if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code + ' installing ' + $msiName + ' from release ' + $release) }
+    if (-not (Test-Path -LiteralPath $Pwsh7Path -PathType Leaf)) { throw ($Pwsh7Path + ' is still missing after the install of release ' + $release) }
+}
+
 # Installs one tool when it is missing, by winget or by its own installer.
 function Install-AgentspaceTool([string]$Title, [scriptblock]$IsPresent, [string]$WingetId, [scriptblock]$OwnInstaller) {
     Write-AgentspaceOut ('== ' + $Title)
@@ -147,9 +184,10 @@ try {
 }
 if ($script:wingetWorks) { Write-AgentspaceOut 'winget answers; tools with a winget package are installed by it' } else { Write-AgentspaceOut 'winget does not answer; every tool is installed by its own installer' }
 
-Install-AgentspaceTool 'PowerShell 7' { Test-Path -LiteralPath $pwsh7Path -PathType Leaf } 'Microsoft.PowerShell' {
-    $asset = Get-AgentspaceReleaseAsset 'PowerShell/PowerShell' '^PowerShell-[0-9.]+-win-x64\.msi$'
-    Install-AgentspaceMsi (Save-AgentspaceDownload $asset.browser_download_url $asset.name) @('ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
+# PowerShell 7 has no winget id here: winget installs the newest release, and the bootstrap installs
+# the pinned one (D103).
+Install-AgentspaceTool 'PowerShell 7' { Test-Path -LiteralPath $pwsh7Path -PathType Leaf } '' {
+    Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7MsiSha256 $PowerShell7ReleaseBase 'C:\Windows\System32\msiexec.exe' $pwsh7Path
 }
 
 Install-AgentspaceTool 'Git for Windows, Git Bash included' { Test-Path -LiteralPath $gitBashPath -PathType Leaf } 'Git.Git' {

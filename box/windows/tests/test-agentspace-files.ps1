@@ -15,6 +15,18 @@
 # - Text checks of what only a host shows: the three tasks' full-path PowerShell 7 command, folder,
 #   account, limits and instances rule; Windows Update's policy values; DefaultShell's rule. A text check
 #   shows that the rule is written, never that it works, and the live check (E0.12-T05-S02) shows it work.
+# - PowerShell 7's pinned release (E0.12-T05-S03, #0273; D103; operator.md, "Which PowerShell 7 a host
+#   gets"), which no seam reaches: install.ps1's step 1 is skipped under its seam, and bootstrap.ps1 has
+#   none. From each script's parse tree: the three constants, assigned once each and the same in both
+#   scripts; Install-AgentspacePowerShell7 and the two helpers it calls, text for text the same in both;
+#   and each script's one call of it, with its constants, msiexec by full path, under the check that
+#   keeps a PowerShell 7 already in place, and never the newest release or winget. Then the function
+#   and its two helpers, taken from the parse tree alone as test-agentspace-guard.ps1's case 6 takes
+#   the account test, run in a fresh Windows PowerShell 5.1, where both scripts run it on a host, and
+#   never the script itself: against a stand-in release in the case's folder, reached by a file: URL
+#   in place of the release's base, with a stand-in msiexec and a stand-in pwsh.exe path, and TMP and
+#   TEMP moved into the case's folder. The stand-in MSI cannot have the pinned hash, so the case that
+#   installs gives the stand-in's own hash, and the case that refuses gives the script's pinned one.
 #
 # The script's folder is -ScriptDir (default: box/windows beside this folder).
 param([string]$ScriptDir = '', [string]$Only = '')
@@ -50,6 +62,138 @@ function Invoke-WtScriptBlock {
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{}
   $argList = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $Snippet) + $Arguments
   return Start-ConformanceProcess -FilePath $Shell -Arguments $argList -ChildEnvironment $childEnv -TimeoutSeconds 120 -WorkingDirectory $testHome.UserProfile
+}
+
+# --- PowerShell 7's pinned release: the parse tree's parts ------------------------------------------------
+$pinNames = @('PowerShell7Version', 'PowerShell7MsiSha256', 'PowerShell7ReleaseBase')
+$pinFunction = 'Install-AgentspacePowerShell7'
+$pinHelpers = @('Install-AgentspacePowerShell7', 'Invoke-AgentspaceProgram', 'ConvertTo-AgentspaceArgument')
+$pinMsiexec = 'C:\Windows\System32\msiexec.exe'
+$pinCallArgs = '$PowerShell7Version $PowerShell7MsiSha256 $PowerShell7ReleaseBase ''C:\Windows\System32\msiexec.exe'' $pwsh7Path'
+$pinPresent = 'Test-Path -LiteralPath $pwsh7Path -PathType Leaf'
+
+function Format-WtPinText { param([Parameter(Mandatory)]$Ast) return (($Ast.Extent.Text -replace '\s+', ' ').Trim()) }
+
+function Get-WtScriptAst {
+  param([Parameter(Mandatory)][string]$Name)
+  $p = Join-Path $resolvedDir $Name
+  Assert-WtScriptExists -Path $p
+  $tokens = $null
+  $parseErrors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$tokens, [ref]$parseErrors)
+  if (@($parseErrors).Count -gt 0) { throw ('{0} does not parse: {1}' -f $Name, $parseErrors[0].Message) }
+  return $ast
+}
+
+# The one string a variable is assigned in the whole file, which MUST be a top-level constant.
+function Get-WtPinConstant {
+  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Variable)
+  $all = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ieq $Variable }, $true))
+  if ($all.Count -ne 1) { throw ('{0} MUST assign ${1} exactly once, and assigns it {2} times' -f $Name, $Variable, $all.Count) }
+  $a = $all[0]
+  if (@($Ast.EndBlock.Statements) -notcontains $a) { throw ('{0}: ${1} MUST be assigned at the top level' -f $Name, $Variable) }
+  $right = $a.Right
+  if (-not ($right -is [System.Management.Automation.Language.CommandExpressionAst] -and $right.Expression -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $right.Expression.StringConstantType -eq 'SingleQuoted')) {
+    throw ('{0}: ${1} MUST be assigned one single-quoted string, and is assigned {2}' -f $Name, $Variable, $right.Extent.Text)
+  }
+  return [string]$right.Expression.Value
+}
+
+# The text of the one definition of a function.
+function Get-WtFunctionText {
+  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Function)
+  $defs = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq $Function }, $true))
+  if ($defs.Count -ne 1) { throw ('{0} MUST define {1} exactly once, and defines it {2} times' -f $Name, $Function, $defs.Count) }
+  return ($defs[0].Extent.Text -replace "`r`n", "`n")
+}
+
+# The one call of the install function in a script.
+function Get-WtPinCall {
+  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name)
+  $calls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq $pinFunction }, $true))
+  if ($calls.Count -ne 1) { throw ('{0} MUST call {1} exactly once, and calls it {2} times' -f $Name, $pinFunction, $calls.Count) }
+  return $calls[0]
+}
+
+# The stand-in msiexec: records its arguments in calls.txt beside itself, copies the file after /i to
+# msi-seen.bin, makes the file install-to.txt names, and exits 0.
+function New-WtMsiexecStandIn {
+  param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Pwsh7Path)
+  $dir = New-WtFolder -TestHome $testHome -Path $Folder
+  $cmd = "@echo off`r`n" +
+    "setlocal`r`n" +
+    ">>`"%~dp0calls.txt`" echo %*`r`n" +
+    "copy /y `"%~2`" `"%~dp0msi-seen.bin`" >nul`r`n" +
+    "set /p TARGET=<`"%~dp0install-to.txt`"`r`n" +
+    "type nul > `"%TARGET%`"`r`n" +
+    "exit /b 0`r`n"
+  Write-WtText -TestHome $testHome -Path (Join-Path $dir 'msiexec-standin.cmd') -Text $cmd
+  Write-WtText -TestHome $testHome -Path (Join-Path $dir 'install-to.txt') -Text ("{0}`r`n" -f $Pwsh7Path)
+  return (Join-Path $dir 'msiexec-standin.cmd')
+}
+
+# The driver: its parameters, then the three definitions from the script's parse tree alone, then one
+# call, printing `installed` on success and the thrown message on stderr with exit 1 otherwise.
+function Get-WtPinDriver {
+  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Name)
+  $defs = @($pinHelpers | ForEach-Object { Get-WtFunctionText -Ast $Ast -Name $Name -Function $_ })
+  return "param([string]`$Version, [string]`$Sha256, [string]`$ReleaseBase, [string]`$MsiexecPath, [string]`$Pwsh7Path)`n" +
+    "`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'`n" +
+    ($defs -join "`n`n") + "`n" +
+    "try { Install-AgentspacePowerShell7 `$Version `$Sha256 `$ReleaseBase `$MsiexecPath `$Pwsh7Path } catch { [Console]::Error.WriteLine(`$_.Exception.Message); exit 1 }`n" +
+    "[Console]::Out.WriteLine('installed')`nexit 0`n"
+}
+
+# One run of the step from a script's parse tree. $Asset is the stand-in MSI's bytes, or $null for a
+# release with no such asset; $Sha256 is the hash the run is given. Returns the run and the case's paths.
+function Invoke-WtPinStep {
+  param([Parameter(Mandatory)][string]$Name, [AllowNull()][byte[]]$Asset, [Parameter(Mandatory)][string]$Sha256)
+  $ast = Get-WtScriptAst -Name $Name
+  $version = Get-WtPinConstant -Ast $ast -Name $Name -Variable 'PowerShell7Version'
+  $dir = New-WtCase -TestHome $testHome
+  $c = [pscustomobject]@{
+    Version = $version
+    MsiName = 'PowerShell-' + $version + '-win-x64.msi'
+    Release = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'release')
+    Tmp = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'tmp')
+    Pwsh7 = Join-Path (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'pf\PowerShell\7')) 'pwsh.exe'
+    StandIn = $null
+    Driver = Join-Path $dir 'driver.ps1'
+    Result = $null
+  }
+  $releaseDir = New-WtFolder -TestHome $testHome -Path (Join-Path $c.Release ('v' + $version))
+  if ($null -ne $Asset) { Write-WtBytes -TestHome $testHome -Path (Join-Path $releaseDir $c.MsiName) -Bytes $Asset }
+  else {
+    # Another release's asset beside it, so the refusal is of this release's name, not of an empty folder.
+    $other = New-WtFolder -TestHome $testHome -Path (Join-Path $c.Release 'v0.0.1')
+    Write-WtText -TestHome $testHome -Path (Join-Path $other 'PowerShell-0.0.1-win-x64.msi') -Text 'another release'
+  }
+  $c.StandIn = New-WtMsiexecStandIn -Folder (Join-Path $dir 'msiexec') -Pwsh7Path $c.Pwsh7
+  Write-WtText -TestHome $testHome -Path $c.Driver -Text (Get-WtPinDriver -Ast $ast -Name $Name)
+  $base = ([Uri]::new($c.Release)).AbsoluteUri.TrimEnd('/')
+  $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ TMP = $c.Tmp; TEMP = $c.Tmp }
+  $argList = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $c.Driver, $version, $Sha256, $base, $c.StandIn, $c.Pwsh7)
+  $c.Result = Start-ConformanceProcess -FilePath $winPowerShell -Arguments $argList -ChildEnvironment $childEnv -TimeoutSeconds 120 -WorkingDirectory $testHome.UserProfile
+  return $c
+}
+
+function Get-WtStandInCalls {
+  param([Parameter(Mandatory)]$Case)
+  $p = Join-Path (Split-Path -Parent $Case.StandIn) 'calls.txt'
+  if (-not (Test-Path -LiteralPath $p)) { return @() }
+  return @(Get-WtLines -Text (Read-WtText -Path $p))
+}
+
+# What every refusal asserts: exit 1, msiexec never started, no pwsh.exe, and the download removed.
+function Assert-WtPinRefused {
+  param([Parameter(Mandatory)]$Case)
+  $r = $Case.Result
+  Assert-Wt (-not $r.TimedOut) 'The run MUST end, and it timed out'
+  Assert-WtEqual $r.ExitCode 1 'Exit code of a refusal'
+  Assert-Wt ($r.Stdout.Trim() -eq '') ("A refusal MUST NOT report an install. {0}" -f (Format-WtRun $r))
+  Assert-WtEqual (@(Get-WtStandInCalls -Case $Case).Count) 0 'msiexec''s starts in a refusal'
+  Assert-Wt (-not (Test-Path -LiteralPath $Case.Pwsh7)) 'A refusal MUST install nothing, and pwsh.exe is there'
+  Assert-WtEqual ((Get-WtNames -Path $Case.Tmp) -join ',') '' 'The temp folder after a refusal (the download MUST be removed)'
 }
 
 try {
@@ -206,6 +350,112 @@ try {
   Test-WtCase 'Idle (text): The idle check powers off with shutdown.exe /s /t 0' {
     $t = Read-WtScriptCode 'agentspace-idle-check.ps1'
     Assert-Wt ($t -match '(?i)\bshutdown(\.exe)?[''"]?\s+/s\s+/t\s+0') 'shutdown.exe /s /t 0'
+  }
+
+  # --- PowerShell 7's pinned release ------------------------------------------------------------------------------------
+  Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 each assign the version, the SHA-256 and the release base once, as constants, to the same values' {
+    $got = @{}
+    foreach ($n in @('install.ps1', 'bootstrap.ps1')) {
+      $ast = Get-WtScriptAst -Name $n
+      $got[$n] = @($pinNames | ForEach-Object { Get-WtPinConstant -Ast $ast -Name $n -Variable $_ })
+    }
+    $v = $got['install.ps1']
+    Assert-Wt ($v[0] -cmatch '^\d+\.\d+\.\d+$') ('$PowerShell7Version MUST be a release''s version, as 7.6.10: {0}' -f $v[0])
+    Assert-Wt ($v[1] -cmatch '^[0-9a-f]{64}$') ('$PowerShell7MsiSha256 MUST be 64 lower-case hex digits, as the release publishes it: {0}' -f $v[1])
+    Assert-WtEqual $v[2] 'https://github.com/PowerShell/PowerShell/releases/download' '$PowerShell7ReleaseBase'
+    for ($i = 0; $i -lt $pinNames.Count; $i++) {
+      Assert-WtEqual $got['bootstrap.ps1'][$i] $v[$i] ('bootstrap.ps1''s ${0}, against install.ps1''s' -f $pinNames[$i])
+    }
+  }
+  Test-WtCase 'PowerShell 7 (pin): Both scripts define Install-AgentspacePowerShell7 and the two helpers it calls once each, text for text the same' {
+    $ia = Get-WtScriptAst -Name 'install.ps1'
+    $ba = Get-WtScriptAst -Name 'bootstrap.ps1'
+    foreach ($f in $pinHelpers) {
+      $it = Get-WtFunctionText -Ast $ia -Name 'install.ps1' -Function $f
+      $bt = Get-WtFunctionText -Ast $ba -Name 'bootstrap.ps1' -Function $f
+      Assert-Wt ($it -ceq $bt) ('{0} MUST be text for text the same in install.ps1 and bootstrap.ps1' -f $f)
+    }
+  }
+  Test-WtCase 'PowerShell 7 (pin): install.ps1 calls it once, with its constants and msiexec by full path, only when pwsh.exe is missing, and fails by its own message' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $call = Get-WtPinCall -Ast $ast -Name 'install.ps1'
+    Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $pinCallArgs 'install.ps1''s call'
+    $guard = $call.Parent
+    while ($null -ne $guard -and -not ($guard -is [System.Management.Automation.Language.IfStatementAst])) { $guard = $guard.Parent }
+    Assert-Wt ($null -ne $guard) 'The call MUST sit inside an if'
+    Assert-WtEqual (Format-WtPinText $guard.Clauses[0].Item1) ('-not (' + $pinPresent + ')') 'The condition the call sits under (a PowerShell 7 in place is kept)'
+    $try = $call.Parent
+    while ($null -ne $try -and -not ($try -is [System.Management.Automation.Language.TryStatementAst])) { $try = $try.Parent }
+    Assert-Wt ($null -ne $try -and @($try.CatchClauses).Count -eq 1) 'The call MUST sit inside a try with one catch'
+    $catchText = Format-WtPinText $try.CatchClauses[0].Body
+    Assert-Wt ($catchText.Contains("Write-AgentspaceError ('install.ps1: PowerShell 7 could not be installed: ' + `$_.Exception.Message)")) ("The catch MUST write install.ps1's message: {0}" -f $catchText)
+    Assert-Wt ($catchText -match 'exit 1 \}$') ("The catch MUST end with exit 1: {0}" -f $catchText)
+  }
+  Test-WtCase 'PowerShell 7 (pin): bootstrap.ps1 calls it once, as PowerShell 7''s own installer with no winget id, with its constants and msiexec by full path' {
+    $ast = Get-WtScriptAst -Name 'bootstrap.ps1'
+    $call = Get-WtPinCall -Ast $ast -Name 'bootstrap.ps1'
+    Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $pinCallArgs 'bootstrap.ps1''s call'
+    $block = $call.Parent
+    while ($null -ne $block -and -not ($block -is [System.Management.Automation.Language.ScriptBlockExpressionAst])) { $block = $block.Parent }
+    Assert-Wt ($null -ne $block -and $block.Parent -is [System.Management.Automation.Language.CommandAst]) 'The call MUST be in a script block given to a command'
+    $tool = $block.Parent
+    Assert-WtEqual $tool.GetCommandName() 'Install-AgentspaceTool' 'The command the call''s block is given to'
+    $e = @($tool.CommandElements)
+    Assert-WtEqual $e.Count 5 'Install-AgentspaceTool''s elements'
+    Assert-WtEqual $e[1].Extent.Text "'PowerShell 7'" 'The tool''s title'
+    Assert-WtEqual (Format-WtPinText $e[2]) ('{ ' + $pinPresent + ' }') 'The tool''s presence check (a PowerShell 7 in place is kept)'
+    Assert-WtEqual $e[3].Extent.Text "''" 'PowerShell 7''s winget id (winget installs the newest)'
+    Assert-Wt ([object]::ReferenceEquals($e[4], $block)) 'The call MUST be the tool''s own installer'
+  }
+  Test-WtCase 'PowerShell 7 (pin): Neither script asks for the newest release of PowerShell 7' {
+    foreach ($n in @('install.ps1', 'bootstrap.ps1')) {
+      $code = Read-WtScriptCode $n
+      Assert-Wt ($code -notmatch '(?i)PowerShell/PowerShell/releases/latest') "$n MUST NOT read PowerShell 7's newest release"
+      Assert-Wt ($code -notmatch '(?i)[''"]PowerShell/PowerShell[''"]') "$n MUST NOT look PowerShell 7's release up by its repository"
+      Assert-Wt ($code -notmatch '(?i)Microsoft\.PowerShell\b') "$n MUST NOT install PowerShell 7 by winget"
+    }
+  }
+  foreach ($name in @('install.ps1', 'bootstrap.ps1')) {
+    $nameCopy = $name
+    Test-WtCase "PowerShell 7 (run): $nameCopy's step, against a stand-in release holding the pinned version's MSI with the hash it is given, installs it" {
+      $bytes = $script:WtUtf8.GetBytes('agentspace stand-in MSI for ' + $nameCopy)
+      $hash = (Get-FileHash -InputStream ([IO.MemoryStream]::new($bytes)) -Algorithm SHA256).Hash.ToLowerInvariant()
+      $c = Invoke-WtPinStep -Name $nameCopy -Asset $bytes -Sha256 $hash
+      $r = $c.Result
+      Assert-Wt (-not $r.TimedOut) 'The run MUST end, and it timed out'
+      Assert-WtEqual $r.ExitCode 0 ("Exit code of the install. {0}" -f (Format-WtRun $r))
+      Assert-WtEqual $r.Stdout.Trim() 'installed' 'stdout'
+      Assert-WtEqual $r.Stderr.Trim() '' 'stderr'
+      $calls = @(Get-WtStandInCalls -Case $c)
+      Assert-WtEqual $calls.Count 1 'msiexec''s starts'
+      $words = @($calls[0].Trim() -split '\s+')
+      Assert-WtEqual $words.Count 8 ("msiexec's arguments: {0}" -f $calls[0])
+      Assert-WtEqual $words[0] '/i' 'msiexec''s first argument'
+      Assert-Wt ([string]::Equals($words[1], (Join-Path $c.Tmp $c.MsiName), [StringComparison]::OrdinalIgnoreCase)) 'msiexec MUST be given the download, in the temp folder, under the release''s asset name'
+      Assert-WtEqual (($words | Select-Object -Skip 2) -join ' ') '/quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0' 'msiexec''s other arguments'
+      Assert-WtBytes (Read-WtBytes -Path (Join-Path (Split-Path -Parent $c.StandIn) 'msi-seen.bin')) $bytes 'The MSI msiexec was given'
+      Assert-Wt (Test-Path -LiteralPath $c.Pwsh7 -PathType Leaf) 'pwsh.exe MUST be there after the install'
+      Assert-WtEqual ((Get-WtNames -Path $c.Tmp) -join ',') '' 'The temp folder after the install (the download MUST be removed)'
+    }
+    Test-WtCase "PowerShell 7 (run): $nameCopy's step refuses an MSI whose SHA-256 is not the pinned one, naming the release, and installs nothing" {
+      $ast = Get-WtScriptAst -Name $nameCopy
+      $pinned = Get-WtPinConstant -Ast $ast -Name $nameCopy -Variable 'PowerShell7MsiSha256'
+      $bytes = $script:WtUtf8.GetBytes('agentspace stand-in MSI, not the release''s, for ' + $nameCopy)
+      $actual = (Get-FileHash -InputStream ([IO.MemoryStream]::new($bytes)) -Algorithm SHA256).Hash.ToLowerInvariant()
+      $c = Invoke-WtPinStep -Name $nameCopy -Asset $bytes -Sha256 $pinned
+      Assert-WtPinRefused -Case $c
+      $want = '{0} from release v{1} has SHA-256 {2}, not the pinned {3}; it was removed and nothing was installed' -f $c.MsiName, $c.Version, $actual, $pinned
+      Assert-WtEqual $c.Result.Stderr.Trim() $want 'stderr'
+    }
+    Test-WtCase "PowerShell 7 (run): $nameCopy's step refuses a release with no such asset, naming the release, and installs nothing" {
+      $c = Invoke-WtPinStep -Name $nameCopy -Asset $null -Sha256 ('0' * 64)
+      Assert-WtPinRefused -Case $c
+      $lines = @(Get-WtLines -Text $c.Result.Stderr)
+      Assert-WtEqual $lines.Count 1 ("stderr's lines: {0}" -f $c.Result.Stderr)
+      $want = '{0} could not be downloaded from release v{1}: ' -f $c.MsiName, $c.Version
+      Assert-Wt ($lines[0].StartsWith($want, [StringComparison]::Ordinal)) ("stderr MUST start '{0}': {1}" -f $want, $lines[0])
+      Assert-Wt ($lines[0].Length -gt $want.Length) 'The message MUST carry the download''s own error after the release'
+    }
   }
 
   Test-WtCase 'Seam: Nothing was written outside the throwaway home' { Assert-WtRealMarkUnchanged -Before $realBefore }

@@ -6079,15 +6079,18 @@ and the bootstrap under it; so the install, which always runs, puts it there, an
 still installs it on a host that lacks it. The install, in this order:
 
 1. **Under Windows PowerShell 5.1, when `C:\Program Files\PowerShell\7\pwsh.exe` is missing**:
-   installs PowerShell 7's newest stable release, its x64 MSI from PowerShell's GitHub releases,
-   quietly, for every user and onto the system `PATH`, prints
-   `Installed: PowerShell 7 (<version>)`, then runs itself again under PowerShell 7 with the same
-   arguments, and exits with that run's status. **The re-run MUST start PowerShell 7 by its full
+   installs PowerShell 7 from the one release the host agent's files pin, its x64 MSI with its
+   SHA-256 checked before it runs ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets);
+   D103), quietly, for every user and onto the system `PATH`, prints
+   `Installed: PowerShell 7 (<version>)`, `<version>` the pinned one, then runs itself again under
+   PowerShell 7 with the same arguments, and exits with that run's status. **The re-run MUST start PowerShell 7 by its full
    path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name** (architect, 2026-11-26,
    for v0.12-T02, pin P18): sshd, a service started before the install, keeps its old `PATH` for
    the session that runs it. **Already under PowerShell 7, or with it present**,
-   it goes on under PowerShell 7. A download or install that fails exits 1 with
-   `install.ps1: PowerShell 7 could not be installed: <error>` on stderr.
+   it goes on under PowerShell 7, and the PowerShell 7 in place is kept, whatever its version. A
+   download, a hash or an install that fails exits 1 with
+   `install.ps1: PowerShell 7 could not be installed: <error>` on stderr, `<error>` as [Which
+   PowerShell 7 a host gets](#which-powershell-7-a-host-gets) gives it, and installs nothing.
 2. **Fails at once if `agentspace_ca.pub` is missing or empty** beside itself, with
    `install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it` on
    stderr and exit 1, as `install.sh` does.
@@ -6401,7 +6404,7 @@ every tool when it fails.
 
 | Tool (D97) | Its winget package | Its own installer |
 |---|---|---|
-| PowerShell 7 | `Microsoft.PowerShell` | The newest stable x64 MSI from PowerShell's GitHub releases |
+| PowerShell 7 | None: `Microsoft.PowerShell` installs the newest release, so PowerShell 7 takes its own installer whether winget answers or not (D103) | The pinned release's x64 MSI, its SHA-256 checked before it runs ([Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)) |
 | Git for Windows, Git Bash included | `Git.Git` | The newest 64-bit installer from Git for Windows' GitHub releases, run silently |
 | Node, the newest LTS | `OpenJS.NodeJS.LTS` | The newest LTS's x64 MSI, from Node's release index |
 | `uv` | `astral-sh.uv` | Astral's PowerShell installer |
@@ -6420,9 +6423,59 @@ every tool when it fails.
   the patch run as SYSTEM: Node to the newest LTS, `uv` by `uv self update`, `gh`, and Git for
   Windows, each by `winget upgrade` where winget answers, and by its own installer when the
   installed version is older than the newest otherwise. **It MUST NOT update PowerShell 7**, under
-  which it runs: the bootstrap, run again by a person, does that. Claude Code updates itself. Each
+  which it runs, and a PowerShell 7 in place is kept ([Which PowerShell 7 a host
+  gets](#which-powershell-7-a-host-gets)). Claude Code updates itself. Each
   failure is logged and the next tool is tried; it writes one `Tools:` line to `patch.log` with each
   tool's version.
+
+### Which PowerShell 7 a host gets
+
+**A Windows host gets PowerShell 7 from one release, pinned in the host agent's own files, never
+"the newest release"** (D103; E0.12-T05-S03, #0273). Reason: on 2026-11-10 release 7.7.0 shipped no
+x64 MSI, so an install that took the newest release's MSI exited 1, and no new `windows/amd64` host
+could become ready (#0271). Both `install.ps1`'s step 1 ([What the install does](#what-the-install-does))
+and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this way.
+- **The pin is three constants at the top of each of `install.ps1` and `bootstrap.ps1`**:
+  `$PowerShell7Version`, the release's version, today `7.6.10`; `$PowerShell7MsiSha256`, the
+  SHA-256 that release publishes for its asset `PowerShell-<version>-win-x64.msi`, in lower-case
+  hex; and `$PowerShell7ReleaseBase`, `https://github.com/PowerShell/PowerShell/releases/download`.
+  **The two files MUST hold the same three values**, and both MUST install with one function,
+  `Install-AgentspacePowerShell7`, the same text in both: `bootstrap.ps1` is sent to a host alone,
+  so it cannot load the install's copy.
+- **The MSI's URL is built from the version, with no API call**:
+  `<base>/v<version>/PowerShell-<version>-win-x64.msi`, for `7.6.10`
+  `https://github.com/PowerShell/PowerShell/releases/download/v7.6.10/PowerShell-7.6.10-win-x64.msi`.
+  It is downloaded into the temporary folder, and removed whatever happens next.
+- **Its SHA-256 MUST be checked before `msiexec` sees it**, compared with the pin ignoring case. One
+  that differs installs nothing, and the error is
+  `PowerShell-<version>-win-x64.msi from release v<version> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`.
+- **A download that fails, a release with no such asset among them, installs nothing**, and the
+  error is `PowerShell-<version>-win-x64.msi could not be downloaded from release v<version>: <the download's own error>`.
+- **Then `C:\Windows\System32\msiexec.exe`, by its full path**, runs
+  `/i <file> /quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0`. An exit other than 0 or
+  3010 is `msiexec exited <code> installing PowerShell-<version>-win-x64.msi from release v<version>`,
+  and a `pwsh.exe` still missing after it is
+  `C:\Program Files\PowerShell\7\pwsh.exe is still missing after the install of release v<version>`.
+- **Each error goes out in its script's own form**: `install.ps1: PowerShell 7 could not be installed: <error>`
+  and exit 1 from the install; `bootstrap.ps1: PowerShell 7 could not be installed: <error>` from
+  the bootstrap, which goes on to its next tool and exits 1 at its end, as for any tool.
+- **A PowerShell 7 already at `C:\Program Files\PowerShell\7\pwsh.exe` is kept, whatever its
+  version**: neither script installs over it, and `agentspace-tools.ps1` never updates it. So a moved
+  pin reaches each new host, and a host made before the move keeps its version.
+
+**Moving the pin, to a newer release or back to an older one, is a change to the host agent's
+files, made by a person or an agent in a pull request, and never by a host:**
+- **The version MUST be a release whose assets include `PowerShell-<version>-win-x64.msi`**, a
+  stable release, not a preview or a release candidate.
+- **The hash MUST be the release's own published digest for that asset**, read from the release's
+  record (the asset's `digest`, `sha256:<hex>`, in GitHub's release API), and SHOULD also be checked
+  against a download of the asset before the change is made. It MUST NOT be a hash computed only from
+  a download, which would pin whatever that download held.
+- **A move MUST change both files' version and both hashes together**, in one commit.
+  `box/windows/tests/test-agentspace-files.ps1` fails when the two files' constants or their
+  functions differ (E0.12-T05-S03).
+- **A moved pin is not shown working until a new host's first provisioning run reaches `ready`**
+  with it, on the installed build that carries it (D103's rule for D100's `windows/amd64` check).
 
 ### The board's wrapper
 
@@ -6652,6 +6705,14 @@ keeper's test
   which is no horizon (pin P12); the `sshd_config` edit, #0193's twin, with the
   `PerSourcePenaltyExemptList` line both ways, the keyword in the probe's output and not (pin P17);
   the restart rule; and the boot task's removals and the patch check's answers (pin P17).
+- **PowerShell 7's pinned install has no seam** (E0.12-T05-S03, #0273): `install.ps1`'s seam skips
+  step 1, and `bootstrap.ps1` has none. Its test takes `Install-AgentspacePowerShell7` and the two
+  helpers it calls from each script's parse tree alone, never the script, and runs them in a fresh
+  Windows PowerShell 5.1, where both scripts run it on a host, against a stand-in release reached by
+  a `file:` URL in place of the release's base, a stand-in `msiexec` and a stand-in `pwsh.exe`
+  path, with `TMP` and `TEMP` in the case's folder: the pinned version's MSI with the hash given
+  installs, the script's own pinned hash against a stand-in MSI refuses, and a release with no such
+  asset refuses.
 
 ### Which checks show it, on Windows
 
@@ -6678,6 +6739,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The idle check's rules, D78's worker rules with `conhost.exe` passed over, the horizon's parse and its twins, a file older than the boot ignored, and a seam set in part refused | `box/windows` test, E0.12-T03-S07 |
 | The `sshd_config` edit: the lines at the top, a block anywhere replaced, every other line byte for byte, no write and no restart when unchanged, a begin line with no end refused with the file unchanged, a failed test keeping both files, and the `PerSourcePenaltyExemptList` line written when the probe's output holds the keyword and not otherwise (pin P17) | `box/windows` test, E0.12-T03-S07 |
 | The restart rule: no restart after a login this boot, with a worker running, or within 15 minutes of the last; a restart otherwise, with no marker; `patch-failed` on a failed result | `box/windows` test, E0.12-T03-S07 |
+| PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |
 | **`windows/amd64`'s live check**: the lease `pending`, then its run making the host from the image the parameter named, and the lease `ready`; the first boot's log; `sync`'s `Installed:` lines; the bootstrap's tools each found by `command -v` in Git Bash over the lease's alias; `localswim` answering from Git Bash; `DefaultShell` Git Bash's; Terry's sign-ins as `agent` (D52); a desktop-app session working a card on the board; the release letting the guard stop the host within D56's bound | Live check, E0.12-T05-S02 (D100), with instance, volume and image IDs and the host's computer name masked in its record |
 
 ### What T05-S02 measures
