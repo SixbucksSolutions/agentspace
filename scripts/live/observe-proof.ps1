@@ -39,18 +39,19 @@ $n = if (Test-Path -LiteralPath $seq) { [int](Get-Content -LiteralPath $seq) } e
 Set-Content -LiteralPath $seq -Value ($n + 1)
 $reports = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'reports.json') -Raw | ConvertFrom-Json
 $r = $reports[$n]
-"Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready"
-"Platform  linux/amd64"
-"Instance  i-0123456789abcdef0"
-"State     $($r[0])"
-"Type      m8a.xlarge"
-"Leases    0 live"
-"Host      agentspace.windows-amd64 (agentspace-windows-amd64-host-agentspace), ready"
-"Platform  windows/amd64"
-"Instance  i-0fedcba9876543210"
-"State     $($r[1])"
-"Type      m8a.xlarge"
-"Leases    0 live"
+# The real program prints status -All to stderr (operator.md, status), so the stand-in does too.
+[Console]::Error.WriteLine("Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready")
+[Console]::Error.WriteLine("Platform  linux/amd64")
+[Console]::Error.WriteLine("Instance  i-0123456789abcdef0")
+[Console]::Error.WriteLine("State     $($r[0])")
+[Console]::Error.WriteLine("Type      m8a.xlarge")
+[Console]::Error.WriteLine("Leases    0 live")
+[Console]::Error.WriteLine("Host      agentspace.windows-amd64 (agentspace-windows-amd64-host-agentspace), ready")
+[Console]::Error.WriteLine("Platform  windows/amd64")
+[Console]::Error.WriteLine("Instance  i-0fedcba9876543210")
+[Console]::Error.WriteLine("State     $($r[1])")
+[Console]::Error.WriteLine("Type      m8a.xlarge")
+[Console]::Error.WriteLine("Leases    0 live")
 exit 0
 '@
 Set-Content -LiteralPath (Join-Path $dir 'reports.json') -Value (ConvertTo-Json -InputObject $reports -Depth 3)
