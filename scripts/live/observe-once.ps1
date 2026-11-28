@@ -9,8 +9,8 @@
 #   pwsh -NoProfile -File scripts\live\observe-once.ps1 -Out <folder> -Operator <stand-in .ps1>
 #
 # Each call makes ONE read: `status -All` through scripts\live\wrap.ps1, named 401-status-<nnnn>, the
-# counter one more than the reads status.log holds. It then reads the wrapper's raw .out (never
-# printing it), takes each host's `Host`, `State` and `Type` lines (operator.md, status -All), and
+# counter one more than the reads status.log holds. It then reads the wrapper's raw .out and .err
+# (never printing them), takes each host's `Host`, `State` and `Type` lines (operator.md, status -All), and
 # writes these files in -Out, which a reader MAY print, since they hold only host names, states,
 # types, times and counts:
 #   status.log    One line a read: `<utc> <local> PASS|FAIL exit=<n> <host>=<state>/<type> ...`.
@@ -68,10 +68,11 @@ $startText = Get-Content -LiteralPath ($base + '.start')
 $utc = (($startText | Where-Object { $_ -like 'start_utc=*' }) -replace '^start_utc=', '')
 $local = (($startText | Where-Object { $_ -like 'start_local=*' }) -replace '^start_local=', '')
 
-# Parse the raw stdout into hosts, in the order printed (the file's order).
+# Parse the raw streams into hosts, in the order printed: stdout's lines, then stderr's. The operator prints
+# status -All to stderr (operator.md, status: "Prints to stderr"), so stdout alone holds no Host line.
 $hosts = [System.Collections.Generic.List[object]]::new()
 $current = $null
-$raw = if (Test-Path -LiteralPath ($base + '.out')) { Get-Content -LiteralPath ($base + '.out') } else { @() }
+$raw = @(foreach ($stream in '.out', '.err') { if (Test-Path -LiteralPath ($base + $stream)) { Get-Content -LiteralPath ($base + $stream) } })
 foreach ($line in $raw) {
   if ($line -match '^Host {6}(\S+) \(') {
     $current = [ordered]@{ host = $Matches[1]; state = 'none'; type = '-' }
