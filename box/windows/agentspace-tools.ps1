@@ -2,8 +2,9 @@
 # run as SYSTEM under PowerShell 7 by the patch run, which waits for it (docs/operator.md, Windows
 # hosts, The tools). Node to the newest LTS, uv by uv self update, gh, and Git for Windows, each by
 # winget upgrade where winget answers, and otherwise by its own installer when the installed version
-# is older than the newest. It never updates PowerShell 7, under which it runs: the bootstrap, run
-# again by a person, does that. Claude Code updates itself. Each failure is logged and the next tool
+# is older than the newest. It never updates PowerShell 7, under which it runs: a PowerShell 7 in
+# place is kept, and a new pin reaches only new hosts (docs/operator.md, Which PowerShell 7 a host
+# gets). Claude Code updates itself. Each failure is logged and the next tool
 # is tried, and it writes one Tools: line to C:\ProgramData\agentspace\patch.log with each tool's
 # version. It has no test seam: what it does is a live check's (docs/conformance.md). So it runs only
 # as SYSTEM, as the patch run starts it, and refuses anyone else before it does anything (pins P13

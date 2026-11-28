@@ -6,8 +6,9 @@
 # the rest of itself under PowerShell 7, so this whole file is written in Windows PowerShell 5.1's
 # syntax. In order:
 #   1. Under Windows PowerShell 5.1: installs PowerShell 7 when C:\Program Files\PowerShell\7\pwsh.exe
-#      is missing, then runs itself again under PowerShell 7, by that full path, with the same
-#      arguments, and exits with that run's status.
+#      is missing, from the release $PowerShell7Version names, its x64 MSI checked against
+#      $PowerShell7MsiSha256 before it runs, then runs itself again under PowerShell 7, by that full
+#      path, with the same arguments, and exits with that run's status.
 #   2. Fails at once if agentspace_ca.pub is missing or empty beside itself.
 #   3. Makes C:\ProgramData\agentspace with its own access rules.
 #   4. Installs the host agent's files from beside itself into that folder.
@@ -33,6 +34,13 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# The PowerShell 7 release that step 1 installs, pinned, never the newest (D103; docs/operator.md,
+# Windows hosts, Which PowerShell 7 a host gets): its version, the SHA-256 that release publishes for
+# PowerShell-<version>-win-x64.msi, and where its assets are. bootstrap.ps1 holds the same three, and
+# a move MUST change both files together.
+$PowerShell7Version = '7.6.10'
+$PowerShell7MsiSha256 = '7d8daea48b450d4d62fcd1ac4d6faa7ac2db5e11aba5061ee81b7496adca8c07'
+$PowerShell7ReleaseBase = 'https://github.com/PowerShell/PowerShell/releases/download'
 $scriptName = 'install'
 $seamNames = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_SSHD_TEST_PROGRAM')
 $pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
@@ -123,30 +131,46 @@ if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Princi
 }
 
 # 1. PowerShell 7, then the rest of this file under it.
-function Install-AgentspacePowerShell7 {
+
+# Installs PowerShell 7 from one release: downloads PowerShell-<Version>-win-x64.msi from
+# <ReleaseBase>/v<Version>/, checks its SHA-256 against Sha256 before msiexec sees it, and installs it
+# for every user onto the system PATH. A failed download, a hash that differs, a failed msiexec or a
+# missing pwsh.exe afterwards throws, naming the release, and a failed download also the URL it
+# tried; the download is removed whatever happens.
+# bootstrap.ps1 holds the same function, text for text.
+function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$MsiexecPath, [string]$Pwsh7Path) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $release = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases/latest' -Headers @{ 'User-Agent' = 'agentspace-install' }
-    $asset = @($release.assets | Where-Object { $_.name -match '^PowerShell-[0-9.]+-win-x64\.msi$' }) | Select-Object -First 1
-    if ($null -eq $asset) { throw 'the newest release has no x64 MSI' }
-    $version = ([string]$release.tag_name) -replace '^v', ''
-    $msiPath = Join-Path ([IO.Path]::GetTempPath()) $asset.name
-    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $msiPath
-    $code = Invoke-AgentspaceProgram 'C:\Windows\System32\msiexec.exe' @('/i', $msiPath, '/quiet', '/norestart', 'ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
-    Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
-    if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code) }
-    if (-not (Test-Path -LiteralPath $pwsh7Path -PathType Leaf)) { throw ($pwsh7Path + ' is still missing after its install') }
-    return $version
+    $release = 'v' + $Version
+    $msiName = 'PowerShell-' + $Version + '-win-x64.msi'
+    $msiUrl = $ReleaseBase + '/' + $release + '/' + $msiName
+    $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
+    try {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $msiUrl -OutFile $msiPath
+        } catch {
+            throw ($msiName + ' could not be downloaded from release ' + $release + ', ' + $msiUrl + ': ' + $_.Exception.Message)
+        }
+        $actual = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -cne $Sha256.ToLowerInvariant()) {
+            throw ($msiName + ' from release ' + $release + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed')
+        }
+        $code = Invoke-AgentspaceProgram $MsiexecPath @('/i', $msiPath, '/quiet', '/norestart', 'ALLUSERS=1', 'ADD_PATH=1', 'USE_MU=0', 'ENABLE_MU=0')
+    } finally {
+        Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
+    }
+    if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code + ' installing ' + $msiName + ' from release ' + $release) }
+    if (-not (Test-Path -LiteralPath $Pwsh7Path -PathType Leaf)) { throw ($Pwsh7Path + ' is still missing after the install of release ' + $release) }
 }
 
 if (-not $underSeam -and $PSVersionTable.PSVersion.Major -lt 7) {
     if (-not (Test-Path -LiteralPath $pwsh7Path -PathType Leaf)) {
         try {
-            $installedVersion = Install-AgentspacePowerShell7
+            Install-AgentspacePowerShell7 $PowerShell7Version $PowerShell7MsiSha256 $PowerShell7ReleaseBase 'C:\Windows\System32\msiexec.exe' $pwsh7Path
         } catch {
             Write-AgentspaceError ('install.ps1: PowerShell 7 could not be installed: ' + $_.Exception.Message)
             exit 1
         }
-        Write-AgentspaceOut ('Installed: PowerShell 7 (' + $installedVersion + ')')
+        Write-AgentspaceOut ('Installed: PowerShell 7 (' + $PowerShell7Version + ')')
     }
     # By its full path: sshd, started before this install, keeps its old PATH for this session.
     & $pwsh7Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $PSCommandPath @args
