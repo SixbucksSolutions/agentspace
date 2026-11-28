@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-> **Live, as of 12:20am Eastern on 2026-11-28, after T05's close with both stories carried.** Started at T01's close and
+> **Live, as of 3:30pm Eastern on 2026-11-28, after T05's close.** Started at T01's close and
 > refreshed at each turn's close, as v0.11's was. Where this file and AGENTS.md, the board or
 > decisions.md disagree, they win, and the disagreement is a bug to fix in this file.
 
@@ -47,31 +47,32 @@ and this file adds only what v0.12 has changed or learned.
   - **A session whose writes need Terry's approval is started in auto mode, never in default.** Only
     the refused edits need him. Default asked him about every git and shell command, about 20
     prompts.
-- **T05, the install and the live checks, started at 9:20pm Eastern on 2026-11-27 and closed at its
-  stories' caps with both carried.**
-  - **The install is done:** v0.12's programs from `f1dd444`, and the keeper runs them (S01's wrappers
-    100 to 108, in `.claude\worktrees\t05-s01\target\runs\installer\`).
-  - **No live check ran.** Two of Terry's steps never landed: the AWS sign-in, which expired and
-    answered 255 from 9:20pm to past midnight, and the project-list write.
-  - **Auto mode refused the project-list write as "don't retry",** so it is now Terry's to run:
-    `scripts\approve-v012-platforms.ps1`, tested on a throwaway home. It MUST be run by Terry, or
-    by the architect with his yes in a session whose write he approves.
-  - **Nothing live was made:** no AWS call, no lease and no host, and `projects.json` is unchanged.
-  - **The carried stories' drafts are pushed, with no PR:**
-    - S01 (#0266) as `937df31` on `v0.12/e0.12-t05-s01`, 39 files under
-      `docs/runs/drafts/e0.12-t05-s01/`;
-    - S02 (#0267) as `72c4b22` on `v0.12/e0.12-t05-s02`, 47 files under
-      `docs/runs/drafts/e0.12-t05-s02/`.
-  - **Both stories are in Needs Terry.** Their worktrees are kept, `.claude\worktrees\t05-s01` and
-    `t05-s02`, each with a `target\CARRIED.md` saying where it stands. Their pins are P1 to P9 of
-    v0.12-T05 (below). Run files are also copied to the dev lead's notes folder, without the raw
-    `.out`, `.err` and `.cmd.ps1` files.
-  - **S02's step 341 passes no `--region` yet**, and MUST read `agentspace-run`'s region, as step 240
-    does, before it runs.
-- **Next: T05's two carried checks, on Terry's word, once he is at the keyboard for them.** He runs the
-  project-list script and `aws login --remote` first, then the checks run, S01's and then S02's, with
-  his Windows sign-ins and the desktop-app session in S02.
-- **Nothing is running but the architect's duties**: the board watcher, the swimcoach reporter with
+- **T05, the install and the live checks, is closed**, in two runs.
+  - **The first run** started at 9:20pm Eastern on 2026-11-27. The install was done: v0.12's programs
+    from `f1dd444`, run by the keeper. Both live checks were carried at their caps, at 11:00pm and
+    12:15am, since Terry's AWS sign-in and project-list write never landed.
+  - **The second run** started at 12:54pm Eastern on 2026-11-28, once he had done both, and closed at
+    3:28pm.
+  - **S01 (#0266), linux/amd64, passed live and is merged**, PR #201: host ready in about 7 minutes,
+    `x86_64` and its tools over the alias, D66's smaller lease placed at once, the guard's stop 18
+    minutes after the release, 0.408 instance hours. It carried the observer's fix (74e0f90).
+  - **S02 (#0267), windows/amd64, is NOT met by the product.** Its record is merged as PR #203. The
+    lease's first provisioning run failed at `sync`, because PowerShell 7.7.0 ships no x64 MSI (#0271).
+    The check went on with PowerShell 7.6.10 installed by hand (pin P11): run 2 ready, Terry's
+    sign-ins as `agent` passing the icacls check, gh's file fallback shown live, and his Claude
+    Desktop session over Git Bash commenting on #0267. The guard stopped the host 17 minutes after the
+    release, at 1.467 instance hours. **#0267 waits in Needs Terry for D103's clean rerun.**
+  - **S03 (#0273), the fix, is merged**, PR #202: PowerShell 7 from 7.6.10, pinned, its SHA-256
+    checked, in both `install.ps1` and `bootstrap.ps1` (D103).
+  - **Findings carded:** #0272 (`sync`'s "Copying box/system" on Windows; the 5.1 shell's CLIXML
+    stderr), #0274 (no idle check on a new host's first boot) and #0275 (Windows Update installed two
+    updates after the first boot's switch-off). All are in Backlog, for Terry to place.
+  - **Every host is stopped, and no lease is ready or pending.** No arm64 host was started.
+- **Next: D103's clean Windows rerun, on Terry's word.** It needs a Windows host with no PowerShell 7,
+  and agentspace has no command that removes a host. Terry chooses between two ways:
+  - replace the host, by a new, specced removal of a host and then a fresh lease;
+  - reuse it, by removing PowerShell 7 by hand and running `bootstrap` and `sync`, which amends D103.
+  - Either way, v0.12's programs are reinstalled first, so `sync` sends the fixed scripts.- **Nothing is running but the architect's duties**: the board watcher, the swimcoach reporter with
   the `v0.12` milestone, and no dev lead, host or lease.
 
 ## v0.12 by turn
@@ -80,7 +81,7 @@ and this file adds only what v0.12 has changed or learned.
 |---|---|---|---|---|---|---|
 | T01, the specs and the spike | #0245 to #0249 | 11:51am, 2026-11-26 | 2:40pm, 2026-11-26 | #178 (S02), #181 (S01), #177 (S03), #180 (S05), all 2:30pm to 2:32pm; #179 (S04) 2:38pm | 2:49 of 3.5 h | lease-api.md for three platforms; state.md and schemas/state keyed by host; driver.md and keeper.md; operator.md's shared parts and conformance.md; the spike's record; P1 to P60 ruled; 29 launches |
 | T03, the programs, both tracks | #0254 to #0260 | 5:07pm, 2026-11-26 | 9:34pm, 2026-11-26 | #188 (S03 part 1) 6:42pm; #192 (S01) 7:43pm; #189, #191, #190, #193 (S06, S07, S05, S04) 8:26pm; #194 (S03 part 2) 8:51pm; #195 (S02) 9:33pm | 4:27 of 5.5 h | The platform seam built: both Linux rows and Windows' in `agentspace-platforms` and `agentspace-windows`; driver and CLI by platform; the operator's `-Platform`; sync, deploy, provision and credentials by host; ProxyCommand, guard, push and zone by host; one holder per host; `box/windows/`'s host agent with 300-odd PowerShell tests; agentbox's change set shown empty live; P1 to P18 ruled; 34 launches |
-| T05, the install and the live checks | #0266, #0267 | 9:20pm Eastern, 2026-11-27 | 12:16am Eastern, 2026-11-28, both carried | None; drafts `937df31` (S01) and `72c4b22` (S02) pushed | 2:56 of 4.5 h | v0.12 installed; the observer rebuilt (38820f8); the mask's rule 16b (cdd6bac); both checks drafted and dry-run; README's #0163 note fixed (aa41b73); P1 to P9 ruled; no live step |
+| T05, the install and the live checks | #0266, #0267, #0273 | 9:20pm Eastern, 2026-11-27; resumed 12:54pm, 2026-11-28 | 12:16am, 2026-11-28, both carried; again 3:28pm, 2026-11-28 | #201 (S01) 1:56pm; #202 (S03) 3:13pm; #203 (S02) 3:26pm | 2:56, then 2:34, of 4.5 h each | v0.12 installed; linux/amd64 passed live; windows/amd64 not met by the product (#0271, fixed by S03; the clean rerun owed); the observer rebuilt and fixed; the mask's rule 16b; P1 to P13 ruled; #0272, #0274 and #0275 carded |
 | T04, the whole suite and #0268 | #0261 to #0265 | 11:25pm, 2026-11-26 | 3:55am, 2026-11-27 | #196 (S03), #197 (S01), #198 (S02), all 2:36am; #199 (S05) 3:55am; S04 (#0264) carried by P21 | 4:30 of 4.5 h | The lease CLI's M1 to M15, LP1 and LP2; the operator's W1 to W32 and four help copies; the keeper's H19 to H29; conformance.md crediting every v0.12 file; the whole-suite record; #0268's two races fixed; #0269 carded; P1 to P21 ruled; 27 launches |
 | T02, the foundations and the Windows spec | #0250 to #0253 | 2:50pm, 2026-11-26 | 5:03pm, 2026-11-26 | #182 (S03) 3:28pm; #183 (S01) 4:01pm; #184 (S04) 4:35pm; #186 (S02) 5:02pm; the T03 prep #185 5:02pm | 2:13 of 3.5 h | Hosts keyed by project and platform in `agentspace-hosts`, `-state` and `-alias`; #0228's one walk; D78 in the idle check with #0192's and #0193's box tests (259 OK); operator.md's "Windows hosts", README's Windows sign-in and conformance.md's Windows plan; P1 to P18 ruled; 27 launches |
 
@@ -186,6 +187,9 @@ and [runs/e0.12-t04-s05.md](runs/e0.12-t04-s05.md). The ones a later turn needs:
 | "land all work, need to turn computer off" | 2026-11-27 | S04's runs stopped at 7:14am; this file |
 | "Let's pick back up where we left off", for S04 | 2026-11-27 | PR #200 |
 | "Start T05" | 2026-11-27 | This file; T05 carried at its caps |
+| Ran the project-list script and `aws login --remote`; "I'm back at the keyboard" | 2026-11-28 | T05's second run |
+| "Fold into v0.12", for #0271 | 2026-11-28 | D103; #0273 |
+| "One step per turn please no wall of text" | 2026-11-28 | AGENTS.md |
 
 ## Lessons from v0.12 so far
 
@@ -221,12 +225,17 @@ and [runs/e0.12-t04-s05.md](runs/e0.12-t04-s05.md). The ones a later turn needs:
 | T05: auto mode refused the write to Terry's real `projects.json` as "don't retry" | architect.md, Live checks, v0.12-T05 |
 | T05: the mask had no rule for a Windows host's computer name | `scripts\live\mask.ps1`, rule 16b (cdd6bac) |
 | T05: a dev lead's message printed the commit identity's email address | The slip list |
+| T05: the architect's observer read only stdout while the operator prints `status -All` to stderr, and its proof's stand-in printed to stdout too | architect.md, Live checks, v0.12-T05 |
+| T05: a dev lead's own watchers kept starting turns, and the architect's queued messages went unread for an hour | architect.md, Running a turn, rule 20 |
+| T05: Terry asked for one step per message while he works by hand | AGENTS.md, The architect is Terry's proxy |
 
 ## What is open
 
 | What | Who acts | Where it goes |
 |---|---|---|
-| T05-S01 (#0266) and T05-S02 (#0267), carried: Terry runs `scripts\approve-v012-platforms.ps1` and `aws login --remote`, then the checks run on his word | Terry, then the architect | Needs Terry; the short version above; each worktree's `target\CARRIED.md` |
+| D103's clean Windows rerun, for #0267: replace or reuse the test host | Terry, then the architect | #0267 in Needs Terry; the short version above |
+| #0272, #0274 and #0275, the Windows host's other findings, to be placed | Terry; the architect suggests the clean rerun's work for #0274 | Backlog |
+| The mask: SSM command IDs split across console-wrapped lines escape the UUID rule; none reached a record | The architect, with a proof case | `scripts\live\mask.ps1` |
 | #0270, the harness's other unmasked prints that S04's review found, to be placed | Terry; the architect suggests v1.0 (#0053) | Backlog |
 | Done: S04 (#0264), PR #200, 7:37pm Eastern on 2026-11-27 | | |
 | T05 starts on Terry's word | Terry, then the architect | #0266, #0267 |

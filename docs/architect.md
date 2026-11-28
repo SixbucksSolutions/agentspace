@@ -178,6 +178,12 @@ first.**
 19. **Every commit's identity is compared with a commit the agents made, never with `main`'s head**
     (v0.12-T01): after a squash merge, `main`'s head is committed by GitHub, so a comparison with it
     reads a sound PR's commits as wrong.
+20. **A ruling queued behind a dev lead's turn can go unread for as long as its own watchers keep
+    starting turns** (v0.12-T05, 2026-11-28). From 12:54pm to 1:49pm none of the architect's rulings
+    arrived while the dev lead sat `BLOCKED` waiting for them. When a ruling is not acknowledged by
+    the dev lead's next status, the architect stops its turn with `stop_session`, so the queue runs
+    next, at a moment when nothing live is mid-step. Every ruling asks for a one-line
+    acknowledgement.
 
 **While a question to Terry is open, the architect's turn is held, and the dev leads' messages
 queue** (v0.06-T05: an 80-minute wait). When his answer comes, read each linked session's state
@@ -644,6 +650,15 @@ reads before it prints it").
   `docs/runs/drafts/`, scanned, with no PR.
 - **The live kit's mask is checked against every platform the turn reaches.** It had no rule for a
   Windows host's computer name until S02's drafter planted one (rule 16b).
+- **A stand-in MUST print to the stream the real program prints to, and a reader's proof is run once
+  against a stand-in that fails the old reader.** The architect's rebuilt observer read only stdout,
+  while the operator prints `status -All` to stderr. Its proof passed, because the stand-in printed
+  to stdout, and its first live read failed. The fix (74e0f90) moved the stand-in to stderr, and the
+  old observer then failed the proof.
+- **A live check that fails on a product defect MAY go on with a disclosed workaround while Terry is
+  at the keyboard,** to find what else breaks (T05's P11). Every later result is labelled with it, and
+  the card stays out of Ready For Review until a clean rerun on the fix. T05's run found four more
+  defects that way (#0272, #0274, #0275) beside the one that blocked it (#0271).
 
 ## Reviewing a pull request
 
