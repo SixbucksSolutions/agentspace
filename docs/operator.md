@@ -6449,8 +6449,10 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
 - **Its SHA-256 MUST be checked before `msiexec` sees it**, compared with the pin ignoring case. One
   that differs installs nothing, and the error is
   `PowerShell-<version>-win-x64.msi from release v<version> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`.
-- **A download that fails, a release with no such asset among them, installs nothing**, and the
-  error is `PowerShell-<version>-win-x64.msi could not be downloaded from release v<version>: <the download's own error>`.
+- **A download that fails, a release with no such asset among them, MUST install nothing, and its
+  error MUST name the version and the URL it tried** (architect, 2026-11-28, for v0.12-T05):
+  `PowerShell-<version>-win-x64.msi could not be downloaded from release v<version>, <url>: <the download's own error>`,
+  `<url>` the MSI's URL above. The script then reports it and exits 1, as the next bullet says.
 - **Then `C:\Windows\System32\msiexec.exe`, by its full path**, runs
   `/i <file> /quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0`. An exit other than 0 or
   3010 is `msiexec exited <code> installing PowerShell-<version>-win-x64.msi from release v<version>`,
@@ -6464,16 +6466,20 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
   pin reaches each new host, and a host made before the move keeps its version.
 
 **Moving the pin, to a newer release or back to an older one, is a change to the host agent's
-files, made by a person or an agent in a pull request, and never by a host:**
+files, made by a person or an agent in a pull request the architect reviews, and never by a
+host** (architect, 2026-11-28, for v0.12-T05):
+- **An agentspace program MUST NOT change the pin by itself**: not the install, the bootstrap,
+  the patch run or any other, on a host or on the laptop. Only that pull request moves it.
 - **The version MUST be a release whose assets include `PowerShell-<version>-win-x64.msi`**, a
   stable release, not a preview or a release candidate.
 - **The hash MUST be the release's own published digest for that asset**, read from the release's
   record (the asset's `digest`, `sha256:<hex>`, in GitHub's release API), and SHOULD also be checked
   against a download of the asset before the change is made. It MUST NOT be a hash computed only from
   a download, which would pin whatever that download held.
-- **A move MUST change both files' version and both hashes together**, in one commit.
-  `box/windows/tests/test-agentspace-files.ps1` fails when the two files' constants or their
-  functions differ (E0.12-T05-S03).
+- **The version and the digest MUST move together, in both files**, in one commit, the digest
+  the one the bullet above takes. **`box/windows/tests/test-agentspace-files.ps1` MUST be run with
+  the change**, and pass, before its pull request is merged: it fails when the two files'
+  constants or their functions differ (E0.12-T05-S03).
 - **A moved pin is not shown working until a new host's first provisioning run reaches `ready`**
   with it, on the installed build that carries it (D103's rule for D100's `windows/amd64` check).
 
@@ -6712,7 +6718,10 @@ keeper's test
   a `file:` URL in place of the release's base, a stand-in `msiexec` and a stand-in `pwsh.exe`
   path, with `TMP` and `TEMP` in the case's folder: the pinned version's MSI with the hash given
   installs, the script's own pinned hash against a stand-in MSI refuses, and a release with no such
-  asset refuses.
+  asset refuses, naming the version and the URL it tried. Taking the function from the parse tree
+  is the second exception, beside `test-agentspace-guard.ps1`'s case 6, to the rule that a test
+  runs a script only as a subprocess ([conformance.md, `box/windows/`'s
+  tests](conformance.md#boxwindowss-tests)).
 
 ### Which checks show it, on Windows
 

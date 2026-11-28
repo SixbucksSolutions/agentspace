@@ -3054,7 +3054,20 @@ from the 109 conformance files**, and a whole-suite run runs all eight.
 - **A test runs one script as a subprocess, and MUST NOT import or dot-source it**, as the Linux
   twin does. **Each test is written from operator.md's Windows hosts and from this page, by an author
   who has not read the script** (D96; #0192 and #0193 require the same for Linux), so that a test
-  cannot copy a defect of the script it tests.
+  cannot copy a defect of the script it tests. **It has two exceptions and no others**, each of
+  which takes definitions from a script's parse tree alone and runs them, never the script:
+  - **`test-agentspace-guard.ps1`'s case 6** (pin P17, F7): `install.ps1` is never run, as
+    anyone, so its account test, the one definition of `Test-AgentspaceHostAgent`, is evaluated
+    in a fresh `pwsh` child behind the tripwires, each account name passed in as data.
+  - **`test-agentspace-files.ps1`'s PowerShell 7 run cases** (architect, 2026-11-28, for
+    v0.12-T05, P13, Q1; E0.12-T05-S03, #0273): `Install-AgentspacePowerShell7` and its two
+    helpers, `Invoke-AgentspaceProgram` and `ConvertTo-AgentspaceArgument`, taken from
+    `install.ps1`'s and `bootstrap.ps1`'s parse trees and run in a fresh Windows PowerShell 5.1
+    with `TMP` and `TEMP` in the case's folder ([operator.md, Which PowerShell 7 a host
+    gets](operator.md#which-powershell-7-a-host-gets)). Reason: no seam reaches a step that
+    installs software, and a host-script variable that overrides a hash check is a worse risk
+    than a test that runs the function alone. **It covers only that function and its helpers,
+    and MUST NOT be read as allowing a whole script to be dot-sourced.**
 - **The home is the harness's rule** (N2; architect, 2026-11-26, for v0.12-T02, pin P16). A test
   makes one throwaway folder
   named `agentspace-conformance-<12 hex>` directly under `%TEMP%`, outside any git working tree,

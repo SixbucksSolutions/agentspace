@@ -135,18 +135,20 @@ if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Princi
 # Installs PowerShell 7 from one release: downloads PowerShell-<Version>-win-x64.msi from
 # <ReleaseBase>/v<Version>/, checks its SHA-256 against Sha256 before msiexec sees it, and installs it
 # for every user onto the system PATH. A failed download, a hash that differs, a failed msiexec or a
-# missing pwsh.exe afterwards throws, naming the release; the download is removed whatever happens.
+# missing pwsh.exe afterwards throws, naming the release, and a failed download also the URL it
+# tried; the download is removed whatever happens.
 # bootstrap.ps1 holds the same function, text for text.
 function Install-AgentspacePowerShell7([string]$Version, [string]$Sha256, [string]$ReleaseBase, [string]$MsiexecPath, [string]$Pwsh7Path) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $release = 'v' + $Version
     $msiName = 'PowerShell-' + $Version + '-win-x64.msi'
+    $msiUrl = $ReleaseBase + '/' + $release + '/' + $msiName
     $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
     try {
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri ($ReleaseBase + '/' + $release + '/' + $msiName) -OutFile $msiPath
+            Invoke-WebRequest -UseBasicParsing -Uri $msiUrl -OutFile $msiPath
         } catch {
-            throw ($msiName + ' could not be downloaded from release ' + $release + ': ' + $_.Exception.Message)
+            throw ($msiName + ' could not be downloaded from release ' + $release + ', ' + $msiUrl + ': ' + $_.Exception.Message)
         }
         $actual = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -cne $Sha256.ToLowerInvariant()) {

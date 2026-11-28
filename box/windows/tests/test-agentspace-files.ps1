@@ -27,6 +27,9 @@
 #   in place of the release's base, with a stand-in msiexec and a stand-in pwsh.exe path, and TMP and
 #   TEMP moved into the case's folder. The stand-in MSI cannot have the pinned hash, so the case that
 #   installs gives the stand-in's own hash, and the case that refuses gives the script's pinned one.
+#   A release with no such asset MUST be refused naming the version and the URL tried. Taking the
+#   function from the parse tree is the second exception to conformance.md's rule that a test runs a
+#   script only as a subprocess ("box/windows/'s tests"), beside test-agentspace-guard.ps1's case 6.
 #
 # The script's folder is -ScriptDir (default: box/windows beside this folder).
 param([string]$ScriptDir = '', [string]$Only = '')
@@ -159,6 +162,7 @@ function Invoke-WtPinStep {
     Pwsh7 = Join-Path (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'pf\PowerShell\7')) 'pwsh.exe'
     StandIn = $null
     Driver = Join-Path $dir 'driver.ps1'
+    Url = $null
     Result = $null
   }
   $releaseDir = New-WtFolder -TestHome $testHome -Path (Join-Path $c.Release ('v' + $version))
@@ -171,6 +175,7 @@ function Invoke-WtPinStep {
   $c.StandIn = New-WtMsiexecStandIn -Folder (Join-Path $dir 'msiexec') -Pwsh7Path $c.Pwsh7
   Write-WtText -TestHome $testHome -Path $c.Driver -Text (Get-WtPinDriver -Ast $ast -Name $Name)
   $base = ([Uri]::new($c.Release)).AbsoluteUri.TrimEnd('/')
+  $c.Url = $base + '/v' + $version + '/' + $c.MsiName
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ TMP = $c.Tmp; TEMP = $c.Tmp }
   $argList = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $c.Driver, $version, $Sha256, $base, $c.StandIn, $c.Pwsh7)
   $c.Result = Start-ConformanceProcess -FilePath $winPowerShell -Arguments $argList -ChildEnvironment $childEnv -TimeoutSeconds 120 -WorkingDirectory $testHome.UserProfile
@@ -447,14 +452,14 @@ try {
       $want = '{0} from release v{1} has SHA-256 {2}, not the pinned {3}; it was removed and nothing was installed' -f $c.MsiName, $c.Version, $actual, $pinned
       Assert-WtEqual $c.Result.Stderr.Trim() $want 'stderr'
     }
-    Test-WtCase "PowerShell 7 (run): $nameCopy's step refuses a release with no such asset, naming the release, and installs nothing" {
+    Test-WtCase "PowerShell 7 (run): $nameCopy's step refuses a release with no such asset, naming the release and the URL it tried, and installs nothing" {
       $c = Invoke-WtPinStep -Name $nameCopy -Asset $null -Sha256 ('0' * 64)
       Assert-WtPinRefused -Case $c
       $lines = @(Get-WtLines -Text $c.Result.Stderr)
       Assert-WtEqual $lines.Count 1 ("stderr's lines: {0}" -f $c.Result.Stderr)
-      $want = '{0} could not be downloaded from release v{1}: ' -f $c.MsiName, $c.Version
+      $want = '{0} could not be downloaded from release v{1}, {2}: ' -f $c.MsiName, $c.Version, $c.Url
       Assert-Wt ($lines[0].StartsWith($want, [StringComparison]::Ordinal)) ("stderr MUST start '{0}': {1}" -f $want, $lines[0])
-      Assert-Wt ($lines[0].Length -gt $want.Length) 'The message MUST carry the download''s own error after the release'
+      Assert-Wt ($lines[0].Length -gt $want.Length) 'The message MUST carry the download''s own error after the URL'
     }
   }
 
