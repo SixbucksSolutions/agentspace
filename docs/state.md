@@ -2325,6 +2325,10 @@ alias for it ([operator.md](operator.md)), and the box's lease aliases never rea
   was as `known_hosts.old` beside it. **Then `retire` removes `known_hosts.old` when it is there**,
   whoever left it and whether or not this run started `-R`. `retire` never touches another host's
   line, and never creates the file.
+- **The file's format is OpenSSH's, and `retire` leaves its line endings to `ssh-keygen`**
+  (architect, 2026-11-28, for v0.12-T06, pin P23): another host's line is kept byte for byte but
+  its line ending, which Windows' `ssh-keygen -R` rewrites as CRLF for every line it keeps. No
+  program of agentspace's reads the file's lines.
 - **Two writers can meet here** (D104): ssh, adding a new host's key as its first connection
   through an operator alias accepts it, and `retire`'s `ssh-keygen -R`, which writes the whole
   file anew and renames it into place. A line ssh adds between `-R`'s read and its rename is lost;
@@ -3755,6 +3759,10 @@ stay `pending`.
   ([operator.md, retire](operator.md#retire), steps 4 and 5). Its failures are `provision`'s deploy
   step's messages for this lock, and change no file. A state file that is missing, cannot be read
   or is not valid refuses `retire` as it refuses the guard, never read as no leases (pin P19).
+  **`retire` MUST check that the state file exists before it takes this lock, without the lock**,
+  and refuse a missing file then, so that the refusal leaves no `leases.lock` and no state folder
+  behind; **it MUST read the file again under the lock**, and refuse there too a file that has
+  vanished since (architect, 2026-11-28, for v0.12-T06, pin P24).
 - **`get` and `list` MUST NOT take it, and the keeper, the ProxyCommand, the guard and
   `status -All` MUST NOT take it either** (the guard and `status -All` from v0.08; architect,
   2026-11-21, for v0.08-T01, pin P18).

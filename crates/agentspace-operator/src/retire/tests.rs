@@ -260,12 +260,21 @@ impl World {
         clock: &dyn Clock,
         quiet: bool,
     ) -> (Result<(), Failure>, Vec<String>) {
+        self.retire_with(aws, clock, quiet, &crate::testing::FakeReach::default())
+    }
+
+    fn retire_with(
+        &self,
+        aws: &dyn Aws,
+        clock: &dyn Clock,
+        quiet: bool,
+        reach: &crate::testing::FakeReach,
+    ) -> (Result<(), Failure>, Vec<String>) {
         let request = match parse(&self.args(quiet)) {
             Parsed::Run(request) => request,
             other => panic!("The line is refused: {other:?}"),
         };
         let say = FakeSay::new(quiet);
-        let reach = crate::testing::FakeReach::default();
         let remote = FakeRemote::new(0);
         let result = dispatch(
             &request,
@@ -277,7 +286,7 @@ impl World {
                 aws,
                 remote: &remote,
                 clock,
-                reach: &reach,
+                reach,
             },
         )
         .map(|outcome| assert_eq!(outcome, Outcome::Done));
@@ -689,6 +698,77 @@ fn a_missing_or_unreadable_lease_state_file_refuses_retire() {
     );
     assert_eq!(aws.calls(), Vec::<String>::new());
     assert_eq!(w.hosts_bytes(), hosts);
+}
+
+#[test]
+fn a_missing_lease_state_file_is_refused_before_the_lease_state_lock_is_taken() {
+    // Pin P24: the lockless check comes first, so the refusal leaves no `leases.lock` behind, in
+    // the home's state folder or in a state folder that does not exist, which is not made.
+    let w = World::new("retire-no-leases-no-lock", LINUX_ARM64);
+    let path = w.state_dir().join("leases.json");
+    fs::remove_file(&path).unwrap();
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(
+        result.unwrap_err().message,
+        format!(
+            "agentspace: The lease state file {} cannot be read: the file does not exist.",
+            path.display()
+        )
+    );
+    assert!(
+        !w.state_dir().join("leases.lock").exists(),
+        "No leases.lock is left in the home's state folder"
+    );
+
+    let moved = w.ctx.home.join("moved-state");
+    let reach = crate::testing::FakeReach::default().with_state_dir(moved.clone());
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire_with(&aws, &TestClock::default(), false, &reach);
+    assert_eq!(
+        result.unwrap_err().message,
+        format!(
+            "agentspace: The lease state file {} cannot be read: the file does not exist.",
+            moved.join("leases.json").display()
+        )
+    );
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert!(!moved.exists(), "No state folder is made for the refusal");
+}
+
+#[test]
+fn a_lease_state_file_that_vanishes_under_the_lock_is_refused_there() {
+    // Pin P24: the re-read under the lock refuses a file gone since the lockless check. Another
+    // holder of the lock removes the file before it lets go, so the file is there for the check
+    // and gone for the read.
+    let w = World::new("retire-leases-vanish", LINUX_ARM64);
+    let state_dir = w.state_dir();
+    let path = state_dir.join("leases.json");
+    let held = agentspace_state::lock(&state_dir).unwrap();
+    let remover = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            std::thread::sleep(Duration::from_secs(2));
+            fs::remove_file(&path).unwrap();
+            drop(held);
+        }
+    });
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    remover.join().unwrap();
+    assert_eq!(
+        result.unwrap_err().message,
+        format!(
+            "agentspace: The lease state file {} cannot be read: the file does not exist.",
+            path.display()
+        )
+    );
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert_eq!(
+        w.record().and_then(|r| r.instance_type),
+        Some("m9g.xlarge".to_string()),
+        "The type is kept"
+    );
 }
 
 #[test]
@@ -1229,6 +1309,28 @@ fn the_hosts_lines_hashed_and_plain_are_removed_and_another_hosts_kept_byte_for_
     assert!(
         !w.known_hosts().with_file_name("known_hosts.old").exists(),
         "known_hosts.old is removed"
+    );
+}
+
+#[test]
+fn another_hosts_lf_line_keeps_its_content_and_its_line_ending_is_ssh_keygens() {
+    // Pin P23: the line ending of a kept line is ssh-keygen's to set, so an LF line keeps its
+    // content, and ends with LF or CRLF, whichever `-R` writes.
+    let w = World::new("retire-known-hosts-lf", LINUX_ARM64);
+    let scratch = w.home.path().join("keys");
+    fs::create_dir_all(&scratch).unwrap();
+    let alias = w.key.operator_alias();
+    let mine = public_key(&scratch, "mine");
+    let other = format!("agentspace-host.other {}", public_key(&scratch, "theirs"));
+    fs::write(w.known_hosts(), format!("{alias} {mine}\n{other}\n")).unwrap();
+
+    let aws = HookAws::new(vec![gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    let kept = fs::read_to_string(w.known_hosts()).unwrap();
+    assert!(
+        kept == format!("{other}\n") || kept == format!("{other}\r\n"),
+        "Another host's line keeps its content, its line ending ssh-keygen's"
     );
 }
 

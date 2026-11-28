@@ -207,6 +207,8 @@ pub(crate) struct FakeReach {
     pub(crate) fail: Vec<(String, String)>,
     /// The seam every platform gets, in place of `agentspace_platforms::for_platform`'s.
     pub(crate) seam: Option<StandinSeam>,
+    /// The lease state folder, in place of `<home>\.agentspace`, as `AGENTSPACE_STATE_DIR` moves it.
+    pub(crate) state_dir: Option<PathBuf>,
 }
 
 /// A stand-in for one platform's seam: its online grow, its remote command form and, when
@@ -329,6 +331,11 @@ impl FakeReach {
         self.seam = Some(seam);
         self
     }
+
+    pub(crate) fn with_state_dir(mut self, state_dir: PathBuf) -> Self {
+        self.state_dir = Some(state_dir);
+        self
+    }
 }
 
 /// A host of another platform than `linux/arm64`, as a keyed call records it: `key:<host name>`.
@@ -344,6 +351,11 @@ fn target_text(target: Target<'_>) -> String {
 }
 
 impl Reach for FakeReach {
+    fn lease_state_dir(&self, ctx: &Context) -> PathBuf {
+        self.state_dir
+            .clone()
+            .unwrap_or_else(|| ctx.home.join(".agentspace"))
+    }
     fn push(
         &self,
         _ctx: &Context,

@@ -221,14 +221,25 @@ fn take_run_lock(home: &Path, key: &HostKey) -> Result<RunLock, Failure> {
     }
 }
 
-/// Steps 4 and 5: the lease state lock, waited for up to its 30 seconds, with `provision`'s step
-/// 4.1's two messages; the lease state file read whole under it, a missing file refused as the
-/// guard refuses it (pin P19); a live lease of the project on the platform refused; then, within
-/// the same hold, `hosts.lock`, and the record's `instance_type` removed. `hosts.lock` is released
-/// first, then the lease state lock (pins P3 and P16).
+/// Steps 4 and 5: a lockless check that the lease state file exists, a missing one refused as the
+/// guard refuses it, with no lock taken, so the refusal leaves no `leases.lock` and no state folder
+/// behind (pins P19 and P24); the lease state lock, waited for up to its 30 seconds, with
+/// `provision`'s step 4.1's two messages; the lease state file read whole under it, refused there
+/// too when it vanished meanwhile; a live lease of the project on the platform refused; then,
+/// within the same hold, `hosts.lock`, and the record's `instance_type` removed. `hosts.lock` is
+/// released first, then the lease state lock (pins P3 and P16).
 fn refuse_a_live_lease_then_remove_the_type(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
+    if matches!(
+        fs::metadata(state_dir.join("leases.json")),
+        Err(e) if e.kind() == ErrorKind::NotFound
+    ) {
+        return Err(fail(status::unreadable_message(
+            &state_dir,
+            "the file does not exist",
+        )));
+    }
     let lease_lock = take_lease_lock(&state_dir)?;
     let now = status::unix_seconds(parts.clock.utc_now());
     let view = status::read_leases(&state_dir, now)

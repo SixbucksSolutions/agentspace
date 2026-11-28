@@ -4613,7 +4613,11 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
      the guard's message, `agentspace: The lease state file <path> cannot be read: <reason>.`, and
      `the file does not exist` for a missing file ([guard](#guard), step 3; pin P19): **a missing
      file is not "no leases" here**, as it is not for the guard, since a laptop that lost its
-     `leases.json` MUST NOT cost a working agent its host's disk.
+     `leases.json` MUST NOT cost a working agent its host's disk. **`retire` MUST check that the
+     file exists before it takes the lease state lock, without the lock**, and refuse a missing
+     file then, so that the refusal leaves no `leases.lock` and no state folder behind; **it MUST
+     read the file again under the lock**, and refuse there too a file that has vanished since
+     (architect, 2026-11-28, for v0.12-T06, pin P24).
    - **Only the leases of that one state folder count**, as for the guard ([What the guard can
      race](#what-the-guard-can-race)): a person who keeps leases under another state folder runs
      `retire` with it set.
