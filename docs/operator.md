@@ -4567,7 +4567,10 @@ system folder**, as `grow`'s `-GiB` check does, so each needs no file and starts
 #### Its steps
 
 **Every refusal D104 names comes before any call to AWS, and changes no file** (D104; pin P3): the
-box, the confirmation, a held `provision.lock` and a live lease. The first change is step 5's
+box, the confirmation, a held `provision.lock` and a live lease. **The one exception is step 3's**:
+a refusal at step 4 MAY leave the host's folder and its `provision.lock`, which step 3 makes when
+they are missing, as a `deploy` refused after it took its lock does (architect, 2026-11-28, for
+v0.12-T06, pin P25). The first change is step 5's
 removal of the record's `instance_type`, made only once all four have passed (pin P16). `<stack>`
 is the host's record's `stack`, and `<host alias>` its operator alias and host-key name,
 `agentspace-host.<host name>` ([A host's platform and its names](#a-hosts-platform-and-its-names)).
@@ -4608,7 +4611,8 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
      `retire`**, exit 1, with
      `agentspace: Project '<project>' has a live lease on <platform>, so its host '<host name>' is not retired.`
      (pins P3 and P21), which names the project as `'<project>'` on every platform and the host by
-     its host name. It releases the lease state lock and changes no file.
+     its host name. It releases the lease state lock and changes no file, but for step 3's folder and
+     lock when that step made them (pin P25).
    - **A lease state file that is missing, cannot be read or is not valid refuses `retire`** with
      the guard's message, `agentspace: The lease state file <path> cannot be read: <reason>.`, and
      `the file does not exist` for a missing file ([guard](#guard), step 3; pin P19): **a missing
@@ -4784,7 +4788,7 @@ rerun after a success has nothing to retire.
 
 | Failure | What it leaves | A rerun |
 |---|---|---|
-| Any refusal of the command line, steps 2 to 4, or a lock or write failing at step 5 | Nothing changed, the host and its files as they were | Runs whole, once the cause is gone |
+| Any refusal of the command line, steps 2 to 4, or a lock or write failing at step 5 | Nothing changed, the host and its files as they were, but for the host's folder and `provision.lock` when step 3 made them and step 4 refused (pin P25) | Runs whole, once the cause is gone |
 | Step 6 or 7 failing, a sign-in that has expired included, or step 6's `_IN_PROGRESS` refusal | The stack as it was; the record without its `instance_type` (step 5), every file kept. A lease made meanwhile answers `pending`, and its run records the type again: that costs one run (pin P16) | Reads the stack again and deletes it |
 | Step 8's `DELETE_FAILED`, its other status, its deadline, or a failed check | The stack `DELETE_FAILED` or still being deleted; the record without its type, every file kept | Step 6 finds `DELETE_FAILED` and asks the delete again, which CloudFormation tries again; or finds `DELETE_IN_PROGRESS` and waits; or finds it gone and goes to step 9 |
 | Step 9 failing at a file | The stack gone; the files before that one removed; the record kept | Step 6 finds no stack, and step 9 removes the rest |

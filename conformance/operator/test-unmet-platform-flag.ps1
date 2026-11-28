@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 $script:PfHelp = @{}
 # top (operator.md lines 2223 to 2267)
 $script:PfHelp['top'] = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
@@ -67,10 +67,12 @@ Commands:
   grow       Grow a host's disk by -GiB (default 2), and its filesystem with it
   guard      Stop every running host no live lease explains, after a
              15-minute grace, and send each running host its lease horizon
+  retire     Destroy a host for good: its stack, its disk, its record and
+             its laptop files
 
 Parameters:
   -Host <project>  The project whose host to act on (default: the box);
-                   provision needs it, and ca and guard take none
+                   provision and retire need it, and ca and guard take none
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
@@ -80,6 +82,8 @@ Parameters:
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
+  -Confirm <host name>
+                   For retire: the host's name, typed out
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
