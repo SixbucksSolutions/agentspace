@@ -140,6 +140,7 @@ line's text after `Status:`, without its full stop.
 - [D100. v0.12's done-when is shown by a Windows spike first and a live check per platform, with Terry's yes for their instance hours](#d100-v012s-done-when-is-shown-by-a-windows-spike-first-and-a-live-check-per-platform-with-terrys-yes-for-their-instance-hours): Decided
 - [D101. v0.12 is twenty-three stories in five turns: specs and the spike, foundations, programs, conformance, install and live](#d101-v012-is-twenty-three-stories-in-five-turns-specs-and-the-spike-foundations-programs-conformance-install-and-live): Decided
 - [D102. #0268 is folded into v0.12's T04](#d102-0268-is-folded-into-v012s-t04): Decided
+- [D103. #0271 is folded into v0.12's T05 as E0.12-T05-S03](#d103-0271-is-folded-into-v012s-t05-as-e012-t05-s03): Decided
 
 ## The interface
 
@@ -5216,6 +5217,36 @@ the card is folded whole into its epic's description and archived; #0051 and E0.
 - **D101's plan changes with it**: T04-S05's peak goes from 3 to 4, so T04's from 9 to 10, with 11
   agents at once; its budget is unchanged. `docs/plans/v0.12.json` and #0051's plan block change
   together.
+
+### D103. #0271 is folded into v0.12's T05 as E0.12-T05-S03
+
+**Decided, Terry, 2026-11-28**: "Fold into v0.12", on the architect's placement during v0.12-T05's
+resumed run. T05-S02's live check found that no new `windows/amd64` host can become ready.
+`box/windows/install.ps1`'s step 1, and `bootstrap.ps1` at its line 151, install PowerShell 7 from
+the newest GitHub release's x64 MSI. Release 7.7.0 (2026-11-10) ships none, so the install exits 1
+and `sync` fails at its install row (#0271). As D102 did with #0268, the card is folded whole into
+#0051's description and archived. The new story `references` it.
+
+| Card | Epic | Where in it |
+|---|---|---|
+| #0271: install.ps1 and bootstrap.ps1 cannot install PowerShell 7 | v0.12 (#0051) | E0.12-T05-S03, a new story in T05: the fix in `box/windows/`, its tests and operator.md's text |
+
+- **The fix pins a version.** PowerShell 7 is installed from a release named in the host agent's own
+  files, with its SHA-256 checked before the install, never "the newest release's MSI". operator.md's
+  Windows hosts section says how that version is chosen and moved. The story's implementer proposes
+  the version and the mechanism as pins, and the architect rules them.
+- **D100's `windows/amd64` check is not met until a new host's first provisioning run reaches
+  `ready` with no hand step**, on the installed build carrying S03's fix. T05-S02's run of
+  2026-11-28 went past the failure only with PowerShell 7 installed by hand (T05's pin P11). It is
+  recorded as that, not as the product passing.
+  - The clean rerun waits for S03's merge and its install.
+  - It needs a host with no PowerShell 7. That means replacing T05-S02's test host. The architect
+    brings that step to Terry before it is taken.
+- **D101's plan changes with it:** T05 gains S03, an implementer and a reviewer, peak 1. T05's peak
+  goes from 3 to 4, so 5 agents at once; its budget is unchanged. `docs/plans/v0.12.json` and
+  #0051's plan block change together.
+- **#0272**, the two smaller Windows defects found beside it (`sync`'s "Copying box/system" message
+  and a 5.1 login shell's CLIXML stderr), is not folded by this decision. Terry's word places it.
 
 ## Keys
 
