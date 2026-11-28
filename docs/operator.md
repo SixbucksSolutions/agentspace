@@ -6452,7 +6452,8 @@ and the bootstrap's PowerShell 7 row ([The tools](#the-tools)) install it this w
 - **A download that fails, a release with no such asset among them, MUST install nothing, and its
   error MUST name the version and the URL it tried** (architect, 2026-11-28, for v0.12-T05):
   `PowerShell-<version>-win-x64.msi could not be downloaded from release v<version>, <url>: <the download's own error>`,
-  `<url>` the MSI's URL above. The script then reports it and exits 1, as the next bullet says.
+  `<url>` the MSI's URL above. Each script then reports it in its own form, as "Each error goes out
+  in its script's own form" below says.
 - **Then `C:\Windows\System32\msiexec.exe`, by its full path**, runs
   `/i <file> /quiet /norestart ALLUSERS=1 ADD_PATH=1 USE_MU=0 ENABLE_MU=0`. An exit other than 0 or
   3010 is `msiexec exited <code> installing PowerShell-<version>-win-x64.msi from release v<version>`,
@@ -6477,7 +6478,7 @@ host** (architect, 2026-11-28, for v0.12-T05):
   against a download of the asset before the change is made. It MUST NOT be a hash computed only from
   a download, which would pin whatever that download held.
 - **The version and the digest MUST move together, in both files**, in one commit, the digest
-  the one the bullet above takes. **`box/windows/tests/test-agentspace-files.ps1` MUST be run with
+  the one the bullet above takes, and this section's version and example URL move with them. **`box/windows/tests/test-agentspace-files.ps1` MUST be run with
   the change**, and pass, before its pull request is merged: it fails when the two files'
   constants or their functions differ (E0.12-T05-S03).
 - **A moved pin is not shown working until a new host's first provisioning run reaches `ready`**

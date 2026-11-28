@@ -381,6 +381,12 @@ try {
       Assert-Wt ($it -ceq $bt) ('{0} MUST be text for text the same in install.ps1 and bootstrap.ps1' -f $f)
     }
   }
+  Test-WtCase 'PowerShell 7 (pin): Install-AgentspacePowerShell7 names no URL, msiexec or pwsh.exe of its own, so the run cases reach only their stand-ins' {
+    $ft = Get-WtFunctionText -Ast (Get-WtScriptAst -Name 'install.ps1') -Name 'install.ps1' -Function 'Install-AgentspacePowerShell7'
+    Assert-Wt (-not ($ft -match '(?i)https?:')) 'Install-AgentspacePowerShell7 MUST take the release base as a parameter and hold no URL of its own'
+    Assert-Wt (-not ($ft -match '(?i)msiexec\.exe')) 'Install-AgentspacePowerShell7 MUST take msiexec''s path as a parameter'
+    Assert-Wt (-not ($ft -match '(?i)pwsh\.exe')) 'Install-AgentspacePowerShell7 MUST take pwsh.exe''s path as a parameter'
+  }
   Test-WtCase 'PowerShell 7 (pin): install.ps1 calls it once, with its constants and msiexec by full path, only when pwsh.exe is missing, and fails by its own message' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $call = Get-WtPinCall -Ast $ast -Name 'install.ps1'
