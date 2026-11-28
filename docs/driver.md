@@ -1337,6 +1337,11 @@ applies, and by nothing else:**
   passes no type and the host is not resized under it. **Wholly after**, the record has no type
   until the run's read-back writes the type the host has, so the `create` answers `pending` by
   row 2, or, once the type is written, is placed on a host already at it.
+- **A record with no `instance_type` answers row 2, and from v0.12-T06 `agentspace-operator
+  retire` relies on it** (D104; [operator.md, retire](operator.md#retire), step 5; architect,
+  2026-11-28, for v0.12-T06, pin P16): it removes the record's type under the lease state lock
+  before it deletes the host's stack, so a `create` made during the delete answers `pending` by
+  row 2, never `ready` by row 3, and the run it would start finds `provision.lock` held.
 - **Row 6 resizes a host, in either direction, only while nothing holds it** (D66): a larger
   host is resized down when no live `ready` lease holds it, so a host left at `xl` by one turn does
   not cost four times `m`'s rate for every lease after it. **A host in its grace after its last
@@ -1711,7 +1716,9 @@ host that was never `ready` as `failed`, and on a host that was `ready` it logs 
 leaves it `ready`. Once 5 minutes have passed since its last start, the run is started again: for a
 host that is not `ready`, by a later `create` or `get` of the project, and for a `ready` one, by a
 later `get` of a lease that is still `pending`. A caller that gives up releases the lease, and the
-host is kept (D25).
+host is kept (D25). **The driver never removes a host or its record**: from v0.12-T06 only a
+person's `agentspace-operator retire`, or the architect's with Terry's yes for that host, removes
+one, never the box (D104; [operator.md, retire](operator.md#retire)).
 
 **A run that placed everything records its success, and the next start is then at once** (D77;
 architect, 2026-11-24, for v0.10-T01, pins P22 and P23):

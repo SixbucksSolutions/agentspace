@@ -377,7 +377,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\id_ed25519-cert.pub` | [The operator's certificate](#the-operators-key-and-certificate) for that host, key ID `operator-<host name>`, one hour | Every operator command that names a host other than the box, `status -Host` included, and every one that connects through the host's operator alias, but `retire` | `ssh` | Replaced by the next command's; `retire` |
 | `...\hosts\<host name>\sign-<hex>.pub`, `sign-<hex>-cert.pub` | Signing's temporary files | The same | None | At once; one a killed command left, by `retire` |
 | `...\hosts\<host name>\provision.log` | [The provisioning run's log](#the-provisioning-runs-log) | `provision`, which opens it for append as its first step, creating it if it is missing, and writes every line there, its own lines alone (architect, 2026-11-21, for v0.07-T03); never the driver | People | `retire` |
-| `...\hosts\<host name>\provision.lock` | [The provisioning run's lock](#the-provisioning-runs-lock) | `provision`, for the run's life; from v0.09 a person's `deploy`, for its life (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, for its life (D104); the driver, which only tries it | None; it is held, not read | `retire`, as it releases it |
+| `...\hosts\<host name>\provision.lock` | [The provisioning run's lock](#the-provisioning-runs-lock) | `provision`, for the run's life; from v0.09 a person's `deploy`, for its life (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, for its life (D104); the driver, which only tries it | None; it is held, not read | `retire`, once it has released it (pin P17) |
 | `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host but the box | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
@@ -1142,8 +1142,9 @@ about, leaving every other record's members and values as it read them. The writ
 - **From v0.12-T06, `agentspace-operator retire`** (D104; [operator.md, retire](operator.md#retire)):
   under this lock, within the lease state lock, it removes the host's record's `instance_type`
   once no live lease of its project on its platform exists, so that no lease is placed `ready` on a
-  host whose stack it deletes ([The instance type](#the-instance-type); its step 5, N1, open for
-  the architect); then, once the stack is gone and the host's laptop files are removed, it removes
+  host whose stack it deletes ([The instance type](#the-instance-type); its step 5; architect,
+  2026-11-28, for v0.12-T06, pin P16); then, once the stack is gone and the host's laptop files
+  are removed, it removes
   the whole record, under this lock alone, changing no other record (its step 10). **It is the one
   writer that removes a record, and it never removes the box's**, which it refuses, so a valid file
   keeps its one `agentbox` record (rule 3).
@@ -1400,10 +1401,15 @@ pins P11, P26 and P30):
   run, a resize included
   ([operator.md, deploy](operator.md#deploy); [operator.md, provision](operator.md#provision)).
   Nothing else changes it (architect, 2026-11-23, for v0.09-T01, pin P12), **but from v0.12-T06
-  `agentspace-operator retire`, which only removes it**, under the lease state lock and this
-  registry's lock, once no live lease holds the host, so that place answers a lease of a host whose
-  stack it deletes `pending` and never `ready` (D104; [operator.md, retire](operator.md#retire),
-  step 5; N1, open for the architect). Below, **a run's
+  `agentspace-operator retire`, which only removes it**, in the same hold of the lease state lock
+  in which it found no live lease of the host's project on its platform, with this registry's lock
+  taken inside it, and before any call to AWS (D104; [operator.md, retire](operator.md#retire),
+  step 5; architect, 2026-11-28, for v0.12-T06, pin P16). **Why:** the EC2 driver's place answers
+  a lease whose size the host's type meets exactly `ready`, whether or not a run holds the host's
+  `provision.lock` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 3; D66), so with
+  the type kept a `create` made during the stack's delete would get a lease placed `ready` on a host
+  being deleted; with no type it answers row 2's `pending`, and the run it would start finds
+  `provision.lock` held. Below, **a run's
   deploy step** is a provisioning run's, and **a person's `deploy`** is every other `deploy`, run
   by hand, with `-InstanceType` or without.
 - **Its value comes only from the stack after `cloudformation deploy` succeeds**: the
@@ -2291,7 +2297,8 @@ it** (D47, D55, D91; architect, 2026-11-26, for v0.12-T01, pin P12):
 name ([A host's platform and names](#a-hosts-platform-and-names)). It never holds the box's
 key: the operator reaches the box through the user's own `agentspace` entry and writes no operator
 alias for it ([operator.md](operator.md)), and the box's lease aliases never read it.
-- **Written by `ssh`, never by agentspace.** The first connection through a host's operator alias,
+- **Written by `ssh`, never by agentspace, but for `retire`'s removal of a retired host's lines**
+  (D104; below). The first connection through a host's operator alias,
   which accepts a new key (`StrictHostKeyChecking accept-new`), makes ssh add the host's key under
   `agentspace-host.<host name>`, creating the file if it is missing
   ([A host's operator alias](#a-hosts-operator-alias)). A provisioning run connects that way before
@@ -2300,19 +2307,24 @@ alias for it ([operator.md](operator.md)), and the box's lease aliases never rea
   lease alias for that host, which name it by its full path
   ([A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box)).
   Those aliases check strictly, so a lease alias whose host's key is not there is refused by ssh.
-- **agentspace MUST NOT read, write, move or remove it, but `agentspace-operator retire`**, and
-  its format is OpenSSH's. Nothing in agentspace causes ssh to write the user's
+- **agentspace MUST NOT read, write, move or remove it, with one exception, for
+  `agentspace-operator retire` alone** (D104; architect, 2026-11-28, for v0.12-T06, pin P6), which
+  the next rule bounds. Its format is OpenSSH's. Nothing in agentspace causes ssh to write the
+  user's
   `%USERPROFILE%\.ssh\known_hosts` for a host that is not the box: every alias agentspace writes
   for such a host names this file.
 - **From v0.12-T06, `retire` removes the lines of the host it retires, and nothing else** (D104;
-  pin P6 (b), architect's to rule; [operator.md, retire](operator.md#retire), step 9). It MUST do
-  so only through `ssh-keygen.exe`, never by reading or rewriting the file itself: `ssh-keygen -F
-  agentspace-host.<host name> -f <its full path>` to learn whether the file holds a line for the
-  host, then, only when it does, `ssh-keygen -R` with the same two arguments, which removes every
-  such line, hashed or plain, and keeps the file as it was as `known_hosts.old` beside it. **Then
-  `retire` removes `known_hosts.old` when it is there**, whoever left it. A missing `known_hosts` is
-  left missing, and no program is started for it. `retire` never touches another host's line, and
-  never creates the file.
+  architect, 2026-11-28, for v0.12-T06, pins P6 and P18; [operator.md, retire](operator.md#retire),
+  step 9). It MUST do so only through the real `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`,
+  started by that full path through no seam, never by reading or rewriting the file itself. **It
+  checks that the file exists first**, since `ssh-keygen -F` on a missing file exits 255: a
+  missing `known_hosts` is left missing, and no program is started for it. Otherwise it runs
+  `ssh-keygen -F agentspace-host.<host name> -f <its full path>`, which exits 0 when the file holds
+  a line for the host and 1 when it holds none, then, only when it holds one, `ssh-keygen -R` with
+  the same two arguments, which removes every such line, hashed or plain, and keeps the file as it
+  was as `known_hosts.old` beside it. **Then `retire` removes `known_hosts.old` when it is there**,
+  whoever left it and whether or not this run started `-R`. `retire` never touches another host's
+  line, and never creates the file.
 - **Two writers can meet here** (D104): ssh, adding a new host's key as its first connection
   through an operator alias accepts it, and `retire`'s `ssh-keygen -R`, which writes the whole
   file anew and renames it into place. A line ssh adds between `-R`'s read and its rename is lost;
@@ -2636,13 +2648,15 @@ own folder, and every rule of this section binds each. It holds:
   files their sections name, **but by `agentspace-operator retire`** (D104). A provisioning run is
   started with no files of its own
   ([The provisioning run's start](#the-provisioning-runs-start)). **A record need not have a
-  folder**: a record whose first run was never started, or whose folder a person removed, has none.
+  folder**: a record whose first run failed to start, or whose folder a person removed, has none
+  (architect, 2026-11-28, for v0.12-T06, pin P14).
 - **From v0.12-T06, `retire` removes a retired host's folder** ([operator.md,
   retire](operator.md#retire), steps 9 and 11): holding the host's `provision.lock`, it removes
   every file the table above names and every temporary file their sections name (`sign-<hex>.pub`,
-  `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`), but the lock; then it removes the lock
-  file as it releases the lock, and then the folder, **only when it is empty**. **Any other file is
-  a person's, and `retire` leaves it**, and the folder with it (N6, open for the architect).
+  `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`), but the lock; then it releases the
+  lock, removes the lock file, and then removes the folder, **only when it is empty** (architect,
+  2026-11-28, for v0.12-T06, pin P17). **Any other file is a person's, and `retire` leaves it**,
+  and the folder with it, with a `Left` line, not a failure (pin P20).
   `hosts\` itself is never removed. **The box's folder, `hosts\swimcoach\`, is never removed**,
   since `retire` refuses the box.
 - **`AGENTSPACE_STATE_DIR` does not move it**, nor any file in it ([What moves which
@@ -2885,13 +2899,16 @@ host of a project has its own, so a run on one platform's host never holds anoth
   - **From v0.12-T06 `agentspace-operator retire` takes it as a person's `deploy` does**, creating
     the folder and the file when they are missing, after its command line's checks and its host's
     lookup and before any call to AWS or any file write, and holds it for its whole life (D104;
-    pin P3, architect's to rule; [operator.md, retire](operator.md#retire), step 3). A `retire` that
-    finds it held makes no call to AWS, writes no file and exits 1 with its own message. **It
-    removes the file as it releases the lock**, by holding it open with delete access as well and
-    marked to be deleted when its handle closes, so no other program can take the lock between the
-    release and the removal (pin P5, architect's to rule, which removes the file after the release;
-    N11, open for the architect). For a host with no record, `retire` takes it only when the folder
-    exists, never creating the folder, as the guard tries it.
+    architect, 2026-11-28, for v0.12-T06, pins P3 and P14; [operator.md,
+    retire](operator.md#retire), step 3). A `retire` that finds it held makes no call to AWS,
+    writes no file and exits 1 with its own message. **At its end it releases the lock, then
+    removes the file** (pin P17), and then the host's folder when it is empty. **A removal refused
+    because another program has the file open by then**, a run or a `deploy` of a new host of the
+    same name that took the lock once it was released, **leaves the file**, with a `Left` line, and
+    is not a failure: that program holds the lock as if `retire` had never removed anything. So the
+    file is taken and opened exactly as before v0.12-T06, and no program that takes it is changed
+    for `retire` (pin P17). For a host with no record, `retire` takes it only when the folder
+    exists, never creating the folder, as the guard tries it (pin P14).
   - **The driver tries it, and releases it at once if it got it**, only to learn whether a run is
     running ([driver.md](driver.md#check_pending)).
   - **A failure to open it other than its being held**, such as access denied, or a folder at its
@@ -3729,13 +3746,15 @@ stay `pending`.
   behavior to copy (#0041, point 1).
 - **`create` holds it through the whole of issuing**, the CA check and signing included, which
   makes a concurrent `renew` or `release` wait ([lease-api.md Q11](lease-api.md#open-questions)).
-- **From v0.12-T06 `agentspace-operator retire` takes it too, once** (D104; pin P3, architect's to
-  rule), waiting for it as a lease command does, and holds it from before it reads the state file
+- **From v0.12-T06 `agentspace-operator retire` takes it too, once** (D104; architect,
+  2026-11-28, for v0.12-T06, pins P3 and P16), waiting for it as a lease command does, and holds
+  it from before it reads the state file
   until it has decided that no live lease of its host's project on its platform exists and, under
   [the host registry lock](#the-host-registry-lock) taken within it, removed the host's record's
   `instance_type`; it releases it before any call to AWS, and never writes the state file under it
   ([operator.md, retire](operator.md#retire), steps 4 and 5). Its failures are `provision`'s deploy
-  step's messages for this lock, and change no file.
+  step's messages for this lock, and change no file. A state file that is missing, cannot be read
+  or is not valid refuses `retire` as it refuses the guard, never read as no leases (pin P19).
 - **`get` and `list` MUST NOT take it, and the keeper, the ProxyCommand, the guard and
   `status -All` MUST NOT take it either** (the guard and `status -All` from v0.08; architect,
   2026-11-21, for v0.08-T01, pin P18).
@@ -3869,7 +3888,7 @@ never waits for the other's lock.
 | A guard run, and `create`, `renew`, `release` or a provisioning run's `place_pending` | The guard reads the lease state file without its lock, so it sees it as it was before a change or as it is after, never part of either ([Replacing a file](#replacing-a-file)), and never makes a change wait. A lease created or released an instant after the guard read the file is seen by the next run, about 5 minutes later, while a keeper runs ([keeper.md, When the keeper starts it](keeper.md#when-the-keeper-starts-it)) |
 | A guard run, and a provisioning run on a host | The guard tries the host's [provisioning run's lock](#the-provisioning-runs-lock) and releases it at once, and what it does when the lock is held is operator.md's ([operator.md, guard](operator.md#guard)). It never waits for the run, and the run never waits for the guard |
 | A guard run, and the keeper | The keeper tries the guard's lock and releases it at once. A guard a person starts during that try finds it held and exits 0, and the next run does the work (the keeper's try is a hint, [The guard's lock](#the-guards-lock)). Neither waits for the other |
-| `agentspace-operator retire`, and a `create` or `get` of a lease of the same host (v0.12-T06) | They wait for each other at the lease state lock, which `retire` holds while it reads the leases and removes the record's `instance_type` (D104; N1, open for the architect). **A `create` wholly before** has its lease in the file `retire` reads, which is live, so `retire` is refused and changes nothing. **A `create` wholly after** finds the record with no type and answers `pending` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2), never `ready` on a host whose stack is being deleted; its run, which the driver tries to start, finds `provision.lock` held and is not started. Once `retire` has removed the record and released the lock, that lease's next `create` or `get` finds no record and, for a project the project list approves on the platform, adds one and starts the run that makes a new host |
+| `agentspace-operator retire`, and a `create` or `get` of a lease of the same host (v0.12-T06) | They wait for each other at the lease state lock, which `retire` holds while it reads the leases and removes the record's `instance_type` (D104; architect, 2026-11-28, for v0.12-T06, pin P16). **A `create` wholly before** has its lease in the file `retire` reads, which is live, so `retire` is refused and changes nothing. **A `create` wholly after** finds the record with no type and answers `pending` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2), never `ready` on a host whose stack is being deleted; its run, which the driver tries to start, finds `provision.lock` held and is not started. Once `retire` has removed the record and released the lock, that lease's next `create` or `get` finds no record and, for a project the project list approves on the platform, adds one and starts the run that makes a new host |
 | `retire`, and a provisioning run, a person's `deploy` or a second `retire` of the same host (v0.12-T06) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs, and the second is refused at once, with no wait and before any call to AWS (D104). The guard leaves the host while `retire` holds it, as for a run ([operator.md, guard](operator.md#guard)) |
 | `retire`, and another operator command that names the same host, such as `status -Host` or `up -Host` (v0.12-T06) | Such a command does not take `provision.lock`, so it runs. **Before `retire` removes the record**, it can write the host's alias, key and certificate again after `retire` removed them; `retire` then removes the record, and the files are left with no record, which a second `retire` removes ([operator.md, retire](operator.md#retire), its host with no record). **After**, it finds no record and fails with the no-host message, writing nothing. A command that connects to the host while its stack is deleted fails as for an instance that is gone |
 | `retire`, and an ssh that adds another host's key to agentspace's known-hosts file (v0.12-T06) | `retire`'s `ssh-keygen -R` writes the whole file anew and renames it into place, and nothing locks the file, so a line the ssh adds in between is lost. That host's next connection through its operator alias accepts the key again (`accept-new`), and until then its lease aliases are refused ([Agentspace's host keys](#agentspaces-host-keys)) |
