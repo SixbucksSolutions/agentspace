@@ -141,6 +141,7 @@ line's text after `Status:`, without its full stop.
 - [D101. v0.12 is twenty-three stories in five turns: specs and the spike, foundations, programs, conformance, install and live](#d101-v012-is-twenty-three-stories-in-five-turns-specs-and-the-spike-foundations-programs-conformance-install-and-live): Decided
 - [D102. #0268 is folded into v0.12's T04](#d102-0268-is-folded-into-v012s-t04): Decided
 - [D103. #0271 is folded into v0.12's T05 as E0.12-T05-S03](#d103-0271-is-folded-into-v012s-t05-as-e012-t05-s03): Decided
+- [D104. A host is retired by the operator, and v0.12 gains T06 and T07 for the clean Windows rerun](#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun): Decided
 
 ## The interface
 
@@ -5247,6 +5248,50 @@ and `sync` fails at its install row (#0271). As D102 did with #0268, the card is
   #0051's plan block change together.
 - **#0272**, the two smaller Windows defects found beside it (`sync`'s "Copying box/system" message
   and a 5.1 login shell's CLIXML stderr), is not folded by this decision. Terry's word places it.
+
+### D104. A host is retired by the operator, and v0.12 gains T06 and T07 for the clean Windows rerun
+
+**Decided, architect, 2026-11-28, on Terry's word**: "Whatever you recommend is fine". The architect
+recommended replacing T05-S02's Windows test host rather than reusing it.
+
+**The problem:** D103's clean rerun needs a `windows/amd64` host with no PowerShell 7, and
+agentspace has no way to remove a host. A host's stack, its record in the host registry and its
+laptop files have only ever been made, never removed. Reusing the host, by uninstalling PowerShell 7
+by hand, would show the fix's code but not a first boot, which D103 asks for.
+
+**The decision:** `agentspace-operator retire -Host <project> -Platform <os/arch> -Confirm <host name>`
+removes one host. Its shape:
+- **What it removes:**
+  - the host's stack, by CloudFormation's delete, waited on to the end, which removes its instance
+    and its root volume;
+  - its record in the host registry, under `hosts.lock`;
+  - its laptop files: the folder `hosts\<host name>\`, its operator alias, and its `known_hosts`
+    entry.
+- **It refuses before any AWS call:**
+  - the box (`agentbox`);
+  - a host with a live lease of its project on its platform;
+  - a host whose `provision.lock` is held;
+  - a `-Confirm` that is not the host's name, byte for byte.
+- **It is idempotent:** a record whose stack is gone is removed with its files, and a host with no
+  record answers that there is nothing to retire.
+- **It is a person's command, or the architect's with Terry's yes for that host,** since it destroys
+  the host's disk. No agentspace program runs it by itself, and the guard never does.
+- **Its exact messages, its order and its failures** are the T06 story's to write into operator.md,
+  under pins the architect rules, before any code.
+
+**The turns:**
+
+| Turn | Story | What | Peak | Budget |
+|---|---|---|---|---|
+| T06 | E0.12-T06-S01 | `retire`: operator.md's text, the code in the operator, crate tests, and its conformance file | 2 | 3.5 h |
+| T07 | E0.12-T07-S01 | The install of `main`'s build, `retire` of T05-S02's Windows test host, and D103's clean rerun: a new `windows/amd64` host's first provisioning run reaching `ready` with no hand step, its tools answering over the alias, and the guard's stop | 1 | 2 h |
+
+- **T07 needs no step of Terry's** but the AWS sign-in. T05-S02 already showed his sign-ins and the
+  desktop-app session, with P11's workaround. On a clean pass, #0267 moves to Ready For Review on
+  T07's record.
+- **The release's budget goes from 21.5 hours to 27**, and the instance hours stay inside Q20's 5 for
+  `windows/amd64`: 1.467 are used, and T07 asks about 1.
+- **`docs/plans/v0.12.json` and #0051's plan block change together.**
 
 ## Keys
 
