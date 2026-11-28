@@ -161,6 +161,7 @@ fn request(command: Command) -> Request {
         instance_type: None,
         quiet: false,
         platform: agentspace_hosts::LINUX_ARM64.to_string(),
+        confirm: None,
     }
 }
 

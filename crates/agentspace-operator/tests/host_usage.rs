@@ -261,15 +261,16 @@ fn usage_errors_found_while_reading_come_before_every_host_check() {
 }
 
 #[test]
-fn the_command_list_in_the_missing_and_unknown_command_messages_names_all_ten() {
-    // v0.08 adds `guard` (operator.md, Usage errors; guard_command_line.rs has the same two).
+fn the_command_list_in_the_missing_and_unknown_command_messages_names_all_eleven() {
+    // v0.08 adds `guard`, and v0.12-T06 `retire` (operator.md, Usage errors; guard_command_line.rs
+    // has the same two).
     assert_failure::<&str>(
         &[],
-        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.",
+        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.",
     );
     assert_failure(
         &["bogus"],
-        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.",
+        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.",
     );
 }
 

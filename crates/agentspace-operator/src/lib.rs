@@ -7,7 +7,8 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the ten commands; [`Command::name`] is operator.md's spelling.
+//! - [`Command`] names the eleven commands, `retire` last from v0.12-T06 (D104);
+//!   [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
 //! - [`context_from`] builds the pinned [`Context`] from an injectable variable lookup, or fails
@@ -46,6 +47,7 @@ mod commands;
 mod guard;
 mod help_text;
 mod reach;
+mod retire;
 mod say;
 mod status;
 #[cfg(test)]
@@ -380,8 +382,12 @@ mod tests {
         let no_root = "agentspace: SystemRoot is not set, so Windows' programs cannot be found.\n";
         for c in Command::ALL {
             // `provision` needs `-Host`, which a usage error would otherwise report first.
+            // `retire` needs `-Host` and `-Confirm` with the host's name (checks 4 and 7, and its
+            // own confirmation check), which come before the home too.
             let line: Vec<&str> = if c == Command::Provision {
                 vec![c.name(), "-Host", "agentspace"]
+            } else if c == Command::Retire {
+                vec![c.name(), "-Host", "agentspace", "-Confirm", "agentspace"]
             } else {
                 vec![c.name()]
             };

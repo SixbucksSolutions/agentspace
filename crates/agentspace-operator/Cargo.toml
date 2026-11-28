@@ -45,3 +45,9 @@ tempfile = { version = "=3.23.0", default-features = false }
 # dummy Bot credential. The versions agentspace-push's tests already use.
 sha2 = { version = "=0.10.9", default-features = false }
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+# `retire`'s pin P16 test (E0.12-T06-S01): a real EC2 driver place, made while retire's stack delete
+# is under way, against the record retire leaves, with a fake detached start. Each is already in
+# the build through agentspace-sync, so no new package is added.
+agentspace-driver-ec2 = { path = "../agentspace-driver-ec2" }
+agentspace-driver-api = { path = "../agentspace-driver-api" }
+agentspace-detach = { path = "../agentspace-detach" }

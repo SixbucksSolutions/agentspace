@@ -6,7 +6,9 @@
 //! read from left to right, the first usage error found among them reported (a missing command is
 //! found only once the whole line is read); then the two `-Alias` checks; then the five host checks,
 //! with v0.12's checks 1a, 3a and 4a each right after the check it mirrors (D91; pin P39 and P55 of
-//! v0.12-T01).
+//! v0.12-T01), and v0.12-T06's `retire` form of check 4 and its checks 6 and 7 (D104); then `grow`'s
+//! `-GiB` check; then `retire`'s own two checks, the box and the confirmation (operator.md, retire,
+//! its command line; pins P1, P2, P3 and P21 of v0.12-T06).
 
 use agentspace_hosts::{BOX_PROJECT, HostKey, LINUX_ARM64};
 
@@ -25,11 +27,13 @@ pub enum Command {
     Status,
     Grow,
     Guard,
+    /// From v0.12-T06 (D104): removes one host for good.
+    Retire,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 10] = [
+    pub const ALL: [Command; 11] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -40,6 +44,7 @@ impl Command {
         Command::Status,
         Command::Grow,
         Command::Guard,
+        Command::Retire,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -55,6 +60,7 @@ impl Command {
             Command::Status => "status",
             Command::Grow => "grow",
             Command::Guard => "guard",
+            Command::Retire => "retire",
         }
     }
 
@@ -90,6 +96,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Status) => help_text::STATUS,
         HelpLevel::Command(Command::Grow) => help_text::GROW,
         HelpLevel::Command(Command::Guard) => help_text::GUARD,
+        HelpLevel::Command(Command::Retire) => help_text::RETIRE,
     }
 }
 
@@ -115,6 +122,9 @@ pub struct Request {
     /// `linux/arm64` without it (D91). It is given only with `-Host`, so with no `-Host` it is
     /// always `linux/arm64`, and with `-Host`, `-Platform linux/arm64` is the same as none.
     pub platform: String,
+    /// `-Confirm`, as given: `retire`'s alone, which compares it byte for byte with the host's name
+    /// (D104; pins P1 and P2 of v0.12-T06). Every other command given it is refused by check 6.
+    pub confirm: Option<String>,
 }
 
 impl Request {
@@ -149,8 +159,7 @@ pub const DEFAULT_GIB: i32 = 2;
 /// The default `-Alias`.
 pub const DEFAULT_ALIAS: &str = "agentspace";
 
-const COMMANDS_TEXT: &str =
-    "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -158,6 +167,10 @@ const PROVISION_NEEDS_HOST: &str = "agentspace: provision needs -Host <project>.
 const INSTANCE_TYPE_APPLIES: &str = "agentspace: -InstanceType applies to deploy alone.";
 const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be given together.";
 const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
+const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
+const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire alone.";
+const RETIRE_NEEDS_CONFIRM: &str = "agentspace: retire needs -Confirm <host name>.";
+const BOX_NOT_RETIRED: &str = "agentspace: The box (agentbox) cannot be retired.";
 const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
 
 /// Which parameter an argument names, matched without regard to case.
@@ -168,6 +181,7 @@ enum Param {
     Host,
     InstanceType,
     Platform,
+    Confirm,
     Quiet,
     All,
 }
@@ -184,6 +198,8 @@ impl Param {
             Some(Param::InstanceType)
         } else if arg.eq_ignore_ascii_case("-Platform") {
             Some(Param::Platform)
+        } else if arg.eq_ignore_ascii_case("-Confirm") {
+            Some(Param::Confirm)
         } else if arg.eq_ignore_ascii_case("-Quiet") {
             Some(Param::Quiet)
         } else if arg.eq_ignore_ascii_case("-All") {
@@ -201,6 +217,7 @@ impl Param {
             Param::Host => "-Host",
             Param::InstanceType => "-InstanceType",
             Param::Platform => "-Platform",
+            Param::Confirm => "-Confirm",
             Param::Quiet => "-Quiet",
             Param::All => "-All",
         }
@@ -224,8 +241,8 @@ fn shown(arg: &str) -> String {
 }
 
 /// Which help a line that holds a help argument gets (gap FB-11): the line is read from left to
-/// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType` or `-Platform` is that
-/// parameter's value unless it is help, an
+/// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform` or `-Confirm`
+/// is that parameter's value unless it is help, an
 /// argument that starts with `-` and is not a value counts as a parameter, known or not, and the
 /// command is the first argument that is none of a parameter, a parameter's value and help.
 fn help_level(args: &[String]) -> HelpLevel {
@@ -319,6 +336,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut host: Option<String> = None;
     let mut instance_type: Option<String> = None;
     let mut platform: Option<String> = None;
+    let mut confirm: Option<String> = None;
     let mut quiet = false;
     let mut all = false;
     let mut seen_gib = false;
@@ -326,6 +344,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut seen_host = false;
     let mut seen_instance_type = false;
     let mut seen_platform = false;
+    let mut seen_confirm = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -338,6 +357,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Host => &mut seen_host,
                 Param::InstanceType => &mut seen_instance_type,
                 Param::Platform => &mut seen_platform,
+                Param::Confirm => &mut seen_confirm,
                 Param::Quiet => &mut quiet,
                 Param::All => &mut all,
             };
@@ -390,6 +410,8 @@ pub fn parse(args: &[String]) -> Parsed {
                         Ok(normalized) => platform = Some(normalized),
                         Err(message) => return Parsed::Failure(message),
                     },
+                    // Any argument, with no form of its own to check (operator.md, Command line).
+                    Param::Confirm => confirm = Some(value.clone()),
                     _ => alias = Some(value.clone()),
                 }
             }
@@ -453,12 +475,24 @@ pub fn parse(args: &[String]) -> Parsed {
     if command == Command::Provision && host.is_none() {
         return Parsed::Failure(PROVISION_NEEDS_HOST.to_string());
     }
+    // Check 4's `retire` form, from v0.12-T06 (D104; pins P1 and P21): `retire` never acts on the
+    // box by default.
+    if command == Command::Retire && host.is_none() {
+        return Parsed::Failure(RETIRE_NEEDS_HOST.to_string());
+    }
     // Check 4a.
     if platform.is_some() && host.is_none() {
         return Parsed::Failure(PLATFORM_NEEDS_HOST.to_string());
     }
     if instance_type.is_some() && command != Command::Deploy {
         return Parsed::Failure(INSTANCE_TYPE_APPLIES.to_string());
+    }
+    // Checks 6 and 7, from v0.12-T06 (D104; pins P1 and P21), after check 5, renumbering none.
+    if confirm.is_some() && command != Command::Retire {
+        return Parsed::Failure(CONFIRM_APPLIES.to_string());
+    }
+    if command == Command::Retire && confirm.is_none() {
+        return Parsed::Failure(RETIRE_NEEDS_CONFIRM.to_string());
     }
 
     // Then `grow`'s `-GiB` check (D61, #0164; operator.md, Command line): a value of 0 or less is a
@@ -474,6 +508,28 @@ pub fn parse(args: &[String]) -> Parsed {
         ));
     }
 
+    let platform = platform.unwrap_or_else(|| LINUX_ARM64.to_string());
+
+    // Then `retire`'s own two checks, by the command line alone, before the home and the system
+    // folder (operator.md, retire, its command line; pins P2, P3 and P21 of v0.12-T06): the box,
+    // then the confirmation, compared byte for byte with the host's name, with no trim and no case
+    // fold.
+    if command == Command::Retire
+        && let (Some(project), Some(given)) = (host.as_deref(), confirm.as_deref())
+    {
+        let key = HostKey::new(project, platform.as_str());
+        if key.is_box() {
+            return Parsed::Failure(BOX_NOT_RETIRED.to_string());
+        }
+        let name = key.host_name();
+        if given != name {
+            return Parsed::Failure(format!(
+                "agentspace: -Confirm '{}' is not the host's name, '{name}'; nothing was retired.",
+                shown(given)
+            ));
+        }
+    }
+
     Parsed::Run(Request {
         command,
         gib: gib.unwrap_or(DEFAULT_GIB),
@@ -483,7 +539,8 @@ pub fn parse(args: &[String]) -> Parsed {
         all,
         instance_type,
         quiet,
-        platform: platform.unwrap_or_else(|| LINUX_ARM64.to_string()),
+        platform,
+        confirm,
     })
 }
 
@@ -527,7 +584,7 @@ mod tests {
         assert!(matches!(p(&["STATUS"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
         );
     }
 
@@ -535,7 +592,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -626,7 +683,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -966,6 +1023,15 @@ mod tests {
         let mut lines = commands.lines();
         while let Some(line) = lines.next() {
             if line.starts_with("**Help") {
+                // The marker's paragraph MAY run over more than one line, as `retire`'s does: it
+                // ends at the first of its lines that ends with `:`, or `:**` for `**Help:**`.
+                let mut end = line;
+                while !(end.ends_with(':') || end.ends_with(":**")) {
+                    end = lines
+                        .next()
+                        .expect("the Help marker's paragraph ends with ':'");
+                    assert!(!end.is_empty(), "the Help marker's paragraph ends with ':'");
+                }
                 assert_eq!(lines.by_ref().find(|l| !l.is_empty()), Some("```"));
                 let mut block = String::new();
                 for body in lines.by_ref().take_while(|l| *l != "```") {
@@ -979,7 +1045,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, which is `Command::ALL`'s order.
+        // grow, guard and retire, which is `Command::ALL`'s order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
         }

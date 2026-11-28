@@ -1,0 +1,1642 @@
+//! `retire` against stand-ins (docs/operator.md, retire; D104): its command line, its refusals and
+//! their order, each `StackStatus` row, the delete's wait, the removals in their order, each
+//! failure part way and its rerun, the real `ssh-keygen` over a throwaway `known_hosts`, the alias
+//! that is not agentspace's, a host with no record, `-Quiet`, and pin P16's lease made while the
+//! stack is deleted.
+//!
+//! Every test runs in a throwaway home. The AWS CLI is a stand-in that answers from a script; the
+//! one program started for real is `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe`, against the
+//! throwaway home's files alone (pin P18).
+
+use super::*;
+use crate::testing::{FakeRemote, FakeSay, TempHome};
+use crate::{Outcome, Parsed, dispatch, parse};
+use agentspace_box::Clock;
+use agentspace_ca::CaEnv;
+use agentspace_hosts::{Host, HostState, Hosts, LINUX_ARM64, hosts_path};
+use agentspace_operator_api::{Context, SIGN_IN_MESSAGE};
+use serde_json::json;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+const PROJECT: &str = "demo";
+const WINDOWS: &str = "windows/amd64";
+const INSTANCE: &str = "i-0123456789abcdef0";
+
+// ---- The rig ------------------------------------------------------------------------------------
+
+/// A monotonic clock that moves only when told: by each sleep, and by [`TestClock::advance`].
+#[derive(Default)]
+struct TestClock {
+    now: Cell<Duration>,
+    slept: RefCell<Vec<Duration>>,
+}
+
+impl TestClock {
+    fn advance(&self, by: Duration) {
+        self.now.set(self.now.get() + by);
+    }
+    fn slept(&self) -> Vec<Duration> {
+        self.slept.borrow().clone()
+    }
+}
+
+impl Clock for TestClock {
+    fn now(&self) -> Duration {
+        self.now.get()
+    }
+    fn utc_now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+    fn sleep(&self, duration: Duration) {
+        self.slept.borrow_mut().push(duration);
+        self.advance(duration);
+    }
+}
+
+type Hook<'a> = Box<dyn Fn(&str) + 'a>;
+
+/// An AWS CLI that records each call as `service operation args...`, runs the test's hook with that
+/// line before it answers, and answers from a script.
+struct HookAws<'a> {
+    calls: RefCell<Vec<String>>,
+    answers: RefCell<VecDeque<Result<Value, AwsError>>>,
+    hook: Hook<'a>,
+}
+
+impl<'a> HookAws<'a> {
+    fn new(answers: Vec<Result<Value, AwsError>>) -> Self {
+        Self::hooked(answers, Box::new(|_| {}))
+    }
+    fn hooked(answers: Vec<Result<Value, AwsError>>, hook: Hook<'a>) -> Self {
+        HookAws {
+            calls: RefCell::default(),
+            answers: RefCell::new(answers.into()),
+            hook,
+        }
+    }
+    fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Aws for HookAws<'_> {
+    fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        let mut line = format!("{} {}", call.service, call.operation);
+        for arg in call.args {
+            line.push(' ');
+            line.push_str(arg);
+        }
+        self.calls.borrow_mut().push(line.clone());
+        (self.hook)(&line);
+        self.answers
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or_else(|| Err(AwsError::Failed("No answer was scripted.".to_string())))
+    }
+}
+
+fn status(s: &str) -> Result<Value, AwsError> {
+    Ok(json!({"Stacks": [{"StackStatus": s}]}))
+}
+
+fn gone() -> Result<Value, AwsError> {
+    Err(AwsError::Failed(
+        "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id x does not exist".to_string(),
+    ))
+}
+
+fn deleted() -> Result<Value, AwsError> {
+    Ok(json!({}))
+}
+
+/// The real `SystemRoot`, so that `ssh-keygen` is the real one; nothing else is read from it.
+fn real_system_root() -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from("C:\\Windows")))
+}
+
+/// A throwaway home holding the box's record and the host's, `ready` at `m9g.xlarge`, an empty
+/// lease state file, and the user's ssh `config` with agentspace's `Include` line.
+struct World {
+    home: TempHome,
+    ctx: Context,
+    key: HostKey,
+}
+
+impl World {
+    fn new(name: &str, platform: &str) -> World {
+        let home = TempHome::new(name);
+        let mut ctx = home.ctx();
+        ctx.system_root = real_system_root();
+        let key = HostKey::new(PROJECT, platform);
+        let w = World { home, ctx, key };
+        let mut record = Host::new(&w.key, HostState::Ready);
+        record.instance_id = Some(INSTANCE.to_string());
+        record.instance_type = Some("m9g.xlarge".to_string());
+        let mut hosts = Hosts::seed();
+        hosts.hosts.push(record);
+        w.write_hosts(&hosts);
+        w.write_leases(&[]);
+        fs::create_dir_all(w.ssh_dir()).unwrap();
+        fs::write(w.ssh_dir().join("config"), b"Include agentspace.d/*\n").unwrap();
+        w
+    }
+
+    fn write_hosts(&self, hosts: &Hosts) {
+        let held = agentspace_hosts::lock(&self.ctx.home).unwrap();
+        agentspace_hosts::write(&self.ctx.home, hosts, &held).unwrap();
+    }
+    fn hosts(&self) -> Hosts {
+        agentspace_hosts::read(&self.ctx.home).unwrap()
+    }
+    fn record(&self) -> Option<Host> {
+        host_for_keyed(&self.hosts(), &self.key).cloned()
+    }
+    fn hosts_bytes(&self) -> Option<Vec<u8>> {
+        fs::read(hosts_path(&self.ctx.home)).ok()
+    }
+    fn state_dir(&self) -> PathBuf {
+        self.ctx.home.join(".agentspace")
+    }
+    fn write_leases(&self, leases: &[agentspace_state::Record]) {
+        let bytes = agentspace_state::serialize(&agentspace_state::StateFile {
+            leases: leases.to_vec(),
+        })
+        .unwrap();
+        fs::create_dir_all(self.state_dir()).unwrap();
+        fs::write(self.state_dir().join("leases.json"), bytes).unwrap();
+    }
+    fn ssh_dir(&self) -> PathBuf {
+        self.ctx.home.join(".ssh")
+    }
+    fn alias(&self) -> PathBuf {
+        self.ssh_dir()
+            .join("agentspace.d")
+            .join(self.key.operator_alias())
+    }
+    fn alias_temp(&self) -> PathBuf {
+        self.ssh_dir().join(format!(
+            "{}.agentspace-tmp-0123456789abcdef0123456789abcdef",
+            self.key.operator_alias()
+        ))
+    }
+    fn folder(&self) -> PathBuf {
+        host_dir_keyed(&self.ctx.home, &self.key)
+    }
+    fn lock_file(&self) -> PathBuf {
+        host_run_lock_path_keyed(&self.ctx.home, &self.key)
+    }
+    fn known_hosts(&self) -> PathBuf {
+        known_hosts_path(&self.ctx.home)
+    }
+    fn alias_bytes(&self) -> Vec<u8> {
+        format!(
+            "# agentspace host {}; written by agentspace; it MUST NOT be edited\nHost {}\n",
+            self.key.host_name(),
+            self.key.operator_alias()
+        )
+        .into_bytes()
+    }
+
+    /// The files of the host's folder, the alias and its temporary file, as commands leave them.
+    fn folder_files(&self) -> Vec<PathBuf> {
+        let dir = self.folder();
+        [
+            "id_ed25519",
+            "id_ed25519.pub",
+            "id_ed25519-cert.pub",
+            "provision.log",
+            "localswim-pushed.json",
+            "sign-00ff.pub",
+            "sign-00ff-cert.pub",
+            "localswim-pushed.json.abc123.tmp",
+            "provision.lock",
+        ]
+        .iter()
+        .map(|n| dir.join(n))
+        .collect()
+    }
+    fn make_laptop_files(&self) {
+        fs::create_dir_all(self.folder()).unwrap();
+        for path in self.folder_files() {
+            fs::write(&path, b"x").unwrap();
+        }
+        fs::create_dir_all(self.alias().parent().unwrap()).unwrap();
+        fs::write(self.alias(), self.alias_bytes()).unwrap();
+        fs::write(self.alias_temp(), self.alias_bytes()).unwrap();
+    }
+    /// Every path of the host's laptop files that is still there.
+    fn left(&self) -> Vec<PathBuf> {
+        let mut all = self.folder_files();
+        all.extend([self.alias(), self.alias_temp(), self.folder()]);
+        all.into_iter().filter(|p| p.exists()).collect()
+    }
+    fn config(&self) -> Vec<u8> {
+        fs::read(self.ssh_dir().join("config")).unwrap()
+    }
+
+    fn args(&self, quiet: bool) -> Vec<String> {
+        let mut args = vec![
+            "retire".to_string(),
+            "-Host".to_string(),
+            PROJECT.to_string(),
+        ];
+        if !self.key.is_linux_arm64() {
+            args.extend(["-Platform".to_string(), self.key.platform.clone()]);
+        }
+        args.extend(["-Confirm".to_string(), self.key.host_name()]);
+        if quiet {
+            args.push("-Quiet".to_string());
+        }
+        args
+    }
+
+    fn retire(
+        &self,
+        aws: &dyn Aws,
+        clock: &dyn Clock,
+        quiet: bool,
+    ) -> (Result<(), Failure>, Vec<String>) {
+        let request = match parse(&self.args(quiet)) {
+            Parsed::Run(request) => request,
+            other => panic!("The line is refused: {other:?}"),
+        };
+        let say = FakeSay::new(quiet);
+        let reach = crate::testing::FakeReach::default();
+        let remote = FakeRemote::new(0);
+        let result = dispatch(
+            &request,
+            &Parts {
+                ctx: &self.ctx,
+                ca_env: &CaEnv::default(),
+                say: &say,
+                report: &say,
+                aws,
+                remote: &remote,
+                clock,
+                reach: &reach,
+            },
+        )
+        .map(|outcome| assert_eq!(outcome, Outcome::Done));
+        (result, say.lines())
+    }
+}
+
+fn lease(
+    state: &str,
+    platform: &str,
+    project: &str,
+    expires: Option<i64>,
+) -> agentspace_state::Record {
+    let now = agentspace_state::now();
+    agentspace_state::Record {
+        sized_for: None,
+        plan: None,
+        plan_source: None,
+        id: "00000000-0000-4000-8000-000000000001".into(),
+        project: project.into(),
+        state: state.into(),
+        platform: platform.into(),
+        profile: "agent-linux".into(),
+        size: "m".into(),
+        ttl_seconds: 3600,
+        created_at: agentspace_state::format_time(now - 7200),
+        expires_at: expires.map(agentspace_state::format_time),
+        released_at: (state == "released").then(|| agentspace_state::format_time(now - 60)),
+        ssh: (state == "ready").then(|| agentspace_state::Ssh {
+            host_alias: "agentspace-lease-00000000".into(),
+            user: "ubuntu".into(),
+        }),
+        reasons: None,
+        driver: Some("ec2".into()),
+    }
+}
+
+fn the_retire_lines(w: &World, stack: &str) -> Vec<String> {
+    vec![
+        format!(
+            "Deleting stack '{stack}' in us-west-2, and with it the host's instance and its disk..."
+        ),
+        format!("Stack '{stack}' is deleted."),
+        format!(
+            "Retired '{}': its stack '{stack}', its record and its laptop files are gone.",
+            w.key.host_name()
+        ),
+    ]
+}
+
+// ---- Its command line -----------------------------------------------------------------------------
+
+fn line(words: &[&str]) -> Parsed {
+    parse(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+}
+
+fn refused(words: &[&str]) -> String {
+    match line(words) {
+        Parsed::Failure(message) => message,
+        other => panic!("{words:?} was not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn retire_needs_host_then_confirm_and_any_other_command_refuses_confirm() {
+    // Check 4's `retire` form, check 6 and check 7, in their order (pins P1 and P21).
+    assert_eq!(
+        refused(&["retire"]),
+        "agentspace: retire needs -Host <project>."
+    );
+    assert_eq!(
+        refused(&["retire", "-Platform", "linux/amd64", "-Confirm", "x"]),
+        "agentspace: retire needs -Host <project>."
+    );
+    assert_eq!(
+        refused(&["retire", "-Host", "x"]),
+        "agentspace: retire needs -Confirm <host name>."
+    );
+    assert_eq!(
+        refused(&["status", "-Confirm", "x"]),
+        "agentspace: -Confirm applies to retire alone."
+    );
+    assert_eq!(
+        refused(&["provision", "-Host", "x", "-Confirm", "x"]),
+        "agentspace: -Confirm applies to retire alone."
+    );
+    // Check 5 before checks 6 and 7.
+    assert_eq!(
+        refused(&["retire", "-Host", "x", "-InstanceType", "m8a.large"]),
+        "agentspace: -InstanceType applies to deploy alone."
+    );
+    // The other parameters keep the refusals every command gives them (pin P12).
+    assert_eq!(
+        refused(&["retire", "-All", "-Confirm", "x"]),
+        "agentspace: -All applies to status, down and sync alone."
+    );
+    assert_eq!(
+        refused(&["retire", "-Host", "x", "-Alias", "a", "-Confirm", "x"]),
+        "agentspace: -Alias applies to up alone."
+    );
+    assert_eq!(
+        refused(&["retire", "-Host", "x", "-Confirm"]),
+        "agentspace: -Confirm needs a value."
+    );
+    assert_eq!(
+        refused(&["retire", "-Host", "x", "-confirm", "x", "-CONFIRM", "x"]),
+        "agentspace: -Confirm is given more than once."
+    );
+    assert_eq!(
+        refused(&["retire", "-Host", "x", "-Confirm", "x", "-GiB", "abc"]),
+        "agentspace: -GiB MUST be a whole number, not 'abc'."
+    );
+    // -GiB's value is ignored, and -Quiet is a switch.
+    assert!(matches!(
+        line(&["RETIRE", "-host", "x", "-gib", "0", "-confirm", "x", "-quiet"]),
+        Parsed::Run(r) if r.command == crate::Command::Retire && r.quiet && r.confirm.as_deref() == Some("x")
+    ));
+}
+
+#[test]
+fn the_box_is_refused_first_and_swimcoachs_other_hosts_are_not_the_box() {
+    // Check 1 of retire's own, before the confirmation (pins P3 and P21).
+    let the_box = "agentspace: The box (agentbox) cannot be retired.";
+    assert_eq!(
+        refused(&["retire", "-Host", "swimcoach", "-Confirm", "swimcoach"]),
+        the_box
+    );
+    assert_eq!(
+        refused(&["retire", "-Host", "SwimCoach", "-Confirm", "nope"]),
+        the_box
+    );
+    assert_eq!(
+        refused(&[
+            "retire",
+            "-Host",
+            "swimcoach",
+            "-Platform",
+            "linux/arm64",
+            "-Confirm",
+            "x"
+        ]),
+        the_box
+    );
+    assert!(matches!(
+        line(&["retire", "-Host", "swimcoach", "-Platform", "windows/amd64", "-Confirm", "swimcoach.windows-amd64"]),
+        Parsed::Run(r) if r.host_key() == HostKey::new("swimcoach", WINDOWS)
+    ));
+}
+
+#[test]
+fn the_confirmation_is_the_host_name_byte_for_byte() {
+    // Pin P2: no trim, no case fold, the host's name by its platform.
+    let not = |given: &str, name: &str| {
+        format!(
+            "agentspace: -Confirm '{given}' is not the host's name, '{name}'; nothing was retired."
+        )
+    };
+    for given in [
+        "Agentspace",
+        " agentspace",
+        "agentspace ",
+        "",
+        "agentspace.linux-arm64",
+    ] {
+        assert_eq!(
+            refused(&["retire", "-Host", "Agentspace", "-Confirm", given]),
+            not(given, "agentspace"),
+            "{given:?}"
+        );
+    }
+    assert_eq!(
+        refused(&["retire", "-Host", "agentspace", "-Confirm", "a\nb"]),
+        not("a?b", "agentspace")
+    );
+    // The argument after -Confirm is its value, whatever it looks like.
+    assert_eq!(
+        refused(&["retire", "-Host", "agentspace", "-Confirm", "-x"]),
+        not("-x", "agentspace")
+    );
+    assert_eq!(
+        refused(&[
+            "retire",
+            "-Host",
+            "agentspace",
+            "-Platform",
+            "windows/amd64",
+            "-Confirm",
+            "agentspace"
+        ]),
+        not("agentspace", "agentspace.windows-amd64")
+    );
+    assert!(matches!(
+        line(&[
+            "retire",
+            "-Host",
+            "agentspace",
+            "-Platform",
+            "Windows/AMD64",
+            "-Confirm",
+            "agentspace.windows-amd64"
+        ]),
+        Parsed::Run(_)
+    ));
+    assert!(matches!(
+        line(&["retire", "-Host", "Agentspace", "-Confirm", "agentspace"]),
+        Parsed::Run(_)
+    ));
+}
+
+#[test]
+fn help_reads_confirms_value_as_a_value() {
+    use crate::HelpLevel;
+    assert_eq!(
+        line(&["retire", "-h"]),
+        Parsed::Help(HelpLevel::Command(crate::Command::Retire))
+    );
+    assert_eq!(
+        line(&["-Confirm", "-h", "retire"]),
+        Parsed::Help(HelpLevel::Command(crate::Command::Retire))
+    );
+    assert_eq!(
+        line(&["-Confirm", "retire", "-h"]),
+        Parsed::Help(HelpLevel::Top)
+    );
+}
+
+// ---- The whole retire, in order ------------------------------------------------------------------
+
+#[test]
+fn a_retire_deletes_the_stack_waits_and_removes_the_files_then_the_record() {
+    let w = World::new("retire-whole", LINUX_ARM64);
+    w.make_laptop_files();
+    let config = w.config();
+    let stack = w.key.stack_name();
+    let aws = HookAws::new(vec![
+        status("CREATE_COMPLETE"),
+        deleted(),
+        status("DELETE_IN_PROGRESS"),
+        status("DELETE_IN_PROGRESS"),
+        gone(),
+    ]);
+    let clock = TestClock::default();
+    let (result, lines) = w.retire(&aws, &clock, false);
+    result.unwrap();
+    let describe = format!("cloudformation describe-stacks --stack-name {stack}");
+    assert_eq!(
+        aws.calls(),
+        vec![
+            describe.clone(),
+            format!("cloudformation delete-stack --stack-name {stack}"),
+            describe.clone(),
+            describe.clone(),
+            describe,
+        ]
+    );
+    assert_eq!(lines, the_retire_lines(&w, &stack));
+    assert_eq!(
+        clock.slept(),
+        vec![Duration::from_secs(10); 2],
+        "A 10-second pause after each check that did not end the wait"
+    );
+    assert_eq!(
+        w.left(),
+        Vec::<PathBuf>::new(),
+        "Every laptop file and the folder are gone"
+    );
+    assert_eq!(w.record(), None, "The host's record is gone");
+    assert_eq!(
+        w.hosts(),
+        Hosts::seed(),
+        "The box's record is kept as it was"
+    );
+    assert_eq!(w.config(), config, "The Include line is never touched");
+    assert!(
+        w.state_dir().join("leases.json").is_file(),
+        "The lease state file is kept"
+    );
+}
+
+#[test]
+fn a_windows_hosts_names_are_its_host_names() {
+    let w = World::new("retire-windows", WINDOWS);
+    w.make_laptop_files();
+    let stack = w.key.stack_name();
+    assert_eq!(stack, "agentspace-windows-amd64-host-demo");
+    let aws = HookAws::new(vec![status("UPDATE_COMPLETE"), deleted(), gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(lines, the_retire_lines(&w, &stack));
+    assert_eq!(w.left(), Vec::<PathBuf>::new());
+    assert_eq!(w.record(), None);
+    assert!(w.folder().ends_with("demo.windows-amd64"));
+}
+
+// ---- The refusals, before any AWS call and changing no file ------------------------------------
+
+/// What a refusal MUST leave: no AWS call, and the registry, the lease state file and the files as
+/// they were.
+fn assert_refused(w: &World, leases: &[agentspace_state::Record], message: &str) {
+    w.write_leases(leases);
+    let hosts = w.hosts_bytes();
+    let leases_bytes = fs::read(w.state_dir().join("leases.json")).ok();
+    let left = w.left();
+    let aws = HookAws::new(vec![]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(result.unwrap_err().message, message);
+    assert_eq!(aws.calls(), Vec::<String>::new(), "No AWS call: {message}");
+    assert_eq!(lines, Vec::<String>::new());
+    assert_eq!(
+        w.hosts_bytes(),
+        hosts,
+        "The registry is as it was, its type kept"
+    );
+    assert_eq!(
+        fs::read(w.state_dir().join("leases.json")).ok(),
+        leases_bytes
+    );
+    assert_eq!(w.left(), left, "Every file is kept");
+}
+
+#[test]
+fn a_held_provision_lock_refuses_retire() {
+    let w = World::new("retire-held", LINUX_ARM64);
+    w.make_laptop_files();
+    let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
+        .unwrap()
+        .unwrap();
+    assert_refused(
+        &w,
+        &[],
+        "agentspace: A provisioning run or deploy for 'demo' is already running; the retire did not run.",
+    );
+    drop(held);
+}
+
+#[test]
+fn a_live_lease_of_the_project_on_the_platform_refuses_retire() {
+    let w = World::new("retire-live", LINUX_ARM64);
+    w.make_laptop_files();
+    let now = agentspace_state::now();
+    let message = "agentspace: Project 'demo' has a live lease on linux/arm64, so its host 'demo' is not retired.";
+    assert_refused(&w, &[lease("pending", LINUX_ARM64, PROJECT, None)], message);
+    assert_refused(
+        &w,
+        &[lease("ready", LINUX_ARM64, PROJECT, Some(now + 600))],
+        message,
+    );
+    let w = World::new("retire-live-windows", WINDOWS);
+    w.make_laptop_files();
+    assert_refused(
+        &w,
+        &[lease("pending", WINDOWS, PROJECT, None)],
+        "agentspace: Project 'demo' has a live lease on windows/amd64, so its host 'demo.windows-amd64' is not retired.",
+    );
+}
+
+#[test]
+fn a_lease_that_is_not_live_or_not_the_hosts_does_not_refuse() {
+    let now = agentspace_state::now();
+    for (n, leases) in [
+        vec![lease("ready", LINUX_ARM64, PROJECT, Some(now - 600))],
+        vec![lease("released", LINUX_ARM64, PROJECT, Some(now - 600))],
+        vec![lease("pending", WINDOWS, PROJECT, None)],
+        vec![lease("pending", LINUX_ARM64, "other", None)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let w = World::new(&format!("retire-not-live-{n}"), LINUX_ARM64);
+        w.write_leases(&leases);
+        let aws = HookAws::new(vec![gone()]);
+        let (result, _) = w.retire(&aws, &TestClock::default(), false);
+        result.unwrap_or_else(|f| panic!("{n}: {}", f.message));
+        assert_eq!(w.record(), None, "{n}");
+    }
+}
+
+#[test]
+fn a_missing_or_unreadable_lease_state_file_refuses_retire() {
+    // Pin P19: a missing file is not "no leases".
+    let w = World::new("retire-no-leases", LINUX_ARM64);
+    let path = w.state_dir().join("leases.json");
+    fs::remove_file(&path).unwrap();
+    w.make_laptop_files();
+    let hosts = w.hosts_bytes();
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(
+        result.unwrap_err().message,
+        format!(
+            "agentspace: The lease state file {} cannot be read: the file does not exist.",
+            path.display()
+        )
+    );
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert_eq!(w.hosts_bytes(), hosts);
+    assert!(!path.exists(), "The lease state file is not made");
+
+    fs::write(&path, b"{not json").unwrap();
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    let message = result.unwrap_err().message;
+    assert!(
+        message.starts_with(&format!(
+            "agentspace: The lease state file {} cannot be read: ",
+            path.display()
+        )),
+        "{message}"
+    );
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert_eq!(w.hosts_bytes(), hosts);
+}
+
+#[test]
+fn a_lease_state_lock_that_cannot_be_taken_refuses_retire() {
+    let w = World::new("retire-lease-lock", LINUX_ARM64);
+    w.make_laptop_files();
+    let lock = w.state_dir().join("leases.lock");
+    fs::create_dir_all(&lock).unwrap();
+    assert_refused(
+        &w,
+        &[],
+        &format!(
+            "agentspace: Cannot take {}: the lock file could not be opened.",
+            lock.display()
+        ),
+    );
+}
+
+#[test]
+fn every_refusal_is_before_any_aws_call_and_the_type_goes_only_once_all_have_passed() {
+    // Pin P3's order and pin P16: at the first AWS call, and at every call through the delete, the
+    // record holds no `instance_type`; the lease state lock and `hosts.lock` are free; and the host's
+    // `provision.lock` is held. Before that call nothing is changed.
+    let w = World::new("retire-order", LINUX_ARM64);
+    w.make_laptop_files();
+    let home = w.ctx.home.clone();
+    let key = w.key.clone();
+    let seen = RefCell::new(Vec::new());
+    let aws = HookAws::hooked(
+        vec![
+            status("CREATE_COMPLETE"),
+            deleted(),
+            status("DELETE_IN_PROGRESS"),
+            gone(),
+        ],
+        Box::new(|call| {
+            let hosts = agentspace_hosts::read(&home).unwrap();
+            let record = host_for_keyed(&hosts, &key)
+                .cloned()
+                .expect("The record is kept through the delete");
+            let lease_lock_free = lease_lock_is_free(&home.join(".agentspace"));
+            let hosts_lock_free = agentspace_hosts::try_lock(&home).unwrap().is_some();
+            let run_lock_held = agentspace_hosts::run_is_running_keyed(&home, &key).unwrap();
+            seen.borrow_mut().push((
+                call.split(' ').nth(1).unwrap().to_string(),
+                record.instance_type,
+                lease_lock_free,
+                hosts_lock_free,
+                run_lock_held,
+            ));
+        }),
+    );
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    let seen = seen.borrow().clone();
+    assert_eq!(seen.len(), 4);
+    for (call, instance_type, lease_lock_free, hosts_lock_free, run_lock_held) in seen {
+        assert_eq!(
+            instance_type, None,
+            "{call}: The record holds no instance_type"
+        );
+        assert!(
+            lease_lock_free,
+            "{call}: The lease state lock is released before any AWS call"
+        );
+        assert!(
+            hosts_lock_free,
+            "{call}: hosts.lock is released before any AWS call"
+        );
+        assert!(
+            run_lock_held,
+            "{call}: provision.lock is held through the AWS calls"
+        );
+    }
+}
+
+/// Whether the lease state lock is free: one try to open `leases.lock` with no sharing.
+fn lease_lock_is_free(state_dir: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(state_dir.join("leases.lock"))
+        .is_ok()
+}
+
+// ---- Each StackStatus row (pin P15) -------------------------------------------------------------
+
+#[test]
+fn a_stack_that_is_gone_is_not_deleted_and_its_record_and_files_are_removed() {
+    let upper = Err(AwsError::Failed("Stack DEMO DOES NOT EXIST".to_string()));
+    for (n, answer) in [gone(), status("DELETE_COMPLETE"), upper]
+        .into_iter()
+        .enumerate()
+    {
+        let w = World::new(&format!("retire-gone-{n}"), LINUX_ARM64);
+        w.make_laptop_files();
+        let stack = w.key.stack_name();
+        let aws = HookAws::new(vec![answer]);
+        let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+        result.unwrap();
+        assert_eq!(
+            aws.calls(),
+            vec![format!(
+                "cloudformation describe-stacks --stack-name {stack}"
+            )],
+            "{n}"
+        );
+        assert_eq!(
+            lines,
+            vec![
+                format!(
+                    "Stack '{stack}' does not exist; removing the host's record and laptop files."
+                ),
+                format!(
+                    "Retired 'demo': its stack '{stack}', its record and its laptop files are gone."
+                ),
+            ],
+            "{n}"
+        );
+        assert_eq!(w.left(), Vec::<PathBuf>::new(), "{n}");
+        assert_eq!(w.record(), None, "{n}");
+    }
+}
+
+#[test]
+fn a_stack_already_being_deleted_is_waited_for_with_no_delete_call() {
+    let w = World::new("retire-deleting", LINUX_ARM64);
+    let stack = w.key.stack_name();
+    let aws = HookAws::new(vec![
+        status("DELETE_IN_PROGRESS"),
+        status("DELETE_IN_PROGRESS"),
+        gone(),
+    ]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    let describe = format!("cloudformation describe-stacks --stack-name {stack}");
+    assert_eq!(
+        aws.calls(),
+        vec![describe.clone(), describe.clone(), describe]
+    );
+    assert_eq!(
+        lines[0],
+        format!("Stack '{stack}' is already being deleted; waiting for it...")
+    );
+    assert_eq!(lines[1], format!("Stack '{stack}' is deleted."));
+}
+
+#[test]
+fn a_stack_in_another_operation_is_refused_and_nothing_more_is_removed() {
+    for s in [
+        "CREATE_IN_PROGRESS",
+        "UPDATE_IN_PROGRESS",
+        "ROLLBACK_IN_PROGRESS",
+        "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS",
+        "IMPORT_IN_PROGRESS",
+    ] {
+        let w = World::new("retire-busy", LINUX_ARM64);
+        w.make_laptop_files();
+        let left = w.left();
+        let stack = w.key.stack_name();
+        let aws = HookAws::new(vec![status(s)]);
+        let (result, _) = w.retire(&aws, &TestClock::default(), false);
+        assert_eq!(
+            result.unwrap_err().message,
+            format!(
+                "agentspace: Stack '{stack}' is {s}; try again once that operation has finished."
+            ),
+        );
+        assert_eq!(aws.calls().len(), 1, "{s}: No delete call");
+        assert_eq!(w.left(), left, "{s}");
+        let record = w.record().expect("The record is kept");
+        assert_eq!(
+            record.instance_type, None,
+            "{s}: The record is left without its type (step 5)"
+        );
+    }
+}
+
+#[test]
+fn every_other_status_is_deleted() {
+    for s in [
+        "REVIEW_IN_PROGRESS",
+        "CREATE_COMPLETE",
+        "UPDATE_COMPLETE",
+        "UPDATE_ROLLBACK_COMPLETE",
+        "ROLLBACK_COMPLETE",
+        "IMPORT_COMPLETE",
+        "CREATE_FAILED",
+        "ROLLBACK_FAILED",
+        "UPDATE_ROLLBACK_FAILED",
+        "DELETE_FAILED",
+    ] {
+        let w = World::new("retire-delete", LINUX_ARM64);
+        let stack = w.key.stack_name();
+        let aws = HookAws::new(vec![status(s), deleted(), gone()]);
+        let (result, _) = w.retire(&aws, &TestClock::default(), false);
+        result.unwrap_or_else(|f| panic!("{s}: {}", f.message));
+        assert_eq!(
+            aws.calls()[1],
+            format!("cloudformation delete-stack --stack-name {stack}"),
+            "{s}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_or_unexpected_status_read_fails_and_removes_nothing() {
+    let unexpected = "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.";
+    for (answer, message) in [
+        (Err(AwsError::SignIn), SIGN_IN_MESSAGE.to_string()),
+        (
+            Err(AwsError::Failed("Throttling: Rate exceeded".to_string())),
+            "agentspace: Throttling: Rate exceeded".to_string(),
+        ),
+        (Ok(json!({"Stacks": []})), unexpected.to_string()),
+        (
+            Ok(json!({"Stacks": [{"StackStatus": 7}]})),
+            unexpected.to_string(),
+        ),
+    ] {
+        let w = World::new("retire-read-fails", LINUX_ARM64);
+        w.make_laptop_files();
+        let left = w.left();
+        let aws = HookAws::new(vec![answer]);
+        let (result, _) = w.retire(&aws, &TestClock::default(), false);
+        assert_eq!(result.unwrap_err().message, message);
+        assert_eq!(aws.calls().len(), 1);
+        assert_eq!(w.left(), left);
+        assert!(w.record().is_some());
+    }
+}
+
+#[test]
+fn a_failed_delete_call_fails_and_removes_nothing() {
+    let w = World::new("retire-delete-fails", LINUX_ARM64);
+    w.make_laptop_files();
+    let left = w.left();
+    let aws = HookAws::new(vec![status("CREATE_COMPLETE"), Err(AwsError::SignIn)]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(result.unwrap_err().message, SIGN_IN_MESSAGE);
+    assert_eq!(aws.calls().len(), 2);
+    assert_eq!(lines.len(), 1, "The delete's line alone: {lines:?}");
+    assert_eq!(w.left(), left);
+    assert!(w.record().is_some());
+}
+
+// ---- The delete's wait (pin P4) ------------------------------------------------------------------
+
+#[test]
+fn delete_failed_fails_with_the_command_to_run_again() {
+    for platform in [LINUX_ARM64, WINDOWS] {
+        let w = World::new("retire-delete-failed", platform);
+        w.make_laptop_files();
+        let left = w.left();
+        let stack = w.key.stack_name();
+        let aws = HookAws::new(vec![
+            status("CREATE_COMPLETE"),
+            deleted(),
+            status("DELETE_IN_PROGRESS"),
+            status("DELETE_FAILED"),
+        ]);
+        let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+        let rerun = if platform == LINUX_ARM64 {
+            "agentspace-operator retire -Host demo -Confirm demo".to_string()
+        } else {
+            "agentspace-operator retire -Host demo -Platform windows/amd64 -Confirm demo.windows-amd64".to_string()
+        };
+        assert_eq!(
+            result.unwrap_err().message,
+            format!(
+                "agentspace: Stack '{stack}' is DELETE_FAILED; the host's record and laptop files are kept. Read its events, fix the cause, then run '{rerun}' again."
+            )
+        );
+        assert_eq!(
+            lines.len(),
+            1,
+            "Nothing is printed while it waits: {lines:?}"
+        );
+        assert_eq!(w.left(), left);
+        assert!(w.record().is_some());
+    }
+}
+
+#[test]
+fn another_status_in_the_wait_fails_it() {
+    let w = World::new("retire-other-status", LINUX_ARM64);
+    let stack = w.key.stack_name();
+    let aws = HookAws::new(vec![
+        status("CREATE_COMPLETE"),
+        deleted(),
+        status("UPDATE_COMPLETE"),
+    ]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(
+        result.unwrap_err().message,
+        format!(
+            "agentspace: Stack '{stack}' is UPDATE_COMPLETE, not being deleted; the host's record and laptop files are kept. Look at its events."
+        )
+    );
+    assert!(w.record().is_some());
+}
+
+#[test]
+fn a_failed_check_in_the_wait_fails_it_and_keeps_everything() {
+    let w = World::new("retire-wait-check", LINUX_ARM64);
+    w.make_laptop_files();
+    let left = w.left();
+    let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), Ok(json!({}))]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(
+        result.unwrap_err().message,
+        "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus."
+    );
+    assert_eq!(w.left(), left);
+    assert!(w.record().is_some());
+}
+
+#[test]
+fn the_wait_ends_at_its_30_minute_deadline_with_the_last_pause_cut_short() {
+    // Each AWS call takes 3 seconds of the clock, so the pauses do not land on the deadline: every
+    // pause is 10 seconds but the last, which ends on the deadline, and the last check starts there.
+    let w = World::new("retire-deadline", LINUX_ARM64);
+    w.make_laptop_files();
+    let left = w.left();
+    let stack = w.key.stack_name();
+    let clock = TestClock::default();
+    let started = RefCell::new(Vec::new());
+    let mut answers = vec![status("CREATE_COMPLETE"), deleted()];
+    answers.extend((0..400).map(|_| status("DELETE_IN_PROGRESS")));
+    let aws = HookAws::hooked(
+        answers,
+        Box::new(|_| {
+            started.borrow_mut().push(clock.now());
+            clock.advance(Duration::from_secs(3));
+        }),
+    );
+    let (result, lines) = w.retire(&aws, &clock, false);
+    assert_eq!(
+        result.unwrap_err().message,
+        format!(
+            "agentspace: Stack '{stack}' is still DELETE_IN_PROGRESS after 30 minutes; the host's record and laptop files are kept. Run 'agentspace-operator retire -Host demo -Confirm demo' again to go on waiting."
+        )
+    );
+    let started = started.borrow().clone();
+    // The wait starts when the delete call has returned.
+    let wait_start = started[1] + Duration::from_secs(3);
+    let last = *started.last().unwrap();
+    assert_eq!(
+        last - wait_start,
+        Duration::from_secs(30 * 60),
+        "The last check starts on the deadline"
+    );
+    let slept = clock.slept();
+    let (final_pause, rest) = slept.split_last().unwrap();
+    assert!(
+        rest.iter().all(|p| *p == Duration::from_secs(10)),
+        "Every pause but the last is 10 seconds"
+    );
+    assert!(
+        *final_pause < Duration::from_secs(10) && *final_pause > Duration::ZERO,
+        "The last pause is cut short: {final_pause:?}"
+    );
+    assert_eq!(lines.len(), 1, "Nothing is printed while it waits");
+    assert_eq!(w.left(), left);
+    assert!(w.record().is_some());
+}
+
+// ---- The removals, part way, and a rerun (pins P5 and P7) ---------------------------------------
+
+#[test]
+fn a_file_that_cannot_be_removed_fails_with_the_record_kept_and_a_rerun_finishes() {
+    let w = World::new("retire-stuck-file", LINUX_ARM64);
+    w.make_laptop_files();
+    let stuck = w.folder().join("id_ed25519");
+    fs::remove_file(&stuck).unwrap();
+    fs::create_dir_all(stuck.join("in the way")).unwrap();
+    let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(
+        result.unwrap_err().message,
+        format!("agentspace: Cannot remove {}.", stuck.display())
+    );
+    assert!(w.record().is_some(), "The record is kept");
+    assert!(
+        !w.alias().exists(),
+        "The alias, removed before the folder's files, is gone"
+    );
+    assert!(w.folder().join("provision.lock").exists());
+
+    fs::remove_dir_all(&stuck).unwrap();
+    let aws = HookAws::new(vec![gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        aws.calls().len(),
+        1,
+        "The rerun finds no stack, and deletes nothing"
+    );
+    assert!(lines.last().unwrap().starts_with("Retired 'demo'"));
+    assert_eq!(w.left(), Vec::<PathBuf>::new());
+    assert_eq!(w.record(), None);
+}
+
+#[test]
+fn a_record_that_cannot_be_removed_fails_after_the_files_and_a_rerun_removes_it() {
+    // The registry becomes unreadable at the wait's last check, so step 10 fails once the files are
+    // gone (pin P7); a rerun finds no stack, every file absent, and removes the record.
+    let w = World::new("retire-stuck-record", LINUX_ARM64);
+    w.make_laptop_files();
+    let registry = hosts_path(&w.ctx.home);
+    let good = w.hosts_bytes().unwrap();
+    let calls = Cell::new(0);
+    let aws = HookAws::hooked(
+        vec![status("CREATE_COMPLETE"), deleted(), gone()],
+        Box::new(|_| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 3 {
+                fs::write(&registry, b"{not json").unwrap();
+            }
+        }),
+    );
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    let message = result.unwrap_err().message;
+    assert!(
+        message.starts_with(&format!(
+            "agentspace: The host registry {} cannot be read: ",
+            registry.display()
+        )),
+        "{message}"
+    );
+    let mut left = w.left();
+    left.retain(|p| *p != w.folder() && *p != w.lock_file());
+    assert_eq!(
+        left,
+        Vec::<PathBuf>::new(),
+        "The files are gone, but the lock and its folder"
+    );
+
+    fs::write(&registry, &good).unwrap();
+    let aws = HookAws::new(vec![gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(w.record(), None);
+    assert_eq!(w.left(), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_record_already_gone_after_step_10_leaves_its_lock_and_folder_to_a_rerun() {
+    // Killed after step 10: no record, the folder holding its provision.lock alone. The path of a
+    // host with no record removes them (operator.md, What a failure part way leaves).
+    let w = World::new("retire-after-10", LINUX_ARM64);
+    w.write_hosts(&Hosts::seed());
+    fs::create_dir_all(w.folder()).unwrap();
+    fs::write(w.lock_file(), b"").unwrap();
+    let aws = HookAws::new(vec![]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert_eq!(
+        lines,
+        vec!["Host 'demo' had no record; removed the laptop files it left.".to_string()]
+    );
+    assert!(!w.folder().exists());
+}
+
+// ---- The known-hosts file, through the real ssh-keygen (pins P6 and P18) -------------------------
+
+/// The real `ssh-keygen`, run on the throwaway home's files alone, for the test's own setup.
+fn keygen(args: &[&OsStr]) -> std::process::Output {
+    let program = real_system_root()
+        .join("System32")
+        .join("OpenSSH")
+        .join("ssh-keygen.exe");
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("ssh-keygen runs")
+}
+
+/// A fresh public key line, `ssh-ed25519 <base64>`, made in `dir`.
+fn public_key(dir: &Path, name: &str) -> String {
+    let key = dir.join(name);
+    let out = keygen(&[
+        OsStr::new("-q"),
+        OsStr::new("-t"),
+        OsStr::new("ed25519"),
+        OsStr::new("-N"),
+        OsStr::new(""),
+        OsStr::new("-C"),
+        OsStr::new(""),
+        OsStr::new("-f"),
+        key.as_os_str(),
+    ]);
+    assert!(out.status.success(), "A throwaway key is made");
+    let text = fs::read_to_string(key.with_extension("pub")).unwrap();
+    text.split_whitespace()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn the_hosts_lines_hashed_and_plain_are_removed_and_another_hosts_kept_byte_for_byte() {
+    let w = World::new("retire-known-hosts", LINUX_ARM64);
+    let scratch = w.home.path().join("keys");
+    fs::create_dir_all(&scratch).unwrap();
+    let alias = w.key.operator_alias();
+    let mine = public_key(&scratch, "mine");
+    let theirs = public_key(&scratch, "theirs");
+    // A hashed line for the host, as `ssh-keygen -H` writes it.
+    let hashed_file = scratch.join("hashed");
+    fs::write(&hashed_file, format!("{alias} {mine}\n")).unwrap();
+    assert!(
+        keygen(&[OsStr::new("-H"), OsStr::new("-f"), hashed_file.as_os_str()])
+            .status
+            .success()
+    );
+    let hashed = fs::read_to_string(&hashed_file).unwrap();
+    assert!(hashed.starts_with("|1|"), "The line is hashed");
+    let hashed = format!("{}\r\n", hashed.trim_end());
+    // Windows OpenSSH's `ssh-keygen -R` writes every line it keeps with CRLF, so a CRLF line is
+    // kept byte for byte (an LF line would gain its CR).
+    let other = format!("agentspace-host.other {theirs}\r\n");
+    let text = format!("{hashed}{alias} {mine}\r\n{other}");
+    fs::write(w.known_hosts(), &text).unwrap();
+
+    let aws = HookAws::new(vec![gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        fs::read_to_string(w.known_hosts()).unwrap(),
+        other,
+        "Only another host's line is left, byte for byte"
+    );
+    assert!(
+        !w.known_hosts().with_file_name("known_hosts.old").exists(),
+        "known_hosts.old is removed"
+    );
+}
+
+#[test]
+fn a_known_hosts_with_no_line_of_the_host_is_left_and_a_left_old_file_is_removed() {
+    let w = World::new("retire-known-hosts-none", LINUX_ARM64);
+    let scratch = w.home.path().join("keys");
+    fs::create_dir_all(&scratch).unwrap();
+    let other = format!("agentspace-host.other {}\n", public_key(&scratch, "theirs"));
+    fs::write(w.known_hosts(), &other).unwrap();
+    let old = w.known_hosts().with_file_name("known_hosts.old");
+    fs::write(&old, b"from a run killed between -R and its removal").unwrap();
+    let aws = HookAws::new(vec![gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(fs::read_to_string(w.known_hosts()).unwrap(), other);
+    assert!(
+        !old.exists(),
+        "A known_hosts.old a killed run left is removed"
+    );
+}
+
+#[test]
+fn a_missing_known_hosts_starts_no_program_and_is_not_made() {
+    // The system folder names no ssh-keygen, so any start would fail the retire.
+    let mut w = World::new("retire-known-hosts-missing", LINUX_ARM64);
+    w.ctx.system_root = w.home.path().join("no system folder");
+    let aws = HookAws::new(vec![gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert!(!w.known_hosts().exists());
+}
+
+#[test]
+fn an_ssh_keygen_that_fails_fails_retire_with_its_output() {
+    let mut w = World::new("retire-known-hosts-fails", LINUX_ARM64);
+    fs::write(w.known_hosts(), b"").unwrap();
+    w.ctx.system_root = w.home.path().join("no system folder");
+    let aws = HookAws::new(vec![gone()]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    let message = result.unwrap_err().message;
+    assert!(
+        message.starts_with(&format!(
+            "agentspace: Could not remove the host key of 'agentspace-host.demo' from {}: ",
+            w.known_hosts().display()
+        )),
+        "{message}"
+    );
+    assert!(w.record().is_some(), "The record is kept");
+}
+
+// ---- What is not agentspace's is left (pin P20) --------------------------------------------------
+
+#[test]
+fn an_alias_that_is_not_agentspaces_and_a_persons_file_are_left_with_left_lines() {
+    let w = World::new("retire-left", LINUX_ARM64);
+    w.make_laptop_files();
+    fs::write(
+        w.alias(),
+        b"# a person's own alias\nHost agentspace-host.demo\n",
+    )
+    .unwrap();
+    fs::write(
+        w.alias_temp(),
+        b"# agentspace host other; written by agentspace\n",
+    )
+    .unwrap();
+    let persons = w.folder().join("notes.txt");
+    fs::write(&persons, b"mine").unwrap();
+    let aws = HookAws::new(vec![gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            "Stack 'agentspace-host-demo' does not exist; removing the host's record and laptop files.".to_string(),
+            format!("Left {}: it is not agentspace's alias for 'demo'.", w.alias().display()),
+            format!("Left {}: it is not agentspace's alias for 'demo'.", w.alias_temp().display()),
+            format!("Left {}: it holds files that are not agentspace's.", w.folder().display()),
+            "Retired 'demo': its stack 'agentspace-host-demo', its record and its laptop files are gone.".to_string(),
+        ]
+    );
+    assert_eq!(
+        fs::read(w.alias()).unwrap(),
+        b"# a person's own alias\nHost agentspace-host.demo\n"
+    );
+    assert_eq!(fs::read(&persons).unwrap(), b"mine");
+    assert!(!w.folder().join("id_ed25519").exists());
+    assert!(!w.lock_file().exists());
+    assert_eq!(w.record(), None);
+}
+
+#[test]
+fn a_folder_at_the_alias_is_left_and_never_followed() {
+    let w = World::new("retire-left-folder", LINUX_ARM64);
+    fs::create_dir_all(w.alias()).unwrap();
+    fs::write(w.alias().join("inside"), w.alias_bytes()).unwrap();
+    let aws = HookAws::new(vec![gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert!(lines.contains(&format!(
+        "Left {}: it is not agentspace's alias for 'demo'.",
+        w.alias().display()
+    )));
+    assert!(w.alias().join("inside").is_file());
+}
+
+#[test]
+fn a_lock_file_another_program_holds_by_step_11_is_left_with_its_folder() {
+    // Pin P17: a remove of a lock file a new run holds fails rather than going delete-pending,
+    // since the lock is opened with no FILE_SHARE_DELETE (agentspace-hosts, sys.rs).
+    let w = World::new("retire-step-11", LINUX_ARM64);
+    let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
+        .unwrap()
+        .unwrap();
+    let say = FakeSay::new(false);
+    let reach = crate::testing::FakeReach::default();
+    let remote = FakeRemote::new(0);
+    let aws = HookAws::new(vec![]);
+    let clock = TestClock::default();
+    let parts = Parts {
+        ctx: &w.ctx,
+        ca_env: &CaEnv::default(),
+        say: &say,
+        report: &say,
+        aws: &aws,
+        remote: &remote,
+        clock: &clock,
+        reach: &reach,
+    };
+    let mut tally = Tally::default();
+    release_and_remove_the_lock(&parts, &w.key, None, true, &mut tally).unwrap();
+    assert_eq!(
+        say.lines(),
+        vec![format!(
+            "Left {}: a provisioning run or deploy for 'demo' holds it.",
+            w.lock_file().display()
+        )]
+    );
+    assert!(w.lock_file().is_file() && w.folder().is_dir());
+    assert!(
+        agentspace_hosts::run_is_running_keyed(&w.ctx.home, &w.key).unwrap(),
+        "The holder still holds it"
+    );
+    drop(held);
+}
+
+// ---- A host with no record (pin P8) ---------------------------------------------------------------
+
+#[test]
+fn a_host_with_no_record_has_nothing_to_retire_and_nothing_is_written() {
+    let w = World::new("retire-no-record", LINUX_ARM64);
+    fs::remove_file(hosts_path(&w.ctx.home)).unwrap();
+    let aws = HookAws::new(vec![]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        vec!["Host 'demo' has no record; there is nothing to retire.".to_string()]
+    );
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert!(
+        !hosts_path(&w.ctx.home).exists(),
+        "The registry is not written"
+    );
+    assert!(!w.folder().exists(), "No folder is made");
+}
+
+#[test]
+fn a_host_with_no_record_has_its_leftover_files_removed() {
+    let w = World::new("retire-no-record-files", WINDOWS);
+    w.write_hosts(&Hosts::seed());
+    w.make_laptop_files();
+    let hosts = w.hosts_bytes();
+    let aws = HookAws::new(vec![]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            "Host 'demo.windows-amd64' had no record; removed the laptop files it left."
+                .to_string()
+        ]
+    );
+    assert_eq!(aws.calls(), Vec::<String>::new());
+    assert_eq!(w.left(), Vec::<PathBuf>::new());
+    assert_eq!(w.hosts_bytes(), hosts, "The registry is not written");
+}
+
+#[test]
+fn a_host_with_no_record_whose_lock_is_held_is_refused() {
+    let w = World::new("retire-no-record-held", LINUX_ARM64);
+    w.write_hosts(&Hosts::seed());
+    w.make_laptop_files();
+    let left = w.left();
+    let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
+        .unwrap()
+        .unwrap();
+    let aws = HookAws::new(vec![]);
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    assert_eq!(
+        result.unwrap_err().message,
+        "agentspace: A provisioning run or deploy for 'demo' is already running; the retire did not run."
+    );
+    assert_eq!(w.left(), left);
+    drop(held);
+}
+
+// ---- -Quiet (pin P20) -----------------------------------------------------------------------------
+
+#[test]
+fn quiet_hides_every_line_but_a_failure() {
+    let w = World::new("retire-quiet", LINUX_ARM64);
+    w.make_laptop_files();
+    fs::write(w.alias(), b"# a person's\n").unwrap();
+    let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), true);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        Vec::<String>::new(),
+        "No progress, Left or last line"
+    );
+    assert_eq!(w.record(), None);
+
+    let w = World::new("retire-quiet-fails", LINUX_ARM64);
+    let aws = HookAws::new(vec![
+        status("CREATE_COMPLETE"),
+        deleted(),
+        status("DELETE_FAILED"),
+    ]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), true);
+    assert!(result.unwrap_err().message.contains("is DELETE_FAILED"));
+    assert_eq!(lines, Vec::<String>::new());
+}
+
+// ---- The program: its streams and exit codes (pin P10) ------------------------------------------
+
+#[derive(Clone, Default)]
+struct Capture(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Capture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_program_writes_nothing_to_stdout_and_exits_0_or_1() {
+    let home = TempHome::new("retire-program");
+    let profile = home.path().join("profile");
+    let missing = home.path().join("no-such-program");
+    let root = real_system_root();
+    let vars: Vec<(&str, OsString)> = vec![
+        ("USERPROFILE", profile.clone().into_os_string()),
+        ("SystemRoot", root.into_os_string()),
+        ("AGENTSPACE_AWS_CMD", missing.into_os_string()),
+    ];
+    let lookup = move |name: &str| {
+        vars.iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.clone())
+    };
+    let go = |words: &[&str]| {
+        let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        let mut out = Vec::new();
+        let err = Capture::default();
+        let code = crate::run(&args, &lookup, &mut out, Box::new(err.clone()));
+        let err = String::from_utf8(err.0.lock().unwrap().clone()).unwrap();
+        (code, out, err)
+    };
+    let (code, out, err) = go(&["retire", "-Host", "demo", "-Confirm", "demo"]);
+    assert_eq!(
+        (code, out.as_slice(), err.as_str()),
+        (
+            0,
+            &b""[..],
+            "Host 'demo' has no record; there is nothing to retire.\n"
+        )
+    );
+    let (code, out, err) = go(&["retire", "-Host", "demo", "-Confirm", "demo", "-Quiet"]);
+    assert_eq!((code, out.as_slice(), err.as_str()), (0, &b""[..], ""));
+    let (code, out, err) = go(&[
+        "retire",
+        "-Host",
+        "swimcoach",
+        "-Confirm",
+        "swimcoach",
+        "-Quiet",
+    ]);
+    assert_eq!(
+        (code, out.as_slice(), err.as_str()),
+        (
+            1,
+            &b""[..],
+            "agentspace: The box (agentbox) cannot be retired.\n"
+        )
+    );
+    assert!(
+        !profile.join(".agentspace").exists(),
+        "Nothing is written for a host with no record"
+    );
+}
+
+// ---- Pin P16: a lease made while the stack is deleted --------------------------------------------
+
+/// A detached start that starts nothing, and counts.
+#[derive(Default)]
+struct CountingStart(Mutex<usize>);
+
+impl agentspace_detach::Detach for CountingStart {
+    fn start(
+        &self,
+        _program: &Path,
+        _args: &[&str],
+        _cwd: &Path,
+        _env: &[(&str, &OsStr)],
+    ) -> Result<(), String> {
+        *self.0.lock().unwrap() += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
+    use agentspace_driver_api::{Driver, PlaceRequest, Placed};
+    let w = World::new("retire-p16", LINUX_ARM64);
+    // The throwaway CA, made by the operator's own `ca` in process, as the driver's tests make it.
+    let ca_env = CaEnv {
+        user_name: Some("someone".to_string()),
+        computer_name: Some("EXAMPLEPC".to_string()),
+        ..CaEnv::default()
+    };
+    agentspace_ca::ca(&w.ctx, &ca_env, &FakeSay::new(true)).expect("The throwaway CA is made");
+    let bin = w.home.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for name in [
+        "agentspace.exe",
+        "agentspace-operator.exe",
+        "agentspace-ssh-proxy.exe",
+    ] {
+        fs::write(bin.join(name), b"").unwrap();
+    }
+    let driver_ctx = agentspace_driver_api::Context {
+        home: w.ctx.home.clone(),
+        ssh_dir: w.ssh_dir(),
+        proxy_override: None,
+        system_root: Some(w.ctx.system_root.to_string_lossy().into_owned()),
+        own_exe: bin.join("agentspace.exe"),
+        state_dir: w.state_dir(),
+        operator_program: Some(bin.join("agentspace-operator.exe")),
+        state_dir_env: None,
+        ssh_dir_env: None,
+    };
+    let start = Arc::new(CountingStart::default());
+    let driver = agentspace_driver_ec2::Ec2Driver::with_detach(start.clone())
+        .with_walk_under(w.home.path().join("no clients"));
+    // Without retire, this lease's size meets the record's type exactly: row 3, `ready`.
+    assert_eq!(
+        w.record().unwrap().instance_type.as_deref(),
+        Some("m9g.xlarge")
+    );
+
+    let placed = RefCell::new(None);
+    let checks = Cell::new(0);
+    let aws = HookAws::hooked(
+        vec![
+            status("CREATE_COMPLETE"),
+            deleted(),
+            status("DELETE_IN_PROGRESS"),
+            gone(),
+        ],
+        Box::new(|call| {
+            if call.contains("describe-stacks") {
+                checks.set(checks.get() + 1);
+            }
+            // The wait's first check: the stack is being deleted. A `create` takes the lease
+            // state lock, as the lease CLI does, and places the lease under it.
+            if checks.get() == 2 && placed.borrow().is_none() {
+                let held = agentspace_state::lock(&driver_ctx.state_dir)
+                    .expect("retire released the lease state lock");
+                let request = PlaceRequest {
+                    id: "00000000-0000-4000-8000-0000000000a1",
+                    project: PROJECT,
+                    platform: LINUX_ARM64,
+                    profile: "agent-linux",
+                    size: "m",
+                    ttl_seconds: 3600,
+                };
+                *placed.borrow_mut() = Some(driver.place(&driver_ctx, &request));
+                drop(held);
+            }
+        }),
+    );
+    let (result, _) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    match placed.borrow_mut().take() {
+        Some(Ok(Placed::Pending)) => {}
+        other => panic!("A lease created mid-delete MUST answer pending, never ready: {other:?}"),
+    }
+    assert_eq!(
+        *start.0.lock().unwrap(),
+        0,
+        "Its run is not started: provision.lock is held"
+    );
+    assert_eq!(w.record(), None, "Once retire ends, the record is gone");
+}

@@ -12,11 +12,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str =
-    "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow and guard.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 10] = [
+pub const COMMANDS: [&str; 11] = [
     "deploy",
     "up",
     "sync",
@@ -27,6 +26,7 @@ pub const COMMANDS: [&str; 10] = [
     "status",
     "grow",
     "guard",
+    "retire",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -47,10 +47,13 @@ pub const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be giv
 pub const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
 
 /// A command line that names `command` and holds nothing else that its checks need: `provision`
-/// requires `-Host`, so it gets one (operator.md, the host checks, check 4).
+/// requires `-Host`, so it gets one (operator.md, the host checks, check 4), and `retire` requires
+/// `-Host` and `-Confirm` with the host's name (checks 4 and 7; retire, its command line).
 pub fn command_args(command: &str) -> Vec<&str> {
     if command.eq_ignore_ascii_case("provision") {
         vec![command, "-Host", "x"]
+    } else if command.eq_ignore_ascii_case("retire") {
+        vec![command, "-Host", "x", "-Confirm", "x"]
     } else {
         vec![command]
     }
@@ -384,6 +387,10 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
         assert_reaches_guard(args);
         return;
     }
+    if command == "retire" {
+        assert_reaches_retire(args);
+        return;
+    }
     let home = Home::new();
     let r = home.run(args);
     let expected = match command {
@@ -543,6 +550,45 @@ pub fn assert_reaches_guard<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
     );
 }
 
+/// `retire -Host <project> -Confirm <host name>` reaches its command, and in the harness's empty
+/// throwaway home the host has no record (operator.md, retire, A host with no record): no AWS call,
+/// no folder to lock, no laptop file to remove, so exit 0 with one line on stderr,
+/// `Host '<host name>' has no record; there is nothing to retire.`, none with `-Quiet`, nothing on
+/// stdout and nothing written in the home.
+pub fn assert_reaches_retire<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
+    let words: Vec<String> = args
+        .iter()
+        .map(|a| a.as_ref().to_string_lossy().into_owned())
+        .collect();
+    let shown = format!("{args:?}");
+    let name = words
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case("-Confirm"))
+        .and_then(|i| words.get(i + 1))
+        .expect("retire is given -Confirm")
+        .clone();
+    let quiet = words.iter().any(|w| w.eq_ignore_ascii_case("-Quiet"));
+    let r = run(args);
+    assert_eq!(
+        r.code,
+        Some(0),
+        "{shown}: exit code; stderr was {:?}",
+        r.err()
+    );
+    assert_eq!(r.out(), "", "{shown}: stdout MUST be empty");
+    let expected = if quiet {
+        String::new()
+    } else {
+        format!("Host '{name}' has no record; there is nothing to retire.\n")
+    };
+    assert_eq!(r.err(), expected, "{shown}: stderr");
+    assert!(
+        r.written.is_empty(),
+        "{shown}: wrote into the throwaway home: {:?}",
+        r.written
+    );
+}
+
 /// A command line given as a string of words, and the failure it MUST give.
 pub fn assert_line_fails(line: &str, message: &str) {
     assert_failure(&words(line), message);
@@ -621,6 +667,20 @@ pub fn help_blocks() -> &'static HashMap<String, String> {
             let marker = line.trim_end();
             if marker == "**Help:**" || marker.starts_with("**Help** (") {
                 let level = level.clone().expect("a Help block under a level heading");
+                // The marker's paragraph MAY run over more than one line, as `retire`'s does
+                // (v0.12-T06): it ends at the first of its lines that ends with `:`, or `:**` for
+                // `**Help:**`.
+                let mut end = marker;
+                while !(end.ends_with(':') || end.ends_with(":**")) {
+                    end = lines
+                        .next()
+                        .expect("the Help marker's paragraph ends with ':'")
+                        .trim_end();
+                    assert!(
+                        !end.is_empty(),
+                        "the Help marker's paragraph for {level} ends with ':'"
+                    );
+                }
                 // The fence opens on the next non-empty line.
                 let mut fence = lines.next().expect("a fence after Help:");
                 while fence.trim().is_empty() {
