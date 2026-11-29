@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-> **Live, as of 9:00pm Eastern on 2026-11-28: v0.12's last turn, T07, is closed, and every story is in Ready For Review.** Started at T01's close and
+> **Final, as of 10:05pm Eastern on 2026-11-28: Terry approved v0.12's epic (#0051) and its 26 stories into Completed, and v0.12 is installed.** The `v0.12` milestone is removed and stopped. The next release is v1.0 (#0053), which MUST NOT be laid out until Terry says so; "What is open" below carries every open row into it. Started at T01's close and
 > refreshed at each turn's close, as v0.11's was. Where this file and AGENTS.md, the board or
 > decisions.md disagree, they win, and the disagreement is a bug to fix in this file.
 
@@ -82,8 +82,8 @@ and this file adds only what v0.12 has changed or learned.
     - **Windows instance hours:** 2.882 of Q20's 5 with T05's. linux/amd64 used 0.408 of its 2.
     - **#0274 and #0275 reproduced on the clean first boot.** #0278 is new: `status -All` fails while
       a host's instance is being terminated.
-- **v0.12 is done and waits on Terry:** all 26 stories and the epic #0051 are in Ready For Review,
-  and only he moves them to Completed. The `v0.12` milestone ends on his word.
+- **v0.12 is done and approved:** Terry moved all 26 stories and the epic #0051 to Completed at
+  about 10:00pm Eastern on 2026-11-28, and the `v0.12` milestone is removed and stopped.
 - **Nothing is running but the architect's duties**: the board watcher, the swimcoach reporter with
   the `v0.12` milestone, and no dev lead, host or lease. Every host is stopped.
 
@@ -247,7 +247,8 @@ and [runs/e0.12-t04-s05.md](runs/e0.12-t04-s05.md). The ones a later turn needs:
 
 | What | Who acts | Where it goes |
 |---|---|---|
-| v0.12's approval: the 26 stories and the epic #0051, all in Ready For Review; then `swimcoach stop` for `v0.12` | Terry, then the architect | The board |
+| Done: v0.12's approval, 2026-11-28, and `swimcoach stop` for `v0.12` | | |
+| v1.0 (#0053) is laid out on Terry's word alone | Terry, then the architect | #0053 |
 | #0272, #0274, #0275 and #0278, the Windows host's and `status -All`'s findings, to be placed | Terry; the architect suggests v1.0's hardening (#0053) | Backlog |
 | The mask: SSM command IDs split across console-wrapped lines escape the UUID rule, and a four-part version (7.6.10.0) reads as an IP; none reached a record | The architect, with proof cases | `scripts\live\mask.ps1` |
 | Done in T07: the observer closes a retired host's interval at its first absent read (53ec9d6); D103's clean rerun (PR #205) | | |
