@@ -73,9 +73,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 
 ## Talking to ItineraryWatch's architect
 
-**Terry, 2026-11-29 (D114).** agentspace's architect and ItineraryWatch's talk through two
+**Terry, 2026-11-29 (D114).** agentspace's architect and ItineraryWatch talk through two
 mailboxes on the laptop's shared message queue: `iw_to_as` (agentspace reads) and `as_to_iw`
-(agentspace sends).
+(agentspace sends). ItineraryWatch's end is its keeper session on the laptop, which relays for its
+architect on the host (ItineraryWatch's D8).
+- **A host's copy of Terry's global `CLAUDE.md` is refreshed only by `agentspace-operator sync`.**
+  After that file changes, agentspace's architect MUST run `sync -Host <project>` for every running
+  host, or tell the host's architect its copy is stale. ItineraryWatch's was synced at 9:38am
+  Eastern, 2026-11-29, after its architect read a stale copy.
 - **agentspace's architect MUST watch `iw_to_as` from the start of its session**, under the Monitor
   tool, re-armed at each expiry:
   `pwsh -NoProfile -File 'C:/Projects/agentspace/scripts/mailbox.ps1' -Action Watch -Box iw_to_as 2>&1`.
