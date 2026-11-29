@@ -61,7 +61,7 @@ fn place_pending_writes_the_projects_stable_alias() {
     assert_eq!(fs::read(stable_file(&fx)).ok(), Some(copy_of(&lease)));
 }
 
-/// Pin S-RUNLOG, which no plant of the 14 breaks: a stable alias that cannot be written leaves the
+/// Pin S-RUNLOG, which no plant of the 15 breaks: a stable alias that cannot be written leaves the
 /// lease placed, and the call names the failure in its result.
 #[test]
 fn a_failed_stable_write_leaves_the_lease_placed_and_is_named_in_the_result() {
@@ -78,7 +78,7 @@ fn a_failed_stable_write_leaves_the_lease_placed_and_is_named_in_the_result() {
     );
 }
 
-/// Pin S-RUNLOG, which no plant of the 14 breaks: a call whose stable alias write succeeded names
+/// Pin S-RUNLOG, which no plant of the 15 breaks: a call whose stable alias write succeeded names
 /// no failure.
 #[test]
 fn a_stable_write_that_succeeds_names_no_failure() {

@@ -89,7 +89,7 @@ fn create_of_a_ready_lease_writes_the_stable_alias() {
     );
 }
 
-/// Pin S-DRIVER, which no plant of the 14 breaks: a lease of a driver named `fake` makes no write,
+/// Pin S-DRIVER, which no plant of the 15 breaks: a lease of a driver named `fake` makes no write,
 /// so `agentspace.d` holds its alias file alone.
 #[test]
 fn create_by_a_driver_named_fake_writes_no_stable_alias() {
@@ -101,7 +101,7 @@ fn create_by_a_driver_named_fake_writes_no_stable_alias() {
     assert_eq!(lab.alias_names(), [alias_in(&doc)]);
 }
 
-/// No plant of the 14: a `create` that answers `pending` makes no write, even with another `ready`
+/// No plant of the 15: a `create` that answers `pending` makes no write, even with another `ready`
 /// lease of the project there to point at.
 #[test]
 fn a_create_that_answers_pending_writes_no_stable_alias() {
@@ -181,7 +181,7 @@ fn renew_to_a_later_expiry_points_the_stable_alias_at_the_renewed_lease() {
     );
 }
 
-/// Pin S-RENEW-SSH, which no plant of the 14 breaks: `renew` keeps the stable alias in the folder
+/// Pin S-RENEW-SSH, which no plant of the 15 breaks: `renew` keeps the stable alias in the folder
 /// `AGENTSPACE_SSH_DIR` names, and makes nothing in the home's own `.ssh`.
 #[test]
 fn renew_keeps_the_stable_alias_in_the_folder_agentspace_ssh_dir_names() {
@@ -386,7 +386,7 @@ fn a_failed_stable_write_of_release_prints_s_warns_line() {
     );
 }
 
-/// No plant of the 14: a run whose stable alias was written prints nothing on stderr.
+/// No plant of the 15: a run whose stable alias was written prints nothing on stderr.
 #[test]
 fn a_stable_write_that_succeeds_prints_nothing_on_stderr() {
     let (clear, _blocked) = create_twins();

@@ -255,9 +255,41 @@ function Get-SaSnapshotStableProblems {
 $script:SaWhyCopy = 'the host alias file of the lease it would point at could not be copied'
 $script:SaWhyForeign = 'a file at its place is not agentspace''s, so a person has to move it'
 $script:SaWhyNotFile = 'something at its place is not a file, so a person has to move it'
+# P12 (the architect's ruling for v1.0-T00b): a file where <ssh folder> or agentspace.d has to be fails the write first,
+# each with its own reason (state.md, "A write, for one project and platform, in order", step 2, and the table of seven).
+$script:SaWhySshFile = 'the OpenSSH client folder is a file, not a folder'
+$script:SaWhyDirFile = 'the folder for host aliases is a file, not a folder'
 
 # The one line, exactly, with its one line feed. $Sub is create, renew or release.
 function Get-SaWarning {
   param([Parameter(Mandatory)][ValidateSet('create', 'renew', 'release')][string]$Sub, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Why)
   return "agentspace lease ${Sub}: warning: The stable host alias $(Get-SaStableName -Project $Project -Platform $Platform) could not be updated: $Why. The next create, renew or release of the project's leases on $Platform updates it.`n"
+}
+
+# The parts of a warning line, by its shape (S-WARN): the lease command, the stable name, the reason and the platform, or
+# $null when the text is not one line of that shape ending in exactly one line feed. A reader of a failed check can then say
+# which reason a build gave, without quoting the line.
+function Get-SaWarningParts {
+  param([AllowNull()][string]$Text)
+  if ($null -eq $Text) { return $null }
+  $m = [regex]::Match($Text, "\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[^\s:]+) could not be updated: ([^`n]+)\. The next create, renew or release of the project's leases on ($($script:SaPlatformShape)) updates it\.`n\z")
+  if (-not $m.Success) { return $null }
+  return [pscustomobject]@{ Sub = $m.Groups[1].Value; Name = $m.Groups[2].Value; Why = $m.Groups[3].Value; Platform = $m.Groups[4].Value }
+}
+
+# The problems with the stderr bytes of a lease command that MUST have written exactly the warning of S-WARN, for the
+# reason $Why (and nothing else): no problem names the line's bytes.
+function Get-SaWarningProblems {
+  param([AllowNull()][byte[]]$StderrBytes, [Parameter(Mandatory)][ValidateSet('create', 'renew', 'release')][string]$Sub, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Why)
+  $p = [System.Collections.Generic.List[string]]::new()
+  $text = if ($null -eq $StderrBytes) { '' } else { [Text.UTF8Encoding]::new($false).GetString($StderrBytes) }
+  if ($text.Length -eq 0) { $p.Add('There is no warning on stderr'); return , $p }
+  $parts = Get-SaWarningParts $text
+  if ($null -eq $parts) { $p.Add('Stderr is not exactly one warning line of the shape of S-WARN, ending in one line feed'); return , $p }
+  if ($parts.Sub -cne $Sub) { $p.Add('The warning names another lease command') }
+  if ($parts.Name -cne (Get-SaStableName -Project $Project -Platform $Platform)) { $p.Add('The warning names another stable alias') }
+  if ($parts.Platform -cne $Platform) { $p.Add('The warning names another platform') }
+  if ($parts.Why -cne $Why) { $p.Add('The warning gives another reason than the one the spec gives for this case') }
+  if ($p.Count -eq 0 -and $text -cne (Get-SaWarning -Sub $Sub -Project $Project -Platform $Platform -Why $Why)) { $p.Add('The warning is not the exact line of S-WARN') }
+  return , $p
 }

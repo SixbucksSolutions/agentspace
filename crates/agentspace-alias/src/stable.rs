@@ -312,15 +312,18 @@ fn stable_bytes(
 /// writer's reading's time (docs/state.md, "A write, for one project and platform, in order"):
 ///
 /// 1. The lease is chosen as [`choose_stable`] chooses it.
-/// 2. The place is looked at without following a link: nothing there is nothing; something that is
-///    not a file, a link or another reparse point included, fails with [`StableWhy::NotAFile`]; a
-///    file whose first line is not this stable alias's owner mark fails with
-///    [`StableWhy::Foreign`]. Nothing is changed by either.
+/// 2. First, whether or not a lease was chosen, a file where `ssh_dir` has to be fails with
+///    [`StableWhy::SshDirIsFile`], and then a file where `agentspace.d` has to be with
+///    [`StableWhy::AliasDirIsFile`], before the choice is acted on, the place is looked at or any
+///    copy is made (the architect's ruling P12). Then the place is looked at without following a
+///    link: nothing there is nothing; something that is not a file, a link or another reparse point
+///    included, fails with [`StableWhy::NotAFile`]; a file whose first line is not this stable
+///    alias's owner mark fails with [`StableWhy::Foreign`]. Nothing is changed by any of these.
 /// 3. With no lease chosen, this stable alias is removed in one attempt, and with nothing there
 ///    nothing is done.
-/// 4. With a lease chosen, a file where `ssh_dir` or `agentspace.d` has to be fails the write; the
-///    bytes are made from the lease's alias file ([`StableWhy::CopyFailed`] when they cannot be);
-///    equal bytes write nothing; and otherwise the bytes go through
+/// 4. With a lease chosen, the bytes are made from the lease's alias file
+///    ([`StableWhy::CopyFailed`] when they cannot be); equal bytes write nothing; and otherwise
+///    the bytes go through
 ///    `<ssh folder>\<stable name>.agentspace-tmp-<32 hex digits>`, moved into `agentspace.d` in one
 ///    attempt.
 ///
@@ -334,6 +337,12 @@ pub fn keep_stable_alias(
     now: i64,
 ) -> Result<StableDone, StableWhy> {
     let chosen = choose_stable(leases, project, platform, now);
+    if exists_and_not_a_folder(ssh_dir) {
+        return Err(StableWhy::SshDirIsFile);
+    }
+    if exists_and_not_a_folder(&alias_dir(ssh_dir)) {
+        return Err(StableWhy::AliasDirIsFile);
+    }
     let Some(name) = checked_name(project, platform) else {
         return Err(if chosen.is_some() {
             StableWhy::WriteFailed
@@ -358,12 +367,6 @@ pub fn keep_stable_alias(
             },
         };
     };
-    if exists_and_not_a_folder(ssh_dir) {
-        return Err(StableWhy::SshDirIsFile);
-    }
-    if exists_and_not_a_folder(&alias_dir(ssh_dir)) {
-        return Err(StableWhy::AliasDirIsFile);
-    }
     let bytes = stable_bytes(ssh_dir, lease, project, platform, &name)?;
     if let At::Mine(old) = &at
         && *old == bytes

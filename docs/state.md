@@ -3036,7 +3036,15 @@ S-RETIRE). A provisioning run that `get` starts writes it through `place_pending
 
 **A write, for one project and platform, in order:**
 1. **Choose the lease**, as above.
-2. **Look at the stable alias's path, without following a link:**
+2. **Check the two folders first, then look at the stable alias's path, without following a
+   link** (the architect's ruling P12 for v1.0-T00b):
+   - **A file where `<ssh folder>` has to be, or where `agentspace.d` has to be, fails the write
+     first**, before any choice is acted on, before the stable alias's path is looked at and before
+     any copy is made, whether or not a lease was chosen, as it fails a lease alias's
+     ([Release, and what it leaves](#release-and-what-it-leaves), step 1). Each MUST be reported
+     with its own `<why>`: `the OpenSSH client folder is a file, not a folder` for `<ssh folder>`,
+     checked before `agentspace.d`, and `the folder for host aliases is a file, not a folder` for
+     `agentspace.d`. Nothing is changed.
    - **Nothing there, or a path under a folder that is missing**, is nothing there.
    - **Something that is not a file**, such as a folder, **or a symbolic link or other reparse
      point**, fails the write: it is never followed, replaced or removed.
@@ -3050,9 +3058,7 @@ S-RETIRE). A provisioning run that `get` starts writes it through `place_pending
    alias holds those bytes already, nothing is written. Otherwise it is written through a temporary
    file, `<ssh folder>\<stable name>.agentspace-tmp-<hex>`, moved into `agentspace.d` in one
    attempt ([Replacing a file](#replacing-a-file)). The temporary file MUST NOT be put in
-   `agentspace.d`, because the `Include` glob reads every file there. A file where `<ssh folder>`
-   or `agentspace.d` has to be fails the write, as it fails a lease alias's
-   ([Release, and what it leaves](#release-and-what-it-leaves), step 1).
+   `agentspace.d`, because the `Include` glob reads every file there.
 - **The write never reads or changes `<ssh folder>\config`**, and never makes the `Include` line:
   a `ready` lease's own alias file, which it copies, was written after that line was made sure of.
 - **Access rules:** inherited from `<ssh folder>`, and MUST be OpenSSH-safe, as an alias file's.

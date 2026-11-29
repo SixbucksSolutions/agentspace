@@ -23,6 +23,19 @@
 #   pl12-no-warning a failed write prints no stderr warning
 #   pl13-mark       the owner mark is written in another form than S-MARK's
 #   pl14-copy       the copy changes another line than the first two
+#   pl15-file-first a file where <ssh folder> or agentspace.d has to be does not fail the write at step 2 first (P12): it is
+#                   met only later, under another reason (the copy's, say), or not reported at all
+#
+# Where the stable alias's write can be reached with such a file (P12, "whether or not a lease was chosen"):
+# - `renew` reaches it. Its own steps use the lease folder alone, and it then writes the stable alias for the lease's platform,
+#   the renewed lease being ready and so always the one chosen (state.md, "Renewal", step 9). A file at agentspace.d is made
+#   after a real create; a file at <ssh folder> is AGENTSPACE_SSH_DIR pointed at a file, which `renew` reads for the stable
+#   alias alone (state.md, S-RENEW-SSH). Both are the "lease chosen" shape.
+# - `create` does not: it fails first, at its step 5 or 6, with no record and so no write (state.md, "Creation, in order").
+# - `release` does not either, so the "no lease chosen" shape is not reachable from a lease command: state.md, "Release, and what
+#   it leaves", step 1, says "So does a file where `<ssh folder>` or its `agentspace.d` has to be: it is never read as a missing
+#   alias file, and `release` fails with `internal` and deletes nothing". The cases below assert that instead (no plant: they
+#   pass on a build with no stable alias at all, and guard the release's own failure).
 #
 # How it works:
 # - Real leases (the flow of 'stab', 'duo', 'swimcoach' and 'blk' below) are made by the program's own `create`, `renew`
@@ -62,8 +75,10 @@ $win = 'windows/amd64'
 # A lease CLI command with the default transport: AGENTSPACE_PROXY_COMMAND is removed, so a lease's alias names its own
 # alias in its ProxyCommand line.
 function Invoke-SaLease {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string[]]$Arguments)
-  Invoke-CcLease -Lab $Lab -Arguments $Arguments -EnvVars @{ AGENTSPACE_PROXY_COMMAND = $null }
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string[]]$Arguments, [hashtable]$EnvVars = @{})
+  $e = @{ AGENTSPACE_PROXY_COMMAND = $null }
+  foreach ($k in @($EnvVars.Keys)) { $e[$k] = $EnvVars[$k] }
+  Invoke-CcLease -Lab $Lab -Arguments $Arguments -EnvVars $e
 }
 
 # A ready create: Run, Doc (the document, only when it passed the schema and is ready), Ok (it did, with exit 0 and
@@ -109,6 +124,21 @@ function Remove-SaAt {
   if ($null -eq $item) { return }
   if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.PSIsContainer) { [IO.Directory]::Delete($full) }
   else { [IO.File]::Delete($full) }
+}
+
+# Removes a folder with everything in it, checked at the call, only ever inside the check's own throwaway root. A link
+# (a junction) inside it is not followed: Remove-Item -Recurse on a link removes the link.
+function Remove-SaTree {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Path)
+  $full = Join-Path (Assert-ConformancePath -ConformanceHome $Lab -Path (Split-Path -Parent $Path)) (Split-Path -Leaf $Path)
+  if (Test-Path -LiteralPath $full) { Remove-Item -LiteralPath $full -Recurse -Force }
+}
+
+# Every path under a folder, relative to it, sorted: what a failed write MUST leave as it was.
+function Get-SaTreeNames([string]$Dir) {
+  if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
+  $base = [IO.Path]::GetFullPath($Dir).TrimEnd('\') + '\'
+  @(Get-ChildItem -LiteralPath $Dir -Recurse -Force | ForEach-Object { $_.FullName.Substring($base.Length) } | Sort-Object { $_ } -CaseSensitive)
 }
 
 function Write-SaFile {
@@ -172,7 +202,7 @@ function Write-SaLeaseAlias {
 # A case starts from nothing: an empty ssh folder and the records given (with the lease alias file of each ready one
 # unless -NoAliasFiles), plus a `released` record of the project and platform that triggers a write. Returns the trigger's ID.
 function Initialize-SaSeed {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Records, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string[]]$NoAliasFor = @())
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][AllowEmptyCollection()]$Records, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string[]]$NoAliasFor = @())
   Reset-CcSshDir $Lab
   $trigger = New-SaRecord -Id (New-SaId 0x7a7a7a) -Project $Project -Platform $Platform -State released -CreatedAt (New-SaTime -7200)
   Set-SaLeases -Lab $Lab -Records (@($Records) + @($trigger))
@@ -242,6 +272,37 @@ Test-Cc "The checker: The stable set check passes exactly the names expected, ea
   $true
 }
 
+$goodWarn = Get-SaWarning -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhyDirFile
+Test-Cc "The checker: The warning check passes the one line of S-WARN with the reason asked for, for each of the two folder reasons" {
+  if ((Get-SaWarningProblems -StderrBytes $utf8.GetBytes($goodWarn) -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhyDirFile).Count -ne 0) { return 'It rejected the folder for host aliases'' line.' }
+  $ssh = Get-SaWarning -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhySshFile
+  if ((Get-SaWarningProblems -StderrBytes $utf8.GetBytes($ssh) -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhySshFile).Count -ne 0) { return 'It rejected the OpenSSH client folder''s line.' }
+  $true
+}
+foreach ($plant in @(
+    @{ Name = 'the OpenSSH client folder''s reason where the folder for host aliases''s is meant'; Text = (Get-SaWarning -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhySshFile) },
+    @{ Name = 'the copy''s reason, as a build that checks the folders last gives'; Text = (Get-SaWarning -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhyCopy) },
+    @{ Name = 'the not-a-file reason'; Text = (Get-SaWarning -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhyNotFile) },
+    @{ Name = 'another lease command'; Text = (Get-SaWarning -Sub release -Project 'p' -Platform $arm -Why $script:SaWhyDirFile) },
+    @{ Name = 'another project'; Text = (Get-SaWarning -Sub renew -Project 'q' -Platform $arm -Why $script:SaWhyDirFile) },
+    @{ Name = 'another platform'; Text = (Get-SaWarning -Sub renew -Project 'p' -Platform $win -Why $script:SaWhyDirFile) },
+    @{ Name = 'two lines'; Text = ($goodWarn + $goodWarn) },
+    @{ Name = 'no final line feed'; Text = $goodWarn.TrimEnd("`n") },
+    @{ Name = 'a carriage return before the line feed'; Text = ($goodWarn.TrimEnd("`n") + "`r`n") },
+    @{ Name = 'a second blank line'; Text = ($goodWarn + "`n") },
+    @{ Name = 'a word added'; Text = ($goodWarn.Replace('could not be', 'could really not be')) },
+    @{ Name = 'nothing at all'; Text = '' })) {
+  Test-Cc "The checker: The warning check fails stderr with $($plant.Name)" {
+    if ((Get-SaWarningProblems -StderrBytes $utf8.GetBytes($plant.Text) -Sub renew -Project 'p' -Platform $arm -Why $script:SaWhyDirFile).Count -eq 0) { return 'It reported nothing.' }
+    $true
+  }
+}
+Test-Cc "The checker: The two folder reasons differ from each other and from the three others a file system gives, so a case for one cannot pass on the other" {
+  $all = @($script:SaWhySshFile, $script:SaWhyDirFile, $script:SaWhyCopy, $script:SaWhyForeign, $script:SaWhyNotFile)
+  if (@($all | Select-Object -Unique).Count -ne $all.Count) { return 'Two reasons are the same words.' }
+  $true
+}
+
 # --- The real flows -------------------------------------------------------------------------------------------------
 
 $lab = $null
@@ -255,7 +316,7 @@ try {
     Set-SaHosts -Lab $lab -Records @(
       (New-LpHostRecord -Project 'stab' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'duo' -InstanceType 'm9g.xlarge'),
       (New-LpHostRecord -Project 'duo' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
-      (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'))
+      (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'fil' -InstanceType 'm9g.xlarge'))
     $adir = Get-SaAliasDir $lab
 
     # ---- create, renew and release of one project's leases ('stab') -----------------------------------------------
@@ -606,6 +667,56 @@ try {
       $true
     }
 
+    # ---- A file where <ssh folder> or agentspace.d has to be: the write fails first (P12; 'fil') ---------------------------
+    # A real create makes the lease; then a person's file takes the place of agentspace.d, or AGENTSPACE_SSH_DIR names a file,
+    # and a renew writes the stable alias for the renewed lease, which is chosen. The write MUST fail at step 2, with the
+    # folder's own reason, before the copy that would fail under the copy's reason (the alias file is not there).
+    $filFile = $utf8.GetBytes("a person's file, where a folder has to be`n")
+    foreach ($shape in @(
+        @{ Where = 'agentspace.d'; Why = $script:SaWhyDirFile; Reason = 'the folder for host aliases is a file'; InSsh = $true },
+        @{ Where = '<ssh folder>'; Why = $script:SaWhySshFile; Reason = 'the OpenSSH client folder is a file'; InSsh = $false })) {
+      Reset-CcSshDir $lab
+      $fl = New-SaReady $lab 'fil' $arm '60m'
+      $flEnv = @{}
+      if ($shape.InSsh) {
+        Remove-SaTree -Lab $lab -Path $adir
+        $flAt = $adir
+      } else {
+        $flAt = Join-Path $lab.Root 'ssh-is-a-file'
+        $flEnv['AGENTSPACE_SSH_DIR'] = $flAt
+      }
+      Write-SaFile -Lab $lab -Path $flAt -Bytes $filFile
+      $flBefore = @(Get-CcFileNames $lab.Root) + @(Get-SaTreeNames $lab.SshDir)
+      $flRun = if ($fl.Ok) { Invoke-SaLease $lab @('renew', $fl.Id, '--ttl', '120m') $flEnv } else { $null }
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be, a renew still exits 0 with the renewed lease's one valid document, as it does without the failure, and the stored record is that document's (plant pl11-fails-command; it also passes on a build with no stable alias, and guards the result P12 says is unchanged)" {
+        if (-not $fl.Ok) { return 'The lease was not made.' }
+        $q = Get-SaStdoutProblems -Run $flRun -State 'ready'
+        if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+        $rec = Get-CcRecord $lab $fl.Id
+        if ($null -eq $rec -or $rec['state'] -cne 'ready' -or $rec['expires_at'] -cne $flRun.Json['expires_at']) { return 'The stored record is not the renewed lease the document shows.' }
+        $true
+      }
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be, a renew writes exactly one warning line to stderr, S-WARN's, with the reason `"$($shape.Reason)`", whether or not the lease it would copy has an alias file (plant pl15-file-first)" {
+        if (-not $fl.Ok) { return 'The lease was not made.' }
+        $q = Get-SaWarningProblems -StderrBytes $flRun.StderrBytes -Sub renew -Project 'fil' -Platform $arm -Why $shape.Why
+        if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+        $true
+      }
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be, that file is left byte for byte as it was, never replaced, removed or turned into a folder (no plant: state.md, step 2 of a write says nothing is changed; it also passes on a build with no stable alias)" {
+        if (-not $fl.Ok) { return 'The lease was not made.' }
+        if (-not (Test-Path -LiteralPath $flAt -PathType Leaf)) { return 'It is no longer a file.' }
+        if (-not (Test-SaBytesEqual (Get-SaBytes $flAt) $filFile)) { return 'The file changed.' }
+        $true
+      }
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be, a renew makes nothing else: no stable alias, no temporary file, nothing new beside it or in the real ssh folder (no plant: state.md, step 2 of a write says nothing is changed; it also passes on a build with no stable alias)" {
+        if (-not $fl.Ok) { return 'The lease was not made.' }
+        $after = @(Get-CcFileNames $lab.Root) + @(Get-SaTreeNames $lab.SshDir)
+        if (($after -join '|') -cne ($flBefore -join '|')) { return 'The files under the throwaway home changed.' }
+        if ((Get-SaTempFiles $lab).Count -gt 0) { return 'A temporary file is left.' }
+        $true
+      }
+    }
+
     # ---- Seeded choices, triggered by a release of a released record --------------------------------------------------
     $lab2 = New-ConformanceHome
     $s = $null
@@ -768,7 +879,7 @@ try {
       @{ Name = 'a host''s owner mark'; Text = "# agentspace host fg; a host's file`nHost x`n" },
       @{ Name = 'no owner mark'; Text = "Host agentspace-project.fg`n  User me`n" })
     foreach ($fc in $foreignCases) {
-      $FG = New-SaRecord -Id (New-SaId 0x901) -Project 'fg' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
+      $FG =New-SaRecord -Id (New-SaId 0x901) -Project 'fg' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
       $trig = Initialize-SaSeed -Lab $lab2 -Records @($FG) -Project 'fg'
       $fgPath = Get-SaStablePath -Lab $lab2 -Project 'fg' -Platform $arm
       $fgBytes = $utf8.GetBytes($fc.Text)
@@ -782,6 +893,34 @@ try {
       }
       Test-Cc "$sec`: A file at the stable alias's place whose first line is $($fc.Name) is left as it was, byte for byte (no plant: state.md, step 2 of a write)" {
         if (-not (Test-SaBytesEqual (Get-SaBytes $fgPath) $fgBytes)) { return 'The file changed or is gone.' }
+        $true
+      }
+    }
+
+    # S10: a file where <ssh folder> or agentspace.d has to be, and no lease ready to point at (P12, "whether or not a lease was
+    # chosen"). No lease command reaches the stable alias's write in this shape: a release of a released record fails first, at
+    # its own step 1 (state.md, "Release, and what it leaves": "So does a file where `<ssh folder>` or its `agentspace.d` has to
+    # be: it is never read as a missing alias file, and `release` fails with `internal` and deletes nothing"). That is asserted.
+    foreach ($shape in @(
+        @{ Where = 'agentspace.d'; InSsh = $true },
+        @{ Where = '<ssh folder>'; InSsh = $false })) {
+      $trig = Initialize-SaSeed -Lab $lab2 -Records @() -Project 'fil'
+      $nlEnv = @{}
+      if ($shape.InSsh) { $nlAt = Get-SaAliasDir $lab2 }
+      else { $nlAt = Join-Path $lab2.Root 'ssh-is-a-file'; $nlEnv['AGENTSPACE_SSH_DIR'] = $nlAt }
+      Write-SaFile -Lab $lab2 -Path $nlAt -Bytes $filFile
+      $nlState = Get-CcStateCanonical $lab2
+      $nlBefore = @(Get-CcFileNames $lab2.Root) + @(Get-SaTreeNames $lab2.SshDir)
+      $run = Invoke-SaLease $lab2 @('release', $trig) $nlEnv
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be and no lease ready, a release of a released lease fails with internal, as its own step 1 says, so the stable alias's write is not reached (no plant: state.md, Release step 1; it also passes on a build with no stable alias)" {
+        if (-not (Test-CcFailure $run 1 'internal')) { return "Not the expected failure: $(Format-CcRun $run)" }
+        $true
+      }
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be and no lease ready, that file, the record and every other file are left as they were by the failed release (no plant: state.md, Release step 1; it also passes on a build with no stable alias)" {
+        if (-not (Test-Path -LiteralPath $nlAt -PathType Leaf) -or -not (Test-SaBytesEqual (Get-SaBytes $nlAt) $filFile)) { return 'The file changed or is gone.' }
+        if ((Get-CcStateCanonical $lab2) -cne $nlState) { return 'The lease state file changed.' }
+        $after = @(Get-CcFileNames $lab2.Root) + @(Get-SaTreeNames $lab2.SshDir)
+        if (($after -join '|') -cne ($nlBefore -join '|')) { return 'The files under the throwaway home changed.' }
         $true
       }
     }

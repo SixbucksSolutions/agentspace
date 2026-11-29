@@ -283,7 +283,7 @@ fn the_latest_expiry_wins_over_a_newer_creation() {
     );
 }
 
-/// D118's second key, which no plant of the 14 breaks: of the same `expires_at`, the newest
+/// D118's second key, which no plant of the 15 breaks: of the same `expires_at`, the newest
 /// `created_at` wins.
 #[test]
 fn a_tie_on_expiry_takes_the_newest_creation() {
@@ -352,7 +352,7 @@ fn with_no_ready_lease_left_the_stable_alias_is_removed() {
     assert!(!h.stable("swimcoach", "linux/arm64").exists());
 }
 
-/// Pin S-DRIVER, which no plant of the 14 breaks: a lease another driver placed is never chosen.
+/// Pin S-DRIVER, which no plant of the 15 breaks: a lease another driver placed is never chosen.
 #[test]
 fn a_lease_of_another_driver_is_never_chosen() {
     let h = Home::new("driver");
@@ -366,7 +366,7 @@ fn a_lease_of_another_driver_is_never_chosen() {
 
 // ---- A write ------------------------------------------------------------------------------------
 
-/// No plant of the 14: bytes that would not change are not written, so the file keeps its time.
+/// No plant of the 15: bytes that would not change are not written, so the file keeps its time.
 #[test]
 fn equal_bytes_write_nothing() {
     let h = Home::new("equal");
@@ -386,7 +386,7 @@ fn equal_bytes_write_nothing() {
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), old);
 }
 
-/// No plant of the 14: the temporary file is made in the OpenSSH client folder, never in
+/// No plant of the 15: the temporary file is made in the OpenSSH client folder, never in
 /// `agentspace.d`, and does not stay.
 #[test]
 fn no_temporary_file_stays_in_either_folder() {
@@ -407,7 +407,7 @@ fn no_temporary_file_stays_in_either_folder() {
     );
 }
 
-/// No plant of the 14: a file at its place that is not its own (a person's, a lease's, a host's,
+/// No plant of the 15: a file at its place that is not its own (a person's, a lease's, a host's,
 /// another platform's or another project's stable alias) fails the write, and is kept as it was.
 #[test]
 fn a_file_at_its_place_that_is_not_its_own_is_refused_and_kept() {
@@ -440,7 +440,7 @@ fn a_file_at_its_place_that_is_not_its_own_is_refused_and_kept() {
     }
 }
 
-/// No plant of the 14: with no lease left, a file at its place that is not its own is never
+/// No plant of the 15: with no lease left, a file at its place that is not its own is never
 /// removed, and the write fails.
 #[test]
 fn with_no_lease_a_file_that_is_not_its_own_is_not_removed() {
@@ -455,7 +455,7 @@ fn with_no_lease_a_file_that_is_not_its_own_is_not_removed() {
     );
 }
 
-/// No plant of the 14: a folder at its place fails the write and is never replaced or removed.
+/// No plant of the 15: a folder at its place fails the write and is never replaced or removed.
 #[test]
 fn a_folder_at_its_place_is_refused_and_kept() {
     let h = Home::new("folder");
@@ -474,7 +474,7 @@ fn a_folder_at_its_place_is_refused_and_kept() {
     );
 }
 
-/// No plant of the 14: a directory junction, a reparse point, at its place is never followed,
+/// No plant of the 15: a directory junction, a reparse point, at its place is never followed,
 /// replaced or removed, and fails the write.
 #[cfg(windows)]
 #[test]
@@ -507,7 +507,7 @@ fn a_junction_at_its_place_is_never_followed() {
     );
 }
 
-/// No plant of the 14: a chosen lease whose alias file is missing fails the copy, and the stable
+/// No plant of the 15: a chosen lease whose alias file is missing fails the copy, and the stable
 /// alias stays as it was.
 #[test]
 fn a_missing_lease_alias_file_fails_the_copy_and_leaves_the_stable_alias() {
@@ -534,7 +534,7 @@ fn a_missing_lease_alias_file_fails_the_copy_and_leaves_the_stable_alias() {
     );
 }
 
-/// No plant of the 14: an alias file whose first line names another lease, or whose second line is
+/// No plant of the 15: an alias file whose first line names another lease, or whose second line is
 /// not `Host <alias>`, is not copied.
 #[test]
 fn a_lease_alias_file_that_is_not_that_leases_is_not_copied() {
@@ -561,10 +561,12 @@ fn a_lease_alias_file_that_is_not_that_leases_is_not_copied() {
     }
 }
 
-/// No plant of the 14: a file where `agentspace.d` has to be fails the write with its own why.
+/// Plant pl15-file-first: with a lease chosen, a file where `agentspace.d` has to be fails the
+/// write with its own why, checked before the copy (the architect's ruling P12), so the copy's why
+/// is not given.
 #[test]
-fn a_file_where_agentspace_d_has_to_be_fails_the_write() {
-    let h = Home::new("dir-file");
+fn a_file_where_agentspace_d_has_to_be_fails_the_write_with_a_lease_chosen() {
+    let h = Home::new("dir-file-lease");
     fs::write(h.aliases(), b"x").unwrap();
     let a = lease_alias("swimcoach", A);
     let got = h.keep(
@@ -575,11 +577,22 @@ fn a_file_where_agentspace_d_has_to_be_fails_the_write() {
     assert_eq!(got, Err(StableWhy::AliasDirIsFile));
 }
 
-/// No plant of the 14: a file where the OpenSSH client folder has to be fails the write with its
-/// own why.
+/// Plant pl15-file-first: with no lease chosen, a file where `agentspace.d` has to be still fails
+/// the write with its own why (P12), and is never taken for nothing there.
 #[test]
-fn a_file_where_the_ssh_folder_has_to_be_fails_the_write() {
-    let h = Home::new("ssh-file");
+fn a_file_where_agentspace_d_has_to_be_fails_the_write_with_no_lease_chosen() {
+    let h = Home::new("dir-file-none");
+    fs::write(h.aliases(), b"x").unwrap();
+    let got = h.keep(&[], "swimcoach", "linux/arm64");
+    assert_eq!(got, Err(StableWhy::AliasDirIsFile));
+}
+
+/// Plant pl15-file-first: with a lease chosen, a file where the OpenSSH client folder has to be
+/// fails the write with its own why, checked before the copy (P12), so the copy's why is not
+/// given.
+#[test]
+fn a_file_where_the_ssh_folder_has_to_be_fails_the_write_with_a_lease_chosen() {
+    let h = Home::new("ssh-file-lease");
     fs::remove_dir_all(h.ssh()).unwrap();
     fs::write(h.ssh(), b"x").unwrap();
     let a = lease_alias("swimcoach", A);
@@ -591,9 +604,20 @@ fn a_file_where_the_ssh_folder_has_to_be_fails_the_write() {
     assert_eq!(got, Err(StableWhy::SshDirIsFile));
 }
 
+/// Plant pl15-file-first: with no lease chosen, a file where the OpenSSH client folder has to be
+/// still fails the write with its own why (P12), and is never taken for nothing there.
+#[test]
+fn a_file_where_the_ssh_folder_has_to_be_fails_the_write_with_no_lease_chosen() {
+    let h = Home::new("ssh-file-none");
+    fs::remove_dir_all(h.ssh()).unwrap();
+    fs::write(h.ssh(), b"x").unwrap();
+    let got = h.keep(&[], "swimcoach", "linux/arm64");
+    assert_eq!(got, Err(StableWhy::SshDirIsFile));
+}
+
 // ---- Its owner mark, and the other writers (P1, P2) ---------------------------------------------
 
-/// P2, which no plant of the 14 breaks: a lease's write, check and removal treat a stable alias as
+/// P2, which no plant of the 15 breaks: a lease's write, check and removal treat a stable alias as
 /// a file with no owner mark of theirs, and change nothing.
 #[test]
 fn a_lease_writer_leaves_a_stable_alias_alone() {
@@ -620,7 +644,7 @@ fn a_lease_writer_leaves_a_stable_alias_alone() {
     );
 }
 
-/// P2, which no plant of the 14 breaks: an operator's write and removal of a host's alias treat a
+/// P2, which no plant of the 15 breaks: an operator's write and removal of a host's alias treat a
 /// stable alias's mark as no host's, and change nothing.
 #[test]
 fn an_operator_writer_leaves_a_file_with_the_stable_mark_alone() {
