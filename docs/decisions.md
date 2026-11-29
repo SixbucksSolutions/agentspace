@@ -150,6 +150,7 @@ line's text after `Status:`, without its full stop.
 - [D110. ItineraryWatch has its own architect, and agentspace's architect leases for it](#d110-itinerarywatch-has-its-own-architect-and-agentspaces-architect-leases-for-it): Decided
 - [D111. The move to us-east-2 runs now, as v1.0's T00, one story ahead of v1.0's layout](#d111-the-move-to-us-east-2-runs-now-as-v10s-t00-one-story-ahead-of-v10s-layout): Decided
 - [D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24](#d112-in-us-east-2-every-host-goes-in-the-regions-one-vpc-in-its-public-subnet-10101000024): Decided
+- [D113. ItineraryWatch's entry in Terry's project list: `itinerarywatch`, approved 2026-11-28, `linux/arm64` alone](#d113-itinerarywatchs-entry-in-terrys-project-list-itinerarywatch-approved-2026-11-28-linuxarm64-alone): Decided
 
 ## The interface
 
@@ -5454,6 +5455,15 @@ architect is to lease its host as soon as it can (D110), and the move is the fir
 - **No host is made by the story.** The first us-east-2 host is made after the install, by a lease,
   once Terry's `stack-parameters.json` names a us-east-2 VPC and subnet.
 - **`docs/runs/` keeps us-west-2 wherever it was written**: a record of a past run is history.
+- **Done, 2026-11-29.** PR #206 merged as edec039 and installed at 1:24am Eastern. Terry then ran
+  the box-record script (1 record, reset to the seed), `aws login --remote`, and D112's network
+  script. The seed box made `status -All` and every guard pass fail on a stack that did not exist,
+  so on Terry's yes the architect built the box in us-east-2 with `agentspace-operator deploy`
+  (8:04am). Its sync first failed on the old box's host key in Terry's `known_hosts`. He removed it
+  with `ssh-keygen -R agentspace`, the deploy was rerun to exit 0 (8:10am), and the box was stopped
+  with `down`. `status -All` exited 0 at 8:12am: `agentbox`, `m9g.xlarge`, 8 GiB, stopping, 0
+  leases. **A seed box record whose stack does not exist fails `status -All` and the guard** until
+  the box is deployed, which a fresh install would meet too.
 
 ### D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24
 
@@ -5482,6 +5492,22 @@ architect is to lease its host as soon as it can (D110), and the move is the fir
   choice stands at 10.10.10.0/24
   alone**: the template takes one `SubnetId`, and a host never moves between zones. Placing a host
   in another zone when one lacks capacity would be a new design, not a setting.
+
+### D113. ItineraryWatch's entry in Terry's project list: `itinerarywatch`, approved 2026-11-28, `linux/arm64` alone
+
+**Prepared by the architect, 2026-11-29**, for Terry to run, from D105 and D106.
+- **The entry is `{"name":"itinerarywatch","approved":"2026-11-28"}`**, appended after every
+  other. It has no `platforms`, so it approves `linux/arm64` alone (D91). 2026-11-28 is the day
+  Terry chose the project and its platform.
+- **`scripts\approve-v10-itinerarywatch.ps1` writes it**, on the model of
+  `scripts\approve-v012-platforms.ps1`. It refuses a file that is not version 0, one that already
+  names `itinerarywatch`, or an existing `projects.json.before-v1.0`. It keeps that copy, writes
+  compact JSON plus one LF, reads it back, and restores the copy on any failed check. It prints
+  counts only. Tested by the architect on a throwaway home, 2026-11-29: a planted list of two
+  entries became state.md's form byte for byte, and a second run was refused, leaving the file as
+  it was.
+- **With it in place and v1.0-T00 installed, ItineraryWatch's first lease MAY be asked** (D111). It
+  makes the host `agentspace-host-itinerarywatch` in us-east-2 (D106, D112).
 
 ## Keys
 
