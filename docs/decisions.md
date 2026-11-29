@@ -143,6 +143,7 @@ line's text after `Status:`, without its full stop.
 - [D103. #0271 is folded into v0.12's T05 as E0.12-T05-S03](#d103-0271-is-folded-into-v012s-t05-as-e012-t05-s03): Decided
 - [D104. A host is retired by the operator, and v0.12 gains T06 and T07 for the clean Windows rerun](#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun): Decided
 - [D105. v1.0's real project is ItineraryWatch, a new project](#d105-v10s-real-project-is-itinerarywatch-a-new-project): Decided
+- [D106. ItineraryWatch's host is `linux/arm64`](#d106-itinerarywatchs-host-is-linuxarm64): Decided
 
 ## The interface
 
@@ -5317,6 +5318,19 @@ called ItineraryWatch". The architect had recommended swimcoach, which already h
   - Terry's sign-ins on that host, walked one step at a time (handoff-v0.12.md, rule 19).
 - **Its platform, its repository and board, and who writes its first epic are the next calls**,
   each recorded in its own decision.
+
+### D106. ItineraryWatch's host is `linux/arm64`
+
+**Decided, Terry, 2026-11-28, by 10:23pm Eastern**, taking the architect's recommendation.
+- **Its project-list entry approves `linux/arm64` alone**, which an entry without `platforms`
+  already means (D91), so the entry needs no `platforms` member.
+- **Its host is `m9g`, sized from each turn's plan** (D65, D73): $0.0978, $0.1957, $0.3914 and
+  $0.7827 an hour for `s` to `xl`, plus its disk while it exists (D54).
+- **Why:** the cheapest platform, the one every release since the MVP has run on, and its sign-ins
+  are the Linux steps (README), not the Windows host's (#0274 and #0275 stay off v1.0's path).
+- **Its names follow D91's `linux/arm64` form:** stack `agentspace-host-itinerarywatch`, alias
+  `agentspace-host.itinerarywatch`, folder `hosts\itinerarywatch\`, assuming the project's name in
+  the list is `itinerarywatch`, which the project-list decision settles.
 
 ## Keys
 
