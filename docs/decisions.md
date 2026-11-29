@@ -5438,10 +5438,19 @@ architect is to lease its host as soon as it can (D110), and the move is the fir
   template's `ImageId` default, a us-west-2 image, is removed**, so a stack can never be made from
   an image of another region (D5). All three platforms' parameters were read in both regions on
   2026-11-28 and each named an image.
-- **The box's leftover record is removed by a script Terry runs**, on the model of
+- **The box's leftover record is reset by a script Terry runs**, on the model of
   `scripts\approve-v012-platforms.ps1`: tested on a throwaway home, printing counts only, keeping a
   before-copy, since auto mode refuses agentspace's writes to his real state (handoff-v0.12.md,
   lessons). `retire` still never acts on the box (D104).
+  - **Changed by the architect's ruling P11, 2026-11-28, for v1.0-T00**, on the dev lead's finding:
+    the card said "removes", but a registry with no `agentbox` record breaks state.md's registry rule
+    3, so every program would refuse it. The script instead resets the box's record, in its place,
+    to the seed document's, `{"project":"swimcoach","stack":"agentbox","state":"ready"}`, which is
+    what a laptop with no `hosts.json` reads. The box's next `deploy` then creates `agentbox` in
+    us-east-2 as on a fresh install, and no spec rule changes. Every other record is kept byte for
+    byte, and a box record that already equals the seed is left as it is. The script MUST NOT touch
+    Terry's `known_hosts`: the box's old host key there is his, and is dealt with when the box is
+    rebuilt.
 - **No host is made by the story.** The first us-east-2 host is made after the install, by a lease,
   once Terry's `stack-parameters.json` names a us-east-2 VPC and subnet.
 - **`docs/runs/` keeps us-west-2 wherever it was written**: a record of a past run is history.
