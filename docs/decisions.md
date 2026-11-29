@@ -142,6 +142,7 @@ line's text after `Status:`, without its full stop.
 - [D102. #0268 is folded into v0.12's T04](#d102-0268-is-folded-into-v012s-t04): Decided
 - [D103. #0271 is folded into v0.12's T05 as E0.12-T05-S03](#d103-0271-is-folded-into-v012s-t05-as-e012-t05-s03): Decided
 - [D104. A host is retired by the operator, and v0.12 gains T06 and T07 for the clean Windows rerun](#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun): Decided
+- [D105. v1.0's real project is ItineraryWatch, a new project](#d105-v10s-real-project-is-itinerarywatch-a-new-project): Decided
 
 ## The interface
 
@@ -5292,6 +5293,30 @@ removes one host. Its shape:
 - **The release's budget goes from 21.5 hours to 27**, and the instance hours stay inside Q20's 5 for
   `windows/amd64`: 1.467 are used, and T07 asks about 1.
 - **`docs/plans/v0.12.json` and #0051's plan block change together.**
+
+## v1.0: a real project
+
+**D105 onward settle v1.0's (#0053) design calls before its stories are laid out**, as
+[handoff-v0.12.md](handoff-v0.12.md#the-scope-ahead-v10) asks. v1.0 MUST NOT be broken into stories
+until Terry says so (AGENTS.md, "The board"). Each call that is his is put to him one question at a
+time.
+
+### D105. v1.0's real project is ItineraryWatch, a new project
+
+**Decided, Terry, 2026-11-28, before 10:22pm Eastern**: "We are going to start a new project
+called ItineraryWatch". The architect had recommended swimcoach, which already has a host
+(`agentbox`), a project-list entry and a board, but no epic ready.
+- **ItineraryWatch is the project other than agentspace whose epic meets #0053's done-when.**
+- **At the time of this decision it has nothing:** no folder under `C:\Projects`, no GitHub
+  repository, no localswim board and no epic, checked by the architect the same evening. Each of
+  those MUST exist before v1.0 is laid out, since a board lease reads the epic's plan block from the
+  project's own board (D83, D86).
+- **So it needs everything a new project needs from agentspace:**
+  - an entry in Terry's project list naming its platforms, written by Terry (D54, D91);
+  - a new host, made by its first lease and kept (D25);
+  - Terry's sign-ins on that host, walked one step at a time (handoff-v0.12.md, rule 19).
+- **Its platform, its repository and board, and who writes its first epic are the next calls**,
+  each recorded in its own decision.
 
 ## Keys
 
