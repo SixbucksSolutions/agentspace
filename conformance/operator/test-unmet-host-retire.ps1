@@ -118,7 +118,7 @@ Exit codes:
 $script:RtHelpRetire = @'
 Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
-Destroys a host for good: deletes its CloudFormation stack in us-west-2,
+Destroys a host for good: deletes its CloudFormation stack in us-east-2,
 which deletes the host's instance and its root volume, waits for the delete
 to end, then removes the host's record from ~/.agentspace/hosts.json, its
 folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
@@ -145,7 +145,7 @@ $script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, c
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 
-function Get-RtMsgDeleting([string]$Stack) { "Deleting stack '$Stack' in us-west-2, and with it the host's instance and its disk..." }
+function Get-RtMsgDeleting([string]$Stack) { "Deleting stack '$Stack' in us-east-2, and with it the host's instance and its disk..." }
 function Get-RtMsgDeleted([string]$Stack) { "Stack '$Stack' is deleted." }
 function Get-RtMsgGone([string]$Stack) { "Stack '$Stack' does not exist; removing the host's record and laptop files." }
 function Get-RtMsgWaiting([string]$Stack) { "Stack '$Stack' is already being deleted; waiting for it..." }
@@ -163,7 +163,7 @@ function Get-RtRerun([string]$Project, [string]$Platform, [string]$Name) {
   $plat = if ($Platform -ceq 'linux/arm64') { '' } else { " -Platform $Platform" }
   "agentspace-operator retire -Host $Project$plat -Confirm $Name"
 }
-function Get-RtCallDelete([string]$Stack) { "cloudformation delete-stack --region us-west-2 --output json --stack-name $Stack" }
+function Get-RtCallDelete([string]$Stack) { "cloudformation delete-stack --region us-east-2 --output json --stack-name $Stack" }
 function Get-RtDoesNotExist([string]$Stack) { "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $Stack does not exist" }
 function Get-RtRetireArgs([string]$Project, [string]$Platform, [switch]$Quiet) {
   $a = @('retire', '-Host', $Project)
@@ -836,8 +836,8 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
   # ============ X5: the stack's states ============
   $x = "${rt}: X5"
   $gone = @('Stack ''{S}'' does not exist; removing the host''s record and laptop files.', 'Retired ''{N}'': its stack ''{S}'', its record and its laptop files are gone.')
-  $viaDelete = @('Deleting stack ''{S}'' in us-west-2, and with it the host''s instance and its disk...', 'Stack ''{S}'' is deleted.', 'Retired ''{N}'': its stack ''{S}'', its record and its laptop files are gone.')
-  $deleting = 'Deleting stack ''{S}'' in us-west-2, and with it the host''s instance and its disk...'
+  $viaDelete = @('Deleting stack ''{S}'' in us-east-2, and with it the host''s instance and its disk...', 'Stack ''{S}'' is deleted.', 'Retired ''{N}'': its stack ''{S}'', its record and its laptop files are gone.')
+  $deleting = 'Deleting stack ''{S}'' in us-east-2, and with it the host''s instance and its disk...'
   Test-RtStackCase -Name "${x}: a stack that does not exist at the first call gets no delete, and goes on to the files" -Describe @('DNE') -ExitWanted 0 -Lines $gone -CallCodes @('D') -Leaves gone
   Test-RtStackCase -Name "${x}: a stack in DELETE_COMPLETE gets no delete, and goes on to the files" -Describe @('S:DELETE_COMPLETE') -ExitWanted 0 -Lines $gone -CallCodes @('D') -Leaves gone
   foreach ($st in 'DELETE_IN_PROGRESS') {

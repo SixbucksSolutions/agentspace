@@ -138,9 +138,9 @@ function Get-SzDeployProblems($Calls, [string]$Kind, [string]$Want, $H) {
     'new' {
       $caPub = [IO.File]::ReadAllText((Join-Path $H.UserProfile '.agentspace\ca\agentspace_ca.pub')).Trim()
       $caKey = ($caPub -split '\s+')[0..1] -join ' '
-      $wantArgs = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', "HostName=$stack", "CaPublicKey=$caKey")
+      $wantArgs = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', "HostName=$stack", "CaPublicKey=$caKey", "ImageId=$($script:HpImage)")
       if ($Want) { $wantArgs += "InstanceType=$Want" }
-      if ($i -lt 0 -or ($tail -join [char]0) -cne ($wantArgs -join [char]0)) { $p.Add('The deploy of a stack it creates does not pass the creation parameters, then InstanceType=<type> last when a type was found') }
+      if ($i -lt 0 -or ($tail -join [char]0) -cne ($wantArgs -join [char]0)) { $p.Add('The deploy of a stack it creates does not pass the creation parameters, then ImageId=<image>, then InstanceType=<type> last when a type was found') }
     }
     'box' {
       $other = @($tail | Where-Object { $_ -cnotmatch '^InstanceType=' } | Sort-Object)
@@ -181,7 +181,9 @@ function Test-SzType($C) {
 
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    $wantSeq = if ($kind -eq 'box') { @('aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) }
+    # The box makes the existence check as a host does (dev lead, 2026-11-28, for v1.0-T00, pin L3), and a stack the run
+    # creates is given its platform's image, read once after the check (pin L2).
+    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) }
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure ($($calls.Count) calls)") }
     foreach ($m in (Get-SzDeployProblems $calls $kind $C.Want $h)) { $p.Add($m) }
     Write-HpProblems "type: $($C.N): the deploy passes $(if ($C.Want) { "InstanceType=$($C.Want)" } else { 'no InstanceType' })" $p

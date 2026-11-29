@@ -76,7 +76,7 @@ fn a_stack_in_rollback_complete_fails_with_the_delete_message_before_any_deploy(
                 "The failure message",
                 &f.message,
                 &format!(
-                    "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-west-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {PROJECT}' again."
+                    "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {PROJECT}' again."
                 ),
             );
             only_the_existence_check(rig, log, "ROLLBACK_COMPLETE");
@@ -218,10 +218,11 @@ fn a_missing_stack_is_found_in_any_case_and_created() {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[1].args);
+        // The existence check, then linux/arm64's image read (D111), then the deploy.
+        let template = template_arg(&aws[2].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[1].args,
+            &aws[2].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
     });
@@ -330,6 +331,12 @@ fn a_parameters_file_that_names_host_name_is_not_valid_for_a_new_host() {
 #[test]
 fn a_parameters_file_that_names_ca_public_key_is_not_valid_for_a_new_host() {
     names_member_case("CaPublicKey");
+}
+
+#[test]
+fn a_parameters_file_that_names_image_id_is_not_valid_for_a_new_host() {
+    // D111: deploy sets ImageId itself when it creates a stack.
+    names_member_case("ImageId");
 }
 
 #[test]

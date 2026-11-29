@@ -37,6 +37,8 @@ pub const IMAGE: &str = "ami-0a0a0a0a";
 pub const IMAGE17: &str = "ami-0b0b0b0b0b0b0b0b0";
 
 /// The platforms' public image parameters (operator.md, The platform seam, the image row).
+/// `linux/arm64`'s, which the box's and every `linux/arm64` host's creating deploy reads (D111),
+/// is `common`'s `ARM64_PARAMETER`.
 pub const AMD64_PARAMETER: &str =
     "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
 pub const WINDOWS_PARAMETER: &str =
@@ -83,9 +85,10 @@ pub fn user(platform: &str) -> &'static str {
     }
 }
 
-/// The platform's image parameter, for a platform that has one.
+/// The platform's image parameter: every platform has one (D111).
 pub fn parameter(platform: &str) -> &'static str {
     match platform {
+        ARM64 => crate::common::ARM64_PARAMETER,
         AMD64 => AMD64_PARAMETER,
         WINDOWS => WINDOWS_PARAMETER,
         other => panic!("{other} has no image parameter"),
@@ -97,13 +100,13 @@ pub fn key(platform: &str) -> HostKey {
 }
 
 /// The arguments of the `ssm get-parameter` call for `name` (operator.md, AWS failures: the
-/// service, the operation, `--region us-west-2`, `--output json`, then the operation's own).
+/// service, the operation, `--region us-east-2`, `--output json`, then the operation's own).
 pub fn get_parameter_args(name: &str) -> Vec<String> {
     svec(&[
         "ssm",
         "get-parameter",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
         "--name",

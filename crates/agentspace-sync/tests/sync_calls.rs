@@ -77,9 +77,9 @@ fn sync_starts_the_box_before_it_touches_it() {
         );
         rig.check(
             log.calls("aws").iter().all(|c| {
-                c.args.len() >= 2 && c.args.windows(2).any(|w| w == ["--region", "us-west-2"])
+                c.args.len() >= 2 && c.args.windows(2).any(|w| w == ["--region", "us-east-2"])
             }),
-            "Every AWS call MUST pass --region us-west-2",
+            "Every AWS call MUST pass --region us-east-2",
         );
     });
 }

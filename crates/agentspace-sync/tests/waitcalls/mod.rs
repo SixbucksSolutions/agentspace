@@ -391,14 +391,14 @@ pub fn ssm_count(log: &Log) -> usize {
 
 /// The arguments of a call of `describe-instance-information`, `send-command` and
 /// `get-command-invocation` for `id`, but for `send-command`'s question (operator.md, Calls by
-/// command; AWS failures: the service, the operation, `--region us-west-2`, `--output json`, then
+/// command; AWS failures: the service, the operation, `--region us-east-2`, `--output json`, then
 /// the operation's own arguments).
 pub fn describe_args(id: &str) -> Vec<String> {
     crate::common::svec(&[
         "ssm",
         "describe-instance-information",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
         "--filters",
@@ -411,7 +411,7 @@ pub fn send_args_before_question(id: &str) -> Vec<String> {
         "ssm",
         "send-command",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
         "--instance-ids",
@@ -429,7 +429,7 @@ pub fn get_args(id: &str) -> Vec<String> {
         "ssm",
         "get-command-invocation",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
         "--command-id",
@@ -452,7 +452,7 @@ impl Rig {
             self.check(
                 r.args.len() == before.len() + 1 && r.args[..before.len()] == before[..],
                 &format!(
-                    "The send call MUST be `ssm send-command --region us-west-2 --output json --instance-ids <id> --document-name AWS-RunShellScript --comment \"{COMMENT}\" --parameters commands=<question>`; it was {:?}",
+                    "The send call MUST be `ssm send-command --region us-east-2 --output json --instance-ids <id> --document-name AWS-RunShellScript --comment \"{COMMENT}\" --parameters commands=<question>`; it was {:?}",
                     &r.args[..r.args.len().min(before.len())]
                 ),
             );

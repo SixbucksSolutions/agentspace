@@ -182,9 +182,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }
     & $operatorIsAFile
   }
-  Test-HostCase "${w}: the box's deploy with such a file fails the same way, with no cloudformation deploy call" @('deploy') @{
-    Exit = 1; Calls = @(); Check = { param($run, $started) & $cannotWrite $run } } -Setup {
+  Test-HostCase "${w}: the box's deploy with such a file fails the same way, after its existence check (dev lead, 2026-11-28, for v1.0-T00, pin L3), with no cloudformation deploy call" @('deploy') @{
+    Exit = 1; Calls = @((Get-CallStack 'agentbox')); Check = { param($run, $started) & $cannotWrite $run } } -Setup {
     Set-HostsRecords @((New-BoxRecord))
+    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }
     & $operatorIsAFile
   }
   Test-HostCase "${w}: sync -Host <project> with such a file fails the same way, and copies nothing" @('sync', '-Host', 'agentspace') @{

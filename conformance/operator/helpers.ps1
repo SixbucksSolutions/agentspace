@@ -41,7 +41,7 @@ function Test-AwsUnreachable {
   }
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $ConformanceHome
   foreach ($p in $Program) {
-    $r = Start-ConformanceProcess -FilePath $p -Arguments @('sts', 'get-caller-identity', '--region', 'us-west-2', '--output', 'json') -ChildEnvironment $childEnv -TimeoutSeconds 60
+    $r = Start-ConformanceProcess -FilePath $p -Arguments @('sts', 'get-caller-identity', '--region', 'us-east-2', '--output', 'json') -ChildEnvironment $childEnv -TimeoutSeconds 60
     if ($r.TimedOut -or $r.ExitCode -le 0) {
       return [pscustomobject]@{ Unreachable = $false; Reason = 'aws sts get-caller-identity succeeded, timed out or could not be run under the isolated environment, so nothing was run'; NoCli = $false }
     }

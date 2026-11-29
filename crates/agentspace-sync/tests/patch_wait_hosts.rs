@@ -256,7 +256,12 @@ fn calls_through_third_ssh(log: &Log) -> Vec<String> {
     let mut ssh = 0;
     for i in &log.items {
         if let Item::Call(r) = i {
-            if r.name == "aws" && r.args.first().map(String::as_str) == Some("ssm") {
+            // The deploy step's image read, `ssm get-parameter`, comes before any ssh (D111),
+            // and is no call of the wait's.
+            if r.name == "aws"
+                && r.args.first().map(String::as_str) == Some("ssm")
+                && r.args.get(1).map(String::as_str) != Some("get-parameter")
+            {
                 out.push(format!(
                     "aws ssm {}",
                     r.args.get(1).cloned().unwrap_or_default()

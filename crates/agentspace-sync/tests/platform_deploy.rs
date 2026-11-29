@@ -8,12 +8,13 @@
 //! `deploy_keyed_using` in a child of the test binary, under a throwaway home with a throwaway CA,
 //! with stand-ins for the AWS CLI, ssh, scp and go.
 //!
-//! - **A new `linux/amd64` or `windows/amd64` stack reads its image parameter once**, by the
-//!   parameter's name, after the existence check and before `cloudformation deploy`, and passes
+//! - **A new stack on any platform reads its image parameter once** (D111 for `linux/arm64`), by
+//!   the parameter's name, after the existence check and before `cloudformation deploy`, and passes
 //!   `ImageId=<image>` after `CaPublicKey=<CA key>`; `windows/amd64` then passes `RootVolumeGiB=30`
-//!   and `HostOs=windows`; `InstanceType` is last, `-InstanceType`'s value or `m8a.xlarge`.
+//!   and `HostOs=windows`; `InstanceType` is last, `-InstanceType`'s value or `m8a.xlarge`, and on
+//!   `linux/arm64` only `-InstanceType`'s.
 //! - **An update passes no `ImageId`**, makes no `ssm` call, and passes `InstanceType` alone when
-//!   `-InstanceType` is given. A `linux/arm64` host passes none of these, as before v0.12.
+//!   `-InstanceType` is given, on every platform.
 //! - **A failed or malformed read fails `deploy`** before any call that changes anything, and the
 //!   resolved image ID is in no message.
 //!
@@ -44,10 +45,8 @@ fn creation(rig: &Rig, platform: &str, instance_type: Option<&str>) -> Vec<Strin
         "VpcId=VPC_VALUE".to_string(),
         format!("HostName={}", stack(platform)),
         format!("CaPublicKey={}", ca_key(rig)),
+        format!("ImageId={IMAGE}"),
     ];
-    if platform != ARM64 {
-        v.push(format!("ImageId={IMAGE}"));
-    }
     if platform == WINDOWS {
         v.push("RootVolumeGiB=30".to_string());
         v.push("HostOs=windows".to_string());
@@ -65,9 +64,7 @@ fn creation(rig: &Rig, platform: &str, instance_type: Option<&str>) -> Vec<Strin
 fn new_stack_rig(platform: &'static str, stack_type: &'static str) -> Rig {
     let rig = plat_rig(false, &[PRec::new(platform, "creating")]);
     rig.stack_missing_typed(&stack(platform), stack_type);
-    if platform != ARM64 {
-        rig.image_is(IMAGE);
-    }
+    rig.image_is(IMAGE);
     rig.rule(
         "aws",
         0,
@@ -80,8 +77,8 @@ fn new_stack_rig(platform: &'static str, stack_type: &'static str) -> Rig {
 }
 
 /// Runs a new stack's deploy on `platform` and checks what `deploy` asked of AWS up to the stack's
-/// creation: the existence check, the image's one read for a platform that has one, the
-/// `cloudformation deploy` and the read-back, in that order.
+/// creation: the existence check, the image's one read, the `cloudformation deploy` and the
+/// read-back, in that order.
 fn creates(platform: &'static str, instance_type: Option<&'static str>) {
     let default_type = if platform == ARM64 {
         "m9g.xlarge"
@@ -103,28 +100,23 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
             aws.len() >= 4,
             &format!("deploy MUST make its calls to AWS; it made {} and ended with {ended:?}", aws.len()),
         );
-        let reads = if platform == ARM64 { 0 } else { 1 };
-
         rig.same_list(
             "The existence check, the first AWS call",
             &aws[0].args,
             &describe_stacks_args(&stack),
         );
-        let mut at = 1;
-        if reads == 1 {
-            rig.same_list(
-                "The image's read, after the existence check and before cloudformation deploy",
-                &aws[at].args,
-                &get_parameter_args(parameter(platform)),
-            );
-            at += 1;
-        }
+        rig.same_list(
+            "The image's read, after the existence check and before cloudformation deploy",
+            &aws[1].args,
+            &get_parameter_args(parameter(platform)),
+        );
+        let at = 2;
         rig.check(
             aws.iter()
                 .filter(|c| c.args.get(1).map(String::as_str) == Some("get-parameter"))
                 .count()
-                == reads,
-            "The image parameter MUST be read once for a platform that has one, and never for linux/arm64",
+                == 1,
+            "The image parameter MUST be read once, on every platform (D111)",
         );
         let template = template_arg(&aws[at].args);
         rig.same_list(
@@ -142,7 +134,7 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
         rig.same(
             "The first message",
             &lines[0],
-            &format!("Deploying stack '{stack}' in us-west-2..."),
+            &format!("Deploying stack '{stack}' in us-east-2..."),
         );
 
         // The host's own record, folder and lock: nothing of another platform's host is made.
@@ -189,12 +181,12 @@ fn an_instance_type_given_replaces_the_platforms_type_and_stays_last_on_windows(
 }
 
 #[test]
-fn a_new_linux_arm64_stack_passes_none_of_these_as_before_v0_12() {
+fn a_new_linux_arm64_stack_reads_its_image_and_passes_it_after_the_ca_key() {
     creates(ARM64, None);
 }
 
 #[test]
-fn a_new_linux_arm64_stack_given_a_type_passes_it_last_and_still_no_image() {
+fn a_new_linux_arm64_stack_given_a_type_passes_it_last_after_the_image() {
     creates(ARM64, Some("m9g.2xlarge"));
 }
 
@@ -629,7 +621,7 @@ fn rollback_names_the_platform(platform: &'static str) {
             "The failure message: ` -Platform <platform>` follows -Host <project>",
             &f.message,
             &format!(
-                "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-west-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {PROJECT} -Platform {platform}' again."
+                "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {PROJECT} -Platform {platform}' again."
             ),
         );
     });
@@ -743,17 +735,21 @@ fn a_parameters_file_that_names_host_os_is_not_valid_for_the_box() {
             matches!(f.message.strip_prefix(&prefix), Some(r) if r.contains("HostOs") && r.ends_with('.')),
             &format!("The box's deploy MUST refuse a file that names HostOs, naming it; it was `{}`", f.message),
         );
+        let log = rig.log();
         rig.check(
-            rig.log().all_calls().is_empty(),
-            "The box's deploy MUST fail before any program starts",
+            log.all_calls().len() == 1
+                && log.calls("aws").first().map(|c| c.args.clone())
+                    == Some(describe_stacks_args("agentbox")),
+            "The box's deploy MUST fail before any program starts but its existence check (D111)",
         );
     });
 }
 
 #[test]
-fn the_boxs_key_deploys_the_box_with_no_image_and_no_new_parameter() {
-    // The box is swimcoach's linux/arm64 host: no get-parameter, no ImageId, no HostName, no
-    // CaPublicKey, so its change set stays empty (D44).
+fn the_boxs_key_updates_the_box_with_no_image_and_no_new_parameter() {
+    // The box is swimcoach's linux/arm64 host. Its stack exists, so its deploy updates it: no
+    // get-parameter, no ImageId, no HostName, no CaPublicKey, and its change set stays empty (D44,
+    // D111).
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
@@ -775,10 +771,15 @@ fn the_boxs_key_deploys_the_box_with_no_image_and_no_new_parameter() {
                 .all(|c| c.args.get(1).map(String::as_str) != Some("get-parameter")),
             "The box MUST NOT read an image parameter",
         );
-        let template = template_arg(&aws[0].args);
+        rig.same_list(
+            "The box's existence check, the first AWS call",
+            &aws[0].args,
+            &describe_stacks_args("agentbox"),
+        );
+        let template = template_arg(&aws[1].args);
         rig.same_list(
             "The box's cloudformation deploy: its key and the file's members, nothing else",
-            &aws[0].args,
+            &aws[1].args,
             &deploy_call_args(
                 "agentbox",
                 &template,
@@ -786,6 +787,84 @@ fn the_boxs_key_deploys_the_box_with_no_image_and_no_new_parameter() {
                     format!("SshPublicKey={KEY_LINE}"),
                     "SubnetId=SUBNET_VALUE".to_string(),
                     "VpcId=VPC_VALUE".to_string(),
+                ],
+            ),
+        );
+    });
+}
+
+/// A rig in which the box has no stack: its existence check finds none, the image read answers
+/// [`IMAGE`], and the stack exists once deployed.
+fn new_box_rig() -> Rig {
+    let rig = Rig::new(false);
+    rig.make_ca();
+    rig.with_deploy_inputs();
+    rig.stack_missing_typed("agentbox", "m9g.xlarge");
+    rig.image_is(IMAGE);
+    rig
+}
+
+#[test]
+fn the_boxs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
+    // D111: the box's stack gets the existence check a host's does, and a stack it creates reads
+    // linux/arm64's image once, before the call that changes anything.
+    let rig = new_box_rig();
+    rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(
+            rig.do_deploy_keyed(
+                &say,
+                &agentspace_hosts::HostKey::linux_arm64("swimcoach"),
+                None,
+            ),
+            "deploy",
+        );
+        let log = rig.log();
+        let aws = log.calls("aws");
+        let first: Vec<Vec<String>> = aws.iter().take(2).map(|c| c.args.clone()).collect();
+        rig.same(
+            "The box's first two AWS calls: the existence check, then the image read",
+            &format!("{first:?}"),
+            &format!(
+                "{:?}",
+                [
+                    describe_stacks_args("agentbox"),
+                    get_parameter_args(ARM64_PARAMETER)
+                ]
+            ),
+        );
+    });
+}
+
+#[test]
+fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
+    // D111: SshPublicKey, the file's members in the file's order, then ImageId; no HostName and
+    // no CaPublicKey, as on every deploy of the box.
+    let rig = new_box_rig();
+    rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(
+            rig.do_deploy_keyed(
+                &say,
+                &agentspace_hosts::HostKey::linux_arm64("swimcoach"),
+                None,
+            ),
+            "deploy",
+        );
+        let log = rig.log();
+        let aws = log.calls("aws");
+        let template = template_arg(&aws[2].args);
+        rig.same_list(
+            "The box's creating cloudformation deploy: its key, the file's members, the image",
+            &aws[2].args,
+            &deploy_call_args(
+                "agentbox",
+                &template,
+                &[
+                    format!("SshPublicKey={KEY_LINE}"),
+                    "SubnetId=SUBNET_VALUE".to_string(),
+                    "VpcId=VPC_VALUE".to_string(),
+                    format!("ImageId={IMAGE}"),
                 ],
             ),
         );

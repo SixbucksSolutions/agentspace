@@ -31,7 +31,7 @@ $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and ope
 $deployFailed = 'agentspace: Stack deploy failed; see the stack events in the console.'
 $templatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace\.yaml$'
 function Get-DeployCall([string]$Stack, [string[]]$Overrides = @()) {
-  $a = @('cloudformation', 'deploy', '--region', 'us-west-2', '--stack-name', $Stack, '--template-file', $templatePattern,
+  $a = @('cloudformation', 'deploy', '--region', 'us-east-2', '--stack-name', $Stack, '--template-file', $templatePattern,
     '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--tags', "project=$Stack")
   if ($Overrides.Count -gt 0) { $a += '--parameter-overrides'; $a += $Overrides }
   , $a
@@ -42,7 +42,9 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $idBox = $script:IdBox; $idA = $script:IdA; $idNew = $script:IdNew
   $stack = 'agentspace-host-agentspace'
   $ca = ([IO.File]::ReadAllText((Join-Path $fx.CaDir 'agentspace_ca.pub')).Trim() -split '\s+')[0..1] -join ' '
-  $createOverrides = @("SshPublicKey=$($fx.PubKey)", "SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)", "HostName=$stack", "CaPublicKey=$ca")
+  # A linux/arm64 host's creation parameters: ImageId=<image> right after CaPublicKey (dev lead, 2026-11-28, for v1.0-T00, pin L2).
+  $createOverrides = @("SshPublicKey=$($fx.PubKey)", "SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)", "HostName=$stack", "CaPublicKey=$ca", "ImageId=$($script:StandInImage)")
+  $armParameter = $script:ArmImageParameter
   $attempt = '2026-01-01T00:00:00Z'
   $recNone = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -LastAttempt $attempt))
   $recOld = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $idA -LastAttempt $attempt))
@@ -50,12 +52,13 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $recNew = @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $idNew -LastAttempt $attempt -Typed))
   $doesNotExist = New-Step '' "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id $stack does not exist" 254
   $stackDone = New-Step (New-StackDoc -StackName $stack -Id $idNew -Status 'CREATE_COMPLETE')
-  $deploying = "Deploying stack '$stack' in us-west-2..."
+  $deploying = "Deploying stack '$stack' in us-east-2..."
   $registryIs = { param($Want, [string]$What) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes $Want))) { "hosts.json is not $What" } }
-  # The calls a `deploy -Host` of a new stack that succeeds makes: the existence check, the deploy, the read
-  # of the stack's output, then sync's start-and-wait of a running host launched long ago.
+  # The calls a `deploy -Host` of a new stack that succeeds makes: the existence check, the read of the linux/arm64
+  # image's public parameter (pin L2), the deploy, the read of the stack's output, then sync's start-and-wait of a
+  # running host launched long ago.
   # Then the patch wait's three Session Manager calls, which sync makes after its install (operator.md, The patch wait).
-  $fullCalls = @((Get-CallStack $stack), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
   function Set-FullFlow([string[]]$Records, $StackSteps) {
     Set-HostsRecords $Records
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $stack" = @($StackSteps) })
@@ -87,16 +90,16 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))) }
   }
   foreach ($line in @(@('deploy'), @('deploy', '-Host', 'swimcoach'))) {
-    Test-HostCase "${d}: $($line -join ' ') writes the new instance ID into the box's record and prints Instance: <id>; the box's deploy makes no existence check" ([string[]]$line) @{
-      Exit = 0; StderrLines = @("Deploying stack 'agentbox' in us-west-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
+    Test-HostCase "${d}: $($line -join ' ') writes the new instance ID into the box's record and prints Instance: <id>; the box's deploy makes the existence check first, which finds the stack and so reads no image" ([string[]]$line) @{
+      Exit = 0; StderrLines = @("Deploying stack 'agentbox' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
       Calls = 'any'
       Check = { param($run, $started)
         $c = @(Get-AwsCalls)
         # The spec fixes SshPublicKey first and no order for the file's members (operator.md, Calls by command), so they compare as a set.
-        $wantCalls = @((Get-CallStack 'agentbox'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
-        if ($c.Count -ne 7) { "The AWS CLI was called $($c.Count) times, not 7: the deploy, the read of the stack, sync's two reads of the instance and its patch wait's three calls" }
+        $wantCalls = @((Get-CallStack 'agentbox'), (Get-CallStack 'agentbox'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+        if ($c.Count -ne 8) { "The AWS CLI was called $($c.Count) times, not 8: the existence check, the deploy, the read of the stack, sync's two reads of the instance and its patch wait's three calls" }
         else {
-          $da = @($c[0].a)
+          $da = @($c[1].a)
           $oi = [array]::IndexOf($da, '--parameter-overrides')
           if ($oi -lt 1) { 'The box''s deploy passed no --parameter-overrides' }
           else {
@@ -105,11 +108,12 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
             if ($ov[0] -cnotmatch '^SshPublicKey=') { 'The first override is not SshPublicKey=<the public key>' }
             if ((@($ov | Select-Object -Skip 1 | Sort-Object) -join '|') -cne ((@("SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)") | Sort-Object) -join '|')) { 'The other overrides are not every member of the file, and nothing else' }
           }
-          for ($k = 0; $k -lt 6; $k++) { if (-not (Test-CallMatch $wantCalls[$k] @($c[$k + 1].a))) { "AWS CLI call $($k + 2) is not the one the box's deploy makes there" } }
+          if (-not (Test-CallMatch $wantCalls[0] @($c[0].a))) { 'AWS CLI call 1 is not the existence check of agentbox' }
+          for ($k = 1; $k -lt 7; $k++) { if (-not (Test-CallMatch $wantCalls[$k] @($c[$k + 1].a))) { "AWS CLI call $($k + 2) is not the one the box's deploy makes there" } }
         }
-        if ($c.Count -ge 2) {
-          if ((Get-RecordMember ([string]$c[0].hosts) 'swimcoach' 'instance_id') -cne $script:IdBox) { 'The box''s old instance ID was removed before cloudformation deploy had run' }
-          if ($null -ne (Get-RecordMember ([string]$c[1].hosts) 'swimcoach' 'instance_id')) { 'The box''s record still held an instance ID when the stack''s output was read' }
+        if ($c.Count -ge 3) {
+          if ((Get-RecordMember ([string]$c[1].hosts) 'swimcoach' 'instance_id') -cne $script:IdBox) { 'The box''s old instance ID was removed before cloudformation deploy had run' }
+          if ($null -ne (Get-RecordMember ([string]$c[2].hosts) 'swimcoach' 'instance_id')) { 'The box''s record still held an instance ID when the stack''s output was read' }
         }
         & $registryIs @((New-BoxRecord $script:IdNew)) 'the box''s record holding the stack''s InstanceId output' } } -Setup {
       Set-HostsRecords @((New-BoxRecord))
@@ -151,13 +155,13 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $f = 'operator.md#deploy'
   Test-HostCase "${f}: a non-zero exit of cloudformation deploy fails with Stack deploy failed, exit 1, passes the CLI's stderr through, and goes no further" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; StderrLines = @($deploying, 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed)
-    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack $createOverrides))
+    Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides))
     Check = { param($run, $started) & $registryIs $recNone 'the two records as they were' } } -Setup {
     Set-HostsRecords $recNone
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @($doesNotExist); 'cloudformation deploy' = @((New-Step '' ("An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n") 255)) }
   }
   Test-HostCase "${f}: an expired sign-in in cloudformation deploy's error text prints exactly the sign-in message instead" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-DeployCall $stack $createOverrides))
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides))
     Check = { param($run, $started)
       $lines = @($run.Stderr -split "`n" | Where-Object { $_ -ne '' })
       if ($lines[-1] -cne $signIn) { 'The last line is not the sign-in message' }

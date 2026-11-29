@@ -109,7 +109,7 @@ Exit codes:
   'deploy' = @'
 Usage: agentspace-operator deploy [-Host <project>] [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
-Creates or updates a host's CloudFormation stack in us-west-2 from its
+Creates or updates a host's CloudFormation stack in us-east-2 from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. Without -Host it deploys the box's stack, 'agentbox', with the
 parameters in ~/.agentspace/stack-parameters.json, whose InstanceType is

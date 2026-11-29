@@ -29,6 +29,9 @@ const AMD64: &str = "linux/amd64";
 const IMAGE: &str = "ami-0123456789abcdef0";
 const CANONICAL: &str =
     "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
+/// Canonical's public parameter for the Ubuntu 26.04 `arm64` image (D111).
+const CANONICAL_ARM64: &str =
+    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 
 struct Signing {
     rig: Rig,
@@ -229,16 +232,22 @@ fn deploy_creating_a_linux_amd64_stack_with_an_instance_type_passes_that_type_la
     );
 }
 
+/// A `linux/arm64` stack `deploy` creates reads `linux/arm64`'s image once, as `linux/amd64`'s
+/// does, and passes it right after the CA key, with no type of the platform's own (D111).
 #[test]
-fn deploy_creating_a_linux_arm64_stack_reads_no_image_and_passes_none() {
+fn deploy_creating_a_linux_arm64_stack_reads_the_arm64_image_and_passes_it_after_the_ca_key() {
     let Some(s) = creating("linux/arm64") else {
         return;
     };
     let _ = s.run(&["deploy", "-Host", "example", "-Platform", "linux/arm64"]);
     assert_eq!(
         s.rig.keys(),
-        ["cloudformation-describe-stacks", "cloudformation-deploy"],
-        "no `ssm get-parameter`"
+        [
+            "cloudformation-describe-stacks",
+            "ssm-get-parameter",
+            "cloudformation-deploy"
+        ],
+        "the existence check, then the image read, before the call that changes anything"
     );
     let calls = s.rig.calls();
     assert!(
@@ -246,7 +255,12 @@ fn deploy_creating_a_linux_arm64_stack_reads_no_image_and_passes_none() {
         "{:?}",
         calls[0].args
     );
-    let given = overrides(&calls[1]);
+    assert_eq!(
+        calls[1].args,
+        aws_args("ssm", "get-parameter", &["--name", CANONICAL_ARM64]),
+        "Canonical's public parameter for the Ubuntu 26.04 arm64 image"
+    );
+    let given = overrides(&calls[2]);
     assert_eq!(
         given[1..],
         [
@@ -254,8 +268,9 @@ fn deploy_creating_a_linux_arm64_stack_reads_no_image_and_passes_none() {
             "VpcId=VPC_VALUE".to_string(),
             "HostName=agentspace-host-example".to_string(),
             format!("CaPublicKey={}", s.ca_key()),
+            format!("ImageId={IMAGE}"),
         ],
-        "a linux/arm64 stack's parameters are exactly as before v0.12: no image, no type"
+        "a linux/arm64 stack's parameters: the image after the CA key, and no type"
     );
     assert!(
         s.dir("example").join("provision.lock").is_file(),

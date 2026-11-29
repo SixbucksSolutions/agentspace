@@ -80,8 +80,8 @@ const SSH_VAR: &str = "AGENTSPACE_SSH_CMD";
 const SCP_VAR: &str = "AGENTSPACE_SCP_CMD";
 /// The AWS CLI v2's fixed path (operator.md, Programs it starts).
 const AWS_FIXED_PATH: &str = r"C:\Program Files\Amazon\AWSCLIV2\aws.exe";
-/// The region every call passes (operator.md, AWS failures).
-const REGION: &str = "us-west-2";
+/// The region every call passes (operator.md, AWS failures): the operator API's one constant.
+const REGION: &str = agentspace_operator_api::REGION;
 
 type Lookup = dyn Fn(&str) -> Option<OsString> + Send + Sync;
 
@@ -671,7 +671,7 @@ mod tests {
         let v = r.call(&call).unwrap();
         assert_eq!(v["a"], 1);
         let got = std::fs::read_to_string(dir.join("aws.args")).unwrap();
-        let want = "ec2\ndescribe-instances\n--region\nus-west-2\n--output\njson\n--instance-ids\ni-0123456789abcdef0\n";
+        let want = "ec2\ndescribe-instances\n--region\nus-east-2\n--output\njson\n--instance-ids\ni-0123456789abcdef0\n";
         assert_eq!(got, want);
     }
 

@@ -193,12 +193,18 @@ function Add-SequenceProblems($P, $Calls, [string[]]$Want, [string]$What) {
 }
 # Every ssm call has the arguments of Calls by command, in its order: a send with the comment given (the nth send takes the
 # nth of $Comments, the last repeating), a poll of the command the send answered (the stand-in's command ID of zeros).
-function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = @($syncComment)) {
+# $Deploy says what the run's deploy did ('Create', 'Update' or 'None'), and the run's image reads, its ssm get-parameter
+# calls, are checked for it by Get-HpImageReadProblems (the architect's P13 of v1.0-T00); the wait's calls are the other
+# ssm calls.
+function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = @($syncComment), [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
+  foreach ($m in (Get-HpImageReadProblems $Calls $Deploy)) { $P.Add($m) }
   $want = @{}
   foreach ($w in @(Get-HpPatchWaitCalls $Id)) { $want[[string]$w[1]] = @($w) }
   $n = 0
   $sends = 0
-  foreach ($c in @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' })) {
+  # A creating deploy's `ssm get-parameter`, its image read (deploy, step 3; pin L2 of v1.0-T00), is the deploy's call,
+  # checked above, not the wait's, so it is not counted here.
+  foreach ($c in @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })) {
     $n++
     $got = @($c['a'])
     $w = @($want[[string]$got[1]])
@@ -258,7 +264,7 @@ if (Get-Selected 'patched-at-once') {
 
     $p = New-HpProblems
     Add-SequenceProblems $p $calls ($pre + $round + $post) 'a sync whose host is already patched'
-    Add-SsmArgumentProblems $p $calls $hostId
+    Add-SsmArgumentProblems $p $calls $hostId -Deploy None
     Write-HpProblems "${cb}: the wait's calls come after the install (row 4) and before row 5: one ssm describe-instance-information, one ssm send-command with the comment agentspace sync: patch check and one ssm get-command-invocation of the command the send answered, each with the arguments of Calls by command, and no ec2 describe-instances of its own, no ssh and no scp between them (The patch wait, steps 1 and 2)" $p
 
     $p = New-HpProblems
@@ -306,7 +312,7 @@ if (Get-Selected 'same-question') {
     if (-not (Test-SameSeq $lines @("Ready: $boxId"))) { $p.Add('Stderr is not exactly Ready: <id>: up added a message of its own, a Patching message or a wait') }
     if ($r2.Stdout.Length -gt 0) { $p.Add('Stdout is not empty') }
     Add-SequenceProblems $p $calls2 (@('aws ec2 describe-instances', 'aws ec2 describe-instances') + $round) 'an up of a host whose patch run failed'
-    Add-SsmArgumentProblems $p $calls2 $boxId @($upComment)
+    Add-SsmArgumentProblems $p $calls2 $boxId @($upComment) -Deploy None
     Write-HpProblems "${uw}: up does not wait on a failed patch run: a host launched 2 minutes ago that answers failed to the one question is ready at once, with Ready: <id> alone on stderr, nothing on stdout, exit 0, no second check and no ssh or scp (P21, P24)" $p
   }
 }
@@ -328,7 +334,7 @@ if (Get-Selected 'pending') {
 
     $p = New-HpProblems
     Add-SequenceProblems $p $calls ($pre + $round + $round + $post) 'a wait of one pending answer'
-    Add-SsmArgumentProblems $p $calls $hostId
+    Add-SsmArgumentProblems $p $calls $hostId -Deploy None
     Write-HpProblems "${cb}: a pending check is followed by the whole of the wait's calls again, in order and with the arguments of Calls by command, and rows 5 to 9 follow the second check (The patch wait, step 2)" $p
 
     $p = New-HpProblems
@@ -405,7 +411,7 @@ if (Get-Selected 'polls') {
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
     $want = $pre + $diiSend + @(1..20 | ForEach-Object { $get1 }) + $diiSend + @(1..5 | ForEach-Object { $get1 }) + $post
     Add-SequenceProblems $p $calls $want 'a wait whose first check has 20 polls without an end'
-    Add-SsmArgumentProblems $p $calls $hostId
+    Add-SsmArgumentProblems $p $calls $hostId -Deploy None
     Write-HpProblems "${pw}: 20 polls of the invocation without an end count as pending: the Patching message is printed, the host is asked again at the next check, and the wait ends on patched (step 2; What up waits for, How the answer is read)" $p
 
     $p = New-HpProblems
@@ -589,7 +595,7 @@ if (Get-Selected 'recent-launch') {
     Add-HpRunProblems $p $r 0
     $want = @('aws ec2 describe-instances', 'aws ec2 describe-instances') + $round + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $round + $post
     Add-SequenceProblems $p $calls $want 'a sync of a host launched 2 minutes ago'
-    Add-SsmArgumentProblems $p $calls $hostId @($upComment, $syncComment)
+    Add-SsmArgumentProblems $p $calls $hostId @($upComment, $syncComment) -Deploy None
     $wl = @(Get-WaitLines $lines $hostId)
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), (Get-PatchedLine $hostId)))) { $p.Add('The patch wait''s lines are not exactly Checking... and Patched: <id>') }
     if (-not ($lines -ccontains "Ready: $hostId")) { $p.Add('The start and wait did not print Ready: <id>') }
@@ -635,7 +641,7 @@ if (Get-Selected 'old-launch') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     Add-SequenceProblems $p $calls ($pre + $round + $round + $post) 'a sync of a host launched 30 minutes ago whose first answer is unknown'
-    Add-SsmArgumentProblems $p $calls $hostId
+    Add-SsmArgumentProblems $p $calls $hostId -Deploy None
     $wl = @(Get-WaitLines $lines $hostId)
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
     if (-not ($lines -ccontains "Ready: $hostId")) { $p.Add('The start and wait did not print Ready: <id>, which it prints at its end whether it asked or not (Starting the box, step 4)') }
@@ -680,9 +686,10 @@ if (Get-Selected 'failed-later-row') {
 
 # ---- 13d. provision's step 6 ------------------------------------------------------------------------------------------------
 # A provisioning run's calls for a host with a CLAUDE.md and a fake receipt, so that rows 5, 6 and 9 run, and no go on PATH:
-# the existence check, the deploy, the instance ID read, the two start and waits' describe-instances, the sync, and bootstrap.
-function Get-ProvisionWant([string[]]$Wait) {
-  @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
+# the existence check, the read of the linux/arm64 image's public parameter when the stack is created (dev lead, 2026-11-28,
+# for v1.0-T00, pin L2), the deploy, the instance ID read, the two start and waits' describe-instances, the sync, and bootstrap.
+function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
+  @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap')
 }
 $pv = 'operator.md#provision'
@@ -712,8 +719,8 @@ if (Get-Selected 'provision-wait') {
     $log = Read-HpLog $h 'agentspace'
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round)) 'a provisioning run whose host answers pending and then patched'
-    Add-SsmArgumentProblems $p $calls $hostId
+    Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create) 'a provisioning run whose host answers pending and then patched'
+    Add-SsmArgumentProblems $p $calls $hostId -Deploy Create
     $wl = @(Get-WaitLines $lines $hostId)
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
     $iInst = [Array]::IndexOf($lines, "Instance: $hostId")
@@ -740,7 +747,7 @@ if (Get-Selected 'failed-provision') {
       $log = Read-HpLog $h 'agentspace'
       $p = New-HpProblems
       Add-HpRunProblems $p $r 0
-      Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round)) 'a provisioning run whose host answers pending and then failed'
+      Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create:(-not $ready)) 'a provisioning run whose host answers pending and then failed'
       if ((Get-HpLogShape $log) -cne $provisionSteps) { $p.Add("The log's lines are not: $provisionSteps") }
       $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
       if ($syncLines.Count -ne 1) { $p.Add("The log holds $($syncLines.Count) sync lines, not one") }
@@ -775,7 +782,7 @@ if (Get-Selected 'deploy-wait') {
       $p = New-HpProblems
       Add-HpRunProblems $p $r 0
       Add-SequenceProblems $p $calls ($want + $form.Wait + $post) 'a deploy whose sync waits'
-      Add-SsmArgumentProblems $p $calls $hostId
+      Add-SsmArgumentProblems $p $calls $hostId -Deploy Update
       $iInst = [Array]::IndexOf($lines, "Instance: $hostId")
       $iCheck = [Array]::IndexOf($lines, (Get-CheckLine $hostId))
       $wl = @(Get-WaitLines $lines $hostId)
@@ -944,6 +951,7 @@ switch ($key) {
     if ($prior -eq 0) { [Console]::Error.Write('An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-agentspace does not exist'); exit 254 }
     [Console]::Out.Write('{"Stacks":[{"StackName":"agentspace-host-agentspace","StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"__HOSTID__"}]}]}')
   }
+  'ssm get-parameter' { [Console]::Out.Write('{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}') }
   'cloudformation deploy' { [Console]::Out.Write("deploy-out`n") }
   'ec2 describe-instances' { [Console]::Out.Write('{"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}') }
   'ssm describe-instance-information' { [Console]::Out.Write('{"InstanceInformationList":[{"PingStatus":"Online"}]}') }

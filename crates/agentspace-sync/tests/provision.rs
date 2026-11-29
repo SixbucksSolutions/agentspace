@@ -30,7 +30,7 @@ const RUNNING: &str = "Running the toolchain bootstrap on the instance...";
 fn expected_messages(project: &str, id: &str, sign_in: bool) -> Vec<String> {
     let mut v = vec![
         format!("Provisioning the host of '{project}'..."),
-        format!("Deploying stack '{}' in us-west-2...", stack_of(project)),
+        format!("Deploying stack '{}' in us-east-2...", stack_of(project)),
         format!("Instance: {id}"),
         COPYING.to_string(),
         RUNNING.to_string(),
@@ -204,13 +204,13 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
             );
         }
         let aws = log.calls("aws");
-        let template = template_arg(&aws[1].args);
+        let template = template_arg(&aws[2].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[1].args,
+            &aws[2].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 2, &template);
+        let hex = check_template(rig, &log, 3, &template);
         rig.same(
             "The folder of the template and of box/system: one for the whole run",
             &common::expect::command_folder_of(&log.calls("scp")[0].args[4]).unwrap_or_default(),

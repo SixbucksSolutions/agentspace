@@ -26,7 +26,7 @@ use std::time::Duration;
 use agentspace_hosts::{
     HostKey, RunLock, host_dir_keyed, host_for_keyed, host_run_lock_path_keyed, known_hosts_path,
 };
-use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output};
+use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output, REGION};
 use serde_json::Value;
 
 use crate::cache::{read_registry, registry_failure};
@@ -145,7 +145,7 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
         Stack::Status(_) => {
             parts.say.progress(
                 &format!(
-                    "Deleting stack '{stack}' in us-west-2, and with it the host's instance and its disk..."
+                    "Deleting stack '{stack}' in {REGION}, and with it the host's instance and its disk..."
                 ),
                 None,
             );

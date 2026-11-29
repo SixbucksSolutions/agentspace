@@ -109,7 +109,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
     Test-Usage "${n}: $($case[2]) names the project '$($case[1].Substring(0, [Math]::Min(12, $case[1].Length)))' and finds no record" @('status', '-Host', $case[0]) (& $noHost $case[1])
   }
   Test-HostCase "${n}: -Host Agentspace finds the record of 'agentspace', and so acts on it (down)" @('down', '-Host', 'Agentspace') @{
-    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
+    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
 
   # ============ -InstanceType's value ============
   $t = 'operator.md#command-line: -InstanceType'
@@ -194,7 +194,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   # same calls and the same stderr are wanted of every case below.
   $gg = 'operator.md#command-line: guard -GiB'
   $guardClosing = "Hosts: 1; running 0, stopped 0, unexplained 0.`n"
-  $guardCalls = @("ec2 describe-instances --region us-west-2 --output json --filters Name=instance-id,Values=$script:IdBox")
+  $guardCalls = @("ec2 describe-instances --region us-east-2 --output json --filters Name=instance-id,Values=$script:IdBox")
   $guardSetup = {
     New-HomeFolder $script:Fx.H.StateDir
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $script:Fx.H -Path (Join-Path $script:Fx.H.StateDir 'leases.json')), [Text.UTF8Encoding]::new($false).GetBytes('{"version":0,"leases":[]}' + "`n"))
@@ -301,26 +301,26 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   Test-HostCase "${r}: the refusal names the project as normalized, whatever case it was given" @('down', '-Host', 'NoBody') @{
     Exit = 1; Stderr = ((& $noHost 'nobody') + "`n"); Calls = @() } -Setup $twoHosts
   Test-HostCase "${r}: the box's project has a record in a valid registry, so -Host swimcoach is never refused (down)" @('down', '-Host', 'swimcoach') @{
-    Exit = 0; Stderr = "Stopping $script:IdBox.`n"; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdBox") } -Setup $twoHosts
+    Exit = 0; Stderr = "Stopping $script:IdBox.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdBox") } -Setup $twoHosts
   Test-HostCase "${r}: a record is acted on whatever its state: a creating host's down" @('down', '-Host', 'agentspace') @{
-    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup {
+    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $script:IdA -LastAttempt '2026-01-01T00:00:00Z'))
   }
   Test-HostCase "${r}: a record is acted on whatever its state: a failed host's down" @('down', '-Host', 'agentspace') @{
-    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup {
+    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'failed' -InstanceId $script:IdA -LastAttempt '2026-01-01T00:00:00Z'))
   }
 
   # ============ -Host and -All before the command, and between the other parameters ============
   $f = 'operator.md#command-line: accepted'
   Test-HostCase "${f}: -Host before the command: -Host agentspace down" @('-Host', 'agentspace', 'down') @{
-    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
+    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
   Test-HostCase "${f}: -Host after another parameter: down -Quiet -Host agentspace stops the host and prints nothing"@('down', '-Quiet', '-Host', 'agentspace') @{
-    Exit = 0; Stderr = ''; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
+    Exit = 0; Stderr = ''; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
   Test-HostCase "${f}: the parameter names are matched without regard to case: down -hOsT agentspace" @('down', '-hOsT', 'agentspace') @{
-    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
+    Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
   Test-HostCase "${f}: -All before the command: -All down stops every host with an instance ID, in the registry's order" @('-All', 'down') @{
-    Exit = 0; Calls = @("ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdBox", "ec2 stop-instances --region us-west-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
+    Exit = 0; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdBox", "ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup $twoHosts
 
   # ============ Which help a line with -Host in it asks for (Command line, "Help is checked first") ============
   $hp = 'operator.md#command-line: help with -Host'

@@ -78,11 +78,11 @@ fn a_new_stack_records_the_type_describe_stacks_reads_back() {
             "deploy -Host",
         );
         let log = rig.log();
-        let aws = log.calls("aws");
-        let template = template_arg(&aws[1].args);
+        let deploy = &aws_named(&log, "deploy")[0];
+        let template = template_arg(&deploy.args);
         rig.same_list(
             "The cloudformation deploy call: no InstanceType without -InstanceType",
-            &aws[1].args,
+            &deploy.args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
         let record = rig.record(PROJECT);
@@ -619,23 +619,28 @@ fn the_boxs_plain_deploy_passes_no_instance_type_and_reads_none_from_the_file() 
         rig.succeeded(rig.do_deploy(&say), "deploy");
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[0].args);
+        rig.same_list(
+            "The box's existence check (D111)",
+            &aws[0].args,
+            &describe_stacks_args("agentbox"),
+        );
+        let template = template_arg(&aws[1].args);
         rig.same_list(
             "The box's cloudformation deploy call",
-            &aws[0].args,
+            &aws[1].args,
             &deploy_call_args("agentbox", &template, &box_overrides(&[])),
         );
         nothing_carries_the_files_type(rig, &log);
         rig.same_list(
             "The read-back",
-            &aws[1].args,
+            &aws[2].args,
             &describe_stacks_args("agentbox"),
         );
         rig.check(
-            aws[2].args.get(1).map(String::as_str) == Some("describe-instances"),
+            aws[3].args.get(1).map(String::as_str) == Some("describe-instances"),
             "The box's deploy MUST make no AWS call that it did not before v0.09",
         );
-        let at_deploy = record_at(&log, aws[0].n, "swimcoach");
+        let at_deploy = record_at(&log, aws[1].n, "swimcoach");
         rig.check(
             names_type(&at_deploy, BEFORE),
             &format!("A deploy without -InstanceType MUST leave the box's type in place until its read-back: {at_deploy}"),
@@ -660,10 +665,10 @@ fn box_with_a_type_case(target: Target<'static>) {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[0].args);
+        let template = template_arg(&aws[1].args);
         rig.same_list(
             "The box's cloudformation deploy call, InstanceType last",
-            &aws[0].args,
+            &aws[1].args,
             &deploy_call_args(
                 "agentbox",
                 &template,
@@ -671,7 +676,7 @@ fn box_with_a_type_case(target: Target<'static>) {
             ),
         );
         nothing_carries_the_files_type(rig, &log);
-        let at_deploy = record_at(&log, aws[0].n, "swimcoach");
+        let at_deploy = record_at(&log, aws[1].n, "swimcoach");
         rig.check(
             !has(&at_deploy, "instance_type") && at_deploy.contains(&format!("\"instance_id\":\"{ID}\"")),
             &format!("The box's type MUST be removed before cloudformation deploy runs, changing nothing else: {at_deploy}"),
@@ -708,7 +713,7 @@ fn a_missing_registry_is_written_as_the_seed_before_the_boxs_deploy_that_passes_
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let at_deploy = log.watched("aws", aws[0].n, "hosts.json").unwrap_or("<none>");
+        let at_deploy = log.watched("aws", aws[1].n, "hosts.json").unwrap_or("<none>");
         rig.same(
             "The registry when cloudformation deploy starts",
             at_deploy,
@@ -733,7 +738,7 @@ fn a_missing_registry_is_not_written_before_the_boxs_deploy_that_passes_no_type(
         let aws = log.calls("aws");
         rig.same(
             "The registry when cloudformation deploy starts",
-            log.watched("aws", aws[0].n, "hosts.json")
+            log.watched("aws", aws[1].n, "hosts.json")
                 .unwrap_or("<none>"),
             "<missing>",
         );

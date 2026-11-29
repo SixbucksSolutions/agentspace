@@ -903,7 +903,7 @@ fn a_windows_hosts_patch_wait_goes_through_run_powershell_script_with_a_json_par
                 "ssm",
                 "send-command",
                 "--region",
-                "us-west-2",
+                "us-east-2",
                 "--output",
                 "json",
                 "--instance-ids",

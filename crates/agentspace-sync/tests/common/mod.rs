@@ -655,6 +655,11 @@ impl Rig {
                 json_instance("running")
             ),
             format!("rule=0{US}describe-stacks{US}0{US}{}{US}", json_stack(ID2)),
+            // The image a stack `deploy` creates reads from its platform's public parameter
+            // (D111): made up, of the form an image ID has.
+            format!(
+                "rule=0{US}get-parameter{US}0{US}{{\"Parameter\":{{\"Value\":\"{DEFAULT_IMAGE}\"}}}}{US}"
+            ),
             // The patch wait's questions (operator.md, The patch wait), answered as a host that has
             // finished this boot's patch run answers them: Session Manager online, a command sent,
             // and `patched` at once. The answer's line feed is a JSON escape, which the stand-in's
@@ -1073,11 +1078,25 @@ pub fn json_stack_with(status: Option<&str>, id: Option<&str>, parameters: Optio
     format!("{{\"Stacks\":[{{{}}}]}}", members.join(","))
 }
 
-/// The stand-in `aws`'s default answer for a stack: an `InstanceId` output and an `InstanceType`
-/// parameter of [`STACK_TYPE`].
+/// The stand-in `aws`'s default answer for a stack: a stack that exists, `UPDATE_COMPLETE`, so
+/// `deploy`'s existence check updates it, an `InstanceId` output and an `InstanceType` parameter of
+/// [`STACK_TYPE`].
 pub fn json_stack(id: &str) -> String {
-    json_stack_with(None, Some(id), Some(&json_params_with_type(STACK_TYPE)))
+    json_stack_with(
+        Some("UPDATE_COMPLETE"),
+        Some(id),
+        Some(&json_params_with_type(STACK_TYPE)),
+    )
 }
+
+/// The stand-in `aws`'s default answer to `ssm get-parameter`: a made-up image, of the form
+/// `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z`, that is no real image.
+pub const DEFAULT_IMAGE: &str = "ami-0d0d0d0d";
+
+/// The `linux/arm64` image parameter, which the box's and every `linux/arm64` host's creating
+/// `deploy` reads (D111).
+pub const ARM64_PARAMETER: &str =
+    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 
 /// `ssm describe-instance-information`'s answer for a host whose Session Manager agent is online.
 pub fn json_online() -> String {
@@ -1104,7 +1123,7 @@ pub fn describe_instances_args(id: &str) -> Vec<String> {
         "ec2",
         "describe-instances",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
         "--instance-ids",

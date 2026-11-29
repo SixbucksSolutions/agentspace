@@ -117,8 +117,8 @@ impl FakeSay {
     }
 }
 
-/// Answers the calls of `sync` and `deploy`: a box `running` since long ago, a stack with an
-/// `InstanceId` output, and a patch wait whose host is `Online` and answers `patched`. Records each
+/// Answers the calls of `sync` and `deploy`: a box `running` since long ago, a stack that exists,
+/// `UPDATE_COMPLETE`, with an `InstanceId` output, and a patch wait whose host is `Online` and answers `patched`. Records each
 /// call as one line.
 struct FakeAws {
     calls: RefCell<Vec<String>>,
@@ -139,6 +139,7 @@ impl Default for FakeAws {
             calls: RefCell::default(),
             deploy: RefCell::new(Ok(Value::Null)),
             stack: RefCell::new(json!({"Stacks": [{
+                "StackStatus": "UPDATE_COMPLETE",
                 "Outputs": [
                     {"OutputKey": "Other", "OutputValue": "x"},
                     {"OutputKey": "InstanceId", "OutputValue": ID}
@@ -873,8 +874,13 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     w.deploy(&say, &aws, &remote).unwrap();
     let template = w.operator().join("agentspace.yaml");
     let calls = aws.calls.borrow().clone();
+    // The existence check first, as a host's (D111).
     assert_eq!(
         calls[0],
+        "cloudformation describe-stacks [json] --stack-name | agentbox"
+    );
+    assert_eq!(
+        calls[1],
         format!(
             "cloudformation deploy [pass] --stack-name | agentbox | --template-file | {} | \
              --capabilities | CAPABILITY_IAM | --no-fail-on-empty-changeset | --tags | \
@@ -884,14 +890,14 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
         )
     );
     assert_eq!(
-        calls[1],
+        calls[2],
         "cloudformation describe-stacks [json] --stack-name | agentbox"
     );
     // The old cache was deleted, so sync read the new one and asked the stack nothing more.
-    assert!(calls[2].starts_with("ec2 describe-instances"));
     assert!(calls[3].starts_with("ec2 describe-instances"));
+    assert!(calls[4].starts_with("ec2 describe-instances"));
     // Then sync's patch wait.
-    assert_eq!(patch_calls(&calls[4..]), PATCH_CHECK.to_vec());
+    assert_eq!(patch_calls(&calls[5..]), PATCH_CHECK.to_vec());
     assert!(std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE);
     // The box's record holds the ID the stack gave, and the retired cache is never written.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
@@ -899,7 +905,7 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     let lines = say.lines();
     assert_eq!(
         lines[0],
-        "progress: Deploying stack 'agentbox' in us-west-2..."
+        "progress: Deploying stack 'agentbox' in us-east-2..."
     );
     assert_eq!(lines[1], "progress: Instance: i-1234567890abcdef0");
     assert_eq!(lines[2], READY);
@@ -929,7 +935,8 @@ fn deploys_aws_failures() {
         let remote = FakeRemote::default();
         let failure = w.deploy(&FakeSay::default(), &aws, &remote).unwrap_err();
         assert_eq!(failure.message, message);
-        assert_eq!(aws.calls.borrow().len(), 1);
+        // The existence check, then the deploy.
+        assert_eq!(aws.calls.borrow().len(), 2);
         assert!(remote.lines().is_empty());
         assert!(!w.ca_checked.get());
         // A failed deploy leaves the record's instance ID alone.
@@ -942,7 +949,8 @@ fn a_stack_with_no_instance_id_output_leaves_no_cache() {
     let w = World::new("deploy-no-output").with_deploy_files();
     w.seed_registry(Some("i-fedcba9876543210f"), &[]);
     let aws = FakeAws::default();
-    *aws.stack.borrow_mut() = json!({"Stacks": [{"Outputs": []}]});
+    *aws.stack.borrow_mut() =
+        json!({"Stacks": [{"StackStatus": "UPDATE_COMPLETE", "Outputs": []}]});
     let failure = w
         .deploy(&FakeSay::default(), &aws, &FakeRemote::default())
         .unwrap_err();
@@ -970,8 +978,9 @@ fn deploy_fails_when_its_sync_fails() {
     );
 }
 
+/// The box's file failures come after its existence check (D111), and before any other AWS call.
 #[test]
-fn deploys_file_failures_come_before_any_aws_call() {
+fn deploys_file_failures_come_after_the_existence_check_alone() {
     let w = World::new("deploy-files");
     let key = w.home().join(".ssh").join("id_ed25519.pub");
     let params = w.home().join(".agentspace").join("stack-parameters.json");
@@ -982,7 +991,10 @@ fn deploys_file_failures_come_before_any_aws_call() {
         let failure = w
             .deploy(&FakeSay::default(), &aws, &FakeRemote::default())
             .unwrap_err();
-        assert!(aws.calls.borrow().is_empty());
+        assert_eq!(
+            *aws.calls.borrow(),
+            ["cloudformation describe-stacks [json] --stack-name | agentbox"]
+        );
         failure.message
     };
     assert_eq!(
@@ -1086,8 +1098,10 @@ fn the_operators_own_ca_check_runs_first_and_touches_nothing_when_it_fails() {
     assert!(!asked_for_go);
 }
 
+/// With the operator's own seams, the box's deploy checks its stack (D111), then reads the key
+/// before anything else.
 #[test]
-fn deploy_with_the_operators_own_seams_reads_the_key_before_anything_else() {
+fn deploy_with_the_operators_own_seams_reads_the_key_after_the_existence_check() {
     let dir = Scratch::new("own-seams-deploy");
     let ctx = ctx_in(dir.path());
     let (aws, remote) = (FakeAws::default(), FakeRemote::default());
@@ -1109,7 +1123,10 @@ fn deploy_with_the_operators_own_seams_reads_the_key_before_anything_else() {
         result.unwrap_err().message,
         format!("agentspace: {} does not exist.", key.display())
     );
-    assert!(aws.calls.borrow().is_empty());
+    assert_eq!(
+        *aws.calls.borrow(),
+        ["cloudformation describe-stacks [json] --stack-name | agentbox"]
+    );
     assert!(remote.lines().is_empty());
     assert!(!asked_for_go);
 }
@@ -1800,16 +1817,22 @@ mod host_deploy_and_provision {
             calls[0],
             format!("cloudformation describe-stacks [json] --stack-name | {STACK}")
         );
-        assert!(calls[1].starts_with(&format!(
+        // `linux/arm64`'s image, read once (D111).
+        assert_eq!(
+            calls[1],
+            format!("ssm get-parameter [json] --name | {ARM64_PARAMETER}")
+        );
+        assert!(calls[2].starts_with(&format!(
             "cloudformation deploy [pass] --stack-name | {STACK} | --template-file | "
         )));
-        assert!(calls[1].ends_with(&format!(
+        assert!(calls[2].ends_with(&format!(
             "--capabilities | CAPABILITY_IAM | --no-fail-on-empty-changeset | --tags | \
              project={STACK} | --parameter-overrides | SshPublicKey=ssh-ed25519 AAAAkey me@laptop | \
-             SubnetId=SUBNET_Y | VpcId=VPC_X | HostName={STACK} | CaPublicKey=ssh-ed25519 AAAAcakey"
+             SubnetId=SUBNET_Y | VpcId=VPC_X | HostName={STACK} | CaPublicKey=ssh-ed25519 AAAAcakey | \
+             ImageId=ami-0a0a0a0a"
         )));
-        assert!(!calls[1].contains("InstanceType") && !calls[1].contains("NAME"));
-        assert_eq!(calls.len(), 3);
+        assert!(!calls[2].contains("InstanceType") && !calls[2].contains("NAME"));
+        assert_eq!(calls.len(), 4);
         assert!(w.ca_checked.get());
         let r = record(&w, PROJECT);
         assert_eq!(r.instance_id.as_deref(), Some(ID));
@@ -1822,15 +1845,141 @@ mod host_deploy_and_provision {
         w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
         let aws = ScriptedAws::new(vec![status("REVIEW_IN_PROGRESS"), outputs()]);
         host_stack(&w, &aws, Some("m9g.2xlarge")).unwrap();
-        assert!(
-            aws.calls()[1]
-                .ends_with("CaPublicKey=ssh-ed25519 AAAAcakey | InstanceType=m9g.2xlarge")
-        );
+        assert!(aws.calls()[2].ends_with(
+            "CaPublicKey=ssh-ed25519 AAAAcakey | ImageId=ami-0a0a0a0a | InstanceType=m9g.2xlarge"
+        ));
         let aws = ScriptedAws::new(vec![status("UPDATE_ROLLBACK_COMPLETE"), outputs()]);
         host_stack(&w, &aws, Some("m9g.2xlarge")).unwrap();
         assert!(aws.calls()[1].ends_with(&format!(
             "--tags | project={STACK} | --parameter-overrides | InstanceType=m9g.2xlarge"
         )));
+    }
+
+    /// `linux/arm64`'s public image parameter, which the box's and every `linux/arm64` host's
+    /// creating deploy reads (D111).
+    const ARM64_PARAMETER: &str =
+        "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+
+    /// The box's existence check and steps 1 to 5, as `deploy` and a provisioning run call them.
+    fn box_stack(
+        w: &World,
+        aws: &ScriptedAws,
+        instance_type: Option<&str>,
+    ) -> Result<String, Failure> {
+        w.run(|seams| {
+            crate::deploy::box_stack(&w.ctx, instance_type, &FakeSay::default(), aws, seams)
+        })
+    }
+
+    /// A box with no stack: the existence check, then the image read, then the deploy.
+    #[test]
+    fn the_boxs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
+        let w = World::new("box-create-calls").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![missing(), outputs()]);
+        box_stack(&w, &aws, None).unwrap();
+        let calls = aws.calls();
+        assert_eq!(
+            calls[..2],
+            [
+                "cloudformation describe-stacks [json] --stack-name | agentbox".to_string(),
+                format!("ssm get-parameter [json] --name | {ARM64_PARAMETER}"),
+            ]
+        );
+    }
+
+    /// A box with no stack is created with the file's members, then the image, and no CA key.
+    #[test]
+    fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
+        let w = World::new("box-create-image").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![missing(), outputs()]);
+        box_stack(&w, &aws, None).unwrap();
+        let calls = aws.calls();
+        assert!(
+            calls[2].ends_with(
+                "--tags | project=agentbox | --parameter-overrides | \
+                 SshPublicKey=ssh-ed25519 AAAAkey me@laptop | VpcId=VPC_X | SubnetId=SUBNET_Y | \
+                 ImageId=ami-0a0a0a0a"
+            ),
+            "{}",
+            calls[2]
+        );
+    }
+
+    /// The box's creating deploy makes no CA check and passes neither `HostName` nor `CaPublicKey`.
+    #[test]
+    fn the_boxs_creating_deploy_makes_no_ca_check() {
+        let w = World::new("box-create-no-ca").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![missing(), outputs()]);
+        box_stack(&w, &aws, None).unwrap();
+        assert!(!w.ca_checked.get());
+        assert!(
+            aws.calls()
+                .iter()
+                .all(|c| !c.contains("HostName=") && !c.contains("CaPublicKey="))
+        );
+    }
+
+    /// With `-InstanceType`, the type is last, after the image.
+    #[test]
+    fn the_boxs_creating_deploy_with_a_type_passes_it_after_the_image() {
+        let w = World::new("box-create-typed").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![missing(), outputs()]);
+        box_stack(&w, &aws, Some("m9g.2xlarge")).unwrap();
+        assert!(
+            aws.calls()[2]
+                .ends_with("SubnetId=SUBNET_Y | ImageId=ami-0a0a0a0a | InstanceType=m9g.2xlarge")
+        );
+    }
+
+    /// A box whose stack exists is updated as before: no image read and no `ImageId`.
+    #[test]
+    fn the_boxs_updating_deploy_reads_no_image_and_passes_none() {
+        let w = World::new("box-update").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+        box_stack(&w, &aws, None).unwrap();
+        let calls = aws.calls();
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert!(
+            calls[1].ends_with(
+                "--parameter-overrides | SshPublicKey=ssh-ed25519 AAAAkey me@laptop | \
+                 VpcId=VPC_X | SubnetId=SUBNET_Y"
+            ),
+            "{}",
+            calls[1]
+        );
+    }
+
+    /// A box whose stack is `ROLLBACK_COMPLETE` fails at the existence check, naming
+    /// `provision -Host swimcoach`, before anything else.
+    #[test]
+    fn the_boxs_rollback_complete_stack_fails_naming_swimcoach() {
+        let w = World::new("box-rollback").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![status("ROLLBACK_COMPLETE")]);
+        assert_eq!(
+            box_stack(&w, &aws, None).unwrap_err().message,
+            "agentspace: Stack 'agentbox' is ROLLBACK_COMPLETE, which no update can start from. \
+             Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 \
+             --stack-name agentbox', then run 'agentspace-operator provision -Host swimcoach' again."
+        );
+    }
+
+    /// A box whose stack is busy fails at the existence check, before anything else.
+    #[test]
+    fn the_boxs_stack_in_progress_fails_before_anything_else() {
+        let w = World::new("box-busy").with_deploy_files();
+        w.seed_registry(None, &[]);
+        let aws = ScriptedAws::new(vec![status("UPDATE_IN_PROGRESS")]);
+        assert_eq!(
+            box_stack(&w, &aws, None).unwrap_err().message,
+            "agentspace: Stack 'agentbox' is UPDATE_IN_PROGRESS; try again once that operation has finished."
+        );
+        assert_eq!(aws.calls().len(), 1);
     }
 
     /// Seeds the box's record and `PROJECT`'s host on `platform`, `creating`.
@@ -2678,7 +2827,8 @@ mod host_deploy_and_provision {
         #[test]
         fn a_deploy_that_cannot_read_the_type_does_not_go_on_to_sync() {
             let w = World::new("sized-no-sync").with_deploy_files();
-            let aws = ScriptedAws::new(vec![]);
+            // The existence check finds the box's stack; the read-back gives no type.
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
             *aws.inner.stack.borrow_mut() =
                 json!({"Stacks": [{"Outputs": [{"OutputKey": "InstanceId", "OutputValue": ID}]}]});
             let remote = FakeRemote::default();

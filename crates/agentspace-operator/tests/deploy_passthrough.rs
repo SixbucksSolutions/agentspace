@@ -20,14 +20,23 @@ use std::time::Duration;
 /// the rig's own limit for a run: #0139's hang never ends, so any limit shows it (#0189).
 const DEADLINE: Duration = Duration::from_secs(90);
 
-const DEPLOYING: &str = "Deploying stack 'agentbox' in us-west-2...";
+const DEPLOYING: &str = "Deploying stack 'agentbox' in us-east-2...";
 
 /// What the real CLI prints to stdout during a deploy that has nothing to change.
 const CLI_STDOUT: &str = "\nWaiting for changeset to be created..\n\nNo changes to deploy. Stack agentbox is up to date\n";
 
-/// A rig with `deploy`'s two inputs in its home, and a stack whose output names [`ID`].
+/// A rig with `deploy`'s two inputs in its home, and a stack that exists, `UPDATE_COMPLETE`, whose
+/// output names [`ID`]: the box's existence check and step 5 read the one answer.
 fn deploy_rig() -> Rig {
     let rig = Rig::standard();
+    rig.ok(
+        "cloudformation-describe-stacks",
+        &stack_json(ID).replacen(
+            "\"StackName\":\"agentbox\",",
+            "\"StackName\":\"agentbox\",\"StackStatus\":\"UPDATE_COMPLETE\",",
+            1,
+        ),
+    );
     fs::create_dir_all(rig.profile.join(".ssh")).expect("the .ssh folder");
     fs::write(
         rig.profile.join(".ssh").join("id_ed25519.pub"),
@@ -84,8 +93,12 @@ fn a_deploy_whose_cli_writes_to_stdout_passes_it_through_and_goes_on_to_step_5()
     // this test holds is that the run ended and reached step 5.
     assert_eq!(
         rig.keys(),
-        ["cloudformation-deploy", "cloudformation-describe-stacks"],
-        "deploy's two AWS calls, in order, and nothing of sync's after its failure"
+        [
+            "cloudformation-describe-stacks",
+            "cloudformation-deploy",
+            "cloudformation-describe-stacks"
+        ],
+        "deploy's three AWS calls, in order, and nothing of sync's after its failure"
     );
 }
 
@@ -115,7 +128,7 @@ fn a_failed_deploy_whose_cli_wrote_to_stdout_ends_with_deploys_failure() {
     );
     assert_eq!(
         rig.keys(),
-        ["cloudformation-deploy"],
-        "no call after the failed deploy"
+        ["cloudformation-describe-stacks", "cloudformation-deploy"],
+        "the existence check, then no call after the failed deploy"
     );
 }

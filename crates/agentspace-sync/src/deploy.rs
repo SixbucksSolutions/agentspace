@@ -6,7 +6,9 @@
 //!
 //! - **The box's stack MUST be deployed with `SshPublicKey` and every member of
 //!   `stack-parameters.json` but `InstanceType`, and never `HostName` or `CaPublicKey`**, so its
-//!   change set stays empty (D44; P5). **No host is sized by that file** (D67, D71; pin P6): the
+//!   change set stays empty (D44; P5). **The box's stack gets the existence check a host's does**
+//!   (D111): a stack it creates is also passed `ImageId=<image>` after the file's members, read
+//!   once from `linux/arm64`'s public parameter, and a stack it updates is passed no `ImageId`. **No host is sized by that file** (D67, D71; pin P6): the
 //!   file's `InstanceType` is never read, and `InstanceType=<type>` is passed, last, only when
 //!   `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
 //! - **A host is never sized by the box's parameters** (P13; D55): a stack `deploy` creates takes
@@ -28,14 +30,13 @@ use std::path::{Path, PathBuf};
 
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, Hosts, HostsLock};
-use agentspace_operator_api::{Aws, AwsError, Call, Context, Failure, HostPlatform, Output, Say};
+use agentspace_operator_api::{
+    Aws, AwsError, Call, Context, Failure, HostPlatform, Output, REGION, Say,
+};
 use serde_json::Value;
 
 use crate::files::{self, Places};
 use crate::{Seams, params, read_public_key, registry, step_failed, text};
-
-/// The template's region, named in step 4's line.
-const REGION: &str = "us-west-2";
 
 /// What the existence check found (operator.md, deploy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,11 +84,15 @@ pub(crate) fn change_record(
     Ok(())
 }
 
-/// The box's steps 1 to 5 (operator.md, deploy): the public key, every member of the stack
-/// parameters file but `InstanceType`, the removal of the record's type when `instance_type` is
-/// given, the deploy of `agentbox` with `InstanceType=<type>` last, and the instance ID and type
-/// written into the box's record. `instance_type` is `-InstanceType`'s value, or a provisioning
-/// run's (D67, D71; pins P6 and P32). Returns the instance ID.
+/// The box's existence check and steps 1 to 5 (operator.md, deploy): the existence check, as a
+/// host's, the `ROLLBACK_COMPLETE` message naming `provision -Host swimcoach`; the public key,
+/// every member of the stack parameters file but `InstanceType`; for a stack it creates, the image
+/// read once from `linux/arm64`'s public parameter (D111), with no CA check, `CaPublicKey` or
+/// `HostName`; the removal of the record's type when `instance_type` is given; the deploy of
+/// `agentbox` with `SshPublicKey`, the file's members in the file's order, `ImageId=<image>` only
+/// for a stack it creates, then `InstanceType=<type>` last; and the instance ID and type written
+/// into the box's record. `instance_type` is `-InstanceType`'s value, or a provisioning run's (D67,
+/// D71; pins P6 and P32). Returns the instance ID.
 pub(crate) fn box_stack(
     ctx: &Context,
     instance_type: Option<&str>,
@@ -97,15 +102,27 @@ pub(crate) fn box_stack(
 ) -> Result<String, Failure> {
     let places = Places::new(ctx);
     let home = full_home(ctx);
+    let stack = agentspace_hosts::BOX_STACK;
+    let box_key = HostKey::linux_arm64(agentspace_hosts::BOX_PROJECT);
 
-    // Steps 1 and 2: the public key and the stack parameters, both before any AWS call. The
-    // parameters come without the file's `InstanceType`, which no program reads (D67).
+    // The existence check, as a host's, before step 1 (D111).
+    let existence = existence(aws, stack, agentspace_hosts::BOX_PROJECT)?;
+
+    // Steps 1 and 2: the public key and the stack parameters. The parameters come without the
+    // file's `InstanceType`, which no program reads (D67).
     let key = read_public_key(&places)?;
     let parameters = params::read(&places.stack_parameters())?;
 
+    // Then, for a stack it creates, `linux/arm64`'s image, read once, now (D111).
+    let image = match existence {
+        Existence::Create => match agentspace_platforms::LINUX_ARM64.image_parameter() {
+            Some(parameter) => Some(read_image(aws, parameter)?),
+            None => None,
+        },
+        Existence::Update => None,
+    };
+
     // Step 4's removal, then steps 3 and 4.
-    let stack = agentspace_hosts::BOX_STACK;
-    let box_key = HostKey::linux_arm64(agentspace_hosts::BOX_PROJECT);
     remove_type_before_deploy(&home, &box_key, instance_type)?;
     say.progress(&format!("Deploying stack '{stack}' in {REGION}..."), None);
     let mut overrides = vec![format!("SshPublicKey={key}")];
@@ -114,6 +131,9 @@ pub(crate) fn box_stack(
             .iter()
             .map(|(name, value)| format!("{name}={value}")),
     );
+    if let Some(image) = image {
+        overrides.push(format!("ImageId={image}"));
+    }
     // The override's place is last (pin P32).
     if let Some(t) = instance_type {
         overrides.push(format!("InstanceType={t}"));
@@ -142,8 +162,8 @@ fn remove_type_before_deploy(
     Ok(())
 }
 
-/// [`host_stack_keyed`] for `project`'s `linux/arm64` host, which passes no image and no platform
-/// parameter, as before v0.12.
+/// [`host_stack_keyed`] for `project`'s `linux/arm64` host, which passes `linux/arm64`'s image when
+/// it creates the stack (D111) and no other platform parameter.
 #[cfg(test)]
 pub(crate) fn host_stack(
     ctx: &Context,
@@ -174,8 +194,9 @@ pub(crate) fn host_stack(
 /// one `ssm get-parameter` after the CA check and before any call that changes anything, and
 /// passes `ImageId=<image>` after `CaPublicKey`, then the platform's other creation parameters in
 /// order, then `InstanceType=<type>` last: `-InstanceType`'s, or the platform's new stack type
-/// (step 3; pins P41 and P43 of v0.12-T01). **A stack it updates is given none of them.** A
-/// `linux/arm64` host passes none, byte for byte as before v0.12.
+/// (step 3; pins P41 and P43 of v0.12-T01). **A stack it updates is given none of them.** Every
+/// platform's seam names an image parameter, `linux/arm64`'s included (D111), so every stack it
+/// creates is given `ImageId`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn host_stack_keyed(
     ctx: &Context,
@@ -331,7 +352,7 @@ pub(crate) fn decide(status: &str, stack: &str, project: &str) -> Result<Existen
             "agentspace: Stack '{stack}' is {s}; try again once that operation has finished."
         ))),
         "ROLLBACK_COMPLETE" => Err(step_failed(&format!(
-            "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-west-2 --stack-name {stack}', then run 'agentspace-operator provision -Host {project}' again."
+            "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region {REGION} --stack-name {stack}', then run 'agentspace-operator provision -Host {project}' again."
         ))),
         s => Err(step_failed(&format!(
             "agentspace: Stack '{stack}' is {}, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.",
@@ -532,7 +553,7 @@ mod tests {
         let m = decide("ROLLBACK_COMPLETE", s, "example")
             .unwrap_err()
             .message;
-        assert!(m.contains("delete-stack --region us-west-2 --stack-name agentspace-host-example"));
+        assert!(m.contains("delete-stack --region us-east-2 --stack-name agentspace-host-example"));
         assert!(m.ends_with("'agentspace-operator provision -Host example' again."));
         let m = decide("UPDATE_ROLLBACK_FAILED", s, "example")
             .unwrap_err()
@@ -568,7 +589,7 @@ mod tests {
         .unwrap_err()
         .message;
         assert!(m.contains(
-            "delete-stack --region us-west-2 --stack-name agentspace-linux-amd64-host-example"
+            "delete-stack --region us-east-2 --stack-name agentspace-linux-amd64-host-example"
         ));
         assert!(m.ends_with(
             "'agentspace-operator provision -Host example -Platform linux/amd64' again."

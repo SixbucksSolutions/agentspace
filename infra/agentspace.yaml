@@ -14,10 +14,10 @@ Parameters:
     Description: Changing it on an update stops and restarts the instance; the disk is kept.
   ImageId:
     Type: AWS::EC2::Image::Id
-    Default: ami-0f53b75f24b254b9d
     Description: >-
-      Ubuntu 26.04 LTS arm64 (ubuntu-resolute-26.04-arm64-server-20261104.1). Pinned on purpose:
-      changing it replaces the instance and destroys its disk. The box patches itself at every boot.
+      The image the platform's public Systems Manager parameter names, passed by
+      agentspace-operator deploy when it creates the stack. It MUST NOT be changed on a live stack:
+      changing it replaces the instance and destroys its disk. A host patches itself at every boot.
   SubnetId:
     Type: AWS::EC2::Subnet::Id
     Description: >-

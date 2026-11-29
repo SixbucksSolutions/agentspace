@@ -40,16 +40,19 @@
 $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#deploy'
 $deadlineSeconds = 60
-$deploying = "Deploying stack 'agentbox' in us-west-2..."
+$deploying = "Deploying stack 'agentbox' in us-east-2..."
 $deployFailed = 'agentspace: Stack deploy failed; see the stack events in the console.'
 $keyLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example'
 $paramsJson = '{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE"}}'
 # What the real CLI prints to stdout during a deploy that has nothing to change.
 $cliStdout = "`nWaiting for changeset to be created..`n`nNo changes to deploy. Stack agentbox is up to date`n"
 $cliStderr = "A line on the CLI's stderr`n"
+# From v1.0-T00 the box's deploy reads its stack's state first, as a host's does (docs/operator.md,
+# deploy; dev lead, 2026-11-28, pin L3), so the stand-in's answer holds a StackStatus an update can
+# start from, and describe-stacks is the first call of every case that gets as far as it.
 # A stack with no InstanceId output, so that step 5 fails with the spec's message and sync is never
 # reached (docs/operator.md, Laptop files, the instance-ID cache).
-$noOutputs = '{"Stacks":[{"StackName":"agentbox","Outputs":[]}]}'
+$noOutputs = '{"Stacks":[{"StackName":"agentbox","StackStatus":"CREATE_COMPLETE","Outputs":[]}]}'
 $noInstanceId = "agentspace: Stack 'agentbox' has no InstanceId output."
 
 # The aws stand-in: a PowerShell 7 script that a .cmd starts, so that it sees its arguments as a
@@ -157,7 +160,7 @@ try {
       Write-ConformanceResult -Name $seamName -Status FAIL -Reason 'seam not met (AGENTSPACE_AWS_CMD was not used)'
     } else {
       Write-ConformanceResult -Name $seamName -Status PASS
-      $stepFive = 'cloudformation-deploy', 'cloudformation-describe-stacks'
+      $stepFive = 'cloudformation-describe-stacks', 'cloudformation-deploy', 'cloudformation-describe-stacks'
 
       Test-Case "${sec}: a deploy whose CLI writes nothing to stdout ends, and goes on to step 5" {
         Set-Answer 'cloudformation-deploy' -Out '' -Code 0
@@ -171,7 +174,9 @@ try {
 
       Test-Case "${sec}: a failed deploy whose CLI wrote to stdout passes it through and ends with step 4's failure (#0139)" {
         Set-Answer 'cloudformation-deploy' -Out "`nWaiting for changeset to be created..`n" -Err "An error occurred (ValidationError) when calling the CreateChangeSet operation`n" -Code 255
-      } @{ Exit = 1; Stdout = "`nWaiting for changeset to be created..`n"; Last = $deployFailed; Has = 'An error occurred (ValidationError) when calling the CreateChangeSet operation'; Keys = @('cloudformation-deploy') }
+        # The existence check's answer: a stack an update can start from (dev lead, 2026-11-28, pin L3).
+        Set-Answer 'cloudformation-describe-stacks' -Out $noOutputs -Code 0
+      } @{ Exit = 1; Stdout = "`nWaiting for changeset to be created..`n"; Last = $deployFailed; Has = 'An error occurred (ValidationError) when calling the CreateChangeSet operation'; Keys = @('cloudformation-describe-stacks', 'cloudformation-deploy') }
     }
   }
 } catch {

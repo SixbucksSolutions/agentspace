@@ -327,7 +327,7 @@ fn lease(
 fn the_retire_lines(w: &World, stack: &str) -> Vec<String> {
     vec![
         format!(
-            "Deleting stack '{stack}' in us-west-2, and with it the host's instance and its disk..."
+            "Deleting stack '{stack}' in us-east-2, and with it the host's instance and its disk..."
         ),
         format!("Stack '{stack}' is deleted."),
         format!(

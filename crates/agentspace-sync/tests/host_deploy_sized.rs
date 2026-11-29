@@ -89,8 +89,8 @@ fn a_new_hosts_stack_gets_the_instance_type_with_the_creation_parameters() {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[1].args);
-        let call = &aws[1].args;
+        let template = template_arg(&aws[2].args);
+        let call = &aws[2].args;
         let at = call
             .iter()
             .position(|a| a == "--parameter-overrides")
@@ -138,10 +138,10 @@ fn accepted_for_the_box(target: Target<'static>) {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[0].args);
+        let template = template_arg(&aws[1].args);
         rig.same_list(
             "The box's cloudformation deploy call",
-            &aws[0].args,
+            &aws[1].args,
             &deploy_call_args(
                 "agentbox",
                 &template,
@@ -192,16 +192,16 @@ fn without_an_instance_type_the_box_deploys_as_before() {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[0].args);
+        let template = template_arg(&aws[1].args);
         rig.same_list(
             "The box's cloudformation deploy call",
-            &aws[0].args,
+            &aws[1].args,
             &[
                 svec(&[
                     "cloudformation",
                     "deploy",
                     "--region",
-                    "us-west-2",
+                    "us-east-2",
                     "--stack-name",
                     "agentbox",
                     "--template-file",

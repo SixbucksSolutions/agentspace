@@ -246,7 +246,10 @@ fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
     let (arm, amd) = (&LINUX_ARM64, &LINUX_AMD64);
     assert_ne!(arm.image_parameter(), amd.image_parameter());
     assert_ne!(arm.new_stack_instance_type(), amd.new_stack_instance_type());
-    assert_eq!(arm.image_parameter(), None);
+    assert_eq!(
+        arm.image_parameter(),
+        Some("/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id")
+    );
     assert_eq!(arm.new_stack_instance_type(), None);
     assert_eq!(
         arm.new_stack_extra_parameters(),

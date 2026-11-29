@@ -131,21 +131,21 @@ function Get-LaunchTime([double]$MinutesAgo) {
 }
 
 # Names for the calls the spec lists (Calls by command), by their whole argument list in the order
-# the spec gives (FB-07): the service, the operation, --region us-west-2, --output json where it is
+# the spec gives (FB-07): the service, the operation, --region us-east-2, --output json where it is
 # passed, then the operation's own arguments. The send-command's question is the box's own wording,
 # so its value is compared as `commands=<question>`. The wait is exactly
-# `ec2 wait --region us-west-2 instance-stopped --instance-ids <id>`, with no `--output json`
+# `ec2 wait --region us-east-2 instance-stopped --instance-ids <id>`, with no `--output json`
 # (docs/operator.md, AWS failures, the FB-07 paragraph that begins "Every AWS CLI call the operator
-# makes passes --region us-west-2": the operation is `wait`, so --region follows it, and
+# makes passes --region us-east-2": the operation is `wait`, so --region follows it, and
 # `instance-stopped` is the wait's own argument; architect, 2026-11-19, for E0.06-T03-S03). Any other
 # placement, and a wait that passes --output json, is no call of this list and fails the check.
 $symbols = @{
-  (@('ec2', 'describe-instances', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $id) -join '|') = 'describe'
-  (@('ec2', 'start-instances', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $id) -join '|') = 'start'
-  (@('ec2', 'wait', '--region', 'us-west-2', 'instance-stopped', '--instance-ids', $id) -join '|') = 'wait'
-  (@('ssm', 'describe-instance-information', '--region', 'us-west-2', '--output', 'json', '--filters', "Key=InstanceIds,Values=$id") -join '|') = 'dii'
-  (@('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 'commands=<question>') -join '|') = 'send'
-  (@('ssm', 'get-command-invocation', '--region', 'us-west-2', '--output', 'json', '--command-id', $commandId, '--instance-id', $id) -join '|') = 'get'
+  (@('ec2', 'describe-instances', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $id) -join '|') = 'describe'
+  (@('ec2', 'start-instances', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $id) -join '|') = 'start'
+  (@('ec2', 'wait', '--region', 'us-east-2', 'instance-stopped', '--instance-ids', $id) -join '|') = 'wait'
+  (@('ssm', 'describe-instance-information', '--region', 'us-east-2', '--output', 'json', '--filters', "Key=InstanceIds,Values=$id") -join '|') = 'dii'
+  (@('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 'commands=<question>') -join '|') = 'send'
+  (@('ssm', 'get-command-invocation', '--region', 'us-east-2', '--output', 'json', '--command-id', $commandId, '--instance-id', $id) -join '|') = 'get'
 }
 
 $h = New-ConformanceHome
@@ -279,7 +279,7 @@ try {
         $p = New-Problems
         Add-CallProblems $p $calls @('describe', 'wait', 'start', 'dii', 'send', 'get')
         if (@($calls | Where-Object { $_.Args.Count -ge 2 -and $_.Args[0] -ceq 'ec2' -and $_.Args[1] -ceq 'wait' -and $_.Args -ccontains '--output' }).Count -gt 0) { $p.Add('The wait passes --output, and the FB-07 paragraph of operator.md gives it none') }
-        Write-Problems "${sec}: A stopping box is waited for with ec2 wait --region us-west-2 instance-stopped --instance-ids <id> (the FB-07 paragraph of operator.md: that argument order, no --output json), then started, and describe-instances is not called again (steps 1 and 2; FB-09)" $p
+        Write-Problems "${sec}: A stopping box is waited for with ec2 wait --region us-east-2 instance-stopped --instance-ids <id> (the FB-07 paragraph of operator.md: that argument order, no --output json), then started, and describe-instances is not called again (steps 1 and 2; FB-09)" $p
 
         $p = New-Problems
         if ($r.ExitCode -ne 0 -or -not ($lines -ccontains $msgReady)) { $p.Add('A wait that exited 255 stopped up, but its exit code is not checked') }

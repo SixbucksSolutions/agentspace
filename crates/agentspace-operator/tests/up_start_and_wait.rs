@@ -198,7 +198,7 @@ fn a_stopping_box_is_waited_on_without_checking_the_waits_exit_code_and_then_sta
         &rig.keys()[..3],
         ["ec2-describe-instances", "ec2-wait", "ec2-start-instances"]
     );
-    // FB-07's order, the operation being `wait`: the service, the operation, `--region us-west-2`,
+    // FB-07's order, the operation being `wait`: the service, the operation, `--region us-east-2`,
     // then the operation's own arguments, and no `--output json` (operator.md, AWS failures).
     let wait = &rig.calls_of("ec2-wait")[0];
     assert_eq!(
@@ -207,7 +207,7 @@ fn a_stopping_box_is_waited_on_without_checking_the_waits_exit_code_and_then_sta
             "ec2",
             "wait",
             "--region",
-            "us-west-2",
+            "us-east-2",
             "instance-stopped",
             "--instance-ids",
             ID

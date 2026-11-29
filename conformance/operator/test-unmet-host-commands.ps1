@@ -218,7 +218,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   Test-SameAsBox "${b}: up, -Host swimcoach and -Host Swimcoach act on the box alike" @('up') 0 $twoHealthy (Get-CallDescribe $idBox)
   Test-SameAsBox "${b}: sync, -Host swimcoach and -Host Swimcoach act on the box alike, every ssh and scp through the alias agentspace" @('sync') 0 $twoHealthy (Get-CallDescribe $idBox)
   Test-SameAsBox "${b}: bootstrap, -Host swimcoach and -Host Swimcoach act on the box alike" @('bootstrap') 0 $twoHealthy (Get-CallDescribe $idBox)
-  Test-SameAsBox "${b}: deploy, -Host swimcoach and -Host Swimcoach act on the box alike: the agentbox stack, with no existence check" @('deploy') 1 $twoNoOutput (Get-CallStack 'agentbox')
+  Test-SameAsBox "${b}: deploy, -Host swimcoach and -Host Swimcoach act on the box alike: the agentbox stack, whose existence check and deploy are the same for the three" @('deploy') 1 $twoNoOutput (Get-CallStack 'agentbox')
   Test-HostCase "${b}: the box's ssh calls name the alias agentspace, and no other alias (sync, no -Host)" @('sync') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
@@ -500,8 +500,8 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   Test-HostCase "${sw}: sync -Host <project> of a stopped host describes that host's instance, starts it, waits with Session Manager and the patch check on it, prints Starting and Ready, and then makes its own patch wait's three calls" @('sync', '-Host', 'agentspace') @{
     Exit = 0; StderrLines = @("Starting $idA...", "Ready: $idA")
     Calls = @((Get-CallDescribe $idA), (Get-CallStart $idA), (Get-CallSsm $idA),
-      @('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $idA, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 're:^commands='),
-      "ssm get-command-invocation --region us-west-2 --output json --command-id $cmdId --instance-id $idA") + @(Get-PatchWaitCalls $idA $cmdId)
+      @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $idA, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 're:^commands='),
+      "ssm get-command-invocation --region us-east-2 --output json --command-id $cmdId --instance-id $idA") + @(Get-PatchWaitCalls $idA $cmdId)
     SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       Get-SignProblems 'agentspace'
@@ -514,9 +514,9 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   }
   Test-HostCase "${sw}: sync -Host <project> of a stopping host waits with ec2 wait for that host's instance, then starts it" @('sync', '-Host', 'agentspace') @{
     Exit = 0; StderrLines = @("Waiting for $idA to finish stopping...", "Starting $idA...", "Ready: $idA")
-    Calls = @((Get-CallDescribe $idA), "ec2 wait --region us-west-2 instance-stopped --instance-ids $idA", (Get-CallStart $idA), (Get-CallSsm $idA),
-      @('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $idA, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 're:^commands='),
-      "ssm get-command-invocation --region us-west-2 --output json --command-id $cmdId --instance-id $idA") + @(Get-PatchWaitCalls $idA $cmdId)
+    Calls = @((Get-CallDescribe $idA), "ec2 wait --region us-east-2 instance-stopped --instance-ids $idA", (Get-CallStart $idA), (Get-CallSsm $idA),
+      @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $idA, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 're:^commands='),
+      "ssm get-command-invocation --region us-east-2 --output json --command-id $cmdId --instance-id $idA") + @(Get-PatchWaitCalls $idA $cmdId)
     SshCalls = 'any'; ScpCalls = 'any' } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA -State 'stopping') $patchAnswers)

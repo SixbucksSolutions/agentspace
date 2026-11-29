@@ -44,6 +44,12 @@ $script:HpIdA = 'i-1111aaaa2222bbbb3'
 $script:HpIdB = 'i-2222aaaa3333bbbb4'
 $script:HpKeyLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example'
 $script:HpSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
+# The public parameter of the linux/arm64 image, which every stack deploy creates on that platform reads once
+# (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
+# stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which
+# rewrites an argument that starts with /aws/ into a Windows path.
+$script:HpArmImageParameter = '/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
+$script:HpImage = 'ami' + '-' + ('0' * 17)
 
 # ---- The stand-in program -------------------------------------------------------------------------
 $script:HpStandInScript = @'
@@ -145,12 +151,16 @@ if ($kind -eq 'aws') {
   if ($cfg.ContainsKey('aws') -and $cfg['aws'].ContainsKey($key)) { $steps = @($cfg['aws'][$key]) }
   if ($steps -and $steps.Count -gt 0) { $step = $steps[[Math]::Min($same, $steps.Count - 1)] }
   # The default answers of the three Session Manager calls of a patch check that has finished (docs/operator.md,
-  # Calls by command; The patch wait). A case that gives a key of its own for one of them keeps its answer.
+  # Calls by command; The patch wait), and of `ssm get-parameter`, the made-up image of the all-zero form that
+  # no real image has (deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2). A case that gives a key of
+  # its own for one of them keeps its answer, and the name of the parameter is asserted by the case's calls,
+  # never by this default.
   if ($null -eq $step) {
     $default = switch ($key) {
       'ssm describe-instance-information' { '{"InstanceInformationList":[{"PingStatus":"Online"}]}' }
       'ssm send-command' { '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}' }
       'ssm get-command-invocation' { '{"Status":"Success","StandardOutputContent":"patched\n"}' }
+      'ssm get-parameter' { '{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}' }
       default { $null }
     }
     if ($null -ne $default) { $step = @{ out = $default; code = 0 } }
@@ -597,19 +607,47 @@ $script:HpPatchWaitCommandId = '00000000-0000-0000-0000-000000000000'
 $script:HpPatchWaitSequence = @('aws ssm describe-instance-information', 'aws ssm send-command', 'aws ssm get-command-invocation')
 function Get-HpPatchWaitCalls([string]$Id) {
   $calls = [System.Collections.Generic.List[object]]::new()
-  $calls.Add([string[]]@('ssm', 'describe-instance-information', '--region', 'us-west-2', '--output', 'json', '--filters', "Key=InstanceIds,Values=$Id"))
-  $calls.Add([string[]]@('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands='))
-  $calls.Add([string[]]@('ssm', 'get-command-invocation', '--region', 'us-west-2', '--output', 'json', '--command-id', $script:HpPatchWaitCommandId, '--instance-id', $Id))
+  $calls.Add([string[]]@('ssm', 'describe-instance-information', '--region', 'us-east-2', '--output', 'json', '--filters', "Key=InstanceIds,Values=$Id"))
+  $calls.Add([string[]]@('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands='))
+  $calls.Add([string[]]@('ssm', 'get-command-invocation', '--region', 'us-east-2', '--output', 'json', '--command-id', $script:HpPatchWaitCommandId, '--instance-id', $Id))
   $calls.ToArray()
+}
+# Problems found in a run's image reads, its `ssm get-parameter` calls (deploy, step 3; pins L2 and L3 of v1.0-T00;
+# the architect's P13 of v1.0-T00). $Deploy says what the run's deploy did: 'Create', a stack it created, which
+# MUST make exactly one read, of linux/arm64's public parameter, with the arguments of Calls by command, before
+# `cloudformation deploy`; 'Update', a stack it updated, and 'None', a run with no deploy, which MUST make none.
+function Get-HpImageReadProblems($Calls, [ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
+  $problems = [System.Collections.Generic.List[string]]::new()
+  $all = @($Calls)
+  $reads = @(); $deployAt = -1
+  for ($i = 0; $i -lt $all.Count; $i++) {
+    $c = $all[$i]
+    if ($c['kind'] -ne 'aws') { continue }
+    if ($c['a'][0] -ceq 'ssm' -and $c['a'][1] -ceq 'get-parameter') { $reads += , @($i, @($c['a'])) }
+    if ($c['a'][0] -ceq 'cloudformation' -and $c['a'][1] -ceq 'deploy' -and $deployAt -lt 0) { $deployAt = $i }
+  }
+  if ($Deploy -ne 'Create') {
+    if ($reads.Count -ne 0) { $problems.Add("There were $($reads.Count) ssm get-parameter calls, not none, for a run whose deploy created no stack") }
+    return $problems.ToArray()
+  }
+  if ($reads.Count -ne 1) { $problems.Add("There were $($reads.Count) ssm get-parameter calls, not the creating deploy's one"); return $problems.ToArray() }
+  $want = @('ssm', 'get-parameter', '--region', 'us-east-2', '--output', 'json', '--name', $script:HpArmImageParameter)
+  $got = @($reads[0][1])
+  if (($got -join "`n") -cne ($want -join "`n")) { $problems.Add("The ssm get-parameter call is not 'ssm get-parameter --region us-east-2 --output json --name <linux/arm64's public parameter>'") }
+  if ($deployAt -lt 0) { $problems.Add('The run made no cloudformation deploy after its ssm get-parameter') }
+  elseif ($reads[0][0] -gt $deployAt) { $problems.Add('The ssm get-parameter call came after cloudformation deploy, not before it') }
+  $problems.ToArray()
 }
 # Problems found in the `ssm` calls among $Calls (a run's calls) for a run whose `sync` waited once, for the host
 # whose instance is $Id, and whose host answered the stand-in's defaults at once: none means exactly the three
-# calls of Get-HpPatchWaitCalls, in that order.
-function Get-HpPatchWaitProblems($Calls, [string]$Id) {
+# calls of Get-HpPatchWaitCalls, in that order, among the ssm calls other than `ssm get-parameter`, the deploy's
+# image read, which Get-HpImageReadProblems checks for the $Deploy the run made (the architect's P13 of v1.0-T00).
+function Get-HpPatchWaitProblems($Calls, [string]$Id, [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
   $problems = [System.Collections.Generic.List[string]]::new()
-  $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' })
+  foreach ($m in (Get-HpImageReadProblems $Calls $Deploy)) { $problems.Add($m) }
+  $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })
   $want = @(Get-HpPatchWaitCalls $Id)
-  if ($ssm.Count -ne 3) { $problems.Add("There were $($ssm.Count) ssm calls, not the patch wait's 3"); return $problems.ToArray() }
+  if ($ssm.Count -ne 3) { $problems.Add("There were $($ssm.Count) ssm calls other than get-parameter, not the patch wait's 3"); return $problems.ToArray() }
   for ($i = 0; $i -lt 3; $i++) {
     $got = @($ssm[$i]['a'])
     $w = @($want[$i])

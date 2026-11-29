@@ -39,7 +39,11 @@ function Get-VolumeOf([string]$InstanceId) { 'vol-' + $InstanceId.Substring(2) }
 # "<service> <operation>", optionally followed by one argument's value (a stack name, an instance ID,
 # a volume ID), and its value is a list of steps {out, err, code}; each call takes the next step of
 # the first key that matches, and the last step repeats. A call with no key exits 0 with no output, but
-# for the three `ssm` calls of a finished patch check, which get the answers of a host that is patched.
+# for the three `ssm` calls of a finished patch check, which get the answers of a host that is patched,
+# and for `ssm get-parameter`, which gets the made-up image of the all-zero form that no real image has
+# (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2). A case that gives a key
+# of its own for it keeps its answer, and the name of the parameter is asserted by the case's calls, never
+# by this default.
 $script:AwsStandInScript = @'
 $dir = $PSScriptRoot
 $a = @($args | ForEach-Object { [string]$_ })
@@ -94,6 +98,7 @@ if ($null -eq $match) {
     'ssm describe-instance-information' { '{"InstanceInformationList":[{"PingStatus":"Online"}]}' }
     'ssm send-command' { '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}' }
     'ssm get-command-invocation' { '{"Status":"Success","StandardOutputContent":"patched\n"}' }
+    'ssm get-parameter' { '{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}' }
     default { $null }
   }
   if ($null -ne $default) { [Console]::Out.Write($default); [Console]::Out.Flush() }
@@ -734,22 +739,29 @@ function Stop-CaseProcesses {
 }
 
 # The AWS calls of Calls by command, as one string each (their arguments separated by one space).
-function Get-CallStack([string]$Stack) { "cloudformation describe-stacks --region us-west-2 --output json --stack-name $Stack" }
-function Get-CallDescribe([string]$Id) { "ec2 describe-instances --region us-west-2 --output json --instance-ids $Id" }
-function Get-CallVolumes([string]$Id) { "ec2 describe-volumes --region us-west-2 --output json --volume-ids $(Get-VolumeOf $Id)" }
-function Get-CallSsm([string]$Id) { "ssm describe-instance-information --region us-west-2 --output json --filters Key=InstanceIds,Values=$Id" }
+function Get-CallStack([string]$Stack) { "cloudformation describe-stacks --region us-east-2 --output json --stack-name $Stack" }
+# The public parameter of the linux/arm64 image, which every stack deploy creates on that platform reads once
+# (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
+# stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which
+# rewrites an argument that starts with /aws/ into a Windows path.
+$script:ArmImageParameter = '/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
+$script:StandInImage = 'ami' + '-' + ('0' * 17)
+function Get-CallGetParameter([string]$Name) { "ssm get-parameter --region us-east-2 --output json --name $Name" }
+function Get-CallDescribe([string]$Id) { "ec2 describe-instances --region us-east-2 --output json --instance-ids $Id" }
+function Get-CallVolumes([string]$Id) { "ec2 describe-volumes --region us-east-2 --output json --volume-ids $(Get-VolumeOf $Id)" }
+function Get-CallSsm([string]$Id) { "ssm describe-instance-information --region us-east-2 --output json --filters Key=InstanceIds,Values=$Id" }
 # The three calls of `sync`'s patch wait (docs/operator.md, Calls by command and The patch wait), in order, for the
 # host whose instance is $Id: the Session Manager read, the send with the comment `agentspace sync: patch check`
 # (its question is the box's own wording, so its value is `commands=` and then anything), and the poll of the
 # command the send answered, which with the stand-in's default answer is the command ID of zeros. A wait that
 # follows a sync's install is these three and no `ec2 describe-instances` of its own.
 $script:PatchWaitCommandId = '00000000-0000-0000-0000-000000000000'
-function Get-CallPatchSend([string]$Id) { @('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands=') }
-function Get-CallPatchPoll([string]$Id, [string]$CommandId = $script:PatchWaitCommandId) { "ssm get-command-invocation --region us-west-2 --output json --command-id $CommandId --instance-id $Id" }
+function Get-CallPatchSend([string]$Id) { @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands=') }
+function Get-CallPatchPoll([string]$Id, [string]$CommandId = $script:PatchWaitCommandId) { "ssm get-command-invocation --region us-east-2 --output json --command-id $CommandId --instance-id $Id" }
 function Get-PatchWaitCalls([string]$Id, [string]$CommandId = $script:PatchWaitCommandId) { @((Get-CallSsm $Id), (Get-CallPatchSend $Id), (Get-CallPatchPoll $Id $CommandId)) }
-function Get-CallStop([string]$Id) { "ec2 stop-instances --region us-west-2 --output json --instance-ids $Id" }
-function Get-CallStart([string]$Id) { "ec2 start-instances --region us-west-2 --output json --instance-ids $Id" }
-function Get-CallModify([string]$Id, [long]$Size) { "ec2 modify-volume --region us-west-2 --output json --volume-id $(Get-VolumeOf $Id) --size $Size" }
+function Get-CallStop([string]$Id) { "ec2 stop-instances --region us-east-2 --output json --instance-ids $Id" }
+function Get-CallStart([string]$Id) { "ec2 start-instances --region us-east-2 --output json --instance-ids $Id" }
+function Get-CallModify([string]$Id, [long]$Size) { "ec2 modify-volume --region us-east-2 --output json --volume-id $(Get-VolumeOf $Id) --size $Size" }
 function Get-StatusLines([string]$Id, [string]$State = 'running', [string]$Type = 'm9g.xlarge', [long]$Size = 20, [string]$Ssm = 'online') {
   Join-Lines @("Instance  $Id", "State     $State", "Type      $Type", "Disk      $Size GiB gp3 ($(Get-VolumeOf $Id))", "SSM       $Ssm")
 }
