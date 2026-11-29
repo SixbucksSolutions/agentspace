@@ -175,7 +175,7 @@ pub fn deploy_call_args(stack: &str, template: &str, overrides: &[String]) -> Ve
         "cloudformation",
         "deploy",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--stack-name",
         stack,
         "--template-file",
@@ -204,7 +204,24 @@ pub fn creation_overrides(rig: &Rig, stack: &str) -> Vec<String> {
         "VpcId=VPC_VALUE".to_string(),
         format!("HostName={stack}"),
         format!("CaPublicKey={}", ca_key(rig)),
+        // linux/arm64's image, which the stand-in's default answer names (D111).
+        format!("ImageId={}", crate::common::DEFAULT_IMAGE),
     ]
+}
+
+/// The `ssm get-parameter` call a `linux/arm64` stack `deploy` creates makes for its image, after
+/// the existence check (D111).
+pub fn arm64_image_read_args() -> Vec<String> {
+    svec(&[
+        "ssm",
+        "get-parameter",
+        "--region",
+        "us-east-2",
+        "--output",
+        "json",
+        "--name",
+        crate::common::ARM64_PARAMETER,
+    ])
 }
 
 /// The `describe-stacks` call of the existence check and of the instance ID's read.
@@ -213,7 +230,7 @@ pub fn describe_stacks_args(stack: &str) -> Vec<String> {
         "cloudformation",
         "describe-stacks",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
         "--stack-name",

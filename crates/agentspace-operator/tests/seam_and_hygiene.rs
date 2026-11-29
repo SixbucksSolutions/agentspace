@@ -441,9 +441,10 @@ fn a_cmd_stand_in_for_ssh_gets_the_remote_command_as_one_quoted_argument() {
 
 #[test]
 fn deploy_and_sync_reach_the_sync_crates_functions_and_start_no_program_of_their_own() {
-    // agentspace-sync stops in this rig before any program: `deploy` at the missing
-    // `id_ed25519.pub`, `sync` at its CA check's missing `ssh-keygen.exe`. The rig gives the run no
-    // PATH, so no `sync` can find the real `go`.
+    // agentspace-sync stops in this rig: `deploy` at the box's existence check, whose one AWS call
+    // the rig answers with no `StackStatus` (D111), `sync` at its CA check's missing
+    // `ssh-keygen.exe`, before any program. The rig gives the run no PATH, so no `sync` can find
+    // the real `go`.
     for command in ["deploy", "sync"] {
         let rig = cached_rig();
         let out = rig.run(&[command]);
@@ -456,6 +457,15 @@ fn deploy_and_sync_reach_the_sync_crates_functions_and_start_no_program_of_their
         let lines = out.err_lines();
         assert_eq!(lines.len(), 1, "{command}: one line, not {lines:?}");
         assert!(lines[0].starts_with("agentspace: "), "{command}: {lines:?}");
-        assert!(rig.calls().is_empty(), "{command}: a stand-in was started");
+        let keys = rig.keys();
+        if command == "deploy" {
+            assert_eq!(
+                keys,
+                ["cloudformation-describe-stacks"],
+                "deploy: the existence check alone"
+            );
+        } else {
+            assert!(keys.is_empty(), "{command}: a stand-in was started");
+        }
     }
 }

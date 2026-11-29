@@ -91,18 +91,24 @@ fn the_box_through_deploy_target_passes_every_member_and_neither_host_name_nor_c
         rig.succeeded(rig.do_deploy_target(&say, Target::Box), "deploy");
         let log = rig.log();
         let aws = log.calls("aws");
-        // The deploy, the read of the stack's output, sync's two `ec2 describe-instances`, and from
-        // v0.08 the three calls of sync's patch wait (operator.md, The patch wait).
+        // The existence check (D111), the deploy, the read of the stack's output, sync's two
+        // `ec2 describe-instances`, and from v0.08 the three calls of sync's patch wait
+        // (operator.md, The patch wait).
         rig.check(
-            aws.len() == 7,
+            aws.len() == 8,
             &format!(
-                "deploy and sync MUST make 7 AWS calls here, with no existence check, and made {}",
+                "deploy and sync MUST make 8 AWS calls here, the existence check first, and made {}",
                 aws.len()
             ),
         );
         rig.same_list(
+            "The existence check",
+            &aws[0].args,
+            &describe_stacks_args("agentbox"),
+        );
+        rig.same_list(
             "The calls of sync's patch wait, after its start-and-wait",
-            &aws[4..]
+            &aws[5..]
                 .iter()
                 .map(|c| format!("{} {}", c.args[0], c.args[1]))
                 .collect::<Vec<_>>(),
@@ -112,10 +118,10 @@ fn the_box_through_deploy_target_passes_every_member_and_neither_host_name_nor_c
                 "ssm get-command-invocation",
             ]),
         );
-        let template = template_arg(&aws[0].args);
+        let template = template_arg(&aws[1].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[0].args,
+            &aws[1].args,
             &deploy_call_args(
                 "agentbox",
                 &template,
@@ -135,12 +141,12 @@ fn the_box_through_deploy_target_passes_every_member_and_neither_host_name_nor_c
         );
         rig.same_list(
             "The call that reads the instance ID",
-            &aws[1].args,
+            &aws[2].args,
             &describe_stacks_args("agentbox"),
         );
         rig.same_list(
             "The first call of sync's start-and-wait",
-            &aws[2].args,
+            &aws[3].args,
             &describe_instances_args(ID2),
         );
         rig.same_list(
@@ -186,9 +192,12 @@ fn box_refuses_case(member: &'static str) {
             matches!(reason, Some(r) if r.contains(member) && r.ends_with('.') && !r.contains('\n')),
             &format!("A file that names {member} MUST fail the box's deploy as `agentspace: <path> is not a valid stack parameters file: <reason>.`, the reason naming it; it was `{}`", f.message),
         );
+        let log = rig.log();
         rig.check(
-            rig.log().all_calls().is_empty(),
-            "The box's deploy MUST fail before any program starts",
+            log.all_calls().len() == 1
+                && log.calls("aws").first().map(|c| c.args.clone())
+                    == Some(describe_stacks_args("agentbox")),
+            "The box's deploy MUST fail before any program starts but its existence check (D111)",
         );
     });
 }
@@ -196,6 +205,12 @@ fn box_refuses_case(member: &'static str) {
 #[test]
 fn a_parameters_file_that_names_host_name_is_not_valid_for_the_box() {
     box_refuses_case("HostName");
+}
+
+#[test]
+fn a_parameters_file_that_names_image_id_is_not_valid_for_the_box() {
+    // D111: deploy sets ImageId itself when it creates a stack.
+    box_refuses_case("ImageId");
 }
 
 #[test]
@@ -219,13 +234,19 @@ fn provision_for_the_boxs_project_runs_the_boxs_own_steps_and_keeps_its_record_r
         rig.succeeded(rig.do_provision(&say, "swimcoach"), "provision -Host swimcoach");
         let log = rig.log();
 
-        // The box's own deploy: no existence check, the box's parameters, the box's stack.
+        // The box's own deploy: the existence check a host's makes (D111), then the box's
+        // parameters, the box's stack.
         let aws = log.calls("aws");
+        rig.same_list(
+            "The box's deploy step's existence check",
+            &aws[0].args,
+            &describe_stacks_args("agentbox"),
+        );
         rig.check(
-            aws[0].args.get(1).map(String::as_str) == Some("deploy")
-                && aws[0].args.iter().any(|a| a == "agentbox")
-                && aws[0].args.iter().any(|a| a == "SubnetId=SUBNET_VALUE")
-                && !aws[0].args.iter().any(|a| a.starts_with("HostName=") || a.starts_with("CaPublicKey=")),
+            aws[1].args.get(1).map(String::as_str) == Some("deploy")
+                && aws[1].args.iter().any(|a| a == "agentbox")
+                && aws[1].args.iter().any(|a| a == "SubnetId=SUBNET_VALUE")
+                && !aws[1].args.iter().any(|a| a.starts_with("HostName=") || a.starts_with("CaPublicKey=")),
             "The box's deploy step MUST be the box's full deploy: the stack agentbox, every member of the file, and neither HostName nor CaPublicKey",
         );
 

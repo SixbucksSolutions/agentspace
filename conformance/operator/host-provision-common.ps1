@@ -44,6 +44,12 @@ $script:HpIdA = 'i-1111aaaa2222bbbb3'
 $script:HpIdB = 'i-2222aaaa3333bbbb4'
 $script:HpKeyLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example'
 $script:HpSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
+# The public parameter of the linux/arm64 image, which every stack deploy creates on that platform reads once
+# (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
+# stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which
+# rewrites an argument that starts with /aws/ into a Windows path.
+$script:HpArmImageParameter = '/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
+$script:HpImage = 'ami' + '-' + ('0' * 17)
 
 # ---- The stand-in program -------------------------------------------------------------------------
 $script:HpStandInScript = @'
@@ -145,12 +151,16 @@ if ($kind -eq 'aws') {
   if ($cfg.ContainsKey('aws') -and $cfg['aws'].ContainsKey($key)) { $steps = @($cfg['aws'][$key]) }
   if ($steps -and $steps.Count -gt 0) { $step = $steps[[Math]::Min($same, $steps.Count - 1)] }
   # The default answers of the three Session Manager calls of a patch check that has finished (docs/operator.md,
-  # Calls by command; The patch wait). A case that gives a key of its own for one of them keeps its answer.
+  # Calls by command; The patch wait), and of `ssm get-parameter`, the made-up image of the all-zero form that
+  # no real image has (deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2). A case that gives a key of
+  # its own for one of them keeps its answer, and the name of the parameter is asserted by the case's calls,
+  # never by this default.
   if ($null -eq $step) {
     $default = switch ($key) {
       'ssm describe-instance-information' { '{"InstanceInformationList":[{"PingStatus":"Online"}]}' }
       'ssm send-command' { '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}' }
       'ssm get-command-invocation' { '{"Status":"Success","StandardOutputContent":"patched\n"}' }
+      'ssm get-parameter' { '{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}' }
       default { $null }
     }
     if ($null -ne $default) { $step = @{ out = $default; code = 0 } }
@@ -597,9 +607,9 @@ $script:HpPatchWaitCommandId = '00000000-0000-0000-0000-000000000000'
 $script:HpPatchWaitSequence = @('aws ssm describe-instance-information', 'aws ssm send-command', 'aws ssm get-command-invocation')
 function Get-HpPatchWaitCalls([string]$Id) {
   $calls = [System.Collections.Generic.List[object]]::new()
-  $calls.Add([string[]]@('ssm', 'describe-instance-information', '--region', 'us-west-2', '--output', 'json', '--filters', "Key=InstanceIds,Values=$Id"))
-  $calls.Add([string[]]@('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands='))
-  $calls.Add([string[]]@('ssm', 'get-command-invocation', '--region', 'us-west-2', '--output', 'json', '--command-id', $script:HpPatchWaitCommandId, '--instance-id', $Id))
+  $calls.Add([string[]]@('ssm', 'describe-instance-information', '--region', 'us-east-2', '--output', 'json', '--filters', "Key=InstanceIds,Values=$Id"))
+  $calls.Add([string[]]@('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace sync: patch check', '--parameters', 're:^commands='))
+  $calls.Add([string[]]@('ssm', 'get-command-invocation', '--region', 'us-east-2', '--output', 'json', '--command-id', $script:HpPatchWaitCommandId, '--instance-id', $Id))
   $calls.ToArray()
 }
 # Problems found in the `ssm` calls among $Calls (a run's calls) for a run whose `sync` waited once, for the host

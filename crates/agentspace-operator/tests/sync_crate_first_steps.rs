@@ -1,9 +1,9 @@
 //! `deploy`, `sync`, `bootstrap` and `provision` are dispatched to agentspace-sync (D42, D55), whose
 //! functions are built. In a throwaway home each stops at the earliest step the home cannot meet,
 //! with that step's own message, starts no program and writes nothing (tests/common/cli.rs,
-//! `assert_reaches_sync_crate`): `deploy` at the missing `id_ed25519.pub`, `sync` at its CA check,
-//! `bootstrap` at its start-and-wait's first AWS call, and `provision` for an unlisted project with
-//! no record at its step 1. What each does with a host's target is in `sync_crate_dispatch.rs`.
+//! `assert_reaches_sync_crate`): `deploy` at its existence check's AWS call (D111), `sync` at its
+//! CA check, `bootstrap` at its start-and-wait's first AWS call, and `provision` for an unlisted
+//! project with no record at its step 1. What each does with a host's target is in `sync_crate_dispatch.rs`.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 

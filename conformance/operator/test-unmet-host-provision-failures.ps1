@@ -48,7 +48,11 @@ $oldTime = '2026-01-01T00:00:00Z'
 $ec2Error = 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: You are not authorized to perform this operation.'
 $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $signInReason = $script:HpSignIn.Substring('agentspace: '.Length)
-$stackNew = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
+# A stack that does not exist is created: the existence check, the read of the linux/arm64 image's public parameter
+# (dev lead, 2026-11-28, for v1.0-T00, pin L2), the deploy and the read of the stack. One that exists is updated, with
+# no read of the image.
+$stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
+$stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
 $dsc = 'aws ec2 describe-instances'
 # A sync that runs to its end with no CLAUDE.md, no go and no receipt: rows 1 to 4, then the patch wait's three
 # Session Manager calls (operator.md, The patch wait: after row 4, before row 5), and nothing more.
@@ -150,7 +154,7 @@ function Test-FailedStep($C) {
 Test-FailedStep @{
   N = 'a failed deploy, for a host that was never ready'; Seed = 'none'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' "A line the AWS CLI wrote to stderr`n" 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = ''; Has = 'A line the AWS CLI wrote to stderr'
 }
 Test-FailedStep @{
@@ -202,12 +206,12 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed bootstrap, for a ready host'; Seed = 'ready'
   Aws = @{}; Rules = @(@{ kind = 'ssh'; class = 'bootstrap'; code = 255 })
-  Seq = $stackNew + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
+  Seq = $stackOld + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
   Msg = 'The toolchain bootstrap failed on the instance.'; Id = $script:HpHostId
 }
 
 # ---- The existence check's StackStatus, through provision -------------------------------------------------
-$rollback = "Stack '$stack' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-west-2 --stack-name $stack', then run 'agentspace-operator provision -Host agentspace' again."
+$rollback = "Stack '$stack' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name $stack', then run 'agentspace-operator provision -Host agentspace' again."
 $inProgress = { param($st) "Stack '$stack' is ${st}; try again once that operation has finished." }
 $otherStatus = "Stack '$stack' is DELETE_FAILED, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept."
 $one = @('aws cloudformation describe-stacks')
@@ -245,7 +249,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a stack in REVIEW_IN_PROGRESS takes the create path: the existence check, then cloudformation deploy with the creation parameters'; Seed = 'none'
   Aws = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'REVIEW_IN_PROGRESS')); 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
   Extra = {
     param($calls, $h, $p)
     $d = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
@@ -255,9 +259,9 @@ Test-FailedStep @{
     if ($i -lt 0) { $p.Add('The deploy of a stack in REVIEW_IN_PROGRESS passed no --parameter-overrides: it MUST take the creation parameters'); return }
     $caPub = [IO.File]::ReadAllText((Join-Path $h.UserProfile '.agentspace\ca\agentspace_ca.pub')).Trim()
     $caKey = ($caPub -split '\s+')[0..1] -join ' '
-    $want = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', "HostName=$stack", "CaPublicKey=$caKey", 'InstanceType=m9g.xlarge')
+    $want = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', "HostName=$stack", "CaPublicKey=$caKey", "ImageId=$($script:HpImage)", 'InstanceType=m9g.xlarge')
     $got = @($a | Select-Object -Skip ($i + 1))
-    if (($got -join [char]0) -cne ($want -join [char]0)) { $p.Add('The overrides are not the creation parameters: SshPublicKey, SubnetId, VpcId, HostName and CaPublicKey, then InstanceType=<type>, in that order, one argument each') }
+    if (($got -join [char]0) -cne ($want -join [char]0)) { $p.Add('The overrides are not the creation parameters: SshPublicKey, SubnetId, VpcId, HostName and CaPublicKey, then ImageId=<image>, then InstanceType=<type>, in that order, one argument each') }
   }
 }
 

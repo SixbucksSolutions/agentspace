@@ -169,8 +169,8 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
     "ssm get-command-invocation $idA" = @(New-Step (ConvertTo-Json -Compress -InputObject @{ Status = 'Success'; StandardOutputContent = "patched`n" }))
   }
   $waitCalls = @((Get-CallDescribe $idA), (Get-CallStart $idA), (Get-CallSsm $idA),
-    @('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $idA, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 're:^commands='),
-    "ssm get-command-invocation --region us-west-2 --output json --command-id $cmdId --instance-id $idA")
+    @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $idA, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace up: patch check', '--parameters', 're:^commands='),
+    "ssm get-command-invocation --region us-east-2 --output json --command-id $cmdId --instance-id $idA")
   Test-HostCase "${sw}: up -Host <project> of a stopped host describes that host's instance, starts it, waits with Session Manager and the patch check on it, prints Starting and Ready" @('up', '-Host', 'agentspace') @{
     Exit = 0; Stderr = (Join-Lines @("Starting $idA...", "Ready: $idA")); Calls = $waitCalls } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
@@ -178,7 +178,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
   } -Environment @{ AGENTSPACE_NESTED = '1' }
   Test-HostCase "${sw}: up -Host <project> of a stopping host waits with ec2 wait for that host's instance, then starts it" @('up', '-Host', 'agentspace') @{
     Exit = 0; Stderr = (Join-Lines @("Waiting for $idA to finish stopping...", "Starting $idA...", "Ready: $idA"))
-    Calls = @((Get-CallDescribe $idA), "ec2 wait --region us-west-2 instance-stopped --instance-ids $idA", (Get-CallStart $idA), (Get-CallSsm $idA), $waitCalls[3], $waitCalls[4]) } -Setup {
+    Calls = @((Get-CallDescribe $idA), "ec2 wait --region us-east-2 instance-stopped --instance-ids $idA", (Get-CallStart $idA), (Get-CallSsm $idA), $waitCalls[3], $waitCalls[4]) } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA -State 'stopping') $patchAnswers)
   } -Environment @{ AGENTSPACE_NESTED = '1' }

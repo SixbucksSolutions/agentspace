@@ -16,6 +16,9 @@
 //! `SshPublicKey` itself from the user's public key, and a file that could override it would put
 //! another key on the box with no word said. The reason names the member. A JSON reader keeps the
 //! last of two members of one name, so the repeat is looked for in the text itself.
+//!
+//! **A file that names `ImageId` MUST NOT be taken as valid either** (D111): `deploy` sets it
+//! itself when it creates a stack, from the platform's public image parameter.
 
 use std::fmt;
 use std::path::Path;
@@ -40,6 +43,10 @@ const DEPLOYS_OWN_PARAMETER: &str = "SshPublicKey";
 /// one, which `deploy` passes when it creates a `windows/amd64` stack (operator.md, The
 /// template's Windows first boot; N2; pin P15 of v0.12-T02).
 const DEPLOYS_OWN_FOR_A_HOST: [&str; 3] = ["HostName", "CaPublicKey", "HostOs"];
+/// The stack parameter `deploy` sets itself when it creates a stack, the box's included, from its
+/// platform's public image parameter (D111), which the file MUST NOT name: an image ID exists in
+/// one region only, and a stack's image MUST NOT change on a live stack.
+const DEPLOYS_OWN_AT_CREATION: &str = "ImageId";
 
 /// The member no program reads (operator.md, deploy, step 2; D67, D71): the file is still checked
 /// as a whole, but its `InstanceType` is not passed to any stack and not read for any use, so a
@@ -113,10 +120,15 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Vec<(String, String)>, String> {
     }
     // operator.md's own check, made after the schema, which does not forbid them (architect,
     // 2026-11-20, for v0.07-T01).
-    if let Some((name, _)) = out
-        .iter()
-        .find(|(name, _)| DEPLOYS_OWN_FOR_A_HOST.contains(&name.as_str()))
-    {
+    // `ImageId` is refused at the same place, in the file's order with the others (D111).
+    if let Some((name, _)) = out.iter().find(|(name, _)| {
+        DEPLOYS_OWN_FOR_A_HOST.contains(&name.as_str()) || name == DEPLOYS_OWN_AT_CREATION
+    }) {
+        if name == DEPLOYS_OWN_AT_CREATION {
+            return Err(format!(
+                "it names the parameter {DEPLOYS_OWN_AT_CREATION}, which deploy sets itself when it creates a stack"
+            ));
+        }
         // Architect's to confirm: the reason's wording.
         return Err(format!(
             "it names the parameter {name}, which deploy sets itself for a host that is not the box"
@@ -473,6 +485,33 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    /// `deploy` sets `ImageId` itself when it creates a stack, the box's included (D111), so a
+    /// file that names it is refused with its own reason.
+    #[test]
+    fn a_file_that_names_image_id_is_refused() {
+        let text = r#"{"version":0,"parameters":{"VpcId":"v","ImageId":"ami-0a0a0a0a"}}"#;
+        assert_eq!(
+            reason(text),
+            "it names the parameter ImageId, which deploy sets itself when it creates a stack"
+        );
+    }
+
+    /// The refusal of `ImageId` sits with the others, so the first of them in the file is named.
+    #[test]
+    fn image_id_and_host_name_are_named_in_the_files_order() {
+        let text = r#"{"version":0,"parameters":{"HostName":"h","ImageId":"ami-0a0a0a0a"}}"#;
+        assert_eq!(
+            reason(text),
+            "it names the parameter HostName, which deploy sets itself for a host that is not the box"
+        );
+    }
+
+    /// A name that only resembles `ImageId` is another parameter.
+    #[test]
+    fn a_name_that_only_resembles_image_id_is_taken() {
+        assert!(parse(br#"{"version":0,"parameters":{"ImageID":"x","imageId":"y"}}"#).is_ok());
     }
 
     #[test]

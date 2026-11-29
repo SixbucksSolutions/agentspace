@@ -119,8 +119,8 @@ try {
 
       $p = [System.Collections.Generic.List[string]]::new()
       if ($tunnel.Count -eq 1) {
-        $want = "ssm start-session --region us-west-2 --target $fakeId --document-name AWS-StartSSHSession --parameters portNumber=22"
-        if ($tunnel[0].Trim() -cne $want) { $p.Add('The tunnel call is not ssm start-session --region us-west-2 --target <cached ID> --document-name AWS-StartSSHSession --parameters portNumber=22') }
+        $want = "ssm start-session --region us-east-2 --target $fakeId --document-name AWS-StartSSHSession --parameters portNumber=22"
+        if ($tunnel[0].Trim() -cne $want) { $p.Add('The tunnel call is not ssm start-session --region us-east-2 --target <cached ID> --document-name AWS-StartSSHSession --parameters portNumber=22') }
       } else { $p.Add('There was no single tunnel call') }
       Write-Problems "${sec}: The tunnel is started for the cached instance, with the arguments the spec gives (step 6)" $p
 

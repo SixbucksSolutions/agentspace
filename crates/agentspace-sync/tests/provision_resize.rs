@@ -506,7 +506,7 @@ fn the_boxs_run_passes_the_type_of_swimcoachs_pending_lease_and_never_the_files(
             "provision -Host swimcoach",
         );
         let log = rig.log();
-        let deploy = &log.calls("aws")[0];
+        let deploy = &aws_calls(&log, "deploy")[0];
         rig.same_list(
             "The box's cloudformation deploy call, InstanceType last",
             &deploy.args,
@@ -548,7 +548,7 @@ fn the_boxs_run_with_no_pending_lease_passes_no_type_and_reads_none_from_the_fil
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, "swimcoach"), "provision -Host swimcoach");
         let log = rig.log();
-        let deploy = &log.calls("aws")[0];
+        let deploy = &aws_calls(&log, "deploy")[0];
         rig.same_list(
             "The box's cloudformation deploy call: every member of the file but InstanceType",
             &deploy.args,

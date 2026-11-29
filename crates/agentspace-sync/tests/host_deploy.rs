@@ -46,27 +46,29 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         let log = rig.log();
         let aws = log.calls("aws");
 
-        // The existence check first, then the deploy, then the output's read, then sync's start.
+        // The existence check first, then the image's read (D111), then the deploy, then the
+        // output's read, then sync's start.
         rig.same_list(
             "The existence check",
             &aws[0].args,
             &describe_stacks_args(&stack),
         );
-        let template = template_arg(&aws[1].args);
+        rig.same_list("The image's read", &aws[1].args, &arm64_image_read_args());
+        let template = template_arg(&aws[2].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[1].args,
+            &aws[2].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
-        let hex = check_template(rig, &log, 2, &template);
+        let hex = check_template(rig, &log, 3, &template);
         rig.same_list(
             "The call that reads the instance ID",
-            &aws[2].args,
+            &aws[3].args,
             &describe_stacks_args(&stack),
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &aws[3].args,
+            &aws[4].args,
             &describe_instances_args(ID2),
         );
 
@@ -82,25 +84,25 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         rig.same(
             "The first message",
             &lines[0],
-            &format!("Deploying stack '{stack}' in us-west-2..."),
+            &format!("Deploying stack '{stack}' in us-east-2..."),
         );
         rig.same("The second message", &lines[1], &format!("Instance: {ID2}"));
 
         // The registry: the old ID removed before the read, the new one written, nothing else.
         rig.check(
-            log.watched("aws", 2, "hosts.json")
+            log.watched("aws", 3, "hosts.json")
                 .unwrap_or("")
                 .contains(ID),
             "Before the deploy call the record still holds the instance ID it had",
         );
         rig.check(
-            !log.watched("aws", 3, "hosts.json")
+            !log.watched("aws", 4, "hosts.json")
                 .unwrap_or("x")
                 .contains("instance_id"),
             "The instance ID MUST be removed from the record before it is read from the stack",
         );
         rig.check(
-            log.watched("aws", 4, "hosts.json")
+            log.watched("aws", 5, "hosts.json")
                 .unwrap_or("")
                 .contains(&format!("\"instance_id\":\"{ID2}\"")),
             "The record MUST hold the instance ID the stack's output names before sync starts it",
@@ -158,10 +160,10 @@ fn a_stack_in_review_in_progress_is_created_with_the_creation_parameters() {
         );
         let log = rig.log();
         let aws = log.calls("aws");
-        let template = template_arg(&aws[1].args);
+        let template = template_arg(&aws[2].args);
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[1].args,
+            &aws[2].args,
             &deploy_call_args(&stack, &template, &creation_overrides(rig, &stack)),
         );
     });

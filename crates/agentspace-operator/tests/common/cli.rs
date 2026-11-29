@@ -414,7 +414,8 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
 /// `deploy`, `sync`, `bootstrap` or `provision` reaches agentspace-sync, and stops there in the
 /// throwaway home at the earliest step the home cannot meet, with that step's own message
 /// (docs/operator.md, deploy, sync, bootstrap, provision):
-/// - `deploy` (the box's) at its step 1, the missing `%USERPROFILE%\.ssh\id_ed25519.pub`;
+/// - `deploy` (the box's) at its existence check, the `describe-stacks` the box's deploy makes
+///   before step 1 as a host's does (D111), which the seam's AWS CLI, naming nothing, cannot make;
 /// - `sync` at its step 1, the CA check's missing `ssh-keygen.exe`;
 /// - `bootstrap` at its step 1, the start-and-wait's first AWS call, which the seam's AWS CLI,
 ///   naming nothing, cannot make;
@@ -429,10 +430,6 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
     let r = home.run(args);
     let profile = home.path().join("profile");
     let expected = match command {
-        "deploy" => format!(
-            "agentspace: {} does not exist.",
-            profile.join(".ssh").join("id_ed25519.pub").display()
-        ),
         "sync" => format!(
             "agentspace: {} is missing; install the Windows OpenSSH client.",
             home.path()
@@ -442,7 +439,7 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
                 .join("ssh-keygen.exe")
                 .display()
         ),
-        "bootstrap" => format!(
+        "deploy" | "bootstrap" => format!(
             "agentspace: AGENTSPACE_AWS_CMD names {}, which cannot be run.",
             home.missing_program().display()
         ),

@@ -48,7 +48,7 @@ fn deploy_args(rig: &Rig, params: &[&str]) -> Vec<String> {
         "cloudformation",
         "deploy",
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--stack-name",
         "agentbox",
         "--template-file",
@@ -67,11 +67,20 @@ fn deploy_args(rig: &Rig, params: &[&str]) -> Vec<String> {
     v
 }
 
-/// Nothing at all was started, so AWS was never called.
+/// Nothing was started but the box's existence check, `cloudformation describe-stacks` of
+/// `agentbox`, which comes before step 1 (D111): one for each `deploy` the rig's child has run.
 fn nothing_started(rig: &Rig, what: &str) {
+    let log = rig.log();
+    let all = log.all_calls();
+    let aws = log.calls("aws");
     rig.check(
-        rig.log().all_calls().is_empty(),
-        &format!("{what}: no program MUST have been started"),
+        !aws.is_empty()
+            && all.len() == aws.len()
+            && aws.iter().all(|c| {
+                c.args[..2] == ["cloudformation", "describe-stacks"]
+                    && c.args.last().map(String::as_str) == Some("agentbox")
+            }),
+        &format!("{what}: no program MUST have been started but the box's existence check"),
     );
 }
 
@@ -97,17 +106,32 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
 
             // The AWS calls, in order, with their arguments (Calls by command; FB-07).
             let aws = log.calls("aws");
-            // The deploy, the read of the stack's output, sync's two `ec2 describe-instances`, and
-            // from v0.08 the three calls of sync's patch wait (operator.md, The patch wait).
-            rig.check(aws.len() == 7, &format!("deploy and sync MUST make 7 AWS calls here, and made {}", aws.len()));
+            // The existence check (D111), the deploy, the read of the stack's output, sync's two
+            // `ec2 describe-instances`, and from v0.08 the three calls of sync's patch wait
+            // (operator.md, The patch wait).
+            rig.check(aws.len() == 8, &format!("deploy and sync MUST make 8 AWS calls here, and made {}", aws.len()));
             rig.same_list(
                 "The calls of sync's patch wait, after its start-and-wait",
-                &aws[4..].iter().map(|c| format!("{} {}", c.args[0], c.args[1])).collect::<Vec<_>>(),
+                &aws[5..].iter().map(|c| format!("{} {}", c.args[0], c.args[1])).collect::<Vec<_>>(),
                 &svec(&["ssm describe-instance-information", "ssm send-command", "ssm get-command-invocation"]),
             );
             rig.same_list(
-                "The cloudformation deploy call",
+                "The existence check",
                 &aws[0].args,
+                &svec(&[
+                    "cloudformation",
+                    "describe-stacks",
+                    "--region",
+                    "us-east-2",
+                    "--output",
+                    "json",
+                    "--stack-name",
+                    "agentbox",
+                ]),
+            );
+            rig.same_list(
+                "The cloudformation deploy call",
+                &aws[1].args,
                 &deploy_args(
                     rig,
                     &["SubnetId=SUBNET_VALUE", "VpcId=VPC_VALUE"],
@@ -115,12 +139,12 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
             );
             rig.same_list(
                 "The describe-stacks call",
-                &aws[1].args,
+                &aws[2].args,
                 &svec(&[
                     "cloudformation",
                     "describe-stacks",
                     "--region",
-                    "us-west-2",
+                    "us-east-2",
                     "--output",
                     "json",
                     "--stack-name",
@@ -128,10 +152,10 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
                 ]),
             );
             // sync starts the box named by the new stack output, not by the old one the record held.
-            rig.same_list("The first call of sync's start-and-wait", &aws[2].args, &describe_instances_args(ID2));
+            rig.same_list("The first call of sync's start-and-wait", &aws[3].args, &describe_instances_args(ID2));
 
             // The template is written before the call that reads it, and is the repository's.
-            let snap = log.file_snap("aws", 1);
+            let snap = log.file_snap("aws", 2);
             let want = fs::read(repo_root().join("infra").join("agentspace.yaml")).unwrap();
             rig.check(
                 snap.len() == 1 && snap[0].1 == want.len() as u64 && snap[0].2 == fnv(&want),
@@ -156,15 +180,17 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
 
             // The messages, and where they stand among the calls.
             let pos = |pred: &dyn Fn(&Item) -> bool| log.items.iter().position(pred);
-            let deploying = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && t == "Deploying stack 'agentbox' in us-west-2..."));
+            // The read-back is the last describe-stacks; the first is the existence check.
+            let rpos = |pred: &dyn Fn(&Item) -> bool| log.items.iter().rposition(pred);
+            let deploying = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && t == "Deploying stack 'agentbox' in us-east-2..."));
             let deploy_call = pos(&|i| matches!(i, Item::Call(r) if r.name == "aws" && r.args.get(1).map(|s| s.as_str()) == Some("deploy")));
-            let stacks_call = pos(&|i| matches!(i, Item::Call(r) if r.name == "aws" && r.args.get(1).map(|s| s.as_str()) == Some("describe-stacks")));
+            let stacks_call = rpos(&|i| matches!(i, Item::Call(r) if r.name == "aws" && r.args.get(1).map(|s| s.as_str()) == Some("describe-stacks")));
             let instance = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && *t == format!("Instance: {ID2}")));
             let first_sync = pos(&|i| matches!(i, Item::Say(k, t) if k == "progress" && t.starts_with("Copying box/system")));
             rig.check(
                 matches!((deploying, deploy_call, stacks_call, instance, first_sync),
                     (Some(a), Some(b), Some(c), Some(d), Some(e)) if a < b && b < c && c < d && d < e),
-                "deploy MUST print `Deploying stack 'agentbox' in us-west-2...`, call cloudformation deploy, read the stack's output, print `Instance: <id>`, then run sync",
+                "deploy MUST print `Deploying stack 'agentbox' in us-east-2...`, call cloudformation deploy, read the stack's output, print `Instance: <id>`, then run sync",
             );
 
             rig.same_list(
@@ -197,7 +223,7 @@ fn deploy_without_parameters_passes_only_the_key() {
         let log = rig.log();
         rig.same_list(
             "The cloudformation deploy call",
-            &log.calls("aws")[0].args,
+            &log.calls("aws")[1].args,
             &deploy_args(rig, &[]),
         );
     });
@@ -218,7 +244,7 @@ fn deploy_accepts_a_byte_order_mark_and_json_whitespace_in_the_parameters_file()
         rig.succeeded(rig.do_deploy(&say), "deploy");
         rig.same_list(
             "The cloudformation deploy call",
-            &rig.log().calls("aws")[0].args,
+            &rig.log().calls("aws")[1].args,
             &deploy_args(rig, &["SubnetId=SUBNET_VALUE"]),
         );
     });
@@ -240,7 +266,7 @@ fn deploy_sends_its_own_template_and_leaves_what_a_v0_06_operator_wrote_alone() 
         let say = rig.say();
         rig.succeeded(rig.do_deploy(&say), "deploy");
         let want = fs::read(repo_root().join("infra").join("agentspace.yaml")).unwrap();
-        let snap = rig.log().file_snap("aws", 1);
+        let snap = rig.log().file_snap("aws", 2);
         rig.check(
             snap.len() == 1 && snap[0].2 == fnv(&want),
             "The template sent MUST be the embedded one at each deploy, whatever a v0.06 operator left",
@@ -301,7 +327,7 @@ fn step_1_the_public_key_is_passed_trimmed() {
         rig.succeeded(rig.do_deploy(&say), "deploy");
         rig.same_list(
             "The cloudformation deploy call",
-            &rig.log().calls("aws")[0].args,
+            &rig.log().calls("aws")[1].args,
             &deploy_args(rig, &["SubnetId=SUBNET_VALUE", "VpcId=VPC_VALUE"]),
         );
     });
@@ -501,8 +527,8 @@ fn sign_in_case(stderr: &str) {
         );
         let log = rig.log();
         rig.check(
-            log.all_calls().len() == 1,
-            "Nothing may follow a failed stack deploy: no describe-stacks, no sync",
+            log.all_calls().len() == 2,
+            "The existence check, then nothing may follow a failed stack deploy: no describe-stacks, no sync",
         );
     });
 }
@@ -546,8 +572,8 @@ fn step_4_another_failed_deploy_fails_with_its_own_message_and_its_output_passes
             "agentspace: Stack deploy failed; see the stack events in the console.",
         );
         rig.check(
-            rig.log().all_calls().len() == 1,
-            "Nothing may follow a failed stack deploy",
+            rig.log().all_calls().len() == 2,
+            "The existence check, then nothing may follow a failed stack deploy",
         );
     }) else {
         return;
@@ -573,18 +599,19 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
         rig.succeeded(rig.do_pinned_deploy(&say), "The pinned deploy");
         let log = rig.log();
         let aws = log.calls("aws");
-        // The deploy, the read of the stack's output, sync's two `ec2 describe-instances`, and from
-        // v0.08 the three calls of sync's patch wait (operator.md, The patch wait).
+        // The existence check (D111), the deploy, the read of the stack's output, sync's two
+        // `ec2 describe-instances`, and from v0.08 the three calls of sync's patch wait
+        // (operator.md, The patch wait).
         rig.check(
-            aws.len() == 7,
+            aws.len() == 8,
             &format!(
-                "The pinned deploy and its sync MUST make 7 AWS calls here, and made {}",
+                "The pinned deploy and its sync MUST make 8 AWS calls here, and made {}",
                 aws.len()
             ),
         );
         rig.same_list(
             "The calls of its sync's patch wait, after its start-and-wait",
-            &aws[4..]
+            &aws[5..]
                 .iter()
                 .map(|c| format!("{} {}", c.args[0], c.args[1]))
                 .collect::<Vec<_>>(),
@@ -596,12 +623,12 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
         );
         rig.same_list(
             "The cloudformation deploy call",
-            &aws[0].args,
+            &aws[1].args,
             &deploy_args(rig, &["SubnetId=SUBNET_VALUE", "VpcId=VPC_VALUE"]),
         );
         rig.same_list(
             "The first call of its sync's start-and-wait",
-            &aws[2].args,
+            &aws[3].args,
             &describe_instances_args(ID2),
         );
         rig.check(
@@ -630,7 +657,7 @@ fn step_5_a_stack_with_no_instance_id_output_fails_and_leaves_the_record_with_no
         0,
         "describe-stacks",
         0,
-        "{\"Stacks\":[{\"Outputs\":[]}]}",
+        "{\"Stacks\":[{\"StackStatus\":\"UPDATE_COMPLETE\",\"Outputs\":[]}]}",
         "",
     );
     rig.run(|rig| {
@@ -646,7 +673,7 @@ fn step_5_a_stack_with_no_instance_id_output_fails_and_leaves_the_record_with_no
             "No instance ID may be written, and the old one MUST be gone (it is removed first)",
         );
         rig.check(
-            rig.log().remote_calls().is_empty() && rig.log().calls("aws").len() == 2,
+            rig.log().remote_calls().is_empty() && rig.log().calls("aws").len() == 3,
             "sync MUST NOT run after a failed read of the stack's output",
         );
     });
@@ -657,9 +684,11 @@ fn step_5_a_failed_read_of_the_stack_fails_and_leaves_the_record_with_none() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
-    rig.rule(
+    // The second describe-stacks, the read-back, fails; the first, the existence check (D111),
+    // finds the stack.
+    rig.seq("aws", "describe-stacks", 0, &json_stack(ID2), "");
+    rig.seq(
         "aws",
-        0,
         "describe-stacks",
         1,
         "",
@@ -717,8 +746,8 @@ fn step_6_deploy_fails_with_the_ca_check_when_there_is_no_ca_after_the_stack_is_
         rig.same("deploy's failure is its sync's CA check", &f.message, &want.message);
         let log = rig.log();
         rig.check(
-            log.calls("aws").len() == 2 && log.remote_calls().is_empty(),
-            "The stack is deployed and its output read, and sync then stops at the CA before the box is touched",
+            log.calls("aws").len() == 3 && log.remote_calls().is_empty(),
+            "The stack is checked, deployed and its output read, and sync then stops at the CA before the box is touched",
         );
     });
 }
@@ -782,7 +811,7 @@ fn step_6_deploy_gives_sync_the_say_it_was_given() {
         rig.succeeded(rig.do_deploy(&say), "deploy");
         let lines = say.progress_lines();
         for want in [
-            "Deploying stack 'agentbox' in us-west-2...".to_string(),
+            "Deploying stack 'agentbox' in us-east-2...".to_string(),
             format!("Instance: {ID2}"),
             "Copying box/system to the instance...".to_string(),
         ] {

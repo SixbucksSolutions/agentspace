@@ -287,7 +287,7 @@ fn a_new_linux_amd64_hosts_run_makes_its_own_record_folder_log_and_stack() {
             &format!("The first message names the host by its host name: {lines:?}"),
         );
         for want in [
-            "Deploying stack 'agentspace-linux-amd64-host-demo' in us-west-2...".to_string(),
+            "Deploying stack 'agentspace-linux-amd64-host-demo' in us-east-2...".to_string(),
             "Recorded the host of 'demo.linux-amd64' as ready.".to_string(),
             format!("Bootstrapped: {ID2}"),
         ] {

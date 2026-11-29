@@ -10,6 +10,8 @@
 use agentspace_operator_api::ScriptDelivery;
 use agentspace_platforms::for_platform;
 
+const LINUX_ARM64_IMAGE: &str =
+    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 const LINUX_AMD64_IMAGE: &str =
     "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
 const WINDOWS_IMAGE: &str = "/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base";
@@ -18,9 +20,13 @@ fn seam(platform: &str) -> &'static dyn agentspace_operator_api::HostPlatform {
     for_platform(platform).unwrap_or_else(|| panic!("{platform} has a seam"))
 }
 
+/// Every platform's row names its public parameter, `linux/arm64`'s included (D111).
 #[test]
-fn the_image_parameter_row_is_none_for_arm64_and_each_other_platforms_public_parameter() {
-    assert_eq!(seam("linux/arm64").image_parameter(), None);
+fn the_image_parameter_row_is_each_platforms_public_parameter() {
+    assert_eq!(
+        seam("linux/arm64").image_parameter(),
+        Some(LINUX_ARM64_IMAGE)
+    );
     assert_eq!(
         seam("linux/amd64").image_parameter(),
         Some(LINUX_AMD64_IMAGE)

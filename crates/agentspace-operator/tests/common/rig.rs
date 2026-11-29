@@ -469,7 +469,7 @@ pub struct Call {
 }
 
 impl Call {
-    /// The arguments of an AWS call that follow `--region us-west-2` and `--output json`.
+    /// The arguments of an AWS call that follow `--region us-east-2` and `--output json`.
     pub fn aws_rest(&self) -> Vec<String> {
         let mut rest: Vec<String> = self.args.iter().skip(2).cloned().collect();
         let mut i = 0;
@@ -1134,14 +1134,14 @@ impl Op<'_> {
 // ---------------------------------------------------------------------------------------------
 
 /// The arguments of an AWS CLI call of `json` kind as the operator MUST pass them: the service,
-/// the operation, `--region us-west-2`, `--output json`, then the operation's own arguments
+/// the operation, `--region us-east-2`, `--output json`, then the operation's own arguments
 /// (operator.md, AWS failures).
 pub fn aws_args(service: &str, operation: &str, rest: &[&str]) -> Vec<String> {
     let mut v: Vec<String> = [
         service,
         operation,
         "--region",
-        "us-west-2",
+        "us-east-2",
         "--output",
         "json",
     ]

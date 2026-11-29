@@ -210,8 +210,9 @@ mod tests {
         assert!(text.contains("  HasCaPublicKey: !Not [!Equals [!Ref CaPublicKey, \"\"]]\n"));
     }
 
-    /// `HostOs` and `RootVolumeGiB` default to what `agentbox` has, `linux` and `8`, and the image
-    /// stays the pinned `arm64` one, so `agentbox`'s change set stays empty (D44, D94; pin P15).
+    /// `HostOs` and `RootVolumeGiB` default to what `agentbox` has, `linux` and `8` (D44, D94; pin
+    /// P15), and `ImageId` has no default, since `deploy` passes the platform's image whenever it
+    /// creates a stack, the box's included (D111).
     #[test]
     fn the_new_parameters_default_to_agentboxs_values() {
         let text = template();
@@ -221,9 +222,10 @@ mod tests {
         assert!(
             text.contains("  RootVolumeGiB:\n    Type: Number\n    Default: 8\n    MinValue: 8\n")
         );
-        assert!(text.contains(
-            "  ImageId:\n    Type: AWS::EC2::Image::Id\n    Default: ami-0f53b75f24b254b9d\n"
-        ));
+        assert!(text.contains("  ImageId:\n    Type: AWS::EC2::Image::Id\n    Description: >-\n"));
+        let image = &text[text.find("  ImageId:\n").unwrap()..];
+        let image = &image[..image.find("\n  SubnetId:\n").unwrap()];
+        assert!(!image.contains("Default"), "{image}");
         assert!(text.contains("  InstanceType:\n    Type: String\n    Default: m9g.xlarge\n"));
         assert!(text.contains("  HostName:\n    Type: String\n    Default: agentbox\n"));
         assert!(!text.contains('\r') && !text.contains('\t'));

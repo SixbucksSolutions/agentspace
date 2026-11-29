@@ -293,7 +293,7 @@ fn every_call_but_deploy_and_the_stopped_wait_passes_output_json() {
                 want,
                 "{service} {operation} {args:?} as {output:?}: {got:?}"
             );
-            assert_eq!(&got[..4], [service, operation, "--region", "us-west-2"]);
+            assert_eq!(&got[..4], [service, operation, "--region", "us-east-2"]);
         }
     }
 }
@@ -308,7 +308,7 @@ fn an_ignored_call_of_another_shape_still_passes_output_json() {
             "ec2",
             "describe-instances",
             "--region",
-            "us-west-2",
+            "us-east-2",
             "--output",
             "json",
             "--instance-ids",

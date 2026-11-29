@@ -51,10 +51,13 @@ pub struct Linux {
     localswim: LocalswimTarget,
 }
 
-/// `linux/arm64`: the template's own image and type, as before v0.12.
+/// `linux/arm64`: Canonical's public parameter for Ubuntu 26.04 LTS on `arm64` (D111), and the
+/// template's own type.
 pub static LINUX_ARM64: Linux = Linux {
     platform: "linux/arm64",
-    image_parameter: None,
+    image_parameter: Some(
+        "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id",
+    ),
     new_stack_instance_type: None,
     localswim: LocalswimTarget {
         goos: "linux",

@@ -69,7 +69,6 @@ fn every_other_parameters_type_and_default_is_what_it_was() {
     let (t, b) = (template(), baseline());
     for name in [
         "InstanceType",
-        "ImageId",
         "SubnetId",
         "VpcId",
         "SshPublicKey",
@@ -86,10 +85,26 @@ fn every_other_parameters_type_and_default_is_what_it_was() {
             );
         }
     }
+}
+
+/// `ImageId` keeps its type and loses its default, an image of the old region (D111): `deploy`
+/// passes the platform's image whenever it creates a stack, so no stack is made from another
+/// region's image.
+#[test]
+fn image_id_keeps_its_type_and_has_no_default() {
+    let (t, b) = (template(), baseline());
+    let (now, before) = (parameter(&t, "ImageId"), parameter(&b, "ImageId"));
+    assert_eq!(member(&now, "Type"), member(&before, "Type"));
+    assert_eq!(member(&now, "Type").as_deref(), Some("AWS::EC2::Image::Id"));
     assert_eq!(
-        member(&parameter(&t, "ImageId"), "Default").as_deref(),
+        member(&before, "Default").as_deref(),
         Some("ami-0f53b75f24b254b9d"),
-        "ImageId's default MUST stay the pinned arm64 image"
+        "The baseline's ImageId had a default, so the check below can find one"
+    );
+    assert_eq!(
+        member(&now, "Default"),
+        None,
+        "ImageId MUST have no default"
     );
 }
 
@@ -151,10 +166,15 @@ fn the_filter_that_keeps_the_baseline_lines_keeps_most_of_the_baseline() {
 #[test]
 fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     // Every kept line of the baseline is still in the template, in the same order: the new
-    // template only adds (the two parameters, the condition and the Windows branch).
+    // template only adds (the two parameters, the condition and the Windows branch), but for
+    // `ImageId`'s default, which D111 removes and `image_id_keeps_its_type_and_has_no_default`
+    // checks.
     let t = template();
     let mut now = t.lines();
-    for line in kept_baseline_lines(&baseline()) {
+    let removed = "    Default: ami-0f53b75f24b254b9d";
+    let kept = kept_baseline_lines(&baseline());
+    assert_eq!(kept.iter().filter(|l| *l == removed).count(), 1);
+    for line in kept.into_iter().filter(|l| l != removed) {
         assert!(
             now.any(|l| l == line),
             "A line of the baseline template is gone or moved, so agentbox's change set may not be empty: {line:?}"

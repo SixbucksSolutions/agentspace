@@ -627,18 +627,19 @@ requirement.**
   exit code is checked, and the message above never prints (#0034). The same
   mechanism may reach two more calls ([Q5](#open-questions)).
 
-**Every AWS CLI call the operator makes passes `--region us-west-2`, and every call but
+**Every AWS CLI call the operator makes passes `--region us-east-2`, and every call but
 `cloudformation deploy`, `ec2 wait instance-stopped` and the tunnel also passes `--output json`**,
-whether or not its output is then read ([Calls by command](#calls-by-command)). The region is
-today's, and not configurable
-([Q15](#open-questions)). The calls are listed per command in [The AWS side](#the-aws-side).
-**The order of the arguments MUST be:** the service, the operation, `--region us-west-2`, then
+whether or not its output is then read ([Calls by command](#calls-by-command)). **The region is
+us-east-2 for every host, the box included, and not configurable** (D107, D111; dev lead,
+2026-11-28, for v1.0-T00, pin L1; [Q15](#open-questions)). The calls are listed per command in
+[The AWS side](#the-aws-side).
+**The order of the arguments MUST be:** the service, the operation, `--region us-east-2`, then
 `--output json` where it is passed, then the operation's own arguments in the order
 [Calls by command](#calls-by-command) gives them (architect, 2026-11-19, for v0.06, gap FB-07). The
 tunnel's line in [The ProxyCommand](#the-proxycommand), step 6, is that order. So a stand-in finds
 the service and the operation as its first two arguments. **For `ec2 wait instance-stopped` the
 operation is `wait`**, and `instance-stopped` is the first of its own arguments, so the line is
-`ec2 wait --region us-west-2 instance-stopped --instance-ids <id>`, with no `--output json`
+`ec2 wait --region us-east-2 instance-stopped --instance-ids <id>`, with no `--output json`
 (architect, 2026-11-19, for E0.06-T03-S03, run against the real AWS CLI and accepted).
 
 ### Environment variables
@@ -1395,7 +1396,7 @@ names](#a-hosts-platform-and-its-names)).
 | How the operator logs in | The user's key, through the user's entry | The operator's key for that host and a one-hour certificate it signs (D47) |
 | Where its host key is checked | The user's `known_hosts`, under `agentspace` | `%USERPROFILE%\.agentspace\known_hosts`, under `agentspace-host.<project>` (D47) |
 | Its push stamp | `%USERPROFILE%\.agentspace\localswim-pushed.json`, unchanged (D55) | `%USERPROFILE%\.agentspace\hosts\<project>\localswim-pushed.json` (D50, D55) |
-| The parameters `deploy` passes | `SshPublicKey` and every member of `stack-parameters.json` but `InstanceType`, and no `HostName` and no `CaPublicKey`, so its change set is empty (D39, D44; P5, architect, 2026-11-20, for v0.07-T01); `InstanceType` at its previous value, or `InstanceType=<type>` when `-InstanceType` is given (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P6) | Creating the stack: `SubnetId` and `VpcId` from `stack-parameters.json`, `SshPublicKey`, `HostName=<stack>` and `CaPublicKey=<the CA's public key>`, every other parameter at the template's default, but `InstanceType` when `-InstanceType` is given. Updating it: every parameter's previous value, but `InstanceType` when `-InstanceType` is given (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy)) |
+| The parameters `deploy` passes | Updating the stack: `SshPublicKey` and every member of `stack-parameters.json` but `InstanceType`, and no `HostName`, no `CaPublicKey` and no `ImageId`, so its change set is empty (D39, D44; P5, architect, 2026-11-20, for v0.07-T01); `InstanceType` at its previous value, or `InstanceType=<type>` when `-InstanceType` is given (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P6). Creating it, from v1.0-T00 (dev lead, 2026-11-28, pin L3): the same, then `ImageId=<image>` after the file's members, and `InstanceType=<type>` last only when `-InstanceType` is given | Creating the stack: `SubnetId` and `VpcId` from `stack-parameters.json`, `SshPublicKey`, `HostName=<stack>` and `CaPublicKey=<the CA's public key>`, then `ImageId=<image>` (pin L2), every other parameter at the template's default, but `InstanceType` when `-InstanceType` is given. Updating it: every parameter's previous value, but `InstanceType` when `-InstanceType` is given (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy)) |
 | What `deploy` records | The stack's `InstanceType` parameter, read back after the deploy, as the box's record's `instance_type` (D67, D71) | The same, in that host's record |
 | The `journalctl` hint in start-and-wait's deadline message | `ssh agentspace` | `ssh agentspace-host.<project>` |
 
@@ -1404,7 +1405,7 @@ names](#a-hosts-platform-and-its-names)).
 `agentspace-<os>-<arch>-host-<project>`; its alias, its host-key name and the `journalctl` hint's
 `agentspace-host.<project>.<os>-<arch>`; its push stamp, key and certificate in
 `%USERPROFILE%\.agentspace\hosts\<project>.<os>-<arch>\`; and the parameters `deploy` passes,
-which add its platform's image and instance type when it creates the stack
+which add its platform's image, and on a platform other than `linux/arm64` its instance type, when it creates the stack
 ([deploy](#deploy); [The platform seam](#the-platform-seam)). The box's column is `linux/arm64`'s
 alone, since the box is swimcoach's `linux/arm64` host.
 
@@ -1985,7 +1986,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 
 | What the platform supplies | `linux/arm64` | `linux/amd64` | `windows/amd64` |
 |---|---|---|---|
-| **Its image parameter**: the `ImageId` a stack that `deploy` creates is given | None: `deploy` passes no `ImageId`, so the template's pinned default, an Ubuntu 26.04 LTS `arm64` image, applies, as before v0.12 ([The stack](#the-stack)) | The Ubuntu 26.04 LTS `amd64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id` names (D91's reading, D94), read with `ssm get-parameter` once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value (architect, 2026-11-26, for v0.12-T01, pin P43) | The Windows Server 2025 Datacenter English Full Base image (D97) that Amazon's public Systems Manager parameter `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base` names, read and passed exactly as `linux/amd64`'s is: input, the parameter's name; output, `ImageId=<image>`; failure, `deploy`'s step 3 messages for a failed or malformed read, before any call that changes anything (pin P43) |
+| **Its image parameter**: the `ImageId` a stack that `deploy` creates is given | The Ubuntu 26.04 LTS `arm64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` names, read exactly as `linux/amd64`'s is: one `ssm get-parameter --name <parameter>` (JSON), once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value; the same two failure messages, and the image ID in no printed line. It replaces the template's default image, which named an image of one region only and is removed ([The stack](#the-stack); D111; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L5) | The Ubuntu 26.04 LTS `amd64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id` names (D91's reading, D94), read with `ssm get-parameter` once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value (architect, 2026-11-26, for v0.12-T01, pin P43) | The Windows Server 2025 Datacenter English Full Base image (D97) that Amazon's public Systems Manager parameter `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base` names, read and passed exactly as `linux/amd64`'s is: input, the parameter's name; output, `ImageId=<image>`; failure, `deploy`'s step 3 messages for a failed or malformed read, before any call that changes anything (pin P43) |
 | **A new stack's instance type, when `deploy` is given no `-InstanceType`** (architect, 2026-11-26, for v0.12-T01, pin P41) | None: the template's default, `m9g.xlarge`, `m`'s type in the `linux/arm64` map, applies, as before v0.12 | `m8a.xlarge`, `m`'s type in the EC2 driver's `linux/amd64` map (D94; [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), passed as `InstanceType=m8a.xlarge` | `m8a.xlarge`, `m`'s type in the EC2 driver's `windows/amd64` map (D94, D101), passed as `InstanceType=m8a.xlarge`, last, as on `linux/amd64` |
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=30`, the Windows image's own minimum (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
@@ -2016,17 +2017,23 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
   keeps its previous value, since a kept host patches itself (D46). **The resolved ID MUST NOT be
   printed unmasked or written to the repository**: no message of the operator's holds it, a check
   or a run record that captures `cloudformation deploy`'s output or the stand-in's arguments masks
-  it as it masks an instance ID ([Messages](#messages)), and it is never committed. `linux/arm64`
-  passes no `ImageId`, so `agentbox`'s change set stays empty.
+  it as it masks an instance ID ([Messages](#messages)), and it is never committed. **From
+  v1.0-T00 this holds on every platform, `linux/arm64` and the box included** (D111; dev lead,
+  2026-11-28, for v1.0-T00, pin L2): a stack `deploy` creates is given its platform's image, and a
+  stack it updates is given none, so `agentbox`'s change set stays empty on an update.
 - **Why the image is read once**: the template's `ImageId` MUST NOT
   change on a live stack, since a change replaces the instance and destroys its disk
   ([The stack](#the-stack)). A dynamic reference to the public parameter in the template, or a
   parameter typed to read it, would be resolved again at each update of the stack, and would
-  replace a `linux/amd64` host's instance the first time Canonical published a newer image. So the
+  replace a host's instance the first time Canonical published a newer image. So the
   operator reads the parameter's value once, when it creates the stack, and every later `deploy`
-  keeps that `ImageId` by its previous value, as every parameter is kept on an update. A
-  `linux/amd64` host is then pinned to the image it was made from, as the box is to its own, and
-  patches itself at every boot (D46).
+  keeps that `ImageId` by its previous value, as every parameter is kept on an update. A host
+  is then pinned to the image it was made from, and patches itself at every boot (D46).
+- **Why the template has no default image** (D111; dev lead, 2026-11-28, for v1.0-T00, pin L5): an
+  image ID exists in one region only, so a default named an image of the old region that no stack in
+  us-east-2 could start from. With no default, every stack `deploy` creates is given its platform's
+  image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of
+  another region.
 - **Why a new `linux/amd64` stack is given a type** (architect, 2026-11-26, for v0.12-T01, pin
   P41): the template's
   default, `m9g.xlarge`, is a Graviton type, which cannot start an `amd64` image, so a stack
@@ -2034,8 +2041,10 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
   that platform's map, as `m9g.xlarge` is in `linux/arm64`'s (D65, D94), so a host made with no
   type meets the default size. The operator still maps no size to a type (D67): this is the one
   type per platform the template's default stands for on `linux/arm64`.
-- **`agentbox`'s change set stays empty** (D44, D94): the box's `deploy` passes no `ImageId` and no
-  new parameter, and the template's `ImageId` default stays the pinned `arm64` image. **Any change
+- **`agentbox`'s change set stays empty** (D44, D94): the box's `deploy`, when it updates the
+  stack, passes no `ImageId` and no new parameter, so every parameter keeps its previous value.
+  **Creating the box's stack passes `ImageId`** (pins L2 and L3); D44's empty change set is an
+  update's. **Any change
   v0.12 makes to the template MUST leave `agentbox`'s change set empty, and it is shown live** (D94:
   "shown live as D44's was"): **the story that owns the template, E0.12-T03-S03, MUST read that
   change set before its merge, whether or not it changed the template**, made against the box's
@@ -2064,9 +2073,9 @@ instance or a real Session Manager session; and `go` and `ssh-keygen` have no se
 | A project list that is not valid: `provision` for a project with no record fails with the list's message; `provision -Host swimcoach` and a run for a project with a record go on | Conformance case, E0.07-T04-S02 |
 | A project with no record refused by every command but `provision`; `provision` refusing an unlisted project and writing nothing | Conformance case, E0.07-T04-S02 |
 | The host registry: missing read as the box; the first write holding the box's record; an invalid file failing with its name; a missing instance ID read from the stack and written; `deploy`'s removal and write | Conformance case, E0.07-T04-S02 |
-| `deploy -Host`'s `cloudformation deploy` arguments: the existence check first; for a new stack, the stack's name, its tag, `SubnetId` and `VpcId` alone of `stack-parameters.json`, `SshPublicKey`, `HostName`, and `CaPublicKey` with no comment; for an existing stack, no parameter at all; the box's passing every member of the file and neither `HostName` nor `CaPublicKey` | Conformance case, E0.07-T04-S02 |
-| The existence check's `StackStatus`, through the stand-in `aws` (P17 and P19, architect, 2026-11-20, for v0.07-T01): `REVIEW_IN_PROGRESS` takes the create path, with the creation parameters; `ROLLBACK_COMPLETE` fails with the delete message, before any `cloudformation deploy`, and `provision` then records `failed` for a host that was never `ready` and leaves a `ready` host `ready`, the message in its log; a `*_IN_PROGRESS` status fails with the try-later message the same way | Conformance case, E0.07-T04-S02 |
-| `stack-parameters.json` naming `HostName` or `CaPublicKey` refused for the box and for a new host; one lacking `SubnetId` or `VpcId` refused for a new host's stack before any call that changes anything, and not for an existing one | Conformance case, E0.07-T04-S02 |
+| `deploy -Host`'s `cloudformation deploy` arguments: the existence check first; for a new stack, the stack's name, its tag, `SubnetId` and `VpcId` alone of `stack-parameters.json`, `SshPublicKey`, `HostName`, and `CaPublicKey` with no comment; for an existing stack, no parameter at all; the box's passing every member of the file and neither `HostName` nor `CaPublicKey`, and from v1.0-T00 `ImageId` after them when it creates the stack (pin L3) | Conformance case, E0.07-T04-S02 |
+| The existence check's `StackStatus`, through the stand-in `aws` (P17 and P19, architect, 2026-11-20, for v0.07-T01): `REVIEW_IN_PROGRESS` takes the create path, with the creation parameters; `ROLLBACK_COMPLETE` fails with the delete message, before any `cloudformation deploy`, and `provision` then records `failed` for a host that was never `ready` and leaves a `ready` host `ready`, the message in its log; a `*_IN_PROGRESS` status fails with the try-later message the same way; from v1.0-T00 the box's `deploy` makes the same check (pin L3) | Conformance case, E0.07-T04-S02 |
+| `stack-parameters.json` naming `HostName` or `CaPublicKey`, and from v1.0-T00 `ImageId` (pin L4), refused for the box and for a new host; one lacking `SubnetId` or `VpcId` refused for a new host's stack before any call that changes anything, and not for an existing one | Conformance case, E0.07-T04-S02 |
 | `-InstanceType`: its form, its two host checks in their order (another command; `deploy` without `-Host` or with `-Host swimcoach`), and `deploy -Host <project> -InstanceType <type>` passing `InstanceType=<type>` alone to an existing stack, and with the creation parameters to a new one | Conformance case, E0.07-T04-S02 |
 | The operator's folder per command: `deploy`, `sync` and `provision` each writing into a new `operator\<hex>\` folder that their stand-in `scp` and `aws` see named, never one another's, and removing it as they end, after a failure too; a folder that cannot be written failing with its name | Conformance case, E0.07-T04-S02 |
 | The 24-hour sweep: a `<hex>` folder created more than 24 hours ago removed by the next command that makes its own, a younger one and a folder of another name left | Conformance case, E0.07-T04-S02, with the folders' creation times set by the test |
@@ -2247,7 +2256,8 @@ keeper](conformance.md#coverage-of-the-operator-and-the-keeper) name.
 | A host's names: `-Host example -Platform linux/amd64` naming the stack `agentspace-linux-amd64-host-example` to the stand-in `aws`, the alias `agentspace-host.example.linux-amd64` to the stand-in `ssh` and `scp`, and the folder `hosts\example.linux-amd64\` for its key, certificate, push stamp, `provision.log` and `provision.lock`; the alias file's bytes and its `HostKeyAlias` as state.md gives them; the project's `linux/arm64` host's files left untouched beside them | Conformance case, E0.12-T04-S02 |
 | Two hosts of one project in the registry: each command with `-Host <project>` reaching the `linux/arm64` record alone, and with `-Platform linux/amd64` the other alone; a project with a `linux/arm64` record and none on `linux/amd64` refused for `-Platform linux/amd64` with the platform's no-record message, and a project with neither refused with v0.07's message unchanged for no `-Platform`; `-Host swimcoach -Platform linux/amd64` reaching swimcoach's `linux/amd64` record and never `agentbox`; two records for one project and platform making the registry not valid; a new record appended at the end of the file, the others' order and bytes unchanged | Conformance case, E0.12-T04-S02 |
 | A message about a host off `linux/arm64` naming it by its host name, with ` -Platform <platform>` in a command it suggests (pins P12 and P44), and every message about a `linux/arm64` host unchanged byte for byte | Conformance case, E0.12-T04-S02, by the messages the other rows reach |
-| `deploy -Host <project> -Platform linux/amd64` creating a stack: `ssm get-parameter` for the public parameter before `cloudformation deploy`; `ImageId=<image>` with the stand-in's value, and `InstanceType=m8a.xlarge` last without `-InstanceType`, or `-InstanceType`'s value last with it, after the creation parameters; updating it: no `ssm get-parameter` and no `ImageId`; a failed or malformed `ssm get-parameter` failing before `cloudformation deploy` with its message; the box's `deploy`, and a `linux/arm64` host's, making no `ssm get-parameter` and passing no `ImageId`, exactly as before; the image ID in no line the operator prints (pins P41 and P43) | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log of its arguments |
+| `deploy -Host <project> -Platform linux/amd64` creating a stack: `ssm get-parameter` for the public parameter before `cloudformation deploy`; `ImageId=<image>` with the stand-in's value, and `InstanceType=m8a.xlarge` last without `-InstanceType`, or `-InstanceType`'s value last with it, after the creation parameters; updating it: no `ssm get-parameter` and no `ImageId`; a failed or malformed `ssm get-parameter` failing before `cloudformation deploy` with its message; the image ID in no line the operator prints (pins P41 and P43); the box's `deploy` and a `linux/arm64` host's creating a stack, which v1.0-T00 changes, are the next row's | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log of its arguments |
+| `deploy` of the box and of a `linux/arm64` host in us-east-2 (dev lead, 2026-11-28, for v1.0-T00, pins L1 to L4; D107, D111): every call, the tunnel's and `ec2 wait`'s included, passing `--region us-east-2` and no other region; **the box's `deploy` making `cloudformation describe-stacks --stack-name agentbox` first**, after `provision.lock` and before step 1, and failing for `ROLLBACK_COMPLETE` with the message ending `provision -Host swimcoach' again.`, for an `_IN_PROGRESS` status and for any other status with their messages, and for an answer with no `StackStatus`; **creating the box's stack**: `ssm get-parameter --name /aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` once, then `cloudformation deploy` with `SshPublicKey=<key>`, the file's members in the file's order, `ImageId=<image>`, and `InstanceType=<type>` last only with `-InstanceType`, and no `HostName`, no `CaPublicKey` and no CA check; **updating the box's stack**: no `ssm get-parameter`, no `ImageId`, `SshPublicKey` and the file's members, `InstanceType` last only with `-InstanceType`; **creating a `linux/arm64` host's stack**: the same read, `ImageId=<image>` right after `CaPublicKey=<CA key>`, and no `InstanceType` without `-InstanceType`; a stack parameters file naming `ImageId` refused with its message for the box and for a host, before any AWS call that changes anything; the image ID in no line the operator prints | Conformance case, E1.0-T00-S01, through the stand-in `aws`'s log of its arguments |
 | `agentbox`'s change set empty against the template v0.12 ships | Live, by the template's story, E0.12-T03-S03, read before its merge (D44, D94, D101) |
 | `sync` on a `linux/amd64` host: `Building the localswim CLI for linux/amd64...`, `go build` run with `GOOS=linux`, `GOARCH=amd64` and `CGO_ENABLED=0` into `localswim-linux-amd64`, which row 7's `scp` names; a `linux/arm64` host's build unchanged; `sync -All` over hosts of both platforms building once per platform, each build's `Building` line before the first host of its platform (pin P40) | Crate test of `agentspace-sync`, E0.12-T03-S03, with the `go` finder and the localswim folder passed in, since `go` has no seam ([The test seam](#the-test-seam)), the step's `scp` arguments included; conformance cases W10 and W12, E0.12-T04-S02, with a `go` stand-in on the check's own `PATH` ([conformance.md, Coverage of the operator and the keeper](conformance.md#coverage-of-the-operator-and-the-keeper)); the build on a real host by the live check, E0.12-T05-S01, through `localswim` answering on the host |
 | `status -All`: the hosts in the file's order, a file seeded with a project's `linux/amd64` record before its `linux/arm64` one listing them so (pin P46); a `Host` line naming a host off `linux/arm64` by its host name (pin P12); a `Platform` line after the `Host` line of each host off `linux/arm64`, and none for a `linux/arm64` host, the box included, whose part stays byte for byte as v0.11's (pin P57); `status -Host <project> -Platform linux/amd64` printing the `Platform` line first, and `status -Host <project>` and `-Platform linux/arm64` none; `Leases` counting the project's live leases on the host's platform alone; a running `linux/amd64` host whose project holds only `linux/arm64` leases shown `unexplained` with its stop time | Conformance case, E0.12-T04-S02 |
@@ -2344,13 +2354,17 @@ own ([provision](#provision), step 4).
 
 **From v0.12 `deploy` takes `-Platform`** (D91, D94): it deploys the stack of the project's host on
 that platform, named as [A host's platform and its names](#a-hosts-platform-and-its-names) gives,
-from the same template (D44). **A stack it creates on a platform other than `linux/arm64` is
-given that platform's image and, without `-InstanceType`, its instance type**, from [the platform
+from the same template (D44). **A stack it creates is given its platform's image, and, on a
+platform other than `linux/arm64` without `-InstanceType`, its instance type**, from [the platform
 seam](#the-platform-seam) (step 3, below; architect, 2026-11-26, for v0.12-T01, pins P41 and
-P43). **A stack it updates is given no image and no platform type**, so a host keeps the image it
-was made from, and its type unless `-InstanceType` is given, whatever its platform. **The box's `deploy`, and every `linux/arm64` host's, is exactly as before v0.12**: no
-`ImageId` is passed, so the template's pinned default applies and `agentbox`'s change set stays
-empty (D44, D94).
+P43). **From v1.0-T00 that holds for `linux/arm64` and the box too**, whose stacks were given the
+template's default image until then: the template has no default image, since an image ID exists
+in one region only (D111; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L5). **A stack it updates
+is given no image and no platform type**, so a host keeps the image it was made from, and its type
+unless `-InstanceType` is given, whatever its platform. **The box's `deploy` updating `agentbox` is
+exactly as before v0.12**: no `ImageId` is passed, so `agentbox`'s change set stays empty (D44,
+D94). **The box's `deploy` learns whether its stack exists first**, as a host's does, so it knows
+which of the two it makes (step 3; pin L3).
 
 **Every `deploy` that is not a provisioning run's own deploy step takes its host's
 `provision.lock` without waiting, as [provision](#provision)'s step 2 takes it, and holds it for
@@ -2367,8 +2381,8 @@ not move it.
   checks and the host checks, [Command line](#command-line)), the home and system folder checks,
   and the host's lookup ([From the command line](#from-the-command-line): a host registry that is
   not valid, and a project with no record, are refused first), none of which makes an AWS call or
-  writes a file; **and before anything below**: the existence check's `describe-stacks` for a host
-  that is not the box, steps 1 to 3's reads, step 4's write, the operator's folder, and every other
+  writes a file; **and before anything below**: the existence check's `describe-stacks`, the
+  box's included (pin L3), steps 1 to 3's reads, step 4's write, the operator's folder, and every other
   AWS call and file write. So while a run holds the lock, a `deploy` that would fail at step 1 on a
   missing public key is refused for the lock first (pin P34).
 - **A lock that another program holds refuses the `deploy` at once**, exit 1, with
@@ -2408,10 +2422,15 @@ not move it.
 - **A provisioning run's deploy step takes nothing more**: it runs under the `provision.lock` its
   run took at its step 2, and never tries it again ([provision](#provision), step 4.4; pin P34).
 
-**For a host that is not the box, `deploy` first learns whether its stack exists, and in what
-state**, with `cloudformation describe-stacks --stack-name <stack>` ([Calls by
+**`deploy` first learns whether its host's stack exists, and in what state, for every host, the
+box included**, with `cloudformation describe-stacks --stack-name <stack>` ([Calls by
 command](#calls-by-command)), reading `Stacks[0].StackStatus` (P17 and P19, architect, 2026-11-20,
-for v0.07-T01):
+for v0.07-T01; the box's from v1.0-T00: dev lead, 2026-11-28, pin L3, because the box's stack is
+now created with an image and updated with none, which `deploy` can only tell by asking). For the
+box the stack is `agentbox`, the call is the same, and it comes at the same place in the order,
+after `provision.lock` and the host's lookup and before step 1, with the same states and the same
+four failure messages, except that in the `ROLLBACK_COMPLETE` message `<project>` is `swimcoach`,
+the box's record's project:
 - **No stack**, a failure whose error text holds `does not exist`, without regard to case, **or
   `REVIEW_IN_PROGRESS`**, a stack that holds a change set and no resources: `deploy` **creates**
   it, with the creation parameters below.
@@ -2422,9 +2441,11 @@ for v0.07-T01):
   `agentspace: Stack '<stack>' is <status>; try again once that operation has finished.`
 - **`ROLLBACK_COMPLETE`**, which a stack whose first creation failed is left in, which no update
   can start from, and which holds no instance: `deploy` fails with
-  `agentspace: Stack '<stack>' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-west-2 --stack-name <stack>', then run 'agentspace-operator provision -Host <project>' again.`,
+  `agentspace: Stack '<stack>' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name <stack>', then run 'agentspace-operator provision -Host <project>' again.`,
   with ` -Platform <platform>` after `-Host <project>` for a host not on `linux/arm64`
-  ([Messages](#messages); architect, 2026-11-26, for v0.12-T01, pins P12 and P44).
+  ([Messages](#messages); architect, 2026-11-26, for v0.12-T01, pins P12 and P44). **For the box
+  it ends `provision -Host swimcoach' again.`**, `-Host swimcoach` being the command that makes
+  the box (pin L3).
 - **Any other status**, such as `UPDATE_ROLLBACK_FAILED` or `DELETE_FAILED`, which no update can
   start from and which can still hold the host's instance and its disk: `deploy` fails with
   `agentspace: Stack '<stack>' is <status>, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.`
@@ -2442,10 +2463,11 @@ it](#the-host-registry-as-the-operator-uses-it)). Any other failure of the call 
 under [AWS failures](#aws-failures), #0034's sign-in message first, and an answer with no string
 `Stacks[0].StackStatus` fails with
 `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.`
-The box's `deploy` makes no such call, as before v0.07. The list of states, the two messages, and
-`deploy` by itself writing no `state`, are confirmed by the architect, 2026-11-20, for v0.07-T01. Below, "the box's stack", "a
-stack it creates" and "a host's stack it updates" are the box's and those two paths; `-Host
-swimcoach` is the box's.
+The box's `deploy` made no such call until v1.0-T00 (pin L3). The list of states, the two messages, and
+`deploy` by itself writing no `state`, are confirmed by the architect, 2026-11-20, for v0.07-T01. Below, "the box's stack" is `agentbox`, which
+`deploy` creates or updates according to what the check finds; "a stack it creates" and "a host's
+stack it updates" are those two paths for a host that is not the box; `-Host swimcoach` is the
+box's.
 
 1. **Reads the user's public key** from `%USERPROFILE%\.ssh\id_ed25519.pub`, trimmed, for the
    box's stack and for a stack it creates, and not for a host's stack it updates: it is the
@@ -2477,8 +2499,15 @@ swimcoach` is the box's.
    ([state.md, Files in the checkout](state.md#files-in-the-checkout)): `deploy` sets both itself
    for a host that is not the box, and on the box either would change the `agentbox` stack's names
    or its first boot, whose change set MUST stay empty (D44). Any stack parameter can be set there,
-   not only `VpcId` and `SubnetId`, so `ImageId` MUST NOT be set there on a live stack
-   ([The stack](#the-stack)).
+   not only `VpcId` and `SubnetId`.
+   **A file that names `ImageId` is not valid either**, whatever the stack and whatever its
+   value (dev lead, 2026-11-28, for v1.0-T00, pin L4; it replaces this step's earlier sentence that
+   `ImageId` MUST NOT be set there on a live stack): `deploy` fails with exactly
+   `agentspace: <path> is not a valid stack parameters file: it names the parameter ImageId, which deploy sets itself when it creates a stack.`
+   Every member of the file is passed to the box's stack, so a file's `ImageId` would be passed
+   twice when the stack is created, and to a live stack at every update, which replaces the
+   instance and destroys its disk ([The stack](#the-stack)). The check is made as `HostName`'s,
+   `CaPublicKey`'s and `HostOs`'s are, after the file matches its schema.
    - **The file sizes no host** (D67, D71, replacing v0.07's rule that it sized the box alone, P13,
      which closed [Q31](#open-questions); architect, 2026-11-23, for v0.09-T01, pin P6). **Its
      `InstanceType` is not passed to any stack and not read for any use**: for the box's stack every
@@ -2492,7 +2521,7 @@ swimcoach` is the box's.
      not name both fails a stack it creates with
      `agentspace: <path> MUST name SubnetId and VpcId for a new host's stack.` before any AWS call
      that changes anything (the message is confirmed by the architect, 2026-11-20, for v0.07-T01).
-3. **For a stack it creates, checks the CA and reads its public key**: the CA check is
+3. **For a host's stack it creates, checks the CA and reads its public key**: the CA check is
    [sync](#sync)'s step 1, with its messages, so a host is never deployed to trust a half-made or
    loosened CA; then it reads `%USERPROFILE%\.agentspace\ca\agentspace_ca.pub` and keeps its first
    two fields, the key type and the base64 key, joined by one space, with no comment and no line
@@ -2502,19 +2531,23 @@ swimcoach` is the box's.
    updates pass no `CaPublicKey`, so this step is skipped for them; `deploy`'s `sync` step checks
    the CA for every host.
 
-   **Then, from v0.12, for a stack it creates on a platform whose seam names an image parameter,
-   reads the image** ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for
-   v0.12-T01, pin P43):
+   **Then, for every stack it creates, the box's included, on every platform, reads the image**
+   ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43;
+   for `linux/arm64` and the box, D111: dev lead, 2026-11-28, for v1.0-T00, pins L2 and L3):
+   `linux/arm64`'s,
+   `/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id`,
    `linux/amd64`'s, `/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id`,
    and `windows/amd64`'s, `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base`.
+   **For the box's stack, step 3 is this read alone**: it makes no CA check and reads no CA key,
+   since the box's stack takes no `CaPublicKey` and no `HostName` (D44).
    It makes one `ssm get-parameter --name <parameter>` call ([Calls by
    command](#calls-by-command)) and reads `Parameter.Value`, which MUST be a string of the form
    `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z`; that is `<image>` below. **A call that fails fails `deploy`**
    under [AWS failures](#aws-failures), #0034's sign-in message first, and **an answer with no such
    value** fails it with `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.`
    (architect, 2026-11-26, for v0.12-T01, pin P59), each before step 4 and before any call that changes anything. **Neither message, nor any other
-   line the operator prints, holds the image ID** (architect, 2026-11-26, for v0.12-T01, pin P43). A `linux/arm64` stack, the box's
-   included, makes no such call, and a stack it updates on any platform makes none either.
+   line the operator prints, holds the image ID** (architect, 2026-11-26, for v0.12-T01, pin P43). **A stack it updates makes no such
+   call, on any platform, the box's included**, and passes no `ImageId`.
 4. **With `-InstanceType <type>`, first removes `instance_type` from the host's record**, under
    `hosts.lock`, changing nothing else in it, before `cloudformation deploy` runs and before any AWS
    call that changes anything, whatever the record held, `<type>` itself included (D67's change
@@ -2545,27 +2578,37 @@ swimcoach` is the box's.
    then answers `pending`, never `ready` on a size nobody has read back, and its run records the
    type ([provision](#provision)). That costs one run, never a stale type.
 
-   **Then prints `Deploying stack '<stack>' in us-west-2...`, for every stack**, which for the box is
-   `Deploying stack 'agentbox' in us-west-2...`, the line it printed before v0.07. **Then runs
+   **Then prints `Deploying stack '<stack>' in us-east-2...`, for every stack**, which for the box is
+   `Deploying stack 'agentbox' in us-east-2...`, the line it printed before v0.07. **Then runs
    `cloudformation deploy`** ([The AWS side](#calls-by-command)), with its output passed through,
    and with these parameters (P13, architect, 2026-11-20, for v0.07-T01):
-   - **The box's stack:** `SshPublicKey` and every member of the file but `InstanceType`, and no
-     `HostName` and no `CaPublicKey`, so its change set is empty when nothing else changed (D44;
+   - **The box's stack, updated** (the existence check found a state an update can start from):
+     `SshPublicKey` and every member of the file but `InstanceType`, and no `HostName`, no
+     `CaPublicKey` and no `ImageId`, so its change set is empty when nothing else changed (D44;
      P5). **With `-InstanceType <type>`, `InstanceType=<type>` is passed too, last** (D67, D71;
      architect, 2026-11-23, for v0.09-T01, pin P32);
      without it, `InstanceType` is not passed, so `cloudformation deploy` keeps its previous value,
-     as `UsePreviousValue=true` gives it (below). A box's stack that does not exist yet, which
-     `cloudformation deploy` would create, then takes the template's default, `m9g.xlarge`.
-   - **A stack it creates:** `SshPublicKey`, `SubnetId` and `VpcId`, `HostName=<stack>` and
+     as `UsePreviousValue=true` gives it (below). It makes no `ssm get-parameter` (dev lead,
+     2026-11-28, for v1.0-T00, pin L3).
+   - **The box's stack, created** (the existence check found no stack, or `REVIEW_IN_PROGRESS`),
+     which is how `agentbox` is made again after it was deleted (D107; pin L3): `SshPublicKey`,
+     then every member of the file but `InstanceType`, in the file's order, then
+     `ImageId=<image>`, then `InstanceType=<type>` last, only with `-InstanceType`. It still passes
+     no `HostName` and no `CaPublicKey`, and reads no CA key. Without `-InstanceType`, `InstanceType`
+     is not passed, so the stack takes the template's default, `m9g.xlarge`, which is `linux/arm64`'s
+     type. **A provisioning run's deploy step for the box does the same.**
+   - **A host's stack it creates** (a host that is not the box): `SshPublicKey`, `SubnetId` and `VpcId`, `HostName=<stack>` and
      `CaPublicKey=<CA key>` (D44; P5 and P8, architect, 2026-11-20, for v0.07-T01), so the stack's
      alarm and tags take the host's name and its first boot trusts the CA before the operator first
      connects. Every other parameter takes the template's default: `InstanceType` `m9g.xlarge` and
      `RootVolumeGiB` 8 (D46), never the box's values. With `-InstanceType <type>`,
-     `InstanceType=<type>` is passed too (architect, 2026-11-20, for v0.07-T01). **From v0.12, on a
-     platform other than `linux/arm64`, `ImageId=<image>` follows `CaPublicKey=<CA key>`, and
+     `InstanceType=<type>` is passed too (architect, 2026-11-20, for v0.07-T01). **`ImageId=<image>`
+     follows `CaPublicKey=<CA key>` on every platform**, `linux/arm64`'s included (dev lead,
+     2026-11-28, for v1.0-T00, pin L2). **From v0.12, on a platform other than `linux/arm64`,
      `InstanceType` is always passed, last**: `-InstanceType`'s value when it is given, and the
      platform's type from [the platform seam](#the-platform-seam) otherwise, `m8a.xlarge` on
-     `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pins P41 and P43). Such a stack's `RootVolumeGiB` is the
+     `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pins P41 and P43); on `linux/arm64`, a new
+     stack's `InstanceType` is passed only with `-InstanceType`, as before. Such a stack's `RootVolumeGiB` is the
      template's default as on `linux/arm64`; **on `windows/amd64`, `RootVolumeGiB=30` and
      `HostOs=windows` follow `ImageId=<image>`, in that order, before `InstanceType`** (D97; the
      seam's Windows column; N3; architect, 2026-11-26, for v0.12-T02, pin P16).
@@ -2645,10 +2688,11 @@ swimcoach` is the box's.
 **Stdout:** the AWS CLI's deploy output, then `sync`'s. **Stderr:** the messages above, then
 `sync`'s. **Exit codes:** 0 and 1.
 
-**`deploy` passes no `ImageId`, so the template's pinned default applies** ([The
-stack](#the-stack)), **but when it creates a stack on a platform other than `linux/arm64`**, which
-it gives the image that platform's public parameter names, read once at that creation and never
-changed by a later `deploy` (step 3; architect, 2026-11-26, for v0.12-T01, pin P43). **`-InstanceType` is `deploy`'s alone**, for every host, the box included
+**`deploy` passes `ImageId` only when it creates a stack**, on every platform and for the box too:
+the image that platform's public parameter names, read once at that creation and never changed by
+a later `deploy`, which passes none (step 3; architect, 2026-11-26, for v0.12-T01, pin P43; dev
+lead, 2026-11-28, for v1.0-T00, pin L2). The template has no default image ([The
+stack](#the-stack); pin L5). **`-InstanceType` is `deploy`'s alone**, for every host, the box included
 ([Command line](#command-line), host check 5; v0.07's sixth host check, which refused it for the
 box, was deleted by v0.09: D67, D71; architect, 2026-11-23, for v0.09-T01, pin P5).
 
@@ -2657,7 +2701,7 @@ box, was deleted by v0.09: D67, D71; architect, 2026-11-23, for v0.09-T01, pin P
 ```
 Usage: agentspace-operator deploy [-Host <project>] [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
-Creates or updates a host's CloudFormation stack in us-west-2 from its
+Creates or updates a host's CloudFormation stack in us-east-2 from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. Without -Host it deploys the box's stack, 'agentbox', with the
 parameters in ~/.agentspace/stack-parameters.json, whose InstanceType is
@@ -3284,7 +3328,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
       person's `deploy`, the step never tries that lock, which its own run holds (architect,
       2026-11-23, for v0.09-T01, pin P34; [deploy](#deploy)).
       Without a type, a stack that exists keeps its `InstanceType`'s previous value, the box's
-      included, and a stack the step creates takes the template's default (P13 of v0.07-T01, D67).
+      included, and a stack the step creates takes the template's default, but for its platform's
+      image, which it is always given (P13 of v0.07-T01, D67; dev lead, 2026-11-28, for v1.0-T00,
+      pins L2 and L3). **For the box, the step's deploy makes the existence check first**, as a
+      person's `deploy` does, and creates or updates `agentbox` as pin L3 says.
       With a type, deploy's step 4 finds the type already removed by step 4.2, and removes it again
       only if another writer recorded one since. Its step 5 writes the instance ID into the record,
       as before.
@@ -4664,7 +4711,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
      each removing nothing more (pin P7).
 7. **Asks CloudFormation to delete the stack**, with
    `cloudformation delete-stack --stack-name <stack>` ([Calls by command](#calls-by-command)),
-   having printed `Deleting stack '<stack>' in us-west-2, and with it the host's instance and its disk...`
+   having printed `Deleting stack '<stack>' in us-east-2, and with it the host's instance and its disk...`
    (pin P21). A failure fails `retire` under [AWS failures](#aws-failures), #0034's sign-in message
    first, and removes nothing more (pin P7). **The stack's delete removes every resource the stack
    holds**, the instance and its root volume, which the stack deletes with the instance, the role,
@@ -4850,7 +4897,7 @@ P9 and P11):
 ```
 Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
-Destroys a host for good: deletes its CloudFormation stack in us-west-2,
+Destroys a host for good: deletes its CloudFormation stack in us-east-2,
 which deletes the host's instance and its root volume, waits for the delete
 to end, then removes the host's record from ~/.agentspace/hosts.json, its
 folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
@@ -5005,7 +5052,7 @@ CLI writes holds none ([state.md, The alias file](state.md#the-alias-file)).
 6. **Runs the tunnel**, with the ProxyCommand's own stdin and stdout:
 
    ```
-   "C:\Program Files\Amazon\AWSCLIV2\aws.exe" ssm start-session --region us-west-2 --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22
+   "C:\Program Files\Amazon\AWSCLIV2\aws.exe" ssm start-session --region us-east-2 --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22
    ```
 
    and exits with the tunnel's exit code. When `AGENTSPACE_AWS_CMD` is set, the program it names is
@@ -7204,7 +7251,7 @@ never committed (D37; docs/state.md).
 
 ### The stack
 
-**One CloudFormation stack per host, in `us-west-2`, every one from the one template** (D44).
+**One CloudFormation stack per host, in `us-east-2`, every one from the one template** (D44).
 - **The box's stack is named `agentbox`.** It keeps the project's first name, because a stack
   cannot be renamed without replacing the instance and its disk. The operator MUST use that name
   for the box.
@@ -7223,7 +7270,7 @@ never committed (D37; docs/state.md).
 | Parameter | Type | Default | Set by | Notes |
 |---|---|---|---|---|
 | `InstanceType` | String | `m9g.xlarge` | The template; for every host, the box included, `deploy -InstanceType <type>` alone, with or without `-Host`, which a provisioning run gives its deploy step from its project's `pending` leases (D67, D68, D71); from v0.12, for a stack `deploy` creates on a platform other than `linux/arm64` with no `-InstanceType`, that platform's type from [the platform seam](#the-platform-seam), `m8a.xlarge` on `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pin P41). Never the stack parameters file, from v0.09: until then it set the box's (P13, architect, 2026-11-20, for v0.07-T01) | Changing it on an update stops and restarts the instance; the disk is kept. A new host starts at the default unless `-InstanceType` is given, never at the box's value (D55). Read back after every deploy into the host's record as `instance_type` (D67). The default is `m`'s type in the EC2 driver's map (D65), so a host made with no type meets the default size. |
-| `ImageId` | EC2 image ID | A pinned Ubuntu 26.04 LTS arm64 image | The template, for every `linux/arm64` host, the box included; from v0.12, `deploy`, when it creates a stack on another platform: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). The default MUST stay the pinned arm64 image, so `agentbox`'s change set stays empty (D44, D94). |
+| `ImageId` | EC2 image ID | None (dev lead, 2026-11-28, for v1.0-T00, pin L5; D111). The template's default, a pinned Ubuntu 26.04 LTS arm64 image of one region, is removed | `deploy`, when it creates a stack, on every platform, the box and every `linux/arm64` host included: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L3) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). **The template MUST NOT give it a default**: an image ID exists in one region only, so every stack `deploy` creates is given its platform's image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of another region (D111; pin L5). `agentbox`'s change set stays empty on an update, which passes no `ImageId` (D44, D94). **The stack parameters file MUST NOT name it** ([deploy](#deploy), step 2; pin L4). |
 | `SubnetId` | Subnet ID | None | The stack parameters file, for the box and for a stack `deploy` creates | A subnet that assigns a public IPv4 address at launch, as a default VPC's do. |
 | `VpcId` | VPC ID | None | The stack parameters file, for the box and for a stack `deploy` creates | The subnet's VPC. |
 | `RootVolumeGiB` | Number, at least 8 | `8` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default stays `8`, `agentbox`'s (pin P15) | The image's minimum. Grown later with `grow`. |
@@ -7284,8 +7331,8 @@ it describes and stops instances and sends a Session Manager command, each of wh
 `down` and `up` already do ([guard](#guard)). **Nor does a size** (D67): a resize is an update of
 the stack's `InstanceType`, which `deploy -Host <project> -InstanceType <type>` already made, and
 recording the type reads the `cloudformation describe-stacks` answer `deploy` already gets. **A
-platform adds one read** (D94; architect, 2026-11-26, for v0.12-T01, pin P43): creating a stack on a platform other
-than `linux/arm64`, `deploy` reads one public Systems Manager parameter, Canonical's, or on
+platform adds one read** (D94; architect, 2026-11-26, for v0.12-T01, pin P43): creating a stack, on every platform
+from v1.0-T00 (D111; pin L2), `deploy` reads one public Systems Manager parameter, Canonical's, or on
 `windows/amd64` Amazon's, so the list
 above gains reading a public parameter, which today's administrator sign-in already has; it reads
 no parameter of the account's own and writes none. Every other call a `linux/amd64` host needs is
@@ -7295,7 +7342,7 @@ today's administrator sign-in already has.
 
 ### Calls by command
 
-**Every call passes `--region us-west-2`; the ones marked JSON also pass `--output json`.** Of
+**Every call passes `--region us-east-2`; the ones marked JSON also pass `--output json`.** Of
 those, the output is read as [What is read from each answer](#calls-by-command) below says, and
 the rest are checked by their exit code alone. **Every call is per host:** `<stack>` is the
 command's host's stack (`agentbox` for the box) and `<id>` the instance ID in that host's record
@@ -7311,8 +7358,13 @@ that answer (architect, 2026-11-23, for v0.09-T01, pin P23), and `provision`'s r
 lease state file, under its lock, is a file read. **v0.12 adds one call, to one command**:
 `deploy`'s `ssm get-parameter` when it creates a stack on a platform other than `linux/arm64`
 (architect, 2026-11-26, for v0.12-T01, pin P43). **v0.12-T06 adds one command, `retire`, and with
-it one call no command made before**, `cloudformation delete-stack` (D104). A command line without `-Platform`, or with
-`-Platform linux/arm64`, makes exactly the calls it made before v0.12, and a host's `<stack>` is
+it one call no command made before**, `cloudformation delete-stack` (D104). **v1.0-T00 adds no
+call of a new kind, and gives `deploy` two calls it did not make** (dev lead, 2026-11-28, pins L2
+and L3): the box's `deploy` makes `cloudformation describe-stacks --stack-name agentbox`, the
+existence check a host's makes, and `deploy`'s `ssm get-parameter` is made when it creates a stack
+on `linux/arm64` too, the box's stack included. **Every call passes `--region us-east-2`** (D107,
+D111; pin L1). A command line without `-Platform`, or with `-Platform linux/arm64`, makes exactly
+the calls it made before v0.12, but for those two additions, and a host's `<stack>` is
 its platform's name. **The `ssm send-command` document below, `AWS-RunShellScript`, is the host's
 platform's Session Manager document** ([The platform seam](#the-platform-seam); architect,
 2026-11-26, for v0.12-T01, pin P42),
@@ -7324,8 +7376,8 @@ architect, 2026-11-26, for v0.12-T02, pins P17 and P18).
 | Command | AWS CLI calls, in order |
 |---|---|
 | Any but `ca` and `retire`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
-| `deploy`, the box | `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack> --parameter-overrides SshPublicKey=<key> <each Name=value line>`, as before v0.09, but with the file's `InstanceType` never among them, then `InstanceType=<type>` last when `-InstanceType` is given (D67, D71; pin P6; its place, last, as v0.07 placed it for a stack `deploy -Host` creates, is architect, 2026-11-23, for v0.09-T01, pin P32) (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. As before v0.07, but for the template's folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)) and v0.09's overrides. **None at all** when the box's `provision.lock` is held or cannot be taken, which `deploy` finds before any call (architect, 2026-11-23, for v0.09-T01, pin P34) |
-| `deploy -Host`, a host that is not the box | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy` with the same arguments as the box's up to `--tags project=<stack>`, and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and from v0.12, on a platform other than `linux/arm64`, first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
+| `deploy`, the box | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it (dev lead, 2026-11-28, for v1.0-T00, pin L3); **creating the stack** (no stack, or `REVIEW_IN_PROGRESS`), first `ssm get-parameter --name /aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` (JSON) for the image (pin L2), after the existence check and before `cloudformation deploy`; then `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack> --parameter-overrides SshPublicKey=<key> <each Name=value line>`, as before v0.09, but with the file's `InstanceType` never among them, **then, creating the stack, `ImageId=<image>`**, then `InstanceType=<type>` last when `-InstanceType` is given (D67, D71; pin P6; its place, last, as v0.07 placed it for a stack `deploy -Host` creates, is architect, 2026-11-23, for v0.09-T01, pin P32; `ImageId`'s place, after the file's members, pin L3) (output passed through); updating the stack, no `ssm get-parameter` and no `ImageId`; then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. As before v0.07, but for the template's folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)), v0.09's overrides and v1.0-T00's existence check and image. **None at all** when the box's `provision.lock` is held or cannot be taken, which `deploy` finds before any call (architect, 2026-11-23, for v0.09-T01, pin P34) |
+| `deploy -Host`, a host that is not the box | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy` with the same arguments as the box's up to `--tags project=<stack>`, and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and, on every platform, `linux/arm64` included (dev lead, 2026-11-28, for v1.0-T00, pin L2), first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and, from v0.12, on a platform other than `linux/arm64`, `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
 | `provision` | `deploy -Host`'s, or the box's `deploy`'s for `-Host swimcoach`, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-the-box-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09); while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
@@ -7361,7 +7413,7 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 |---|---|---|
 | `cloudformation describe-stacks` | `Stacks[0].Outputs`: the element whose `OutputKey` is `InstanceId`, its `OutputValue` | The host's record's instance ID. No such element is the "no `InstanceId` output" failure ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)) |
 | `cloudformation describe-stacks`, as `deploy`'s read after `cloudformation deploy` succeeded, the box's and every host's | As the row above, and also `Stacks[0].Parameters`: the element whose `ParameterKey` is `InstanceType`, its `ParameterValue` (D67, D71) | The host's record's instance ID and its `instance_type` ([deploy](#deploy), step 5). No such element, two such elements, or a `ParameterValue` that is not a string of the host registry's form for `instance_type`, is the "no `InstanceType` parameter" failure, `agentspace: Stack '<stack>' has no InstanceType parameter.`, exit 1, checked after `InstanceId`, leaving the record with no type (architect, 2026-11-23, for v0.09-T01, pin P22). Every other element of `Parameters` is ignored, and a read for the instance ID alone, by a command that is not `deploy`, never reads `Parameters` |
-| `cloudformation describe-stacks`, as `deploy -Host`'s existence check | `Stacks[0].StackStatus` alone | Whether `deploy` creates the stack, updates it or fails ([deploy](#deploy); P17, architect, 2026-11-20, for v0.07-T01). A missing or non-string `StackStatus` fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.` |
+| `cloudformation describe-stacks`, as `deploy`'s existence check, the box's included (from v1.0-T00, pin L3) | `Stacks[0].StackStatus` alone | Whether `deploy` creates the stack, updates it or fails ([deploy](#deploy); P17, architect, 2026-11-20, for v0.07-T01). A missing or non-string `StackStatus` fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.` |
 | `cloudformation describe-stacks`, as `retire`'s status read and each check of its wait (from v0.12-T06) | `Stacks[0].StackStatus` alone; a failure whose error text holds `does not exist`, without regard to case, is the stack gone, as for `deploy`'s existence check | Whether `retire` deletes the stack, waits, goes on to the laptop files or fails ([retire](#retire), steps 6 and 8). A missing or non-string `StackStatus` fails with the same message as the row above, and never reads the instance ID or `Parameters` |
 | `ec2 describe-instances` | `Reservations[0].Instances[0]`: `State.Name`, `LaunchTime` (ISO 8601, compared in UTC), `InstanceType`, `RootDeviceName`, and in `BlockDeviceMappings` the element whose `DeviceName` equals `RootDeviceName`, its `Ebs.VolumeId` | The state, the 20-minute rule, `status`'s type, the root volume's ID, and `status -All`'s stop time |
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |
@@ -7369,7 +7421,7 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ec2 describe-volumes` | `Volumes[0].Size` (GiB) | `status`'s size, and `grow`'s `<size>` |
 | `ssm describe-instance-information` | `InstanceInformationList[0].PingStatus`; online only when it is `Online`, and an empty list is not online | The wait, and `status`'s `<ssm>` |
 | `ssm send-command` | `Command.CommandId` | The poll |
-| `ssm get-parameter`, as `deploy`'s read of a platform's image (from v0.12) | `Parameter.Value`, a string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z` | The `ImageId` of a stack `deploy` creates on a platform other than `linux/arm64` ([deploy](#deploy), step 3). A missing or non-string value, or one not of that form, fails with `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.` (architect, 2026-11-26, for v0.12-T01, pin P59), which holds no part of the answer, the image ID included |
+| `ssm get-parameter`, as `deploy`'s read of a platform's image (from v0.12) | `Parameter.Value`, a string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z` | The `ImageId` of a stack `deploy` creates, on every platform, the box included (from v1.0-T00, pin L2; [deploy](#deploy), step 3). A missing or non-string value, or one not of that form, fails with `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.` (architect, 2026-11-26, for v0.12-T01, pin P59), which holds no part of the answer, the image ID included |
 | `ssm get-command-invocation` | `Status`, and once it is not `Pending`, `InProgress` or `Delayed`, `StandardOutputContent`, trimmed | The patch check's answer ([What up waits for](#what-up-waits-for)) |
 
 (The three `ssm` rows were split off below the rulings by an edit on 2026-11-19 and put back by

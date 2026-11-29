@@ -52,16 +52,16 @@ $otherVol = 'vol-fedcba9876543210f'
 $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $growWaitSeconds = 10
 
-# ---- The calls the spec gives (Calls by command). Every call passes --region us-west-2 and, for the
+# ---- The calls the spec gives (Calls by command). Every call passes --region us-east-2 and, for the
 # ones marked JSON, --output json, in the order the spec fixes. Each is written here as its arguments
 # separated by one space, and is compared with the stand-in's logged argument list element by element
 # (none of the spec's arguments holds a space), so where an argument begins and ends counts. ----
-$cStack = 'cloudformation describe-stacks --region us-west-2 --output json --stack-name agentbox'
-$cDescribeInstances = "ec2 describe-instances --region us-west-2 --output json --instance-ids $id"
-$cDescribeVolumes = "ec2 describe-volumes --region us-west-2 --output json --volume-ids $vol"
-$cSsm = "ssm describe-instance-information --region us-west-2 --output json --filters Key=InstanceIds,Values=$id"
-$cStop = "ec2 stop-instances --region us-west-2 --output json --instance-ids $id"
-function Get-ModifyCall([long]$Size) { "ec2 modify-volume --region us-west-2 --output json --volume-id $vol --size $Size" }
+$cStack = 'cloudformation describe-stacks --region us-east-2 --output json --stack-name agentbox'
+$cDescribeInstances = "ec2 describe-instances --region us-east-2 --output json --instance-ids $id"
+$cDescribeVolumes = "ec2 describe-volumes --region us-east-2 --output json --volume-ids $vol"
+$cSsm = "ssm describe-instance-information --region us-east-2 --output json --filters Key=InstanceIds,Values=$id"
+$cStop = "ec2 stop-instances --region us-east-2 --output json --instance-ids $id"
+function Get-ModifyCall([long]$Size) { "ec2 modify-volume --region us-east-2 --output json --volume-id $vol --size $Size" }
 
 # The ssh stand-in: a PowerShell 7 script that a .cmd starts, so that it sees its arguments as a
 # program would. It logs each call's arguments as JSON and the time it started, then answers from
@@ -119,7 +119,7 @@ function New-InstanceDoc {
     InstanceType = $Type
     RootDeviceName = $RootDevice
     BlockDeviceMappings = $mappings
-    Placement = [ordered]@{ AvailabilityZone = 'us-west-2a' }
+    Placement = [ordered]@{ AvailabilityZone = 'us-east-2a' }
   }
   foreach ($m in 'State', 'InstanceType', 'RootDeviceName', 'LaunchTime') { if ($Without -contains $m) { $inst.Remove($m) } }
   ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Reservations = @([ordered]@{ Instances = @($inst) }) })

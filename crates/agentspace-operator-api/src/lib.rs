@@ -103,7 +103,22 @@ pub enum Output {
     Checked,
 }
 
-/// One AWS CLI call. The runner adds `--region us-west-2` and `--output json`, in gap FB-07's
+/// The one AWS region every call names, as a literal, for `concat!` in a help text or a message
+/// built at compile time (D107, D111). **It MUST be the only place the region is written in product
+/// code**: [`REGION`] is made from it, and every crate that calls AWS or names the region reads one
+/// or the other from here. The region is not configurable.
+#[macro_export]
+macro_rules! region {
+    () => {
+        "us-east-2"
+    };
+}
+
+/// The region every AWS call passes as `--region`, and every message and help line names: the
+/// one literal [`region!`] expands to.
+pub const REGION: &str = region!();
+
+/// One AWS CLI call. The runner adds `--region <REGION>` and `--output json`, in gap FB-07's
 /// order. The call's shape decides `--output json`, not its [`Output`]: every call passes it but
 /// `cloudformation deploy` and `ec2 wait instance-stopped` (operator.md, AWS failures).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

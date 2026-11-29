@@ -76,7 +76,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   $key = $fx.PubKey
   $sub = "SubnetId=$($fx.SubnetValue)"; $vpc = "VpcId=$($fx.VpcValue)"
   $createOverrides = @("SshPublicKey=$key", $sub, $vpc, "HostName=$stackW", "CaPublicKey=$ca", "ImageId=$image", 'RootVolumeGiB=30', 'HostOs=windows')
-  $deploying = "Deploying stack '$stackW' in us-west-2..."
+  $deploying = "Deploying stack '$stackW' in us-east-2..."
   $noInstanceId = "agentspace: Stack '$stackW' has no InstanceId output."
   $creatingBytes = Get-HostsBytes @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'creating' -LastAttempt '2026-01-01T00:00:00Z'))
   # A Windows host whose record exists, and whose stack is answered by $Steps (its existence check, then step 5's read).
@@ -124,8 +124,11 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     if (-not $m.Groups[2].Value.Contains($Member)) { "The reason does not name $Member" }
     if ($m.Groups[2].Value.Contains("`n")) { 'The reason holds a line break' }
   }
-  Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for the box, with no AWS call at all" @('deploy') @{
-    Exit = 1; Calls = @(); Check = { param($run, $started) & $badMember $run 'HostOs' } } -Setup { Set-ParamsFile (& $paramsWith $hostOsMembers) }
+  Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for the box, after its existence check (dev lead, 2026-11-28, for v1.0-T00, pin L3) and with no other AWS call" @('deploy') @{
+    Exit = 1; Calls = @(Get-CallStack 'agentbox'); Check = { param($run, $started) & $badMember $run 'HostOs' } } -Setup {
+    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox')) }
+    Set-ParamsFile (& $paramsWith $hostOsMembers)
+  }
   Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for a new Windows host's stack, before any call that changes anything" @('deploy', '-Host', $project, '-Platform', $wn) @{
     Exit = 1; Calls = @(Get-CallStack $stackW)
     Check = { param($run, $started)

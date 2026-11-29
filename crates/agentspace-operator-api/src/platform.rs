@@ -105,8 +105,9 @@ pub trait HostPlatform: Sync {
     fn platform(&self) -> &'static str;
 
     /// Its image parameter: the public Systems Manager parameter whose value is the `ImageId` a
-    /// stack that `deploy` creates is given, read once at creation; `None` passes no `ImageId`
-    /// (`linux/arm64`, whose template default applies).
+    /// stack that `deploy` creates is given, read once at creation; `None` passes no `ImageId`.
+    /// Every platform names one, `linux/arm64` and the box included (D111), since the template's
+    /// `ImageId` has no default.
     fn image_parameter(&self) -> Option<&'static str>;
 
     /// A new stack's instance type when `deploy` is given no `-InstanceType`; `None` for the

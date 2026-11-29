@@ -44,7 +44,7 @@ $templatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace\.yaml$
 
 # The `cloudformation deploy` call of Calls by command, as a list of arguments (as test-unmet-host-deploy.ps1's).
 function Get-DeployCall([string]$Stack, [string[]]$Overrides = @()) {
-  $a = @('cloudformation', 'deploy', '--region', 'us-west-2', '--stack-name', $Stack, '--template-file', $templatePattern,
+  $a = @('cloudformation', 'deploy', '--region', 'us-east-2', '--stack-name', $Stack, '--template-file', $templatePattern,
     '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--tags', "project=$Stack")
   if ($Overrides.Count -gt 0) { $a += '--parameter-overrides'; $a += $Overrides }
   , $a
@@ -66,8 +66,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   $boxKey = 'cloudformation describe-stacks agentbox'
   $hostKey = "cloudformation describe-stacks $stack"
   $attempt = '2026-01-01T00:00:00Z'
-  $depBox = "Deploying stack 'agentbox' in us-west-2..."
-  $depHost = "Deploying stack '$stack' in us-west-2..."
+  $depBox = "Deploying stack 'agentbox' in us-east-2..."
+  $depHost = "Deploying stack '$stack' in us-east-2..."
   $noIdBox = "agentspace: Stack 'agentbox' has no InstanceId output."
   $noIdHost = "agentspace: Stack '$stack' has no InstanceId output."
   $noSystem = "agentspace: SystemRoot is not set, so Windows' programs cannot be found."
@@ -119,7 +119,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     $got = @(Get-AwsCalls | ForEach-Object { $_.a[0] + ' ' + $_.a[1] })
     if (($got -join '|') -cne ($Want -join '|')) { "The AWS CLI's calls are not '$($Want -join ', ')', in that order ($($got.Count) were made)" }
   }
-  $kindsBoxStop = @('cloudformation deploy', 'cloudformation describe-stacks')
+  $kindsBoxStop = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks')
   $kindsHostStop = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks')
   # The registry's text as the stand-in aws found it at its last call of an operation (null when it found no file).
   function Get-HostsAt([string]$Operation) {
@@ -137,9 +137,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   }
   function Get-DepLine([string]$Target) { if ($Target -eq 'box') { $depBox } else { $depHost } }
   function Get-StackName([string]$Target) { if ($Target -eq 'box') { 'agentbox' } else { $stack } }
-  # The stand-in's answers for a target: the existence check's, for a host, then the steps given for step 5.
+  # The stand-in's answers for a target: the existence check's, for the box and for a host (the box's from v1.0-T00,
+  # dev lead, 2026-11-28, pin L3), then the steps given for step 5.
   function Get-Scn([string]$Target, $Steps, $DeployStep = $null) {
-    $s = if ($Target -eq 'box') { @{ $boxKey = @($Steps) } } else { @{ $hostKey = (@((New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))) + @($Steps)) } }
+    $s = if ($Target -eq 'box') { @{ $boxKey = (@((New-Step (New-StackDoc -StackName 'agentbox' -Status 'UPDATE_COMPLETE'))) + @($Steps)) } } else { @{ $hostKey = (@((New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))) + @($Steps)) } }
     if ($null -ne $DeployStep) { $s['cloudformation deploy'] = @($DeployStep) }
     $s
   }
@@ -154,6 +155,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Test-HostCase $Name $Arguments @{ Exit = 1; Stderr = "$Message`n"; Calls = @() } -Setup $Setup -Environment $Environment
   }
   $setupInitial = { Set-HostsRecords $initial }
+  # The box's stack exists, so that the box's existence check (from v1.0-T00, pin L3) finds a state an update starts from.
+  $setupBox = { Set-Target $initial @{ $boxKey = @(New-Step (New-StackDoc -StackName 'agentbox')) } }
   $paramsWithType = { Set-ParamsFile ('{"version":0,"parameters":{"VpcId":"' + $fx.VpcValue + '","SubnetId":"' + $fx.SubnetValue + '","InstanceType":"' + $type4 + '","RootVolumeGiB":"40"}}') }
   $paramsWithout = { Set-ParamsFile ('{"version":0,"parameters":{"SubnetId":"' + $fx.SubnetValue + '","VpcId":"' + $fx.VpcValue + '","RootVolumeGiB":"40"}}') }
 
@@ -198,9 +201,9 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Exit = 1; Stderr = $errText; Calls = 'any'
       Check = { param($run, $started)
         $c = @(Get-AwsCalls)
-        if ($c.Count -ne 2 -or $c[0].a[1] -cne 'deploy' -or $c[1].Text -cne (Get-CallStack 'agentbox')) { 'The AWS stand-in was not reached by the deploy of agentbox and the read of its stack' }
-        elseif ($c[0].a[$c[0].a.Count - 1] -cne "InstanceType=$type2") { 'The last argument of cloudformation deploy is not InstanceType=<the type>' }
-        foreach ($bad in $v07Check6) { if ($run.Stderr.Contains($bad)) { "Stderr holds v0.07's check-6 text '$bad'" } } } } -Setup $setupInitial
+        if ($c.Count -ne 3 -or $c[0].Text -cne (Get-CallStack 'agentbox') -or $c[1].a[1] -cne 'deploy' -or $c[2].Text -cne (Get-CallStack 'agentbox')) { 'The AWS stand-in was not reached by the existence check of agentbox, its deploy and the read of its stack' }
+        elseif ($c[1].a[$c[1].a.Count - 1] -cne "InstanceType=$type2") { 'The last argument of cloudformation deploy is not InstanceType=<the type>' }
+        foreach ($bad in $v07Check6) { if ($run.Stderr.Contains($bad)) { "Stderr holds v0.07's check-6 text '$bad'" } } } } -Setup $setupBox
   }
   Test-HostCase "${r1}: deploy -InstanceType $type2 with -Host <project> passes the host checks and reaches the AWS stand-in, with the project's stack" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
     Exit = 1; Stderr = (Join-Lines @($depHost, $noIdHost)); Calls = @((Get-CallStack $stack), (Get-DeployCall $stack @("InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
@@ -215,7 +218,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Exit = 1; Calls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
-      if ($c.Count -ne 2 -or $c[0].a[$c[0].a.Count - 1] -cne 'InstanceType=m7i.metal-24xl') { 'The type was not passed on as the last override of cloudformation deploy' } } } -Setup $setupInitial
+      if ($c.Count -ne 3 -or $c[1].a[$c[1].a.Count - 1] -cne 'InstanceType=m7i.metal-24xl') { 'The type was not passed on as the last override of cloudformation deploy' } } } -Setup $setupBox
   # Going on to the home and the system folder: with SystemRoot unset, each line gives that message, and
   # nothing is written, a hosts folder and a provision.lock included (the lock is taken after them).
   foreach ($case in @(
@@ -274,13 +277,16 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
   # Row: The box's deploy arguments
   # ======================================================================================================
   $r2 = 'deploy-args box'
-  # SshPublicKey first, then every member of the file but InstanceType (no order is fixed for them), then
-  # InstanceType=<type> last when -InstanceType is given; no HostName, no CaPublicKey; the file untouched.
+  # The stack exists, so this is an update: SshPublicKey first, then every member of the file but InstanceType (no
+  # order is fixed for them), then InstanceType=<type> last when -InstanceType is given; no HostName, no CaPublicKey,
+  # no ImageId and no ssm get-parameter (pin L3); the file untouched. The creating deploy is
+  # test-unmet-host-deploy.ps1's.
   function Get-BoxArgsProblems([string]$Want, [bool]$FileNames) {
     $c = @(Get-AwsCalls)
-    if ($c.Count -ne 2) { return "The AWS CLI was called $($c.Count) times, not 2: the deploy and the read of its stack, with no existence check" }
-    if ($c[0].a[1] -cne 'deploy' -or $c[1].Text -cne (Get-CallStack 'agentbox')) { return 'The two calls are not the deploy of agentbox and the read of its stack' }
-    $a = $c[0].a
+    if ($c.Count -ne 3) { return "The AWS CLI was called $($c.Count) times, not 3: the existence check, the deploy and the read of its stack" }
+    if ($c[0].Text -cne (Get-CallStack 'agentbox') -or $c[1].a[1] -cne 'deploy' -or $c[2].Text -cne (Get-CallStack 'agentbox')) { return 'The three calls are not the existence check of agentbox, its deploy and the read of its stack' }
+    $a = $c[1].a
+    if (@($a | Where-Object { $_ -cmatch 'ImageId' }).Count -gt 0) { return 'The box''s update passed an ImageId' }
     $i = [array]::IndexOf($a, '--parameter-overrides')
     if ($i -lt 1) { return 'The box''s deploy passed no --parameter-overrides' }
     if (-not (Test-CallMatch (Get-DeployCall 'agentbox' @()) @($a[0..($i - 1)]))) { 'The arguments before --parameter-overrides are not the box''s (stack, template, capability, flag, tag project=agentbox)' }
@@ -342,9 +348,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     & $paramsWithType
   }
   $ca = ([IO.File]::ReadAllText((Join-Path $fx.CaDir 'agentspace_ca.pub')).Trim() -split '\s+')[0..1] -join ' '
-  $createOverrides = @("SshPublicKey=$($fx.PubKey)", "SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)", "HostName=$stack", "CaPublicKey=$ca")
+  # A linux/arm64 host's creation parameters: ImageId=<image> right after CaPublicKey (dev lead, 2026-11-28, for v1.0-T00, pin L2).
+  $createOverrides = @("SshPublicKey=$($fx.PubKey)", "SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)", "HostName=$stack", "CaPublicKey=$ca", "ImageId=$($script:StandInImage)")
+  $armParameter = $script:ArmImageParameter
   Test-HostCase "${r3}: a new host's stack, with a file that names InstanceType $type4 and -InstanceType $type2, passes the creation parameters and InstanceType=$type2 last, and not the file's value" @('deploy', '-Host', 'agentspace', '-InstanceType', $type2) @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-DeployCall $stack ($createOverrides + "InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + "InstanceType=$type2")), (Get-CallStack $stack)) } -Setup {
     Set-Target $initialCreating @{ $hostKey = @((New-Step '' (Get-DoesNotExist $stack) 254), (New-Step (New-StackDoc -StackName $stack))) }
     & $paramsWithType
   }
@@ -366,7 +374,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Get-RegistryProblems
       Get-RemovalProblems 'box'
       $c = @(Get-AwsCalls)
-      if ($c.Count -ge 1 -and $c[0].hosts -cne (Get-Text $initial)) { 'A plain deploy wrote the registry before cloudformation deploy' } } } -Setup {
+      $dc = @($c | Where-Object { $_.a[1] -ceq 'deploy' })
+      if ($dc.Count -ge 1 -and $dc[0].hosts -cne (Get-Text $initial)) { 'A plain deploy wrote the registry before cloudformation deploy' } } } -Setup {
     Set-Target $initial (Get-SuccessScn 'box' $type2)
   }
   Test-HostCase "${r4}: the box's deploy -InstanceType $type2 records the type the stack reports, $type2" @('deploy', '-InstanceType', $type2) @{
@@ -555,7 +564,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       @('host', $type2, 'at the removal of step 5, after step 4''s removal went through')
     )) {
     $tg = $case[0]; $ty = $case[1]
-    $calls = if ($tg -eq 'box') { @('cloudformation deploy') } else { @('cloudformation describe-stacks', 'cloudformation deploy') }
+    $calls = @('cloudformation describe-stacks', 'cloudformation deploy')
     $afterCalls = $calls.Count
     # Plain: the record keeps its instance_id and its type. With -InstanceType: step 4 removed the type, the instance_id stays.
     $wantRec = if ($ty) { Get-Want $tg (@($idBox, $idA)[[int]($tg -eq 'host')]) '' } else { $initial }
@@ -577,7 +586,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       @('host', $type2, 'at step 5''s write of the ID and type')
     )) {
     $tg = $case[0]; $ty = $case[1]
-    $calls = if ($tg -eq 'box') { @('cloudformation deploy', 'cloudformation describe-stacks') } else { @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks') }
+    $calls = @('cloudformation describe-stacks', 'cloudformation deploy', 'cloudformation describe-stacks')
     $afterCalls = $calls.Count
     Test-HostCase "${r5}: hosts.lock held past its 30 seconds $($case[2]), after a removal the case lets through ($tg, $(if ($ty) { "with -InstanceType $ty" } else { 'with no -InstanceType' })), gives the lock's message, exit 1, and the record with neither" (Get-ArgsOf $tg $ty) @{
       Exit = 1; Calls = 'any'
@@ -634,7 +643,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Test-HostCase "${r6}: a deploy with no -InstanceType writes nothing before cloudformation deploy, and a cloudformation deploy that fails leaves the registry byte for byte, its type kept ($tg)" (Get-ArgsOf $tg '') @{
       Exit = 1; StderrLines = @($(Get-DepLine $tg), 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed); Calls = 'any'
       Check = { param($run, $started)
-        Test-Kinds $(if ($tg -eq 'box') { @('cloudformation deploy') } else { @('cloudformation describe-stacks', 'cloudformation deploy') })
+        Test-Kinds @('cloudformation describe-stacks', 'cloudformation deploy')
         if ((Get-HostsAt 'deploy') -cne $script:LooseText) { 'The registry was written before cloudformation deploy, though no -InstanceType was given' }
         if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) $script:LooseBytes)) { 'hosts.json was changed by a deploy that passed no InstanceType and failed at cloudformation deploy' } } } -Setup {
       $script:LooseBytes = Get-LooseBytes $initial
@@ -645,7 +654,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Test-HostCase "${r6}: a cloudformation deploy that fails with -InstanceType leaves the record without instance_type, and its instance_id and everything else as they were ($tg)" (Get-ArgsOf $tg $type2) @{
       Exit = 1; StderrLines = @($(Get-DepLine $tg), 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed); Calls = 'any'
       Check = { param($run, $started)
-        Test-Kinds $(if ($tg -eq 'box') { @('cloudformation deploy') } else { @('cloudformation describe-stacks', 'cloudformation deploy') })
+        Test-Kinds @('cloudformation describe-stacks', 'cloudformation deploy')
         & $registryIs (Get-Want $tg $(if ($tg -eq 'box') { $idBox } else { $idA }) '') 'the target''s record without instance_type and otherwise as it was'
         Get-RegistryProblems } } -Setup {
       Set-Target $initial (Get-Scn $tg @() (New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255))
@@ -655,7 +664,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Exit = 1; Calls = 'any'
       Check = { param($run, $started)
         Get-LockProblems $run $true
-        Test-Kinds $(if ($tg -eq 'box') { @() } else { @('cloudformation describe-stacks') })
+        Test-Kinds @('cloudformation describe-stacks')
         if ($run.Stderr.Contains('Deploying stack')) { 'The Deploying line was printed before step 4''s removal had succeeded' }
         & $registryIs $initial 'as it was'
         Close-HostsLock } } -Setup {
@@ -685,7 +694,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Check = { param($run, $started)
         if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) $utf8.GetBytes($seedText))) { 'hosts.json is not the seed document''s box record alone, with no instance_type' } } } -Setup {
       Remove-HomePath $fx.HostsFile
-      Set-AwsScenario @{ 'cloudformation deploy' = @(New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255) }
+      Set-AwsScenario @{ $boxKey = @(New-Step (New-StackDoc -StackName 'agentbox')); 'cloudformation deploy' = @(New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255) }
     }
   }
   Test-HostCase "${r7}: a plain deploy with no hosts.json writes no hosts.json before cloudformation deploy, then the box's record with the instance_id and the type the stack reports" @('deploy') @{
@@ -700,7 +709,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Exit = 1; Calls = 'any'
     Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written by a plain deploy that failed at cloudformation deploy' } } } -Setup {
     Remove-HomePath $fx.HostsFile
-    Set-AwsScenario @{ 'cloudformation deploy' = @(New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255) }
+    Set-AwsScenario @{ $boxKey = @(New-Step (New-StackDoc -StackName 'agentbox')); 'cloudformation deploy' = @(New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255) }
   }
 
   # ======================================================================================================
@@ -822,7 +831,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
         $notHeld = 0
         foreach ($c in @($aws) + @($ssh) + @($scp)) { if ((@($c.plHeld) -join ',') -cne $proj) { $notHeld++ } }
         if ($notHeld -gt 0) { "$notHeld of $($aws.Count + $ssh.Count + $scp.Count) calls did not find the lock of '$proj' held, and no other" }
-        if ($aws[0].a[1] -cne 'describe-stacks' -and $aws[0].a[1] -cne 'deploy') { 'The first AWS call is not deploy''s' }
+        if ($aws[0].a[1] -cne 'describe-stacks') { 'The first AWS call is not deploy''s existence check' }
         $lock = Get-ProvisionLockPath $proj
         if (-not (Test-Path -LiteralPath $lock -PathType Leaf)) { 'The lock file is not there after deploy: it is never deleted' }
         elseif (-not (Test-LockFree $lock)) { 'The lock is still held after deploy has exited' }

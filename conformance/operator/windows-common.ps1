@@ -32,7 +32,7 @@ $script:WnImage = 'ami' + '-' + '0a1b2c3d4e5f60718'
 $script:WnIdWin = 'i' + '-' + 'c5c5c5c5c5c5c5c5c'
 $script:WnIdArm = 'i' + '-' + 'a7a7a7a7a7a7a7a7a'
 $script:WnIdAmd = 'i' + '-' + 'b6b6b6b6b6b6b6b6b'
-$script:WnRegion = 'us-west-2'
+$script:WnRegion = 'us-east-2'
 $script:WnRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 # ---- Names (docs/operator.md, "A host's platform and its names") ----

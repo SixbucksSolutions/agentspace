@@ -34,13 +34,6 @@ fn keygen_missing(rig: &Rig) -> String {
     )
 }
 
-fn public_key_missing(rig: &Rig) -> String {
-    format!(
-        "agentspace: {} does not exist.",
-        rig.profile.join(".ssh").join("id_ed25519.pub").display()
-    )
-}
-
 const NO_STACK_STATUS: &str =
     "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.";
 
@@ -203,19 +196,20 @@ fn provision_of_a_host_with_a_record_logs_and_deploys_that_hosts_stack_first() {
 
 #[test]
 fn provision_of_the_box_runs_the_boxs_deploy_first() {
+    // The box's deploy step makes the existence check a host's makes (D111), on `agentbox`. The
+    // rig's answer has no StackStatus, so the step fails there.
     let rig = two_hosts();
     assert_eq!(
         last_line_of_failure(&rig, &["provision", "-Host", "swimcoach"]),
-        public_key_missing(&rig)
+        NO_STACK_STATUS
     );
     assert!(
         rig.host_dir("swimcoach").join("provision.log").is_file(),
         "the box's log is in hosts\\swimcoach"
     );
-    assert!(
-        rig.calls_of("cloudformation-describe-stacks").is_empty(),
-        "the box's deploy makes no existence check"
-    );
+    let calls = rig.calls();
+    assert_eq!(calls[0].key, "cloudformation-describe-stacks");
+    assert!(names(&calls[0], "agentbox"), "{:?}", calls[0].args);
 }
 
 // ---- sync ----
@@ -345,9 +339,21 @@ fn deploy_without_a_host_and_for_swimcoach_is_the_boxs_deploy_and_the_same_comma
     ] {
         let rig = two_hosts();
         assert_eq!(
-            failure_of(&rig, &line),
-            public_key_missing(&rig),
-            "{line:?}: the box's deploy reads the public key first"
+            last_line_of_failure(&rig, &line),
+            NO_STACK_STATUS,
+            "{line:?}: the box's deploy checks its stack first (D111)"
+        );
+        let calls = rig.calls();
+        assert_eq!(
+            calls.len(),
+            1,
+            "{line:?}: nothing after the existence check"
+        );
+        assert_eq!(calls[0].key, "cloudformation-describe-stacks");
+        assert!(
+            names(&calls[0], "agentbox"),
+            "{line:?}: {:?}",
+            calls[0].args
         );
     }
 }

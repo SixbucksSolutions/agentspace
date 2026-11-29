@@ -3652,6 +3652,14 @@ format. None is committed.
     AWS**, with the message operator.md gives ([deploy](operator.md#deploy)). Nothing is skipped
     silently, unlike the prototype's lines, where any line not of the form `<Name>=<value>` is
     skipped.
+  - **A file that names `ImageId` is not valid**, as one that names `SshPublicKey`, `HostName`,
+    `CaPublicKey` or `HostOs` is not, though its schema does not forbid it: `deploy` sets
+    `ImageId` itself when it creates a stack, from the platform's public parameter, and nothing
+    else may set it. On the box every member of the file is passed, so a file's `ImageId` would be
+    passed twice when the stack is created, and to a live stack at every update, which replaces the
+    instance and destroys its disk. The check is operator.md's, step 2 of
+    [deploy](operator.md#deploy), with its exact message (dev lead, 2026-11-28, for v1.0-T00,
+    pin L4).
   - **The rewrite MUST NOT read `infra\local.parameters`.** Moving its values into
     `stack-parameters.json` is a one-time step of v0.06's cutover, and no agentspace program
     converts it.
@@ -3662,12 +3670,14 @@ format. None is committed.
       `SshPublicKey` and every parameter in it but `InstanceType`, which keeps its previous value
       unless `-InstanceType` gives one (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P6;
       [operator.md, deploy](operator.md#deploy)). Before v0.09 they passed every parameter in it
-      (D39).
+      (D39). **When the box's stack does not exist, they also pass `ImageId=<image>`, the
+      `linux/arm64` image, after the file's members**, from the platform's public parameter and
+      never from this file (dev lead, 2026-11-28, for v1.0-T00, pin L3).
     - **When `deploy -Host <project>`, or `provision`'s deploy step, creates a host's stack**, the
       file supplies `SubnetId` and `VpcId` alone. Every other parameter in it, `InstanceType`
       among them, is not used for that stack; the others are the template's defaults, or the
-      values operator.md gives (`SshPublicKey`, `HostName`, `CaPublicKey`). From v0.12 this holds
-      for a host of every platform, and the image a host of another platform is deployed with is
+      values operator.md gives (`SshPublicKey`, `HostName`, `CaPublicKey`, `ImageId`). From v0.12 this holds
+      for a host of every platform, and the image a host is deployed with, `linux/arm64`'s from v1.0-T00 too (pin L2), is
       its platform's (D94), operator.md's to pass on a new stack only, never a value from this
       file; a stack's image is set when the stack is created and never changed by a later
       `deploy` (architect, 2026-11-26, for v0.12-T01, pin P43).

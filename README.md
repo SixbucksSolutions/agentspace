@@ -1,6 +1,6 @@
 # agentspace
 
-A Graviton EC2 instance in us-west-2 for running coding agents off the laptop. It is stopped
+A Graviton EC2 instance in us-east-2 for running coding agents off the laptop. It is stopped
 most of the time: connecting starts it, and it stops itself when nobody is using it. Once v0.08
 is installed, it is also stopped once its project holds no live lease
 ([A host's life](#a-hosts-life)). Lead agents are told to "run this in agentspace".
@@ -120,7 +120,10 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
   JSON that a person writes and that is not committed (D40);
   `infra\stack-parameters.example.json` shows the format
   ([operator.md, deploy](docs/operator.md#deploy)). `deploy` fails before it calls AWS when the
-  file is missing or not valid. **Once v0.09 is installed, `deploy -InstanceType <type>` sizes
+  file is missing or not valid. **Every host is in us-east-2, so the file's `VpcId` and `SubnetId`
+  MUST name a VPC and a subnet there** (D107, D111). **The file MUST NOT name `ImageId`**:
+  `deploy` gives every stack it creates its platform's image, the box's included, and the
+  template has no default image (dev lead, 2026-11-28, for v1.0-T00, pins L4 and L5). **Once v0.09 is installed, `deploy -InstanceType <type>` sizes
   every host, the box included** (D67), and the file's `InstanceType`, if it has one, is ignored:
   it is not passed, and a plain `deploy` keeps the host's type. A lease's `--size` normally sizes
   a host, through its provisioning run, and every `deploy` records the stack's type in

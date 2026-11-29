@@ -101,7 +101,7 @@ pub fn arguments(instance_id: &str) -> Vec<String> {
         "ssm",
         "start-session",
         "--region",
-        "us-west-2",
+        agentspace_operator_api::REGION,
         "--target",
         instance_id,
         "--document-name",
@@ -198,7 +198,7 @@ mod tests {
     fn the_arguments_are_operator_mds_line() {
         assert_eq!(
             arguments("i-1234567890abcdef0").join(" "),
-            "ssm start-session --region us-west-2 --target i-1234567890abcdef0 --document-name AWS-StartSSHSession --parameters portNumber=22"
+            "ssm start-session --region us-east-2 --target i-1234567890abcdef0 --document-name AWS-StartSSHSession --parameters portNumber=22"
         );
     }
 

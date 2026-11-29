@@ -182,7 +182,7 @@ function Get-WnHorizonProblems([hashtable]$Expected) {
 }
 # The send call the guard makes to a Windows host, as the Calls list gives it: the parameters one argument that
 # opens with a brace, whatever its text.
-function Get-WnCallSendWin([string]$Id) { , @('ssm', 'send-command', '--region', 'us-west-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunPowerShellScript', '--comment', 'agentspace guard: lease horizon', '--parameters', 're:^\{') }
+function Get-WnCallSendWin([string]$Id) { , @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunPowerShellScript', '--comment', 'agentspace guard: lease horizon', '--parameters', 're:^\{') }
 
 Invoke-HostFile -FileName 'test-unmet-windows-guard.ps1' -Body {
   param($fx)

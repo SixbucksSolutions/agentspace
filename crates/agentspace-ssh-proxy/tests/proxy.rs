@@ -192,7 +192,7 @@ impl Default for Aws {
     }
 }
 
-const ERR_TEXT: &str = "An error occurred (AccessDenied) when calling the DescribeInstances operation: User is not authorized in us-west-2 for EC2 Session Manager CloudFormation agentbox i-1234567890abcdef0";
+const ERR_TEXT: &str = "An error occurred (AccessDenied) when calling the DescribeInstances operation: User is not authorized in us-east-2 for EC2 Session Manager CloudFormation agentbox i-1234567890abcdef0";
 
 fn fail(service: &'static str, op: &'static str, code: i32, stderr: &'static str) -> Option<Fail> {
     Some(Fail {
@@ -232,7 +232,7 @@ fn aws_script(c: &Aws) -> String {
     if c.noise {
         line(
             &mut s,
-            "1>&2 echo NOISE EC2 notice about i-1234567890abcdef0 in us-west-2 via Session Manager",
+            "1>&2 echo NOISE EC2 notice about i-1234567890abcdef0 in us-east-2 via Session Manager",
         );
     }
     if let Some(f) = &c.fail {
@@ -355,7 +355,7 @@ fn aws_script(c: &Aws) -> String {
     if c.tunnel_stderr {
         line(
             &mut s,
-            "1>&2 echo TUNNEL-STDERR-MARKER i-1234567890abcdef0 SessionManagerPlugin us-west-2",
+            "1>&2 echo TUNNEL-STDERR-MARKER i-1234567890abcdef0 SessionManagerPlugin us-east-2",
         );
     }
     match c.tunnel {
@@ -860,7 +860,7 @@ fn backend_hits(sb: &Sandbox, text: &str) -> Vec<&'static str> {
     for (needle, name) in [
         (ID_A, "instance id A"),
         (ID_B, "instance id B"),
-        ("us-west-2", "a region"),
+        ("us-east-2", "a region"),
         ("ec2", "EC2"),
         ("aws", "AWS"),
         ("ssm", "SSM"),
@@ -1124,10 +1124,10 @@ fn a_ready_box_prints_one_line_and_runs_the_tunnel_for_the_cached_id() {
     assert_stdout_empty(&o);
     assert_stderr_is(&o, &[READY]);
     let tunnel = format!(
-        "ssm start-session --region us-west-2 --target {ID_A} --document-name AWS-StartSSHSession --parameters portNumber=22"
+        "ssm start-session --region us-east-2 --target {ID_A} --document-name AWS-StartSSHSession --parameters portNumber=22"
     );
     let describe =
-        format!("ec2 describe-instances --region us-west-2 --output json --instance-ids {ID_A}");
+        format!("ec2 describe-instances --region us-east-2 --output json --instance-ids {ID_A}");
     assert_eq!(
         o.calls(),
         vec![describe.clone(), describe, tunnel],
@@ -1384,7 +1384,7 @@ fn up_calls_for_stopped(o: &Out) {
     );
     assert_eq!(
         o.count(&format!(
-            "ec2 start-instances --region us-west-2 --output json --instance-ids {ID_A}"
+            "ec2 start-instances --region us-east-2 --output json --instance-ids {ID_A}"
         )),
         1
     );
@@ -1401,8 +1401,8 @@ fn a_stopped_box_prints_starting_then_ready() {
     assert_stdout_empty(&o);
     assert_stderr_is(&o, &[STARTING, READY]);
     up_calls_for_stopped(&o);
-    assert!(o.count("ssm describe-instance-information --region us-west-2 --output json") >= 1);
-    assert!(o.count("ssm send-command --region us-west-2 --output json") >= 1);
+    assert!(o.count("ssm describe-instance-information --region us-east-2 --output json") >= 1);
+    assert!(o.count("ssm send-command --region us-east-2 --output json") >= 1);
     assert_eq!(o.tunnel_calls().len(), 1);
 }
 
@@ -1427,7 +1427,7 @@ fn a_stopping_box_waits_ignores_the_waits_exit_code_and_prints_starting_once() {
             .collect();
         assert_eq!(waits.len(), 1, "one wait");
         assert!(waits[0].contains("instance-stopped"));
-        assert!(waits[0].contains("--region us-west-2"));
+        assert!(waits[0].contains("--region us-east-2"));
         assert!(waits[0].contains(&format!("--instance-ids {ID_A}")));
         assert!(
             !waits[0].contains("--output"),
@@ -1822,7 +1822,7 @@ fn a_missing_registry_is_the_boxs_record_alone_and_the_id_is_written_atomically(
         assert_eq!(
             o.calls().first().map(String::as_str),
             Some(
-                "cloudformation describe-stacks --region us-west-2 --output json --stack-name agentbox"
+                "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentbox"
             ),
             "the box's record has no ID, so the box's stack is read"
         );
@@ -1925,7 +1925,7 @@ fn a_hosts_missing_instance_id_is_read_from_its_stack_and_written_into_its_recor
         o.calls().first().map(String::as_str),
         Some(
             format!(
-                "cloudformation describe-stacks --region us-west-2 --output json --stack-name agentspace-host-{PROJ_A}"
+                "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentspace-host-{PROJ_A}"
             )
             .as_str()
         ),
@@ -2028,9 +2028,9 @@ fn two_hosts() -> String {
 #[test]
 fn a_host_alias_reaches_that_projects_host() {
     let describe =
-        format!("ec2 describe-instances --region us-west-2 --output json --instance-ids {ID_C}");
+        format!("ec2 describe-instances --region us-east-2 --output json --instance-ids {ID_C}");
     let tunnel = format!(
-        "ssm start-session --region us-west-2 --target {ID_C} --document-name AWS-StartSSHSession --parameters portNumber=22"
+        "ssm start-session --region us-east-2 --target {ID_C} --document-name AWS-StartSSHSession --parameters portNumber=22"
     );
     let o = run(Case::seeded("host-alias-a", two_hosts(), None)
         .args(&[&format!("agentspace-host.{PROJ_A}")]));
@@ -2427,7 +2427,7 @@ fn the_boxs_missing_instance_id_is_read_from_the_box_stack_not_a_hosts() {
     assert_eq!(
         o.calls().first().map(String::as_str),
         Some(
-            "cloudformation describe-stacks --region us-west-2 --output json --stack-name agentbox"
+            "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentbox"
         )
     );
     assert_eq!(o.target().as_deref(), Some(ID_B));
@@ -2453,7 +2453,7 @@ fn a_stopped_host_is_started_and_waited_for_by_its_own_instance_and_its_calls_na
     assert_names_no_host(&o);
     assert_eq!(
         o.count(&format!(
-            "ec2 start-instances --region us-west-2 --output json --instance-ids {ID_C}"
+            "ec2 start-instances --region us-east-2 --output json --instance-ids {ID_C}"
         )),
         1
     );

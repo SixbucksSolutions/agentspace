@@ -680,9 +680,10 @@ if (Get-Selected 'failed-later-row') {
 
 # ---- 13d. provision's step 6 ------------------------------------------------------------------------------------------------
 # A provisioning run's calls for a host with a CLAUDE.md and a fake receipt, so that rows 5, 6 and 9 run, and no go on PATH:
-# the existence check, the deploy, the instance ID read, the two start and waits' describe-instances, the sync, and bootstrap.
-function Get-ProvisionWant([string[]]$Wait) {
-  @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
+# the existence check, the read of the linux/arm64 image's public parameter when the stack is created (dev lead, 2026-11-28,
+# for v1.0-T00, pin L2), the deploy, the instance ID read, the two start and waits' describe-instances, the sync, and bootstrap.
+function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
+  @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap')
 }
 $pv = 'operator.md#provision'
@@ -712,7 +713,7 @@ if (Get-Selected 'provision-wait') {
     $log = Read-HpLog $h 'agentspace'
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round)) 'a provisioning run whose host answers pending and then patched'
+    Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create) 'a provisioning run whose host answers pending and then patched'
     Add-SsmArgumentProblems $p $calls $hostId
     $wl = @(Get-WaitLines $lines $hostId)
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
@@ -740,7 +741,7 @@ if (Get-Selected 'failed-provision') {
       $log = Read-HpLog $h 'agentspace'
       $p = New-HpProblems
       Add-HpRunProblems $p $r 0
-      Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round)) 'a provisioning run whose host answers pending and then failed'
+      Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create:(-not $ready)) 'a provisioning run whose host answers pending and then failed'
       if ((Get-HpLogShape $log) -cne $provisionSteps) { $p.Add("The log's lines are not: $provisionSteps") }
       $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
       if ($syncLines.Count -ne 1) { $p.Add("The log holds $($syncLines.Count) sync lines, not one") }
@@ -944,6 +945,7 @@ switch ($key) {
     if ($prior -eq 0) { [Console]::Error.Write('An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-agentspace does not exist'); exit 254 }
     [Console]::Out.Write('{"Stacks":[{"StackName":"agentspace-host-agentspace","StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"__HOSTID__"}]}]}')
   }
+  'ssm get-parameter' { [Console]::Out.Write('{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}') }
   'cloudformation deploy' { [Console]::Out.Write("deploy-out`n") }
   'ec2 describe-instances' { [Console]::Out.Write('{"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}') }
   'ssm describe-instance-information' { [Console]::Out.Write('{"InstanceInformationList":[{"PingStatus":"Online"}]}') }
