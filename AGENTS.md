@@ -244,6 +244,13 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   removed the box's old 2.1.325 Claude CLI copies, apt's cache and most of the journal (5.9G to
   5.3G used), then grew 11 to 20 GiB at 2:39pm Pacific: 19G, 5.3G used (29%). **A grow below the
   floor needs Terry's word each time**, and a cleaning pass comes first.
+- **`grow -GiB <n>` ADDS `n` GiB; it never sets the size** (operator.md, `-GiB`: "The GiB to add to
+  the root volume"). A request to Terry MUST name both the size now and the size after, and the
+  command's `n` MUST be their difference, checked against `status -Host` before it runs. Found
+  2026-11-29: Terry approved growing ItineraryWatch's host "to 20 GiB" from 8, below the floor on
+  his word, and the architect ran `grow -Host itinerarywatch -GiB 20` at 8:59am Eastern, which made
+  it 28 GiB (27G, 4.0G used, 16%). A volume never shrinks, so it stays at 28, about $0.64 a month
+  more than he approved.
 
 ## Sizing a host before it runs agents
 
