@@ -635,6 +635,24 @@ reads before it prints it").
 - **A zone is named only as read with the clock**: a subagent called the laptop's zone Pacific, and
   it was Mountain.
 
+**Learned in v0.12-T06 and T07, 2026-11-28, `retire` and the clean Windows rerun.**
+- **A laptop restart in a live turn is read from the laptop's own System log, never from its boot
+  time.** The architect read "about 7:10pm" from the boot, and the dev lead found the shutdown at
+  7:05:42pm, the same second as `bootstrap failed`. That turned a product finding into the reboot's.
+  Read the logoff and shutdown events before naming a cause.
+- **A live check whose run an outside event kills is rerun from the start when the done-when names a
+  first run**, on Terry's yes for anything it destroys. D48's recovery run would have shown "ready",
+  but not "first run, no hand step".
+- **A cap rule goes out when a question to Terry has a deadline** (T07's P1: "no answer by 8:00pm
+  means B"), so a host never idles at cost waiting on him.
+- **The observer closes a host's interval when the host leaves `status -All`** (53ec9d6). A retired
+  host's interval stayed open and merged with the new host of its name.
+- **Each `retire` of a reused host name needs its own yes from Terry.** `-Confirm` names the host, not
+  the instance, so a second host made under the same name is a new host to him. T07's second
+  `retire` waited for his "Yes, retire and rerun".
+- **Where the app refuses to start a session on an event's turn, the dev lead goes up as a card**
+  (AGENTS.md), and Terry's click starts it; T07 started that way.
+
 **Learned in v0.12-T05, 2026-11-27, a live turn that waited on Terry and closed with nothing live.**
 - **A live turn whose first steps need Terry starts only once he has done them, or says he is at the
   keyboard for them.** T05 started on "Start T05" at 9:20pm while the AWS sign-in had expired. Its

@@ -2,7 +2,7 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-> **Live, as of 3:30pm Eastern on 2026-11-28, after T05's close.** Started at T01's close and
+> **Live, as of 9:00pm Eastern on 2026-11-28: v0.12's last turn, T07, is closed, and every story is in Ready For Review.** Started at T01's close and
 > refreshed at each turn's close, as v0.11's was. Where this file and AGENTS.md, the board or
 > decisions.md disagree, they win, and the disagreement is a bug to fix in this file.
 
@@ -68,12 +68,24 @@ and this file adds only what v0.12 has changed or learned.
     stderr), #0274 (no idle check on a new host's first boot) and #0275 (Windows Update installed two
     updates after the first boot's switch-off). All are in Backlog, for Terry to place.
   - **Every host is stopped, and no lease is ready or pending.** No arm64 host was started.
-- **Next: D103's clean Windows rerun, on Terry's word.** It needs a Windows host with no PowerShell 7,
-  and agentspace has no command that removes a host. Terry chooses between two ways:
-  - replace the host, by a new, specced removal of a host and then a fresh lease;
-  - reuse it, by removing PowerShell 7 by hand and running `bootstrap` and `sync`, which amends D103.
-  - Either way, v0.12's programs are reinstalled first, so `sync` sends the fixed scripts.- **Nothing is running but the architect's duties**: the board watcher, the swimcoach reporter with
-  the `v0.12` milestone, and no dev lead, host or lease.
+- **T06 and T07 closed v0.12 (D104, on Terry's "Whatever you recommend is fine").**
+  - **T06 (#0276), PR #204, 6:13pm Eastern on 2026-11-28:** `agentspace-operator retire`, which removes
+    a host's stack, record and laptop files. It was specced on pins P1 to P25, with 6,898 workspace
+    tests and a 260-case conformance file.
+  - **T07 (#0277), PR #205, 8:53pm Eastern:** the install of `main`'s build, then `retire` of the
+    Windows test host. Then D103's clean rerun, which **is met by the product**: a new
+    `windows/amd64` host's first provisioning run reached `ready` with no hand step at 8:06pm, with
+    PowerShell 7.6.10 from the pin, Git Bash as the login shell, every tool answering, and the
+    guard's stop 17.5 minutes after the release.
+    - **The first rerun was killed by a Windows Update restart of the laptop**, at 7:05:42pm, mid
+      bootstrap. Terry answered "Yes, retire and rerun", so it took two retires and two new hosts.
+    - **Windows instance hours:** 2.882 of Q20's 5 with T05's. linux/amd64 used 0.408 of its 2.
+    - **#0274 and #0275 reproduced on the clean first boot.** #0278 is new: `status -All` fails while
+      a host's instance is being terminated.
+- **v0.12 is done and waits on Terry:** all 26 stories and the epic #0051 are in Ready For Review,
+  and only he moves them to Completed. The `v0.12` milestone ends on his word.
+- **Nothing is running but the architect's duties**: the board watcher, the swimcoach reporter with
+  the `v0.12` milestone, and no dev lead, host or lease. Every host is stopped.
 
 ## v0.12 by turn
 
@@ -81,6 +93,8 @@ and this file adds only what v0.12 has changed or learned.
 |---|---|---|---|---|---|---|
 | T01, the specs and the spike | #0245 to #0249 | 11:51am, 2026-11-26 | 2:40pm, 2026-11-26 | #178 (S02), #181 (S01), #177 (S03), #180 (S05), all 2:30pm to 2:32pm; #179 (S04) 2:38pm | 2:49 of 3.5 h | lease-api.md for three platforms; state.md and schemas/state keyed by host; driver.md and keeper.md; operator.md's shared parts and conformance.md; the spike's record; P1 to P60 ruled; 29 launches |
 | T03, the programs, both tracks | #0254 to #0260 | 5:07pm, 2026-11-26 | 9:34pm, 2026-11-26 | #188 (S03 part 1) 6:42pm; #192 (S01) 7:43pm; #189, #191, #190, #193 (S06, S07, S05, S04) 8:26pm; #194 (S03 part 2) 8:51pm; #195 (S02) 9:33pm | 4:27 of 5.5 h | The platform seam built: both Linux rows and Windows' in `agentspace-platforms` and `agentspace-windows`; driver and CLI by platform; the operator's `-Platform`; sync, deploy, provision and credentials by host; ProxyCommand, guard, push and zone by host; one holder per host; `box/windows/`'s host agent with 300-odd PowerShell tests; agentbox's change set shown empty live; P1 to P18 ruled; 34 launches |
+| T07, the clean Windows rerun | #0277 | 6:44pm Eastern, 2026-11-28 | 8:53pm, 2026-11-28 | #205 (S01) 8:53pm | 2:09, across the laptop's restart, of 2 h | v0.12 reinstalled; two retires; a new Windows host's first run ready with no hand step; #0278 carded; #0274 and #0275 reproduced |
+| T06, retire | #0276 | 3:34pm Eastern, 2026-11-28 | 6:13pm, 2026-11-28 | #204 (S01) 6:13pm | 2:39 of 3.5 h | `agentspace-operator retire`; P1 to P25 ruled |
 | T05, the install and the live checks | #0266, #0267, #0273 | 9:20pm Eastern, 2026-11-27; resumed 12:54pm, 2026-11-28 | 12:16am, 2026-11-28, both carried; again 3:28pm, 2026-11-28 | #201 (S01) 1:56pm; #202 (S03) 3:13pm; #203 (S02) 3:26pm | 2:56, then 2:34, of 4.5 h each | v0.12 installed; linux/amd64 passed live; windows/amd64 not met by the product (#0271, fixed by S03; the clean rerun owed); the observer rebuilt and fixed; the mask's rule 16b; P1 to P13 ruled; #0272, #0274 and #0275 carded |
 | T04, the whole suite and #0268 | #0261 to #0265 | 11:25pm, 2026-11-26 | 3:55am, 2026-11-27 | #196 (S03), #197 (S01), #198 (S02), all 2:36am; #199 (S05) 3:55am; S04 (#0264) carried by P21 | 4:30 of 4.5 h | The lease CLI's M1 to M15, LP1 and LP2; the operator's W1 to W32 and four help copies; the keeper's H19 to H29; conformance.md crediting every v0.12 file; the whole-suite record; #0268's two races fixed; #0269 carded; P1 to P21 ruled; 27 launches |
 | T02, the foundations and the Windows spec | #0250 to #0253 | 2:50pm, 2026-11-26 | 5:03pm, 2026-11-26 | #182 (S03) 3:28pm; #183 (S01) 4:01pm; #184 (S04) 4:35pm; #186 (S02) 5:02pm; the T03 prep #185 5:02pm | 2:13 of 3.5 h | Hosts keyed by project and platform in `agentspace-hosts`, `-state` and `-alias`; #0228's one walk; D78 in the idle check with #0192's and #0193's box tests (259 OK); operator.md's "Windows hosts", README's Windows sign-in and conformance.md's Windows plan; P1 to P18 ruled; 27 launches |
@@ -233,9 +247,10 @@ and [runs/e0.12-t04-s05.md](runs/e0.12-t04-s05.md). The ones a later turn needs:
 
 | What | Who acts | Where it goes |
 |---|---|---|
-| D103's clean Windows rerun, for #0267: replace or reuse the test host | Terry, then the architect | #0267 in Needs Terry; the short version above |
-| #0272, #0274 and #0275, the Windows host's other findings, to be placed | Terry; the architect suggests the clean rerun's work for #0274 | Backlog |
-| The mask: SSM command IDs split across console-wrapped lines escape the UUID rule; none reached a record | The architect, with a proof case | `scripts\live\mask.ps1` |
+| v0.12's approval: the 26 stories and the epic #0051, all in Ready For Review; then `swimcoach stop` for `v0.12` | Terry, then the architect | The board |
+| #0272, #0274, #0275 and #0278, the Windows host's and `status -All`'s findings, to be placed | Terry; the architect suggests v1.0's hardening (#0053) | Backlog |
+| The mask: SSM command IDs split across console-wrapped lines escape the UUID rule, and a four-part version (7.6.10.0) reads as an IP; none reached a record | The architect, with proof cases | `scripts\live\mask.ps1` |
+| Done in T07: the observer closes a retired host's interval at its first absent read (53ec9d6); D103's clean rerun (PR #205) | | |
 | #0270, the harness's other unmasked prints that S04's review found, to be placed | Terry; the architect suggests v1.0 (#0053) | Backlog |
 | Done: S04 (#0264), PR #200, 7:37pm Eastern on 2026-11-27 | | |
 | T05 starts on Terry's word | Terry, then the architect | #0266, #0267 |
