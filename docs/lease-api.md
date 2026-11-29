@@ -216,6 +216,14 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
 
 - **On success (exit 0), a command MUST write exactly one JSON document to stdout**, followed by one
   line feed, and nothing to stderr. `--help` is the one exception: it writes text (below).
+  - **From agentspace's v1.0-T00 (#0281), a `create`, `renew` or `release` that succeeds MAY also
+    write one warning line to stderr, and only when it could not update its project's stable alias**
+    ([The credential](#the-credential); [docs/state.md, A project's stable
+    alias](state.md#a-projects-stable-alias); D118). The line is text for a person, never a
+    document, and ends in one line feed. It changes nothing else: the stdout document and the exit
+    code are those the command gives without it. A caller MUST NOT parse it, and MUST NOT read it as
+    a failure. It is not a new contract version, since no document, field, error or exit code
+    changes ([Versioning](#versioning); architect's to confirm, proposed pin S-WARN).
 - **On failure (any other exit code), a command MUST write nothing to stdout, and exactly one error
   document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)).
 - **Output JSON MUST be compact:** no whitespace outside strings, UTF-8 with no byte order mark,
@@ -1081,12 +1089,24 @@ how they are made and removed, are [docs/state.md](state.md)'s.
 - **In v2 the alias also forwards the agentspace board's ports to the lease host** (D12, D30), so
   a second session through any alias on the same host warns that its remote port forwarding
   failed, and still logs in. A caller MUST NOT rely on these forwards.
+- **From agentspace's v1.0-T00 (#0281), the CLI also keeps one stable alias per project and
+  platform** in the same OpenSSH client configuration, for a person to connect by a name that does
+  not change as leases come and go (D118). It points at one of the project's `ready` leases on that
+  platform, and goes when none is left. Its name, bytes and writers are
+  [docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)'s. **It changes no
+  output, field, error or exit code**: no document names it, `ssh.host_alias` stays the lease's own
+  alias, and a failure to keep it fails no command, which then MAY write one warning line to
+  stderr ([Output](#output)). A caller MUST NOT rely on it, and connects through
+  `ssh.host_alias`.
 
 **What `renew` and `release` do to it:**
 - **`renew` replaces only the certificate.** The key, the alias and the user stay the same, so a
   client that saved the alias keeps working.
 - **`release` deletes the key, the certificate and the alias.** It leaves the rest of the OpenSSH
   client configuration alone.
+- **From v1.0-T00, `create`, `renew` and `release` also update the project's stable alias** for
+  the lease's platform, which is not the lease's alias
+  ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)).
 
 ## Values
 
@@ -2773,7 +2793,7 @@ starts, and one that is unset or empty means the default.
 | Variable | When set and not empty |
 |---|---|
 | `AGENTSPACE_STATE_DIR` | Every command keeps its lease records in this folder instead of the default ([docs/state.md](state.md)). |
-| `AGENTSPACE_SSH_DIR` | `create` makes the lease's alias usable from the OpenSSH client folder named here, instead of the calling user's own, and `release` removes it from there ([docs/state.md](state.md)). |
+| `AGENTSPACE_SSH_DIR` | `create` makes the lease's alias usable from the OpenSSH client folder named here, instead of the calling user's own, and `release` removes it from there ([docs/state.md](state.md)). From v1.0-T00, `create`, `renew` and `release` keep the project's stable alias there too ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)). |
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
 
@@ -2787,7 +2807,11 @@ starts, and one that is unset or empty means the default.
   ([A host's life follows its leases](#a-hosts-life-follows-its-leases); D66, D67).
 - **A check that sets `AGENTSPACE_SSH_DIR` MUST keep the same value from `create` to `release`**,
   since `release` removes the alias from the folder named when it runs. `renew` does not touch the
-  alias, and reads neither `AGENTSPACE_SSH_DIR` nor `AGENTSPACE_PROXY_COMMAND`.
+  lease's alias, and gives its driver neither `AGENTSPACE_SSH_DIR` nor `AGENTSPACE_PROXY_COMMAND`.
+  **From v1.0-T00 `renew` reads `AGENTSPACE_SSH_DIR` for the project's stable alias alone**, which
+  it updates in the folder named there, so a check MUST keep the value the same for `renew` too
+  ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias); architect's to
+  confirm, proposed pin S-RENEW-SSH).
 - **A lease that is `pending` gets its alias later, in the OpenSSH client folder and with the
   transport of the `create` or `get` that started the work placing it**
   ([docs/driver.md](driver.md#starting-a-provisioning-run)). So a check MUST keep

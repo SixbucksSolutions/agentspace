@@ -1943,7 +1943,10 @@ from its own folder, by a `create` or `get` that names that folder.
       `ttl_seconds`, `platform` and `driver` included. The file is checked against
       its schema before the write, and replaced atomically, as every write of it is
       ([state.md](state.md#the-lease-state-file)). One write per lease (architect, 2026-11-20, for v0.07-T01), so
-      that a failure costs only that lease.
+      that a failure costs only that lease. **From v1.0-T00, once that write succeeded, it writes
+      the project's stable alias for the platform in the same hold**, by
+      [state.md, A project's stable alias](state.md#a-projects-stable-alias) (D118), and names a
+      failed write in its result; that failure leaves the lease placed.
    7. **A failure at step 4, 5 or 6 leaves that lease `pending`**, with every file this call made
       for it removed as a failed place removes them ([Place a lease](#place-a-lease)), and is
       named in the call's result for the run's log. When the write fails, the driver removes the
