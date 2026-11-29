@@ -154,6 +154,7 @@ line's text after `Status:`, without its full stop.
 - [D114. agentspace's and ItineraryWatch's architects talk through two mailboxes on the laptop's message queue](#d114-agentspaces-and-itinerarywatchs-architects-talk-through-two-mailboxes-on-the-laptops-message-queue): Decided
 - [D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening](#d115-itinerarywatchs-v01-t01-is-v10s-first-measured-turn-measured-before-the-samplers-hardening): Decided
 - [D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it](#d116-a-projects-architect-resident-on-its-host-is-covered-by-its-own-lease-for-now-v10s-footprint-design-counts-it): Decided
+- [D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns](#d117-itinerarywatchs-v02-t04-runs-at-l-through-the-architects-own-lease-made-between-turns): Decided
 
 ## The interface
 
@@ -5591,6 +5592,23 @@ its plan's 6 (runs/v1.0-itinerarywatch-v01-t01.md, "T02"). Its v0.1 T03 and T04 
   design of a footprint per project (D73), which this finding goes to.
 - **What v1.0's design MUST settle:** whether an agent that works on a host for a whole epic, outside
   any turn's staffing, is counted by the plan, by its own lease, or by agentspace.
+
+### D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns
+
+**Decided, Terry, 2026-11-29**: "Yes, l for T03", then, told that T03 had already started on `m`
+and that switching would stop and start the host under its agents, "finish, don't interrupt".
+- **T03 finishes on `m`**, untouched. v0.2-T02 was CPU-bound on `m`
+  (runs/v1.0-itinerarywatch-v01-t01.md), so T03 runs slower there, not broken.
+- **T04 runs on a host at `l`** (`m9g.2xlarge`, 8 vCPUs, 32 GiB, about $0.39 an hour).
+- **How:** a plan lease (`--epic`) MUST NOT be given `--size` (lease-api.md), and T04's plan gives
+  `m`. So between T03's release and T04's lease, ItineraryWatch's keeper releases the architect's
+  `m` lease, leaving no ready lease on the host, and makes the architect's next lease with
+  `--size l`. The host is resized then, stopped and started in 3 to 4 minutes (D66), with no turn's
+  agents on it. T04's plan lease then lands on the `l` host, as D116 lands a smaller lease on a
+  larger one.
+- **Why not a turn lease at `l`:** a hand size on a turn's lease is the override ItineraryWatch's
+  architect rightly argues against. The architect's lease carries no plan, so its size is a person's
+  choice on the record. The lasting fix is v1.0's footprint per project (D73).
 
 ## Keys
 
