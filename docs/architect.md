@@ -598,6 +598,10 @@ deliberately red tests green.** A dev lead's brief carries these.
 - **Git Bash rewrites an argument that starts with `/aws/` into a Windows path**, so an SSM
   parameter name is read from PowerShell or with `MSYS_NO_PATHCONV=1`; the architect's first read of
   the image parameters failed that way and looked like an AWS refusal.
+- **A Monitor loop that writes a record ends itself before the Monitor's 30-minute expiry** (found
+  2026-11-29). The observer's loop was killed mid-read at each expiry, which left a read with no
+  `.exit` and empty output, and logged a FAIL a minute after every re-arm: two in a row, 30 minutes
+  apart, to the second. Its loop now stops itself after 28 minutes, between reads, and says so.
 - **The keeper's scheduled task is `agentspace board holder`** (`agentspace-keeper-install`'s
   `TASK_NAME`), and the install's script names it exactly.
 
