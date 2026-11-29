@@ -366,5 +366,5 @@ function Get-CcSshG([string]$ConfigFile, [string]$Alias) {
 
 # True when text names no backend, location or machine (lease-api.md, "What it never says").
 function Test-CcNoBackendWords([string]$Text) {
-  $Text -notmatch '(?i)\bec2\b|\baws\b|amazon|\bssm\b|region|us-west|instance|\bi-[0-9a-f]{6,}'
+  $Text -notmatch '(?i)\bec2\b|\baws\b|amazon|\bssm\b|region|\b(us|eu|ap|ca|sa|me|af|il|mx|cn)-[a-z]+-\d\b|instance|\bi-[0-9a-f]{6,}'
 }

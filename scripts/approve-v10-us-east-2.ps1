@@ -35,6 +35,15 @@
 #      fails it puts the saved copy back and exits 5. Then it releases the lock and prints the counts.
 # It touches no file but hosts.json, hosts.json.before-v1.0, its own temporary file and hosts.lock:
 # no folder, no alias and no known_hosts line.
+#
+# Three things a reader could expect otherwise:
+# - It is run once. A second run, after a reset or after an exit 5, is refused (exit 4) because
+#   hosts.json.before-v1.0 exists; Terry removes that copy first if a rerun is ever wanted.
+# - A missing hosts.json is refused, though state.md reads a missing file as the seed: with no file
+#   there is nothing to reset, and Terry's real registry exists.
+# - "Every other record kept as it is" is byte for byte for a file agentspace wrote, which is compact
+#   (state.md, "Its bytes"). A file a person reformatted is written back compact, each record's
+#   members and values unchanged.
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:USERPROFILE '.agentspace'
 $file = Join-Path $dir 'hosts.json'

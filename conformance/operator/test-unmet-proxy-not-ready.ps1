@@ -136,7 +136,7 @@ function Get-NrLineProblems([string]$Line, [string]$State, [string]$Alias, $H) {
   if ($Line -match '(?i)[0-9a-f]{8}-[0-9a-f]{4}-') { $p.Add('The line holds a lease ID') }
   if ($bare -match '(?i)[0-9a-f]{9,}') { $p.Add('The line holds more than 8 hex digits of an ID') }
   if ($Line -match '[A-Za-z]:[\\/]|\\\\|\.json|\.lock|leases' -or $Line.Contains([string]$H.Root) -or $Line.Contains([string]$H.UserProfile)) { $p.Add('The line holds a path or a file name') }
-  if ($Line -match '(?i)\b(EC2|AWS|SSM|CloudFormation|Session Manager)\b|agentbox|agentspace-host|us-west-|m9g|\bi-[0-9a-f]{8,}|\b(running|stopped|stopping|terminated|shutting-down)\b') { $p.Add('The line holds backend text') }
+  if ($Line -match '(?i)\b(EC2|AWS|SSM|CloudFormation|Session Manager)\b|agentbox|agentspace-host|\b(us|eu|ap|ca|sa|me|af|il|mx|cn)-[a-z]+-\d\b|m9g|\bi-[0-9a-f]{8,}|\b(running|stopped|stopping|terminated|shutting-down)\b') { $p.Add('The line holds backend text') }
   , $p
 }
 # A refusal run (exit 1, nothing on stdout, one line on stderr, or with -FileLine the retry lines and one line

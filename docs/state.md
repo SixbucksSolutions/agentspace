@@ -3654,8 +3654,8 @@ format. None is committed.
     skipped.
   - **A file that names `ImageId` is not valid**, as one that names `SshPublicKey`, `HostName`,
     `CaPublicKey` or `HostOs` is not, though its schema does not forbid it: `deploy` sets
-    `ImageId` itself when it creates a stack, from the platform's public parameter, and nothing
-    else may set it. On the box every member of the file is passed, so a file's `ImageId` would be
+    `ImageId` itself when it creates a stack, from the platform's public parameter, and it MUST
+    NOT be set from anywhere else. On the box every member of the file is passed, so a file's `ImageId` would be
     passed twice when the stack is created, and to a live stack at every update, which replaces the
     instance and destroys its disk. The check is operator.md's, step 2 of
     [deploy](operator.md#deploy), with its exact message (dev lead, 2026-11-28, for v1.0-T00,
