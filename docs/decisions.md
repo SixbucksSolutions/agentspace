@@ -146,6 +146,7 @@ line's text after `Status:`, without its full stop.
 - [D106. ItineraryWatch's host is `linux/arm64`](#d106-itinerarywatchs-host-is-linuxarm64): Decided
 - [D107. agentspace's hosts move from us-west-2 to us-east-2, and the old four are torn down](#d107-agentspaces-hosts-move-from-us-west-2-to-us-east-2-and-the-old-four-are-torn-down): Decided
 - [D108. The move to us-east-2 is in v1.0's first turn](#d108-the-move-to-us-east-2-is-in-v10s-first-turn): Decided
+- [D109. ItineraryWatch's repository and board, made clean](#d109-itinerarywatchs-repository-and-board-made-clean): Done
 
 ## The interface
 
@@ -5384,6 +5385,19 @@ unpushed work.
   started now would start a dev lead before Terry has said to lay out v1.0.
 - **Terry's steps it needs**, each walked one at a time when the story reaches it: the us-east-2 VPC
   and subnet in his `stack-parameters.json`, and his sign-ins on each host made again.
+
+### D109. ItineraryWatch's repository and board, made clean
+
+**Done by the architect on Terry's word, 2026-11-28**, which settles D105's repository and board.
+- **The earlier `SixbucksSolutions/ItineraryWatch` was renamed `ItineraryWatch-legacy`**, and
+  nothing in it MAY be read (AGENTS.md, "ItineraryWatch is a clean room").
+- **A fresh `SixbucksSolutions/ItineraryWatch`**, private, holds a README, AGENTS.md, a CLAUDE.md
+  that includes AGENTS.md, and the MIT License, copyright Sixbucks Solutions, LLC. Its checkout is
+  `C:\Projects\ItineraryWatch`.
+- **Its localswim board is `ItineraryWatch`, `0f5ee483-43ae-4600-ab80-bc54f28f87ed`**, made by Bot
+  with Terry's seven lanes (`board create --preset terry`), so a board lease can read an epic's
+  plan from it as Bot (D86). localswim v2 keeps it in its state store with every other board.
+- **Its first epic is not written yet.** Who writes it is the next call.
 
 ## Keys
 

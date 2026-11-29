@@ -54,6 +54,17 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   there, numbered, before or with the change that makes it, and a changed decision MUST say what
   replaced it rather than being deleted.
 
+## ItineraryWatch is a clean room
+
+**Terry, 2026-11-28: ItineraryWatch, v1.0's real project (D105), is a deliberate clean-room start.**
+- **Nothing in `SixbucksSolutions/ItineraryWatch-legacy` MAY be read**, because of the clean-room
+  restrictions: no clone, fetch, browse or search, and none of its code, history, issues, pull
+  requests or runs, by any route, nor through another agent's summary.
+- **Anything else left by the earlier project MUST be ignored**, never read, used or cited: a cloud
+  resource named for it, a folder, a board or a note that predates the fresh
+  `SixbucksSolutions/ItineraryWatch` (D109). ItineraryWatch's own AGENTS.md says the same for its
+  agents.
+
 ## Git: the owning agent has unlimited authority
 
 **Terry, 2026-11-16: the agent owns this repo, with unlimited pre-authorization.** Committing,
