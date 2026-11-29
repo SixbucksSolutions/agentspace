@@ -153,6 +153,7 @@ line's text after `Status:`, without its full stop.
 - [D113. ItineraryWatch's entry in Terry's project list: `itinerarywatch`, approved 2026-11-28, `linux/arm64` alone](#d113-itinerarywatchs-entry-in-terrys-project-list-itinerarywatch-approved-2026-11-28-linuxarm64-alone): Decided
 - [D114. agentspace's and ItineraryWatch's architects talk through two mailboxes on the laptop's message queue](#d114-agentspaces-and-itinerarywatchs-architects-talk-through-two-mailboxes-on-the-laptops-message-queue): Decided
 - [D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening](#d115-itinerarywatchs-v01-t01-is-v10s-first-measured-turn-measured-before-the-samplers-hardening): Decided
+- [D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it](#d116-a-projects-architect-resident-on-its-host-is-covered-by-its-own-lease-for-now-v10s-footprint-design-counts-it): Decided
 
 ## The interface
 
@@ -5573,6 +5574,23 @@ directly communicate? create one queue for IW->AS and a second for the other dir
   footprint per project and Q19's C-class question use.
 - **The record is stopped and fetched before T01's lease is released**, on ItineraryWatch's word
   that T01's work is merged.
+
+### D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it
+
+**Decided, architect, 2026-11-29**, on ItineraryWatch's question after T02 ran 7 agents against
+its plan's 6 (runs/v1.0-itinerarywatch-v01-t01.md, "T02"). Its v0.1 T03 and T04 plans size at `s`
+(4 and 3 agents), which its resident architect makes 5 and 4, and 5 is over `s`.
+- **For ItineraryWatch's v0.1, the architect's own lease covers it (its option c).** The
+  architect holds a lease of size `m` for its whole session (ItineraryWatch's D8). By D66 a smaller
+  lease is placed at once on the larger host, and a host is resized only when no ready lease holds
+  it. So while that lease is held, every turn's host is at least `m`, which holds 8. **The
+  architect's `m` lease MUST stay held through every turn**, and is released last.
+- **Why not (a) or (b) now:** (a), agentspace counting a resident architect itself, is a change to
+  how a plan is counted (D27, D74) and so to the contract; (b), a story standing for the architect in
+  each plan block, would make the plan say something that is not a story. Either belongs in v1.0's
+  design of a footprint per project (D73), which this finding goes to.
+- **What v1.0's design MUST settle:** whether an agent that works on a host for a whole epic, outside
+  any turn's staffing, is counted by the plan, by its own lease, or by agentspace.
 
 ## Keys
 
