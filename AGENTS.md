@@ -14,8 +14,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **Where it stands:** [docs/handoff-v0.12.md](docs/handoff-v0.12.md), the architect's handoff
   after v0.12, final: Terry approved v0.12's epic and 26 stories into Completed on 2026-11-28, and
   v0.12 is installed. **The architect who starts v1.0 (#0053) reads it first; it stands alone**,
-  and its "Start here" and "The scope ahead: v1.0" say what comes next. v1.0 MUST NOT be laid out
-  until Terry says so.
+  and its "Start here" and "The scope ahead: v1.0" say what comes next. v1.0's turns from T01 on
+  MUST NOT be laid out until Terry says so.
+- **Where v1.0 has got to since:** D105 to D112 in [docs/decisions.md](docs/decisions.md), from
+  2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
+  host moves to us-east-2, and the four us-west-2 hosts were torn down (D107). The move runs now as
+  v1.0-T00, one story, E1.0-T00-S01 (#0279), ahead of v1.0's own layout (D111, on Terry's "Yes,
+  clear blocker 1"). **No lease MAY be asked for any project until that story is merged and
+  installed**, since a lease would make or start a host in the old region.
 - **Where v0.12 began:** its design is D91 to D100 in [docs/decisions.md](docs/decisions.md),
   settled 2026-11-26, Terry having taken the architect's recommendation on Q19 to Q23 ("Take all
   five"). Its layout is D101 (Terry: "Lay out v0.12"), changed by D102 to D104 during the release;
