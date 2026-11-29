@@ -1,0 +1,797 @@
+#Requires -Version 7
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# A conformance check under D34 (E1.0-T00-S02, card #0284; D118, #0281): a project's stable alias, kept by the lease
+# CLI's `create`, `renew` and `release`. It enforces docs/state.md, "A project's stable alias" (its name, the owner mark
+# of the architect's rulings P1 and S-MARK, the choice of the lease it copies, its exact bytes, its writers, and
+# a failed write), docs/lease-api.md, "Output" and "The credential", and the order of "Creation, in order", "Renewal"
+# and "Release, and what it leaves". The provisioning run's `place_pending` is in
+# conformance/operator/test-stable-alias-place.ps1.
+#
+# Each case names, in its name, the plant of the dev lead's table it is meant to fail on, as (plant plNN-name), or
+# says (no plant) when it guards a rule the table has no plant for:
+#   pl01-create     create of a ready lease writes no stable alias
+#   pl03-renew      renew does not rewrite the stable alias
+#   pl04-repoint    release of the pointed-at lease, with another ready, leaves it pointing at the released one
+#   pl05-remove     release of the last ready lease leaves the stable file in place
+#   pl06-platform   the name ignores the platform, so two platforms of one project share one file
+#   pl07-arm64-name the linux/arm64 name carries a platform suffix
+#   pl08-by-created the choice takes the newest created_at before the latest expires_at
+#   pl09-tie        the third tie-break takes the least lease ID
+#   pl10-expired    a stored-ready lease past its expires_at is chosen
+#   pl11-fails-command  a failed write makes the lease command fail
+#   pl12-no-warning a failed write prints no stderr warning
+#   pl13-mark       the owner mark is written in another form than S-MARK's
+#   pl14-copy       the copy changes another line than the first two
+#
+# How it works:
+# - Real leases (the flow of 'stab', 'duo', 'swimcoach' and 'blk' below) are made by the program's own `create`, `renew`
+#   and `release`, with the default transport, so that the ProxyCommand line of a lease's alias file names that lease's
+#   own alias (state.md, "The alias file"): a copy that renamed it would show. No AGENTSPACE_PROXY_COMMAND is set.
+#   conformance runs the built CLI, whose only driver is `ec2`, so every ready lease counts (S-DRIVER).
+# - The choices that need an exact order of expiry, creation and ID (the tie-breaks, an expired lease, the platforms
+#   of one project) are made with seeded lease records and hand-written lease alias files, and triggered by
+#   `release` of a `released` record of the same project and platform, which writes the stable alias for that pair and
+#   changes nothing else (state.md, "Release, and what it leaves", step 2; S-RELEASE). A failed copy is made the same way.
+# - The expected bytes are made from the chosen lease's alias file as it is on disk, with its first two lines replaced
+#   (lease-stable-common.ps1), never from a program's output.
+# - The checker functions are proven first on planted values ("The checker" cases), so that no pass below is believed
+#   from a checker that cannot fail.
+# - Every write and delete a check makes calls Assert-ConformancePath at the call. The throwaway home holds all of it.
+#   Nothing connects anywhere, no AWS call is made and no host is started.
+#
+# Run: pwsh -NoProfile -File conformance/lease-cli/test-stable-alias-lease-commands.ps1
+# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
+# Time: about 90 seconds.
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'harness.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
+. (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'provision-standin.ps1')
+. (Join-Path $PSScriptRoot 'lease-platform-common.ps1')
+. (Join-Path $PSScriptRoot 'lease-stable-common.ps1')
+
+$sec = 'state.md#a-projects-stable-alias'
+$utf8 = [Text.UTF8Encoding]::new($false)
+$arm = 'linux/arm64'
+$win = 'windows/amd64'
+
+# --- Helpers of this check -------------------------------------------------------------------------------------------
+
+# A lease CLI command with the default transport: AGENTSPACE_PROXY_COMMAND is removed, so a lease's alias names its own
+# alias in its ProxyCommand line.
+function Invoke-SaLease {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string[]]$Arguments)
+  Invoke-CcLease -Lab $Lab -Arguments $Arguments -EnvVars @{ AGENTSPACE_PROXY_COMMAND = $null }
+}
+
+# A ready create: Run, Doc (the document, only when it passed the schema and is ready), Ok (it did, with exit 0 and
+# nothing on stderr), Id and Alias (empty when not Ok).
+function New-SaReady {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string]$Ttl = '60m')
+  $run = Invoke-SaLease -Lab $Lab -Arguments @('create', '--project', $Project, '--platform', $Platform, '--ttl', $Ttl)
+  $doc = ConvertFrom-CcJson $run.Stdout
+  $ok = [bool]((Test-CcSuccess $run) -and $doc -and $doc['state'] -ceq 'ready')
+  [pscustomobject]@{ Run = $run; Doc = $(if ($ok) { $doc } else { $null }); Ok = $ok; Id = $(if ($ok) { [string]$doc['id'] } else { '' }); Alias = $(if ($ok) { [string]$doc['ssh']['host_alias'] } else { '' }) }
+}
+
+# A run that need not be silent: the problems with its stdout alone (exit 0, one compact lease document that validates, in
+# the state asked for). A command whose stable alias failed still gives exactly this (D118).
+function Get-SaStdoutProblems {
+  param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$State)
+  $p = [System.Collections.Generic.List[string]]::new()
+  if ($Run.ExitCode -ne 0) { $p.Add("Exit $($Run.ExitCode), not 0") }
+  if (-not (Test-ConformanceOneLine $Run.Stdout)) { $p.Add('Stdout is not one line ending in one line feed') }
+  elseif (-not (Test-ConformanceJsonCompact $Run.Stdout.TrimEnd("`n"))) { $p.Add('Stdout is not compact JSON') }
+  if ($Run.Json -isnot [hashtable]) { $p.Add('Stdout is not a JSON document') }
+  elseif (-not (Test-ConformanceSchema -Json $Run.Stdout.TrimEnd("`n") -Schema 'lease.output.schema.json')) { $p.Add('Stdout does not validate against lease.output.schema.json') }
+  elseif ($Run.Json['state'] -cne $State) { $p.Add("The lease is not $State") }
+  return , $p
+}
+
+# Writes a hosts.json: the box (typed, ready) and the records given, validated against its schema, through the home.
+function Set-SaHosts {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string[]]$Records)
+  $box = '{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}'
+  $text = '{"version":0,"hosts":[' + ((@($box) + $Records) -join ',') + ']}' + "`n"
+  if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The check wrote a hosts.json that does not validate against its schema.' }
+  Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
+}
+
+# Removes a file, a folder or a link at a path, checked at the call. A link (a junction) is removed itself, never its target.
+function Remove-SaAt {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Path)
+  # The path itself can be a link, which Assert-ConformancePath refuses to pass through, so its folder is checked and the
+  # name is joined to it.
+  $full = Join-Path (Assert-ConformancePath -ConformanceHome $Lab -Path (Split-Path -Parent $Path)) (Split-Path -Leaf $Path)
+  $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+  if ($null -eq $item) { return }
+  if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.PSIsContainer) { [IO.Directory]::Delete($full) }
+  else { [IO.File]::Delete($full) }
+}
+
+function Write-SaFile {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][byte[]]$Bytes)
+  $full = Assert-ConformancePath -ConformanceHome $Lab -Path $Path
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $Lab -Path (Split-Path -Parent $full)) | Out-Null
+  [IO.File]::WriteAllBytes($full, $Bytes)
+}
+
+# The temporary files of an atomic write: none is left in the ssh folder or in agentspace.d.
+function Get-SaTempFiles($Lab) {
+  @(Get-CcFileNames $Lab.SshDir | Where-Object { $_ -like '*agentspace-tmp*' }) + @(Get-CcFileNames (Get-SaAliasDir $Lab) | Where-Object { $_ -like '*agentspace-tmp*' })
+}
+
+# --- Seeded records and lease alias files ----------------------------------------------------------------------------
+
+function New-SaId([int]$N) { '{0:x8}-0000-4000-8000-{1:x12}' -f $N, $N }
+function New-SaTime([double]$Seconds) { ConvertTo-CcTime ([DateTime]::UtcNow.AddSeconds($Seconds)) }
+
+# A stored lease record of the EC2 driver (or of no driver, with -NoDriver), ready or released.
+function New-SaRecord {
+  param(
+    [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64',
+    [ValidateSet('ready', 'released')][string]$State = 'ready', [string]$CreatedAt, [string]$ExpiresAt, [switch]$NoDriver
+  )
+  $isWin = $Platform -like 'windows/*'
+  $r = [ordered]@{
+    id = $Id; project = $Project; state = $State; platform = $Platform; profile = $(if ($isWin) { 'agent-windows' } else { 'agent-linux' })
+    size = 'm'; ttl_seconds = 3600; created_at = $CreatedAt
+  }
+  if ($State -ceq 'ready') {
+    $r['expires_at'] = $ExpiresAt
+    $r['ssh'] = [ordered]@{ host_alias = "agentspace-$Project-$($Id.Substring(0, 8))"; user = $(if ($isWin) { 'agent' } else { 'ubuntu' }) }
+  } else { $r['released_at'] = (New-SaTime -30) }
+  if (-not $NoDriver) { $r['driver'] = 'ec2' }
+  return $r
+}
+
+# Writes the lease state file with the records, and throws when it does not validate against its schema.
+function Set-SaLeases {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Records)
+  Write-CcState $Lab ([ordered]@{ version = 0; leases = @($Records) })
+  if (-not (Test-CcStateFile $Lab)) { throw 'The check wrote a lease state file that does not validate against its schema.' }
+}
+
+# The text of a lease alias file a check seeds: the lease's owner mark, the Host line, and the rest, which holds a line
+# that names the lease's alias so that a copy of it is told from a copy of another lease's.
+function Get-SaLeaseAliasText {
+  param([Parameter(Mandatory)]$Record, [string]$Rest)
+  $alias = [string]$Record['ssh']['host_alias']
+  if (-not $PSBoundParameters.ContainsKey('Rest')) { $Rest = "  User $($Record['ssh']['user'])`n  ProxyCommand seeded-proxy $alias`n" }
+  return "# agentspace lease $($Record['id']); seeded by a conformance check`nHost $alias`n$Rest"
+}
+
+function Write-SaLeaseAlias {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Record, [string]$Text)
+  if (-not $PSBoundParameters.ContainsKey('Text')) { $Text = Get-SaLeaseAliasText -Record $Record }
+  Write-SaFile -Lab $Lab -Path (Get-CcAliasPath $Lab ([string]$Record['ssh']['host_alias'])) -Bytes $utf8.GetBytes($Text)
+}
+
+# A case starts from nothing: an empty ssh folder and the records given (with the lease alias file of each ready one
+# unless -NoAliasFiles), plus a `released` record of the project and platform that triggers a write. Returns the trigger's ID.
+function Initialize-SaSeed {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Records, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string[]]$NoAliasFor = @())
+  Reset-CcSshDir $Lab
+  $trigger = New-SaRecord -Id (New-SaId 0x7a7a7a) -Project $Project -Platform $Platform -State released -CreatedAt (New-SaTime -7200)
+  Set-SaLeases -Lab $Lab -Records (@($Records) + @($trigger))
+  foreach ($r in $Records) { if ($r['state'] -ceq 'ready' -and $NoAliasFor -cnotcontains $r['id']) { Write-SaLeaseAlias -Lab $Lab -Record $r } }
+  return [string]$trigger['id']
+}
+
+# --- The checker, proven on planted values -----------------------------------------------------------------------------
+# Before any pass is believed, each check function of lease-stable-common.ps1 is shown to fail on a planted value and to
+# pass on the right one. These run on every build.
+
+$srcPlanted = $utf8.GetBytes("# agentspace lease 00000000-0000-4000-8000-000000000001; c`nHost agentspace-p-00000001`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last")
+$goodPlanted = $utf8.GetBytes((Get-SaMarkLine -Project 'p' -Platform $arm) + "`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last")
+Test-Cc "The checker: The bytes check passes a stable alias made as the spec makes it, CR LF line endings and a missing final line feed kept" {
+  $q = Get-SaBytesProblems -Source $srcPlanted -Actual $goodPlanted -Project 'p' -Platform $arm
+  if ($q.Count -ne 0) { return "It reported: $($q -join '; ')." }
+  $true
+}
+foreach ($plant in @(
+    @{ Name = 'the platform written with a dash in the mark'; Text = "# agentspace project alias p linux-arm64; $($script:SaMarkComment)`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'a mark with another comment'; Text = "# agentspace project alias p linux/arm64; another comment`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'the lease''s own first line'; Text = "# agentspace lease 00000000-0000-4000-8000-000000000001; c`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'the lease''s own Host line'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-p-00000001`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last" },
+    @{ Name = 'a ProxyCommand that names the stable alias'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-project.p`r`n  Last" },
+    @{ Name = 'line endings changed to LF'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-project.p`n  User u`n  ProxyCommand x agentspace-p-00000001`n  Last" },
+    @{ Name = 'a final line feed added'; Text = "$(Get-SaMarkLine -Project 'p' -Platform $arm)`nHost agentspace-project.p`n  User u`r`n  ProxyCommand x agentspace-p-00000001`r`n  Last`n" })) {
+  $planted = $utf8.GetBytes($plant.Text)
+  Test-Cc "The checker: The bytes check fails a planted copy with $($plant.Name)" {
+    if ((Get-SaBytesProblems -Source $srcPlanted -Actual $planted -Project 'p' -Platform $arm).Count -eq 0) { return 'It reported nothing.' }
+    $true
+  }
+}
+Test-Cc "The checker: The bytes check fails when there is no stable alias at all" {
+  if ((Get-SaBytesProblems -Source $srcPlanted -Actual $null -Project 'p' -Platform $arm).Count -eq 0) { return 'It reported nothing.' }
+  $true
+}
+Test-Cc "The checker: The names are agentspace-project.<project> for linux/arm64 (the box's is agentspace-project.swimcoach) and agentspace-project.<project>.<os>-<arch> for another platform" {
+  if ((Get-SaStableName -Project 'swimcoach' -Platform $arm) -cne 'agentspace-project.swimcoach') { return 'The box''s name is wrong.' }
+  if ((Get-SaStableName -Project 'agentspace' -Platform $win) -cne 'agentspace-project.agentspace.windows-amd64') { return 'The windows/amd64 name is wrong.' }
+  if ((Get-SaStableName -Project 'p' -Platform 'linux/amd64') -cne 'agentspace-project.p.linux-amd64') { return 'The linux/amd64 name is wrong.' }
+  $true
+}
+Test-Cc "The checker: The owner mark shape accepts the mark of its project and platform" {
+  if (-not (Test-SaMarkLine -Line (Get-SaMarkLine -Project 'p-1' -Platform $win) -Project 'p-1' -Platform $win)) { return 'It rejected a right mark.' }
+  $true
+}
+foreach ($plant in @(
+    @{ Name = 'another project'; Line = (Get-SaMarkLine -Project 'q' -Platform $arm) },
+    @{ Name = 'another platform'; Line = (Get-SaMarkLine -Project 'p' -Platform $win) },
+    @{ Name = 'the platform with a dash'; Line = "# agentspace project alias p linux-arm64; $($script:SaMarkComment)" },
+    @{ Name = 'a lease''s owner mark'; Line = '# agentspace lease 00000000-0000-4000-8000-000000000001; c' },
+    @{ Name = 'a host''s owner mark'; Line = '# agentspace host p; c' },
+    @{ Name = 'a trailing space'; Line = ((Get-SaMarkLine -Project 'p' -Platform $arm) + ' ') },
+    @{ Name = 'no semicolon'; Line = "# agentspace project alias p linux/arm64 $($script:SaMarkComment)" })) {
+  Test-Cc "The checker: The owner mark shape rejects a mark naming $($plant.Name)" {
+    if (Test-SaMarkLine -Line $plant.Line -Project 'p' -Platform $arm) { return 'It accepted a planted mark.' }
+    $true
+  }
+}
+Test-Cc "The checker: The stable set check passes exactly the names expected, each by its mark, and fails an extra, a missing and a misnamed one" {
+  $good = @{ 'agentspace-project.p' = (Get-SaMarkLine -Project 'p' -Platform $arm) }
+  if ((Get-SaStableSetProblems -Stable $good -Expected @('agentspace-project.p')).Count -ne 0) { return 'It rejected the right set.' }
+  if ((Get-SaStableSetProblems -Stable $good -Expected @()).Count -eq 0) { return 'It passed an extra file.' }
+  if ((Get-SaStableSetProblems -Stable @{} -Expected @('agentspace-project.p')).Count -eq 0) { return 'It passed a missing file.' }
+  if ((Get-SaStableSetProblems -Stable @{ 'agentspace-project.q' = (Get-SaMarkLine -Project 'p' -Platform $arm) } -Expected @('agentspace-project.q')).Count -eq 0) { return 'It passed a name that its mark does not give.' }
+  if ((Get-SaStableSetProblems -Stable @{ 'agentspace-project.p' = 'a person''s own file' } -Expected @('agentspace-project.p')).Count -eq 0) { return 'It passed a file with no owner mark.' }
+  $true
+}
+
+# --- The real flows -------------------------------------------------------------------------------------------------
+
+$lab = $null
+$lab2 = $null
+try {
+  $lab = New-ConformanceHome
+  if (-not $lab.CaReady) {
+    Write-ConformanceResult -Name "$sec`: A project's stable alias" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
+  }
+  else {
+    Set-SaHosts -Lab $lab -Records @(
+      (New-LpHostRecord -Project 'stab' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'duo' -InstanceType 'm9g.xlarge'),
+      (New-LpHostRecord -Project 'duo' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
+      (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'))
+    $adir = Get-SaAliasDir $lab
+
+    # ---- create, renew and release of one project's leases ('stab') -----------------------------------------------
+    $stabPath = Get-SaStablePath -Lab $lab -Project 'stab' -Platform $arm
+    $c1 = New-SaReady $lab 'stab' $arm '60m'
+    $c1key = if ($c1.Ok) { (Join-Path (Get-CcLeaseDir $lab $c1.Id) 'id_ed25519').Replace('\', '/').Replace('%', '%%') } else { '' }
+    $c1bytes = Get-SaBytes $stabPath
+    Test-Cc "$sec`: A ready create of the first lease succeeds with exit 0, one document and nothing on stderr (no plant: the stable alias changes no output)" {
+      if ($c1.Ok) { $true } else { "The create gave $(Format-CcRun $c1.Run)" }
+    }
+    Test-Cc "$sec`: A ready create writes the stable alias, a file agentspace-project.<project> in agentspace.d (plant pl01-create)" {
+      if (-not $c1.Ok) { return 'There was no lease.' }
+      if (-not (Test-Path -LiteralPath $stabPath -PathType Leaf)) { return 'There is no stable alias file.' }
+      $true
+    }
+    Test-Cc "$sec`: Its first line is exactly the owner mark, the project and the platform as the record stores it, a semicolon and the fixed comment (plant pl13-mark)" {
+      if ($null -eq $c1bytes) { return 'There is no stable alias file.' }
+      if ((Split-SaBytes $c1bytes).First -cne (Get-SaMarkLine -Project 'stab' -Platform $arm)) { return 'The first line is not the owner mark.' }
+      $true
+    }
+    Test-Cc "$sec`: Its first line matches the owner mark's shape, naming this project and this platform (plant pl13-mark)" {
+      if ($null -eq $c1bytes) { return 'There is no stable alias file.' }
+      if (-not (Test-SaMarkLine -Line (Split-SaBytes $c1bytes).First -Project 'stab' -Platform $arm)) { return 'The first line is not this stable alias''s owner mark.' }
+      $true
+    }
+    Test-Cc "$sec`: Its Host line is Host and the stable name, which is agentspace-project.<project> for linux/arm64 (plants pl06-platform, pl07-arm64-name)" {
+      if ($null -eq $c1bytes) { return 'There is no stable alias file.' }
+      if ((Split-SaBytes $c1bytes).Second -cne 'Host agentspace-project.stab') { return 'The second line is not Host agentspace-project.<project>.' }
+      $true
+    }
+    Test-Cc "$sec`: Every byte after the second line is the lease's alias file's, its ProxyCommand line still naming the lease's own alias (plant pl14-copy)" {
+      if (-not $c1.Ok) { return 'There was no lease.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c1.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $text = $utf8.GetString($c1bytes)
+      if ($text -cnotmatch "(?m)^  ProxyCommand .+ $([regex]::Escape($c1.Alias))\r?$") { return 'The ProxyCommand line does not end with the lease''s own alias.' }
+      $true
+    }
+    $g1 = if ($c1.Ok -and $null -ne $c1bytes) { (Get-CcSshG $stabPath 'agentspace-project.stab') -join "`n" } else { '' }
+    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its user (plant pl14-copy)" {
+      if (-not $g1) { return 'There is no stable alias to read.' }
+      if ($g1 -cnotmatch "(?m)^user $([regex]::Escape([string]$c1.Doc['ssh']['user']))\s*`$") { return 'The user is not the lease''s.' }
+      $true
+    }
+    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its key (plant pl14-copy)" {
+      if (-not $g1) { return 'There is no stable alias to read.' }
+      if ($g1 -inotmatch "(?m)^identityfile .*$([regex]::Escape($c1key))\s*$") { return 'The identity file is not the lease''s key.' }
+      $true
+    }
+    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its ProxyCommand names the lease's own alias, never the stable name (plant pl14-copy)" {
+      if (-not $g1) { return 'There is no stable alias to read.' }
+      if ($g1 -cnotmatch "(?m)^proxycommand .+ $([regex]::Escape($c1.Alias))\s*`$") { return 'ssh -G does not show a ProxyCommand ending with the lease''s alias.' }
+      $true
+    }
+    Test-Cc "$sec`: agentspace.d holds the lease's alias file and the stable alias, and no other file; no temporary file is left (no plant: P11 b, the exact listing)" {
+      if (-not $c1.Ok) { return 'There was no lease.' }
+      $q = Get-SaListingProblems -Lab $lab -LeaseAliases @($c1.Alias) -StableNames @('agentspace-project.stab')
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      if ((Get-SaTempFiles $lab).Count -gt 0) { return 'A temporary file is left.' }
+      $true
+    }
+    Test-Cc "$sec`: The lease's document and record are the contract's: the document and the state file validate against their schemas, so the lease gains no member (no plant)" {
+      if (-not $c1.Ok) { return 'There was no lease.' }
+      if (-not (Test-CcStateFile $lab)) { return 'The state file does not validate against its schema.' }
+      $rec = Get-CcRecord $lab $c1.Id
+      if ($null -eq $rec) { return 'There is no stored record.' }
+      # The record holds the driver's name and the document does not (lease-api.md, "Fields"); no other member differs.
+      $docKeys = @($c1.Doc.Keys)
+      $recKeys = @($rec.Keys)
+      if (@($recKeys | Where-Object { $docKeys -cnotcontains $_ -and $_ -cne 'driver' }).Count -gt 0) { return 'The stored record holds a member that is neither the document''s nor the driver.' }
+      if (@($docKeys | Where-Object { $recKeys -cnotcontains $_ }).Count -gt 0) { return 'The document holds a member the stored record does not.' }
+      $true
+    }
+
+    # A second lease that expires later takes the stable alias; a third that expires earlier but was made last does not.
+    $c2 = New-SaReady $lab 'stab' $arm '120m'
+    Test-Cc "$sec`: A second ready create that expires later moves the stable alias to its lease, a copy of its alias file (plant pl01-create)" {
+      if (-not ($c1.Ok -and $c2.Ok)) { return 'The leases were not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c2.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: Two leases of one project and platform have one stable alias between them: agentspace.d holds their two alias files and one stable file (plant pl06-platform)" {
+      if (-not ($c1.Ok -and $c2.Ok)) { return 'The leases were not made.' }
+      $q = Get-SaListingProblems -Lab $lab -LeaseAliases @($c1.Alias, $c2.Alias) -StableNames @('agentspace-project.stab')
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $c3 = New-SaReady $lab 'stab' $arm '30m'
+    Test-Cc "$sec`: The choice is the latest expires_at, not the newest created_at: a third lease made last that expires first leaves the stable alias on the second (plant pl08-by-created)" {
+      if (-not ($c2.Ok -and $c3.Ok)) { return 'The leases were not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c2.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $r1 = if ($c1.Ok) { Invoke-SaLease $lab @('renew', $c1.Id, '--ttl', '240m') } else { $null }
+    Test-Cc "$sec`: A renew succeeds with exit 0, one document and nothing on stderr, as it does without a stable alias (no plant: the stable alias changes no output)" {
+      if ($null -eq $r1) { return 'There was no lease to renew.' }
+      if (Test-CcSuccess $r1) { $true } else { "The renew gave $(Format-CcRun $r1)" }
+    }
+    Test-Cc "$sec`: A renew to a later expiry than the others rewrites the stable alias to its lease (plant pl03-renew)" {
+      if ($null -eq $r1 -or -not (Test-CcSuccess $r1)) { return 'The renew did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c1.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $r2 = if ($c1.Ok) { Invoke-SaLease $lab @('renew', $c1.Id, '--ttl', '5m') } else { $null }
+    Test-Cc "$sec`: A renew to an earlier expiry moves the stable alias back to the lease that now expires last (plant pl03-renew)" {
+      if ($null -eq $r2 -or -not (Test-CcSuccess $r2)) { return 'The renew did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c2.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $r3 = if ($c1.Ok) { Invoke-SaLease $lab @('renew', $c1.Id, '--ttl', '240m') } else { $null }
+    Test-Cc "$sec`: A renew back to a later expiry than the others points the stable alias at its lease again, the setup of the release below (plant pl03-renew)" {
+      if ($null -eq $r3 -or -not (Test-CcSuccess $r3)) { return 'The renew did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c1.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $rel1 = if ($c1.Ok) { Invoke-SaLease $lab @('release', $c1.Id) } else { $null }
+    Test-Cc "$sec`: A release of the lease the stable alias points at, with others ready, succeeds with exit 0, one document and nothing on stderr (no plant)" {
+      if ($null -eq $rel1) { return 'There was no lease to release.' }
+      if (-not (Test-CcSuccess $rel1)) { return "The release gave $(Format-CcRun $rel1)" }
+      $true
+    }
+    Test-Cc "$sec`: A release of the lease the stable alias points at, with another ready, repoints it to the ready lease that expires last, and no byte of it names the released lease (plant pl04-repoint)" {
+      if (-not $c2.Ok -or $null -eq $rel1) { return 'The leases were not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c2.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      if ($utf8.GetString((Get-SaBytes $stabPath)).Contains($c1.Alias)) { return 'The stable alias still names the released lease.' }
+      $true
+    }
+    $rel2 = if ($c2.Ok) { Invoke-SaLease $lab @('release', $c2.Id) } else { $null }
+    Test-Cc "$sec`: A release of the pointed-at lease again repoints the stable alias to the one lease left ready (plant pl04-repoint)" {
+      if ($null -eq $rel2 -or -not (Test-CcSuccess $rel2)) { return 'The release did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c3.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $thereBefore = Test-Path -LiteralPath $stabPath -PathType Leaf
+    $rel3 = if ($c3.Ok) { Invoke-SaLease $lab @('release', $c3.Id) } else { $null }
+    Test-Cc "$sec`: A release of the last ready lease of the project and platform removes the stable alias that was there (plant pl05-remove)" {
+      if (-not $thereBefore) { return 'Setup: there was no stable alias before the release, so its absence afterwards shows nothing.' }
+      if ($null -eq $rel3 -or -not (Test-CcSuccess $rel3)) { return 'The release did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId ''
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: With no lease left, agentspace.d holds no file at all (plant pl05-remove)" {
+      if (-not $thereBefore) { return 'Setup: there was no stable alias before the release, so its absence afterwards shows nothing.' }
+      if ($null -eq $rel3) { return 'There was no lease to release.' }
+      $left = @(Get-CcFileNames $adir)
+      if ($left.Count -ne 0) { return "agentspace.d holds $($left.Count) files." }
+      $true
+    }
+
+    # ---- No other command writes it (S-RETIRE; D118): get and list leave it as it is, and a renew repairs it -----
+    $c4 = New-SaReady $lab 'stab' $arm '60m'
+    $c4there = Test-Path -LiteralPath $stabPath -PathType Leaf
+    if ($c4.Ok) { Remove-SaAt -Lab $lab -Path $stabPath }
+    $gx = if ($c4.Ok) { Invoke-SaLease $lab @('get', $c4.Id) } else { $null }
+    $lx = if ($c4.Ok) { Invoke-SaLease $lab @('list') } else { $null }
+    Test-Cc "$sec`: get and list never write the stable alias, nor remove it: with the file deleted by a person, they leave it absent (no plant: only the four writers write it)" {
+      if (-not $c4.Ok -or $null -eq $gx -or $null -eq $lx) { return 'Setup: the lease or the commands are missing.' }
+      if (-not $c4there) { return 'Setup: the create wrote no stable alias for a person to delete, so its absence afterwards shows nothing.' }
+      if (-not (Test-CcSuccess $gx) -or -not (Test-CcSuccess $lx 'lease-list.output.schema.json')) { return 'Setup: get or list did not succeed.' }
+      if (Test-Path -LiteralPath $stabPath) { return 'A stable alias was written by get or list.' }
+      $true
+    }
+    $r4 = if ($c4.Ok) { Invoke-SaLease $lab @('renew', $c4.Id) } else { $null }
+    Test-Cc "$sec`: The next renew repairs a stable alias that was deleted: it writes it again, a copy of the lease's alias file (plant pl03-renew)" {
+      if ($null -eq $r4 -or -not (Test-CcSuccess $r4)) { return 'The renew did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c4.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    if ($c4.Ok) { [void](Invoke-SaLease $lab @('release', $c4.Id)) }
+
+    # ---- Two platforms of one project: two files ('duo') ------------------------------------------------------------
+    $duoArm = Get-SaStablePath -Lab $lab -Project 'duo' -Platform $arm
+    $duoWin = Get-SaStablePath -Lab $lab -Project 'duo' -Platform $win
+    $d1 = New-SaReady $lab 'duo' $arm '60m'
+    $d2 = New-SaReady $lab 'duo' $win '60m'
+    Test-Cc "$sec`: A project with a ready lease on each of two platforms has two stable aliases, agentspace-project.<project> and agentspace-project.<project>.windows-amd64, and no other file (plants pl06-platform, pl07-arm64-name)" {
+      if (-not ($d1.Ok -and $d2.Ok)) { return 'The leases were not made.' }
+      $q = Get-SaListingProblems -Lab $lab -LeaseAliases @($d1.Alias, $d2.Alias) -StableNames @('agentspace-project.duo', 'agentspace-project.duo.windows-amd64')
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: The linux/arm64 stable alias is a copy of the linux/arm64 lease's alias file, marked linux/arm64 (plant pl06-platform)" {
+      if (-not ($d1.Ok -and $d2.Ok)) { return 'The leases were not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'duo' -Platform $arm -LeaseId $d1.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: The windows/amd64 stable alias is a copy of the windows/amd64 lease's alias file, marked windows/amd64, its Host line agentspace-project.<project>.windows-amd64 (plant pl06-platform)" {
+      if (-not ($d1.Ok -and $d2.Ok)) { return 'The leases were not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'duo' -Platform $win -LeaseId $d2.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $winThere = Test-Path -LiteralPath $duoWin -PathType Leaf
+    $drel = if ($d2.Ok) { Invoke-SaLease $lab @('release', $d2.Id) } else { $null }
+    Test-Cc "$sec`: A release of the last windows/amd64 lease removes that platform's stable alias alone (plants pl05-remove, pl06-platform)" {
+      if (-not $winThere) { return 'Setup: there was no windows/amd64 stable alias before the release, so its absence afterwards shows nothing.' }
+      if ($null -eq $drel -or -not (Test-CcSuccess $drel)) { return 'The release did not succeed.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'duo' -Platform $win -LeaseId ''
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: The linux/arm64 stable alias of the same project is left as it was by that release (plant pl06-platform)" {
+      if (-not $d1.Ok) { return 'The lease was not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'duo' -Platform $arm -LeaseId $d1.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    if ($d1.Ok) { [void](Invoke-SaLease $lab @('release', $d1.Id)) }
+
+    # ---- The box: swimcoach ---------------------------------------------------------------------------------------
+    $boxPath = Get-SaStablePath -Lab $lab -Project 'swimcoach' -Platform $arm
+    $b1 = New-SaReady $lab 'swimcoach' $arm '60m'
+    Test-Cc "$sec`: The box's stable alias is agentspace-project.swimcoach, with no platform in its name, marked swimcoach linux/arm64 (plant pl07-arm64-name)" {
+      if (-not $b1.Ok) { return 'The lease was not made.' }
+      if (-not (Test-Path -LiteralPath $boxPath -PathType Leaf)) { return 'There is no agentspace-project.swimcoach.' }
+      if (-not (Test-SaMarkLine -Line (Split-SaBytes (Get-SaBytes $boxPath)).First -Project 'swimcoach' -Platform $arm)) { return 'Its first line is not the owner mark of swimcoach on linux/arm64.' }
+      $true
+    }
+    Test-Cc "$sec`: The box's stable alias is a copy of the box lease's alias file, with its first two lines replaced and the box's own key lines kept (plant pl14-copy)" {
+      if (-not $b1.Ok) { return 'The lease was not made.' }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'swimcoach' -Platform $arm -LeaseId $b1.Id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      if ($utf8.GetString((Get-SaBytes $boxPath)) -cnotmatch '(?m)^  HostKeyAlias agentspace\r?$') { return 'The box''s HostKeyAlias line is not kept.' }
+      $true
+    }
+    if ($b1.Ok) { [void](Invoke-SaLease $lab @('release', $b1.Id)) }
+
+    # ---- A failed write fails no lease command, and says so on stderr ('blk') ------------------------------------------
+    $blkPath = Get-SaStablePath -Lab $lab -Project 'blk' -Platform $arm
+    $person = $utf8.GetBytes("# my own alias for this project`nHost agentspace-project.blk`n  User me`n")
+    Write-SaFile -Lab $lab -Path $blkPath -Bytes $person
+    $w1run = Invoke-SaLease $lab @('create', '--project', 'blk', '--platform', $arm, '--ttl', '60m')
+    $w1doc = $w1run.Json
+    $w1id = if ($w1doc -is [hashtable]) { [string]$w1doc['id'] } else { '' }
+    $wantCreate = Get-SaWarning -Sub create -Project 'blk' -Platform $arm -Why $script:SaWhyForeign
+    Test-Cc "$sec`: A create whose stable alias cannot be written (a person's file is at its place) still exits 0 with one valid ready lease on stdout (plant pl11-fails-command)" {
+      $q = Get-SaStdoutProblems -Run $w1run -State 'ready'
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: The lease that create printed is stored ready, with its alias file, as it is without the failure (plant pl11-fails-command)" {
+      if (-not $w1id -or $w1id -cnotmatch '\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z') { return 'There was no lease ID.' }
+      $rec = Get-CcRecord $lab $w1id
+      if ($null -eq $rec -or $rec['state'] -cne 'ready') { return 'The lease is not stored ready.' }
+      if (-not (Test-Path -LiteralPath (Get-CcAliasPath $lab ([string]$w1doc['ssh']['host_alias'])) -PathType Leaf)) { return 'The lease has no alias file.' }
+      $true
+    }
+    Test-Cc "$sec`: A failed write of the stable alias prints exactly one warning line to stderr, the words of S-WARN with the foreign file's reason, and nothing else (plant pl12-no-warning)" {
+      $got = $utf8.GetString($w1run.StderrBytes)
+      if ($got -cne $wantCreate) { return "Stderr is $($w1run.StderrBytes.Length) bytes, not the one line." }
+      $true
+    }
+    Test-Cc "$sec`: The warning names no path, no user name, no lease ID and no lease alias (plant pl12-no-warning)" {
+      $got = $utf8.GetString($w1run.StderrBytes)
+      if (-not $got) { return 'There was no warning.' }
+      if ($got -match '[A-Za-z]:[\\/]' -or $got.Contains($lab.Root) -or ($env:USERNAME -and $got.Contains($env:USERNAME))) { return 'The warning holds a path or the user name.' }
+      if ($w1id -and ($got.Contains($w1id) -or $got.Contains([string]$w1doc['ssh']['host_alias']))) { return 'The warning names the lease.' }
+      $true
+    }
+    Test-Cc "$sec`: A person's file at the stable alias's place is left byte for byte as it was, never replaced or removed (no plant: state.md, step 2 of a write)" {
+      if (-not (Test-SaBytesEqual (Get-SaBytes $blkPath) $person)) { return 'The file changed or is gone.' }
+      $true
+    }
+    $w2run = if ($w1id) { Invoke-SaLease $lab @('renew', $w1id) } else { $null }
+    Test-Cc "$sec`: A renew whose stable alias cannot be written exits 0 with one valid ready lease, and exactly the warning line, named renew (plants pl11-fails-command, pl12-no-warning)" {
+      if ($null -eq $w2run) { return 'There was no lease.' }
+      $q = Get-SaStdoutProblems -Run $w2run -State 'ready'
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      if ($utf8.GetString($w2run.StderrBytes) -cne (Get-SaWarning -Sub renew -Project 'blk' -Platform $arm -Why $script:SaWhyForeign)) { return 'Stderr is not the one warning line.' }
+      $true
+    }
+    Remove-SaAt -Lab $lab -Path $blkPath
+    $w3run = if ($w1id) { Invoke-SaLease $lab @('renew', $w1id) } else { $null }
+    Test-Cc "$sec`: Once the person moves the file, the next renew repairs the stable alias, silently: a copy of the lease's alias file, nothing on stderr (plant pl03-renew)" {
+      if ($null -eq $w3run -or -not (Test-CcSuccess $w3run)) { return "The renew gave $(Format-CcRun $w3run)" }
+      $q = Get-SaCopyProblems -Lab $lab -Project 'blk' -Platform $arm -LeaseId $w1id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    # A folder at its place.
+    Remove-SaAt -Lab $lab -Path $blkPath
+    New-Item -ItemType Directory -Path (Assert-ConformancePath -ConformanceHome $lab -Path $blkPath) | Out-Null
+    $w4run = if ($w1id) { Invoke-SaLease $lab @('renew', $w1id) } else { $null }
+    Test-Cc "$sec`: A folder at the stable alias's place fails the write, which is reported as a thing that is not a file, and the renew still succeeds (plants pl11-fails-command, pl12-no-warning)" {
+      if ($null -eq $w4run) { return 'There was no lease.' }
+      $q = Get-SaStdoutProblems -Run $w4run -State 'ready'
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      if ($utf8.GetString($w4run.StderrBytes) -cne (Get-SaWarning -Sub renew -Project 'blk' -Platform $arm -Why $script:SaWhyNotFile)) { return 'Stderr is not the one warning line.' }
+      $true
+    }
+    Test-Cc "$sec`: The folder is never replaced or removed: it is still a folder, and empty (no plant: state.md, step 2 of a write)" {
+      if (-not (Test-Path -LiteralPath $blkPath -PathType Container)) { return 'The folder is gone or is not a folder.' }
+      if (@(Get-ChildItem -LiteralPath $blkPath -Force).Count -ne 0) { return 'The folder was written into.' }
+      $true
+    }
+    # A link at its place: a junction to a folder inside the throwaway home.
+    Remove-SaAt -Lab $lab -Path $blkPath
+    $jtarget = Join-Path $lab.Root 'jtarget'
+    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $jtarget) | Out-Null
+    $junction = $false
+    try { New-Item -ItemType Junction -Path (Assert-ConformancePath -ConformanceHome $lab -Path $blkPath) -Target (Assert-ConformancePath -ConformanceHome $lab -Path $jtarget) | Out-Null; $junction = $true } catch { }
+    if ($junction) {
+      $w5run = if ($w1id) { Invoke-SaLease $lab @('renew', $w1id) } else { $null }
+      Test-Cc "$sec`: A link (a junction) at the stable alias's place fails the write as a thing that is not a file, and the renew still succeeds (plants pl11-fails-command, pl12-no-warning)" {
+        if ($null -eq $w5run) { return 'There was no lease.' }
+        $q = Get-SaStdoutProblems -Run $w5run -State 'ready'
+        if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+        if ($utf8.GetString($w5run.StderrBytes) -cne (Get-SaWarning -Sub renew -Project 'blk' -Platform $arm -Why $script:SaWhyNotFile)) { return 'Stderr is not the one warning line.' }
+        $true
+      }
+      Test-Cc "$sec`: The link is never followed, replaced or removed: it is still a link, and its target is empty (no plant: state.md, step 2 of a write)" {
+        $item = Get-Item -LiteralPath $blkPath -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { return 'The link is gone or is not a link.' }
+        if (@(Get-ChildItem -LiteralPath $jtarget -Force).Count -ne 0) { return 'The link was followed and its target written into.' }
+        $true
+      }
+    }
+    else {
+      Write-ConformanceResult -Name "$sec`: A link (a junction) at the stable alias's place fails the write as a thing that is not a file" -Status SKIPPED -Reason 'No junction could be made in the throwaway home.'
+    }
+    if ($junction) { Remove-SaAt -Lab $lab -Path $blkPath }
+    # A release, which has no lease left to point at, MUST NOT remove a person's file either.
+    Write-SaFile -Lab $lab -Path $blkPath -Bytes $person
+    $w6run = if ($w1id) { Invoke-SaLease $lab @('release', $w1id) } else { $null }
+    Test-Cc "$sec`: A release that cannot update the stable alias exits 0 with the released lease on stdout, and exactly the warning line, named release (plants pl11-fails-command, pl12-no-warning)" {
+      if ($null -eq $w6run) { return 'There was no lease.' }
+      $q = Get-SaStdoutProblems -Run $w6run -State 'released'
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      if ($utf8.GetString($w6run.StderrBytes) -cne (Get-SaWarning -Sub release -Project 'blk' -Platform $arm -Why $script:SaWhyForeign)) { return 'Stderr is not the one warning line.' }
+      $true
+    }
+    Test-Cc "$sec`: A person's file at the stable alias's place is not removed by the release of the last lease either (no plant: state.md, steps 2 and 3 of a write)" {
+      if (-not (Test-SaBytesEqual (Get-SaBytes $blkPath) $person)) { return 'The file changed or is gone.' }
+      $true
+    }
+    Test-Cc "$sec`: A failed write leaves no temporary file behind (no plant: state.md, a write is atomic)" {
+      if ((Get-SaTempFiles $lab).Count -gt 0) { return 'A temporary file is left.' }
+      $true
+    }
+
+    # ---- Seeded choices, triggered by a release of a released record --------------------------------------------------
+    $lab2 = New-ConformanceHome
+    $s = $null
+    function Invoke-SaTrigger {
+      param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id)
+      Invoke-SaLease $Lab @('release', $Id)
+    }
+    $T0 = 7200   # seconds a seeded lease was made before now
+
+    # S1: the latest expires_at wins over the newest created_at.
+    $A = New-SaRecord -Id (New-SaId 0x101) -Project 'tie' -CreatedAt (New-SaTime (-$T0)) -ExpiresAt (New-SaTime 7200)
+    $B = New-SaRecord -Id (New-SaId 0x102) -Project 'tie' -CreatedAt (New-SaTime -300) -ExpiresAt (New-SaTime 3600)
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($A, $B) -Project 'tie'
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: Of two ready leases, the one that expires last is chosen though the other was made later (plant pl08-by-created)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'tie' -Platform $arm -LeaseId $A.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+
+    # S2: equal expires_at, the newest created_at wins.
+    $exp = New-SaTime 5400
+    $A = New-SaRecord -Id (New-SaId 0x201) -Project 'tie' -CreatedAt (New-SaTime -600) -ExpiresAt $exp
+    $B = New-SaRecord -Id (New-SaId 0x202) -Project 'tie' -CreatedAt (New-SaTime -900) -ExpiresAt $exp
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($B, $A) -Project 'tie'
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: Of two ready leases that expire at the same second, the one with the newest created_at is chosen, whatever their order in the state file (no plant: D118's second tie-break)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'tie' -Platform $arm -LeaseId $A.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+
+    # S3: equal expires_at and created_at, the greatest ID wins, in either order in the file.
+    $exp = New-SaTime 5400
+    $crt = New-SaTime -600
+    foreach ($order in 'the lesser ID first', 'the greater ID first') {
+      $lo = New-SaRecord -Id (New-SaId 0x301) -Project 'tie' -CreatedAt $crt -ExpiresAt $exp
+      $hi = New-SaRecord -Id (New-SaId 0x302) -Project 'tie' -CreatedAt $crt -ExpiresAt $exp
+      $records = if ($order -like '*lesser*') { @($lo, $hi) } else { @($hi, $lo) }
+      $trig = Initialize-SaSeed -Lab $lab2 -Records $records -Project 'tie'
+      $run = Invoke-SaTrigger $lab2 $trig
+      Test-Cc "$sec`: Of two ready leases with the same expires_at and created_at, the one whose ID is the greatest is chosen, with $order in the state file (plant pl09-tie)" {
+        if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+        $q = Get-SaCopyProblems -Lab $lab2 -Project 'tie' -Platform $arm -LeaseId $hi.id
+        if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+        $true
+      }
+    }
+
+    # S4: a lease stored ready past its expires_at is not chosen; with none left, a stable alias that was there goes.
+    $E1 = New-SaRecord -Id (New-SaId 0x401) -Project 'exp' -CreatedAt (New-SaTime -9000) -ExpiresAt (New-SaTime -60)
+    $E2 = New-SaRecord -Id (New-SaId 0x402) -Project 'exp' -CreatedAt (New-SaTime -8000) -ExpiresAt (New-SaTime -30)
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($E1, $E2) -Project 'exp'
+    $stalePath = Get-SaStablePath -Lab $lab2 -Project 'exp' -Platform $arm
+    $stale = (Get-SaMarkLine -Project 'exp' -Platform $arm) + "`nHost agentspace-project.exp`n  User stale`n"
+    Write-SaFile -Lab $lab2 -Path $stalePath -Bytes $utf8.GetBytes($stale)
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: When every lease stored ready is past its expires_at, none is chosen and the stable alias that was there is removed (plant pl10-expired)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'exp' -Platform $arm -LeaseId ''
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    # With one expired lease whose expiry is the latest and one live: the live one is chosen. The expired one cannot have the
+    # later expiry, so the check is that it is skipped when it is the only one of its project and platform with an alias file.
+    $E3 = New-SaRecord -Id (New-SaId 0x403) -Project 'exp' -CreatedAt (New-SaTime -9000) -ExpiresAt (New-SaTime -60)
+    $L3 = New-SaRecord -Id (New-SaId 0x404) -Project 'exp' -CreatedAt (New-SaTime -8000) -ExpiresAt (New-SaTime 600)
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($E3, $L3) -Project 'exp'
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (plant pl10-expired)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'exp' -Platform $arm -LeaseId $L3.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+
+    # S5: another project's lease and another platform's lease of the project are never chosen.
+    $XA = New-SaRecord -Id (New-SaId 0x501) -Project 'iso' -Platform $arm -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
+    $XW = New-SaRecord -Id (New-SaId 0x502) -Project 'iso' -Platform $win -CreatedAt (New-SaTime -500) -ExpiresAt (New-SaTime 7000)
+    $YA = New-SaRecord -Id (New-SaId 0x503) -Project 'other' -Platform $arm -CreatedAt (New-SaTime -400) -ExpiresAt (New-SaTime 9000)
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso'
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant pl06-platform)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $arm -LeaseId $XA.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "$sec`: A write for one project and platform makes no other stable alias: only agentspace-project.<project> is in agentspace.d beside the lease aliases (plant pl06-platform)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaListingProblems -Lab $lab2 -LeaseAliases @([string]$XA.ssh.host_alias, [string]$XW.ssh.host_alias, [string]$YA.ssh.host_alias) -StableNames @('agentspace-project.iso')
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+    $trigW = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso' -Platform $win
+    $run = Invoke-SaTrigger $lab2 $trigW
+    Test-Cc "$sec`: The windows/amd64 stable alias is agentspace-project.<project>.windows-amd64, a copy of the windows/amd64 lease, whichever other leases expire later (plants pl06-platform, pl07-arm64-name)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $win -LeaseId $XW.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+
+    # S6: a stored ready record with no driver is the v0 default driver's, and counts.
+    $ND = New-SaRecord -Id (New-SaId 0x601) -Project 'nodrv' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 7000) -NoDriver
+    $WD = New-SaRecord -Id (New-SaId 0x602) -Project 'nodrv' -CreatedAt (New-SaTime -500) -ExpiresAt (New-SaTime 3600)
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($ND, $WD) -Project 'nodrv'
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: A lease stored ready with no driver counts as a lease of the EC2 driver, and is chosen when it expires last (no plant: S-DRIVER)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'nodrv' -Platform $arm -LeaseId $ND.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+
+    # S7: line endings and a missing final line feed are kept byte for byte.
+    $CR = New-SaRecord -Id (New-SaId 0x701) -Project 'crlf' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
+    $trig = Initialize-SaSeed -Lab $lab2 -Records @($CR) -Project 'crlf'
+    Write-SaLeaseAlias -Lab $lab2 -Record $CR -Text (Get-SaLeaseAliasText -Record $CR -Rest "  User ubuntu`r`n  ProxyCommand seeded-proxy $($CR.ssh.host_alias)`r`n`t# a tab, and no final line ending")
+    $run = Invoke-SaTrigger $lab2 $trig
+    Test-Cc "$sec`: Every byte after the second line is kept: CR LF line endings, a tab and a missing final line feed (plant pl14-copy)" {
+      if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
+      $q = Get-SaCopyProblems -Lab $lab2 -Project 'crlf' -Platform $arm -LeaseId $CR.id
+      if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+      $true
+    }
+
+    # S8: the lease's alias file cannot be copied: the stable alias stays as it was, and the command says so.
+    $stalePrev = (Get-SaMarkLine -Project 'cp' -Platform $arm) + "`nHost agentspace-project.cp`n  User earlier`n"
+    $copyCases = @(
+      @{ Name = 'is missing'; Mutate = { param($lab, $rec) } ; NoAlias = $true },
+      @{ Name = 'does not have the Host line second'; Mutate = { param($lab, $rec) Write-SaLeaseAlias -Lab $lab -Record $rec -Text "# agentspace lease $($rec['id']); seeded`n  User ubuntu`nHost $($rec['ssh']['host_alias'])`n" }; NoAlias = $false },
+      @{ Name = 'has another lease''s owner mark'; Mutate = { param($lab, $rec) Write-SaLeaseAlias -Lab $lab -Record $rec -Text "# agentspace lease $(New-SaId 0x888); seeded`nHost $($rec['ssh']['host_alias'])`n  User ubuntu`n" }; NoAlias = $false })
+    foreach ($cc in $copyCases) {
+      $CP = New-SaRecord -Id (New-SaId 0x801) -Project 'cp' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
+      $trig = Initialize-SaSeed -Lab $lab2 -Records @($CP) -Project 'cp' -NoAliasFor $(if ($cc.NoAlias) { @($CP['id']) } else { @() })
+      & $cc.Mutate $lab2 $CP
+      $cpPath = Get-SaStablePath -Lab $lab2 -Project 'cp' -Platform $arm
+      Write-SaFile -Lab $lab2 -Path $cpPath -Bytes $utf8.GetBytes($stalePrev)
+      $run = Invoke-SaTrigger $lab2 $trig
+      Test-Cc "$sec`: When the alias file of the lease it would point at $($cc.Name), the release still exits 0 with the released lease and prints exactly the warning line with the copy reason (plants pl11-fails-command, pl12-no-warning)" {
+        $q = Get-SaStdoutProblems -Run $run -State 'released'
+        if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+        if ($utf8.GetString($run.StderrBytes) -cne (Get-SaWarning -Sub release -Project 'cp' -Platform $arm -Why $script:SaWhyCopy)) { return 'Stderr is not the one warning line.' }
+        $true
+      }
+      Test-Cc "$sec`: When the alias file of the lease it would point at $($cc.Name), the stable alias stays as it was, byte for byte (no plant: state.md, a failed write changes nothing)" {
+        if (-not (Test-SaBytesEqual (Get-SaBytes $cpPath) $utf8.GetBytes($stalePrev))) { return 'The stable alias changed or is gone.' }
+        $true
+      }
+    }
+
+    # S9: a file at its place that is not this stable alias's, by its first line.
+    $foreignCases = @(
+      @{ Name = 'another project''s stable alias mark'; Text = "$(Get-SaMarkLine -Project 'someoneelse' -Platform $arm)`nHost x`n" },
+      @{ Name = 'the same project''s stable alias mark for another platform'; Text = "$(Get-SaMarkLine -Project 'fg' -Platform $win)`nHost x`n" },
+      @{ Name = 'a lease''s owner mark'; Text = "# agentspace lease $(New-SaId 0x999); a lease's file`nHost x`n" },
+      @{ Name = 'a host''s owner mark'; Text = "# agentspace host fg; a host's file`nHost x`n" },
+      @{ Name = 'no owner mark'; Text = "Host agentspace-project.fg`n  User me`n" })
+    foreach ($fc in $foreignCases) {
+      $FG = New-SaRecord -Id (New-SaId 0x901) -Project 'fg' -CreatedAt (New-SaTime -600) -ExpiresAt (New-SaTime 3600)
+      $trig = Initialize-SaSeed -Lab $lab2 -Records @($FG) -Project 'fg'
+      $fgPath = Get-SaStablePath -Lab $lab2 -Project 'fg' -Platform $arm
+      $fgBytes = $utf8.GetBytes($fc.Text)
+      Write-SaFile -Lab $lab2 -Path $fgPath -Bytes $fgBytes
+      $run = Invoke-SaTrigger $lab2 $trig
+      Test-Cc "$sec`: A file at the stable alias's place whose first line is $($fc.Name) fails the write: the release still exits 0 and prints exactly the warning line with the foreign-file reason (plants pl11-fails-command, pl12-no-warning)" {
+        $q = Get-SaStdoutProblems -Run $run -State 'released'
+        if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
+        if ($utf8.GetString($run.StderrBytes) -cne (Get-SaWarning -Sub release -Project 'fg' -Platform $arm -Why $script:SaWhyForeign)) { return 'Stderr is not the one warning line.' }
+        $true
+      }
+      Test-Cc "$sec`: A file at the stable alias's place whose first line is $($fc.Name) is left as it was, byte for byte (no plant: state.md, step 2 of a write)" {
+        if (-not (Test-SaBytesEqual (Get-SaBytes $fgPath) $fgBytes)) { return 'The file changed or is gone.' }
+        $true
+      }
+    }
+  }
+}
+catch {
+  Write-ConformanceResult -Name 'No unexpected error in test-stable-alias-lease-commands' -Status FAIL -Reason ("It threw: " + ((ConvertTo-ConformanceMasked $_.Exception.Message) -replace '\s+', ' ') + " at line $($_.InvocationInfo.ScriptLineNumber)")
+}
+finally {
+  if ($lab2) { Remove-ConformanceHome -ConformanceHome $lab2 }
+  if ($lab) { Remove-ConformanceHome -ConformanceHome $lab }
+}
+Exit-ConformanceRun

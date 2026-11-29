@@ -1,0 +1,394 @@
+//! A project's stable alias, as `create`, `renew` and `release` keep it (E1.0-T00-S02, #0284;
+//! docs/state.md, "A project's stable alias"; lease-api.md, Output and The credential; D118; the
+//! architect's ruling P11 for v1.0-T00b, which takes pins S-DRIVER, S-RELEASE, S-WARN and
+//! S-RENEW-SSH as proposed).
+//!
+//! RFC 2119 keywords in these comments; the capitals are load-bearing. Every expectation is taken
+//! from the spec, never from the program's code (D31). Each test runs through
+//! `agentspace_cli::execute_in` in a throwaway home with `AGENTSPACE_SSH_DIR` and
+//! `AGENTSPACE_STATE_DIR` pointed into it (P10). **A test that expects a stable alias names its
+//! stand-in driver `ec2`; one whose driver is `fake` expects none** (pin S-DRIVER). Each asserts one
+//! outcome, and names the plant of the story's brief it is meant to fail on, or says it guards a
+//! rule no plant breaks.
+
+mod common;
+#[path = "common/fake_driver.rs"]
+mod fake_driver;
+#[path = "common/lab.rs"]
+mod lab;
+
+use fake_driver::Handle;
+use lab::{ID1, ID2, Lab, NOW, Rec};
+use std::fs;
+
+/// A lab whose one driver is a fake named `ec2`, the EC2 driver's name, which writes each `ready`
+/// lease's alias file and deletes it on release.
+fn ec2_lab() -> (Lab, Handle) {
+    let mut lab = Lab::new();
+    let h = lab.fake("ec2");
+    h.write_alias_files();
+    (lab, h)
+}
+
+/// A `ready` lease of `swim` placed by the EC2 driver, expiring at `expires_at`.
+fn ec2_ready(id: &str, expires_at: i64) -> Rec {
+    Rec::ready(id, "swim")
+        .driver(Some("ec2"))
+        .expiring(expires_at)
+}
+
+/// The stable alias docs/state.md gives for a lease's alias file: the owner mark (pin S-MARK),
+/// `Host <stable name>`, and every byte after the lease file's second line, worked out here from
+/// the spec.
+fn copy_of(lease: &[u8], project: &str, platform: &str) -> Vec<u8> {
+    let text = std::str::from_utf8(lease).unwrap();
+    let tail = text.splitn(3, '\n').nth(2).unwrap();
+    let name = if platform == "linux/arm64" {
+        format!("agentspace-project.{project}")
+    } else {
+        format!(
+            "agentspace-project.{project}.{}",
+            platform.replace('/', "-")
+        )
+    };
+    format!(
+        "# agentspace project alias {project} {platform}; written by agentspace; it follows the \
+         project's ready lease that expires last, and MUST NOT be edited\nHost {name}\n{tail}"
+    )
+    .into_bytes()
+}
+
+/// S-WARN's line for `swim` on `linux/arm64`, with its line feed.
+fn warning(sub: &str, why: &str) -> String {
+    format!(
+        "agentspace lease {sub}: warning: The stable host alias agentspace-project.swim could not \
+         be updated: {why}. The next create, renew or release of the project's leases on \
+         linux/arm64 updates it.\n"
+    )
+}
+
+/// The lease's alias, from its document.
+fn alias_in(doc: &serde_json::Value) -> String {
+    doc["ssh"]["host_alias"].as_str().unwrap().to_string()
+}
+
+// ---- create ---------------------------------------------------------------------------------------
+
+/// Plant pl01-create: a `create` that places a `ready` lease writes the project's stable alias, a
+/// copy of the lease's alias file.
+#[test]
+fn create_of_a_ready_lease_writes_the_stable_alias() {
+    let (lab, _h) = ec2_lab();
+    let doc = lab
+        .run(&["lease", "create", "--project", "swim"])
+        .lease_doc();
+    let lease = fs::read(lab.alias_dir().join(alias_in(&doc))).unwrap();
+    assert_eq!(
+        fs::read(lab.stable_file("swim", "linux/arm64")).ok(),
+        Some(copy_of(&lease, "swim", "linux/arm64"))
+    );
+}
+
+/// Pin S-DRIVER, which no plant of the 14 breaks: a lease of a driver named `fake` makes no write,
+/// so `agentspace.d` holds its alias file alone.
+#[test]
+fn create_by_a_driver_named_fake_writes_no_stable_alias() {
+    let (lab, h) = Lab::with_fake();
+    h.write_alias_files();
+    let doc = lab
+        .run(&["lease", "create", "--project", "swim"])
+        .lease_doc();
+    assert_eq!(lab.alias_names(), [alias_in(&doc)]);
+}
+
+/// No plant of the 14: a `create` that answers `pending` makes no write, even with another `ready`
+/// lease of the project there to point at.
+#[test]
+fn a_create_that_answers_pending_writes_no_stable_alias() {
+    let (lab, h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    lab.seed(std::slice::from_ref(&a));
+    lab.seed_alias(&a);
+    h.script_place(Ok(agentspace_driver_api::Placed::Pending));
+    lab.run(&["lease", "create", "--project", "swim"])
+        .lease_doc();
+    assert!(!lab.stable_file("swim", "linux/arm64").exists());
+}
+
+/// Plant pl07-arm64-name: the box's project, `swimcoach`, on `linux/arm64`, has the stable alias
+/// `agentspace-project.swimcoach`.
+#[test]
+fn create_for_the_box_writes_agentspace_project_swimcoach() {
+    let (lab, _h) = ec2_lab();
+    lab.run(&["lease", "create", "--project", "swimcoach"])
+        .lease_doc();
+    assert!(
+        lab.alias_dir()
+            .join("agentspace-project.swimcoach")
+            .is_file()
+    );
+}
+
+/// Plant pl06-platform: two platforms of one project have two stable aliases, and
+/// `agentspace.d` holds exactly them and the two leases' alias files.
+#[test]
+fn two_platforms_of_one_project_have_two_stable_files() {
+    let (lab, _h) = ec2_lab();
+    let arm = lab
+        .run(&["lease", "create", "--project", "swim"])
+        .lease_doc();
+    let amd = lab
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "linux/amd64",
+        ])
+        .lease_doc();
+    let mut want = vec![
+        "agentspace-project.swim".to_string(),
+        "agentspace-project.swim.linux-amd64".to_string(),
+        alias_in(&arm),
+        alias_in(&amd),
+    ];
+    want.sort();
+    assert_eq!(lab.alias_names(), want);
+}
+
+// ---- renew ----------------------------------------------------------------------------------------
+
+/// Plant pl03-renew: a `renew` to a later `expires_at` than the project's other `ready` lease points
+/// the stable alias at the renewed lease.
+#[test]
+fn renew_to_a_later_expiry_points_the_stable_alias_at_the_renewed_lease() {
+    let (lab, _h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    lab.seed(&[a.clone(), b.clone()]);
+    lab.seed_alias(&a);
+    let b_file = lab.seed_alias(&b);
+    fs::write(
+        lab.stable_file("swim", "linux/arm64"),
+        copy_of(&lab.seed_alias(&a), "swim", "linux/arm64"),
+    )
+    .unwrap();
+    lab.run(&["lease", "renew", ID2, "--ttl", "8h"]).lease_doc();
+    assert_eq!(
+        fs::read(lab.stable_file("swim", "linux/arm64")).unwrap(),
+        copy_of(&b_file, "swim", "linux/arm64")
+    );
+}
+
+/// Pin S-RENEW-SSH, which no plant of the 14 breaks: `renew` keeps the stable alias in the folder
+/// `AGENTSPACE_SSH_DIR` names, and makes nothing in the home's own `.ssh`.
+#[test]
+fn renew_keeps_the_stable_alias_in_the_folder_agentspace_ssh_dir_names() {
+    let (lab, _h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    lab.seed(std::slice::from_ref(&a));
+    lab.seed_alias(&a);
+    lab.run(&["lease", "renew", ID1]).lease_doc();
+    assert_eq!(
+        (
+            lab.stable_file("swim", "linux/arm64").is_file(),
+            lab.home.join(".ssh").exists()
+        ),
+        (true, false)
+    );
+}
+
+// ---- release --------------------------------------------------------------------------------------
+
+/// Plant pl04-repoint: a `release` of the lease the stable alias points at, with another `ready`
+/// lease of the project on the platform, points it at the other.
+#[test]
+fn release_of_the_pointed_at_lease_points_the_stable_alias_at_the_other() {
+    let (lab, _h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    lab.seed(&[a.clone(), b.clone()]);
+    let a_file = lab.seed_alias(&a);
+    let b_file = lab.seed_alias(&b);
+    fs::write(
+        lab.stable_file("swim", "linux/arm64"),
+        copy_of(&a_file, "swim", "linux/arm64"),
+    )
+    .unwrap();
+    lab.run(&["lease", "release", ID1]).lease_doc();
+    assert_eq!(
+        fs::read(lab.stable_file("swim", "linux/arm64")).unwrap(),
+        copy_of(&b_file, "swim", "linux/arm64")
+    );
+}
+
+/// Plant pl05-remove: a `release` of the project's last `ready` lease on the platform removes the
+/// stable alias.
+#[test]
+fn release_of_the_last_ready_lease_removes_the_stable_alias() {
+    let (lab, _h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    lab.seed(std::slice::from_ref(&a));
+    let a_file = lab.seed_alias(&a);
+    fs::write(
+        lab.stable_file("swim", "linux/arm64"),
+        copy_of(&a_file, "swim", "linux/arm64"),
+    )
+    .unwrap();
+    lab.run(&["lease", "release", ID1]).lease_doc();
+    assert!(!lab.stable_file("swim", "linux/arm64").exists());
+}
+
+/// Plant pl10-expired: a lease stored `ready` past its `expires_at` is `expired` and never chosen,
+/// so the release of the last live one removes the stable alias.
+#[test]
+fn release_beside_an_expired_lease_removes_the_stable_alias() {
+    let (lab, _h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW - 10);
+    lab.seed(&[a.clone(), b.clone()]);
+    let a_file = lab.seed_alias(&a);
+    lab.seed_alias(&b);
+    fs::write(
+        lab.stable_file("swim", "linux/arm64"),
+        copy_of(&a_file, "swim", "linux/arm64"),
+    )
+    .unwrap();
+    lab.run(&["lease", "release", ID1]).lease_doc();
+    assert!(!lab.stable_file("swim", "linux/arm64").exists());
+}
+
+// ---- A failed write fails no command (pin S-WARN) -------------------------------------------------
+
+/// What a run printed and recorded: its exit code, its stdout, the lease state file's bytes and its
+/// stderr.
+type RunResult = (u8, Vec<u8>, Option<Vec<u8>>, String);
+
+/// [`RunResult`] of one run.
+fn result_of(lab: &Lab, line: &[&str]) -> RunResult {
+    let ran = lab.run(line);
+    (
+        ran.code,
+        ran.stdout.clone(),
+        lab.state_bytes(),
+        ran.stderr_text(),
+    )
+}
+
+/// The `create` both labs run, and the second lab, whose stable alias's place is a folder.
+fn create_twins() -> (RunResult, RunResult) {
+    let line = ["lease", "create", "--project", "swim"];
+    let (clear, _h1) = ec2_lab();
+    let (blocked, _h2) = ec2_lab();
+    fs::create_dir_all(blocked.stable_file("swim", "linux/arm64")).unwrap();
+    (result_of(&clear, &line), result_of(&blocked, &line))
+}
+
+/// The `renew` both labs run, and the second lab, whose stable alias's place holds a person's file.
+fn renew_twins() -> (RunResult, RunResult) {
+    let line = ["lease", "renew", ID1];
+    let a = ec2_ready(ID1, NOW + 1800);
+    let (clear, _h1) = ec2_lab();
+    let (blocked, _h2) = ec2_lab();
+    for lab in [&clear, &blocked] {
+        lab.seed(std::slice::from_ref(&a));
+        lab.seed_alias(&a);
+    }
+    fs::write(blocked.stable_file("swim", "linux/arm64"), b"Host mine\n").unwrap();
+    (result_of(&clear, &line), result_of(&blocked, &line))
+}
+
+/// The `release` both labs run, and the second lab, where the lease the stable alias would point at
+/// next has no alias file to copy.
+fn release_twins() -> (RunResult, RunResult) {
+    let line = ["lease", "release", ID1];
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    let (clear, _h1) = ec2_lab();
+    let (blocked, _h2) = ec2_lab();
+    for lab in [&clear, &blocked] {
+        lab.seed(&[a.clone(), b.clone()]);
+        lab.seed_alias(&a);
+    }
+    clear.seed_alias(&b);
+    (result_of(&clear, &line), result_of(&blocked, &line))
+}
+
+/// Plant pl11-fails-command: a `create` whose stable alias cannot be written has the exit code,
+/// the stdout and the record it has without the failure.
+#[test]
+fn a_failed_stable_write_leaves_creates_result_as_it_is_without_it() {
+    let (clear, blocked) = create_twins();
+    assert_eq!(
+        (blocked.0, blocked.1, blocked.2),
+        (clear.0, clear.1, clear.2)
+    );
+}
+
+/// Plant pl11-fails-command: the same for a `renew`.
+#[test]
+fn a_failed_stable_write_leaves_renews_result_as_it_is_without_it() {
+    let (clear, blocked) = renew_twins();
+    assert_eq!(
+        (blocked.0, blocked.1, blocked.2),
+        (clear.0, clear.1, clear.2)
+    );
+}
+
+/// Plant pl11-fails-command: the same for a `release`.
+#[test]
+fn a_failed_stable_write_leaves_releases_result_as_it_is_without_it() {
+    let (clear, blocked) = release_twins();
+    assert_eq!(
+        (blocked.0, blocked.1, blocked.2),
+        (clear.0, clear.1, clear.2)
+    );
+}
+
+/// Plant pl12-no-warning: a `create` whose stable alias cannot be written prints S-WARN's one line
+/// on stderr, exactly.
+#[test]
+fn a_failed_stable_write_of_create_prints_s_warns_line() {
+    let (_clear, blocked) = create_twins();
+    assert_eq!(
+        blocked.3,
+        warning(
+            "create",
+            "something at its place is not a file, so a person has to move it"
+        )
+    );
+}
+
+/// Plant pl12-no-warning: the same for a `renew`.
+#[test]
+fn a_failed_stable_write_of_renew_prints_s_warns_line() {
+    let (_clear, blocked) = renew_twins();
+    assert_eq!(
+        blocked.3,
+        warning(
+            "renew",
+            "a file at its place is not agentspace's, so a person has to move it"
+        )
+    );
+}
+
+/// Plant pl12-no-warning: the same for a `release`.
+#[test]
+fn a_failed_stable_write_of_release_prints_s_warns_line() {
+    let (_clear, blocked) = release_twins();
+    assert_eq!(
+        blocked.3,
+        warning(
+            "release",
+            "the host alias file of the lease it would point at could not be copied"
+        )
+    );
+}
+
+/// No plant of the 14: a run whose stable alias was written prints nothing on stderr.
+#[test]
+fn a_stable_write_that_succeeds_prints_nothing_on_stderr() {
+    let (clear, _blocked) = create_twins();
+    assert_eq!(clear.3, "");
+}

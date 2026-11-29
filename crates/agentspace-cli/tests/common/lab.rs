@@ -411,6 +411,48 @@ impl Lab {
         self.records().into_iter().find(|r| r["id"] == id)
     }
 
+    /// From v1.0-T00: `<ssh folder>\agentspace.d`, the folder of alias files.
+    pub fn alias_dir(&self) -> PathBuf {
+        self.ssh.join("agentspace.d")
+    }
+
+    /// Writes the lease's alias file as a fake that writes them would have (`fake_alias_bytes`), in
+    /// `agentspace.d`, and returns its bytes.
+    pub fn seed_alias(&self, rec: &Rec) -> Vec<u8> {
+        let bytes = crate::fake_driver::fake_alias_bytes(&rec.id, &rec.alias());
+        std::fs::create_dir_all(self.alias_dir()).expect("The alias folder can be made");
+        std::fs::write(self.alias_dir().join(rec.alias()), &bytes)
+            .expect("The alias file can be written");
+        bytes
+    }
+
+    /// The path of a project's stable alias on a platform (docs/state.md, "A project's stable
+    /// alias"): `agentspace-project.<project>` for `linux/arm64`, and
+    /// `agentspace-project.<project>.<os>-<arch>` for any other, worked out here from the spec.
+    pub fn stable_file(&self, project: &str, platform: &str) -> PathBuf {
+        let name = if platform == "linux/arm64" {
+            format!("agentspace-project.{project}")
+        } else {
+            format!(
+                "agentspace-project.{project}.{}",
+                platform.replace('/', "-")
+            )
+        };
+        self.alias_dir().join(name)
+    }
+
+    /// The names in `agentspace.d`, sorted; none when it is not there. A listing is bare.
+    pub fn alias_names(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.alias_dir()) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
     /// Runs the program on these arguments.
     pub fn run(&self, line: &[&str]) -> Ran {
         let os: Vec<OsString> = line.iter().map(OsString::from).collect();

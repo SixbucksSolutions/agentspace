@@ -6,8 +6,9 @@ use agentspace_state::{NotValid, format_time, lease_document, lock, read, serial
 use serde_json::Value;
 
 use super::support::{
-    Purpose, check_value, context, driver_failure, failed, flag, lease_document_is_valid, lease_id,
-    not_found, paths, state_dir, store_error, stored_driver, unwritable_why,
+    Purpose, check_value, context, driver_failure, failed, flag, keep_stable,
+    lease_document_is_valid, lease_id, not_found, paths, stable_ssh_dir, state_dir, store_error,
+    stored_driver, unwritable_why,
 };
 use crate::{ErrorCode, LeaseError, ParsedCommand, Sub, World};
 
@@ -96,6 +97,17 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
     match written {
         Ok(()) => {
             renewal.commit();
+            // From v1.0-T00, still under the lock: the project's stable alias for the lease's
+            // platform, which a later `expires_at` can move to this lease, in the folder `release`
+            // uses (docs/state.md, Renewal, step 9; pin S-RENEW-SSH). Its failure fails no `renew`.
+            let ssh_dir = stable_ssh_dir(&paths, Sub::Renew);
+            keep_stable(
+                Sub::Renew,
+                ssh_dir.as_deref(),
+                &next.leases,
+                &next.leases[index],
+                now,
+            );
             drop(held);
             Ok(doc)
         }

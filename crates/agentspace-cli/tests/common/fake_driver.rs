@@ -75,6 +75,22 @@ struct Shared {
     check_pending: VecDeque<Result<(), Failure>>,
     probe: Option<Probe>,
     issue_time: i64,
+    /// From v1.0-T00: whether a `ready` place writes the lease's alias file, and a release deletes
+    /// it, in the context's ssh folder, as the EC2 driver does, so the CLI's stable alias has a file
+    /// to copy (docs/state.md, "A project's stable alias"). Off unless a test turns it on.
+    alias_files: bool,
+}
+
+/// The alias file a fake that writes them puts at `<ssh folder>\agentspace.d\<alias>`: an owner
+/// mark naming the lease, its `Host` line, and a ProxyCommand that names its alias, in the form
+/// docs/state.md, "The alias file", gives.
+pub fn fake_alias_bytes(id: &str, alias: &str) -> Vec<u8> {
+    format!(
+        "# agentspace lease {id}; Written by agentspace. Do not edit.\nHost {alias}\n  User ubuntu\n  \
+         IdentitiesOnly yes\n  HostKeyAlias agentspace\n  StrictHostKeyChecking yes\n  ProxyCommand \
+         \"C:\\tools\\agentspace-ssh-proxy.exe\" {alias}\n  ServerAliveInterval 30\n"
+    )
+    .into_bytes()
 }
 
 fn lock(shared: &Arc<Mutex<Shared>>) -> MutexGuard<'_, Shared> {
@@ -161,6 +177,12 @@ impl Handle {
     pub fn script_check_pending(&self, answer: Result<(), Failure>) {
         lock(&self.0).check_pending.push_back(answer);
     }
+
+    /// From v1.0-T00: every `ready` place from now on writes the lease's alias file, and every
+    /// release deletes it, in the context's ssh folder.
+    pub fn write_alias_files(&self) {
+        lock(&self.0).alias_files = true;
+    }
 }
 
 /// The fake driver. Make one with [`FakeDriver::new`], keep the [`Handle`], and box the driver
@@ -241,17 +263,24 @@ impl Driver for FakeDriver {
                 ttl_seconds: req.ttl_seconds,
             },
         );
-        let (scripted, issue) = {
+        let (scripted, issue, alias_files) = {
             let mut s = lock(&self.shared);
-            (s.place.pop_front(), s.issue_time)
+            (s.place.pop_front(), s.issue_time, s.alias_files)
         };
-        scripted.unwrap_or_else(|| {
+        let answer = scripted.unwrap_or_else(|| {
             Ok(Placed::Ready {
                 host_alias: alias_of(req.project, req.id),
                 user: "ubuntu".to_string(),
                 expires_at: issue + i64::from(req.ttl_seconds),
             })
-        })
+        });
+        if alias_files && let Ok(Placed::Ready { host_alias, .. }) = &answer {
+            let dir = ctx.ssh_dir.join("agentspace.d");
+            std::fs::create_dir_all(&dir).expect("The fake's alias folder can be made");
+            std::fs::write(dir.join(host_alias), fake_alias_bytes(req.id, host_alias))
+                .expect("The fake's alias file can be written");
+        }
+        answer
     }
 
     fn renew(
@@ -305,7 +334,18 @@ impl Driver for FakeDriver {
                 project: lease.project.to_string(),
             },
         );
-        lock(&self.shared).release.pop_front().unwrap_or(Ok(()))
+        let (answer, alias_files) = {
+            let mut s = lock(&self.shared);
+            (s.release.pop_front().unwrap_or(Ok(())), s.alias_files)
+        };
+        if alias_files && answer.is_ok() {
+            let file = ctx
+                .ssh_dir
+                .join("agentspace.d")
+                .join(alias_of(lease.project, lease.id));
+            let _ = std::fs::remove_file(file);
+        }
+        answer
     }
 
     fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {

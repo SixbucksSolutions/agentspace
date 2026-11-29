@@ -213,6 +213,7 @@ try {
     if ($f.ExitCode -ne 1) { $p.Add('The create did not fail, so there is nothing to compare') }
     $leaked = @(Get-LeaseFolderNames -ConformanceHome $h | Where-Object { $foldersBefore -cnotcontains $_ })
     if ($leaked.Count -gt 0) { $p.Add("A lease folder was left: $($leaked -join ',')") }
+    # From v1.0-T00 (D118, P11 b): no lease is ready where this lists agentspace.d, so no stable alias is expected there either and the folder holds nothing.
     $aliasLeft = @(Get-ChildItem -LiteralPath (Join-Path $badSsh 'agentspace.d') -Force -ErrorAction SilentlyContinue)
     if ($aliasLeft.Count -gt 0) { $p.Add("An alias file was left: $($aliasLeft.Name -join ',')") }
     if (-not (Test-Path -LiteralPath (Join-Path $badState 'leases.json') -PathType Container)) { $p.Add('The state folder''s leases.json was replaced') }

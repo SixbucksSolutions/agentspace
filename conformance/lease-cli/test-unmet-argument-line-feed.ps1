@@ -85,6 +85,7 @@ function Get-UnmetLeftovers {
   elseif ($n -gt $RecordsBefore) { $found.Add("The state file holds $($n - $RecordsBefore) new records") }
   $folders = Get-UnmetFileNames (Join-Path $Lab.UserProfile '.agentspace\leases')
   if ($folders.Count -gt 0) { $found.Add("There are $($folders.Count) entries under the leases folder") }
+  # From v1.0-T00 (D118, P11 b): no lease is ready where this lists agentspace.d, so no stable alias is expected there either and the folder holds nothing.
   $aliases = Get-UnmetFileNames (Join-Path $Lab.SshDir 'agentspace.d')
   if ($aliases.Count -gt 0) { $found.Add("There are $($aliases.Count) alias files") }
   return , $found

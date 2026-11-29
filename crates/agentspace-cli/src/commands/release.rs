@@ -8,8 +8,8 @@ use agentspace_state::{
 use serde_json::Value;
 
 use super::support::{
-    Purpose, context, driver_failure, failed, lease_document_is_valid, lease_id, not_found,
-    not_valid_document, paths, state_dir, store_error, stored_driver,
+    Purpose, context, driver_failure, failed, keep_stable, lease_document_is_valid, lease_id,
+    not_found, not_valid_document, paths, state_dir, store_error, stored_driver,
 };
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
@@ -95,6 +95,20 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
             .map_err(|f| driver_failure(Sub::Release, &f))?;
         if changed {
             write(dir, &next, &held).map_err(store_error)?;
+        }
+        // From v1.0-T00, for a lease stored `ready` or `released`, once the record is `released`
+        // and before the driver ends its connections and deletes its alias file: the project's
+        // stable alias for the platform, so it moves to another `ready` lease, or goes, while this
+        // lease's files are still there (docs/state.md, Release, and what it leaves, step 2; pin
+        // S-RELEASE). Its failure fails no `release`.
+        if matches!(record.state.as_str(), "ready" | "released") {
+            keep_stable(
+                Sub::Release,
+                Some(&ctx.ssh_dir),
+                &next.leases,
+                &next.leases[index],
+                now,
+            );
         }
         driver
             .release(&ctx, &lease)

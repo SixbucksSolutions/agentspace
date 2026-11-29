@@ -541,6 +541,11 @@ fn log_placed(log: &Log, placed: &PendingPlaced) {
             Unplaced::Left { .. } => log.line_with("place", "left", Some(&id), None),
         }
     }
+    // From v1.0-T00 (pin S-RUNLOG): the project's stable alias could not be written by the call's
+    // last write of it, which leaves every lease placed and is no failure of the run.
+    if let Some(why) = &placed.stable_alias {
+        log.line_with("place alias", "failed", None, Some(why));
+    }
 }
 
 /// [`place_and_record_for`] for `project`'s `linux/arm64` host.
@@ -1112,6 +1117,7 @@ mod tests {
                         lease_id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".to_string(),
                     },
                 ],
+                stable_alias: None,
             },
         );
         log_placed(&log, &PendingPlaced::default());
@@ -1130,6 +1136,50 @@ mod tests {
             ]
         );
         assert_eq!(log_field("a b\tc"), "a?b?c");
+    }
+
+    /// Pin S-RUNLOG (v1.0-T00): a failed last write of the project's stable alias is one more
+    /// line after the leases' lines, `place alias failed reason=<why>`. Meant to fail on a build that
+    /// logs nothing for it.
+    #[test]
+    fn a_failed_stable_alias_write_is_logged_after_the_leases_lines() {
+        let dir = Scratch::new("provision-stable");
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        log_placed(
+            &log,
+            &PendingPlaced {
+                placed: 1,
+                unplaced: vec![Unplaced::Left {
+                    lease_id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".to_string(),
+                }],
+                stable_alias: Some(
+                    "something at its place is not a file, so a person has to move it".to_string(),
+                ),
+            },
+        );
+        drop(log);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let rests: Vec<&str> = text.lines().map(|l| l.split_once(' ').unwrap().1).collect();
+        assert_eq!(
+            rests,
+            [
+                "place done placed=1",
+                "place left lease=0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+                "place alias failed reason=something at its place is not a file, so a person has to move it",
+            ]
+        );
+    }
+
+    /// Pin S-RUNLOG: a failed stable alias write leaves every lease placed, so it is no failure of
+    /// the run, which still records its success.
+    #[test]
+    fn a_failed_stable_alias_write_does_not_make_the_run_fail() {
+        assert!(succeeded(&Ok(PendingPlaced {
+            placed: 1,
+            unplaced: Vec::new(),
+            stable_alias: Some("it could not be written".to_string()),
+        })));
     }
 
     #[test]
@@ -1176,6 +1226,7 @@ mod tests {
             Ok(PendingPlaced {
                 placed: 1,
                 unplaced,
+                stable_alias: None,
             })
         };
         assert!(succeeded(&Ok(PendingPlaced::default())));

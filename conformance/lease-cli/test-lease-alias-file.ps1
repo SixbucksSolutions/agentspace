@@ -24,6 +24,8 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+# The stable alias's helpers (E1.0-T00-S02, D118): a ready create also makes the project's stable alias in agentspace.d.
+. (Join-Path $PSScriptRoot 'lease-stable-common.ps1')
 
 $aliasDoc = 'state.md#the-alias-file'
 $inc = 'state.md#the-include-line'
@@ -32,18 +34,25 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 function Test-CcBytesEqual([byte[]]$A, [byte[]]$B) { [Linq.Enumerable]::SequenceEqual($A, $B) }
 function Get-CcBytes([string]$Path) { if (Test-Path -LiteralPath $Path -PathType Leaf) { , [IO.File]::ReadAllBytes($Path) } else { $null } }
 
-# Prepares the ssh folder with a config (or none), runs a ready create, and returns what is left.
+# Prepares the ssh folder with a config (or none), runs a ready create, and returns what is left. Each call without a
+# project names a project of its own (cfg1, cfg2, ...): Reset-CcSshDir empties the ssh folder and leaves the state
+# file, so a project that was reused would keep ready records whose alias files are gone, and a later create of it
+# could take one of them for the lease its stable alias copies when they share the second (D118; state.md,
+# "A project's stable alias").
+$script:CfgSeq = 0
 function Invoke-CcConfigCase {
-  param($Lab, [byte[]]$Config, [string]$Project = 'cfg', [hashtable]$EnvVars = @{})
+  param($Lab, [byte[]]$Config, [string]$Project = '', [hashtable]$EnvVars = @{})
+  if (-not $Project) { $script:CfgSeq++; $Project = "cfg$($script:CfgSeq)" }
   Reset-CcSshDir $Lab
   $cfg = Join-Path $Lab.SshDir 'config'
   if ($null -ne $Config) { [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $Lab -Path $cfg), $Config) }
   $r = New-CcReadyLease -Lab $Lab -Project $Project -EnvVars $EnvVars
   $names = Get-CcFileNames $Lab.SshDir
   [pscustomobject]@{
-    Lease = $r; Config = (Get-CcBytes $cfg); Names = $names
+    Lease = $r; Project = $Project; Config = (Get-CcBytes $cfg); Names = $names
     Backups = @($names | Where-Object { $_ -like 'config.agentspace-backup-*' })
     AliasDir = (Get-CcFileNames (Join-Path $Lab.SshDir 'agentspace.d'))
+    AliasState = (Get-SaDirState $Lab)
   }
 }
 
@@ -67,9 +76,12 @@ try {
       if ($c.Backups[0] -notmatch '^config\.agentspace-backup-\d{8}T\d{6}Z$') { return "The backup's name is '$($c.Backups[0])'." }
       $true
     }
-    Test-Cc "$inc`: agentspace.d holds the alias file only, and no temporary file is left in the ssh folder (state.md#replacing-a-file)" {
+    # From v1.0-T00 (P11 b) agentspace.d holds the lease's alias file and the project's stable alias, by its owner mark and
+    # name, and no other file (D118; state.md#a-projects-stable-alias).
+    Test-Cc "$inc`: agentspace.d holds the alias file and the project's stable alias only, and no temporary file is left in the ssh folder (state.md#replacing-a-file)" {
       if (-not $c.Lease.Ok) { return 'There was no lease.' }
-      if (($c.AliasDir -join '|') -cne $c.Lease.Doc['ssh']['host_alias']) { return "agentspace.d holds '$($c.AliasDir -join '|')'." }
+      $q = Get-SaListingProblems -Lab $lab -LeaseAliases @([string]$c.Lease.Doc['ssh']['host_alias']) -StableNames @(Get-SaStableName -Project $c.Project -Platform 'linux/arm64') -State $c.AliasState
+      if ($q.Count -gt 0) { return "agentspace.d: $($q -join '; ')." }
       if (@($c.Names | Where-Object { $_ -like '*tmp*' }).Count -ne 0) { return "The ssh folder holds '$($c.Names -join '|')'." }
       $true
     }
@@ -135,7 +147,8 @@ try {
         if (-not $c.Lease.Ok) { return "The create gave $(Format-CcRun $c.Lease.Run)" }
         if (-not (Test-CcBytesEqual $c.Config $orig)) { return 'The config changed.' }
         if ($c.Backups.Count -ne 0) { return 'A backup was made.' }
-        if (($c.AliasDir -join '|') -cne $c.Lease.Doc['ssh']['host_alias']) { return 'The alias file is not in agentspace.d.' }
+        $q = Get-SaListingProblems -Lab $lab -LeaseAliases @([string]$c.Lease.Doc['ssh']['host_alias']) -StableNames @(Get-SaStableName -Project $c.Project -Platform 'linux/arm64') -State $c.AliasState
+        if ($q.Count -gt 0) { return "agentspace.d does not hold the alias file and the stable alias only: $($q -join '; ')." }
         $true
       }
     }
@@ -153,12 +166,13 @@ try {
       if (-not (Test-CcFailure $run 1 'internal')) { return "Not the expected failure: $(Format-CcRun $run)" }
       if (-not (Test-CcBytesEqual (Get-CcBytes $cfgPath) $misplaced)) { return 'The config changed.' }
       if (@(Get-CcFileNames $lab.SshDir | Where-Object { $_ -like 'config.agentspace-*' }).Count -ne 0) { return 'A backup or temporary file was left.' }
+      # No lease is ready after a failed create, so no stable alias is expected either (D118): the folder is empty.
       if ((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')).Count -ne 0) { return 'An alias file was left.' }
       if ($snapAfter -cne $snapBefore) { return 'The lease folders or the state file changed.' }
       $true
     }
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path $cfgPath), $utf8.GetBytes("Include agentspace.d/*`nHost a`n  User u`n"))
-    $r3 = New-CcReadyLease $lab 'cfg'
+    $r3 = New-CcReadyLease $lab 'cfgnext'
     Test-Cc "lease-api.md#concurrency-and-atomicity: A later create is not blocked by the failed one" {
       if ($r3.Ok) { $true } else { "The create gave $(Format-CcRun $r3.Run)" }
     }
@@ -261,7 +275,7 @@ try {
 
     # A literal percent sign is written doubled, because ssh expands `%` tokens in a ProxyCommand.
     $pct = 'agentspace-conformance-proxy --pct 100%'
-    $cp = Invoke-CcConfigCase $lab $null 'cfg' @{ AGENTSPACE_PROXY_COMMAND = $pct }
+    $cp = Invoke-CcConfigCase $lab $null 'cfgpct' @{ AGENTSPACE_PROXY_COMMAND = $pct }
     $pAlias = if ($cp.Lease.Ok) { [string]$cp.Lease.Doc['ssh']['host_alias'] } else { '' }
     $pBytes = Get-CcBytes (Get-CcAliasPath $lab $pAlias)
     $pText = if ($pBytes) { $utf8.GetString($pBytes) } else { '' }
@@ -288,7 +302,7 @@ try {
     Reset-CcSshDir $lab
     $leasesDirD = Join-Path $lab.UserProfile '.agentspace\leases'
     $snapD = "$((Get-CcFileNames $leasesDirD) -join '|');$((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')) -join '|');$(Get-CcStateCanonical $lab)"
-    $dflt = New-CcReadyLease -Lab $lab -Project 'cfg' -EnvVars @{ AGENTSPACE_PROXY_COMMAND = $null }
+    $dflt = New-CcReadyLease -Lab $lab -Project 'cfgdef' -EnvVars @{ AGENTSPACE_PROXY_COMMAND = $null }
     $snapAfterD = "$((Get-CcFileNames $leasesDirD) -join '|');$((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')) -join '|');$(Get-CcStateCanonical $lab)"
     $dName = "$aliasDoc`: The default ProxyCommand is the full path of a program that exists, then the alias written literally, through the system folder's cmd.exe /d /c when and only when the program is a .cmd or .bat"
     if (-not $dflt.Ok -and (Test-CcFailure $dflt.Run 1 'internal')) {

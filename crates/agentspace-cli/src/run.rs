@@ -1,7 +1,7 @@
 //! The program: reads the command line, runs the command, and prints one document (lease-api.md,
 //! The program and Output).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,7 +23,9 @@ pub struct Outcome {
     pub exit_code: u8,
     /// What goes to stdout: help, or one JSON document and a line feed; nothing on failure.
     pub stdout: Vec<u8>,
-    /// What goes to stderr: one error document and a line feed on failure; nothing on success.
+    /// What goes to stderr: one error document and a line feed on failure; on success nothing, or,
+    /// from v1.0-T00, for a `create`, `renew` or `release` that could not update its project's
+    /// stable alias, one warning line and a line feed (lease-api.md, Output; pin S-WARN).
     pub stderr: Vec<u8>,
     /// The subcommand the run reached, which a failure to write stdout names in its message.
     pub sub: Option<Sub>,
@@ -38,6 +40,27 @@ enum Printed {
 thread_local! {
     /// Set while a run is under `catch_unwind`, so a panic prints nothing of its own.
     static SILENT: Cell<bool> = const { Cell::new(false) };
+    /// The warning lines a run raised, without their line feeds: from v1.0-T00, S-WARN's line when
+    /// a project's stable alias could not be updated. Emptied when a run starts.
+    static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Raises one warning line for the run on this thread (lease-api.md, Output; pin S-WARN). It
+/// reaches stderr only when the run succeeds with a document: a run that fails writes its one
+/// error document there and nothing else, and its warnings are dropped.
+pub(crate) fn warn(line: String) {
+    WARNINGS.with(|w| w.borrow_mut().push(line));
+}
+
+/// The warnings raised so far, each with one line feed, and none kept.
+fn take_warnings() -> Vec<u8> {
+    let lines = WARNINGS.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    let mut bytes = Vec::new();
+    for line in lines {
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+    }
+    bytes
 }
 
 static HOOK: Once = Once::new();
@@ -209,11 +232,14 @@ fn uuid_v4_from(mut b: [u8; 16]) -> String {
 /// stand-in board read.
 pub(crate) fn execute_with(args: &[OsString], world: &World<'_>, runner: Runner<'_>) -> Outcome {
     install_hook();
+    // A warning left by an earlier run on this thread is never this run's.
+    drop(take_warnings());
     let sub = Cell::new(None);
     let result = {
         let _quiet = Silence::begin();
         catch_unwind(AssertUnwindSafe(|| work(args, world, &sub, runner)))
     };
+    let warnings = take_warnings();
     match result {
         Ok(Ok(Printed::Help(text))) => Outcome {
             exit_code: 0,
@@ -224,10 +250,12 @@ pub(crate) fn execute_with(args: &[OsString], world: &World<'_>, runner: Runner<
         Ok(Ok(Printed::Document(value))) => {
             let mut stdout = value.to_string().into_bytes();
             stdout.push(b'\n');
+            // A failed write of the stable alias fails no command: the exit code and the document
+            // stay as they are, and its one warning line goes to stderr (pin S-WARN).
             Outcome {
                 exit_code: 0,
                 stdout,
-                stderr: Vec::new(),
+                stderr: warnings,
                 sub: sub.get(),
             }
         }

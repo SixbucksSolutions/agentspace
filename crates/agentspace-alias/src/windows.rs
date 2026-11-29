@@ -26,6 +26,22 @@ pub(crate) fn is_link_or_read_only(meta: &Metadata) -> bool {
     meta.file_type().is_symlink() || meta.permissions().readonly()
 }
 
+/// Whether `meta`, got without following a link, describes a symbolic link or another reparse
+/// point: what a project's stable alias, and the lease alias file it copies, MUST NOT be followed
+/// through (docs/state.md, "A project's stable alias").
+#[cfg(windows)]
+pub(crate) fn is_reparse_point(meta: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    meta.file_type().is_symlink() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+/// Not the contract's: a symbolic link.
+#[cfg(not(windows))]
+pub(crate) fn is_reparse_point(meta: &Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
 /// Replaces `replaced` with `replacement` so that `replaced` keeps its own access rules
 /// (`ReplaceFileW`, no backup file, no flags); the owner becomes the running user's. One attempt. On failure `replacement` is left where
 /// it is, and so is `replaced` unless the call lost it part way.
