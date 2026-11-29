@@ -11,24 +11,17 @@ agentspace is Terry's compute for coding agents, and the agent working here owns
 one Graviton EC2 instance ([docs/how-it-was-built.md](docs/how-it-was-built.md)). It is becoming a
 lease API: projects ask for compute and get a way to SSH in, without knowing what hosts it.
 
-- **Where it stands:** [docs/handoff-v0.11.md](docs/handoff-v0.11.md), the architect's handoff
-  after v0.11, final: Terry approved v0.11's epic and thirteen stories into Completed on
-  2026-11-26, and v0.11 is installed. **The architect who starts v0.12 (#0051) reads it first; it
-  stands alone**, and its "Start here" and "The scope ahead: v0.12" say what comes next. v0.12
-  MUST NOT be laid out until Terry says so.
-- **v0.12's design prep:** D91 to D100 in [docs/decisions.md](docs/decisions.md), settled
-  2026-11-26. Terry took the architect's recommendation on all five of his calls, Q19 to Q23, the
-  same day ("Take all five"): no C class in v0.12, the hours and prices, agentspace's two new
-  platforms, Windows licensing, and sign-ins as files.
-- **v0.12 is laid out** (Terry, 2026-11-26: "Lay out v0.12"): D101, twenty-three stories (#0245 to
-  #0267) in five turns, whose plan is #0051's plan block and
-  [docs/plans/v0.12.json](docs/plans/v0.12.json). Each turn starts on Terry's word. **Its live
-  record is [docs/handoff-v0.12.md](docs/handoff-v0.12.md)**, refreshed at each turn's close; T01
-  to T03 closed on 2026-11-26, and T04 on 2026-11-27, its S04 (#0264) carried and merged the same
-  evening (PR #200). T05 ran on 2026-11-27 and 2026-11-28, and T06 and
-  T07 (D104) closed v0.12 on 2026-11-28. **Terry approved v0.12 into Completed on 2026-11-28, and it
-  is installed; [docs/handoff-v0.12.md](docs/handoff-v0.12.md) is final** and is where the architect
-  who starts v1.0 (#0053) begins. v1.0 MUST NOT be laid out until Terry says so.
+- **Where it stands:** [docs/handoff-v0.12.md](docs/handoff-v0.12.md), the architect's handoff
+  after v0.12, final: Terry approved v0.12's epic and 26 stories into Completed on 2026-11-28, and
+  v0.12 is installed. **The architect who starts v1.0 (#0053) reads it first; it stands alone**,
+  and its "Start here" and "The scope ahead: v1.0" say what comes next. v1.0 MUST NOT be laid out
+  until Terry says so.
+- **Where v0.12 began:** its design is D91 to D100 in [docs/decisions.md](docs/decisions.md),
+  settled 2026-11-26, Terry having taken the architect's recommendation on Q19 to Q23 ("Take all
+  five"). Its layout is D101 (Terry: "Lay out v0.12"), changed by D102 to D104 during the release;
+  its plan is #0051's plan block and [docs/plans/v0.12.json](docs/plans/v0.12.json).
+- **Where v0.11 ended:** [docs/handoff-v0.11.md](docs/handoff-v0.11.md), final since 2026-11-26,
+  now history: handoff-v0.12.md carries what of it is still in use.
 - **Where v0.11 began:** v0.11's design is D83 to D88 and its layout D89 in
   [docs/decisions.md](docs/decisions.md), Terry having taken the architect's recommendation on Q17
   and Q18; its plan is in #0052's plan block and in [docs/plans/v0.11.json](docs/plans/v0.11.json).
