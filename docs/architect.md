@@ -571,6 +571,36 @@ deliberately red tests green.** A dev lead's brief carries these.
   tool call. **A dev lead waiting on a run also watches its `.out` grow, and flags a stall after 5
   minutes**: the dead run read as slow for about 40 minutes.
 
+**Learned in v1.0-T00, 2026-11-28 and 29, the move to us-east-2.**
+- **A done-when check that matches a literal is narrower than it looks.** The card's `git grep
+  us-west-2` returned only the kept hits, while two conformance scanners still matched `us-west-`
+  and `us-west`, so a leaked `us-east-2` would have passed them. The review found them. A value is
+  matched by its shape, and the matcher is proven on a planted value before its "none" is believed.
+- **A card that tells a script to change Terry's state names the spec sections for that file.** The
+  card said "remove the `agentbox` record", which state.md's registry rule 3 forbids; the script
+  writer found it by reading the spec, and P11 reset the record to the seed instead.
+- **A story that adds a call to a service names every call counter and stand-in of that service as
+  in its scope.** Three conformance cases predated the box's new `describe-stacks` and every host's
+  new `ssm get-parameter`, and failed on the head.
+- **A check MUST assert a new call exactly, never skip it** (P13): a skip goes blind to a second
+  call or one in the wrong place. The assertion is shown failing on planted logs.
+- **A plant's file set chosen by words holds rightful passes**: 4 of the image plant's 12 files
+  never tested the arm64 image. Each pass on a plant is explained, or the set is chosen by what each
+  file tests.
+- **Every run goes through `scripts\heavy-gate.ps1`, a single crate's tests and a 45-second script
+  among them**, and a tasking says so. Runner 3 ran two outside it.
+- **A subagent whose parent died mid-run leaves a run that is an early signal only** (P12): its
+  counts never stand for the PR, which a runner on `git archive` of the commit gives.
+- **A dev lead stops every subagent before cleanup, not only those it still expects to report.** A
+  runner that had sent its last result went on rerunning three files on its own, and held the
+  worktree until it was stopped. It also tripped the architect's install check, whose count of
+  running operators had to be narrowed to the installed program's path.
+- **Git Bash rewrites an argument that starts with `/aws/` into a Windows path**, so an SSM
+  parameter name is read from PowerShell or with `MSYS_NO_PATHCONV=1`; the architect's first read of
+  the image parameters failed that way and looked like an AWS refusal.
+- **The keeper's scheduled task is `agentspace board holder`** (`agentspace-keeper-install`'s
+  `TASK_NAME`), and the install's script names it exactly.
+
 ## Live checks on Terry's laptop and the box
 
 **A live check runs on Terry's real setup, so it reads and writes only what its card names**
