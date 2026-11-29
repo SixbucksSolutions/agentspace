@@ -148,6 +148,7 @@ line's text after `Status:`, without its full stop.
 - [D108. The move to us-east-2 is in v1.0's first turn](#d108-the-move-to-us-east-2-is-in-v10s-first-turn): Decided
 - [D109. ItineraryWatch's repository and board, made clean](#d109-itinerarywatchs-repository-and-board-made-clean): Done
 - [D110. ItineraryWatch has its own architect, and agentspace's architect leases for it](#d110-itinerarywatch-has-its-own-architect-and-agentspaces-architect-leases-for-it): Decided
+- [D111. The move to us-east-2 runs now, as v1.0's T00, one story ahead of v1.0's layout](#d111-the-move-to-us-east-2-runs-now-as-v10s-t00-one-story-ahead-of-v10s-layout): Decided
 
 ## The interface
 
@@ -5372,11 +5373,13 @@ unpushed work.
     the box is made again;
   - his sign-ins on each host made again, walked one step at a time.
 - **Where the story goes is Terry's call**: v1.0's first turn, or on its own before v1.0 is laid
-  out. D108 settles it.
+  out. D108 settles it, and D111 changes it.
 
 ### D108. The move to us-east-2 is in v1.0's first turn
 
 **Decided, Terry, 2026-11-28, by 10:30pm Eastern**, taking the architect's recommendation.
+- **Changed the same evening by D111 (Terry: "Yes, clear blocker 1"):** the story runs now, as
+  v1.0's T00, ahead of v1.0's layout, rather than in its first turn.
 - **D107's rebuild story joins v1.0's first turn**, beside #0190, #0082 and #0109 (D72), and is
   laid out with it, on Terry's word to lay out v1.0 and not before.
 - **It MUST merge before any lease of that turn or a later one makes a host**, and before the real
@@ -5415,6 +5418,32 @@ architect". It settles handoff-v0.12.md's "Who runs the project's epic".
 - **Where ItineraryWatch's dev lead and subagents run, on its host over a lease or on the laptop,
   is still open**, and is settled with ItineraryWatch's architect before v1.0's stories are laid
   out.
+
+### D111. The move to us-east-2 runs now, as v1.0's T00, one story ahead of v1.0's layout
+
+**Decided, Terry, 2026-11-28, by 10:50pm Eastern**: "Yes, clear blocker 1", on the architect's
+recommendation. It changes D108, which put the move in v1.0's first turn: ItineraryWatch's
+architect is to lease its host as soon as it can (D110), and the move is the first thing in the way.
+- **One story, E1.0-T00-S01, in a turn of its own, T00**, a child of #0053, laid out now. v1.0's
+  other turns are laid out on Terry's word, as before, and its T01 keeps #0190, #0082 and #0109
+  (D72). T00 is numbered ahead of T01 so that v1.0's own layout keeps every number it would have had.
+- **The region is one constant, `us-east-2`, named in one place in the code** and used by every
+  crate that calls AWS: the operator's runner, `agentspace-run`, `agentspace-sync`'s deploy and the
+  ProxyCommand. It is not configurable (D107).
+- **Every stack `deploy` creates reads its platform's image from its public parameter**, the box's
+  and every `linux/arm64` host's included, as `linux/amd64`'s and `windows/amd64`'s already do
+  (D94, D97): `/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id`
+  for `linux/arm64`, read once at creation and passed as `ImageId`; an update passes none. **The
+  template's `ImageId` default, a us-west-2 image, is removed**, so a stack can never be made from
+  an image of another region (D5). All three platforms' parameters were read in both regions on
+  2026-11-28 and each named an image.
+- **The box's leftover record is removed by a script Terry runs**, on the model of
+  `scripts\approve-v012-platforms.ps1`: tested on a throwaway home, printing counts only, keeping a
+  before-copy, since auto mode refuses agentspace's writes to his real state (handoff-v0.12.md,
+  lessons). `retire` still never acts on the box (D104).
+- **No host is made by the story.** The first us-east-2 host is made after the install, by a lease,
+  once Terry's `stack-parameters.json` names a us-east-2 VPC and subnet.
+- **`docs/runs/` keeps us-west-2 wherever it was written**: a record of a past run is history.
 
 ## Keys
 
