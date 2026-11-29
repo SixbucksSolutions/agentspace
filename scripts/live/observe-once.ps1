@@ -17,10 +17,11 @@
 #                 PASS is exit 0 with at least one Host line parsed; anything else is FAIL.
 #   edges.log     One line each time a host's state differs from its last read:
 #                 `<utc> <local> <host> <from> -> <to> type=<type>`. A host's first read is an edge
-#                 from `unseen`.
+#                 from `unseen`, and its first PASS read that does not name it an edge to `absent`.
 #   hours.json    The instance-hours intervals: an interval opens at a host's first read whose state
 #                 is pending, running, stopping or shutting-down, and closes at its first read whose
-#                 state is stopped or terminated, or that has no State line. So an interval can
+#                 state is stopped or terminated, or that has no State line, or at its first PASS
+#                 read that does not name it at all (a host retired, D104). So an interval can
 #                 trail the start by up to one read's spacing and counts the stop's last minute as
 #                 running: a slight overcount, as v0.09-T05's record explains. An open interval is
 #                 summed up to the current read.
@@ -107,6 +108,18 @@ if ($verdict -eq 'PASS') {
       $open.end_local = $local
     }
     $memory[$h.host] = @{ state = $h.state; type = $h.type }
+  }
+  # A host the observer has seen that this PASS read does not name has left the registry (retire, D104):
+  # its edge goes to `absent`, and an open interval of its closes at this read.
+  $named = @($hosts | ForEach-Object { $_.host })
+  foreach ($gone in @($memory.Keys | Where-Object { $named -notcontains $_ -and $memory[$_].state -ne 'absent' })) {
+    Add-Content -LiteralPath $edgesLog -Value ("{0} {1} {2} {3} -> absent type={4}" -f $utc, $local, $gone, $memory[$gone].state, $memory[$gone].type)
+    $open = $intervals | Where-Object { $_.host -eq $gone -and -not $_.end_utc } | Select-Object -First 1
+    if ($open) {
+      $open.end_utc = $utc
+      $open.end_local = $local
+    }
+    $memory[$gone] = @{ state = 'absent'; type = $memory[$gone].type }
   }
   Set-Content -LiteralPath $stateFile -Value ($memory | ConvertTo-Json -Depth 4)
   Set-Content -LiteralPath $hoursFile -Value (ConvertTo-Json -InputObject @($intervals) -Depth 4)

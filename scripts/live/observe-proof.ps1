@@ -87,6 +87,39 @@ Write-ProofCheck ($hours.Count -eq 2 -and $closed -eq 2) 'hours.json holds two i
 $planted = Get-Content -LiteralPath (Join-Path $obsDir 'reads\401-status-0001.masked.txt') -Raw
 Write-ProofCheck ($planted -notmatch 'i-0123456789abcdef0') 'The read''s masked file holds no instance ID' 'The planted instance ID is in the masked file.'
 
+# Phase 2 (v0.12-T07): a host retired (D104) leaves status -All, and a new host of the same name may
+# come back. Its interval MUST close at the first read that does not name it, and the new host's open
+# a new one. The stand-in omits the windows host when its state is `absent`.
+$obs2 = Join-Path $dir 'obs-retire'
+$standIn2 = Join-Path $dir 'planted-operator-retire.ps1'
+Set-Content -LiteralPath $standIn2 -Value @'
+$seq = Join-Path $PSScriptRoot 'sequence-retire.txt'
+$n = if (Test-Path -LiteralPath $seq) { [int](Get-Content -LiteralPath $seq) } else { 0 }
+Set-Content -LiteralPath $seq -Value ($n + 1)
+$r = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'reports-retire.json') -Raw | ConvertFrom-Json)[$n]
+[Console]::Error.WriteLine("Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready")
+[Console]::Error.WriteLine("State     $($r[0])")
+[Console]::Error.WriteLine("Type      m8a.xlarge")
+if ($r[1] -ne 'absent') {
+  [Console]::Error.WriteLine("Host      agentspace.windows-amd64 (agentspace-windows-amd64-host-agentspace), ready")
+  [Console]::Error.WriteLine("State     $($r[1])")
+  [Console]::Error.WriteLine("Type      m8a.xlarge")
+}
+exit 0
+'@
+# With -Plant the windows host is never absent, so its first interval never closes at the gap.
+$gap = if ($Plant) { 'running' } else { 'absent' }
+$reports2 = @(@('stopped', 'running'), @('stopped', $gap), @('stopped', 'running'), @('stopped', 'stopped'))
+Set-Content -LiteralPath (Join-Path $dir 'reports-retire.json') -Value (ConvertTo-Json -InputObject $reports2 -Depth 3)
+for ($i = 1; $i -le 4; $i++) {
+  & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'observe-once.ps1') -Out $obs2 -Operator $standIn2 | Out-Null
+  if ($i -lt 4) { Start-Sleep -Seconds 1 }
+}
+$edges2 = @(Get-Content -LiteralPath (Join-Path $obs2 'edges.log') | ForEach-Object { ($_ -split ' ', 3)[2] -replace ' type=\S+$', '' })
+Write-ProofCheck ($edges2 -contains 'agentspace.windows-amd64 running -> absent' -and $edges2 -contains 'agentspace.windows-amd64 absent -> running') 'A retired host''s edge goes to absent, and a new host of its name comes back from absent' "Edges: $($edges2 -join ' | ')"
+$hours2 = @(Get-Content -LiteralPath (Join-Path $obs2 'hours.json') -Raw | ConvertFrom-Json -DateKind String | Where-Object { $_.host -eq 'agentspace.windows-amd64' })
+Write-ProofCheck ($hours2.Count -eq 2 -and @($hours2 | Where-Object { $_.end_utc }).Count -eq 2) 'The retired host''s interval closes at the gap, and the new host''s is its own, both closed' "It holds $($hours2.Count) windows intervals, $(@($hours2 | Where-Object { $_.end_utc }).Count) closed."
+
 Write-Output "$pass passed, $fail failed"
 if ($fail -gt 0) { exit 1 }
 exit 0
