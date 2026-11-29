@@ -107,7 +107,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     while ($i -lt $got.Count -and $i -lt $want.Count -and $got[$i] -ceq $want[$i]) { $i++ }
     $p.Add("The calls differ at call $($i + 1) of $($want.Count) (expected $(if ($i -lt $want.Count) { ConvertTo-ConformanceMasked $want[$i] } else { 'no more calls' }), got $(if ($i -lt $got.Count) { ConvertTo-ConformanceMasked $got[$i] } else { 'none' }); $($got.Count) calls)")
   }
-  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId)) { $p.Add($m) }
+  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId -Deploy Create)) { $p.Add($m) }
   Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the start and wait, sync (its copies, its install, its patch wait's three Session Manager calls, its build, its push), the start and wait again, then bootstrap (steps 4 to 7; The patch wait)" $p
 
   $p = New-HpProblems
@@ -308,7 +308,7 @@ Invoke-HpInHome -Name "${sec}: provision -Host swimcoach" -NeedsLocalswim -Body 
   $got = Get-HpSequence $calls
   $p = New-HpProblems
   if (($got -join ',') -cne ($want -join ',')) { $p.Add("The calls are not the box's own deploy (its existence check first, which finds the stack, so no image is read), the instance ID read, the start, sync with its patch wait, the start and bootstrap: $($got.Count) calls") }
-  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpBoxId)) { $p.Add($m) }
+  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpBoxId -Deploy Update)) { $p.Add($m) }
   Add-AliasProblems $p $calls 'agentspace'
   Write-HpProblems "${sec}: for the box the deploy step is the box's own deploy with its existence check, and every ssh and scp names the alias agentspace (provision; step 4; pin L3)" $p
 

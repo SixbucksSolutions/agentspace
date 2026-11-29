@@ -612,15 +612,42 @@ function Get-HpPatchWaitCalls([string]$Id) {
   $calls.Add([string[]]@('ssm', 'get-command-invocation', '--region', 'us-east-2', '--output', 'json', '--command-id', $script:HpPatchWaitCommandId, '--instance-id', $Id))
   $calls.ToArray()
 }
+# Problems found in a run's image reads, its `ssm get-parameter` calls (deploy, step 3; pins L2 and L3 of v1.0-T00;
+# the architect's P13 of v1.0-T00). $Deploy says what the run's deploy did: 'Create', a stack it created, which
+# MUST make exactly one read, of linux/arm64's public parameter, with the arguments of Calls by command, before
+# `cloudformation deploy`; 'Update', a stack it updated, and 'None', a run with no deploy, which MUST make none.
+function Get-HpImageReadProblems($Calls, [ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
+  $problems = [System.Collections.Generic.List[string]]::new()
+  $all = @($Calls)
+  $reads = @(); $deployAt = -1
+  for ($i = 0; $i -lt $all.Count; $i++) {
+    $c = $all[$i]
+    if ($c['kind'] -ne 'aws') { continue }
+    if ($c['a'][0] -ceq 'ssm' -and $c['a'][1] -ceq 'get-parameter') { $reads += , @($i, @($c['a'])) }
+    if ($c['a'][0] -ceq 'cloudformation' -and $c['a'][1] -ceq 'deploy' -and $deployAt -lt 0) { $deployAt = $i }
+  }
+  if ($Deploy -ne 'Create') {
+    if ($reads.Count -ne 0) { $problems.Add("There were $($reads.Count) ssm get-parameter calls, not none, for a run whose deploy created no stack") }
+    return $problems.ToArray()
+  }
+  if ($reads.Count -ne 1) { $problems.Add("There were $($reads.Count) ssm get-parameter calls, not the creating deploy's one"); return $problems.ToArray() }
+  $want = @('ssm', 'get-parameter', '--region', 'us-east-2', '--output', 'json', '--name', $script:HpArmImageParameter)
+  $got = @($reads[0][1])
+  if (($got -join "`n") -cne ($want -join "`n")) { $problems.Add("The ssm get-parameter call is not 'ssm get-parameter --region us-east-2 --output json --name <linux/arm64's public parameter>'") }
+  if ($deployAt -lt 0) { $problems.Add('The run made no cloudformation deploy after its ssm get-parameter') }
+  elseif ($reads[0][0] -gt $deployAt) { $problems.Add('The ssm get-parameter call came after cloudformation deploy, not before it') }
+  $problems.ToArray()
+}
 # Problems found in the `ssm` calls among $Calls (a run's calls) for a run whose `sync` waited once, for the host
 # whose instance is $Id, and whose host answered the stand-in's defaults at once: none means exactly the three
-# calls of Get-HpPatchWaitCalls, in that order. A creating deploy's `ssm get-parameter`, its image read (deploy,
-# step 3; pin L2 of v1.0-T00), is the deploy's call, not the wait's, so it is not counted here.
-function Get-HpPatchWaitProblems($Calls, [string]$Id) {
+# calls of Get-HpPatchWaitCalls, in that order, among the ssm calls other than `ssm get-parameter`, the deploy's
+# image read, which Get-HpImageReadProblems checks for the $Deploy the run made (the architect's P13 of v1.0-T00).
+function Get-HpPatchWaitProblems($Calls, [string]$Id, [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
   $problems = [System.Collections.Generic.List[string]]::new()
+  foreach ($m in (Get-HpImageReadProblems $Calls $Deploy)) { $problems.Add($m) }
   $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })
   $want = @(Get-HpPatchWaitCalls $Id)
-  if ($ssm.Count -ne 3) { $problems.Add("There were $($ssm.Count) ssm calls, not the patch wait's 3"); return $problems.ToArray() }
+  if ($ssm.Count -ne 3) { $problems.Add("There were $($ssm.Count) ssm calls other than get-parameter, not the patch wait's 3"); return $problems.ToArray() }
   for ($i = 0; $i -lt 3; $i++) {
     $got = @($ssm[$i]['a'])
     $w = @($want[$i])
