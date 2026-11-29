@@ -5413,6 +5413,10 @@ architect". It settles handoff-v0.12.md's "Who runs the project's epic".
   its dev leads, and merges its pull requests, under ItineraryWatch's AGENTS.md. It starts from
   `docs/handoff-start.md` in ItineraryWatch's repository, written by agentspace's architect the
   same evening.
+- **Changed by Terry, 2026-11-29**, asking for a prompt "so it creates an agentspace linux/arm64
+  lease and uses it for all its agents": **ItineraryWatch's architect creates, renews and releases
+  its own lease** and runs its agents on that host. agentspace's architect keeps agentspace working
+  for it and still measures its first turn. The bullet below is replaced by that.
 - **agentspace's architect leases ItineraryWatch's host for each turn** from the epic's
   `agentspace-plan` block (D83, D86), measures its first turn for its footprint (D27, D73), stops
   the host after each turn, and prepares its project-list entry as a script for Terry.
