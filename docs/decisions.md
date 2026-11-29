@@ -152,6 +152,7 @@ line's text after `Status:`, without its full stop.
 - [D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24](#d112-in-us-east-2-every-host-goes-in-the-regions-one-vpc-in-its-public-subnet-10101000024): Decided
 - [D113. ItineraryWatch's entry in Terry's project list: `itinerarywatch`, approved 2026-11-28, `linux/arm64` alone](#d113-itinerarywatchs-entry-in-terrys-project-list-itinerarywatch-approved-2026-11-28-linuxarm64-alone): Decided
 - [D114. agentspace's and ItineraryWatch's architects talk through two mailboxes on the laptop's message queue](#d114-agentspaces-and-itinerarywatchs-architects-talk-through-two-mailboxes-on-the-laptops-message-queue): Decided
+- [D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening](#d115-itinerarywatchs-v01-t01-is-v10s-first-measured-turn-measured-before-the-samplers-hardening): Decided
 
 ## The interface
 
@@ -5549,6 +5550,29 @@ directly communicate? create one queue for IW->AS and a second for the other dir
 - **Shown both ways, 2026-11-29**: a message sent to `as_to_iw` was read back, decoded and attributed
   by a watcher on a throwaway cursor, and the mailbox was then cleared. A message sent to `iw_to_as`
   reached the architect's own watcher.
+
+### D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening
+
+**Decided, architect, 2026-11-29**, when ItineraryWatch's architect reported its epic laid out
+(its board's #1, "v0.1 Reach") and its T01 ready: 3 stories, 5 agents at once, on a T01 lease of size
+`m`.
+- **agentspace's architect started the sampler**, `agentspace-sample start itinerarywatch-v01-t01
+  --for 4h`, at 9:42:40am Eastern, through the host's operator alias, `agentspace-host.itinerarywatch`,
+  so no lease alias of ItineraryWatch's was needed. The count was shown to rise (5, then 9) before
+  T01's dev lead was cleared to start. A Monitor checks it and the root disk once a minute (AGENTS.md,
+  "Watching a measurement").
+- **It runs before v1.0's hardening turn, which D72 put first so that the sampler is sound**, because
+  ItineraryWatch's turn is ready now and v1.0's T01 is not laid out. The two defects are covered
+  instead:
+  - **#0109, death on a full disk:** the host's root is 28 GiB, 17% used at the start, and the
+    Monitor reports it at 80%.
+  - **#0082, orphaned work counted for no session:** the analysis compares the host's CPU with the
+    sum of every session's (footprint.md, "Measure a new project", step 6), and reports any excess
+    as unattributed rather than as an agent's.
+- **The turn's figure is ItineraryWatch's own footprint (D27, D73)**, which v1.0's design of a
+  footprint per project and Q19's C-class question use.
+- **The record is stopped and fetched before T01's lease is released**, on ItineraryWatch's word
+  that T01's work is merged.
 
 ## Keys
 
