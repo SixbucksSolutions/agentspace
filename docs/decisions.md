@@ -5468,8 +5468,9 @@ architect is to lease its host as soon as it can (D110), and the move is the fir
   us-east-2 subnet with a us-west-2 region.
 - **Later the same evening Terry added a subnet in us-east-2c**, so the VPC has a subnet routed to
   its internet gateway in each of its three zones: 10.10.10.0/24 in 2a, 10.10.2.0/24 in 2b and
-  10.10.20.0/24 in 2c. Read by shape, the 2c subnet does not map a public IP on launch, so a host
-  there would reach neither Session Manager nor the internet. **The choice stands at 10.10.10.0/24
+  10.10.20.0/24 in 2c. Read by shape, the 2c subnet did not map a public IP on launch at first;
+  Terry turned that on, and a read the same evening showed it on, so all three are public. **The
+  choice stands at 10.10.10.0/24
   alone**: the template takes one `SubnetId`, and a host never moves between zones. Placing a host
   in another zone when one lacks capacity would be a new design, not a setting.
 
