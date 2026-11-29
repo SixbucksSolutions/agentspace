@@ -145,6 +145,7 @@ line's text after `Status:`, without its full stop.
 - [D105. v1.0's real project is ItineraryWatch, a new project](#d105-v10s-real-project-is-itinerarywatch-a-new-project): Decided
 - [D106. ItineraryWatch's host is `linux/arm64`](#d106-itinerarywatchs-host-is-linuxarm64): Decided
 - [D107. agentspace's hosts move from us-west-2 to us-east-2, and the old four are torn down](#d107-agentspaces-hosts-move-from-us-west-2-to-us-east-2-and-the-old-four-are-torn-down): Decided
+- [D108. The move to us-east-2 is in v1.0's first turn](#d108-the-move-to-us-east-2-is-in-v10s-first-turn): Decided
 
 ## The interface
 
@@ -5369,7 +5370,20 @@ unpushed work.
     the box is made again;
   - his sign-ins on each host made again, walked one step at a time.
 - **Where the story goes is Terry's call**: v1.0's first turn, or on its own before v1.0 is laid
-  out.
+  out. D108 settles it.
+
+### D108. The move to us-east-2 is in v1.0's first turn
+
+**Decided, Terry, 2026-11-28, by 10:30pm Eastern**, taking the architect's recommendation.
+- **D107's rebuild story joins v1.0's first turn**, beside #0190, #0082 and #0109 (D72), and is
+  laid out with it, on Terry's word to lay out v1.0 and not before.
+- **It MUST merge before any lease of that turn or a later one makes a host**, and before the real
+  project's first lease above all, since every host is made in the region the installed programs
+  name.
+- **Why not on its own now:** nothing needs a host before ItineraryWatch's first lease, and a story
+  started now would start a dev lead before Terry has said to lay out v1.0.
+- **Terry's steps it needs**, each walked one at a time when the story reaches it: the us-east-2 VPC
+  and subnet in his `stack-parameters.json`, and his sign-ins on each host made again.
 
 ## Keys
 
