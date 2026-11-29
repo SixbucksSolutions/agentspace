@@ -155,6 +155,7 @@ line's text after `Status:`, without its full stop.
 - [D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening](#d115-itinerarywatchs-v01-t01-is-v10s-first-measured-turn-measured-before-the-samplers-hardening): Decided
 - [D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it](#d116-a-projects-architect-resident-on-its-host-is-covered-by-its-own-lease-for-now-v10s-footprint-design-counts-it): Decided
 - [D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns](#d117-itinerarywatchs-v02-t04-runs-at-l-through-the-architects-own-lease-made-between-turns): Decided
+- [D118. A stable SSH alias per project and platform, pointing at one live lease, as v1.0's T00-S02 (#0281)](#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281): Decided
 
 ## The interface
 
@@ -5609,6 +5610,37 @@ and that switching would stop and start the host under its agents, "finish, don'
 - **Why not a turn lease at `l`:** a hand size on a turn's lease is the override ItineraryWatch's
   architect rightly argues against. The architect's lease carries no plan, so its size is a person's
   choice on the record. The lasting fix is v1.0's footprint per project (D73).
+
+### D118. A stable SSH alias per project and platform, pointing at one live lease, as v1.0's T00-S02 (#0281)
+
+**Decided, Terry, 2026-11-29**: "I'll take your recommendation", after his "are we gonna have to
+update ssh aliases every turn ... That would not bring me joy" reached agentspace through
+ItineraryWatch. The architect recommended building #0281 now, ahead of v1.0's layout as T00 was,
+beside ItineraryWatch's turns, with T04 not waiting.
+- **The stable alias is `agentspace-project.<project>`** for a `linux/arm64` host, and
+  `agentspace-project.<project>.<os>-<arch>` for any other platform (D91), in
+  `<ssh folder>\agentspace.d\` beside the lease aliases. It holds a `.`, which no lease alias can
+  (a project holds none), and `project.` where the operator's alias has `host.`, so it equals no
+  other alias in that folder.
+- **Its file is a copy of one live lease's alias file, with only its `Host` line changed** to the
+  stable name. Its ProxyCommand keeps naming that lease's own alias, so `agentspace-ssh-proxy`
+  finds the host as it always does, and its key, certificate, user, host key and forwards are that
+  lease's. **No new credential, no change to the ProxyCommand, and no change to the lease
+  contract**: the lease's JSON gains no field, so a caller that never uses the stable alias sees
+  nothing new.
+- **The lease it points at:** of the project's `ready` leases on that platform, the one with the
+  latest `expires_at`, ties broken by the newest `created_at`. So a long-lived lease (an architect's)
+  holds it, and a turn's lease released before it leaves it in place.
+- **It is rewritten whenever that choice can change**: by `create` once a lease is `ready`, by a
+  provisioning run's `place_pending`, by `renew`, and by `release`. **When no `ready` lease of the
+  project on that platform remains, the file is removed**, so ssh says the host is unknown rather
+  than reaching a stopped host. Each write is atomic, under the lease state lock the writer already
+  holds, and a failed write of the stable alias fails no lease command: it is reported and the
+  next write repairs it.
+- **One desktop SSH environment then serves every lease** of the project on that platform, as long
+  as at least one lease is ready whenever Terry connects.
+- **The story is E1.0-T00-S02**, a second story in v1.0's T00. v1.0's own turns are still laid out on
+  Terry's word. Its specs are state.md's alias file section and README's lease steps.
 
 ## Keys
 
