@@ -18,6 +18,9 @@
 #   edges.log     One line each time a host's state differs from its last read:
 #                 `<utc> <local> <host> <from> -> <to> type=<type>`. A host's first read is an edge
 #                 from `unseen`, and its first PASS read that does not name it an edge to `absent`.
+#                 A read whose state is unchanged but whose type differs from the last read's is an
+#                 edge too, `<host> <state> -> <state> type=<new> was=<old>`: a resize can fall
+#                 wholly between two reads.
 #   hours.json    The instance-hours intervals: an interval opens at a host's first read whose state
 #                 is pending, running, stopping or shutting-down, and closes at its first read whose
 #                 state is stopped or terminated, or that has no State line, or at its first PASS
@@ -96,8 +99,14 @@ $on = @('pending', 'running', 'stopping', 'shutting-down')
 if ($verdict -eq 'PASS') {
   foreach ($h in $hosts) {
     $last = if ($memory.ContainsKey($h.host)) { $memory[$h.host].state } else { 'unseen' }
+    $lastType = if ($memory.ContainsKey($h.host)) { $memory[$h.host].type } else { $null }
     if ($last -ne $h.state) {
       Add-Content -LiteralPath $edgesLog -Value ("{0} {1} {2} {3} -> {4} type={5}" -f $utc, $local, $h.host, $last, $h.state, $h.type)
+    }
+    elseif ($lastType -and $lastType -ne '-' -and $h.type -ne '-' -and $lastType -ne $h.type) {
+      # A resize whose stop and start both fall between two reads changes only the type (found
+      # 2026-11-29, ItineraryWatch's m to l in under a minute), so a type change is an edge too.
+      Add-Content -LiteralPath $edgesLog -Value ("{0} {1} {2} {3} -> {4} type={5} was={6}" -f $utc, $local, $h.host, $last, $h.state, $h.type, $lastType)
     }
     $open = $intervals | Where-Object { $_.host -eq $h.host -and -not $_.end_utc } | Select-Object -First 1
     if ($on -contains $h.state) {

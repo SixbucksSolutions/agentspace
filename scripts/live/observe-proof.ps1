@@ -120,6 +120,30 @@ Write-ProofCheck ($edges2 -contains 'agentspace.windows-amd64 running -> absent'
 $hours2 = @(Get-Content -LiteralPath (Join-Path $obs2 'hours.json') -Raw | ConvertFrom-Json -DateKind String | Where-Object { $_.host -eq 'agentspace.windows-amd64' })
 Write-ProofCheck ($hours2.Count -eq 2 -and @($hours2 | Where-Object { $_.end_utc }).Count -eq 2) 'The retired host''s interval closes at the gap, and the new host''s is its own, both closed' "It holds $($hours2.Count) windows intervals, $(@($hours2 | Where-Object { $_.end_utc }).Count) closed."
 
+# Phase 3 (v1.0, 2026-11-29): a resize whose stop and start fall between two reads shows only as a
+# type change on a host that reads `running` both times. It MUST be an edge. With -Plant the type
+# never changes, so no such edge is written and the check fails.
+$obs3 = Join-Path $dir 'obs-resize'
+$standIn3 = Join-Path $dir 'planted-operator-resize.ps1'
+Set-Content -LiteralPath $standIn3 -Value @'
+$seq = Join-Path $PSScriptRoot 'sequence-resize.txt'
+$n = if (Test-Path -LiteralPath $seq) { [int](Get-Content -LiteralPath $seq) } else { 0 }
+Set-Content -LiteralPath $seq -Value ($n + 1)
+$t = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'reports-resize.json') -Raw | ConvertFrom-Json)[$n]
+[Console]::Error.WriteLine("Host      agentspace (agentspace-host-agentspace), ready")
+[Console]::Error.WriteLine("State     running")
+[Console]::Error.WriteLine("Type      $t")
+exit 0
+'@
+$second = if ($Plant) { 'm9g.xlarge' } else { 'm9g.2xlarge' }
+Set-Content -LiteralPath (Join-Path $dir 'reports-resize.json') -Value (ConvertTo-Json -InputObject @('m9g.xlarge', $second, $second) -Depth 2)
+for ($i = 1; $i -le 3; $i++) {
+  & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'observe-once.ps1') -Out $obs3 -Operator $standIn3 | Out-Null
+  if ($i -lt 3) { Start-Sleep -Seconds 1 }
+}
+$edges3 = @(Get-Content -LiteralPath (Join-Path $obs3 'edges.log') | ForEach-Object { ($_ -split ' ', 3)[2] })
+Write-ProofCheck ($edges3.Count -eq 2 -and $edges3[1] -eq 'agentspace running -> running type=m9g.2xlarge was=m9g.xlarge') 'A type change on a host that stays running is one edge, naming both types' "Edges: $($edges3 -join ' | ')"
+
 Write-Output "$pass passed, $fail failed"
 if ($fail -gt 0) { exit 1 }
 exit 0
