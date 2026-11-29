@@ -614,10 +614,11 @@ function Get-HpPatchWaitCalls([string]$Id) {
 }
 # Problems found in the `ssm` calls among $Calls (a run's calls) for a run whose `sync` waited once, for the host
 # whose instance is $Id, and whose host answered the stand-in's defaults at once: none means exactly the three
-# calls of Get-HpPatchWaitCalls, in that order.
+# calls of Get-HpPatchWaitCalls, in that order. A creating deploy's `ssm get-parameter`, its image read (deploy,
+# step 3; pin L2 of v1.0-T00), is the deploy's call, not the wait's, so it is not counted here.
 function Get-HpPatchWaitProblems($Calls, [string]$Id) {
   $problems = [System.Collections.Generic.List[string]]::new()
-  $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' })
+  $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })
   $want = @(Get-HpPatchWaitCalls $Id)
   if ($ssm.Count -ne 3) { $problems.Add("There were $($ssm.Count) ssm calls, not the patch wait's 3"); return $problems.ToArray() }
   for ($i = 0; $i -lt 3; $i++) {

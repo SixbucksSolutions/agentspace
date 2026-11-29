@@ -174,6 +174,8 @@ try {
 
       Test-Case "${sec}: a failed deploy whose CLI wrote to stdout passes it through and ends with step 4's failure (#0139)" {
         Set-Answer 'cloudformation-deploy' -Out "`nWaiting for changeset to be created..`n" -Err "An error occurred (ValidationError) when calling the CreateChangeSet operation`n" -Code 255
+        # The existence check's answer: a stack an update can start from (dev lead, 2026-11-28, pin L3).
+        Set-Answer 'cloudformation-describe-stacks' -Out $noOutputs -Code 0
       } @{ Exit = 1; Stdout = "`nWaiting for changeset to be created..`n"; Last = $deployFailed; Has = 'An error occurred (ValidationError) when calling the CreateChangeSet operation'; Keys = @('cloudformation-describe-stacks', 'cloudformation-deploy') }
     }
   }

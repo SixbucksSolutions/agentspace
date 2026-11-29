@@ -198,7 +198,9 @@ function Add-SsmArgumentProblems($P, $Calls, [string]$Id, [string[]]$Comments = 
   foreach ($w in @(Get-HpPatchWaitCalls $Id)) { $want[[string]$w[1]] = @($w) }
   $n = 0
   $sends = 0
-  foreach ($c in @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' })) {
+  # A creating deploy's `ssm get-parameter`, its image read (deploy, step 3; pin L2 of v1.0-T00), is the deploy's call,
+  # not the wait's, so it is not counted here.
+  foreach ($c in @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })) {
     $n++
     $got = @($c['a'])
     $w = @($want[[string]$got[1]])
