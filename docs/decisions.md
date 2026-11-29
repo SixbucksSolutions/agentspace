@@ -149,6 +149,7 @@ line's text after `Status:`, without its full stop.
 - [D109. ItineraryWatch's repository and board, made clean](#d109-itinerarywatchs-repository-and-board-made-clean): Done
 - [D110. ItineraryWatch has its own architect, and agentspace's architect leases for it](#d110-itinerarywatch-has-its-own-architect-and-agentspaces-architect-leases-for-it): Decided
 - [D111. The move to us-east-2 runs now, as v1.0's T00, one story ahead of v1.0's layout](#d111-the-move-to-us-east-2-runs-now-as-v10s-t00-one-story-ahead-of-v10s-layout): Decided
+- [D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24](#d112-in-us-east-2-every-host-goes-in-the-regions-one-vpc-in-its-public-subnet-10101000024): Decided
 
 ## The interface
 
@@ -5444,6 +5445,27 @@ architect is to lease its host as soon as it can (D110), and the move is the fir
 - **No host is made by the story.** The first us-east-2 host is made after the install, by a lease,
   once Terry's `stack-parameters.json` names a us-east-2 VPC and subnet.
 - **`docs/runs/` keeps us-west-2 wherever it was written**: a record of a past run is history.
+
+### D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24
+
+**Decided, Terry, 2026-11-28**: "There is only one VPC for Ohio so use it."
+- **The VPC is us-east-2's only one**, and it is not the region's default VPC: AWS cannot mark an
+  existing VPC as the default, and agentspace needs no default VPC, since every stack takes its
+  `VpcId` and `SubnetId` from Terry's `stack-parameters.json` (operator.md, "deploy").
+- **The subnet is the VPC's public one in us-east-2a, 10.10.10.0/24**, which maps a public IP on
+  launch and routes to an internet gateway, as Session Manager and the host's downloads need. The
+  architect read the VPC's five subnets on 2026-11-28 by their shape alone: two map a public IP and
+  route to an internet gateway, and three do neither. Of the two, 10.10.10.0/24 is IPv4 alone, as
+  every host has been. All three of its zones offer `m9g.xlarge`.
+- **The IDs live only in Terry's `stack-parameters.json`**, never in this repository (README,
+  "Rules"). `scripts\set-v10-us-east-2-network.ps1` writes them: it finds the region's one VPC and
+  the subnet by its CIDR, refuses if either is not exactly one, keeps every other member, keeps a
+  `stack-parameters.json.before-v1.0` copy, and prints no ID. Tested by the architect on a
+  throwaway home, 2026-11-28: a planted file had its two members set and its others kept, a second
+  run refused because the copy existed, and a file of the wrong version was refused and left as it
+  was.
+- **Terry runs it after v1.0-T00's install**, not before, so no command of the old build reads a
+  us-east-2 subnet with a us-west-2 region.
 
 ## Keys
 
