@@ -147,6 +147,7 @@ line's text after `Status:`, without its full stop.
 - [D107. agentspace's hosts move from us-west-2 to us-east-2, and the old four are torn down](#d107-agentspaces-hosts-move-from-us-west-2-to-us-east-2-and-the-old-four-are-torn-down): Decided
 - [D108. The move to us-east-2 is in v1.0's first turn](#d108-the-move-to-us-east-2-is-in-v10s-first-turn): Decided
 - [D109. ItineraryWatch's repository and board, made clean](#d109-itinerarywatchs-repository-and-board-made-clean): Done
+- [D110. ItineraryWatch has its own architect, and agentspace's architect leases for it](#d110-itinerarywatch-has-its-own-architect-and-agentspaces-architect-leases-for-it): Decided
 
 ## The interface
 
@@ -5397,7 +5398,23 @@ unpushed work.
 - **Its localswim board is `ItineraryWatch`, `0f5ee483-43ae-4600-ab80-bc54f28f87ed`**, made by Bot
   with Terry's seven lanes (`board create --preset terry`), so a board lease can read an epic's
   plan from it as Bot (D86). localswim v2 keeps it in its state store with every other board.
-- **Its first epic is not written yet.** Who writes it is the next call.
+- **Its first epic is not written yet.** Who writes it is the next call. D110 settles it.
+
+### D110. ItineraryWatch has its own architect, and agentspace's architect leases for it
+
+**Decided, Terry, 2026-11-28, by 10:40pm Eastern**: "Going to switch to an itineraryWatch
+architect". It settles handoff-v0.12.md's "Who runs the project's epic".
+- **ItineraryWatch's own architect owns its design, its epic and its stories** on its board, starts
+  its dev leads, and merges its pull requests, under ItineraryWatch's AGENTS.md. It starts from
+  `docs/handoff-start.md` in ItineraryWatch's repository, written by agentspace's architect the
+  same evening.
+- **agentspace's architect leases ItineraryWatch's host for each turn** from the epic's
+  `agentspace-plan` block (D83, D86), measures its first turn for its footprint (D27, D73), stops
+  the host after each turn, and prepares its project-list entry as a script for Terry.
+- **Neither architect edits the other's repository**, and neither moves the other's cards.
+- **Where ItineraryWatch's dev lead and subagents run, on its host over a lease or on the laptop,
+  is still open**, and is settled with ItineraryWatch's architect before v1.0's stories are laid
+  out.
 
 ## Keys
 
