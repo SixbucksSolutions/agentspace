@@ -144,6 +144,7 @@ line's text after `Status:`, without its full stop.
 - [D104. A host is retired by the operator, and v0.12 gains T06 and T07 for the clean Windows rerun](#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun): Decided
 - [D105. v1.0's real project is ItineraryWatch, a new project](#d105-v10s-real-project-is-itinerarywatch-a-new-project): Decided
 - [D106. ItineraryWatch's host is `linux/arm64`](#d106-itinerarywatchs-host-is-linuxarm64): Decided
+- [D107. agentspace's hosts move from us-west-2 to us-east-2, and the old four are torn down](#d107-agentspaces-hosts-move-from-us-west-2-to-us-east-2-and-the-old-four-are-torn-down): Decided
 
 ## The interface
 
@@ -5331,6 +5332,44 @@ called ItineraryWatch". The architect had recommended swimcoach, which already h
 - **Its names follow D91's `linux/arm64` form:** stack `agentspace-host-itinerarywatch`, alias
   `agentspace-host.itinerarywatch`, folder `hosts\itinerarywatch\`, assuming the project's name in
   the list is `itinerarywatch`, which the project-list decision settles.
+
+### D107. agentspace's hosts move from us-west-2 to us-east-2, and the old four are torn down
+
+**Decided, Terry, 2026-11-28, by 10:24pm Eastern**: "The host needs to run in us-east-2 -- tear
+down all hosts in us-west-2 and rebuild as needed in us-east-2 now that I'm back in DC", then
+"Retire all four now", declining the architect's offer to start the box first to check it for
+unpushed work.
+- **The region becomes us-east-2 for every host**, the box included, in place of the us-west-2
+  that operator.md fixes for every AWS call. **It stays one fixed region**, not one per host or per
+  project: operator.md's Q15 leaves a configurable region for later, and nothing in #0053 needs two.
+- **The four hosts were torn down, 10:26pm to 10:29pm Eastern.** Every disk and what was on it is
+  gone for good, with no snapshot:
+  - `agentspace`, `agentspace.linux-amd64` and `agentspace.windows-amd64`, by `retire`, each exit 0,
+    with Terry's yes for each (D104);
+  - the box, `agentbox`, by `aws cloudformation delete-stack` and `wait stack-delete-complete`,
+    both exit 0, since `retire` refuses the box by design (D104). Its record in the host registry
+    and its laptop files stay, because no command removes them.
+  - The old region was then left holding no agentspace stack and none of the four stacks' volumes.
+    The account's other stacks, in either region, are not agentspace's and were not touched.
+- **Until the box is rebuilt, `status -All` exits 1 on the box's record**, `Unexpected answer from
+  ec2 describe-instances`, as #0278 describes for a host being terminated. The guard reads the same
+  record. No lease is live, and no lease MUST be asked for any project until the rebuild lands,
+  since each would make or start a host in us-west-2.
+- **The rebuild is a story, and MUST land before any host is made in us-east-2**, ItineraryWatch's
+  first among them (D105, D106). Its scope, as found on 2026-11-28:
+  - the region in the code, the help and the messages: `agentspace-operator-api`'s runner,
+    `agentspace-run`, `agentspace-sync`'s deploy, the ProxyCommand (`agentspace-ssh-proxy`) and the
+    operator's `retire`; their tests, 23 conformance files under `conformance/operator`, the
+    specs and README, 187 lines across the repository;
+  - **the arm64 image**: the template's `ImageId` default is an AMI ID, which exists in one region
+    only, so it MUST be replaced by a us-east-2 image or resolved at deploy time;
+  - **the network**: us-east-2 has no default VPC, so Terry's `stack-parameters.json` MUST name a
+    us-east-2 VPC and subnet before any deploy, and that write is his;
+  - **the box's leftover record and its host key** in his `known_hosts` are replaced or removed as
+    the box is made again;
+  - his sign-ins on each host made again, walked one step at a time.
+- **Where the story goes is Terry's call**: v1.0's first turn, or on its own before v1.0 is laid
+  out.
 
 ## Keys
 
