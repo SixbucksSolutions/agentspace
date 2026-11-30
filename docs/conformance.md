@@ -3695,11 +3695,25 @@ architect's rulings R12 and R13.
   `test-keeper.ps1`, `keeper-hosts-common.ps1` and `test-unmet-launch-request-full-paths.ps1`, keep
   their fast poll, since a launch request or claim they catch lives only briefly, **and each is
   stopped and joined when its pass ends** (R14).
+- **`Stop-RunProcesses` MUST end the run's roots as roots, each with its creation time, and never
+  by its PID alone** (R13). D04 registers a root with `New-OwnRoot -Id <a live decoy's PID>
+  -StartTime <its start one hour early>` and `Register-OwnRoot`, holds the fixture only once
+  `Get-RunRoots` returns that root, calls `Stop-RunProcesses`, and asserts one outcome: no error,
+  and the decoy still runs (R17).
+- **Each case of `test-keeper-helpers-scope.ps1` MUST carry, in its name, the plants it is meant to
+  fail on, in the form `scripts\plant-verdict.ps1` reads**: `(plant <id>-<name>)` or
+  `(plants <id>-<name>, <id>-<name>)`, one id per fault (R17). Every case that carries a plant's id
+  MUST fail on that plant, and a case that a plant cannot reach MUST NOT carry its id; a case MAY
+  fail on a plant it does not carry, and the verdict counts that as untagged. The controls (B08,
+  B09 and C01) are `[control]` and carry no id, and H01 is `[harness]`. **The plant table, each
+  plant's id, its one edit to `keeper-common.ps1` and the cases that carry it, is in the file's
+  header comment**, under "THE PLANT TABLE", and a plant run's verdict MUST be read with
+  `scripts\plant-verdict.ps1 -Plant <id>`.
 
 | File | What changed | Card |
 |---|---|---|
 | `conformance/keeper/keeper-common.ps1` | `New-OwnRoot`, the one snapshot read and the one command-line read, the tree walk, `Stop-OwnTree -Roots`, `Get-HolderProcesses -Root` and `Get-RunProcesses -Root`, the run's roots (every Process the run started, every holder record, launch result and registered root file), the root files' checks, and the per-case watcher | #0293 |
-| `conformance/keeper/test-keeper-helpers-scope.ps1` (new) | 35 cases, starting no keeper: through a stand-in for `Get-CimInstance` that records each call's `-Filter` and `-Property`, the helpers' reads (K01 to K12); a PID alone, alone or mixed, refused, and a mismatched or Local-kind start time (B01 to B10, M01 to M03); `-SparingHolders` and the stop's scope (C01 to C06); `Stop-Watch`, `Stop-KeeperOnly` and `Wait-Watch` passing roots (D01 to D03); nothing left (H01). Against `main`'s helper, 24 fail by their assertions | #0293 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1` (new) | 36 cases, starting no keeper: through a stand-in for `Get-CimInstance` that records each call's `-Filter` and `-Property`, the helpers' reads (K01 to K12); a PID alone, alone or mixed, refused, and a mismatched or Local-kind start time (B01 to B10, M01 to M03); `-SparingHolders` and the stop's scope (C01 to C06); `Stop-Watch`, `Stop-KeeperOnly` and `Wait-Watch` passing roots (D01 to D03), and `Stop-RunProcesses` leaving a mismatched registered root running (D04); nothing left (H01). Each case's name carries its plants' ids, and the header holds the plant table (R17). Against `main`'s helper, 24 of the first 35 fail by their assertions; D04 was added after that run | #0293 |
 | `conformance/keeper/test-unmet-keeper-guard.ps1` | A `-Stay` guard stand-in records its own PID and creation time in `guard-self.log`, which the case reads as a root; two G12 checks of the per-case watcher; G17, a recording stand-in that does not stay and exits before the first read, read as "not running" and no failure | #0293 |
 | `conformance/keeper/test-unmet-launch-request-full-paths.ps1` | Resumes the per-case watcher after its own keeper start; two harness checks per registry mode: each one-pass watcher is stopped and joined when its pass ends, and one case watcher is alive at each pass's keeper start | #0293 |
 | `conformance/keeper/keeper-hosts-common.ps1` | No case: its one-pass capture is stopped in a `finally` of its own, so a sampler that throws cannot skip it | #0293 |
