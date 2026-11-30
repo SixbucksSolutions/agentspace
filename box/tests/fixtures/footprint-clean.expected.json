@@ -1,0 +1,80 @@
+{
+  "run": {
+    "run": "clean-run",
+    "start": "2026-11-18T03:00:00.000-08:00",
+    "end": "2026-11-18T03:00:20.000-08:00",
+    "utc_offset": "-08:00",
+    "samples": 11,
+    "interval_s": 2.0,
+    "cpus": 2,
+    "sampler_overhead_cores": 0.01
+  },
+  "host": {
+    "cpu_cores": {
+      "peak": 0.5,
+      "p95": 0.5,
+      "p50": 0.5
+    },
+    "mem_used_gib": {
+      "peak": 5.5,
+      "p95": 5.5,
+      "p50": 3.0
+    }
+  },
+  "sessions": [
+    {
+      "label": "proj 4242-100",
+      "session": "4242-100000",
+      "cwd": "/home/ubuntu/proj",
+      "first_seen": "2026-11-18T03:00:00.000-08:00",
+      "last_seen": "2026-11-18T03:00:20.000-08:00",
+      "samples": 11,
+      "self": {
+        "cpu_cores": {
+          "peak": 0.10000000000000142,
+          "p95": 0.10000000000000142,
+          "p50": 0.09999999999999964
+        },
+        "pss_mib": {
+          "peak": 10.0,
+          "p95": 10.0,
+          "p50": 10.0
+        }
+      },
+      "tools": {
+        "cpu_cores": {
+          "peak": 1.0,
+          "p95": 1.0,
+          "p50": 0.5
+        },
+        "pss_mib": {
+          "peak": 1100.0,
+          "p95": 1100.0,
+          "p50": 600.0
+        },
+        "procs": {
+          "peak": 3
+        }
+      }
+    }
+  ],
+  "concurrency": {
+    "sessions_peak": 1,
+    "tools_cpu_cores": {
+      "peak": 1.0,
+      "p95": 1.0,
+      "p50": 0.5
+    },
+    "tools_pss_mib": {
+      "peak": 1100.0,
+      "p95": 1100.0,
+      "p50": 600.0
+    }
+  },
+  "notes": {
+    "skipped_lines": 0,
+    "clamped": 0,
+    "gaps": 0,
+    "missing_end": false
+  }
+}

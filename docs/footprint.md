@@ -39,8 +39,13 @@ partly recorded, was added by card #0102 (E0.05-T02-S04): see
   with the baselines and the checks, is
   [docs/runs/e0.03-t02-s01.md](runs/e0.03-t02-s01.md); the record is committed beside it as
   `runs/data/e0.03-t02-s01.jsonl.gz`.
-- **The unit is the session:** its own process, and every process under it, which are its tool
-  calls (D33). A subagent adds no process, and nothing on the box tells one subagent's tool call
+- **The unit is the session:** its own process, and its tool calls (D33). A session's tools are
+  every process attributed to it while that process lives, plus the CPU each attributed process
+  had at its last sample once it ends outside a counted parent. A process is attributed when it is
+  seen in the session's process tree or its parent is attributed, or, orphaned before it could be
+  seen, when its session ID is an attributed session leader's or its CLAUDE_PID names the session;
+  once attributed, a process (its PID and start time) stays the session's until it ends or the
+  session does. A subagent adds no process, and nothing on the box tells one subagent's tool call
   from another's.
 
 ## The footprint
@@ -181,6 +186,11 @@ Measured on the box, over the turn. Every row is box-wide.
   70% of it. **What is left, 1.1 to 4.7 CPU-seconds** (0.0005 to 0.0022 cores), is in no session's
   row and is not attributed to any agent here. No orphaned process was seen. #0082 would count work
   that a tool call orphans to PID 1; this table does not.
+- **Every table in this document, the three measured turns', comes from "agentspace-sample 1"
+  records, whose tools were every live descendant of the session only.** Work a tool call orphaned
+  is in no session's row of them. "agentspace-sample 2" counts it, under the unit above (the
+  section ["The record from agentspace-sample 2"](#the-record-from-agentspace-sample-2)); none of
+  the tables here was measured with it.
 - **The baseline for that check had neither the connection nor the observer in it,** so a later
   measurement SHOULD take its baseline with the connection open and the observer running, idle
   (run record, "A calibration flaw in the tripwire").
@@ -434,6 +444,85 @@ as `runs/data/e0.06-t02-s08.jsonl.gz`. Every figure below is that record's, by
 - **The model and its effort are not in any figure,** which is D27's point: the model runs at
   Anthropic, not on the host.
 
+## The record from agentspace-sample 2
+
+Story E1.0-T01-S01 (#0291) made the sampler end soundly on a full disk (#0109) and count work a
+tool call orphans (#0082), under the architect's ruling R2 (D33's change). Its records name
+`"agentspace-sample 2"` on their start line. The line kinds are still start, host, session and
+end, and every member of the first format keeps its name and its meaning, except that `tools`
+now counts the unit given under "The turn that was measured".
+
+| Line | New member | What it holds |
+| --- | --- | --- |
+| start | `test_seams` | The sorted names of the test seams the run was started under. Present only when one is set, which only a test does |
+| host | `disk_free_bytes` | The bytes free on the record's disk, from the reading the floor was checked against before that sample; `null` when it could not be read |
+| session, `tools` | `departed_cpu_s` | The departed sum, in CPU-seconds ("The departed sum", below) |
+| session, `tools` | `orphan_procs` | The live attributed processes outside the session's live process tree |
+| end | `reason` | Two new reasons beside `deadline`, `stop-file` and `signal`: `disk-floor` and `write-failed` (below) |
+| end, `disk-floor` | `free_bytes`, `floor_bytes` | The free bytes that ended the run, and the floor, 134217728 |
+| end, `write-failed` | `error` | The failed write's error name, such as `ENOSPC` or `EFBIG` |
+
+- **`procs`, `pss_kib` and `rss_kib` cover the whole attributed set**, orphans included, not the
+  session's live tree alone.
+- **`agentspace-footprint` reads a record from before this story unchanged**, and the new members
+  change none of its figures. Its JSON has the same shape for both formats.
+
+### How orphans are attributed
+
+- **A matching process is not a session when it or any ancestor of it is held by a live
+  session.** A `claude` started under work a tool call orphaned counts in that session's tools,
+  never as a session of its own.
+- **A CLAUDE_PID is read from at most 128 KiB of a process's environment, and only its digits are
+  kept.** Nothing else of the environment is kept, written to the record, or said in the journal.
+  The read is limited to live processes, unowned by any session, that started no earlier than the
+  earliest live session.
+
+### The departed sum
+
+- **`departed_cpu_s` is the CPU of attributed processes that ended outside a counted parent, as of
+  their last sample.** An attributed process that ends moves the CPU it had at its last sample into
+  the sum whole. When a counted parent reaps it, the parent's `cutime` and `cstime` take that CPU
+  up, and what they take up comes off the sum, so a child reaped by a counted parent is counted
+  once. An orphan reaped by PID 1 keeps its CPU in the sum.
+- **`tools.cpu_s` never drops within a run.** It is the departed sum, the session's own `cutime`
+  and `cstime`, and each live attributed process's `utime`, `stime`, `cutime` and `cstime`. This
+  fixes D33's smaller error, a child reaped mid-scan dipping it for one sample.
+- **The error is an undercount, never a subtraction.** The CPU a process spends after its last
+  sample, at most one interval each, can be left out. When a reap lands between the parent's read
+  and the child's re-check, `departed_cpu_s` shows that child's CPU for one sample before the
+  parent's next sample takes it up, while `tools.cpu_s` still never drops. When a counted parent
+  and its child both end in one interval, and the child was reparented to PID 1 and reaped there
+  (a tool call killed on a timeout, say), the sampler cannot tell that from the parent having
+  reaped it: the child's CPU is matched against the session's own unrelated reaped CPU, and up to
+  all of it can be left out, at most what the session reaped in those two samples.
+
+### When the disk fills, or a write fails
+
+- **The sampler keeps a floor of 128 MiB free on the record's disk.** It reads the free space
+  before each sample, and when it is under 128 MiB (exactly 128 MiB keeps sampling) it ends the
+  run without taking that sample. The last line is an end line with reason `disk-floor`. Under the
+  floor at start, it writes no record and does not start. A free space that cannot be read is never
+  taken as under the floor.
+- **A failed write to the record ends the run.** The sampler makes one attempt at an end line with
+  reason `write-failed`, its `samples` counting the samples wholly written, after a newline when
+  the failed write left a partial line. When that attempt fails too, the record has no end line.
+  An end line with reason `deadline`, `stop-file` or `signal` that cannot be written takes the same
+  path, and the record gets one `write-failed` end line.
+- **Each of these is said in the journal**, `journalctl -t agentspace-sample`, never in the
+  record alone: the failed write, an end line that could not be written either, the floor,
+  and a sampler that could not start. While `start` waits for the start line, a sampler that could
+  not write its record, or found the disk under the floor, is also said on `start`'s stderr, and
+  `start` exits 1. The journal is on the root disk too, and the floor leaves it room. On a root
+  disk already full, a journal line may reach only journald's memory.
+- **`stop` names the end reason, and says when the record is partial** (README,
+  ["Measure a turn"](../README.md#measure-a-turn), step 4).
+- **`agentspace-footprint` notes an early end.** For a `disk-floor` or `write-failed` end, its
+  Markdown notes gain `The sampler ended early (<reason>): its record stops at <h:mmam>.`
+- **A `write-failed` record is read through its last whole sample, the end line's `samples`.**
+  Whole lines of the cut sample are dropped, and only the cut line counts as malformed.
+- **A fresh `start` under a new run name, once the disk has room, records the rest of the
+  turn.**
+
 ## Measure a new project
 
 **A project's agent measures its own turn by README's
@@ -451,6 +540,11 @@ runs this analysis, which needs the turn's transcripts as well as its record.
    holding `<session id>.jsonl` and `<session id>/subagents/agent-*.jsonl`. That is what this run
    showed, not a documented rule, so a measurer SHOULD look at the folder names. The run's archive
    of them was 17 files for 1 session and 16 subagents.
+   - **A session working in a worktree writes its transcript and its subagents under that
+     worktree's own folder**, named for the checkout's folder name followed by
+     `--claude-worktrees-<name>`, so the measurer MUST fetch every folder whose name starts with the
+     checkout's folder name, not the checkout's folder alone. That is what ItineraryWatch
+     v0.1-T01's run showed (#0282), not a documented rule.
    - **They MUST NOT be copied into the repo,** quoted at length in a repo file, or used as test
      fixtures. They hold prompts and tool output.
 4. **Run the analysis,** on the laptop, from the folder holding the record:

@@ -480,12 +480,23 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      and MUST wait for that run to end or ask agentspace's architect.
    - **Exit 1** means the sampler did not start: it exited, or wrote no start line within 5
      seconds and was stopped. The agent MUST report the message, which names
-     `~/agentspace-samples/<run>.error` when the sampler left one.
+     `~/agentspace-samples/<run>.error` when the sampler left one, and the journal
+     (`journalctl -t agentspace-sample`) when the sampler could not write its record or the
+     record's disk had under 128 MiB free.
    - **`--match` is a Python regex**, searched in each process's full command line with NUL bytes
      read as spaces. The default, `^(?:\S*/)?(?:claude|ccd-cli/[^/\s]+)(?:\s|$)`, matches a
      process whose first argument is `claude` or a path ending in `/claude`, and a desktop-app
      session's `~/.claude/remote/ccd-cli/<version>`. A summary with no session rows means
      the match missed, and the agent MUST NOT read it as a zero footprint.
+   - **After `start`, the agent MUST confirm that a backgrounded stub orphan shows up in its
+     session's tools:** a tool call in the measured session that leaves `sleep 60` running in the
+     background and returns at once, then `tools.orphan_procs` of at least 1 on that session's
+     next line of the record. Such an orphan is attributed by the `CLAUDE_PID` in its environment,
+     which is undocumented Claude Code behaviour, seen in desktop-app sessions; without it, the
+     sampler's other attribution tiers (A to C: the live tree, a process held at an earlier
+     sample, and the session ID of a session leader it saw) still hold. When the stub orphan is
+     not counted, the agent MUST say so in its report, since that session's orphaned work is then
+     missing from its figures.
 2. **Confirm it is running:**
 
    ```bash
@@ -496,6 +507,9 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
    `No sampler is running.`, and exits 0 either way. The agent MUST wait at least one interval
    (2 seconds by default) between two calls, and the samples so far MUST rise. When they do not,
    the agent MUST report it and MUST NOT start a second sampler.
+   - **`No sampler is running.` before `stop` means the sampler ended by itself**: at its
+     deadline, or early, with the end reason `disk-floor` or `write-failed` (step 4). The agent
+     MUST run step 4, which names the reason.
 3. **Run the turn.** The agent SHOULD note the box's time at its start and at its end, which
    gives `--from` and `--to` their values in step 6:
 
@@ -511,12 +525,20 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
    The sampler writes its end line within one interval. `stop` waits up to three intervals,
    prints the end line's reason, and exits 0. It does the same for a run that has already ended,
    such as at its deadline.
+   - **The end reasons are `stop-file`, `deadline` and `signal`, and two early ones:**
+     `disk-floor`, when the record's disk fell under the sampler's floor of 128 MiB free, and
+     `write-failed`, when a write to the record failed. For an early one, `stop` prints a second
+     line, `The record is partial: the sampler ended early, at <h:mmam>.`, and still exits 0. The
+     agent MUST report the record as partial, with that time, and what the journal says on the
+     box (`journalctl -t agentspace-sample`).
    - **Exit 1** means the record has no end line: the sampler still runs, or was killed, or the
-     record was deleted during the run, which the message says. The agent MUST wait one more
-     interval and run `status`. If the sampler still runs, the agent
-     MUST end it with `kill <PID>`, the PID that `start` printed and `status` shows, which writes
-     the end line with the reason `signal`, and MUST report it. A record with no end line is
-     still summarized, and `agentspace-footprint` says so.
+     record was deleted during the run, which the message says. A message for a sampler that
+     exited with no end line names its `.error` file, or, when it left none, the journal
+     (`journalctl -t agentspace-sample`). The agent MUST wait one more interval and run
+     `status`. If the sampler still runs, the agent MUST end it with `kill <PID>`, the PID that
+     `start` printed and `status` shows, which writes the end line with the reason `signal`, and
+     MUST report it. A record with no end line is still summarized, and `agentspace-footprint`
+     says so.
    - **Exit 2** means no record has that `<run>`.
    - **The sampler also ends by itself at its deadline**, with its end line. A forgotten one keeps
      the box awake until then, or until the guard or the lease horizon stops the host, because
@@ -568,7 +590,9 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      MiB, with the most tools processes at once.
    - **The concurrency:** the most sessions alive at once, and the sum of every session's tools
      CPU and PSS at each sample.
-   - **The notes:** skipped lines, clamped negative differences, gaps and a missing end line.
+   - **The notes:** skipped lines, clamped negative differences, gaps and a missing end line. The
+     Markdown also says when the sampler ended early (`disk-floor` or `write-failed`), and the time
+     its record stops.
 
    Every CPU and memory figure is given as peak, p95 and p50. The tools processes and the most
    sessions at once are given as peak only.

@@ -4,23 +4,33 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 Run on the box (Linux, /proc): python3 -m unittest -v test_agentspace_sample
 
-The script is driven as a subprocess and MUST NOT be imported. Its path comes from
+The script is driven as a subprocess and MUST NOT be imported, except by the in-process
+cases of class InProcessAttribution (the architect's ruling R5), which load it by
+importlib's SourceFileLoader and call Sampler.attribute over synthetic readings, with
+read_stat and claude_pid_of replaced and no /proc read. Its path comes from
 the AGENTSPACE_SAMPLE environment variable, defaulting to ../system/agentspace-sample
 relative to this file. Every test sets HOME to its own temp directory, so the
 sampler's state (~/agentspace-samples/) never touches another sampler on the box.
 """
 
+import errno
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
+import resource
+import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 import uuid
+from unittest import mock
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +41,15 @@ SCRIPT = os.environ.get(
 
 T_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}(Z|[+-]\d\d:\d\d)$")
 CLOCK_RE = re.compile(r"\b\d{1,2}:\d\d(am|pm)\b")
+
+# The test seams of agentspace-sample 2, read only from the sampler's own environment (pin 4).
+SEAM_FREE = "AGENTSPACE_SAMPLE_TEST_FREE"
+SEAM_FAIL = "AGENTSPACE_SAMPLE_TEST_FAIL_WRITE"
+SEAM_LOG = "AGENTSPACE_SAMPLE_TEST_LOG"
+SEAMS = (SEAM_FREE, SEAM_FAIL, SEAM_LOG)
+
+FLOOR_BYTES = 134217728
+DATAGRAM_RE = re.compile(r"^<(\d+)>agentspace-sample\[(\d+)\]: (.*)$", re.S)
 
 # The stub tree's root. It spawns a child per command file and reaps finished ones,
 # so their CPU lands in its cutime/cstime.
@@ -45,8 +64,9 @@ while True:
             seen.add(f)
             with open(os.path.join(d, f)) as fh:
                 spec = json.load(fh)
+            env = dict(os.environ, **spec["env"]) if spec.get("env") else None
             kids.append(subprocess.Popen(
-                [sys.executable, "-c", spec["code"]] + spec.get("args", [])))
+                [sys.executable, "-c", spec["code"]] + spec.get("args", []), env=env))
     kids = [k for k in kids if k.poll() is None]
     time.sleep(0.1)
 '''
@@ -76,6 +96,94 @@ time.sleep(600)
 '''
 
 
+# Runs inside the stub tree: starts one shell with the command it is given, waits for the shell to
+# end, then writes its marker. Its arguments are the marker, the command, and "1" when the shell
+# MUST lead a new session. The shell's command decides which of its children outlive it.
+LAUNCH_CODE = r'''
+import subprocess, sys
+marker, cmd, new_session = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+subprocess.Popen(["sh", "-c", cmd], start_new_session=new_session).wait()
+open(marker, "w").write("done")
+'''
+
+# The orphan: a script file, so its command line never carries the stub's match token. Arguments:
+# a file for its PID, a file it writes when it is done, the CPU seconds to burn, and a comma
+# separated mode. "setsid" makes it lead its own session. "fork" makes it wait until its parent has
+# gone, then run a burning child of its own in a session of that child's own (so only its parent
+# links the child to the orphan), then linger 2.5 s. Without "fork" it burns itself.
+ORPHAN_SCRIPT = r'''
+import os, subprocess, sys, time
+pidfile, donefile, secs, modes = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4].split(",")
+if "setsid" in modes:
+    os.setsid()
+parent0 = os.getppid()
+open(pidfile, "w").write(str(os.getpid()))
+if "fork" in modes:
+    while os.getppid() == parent0:
+        time.sleep(0.05)
+    subprocess.Popen([sys.executable, sys.argv[0], pidfile + ".child", donefile + ".child",
+                      str(secs), "plain"], start_new_session=True).wait()
+    time.sleep(2.5)
+else:
+    while time.process_time() < secs:
+        pass
+open(donefile, "w").write("done")
+'''
+
+
+class Journal:
+    """The test's stand-in for /dev/log: an AF_UNIX datagram socket the sampler's journal lines go to
+    through AGENTSPACE_SAMPLE_TEST_LOG."""
+
+    def __init__(self, tmp):
+        self.path = os.path.join(tmp, "log.sock")
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sock.bind(self.path)
+        self.sock.setblocking(False)
+        self.raw = []
+
+    def drain(self):
+        while True:
+            try:
+                self.raw.append(self.sock.recv(65536))
+            except BlockingIOError:
+                return
+
+    def messages(self):
+        """Every datagram so far as (priority, pid, text); None for one that is not a syslog line."""
+        self.drain()
+        out = []
+        for data in self.raw:
+            m = DATAGRAM_RE.match(data.decode("utf-8", "replace"))
+            out.append((int(m.group(1)), int(m.group(2)), m.group(3)) if m else None)
+        return out
+
+    def joined(self):
+        self.drain()
+        return b"\n".join(self.raw)
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def limit_file_size():
+    """The preexec function of the real write failure: no file may grow past 2048 bytes."""
+    resource.setrlimit(resource.RLIMIT_FSIZE, (2048, 2048))
+
+
+def sample_count(n):
+    return "%d sample%s" % (n, "" if n == 1 else "s")
+
+
+def clock_text(dt):
+    """A time as the sampler prints it: h:mm and am or pm, in this machine's zone."""
+    dt = dt.astimezone()
+    return "%d:%02d%s" % (dt.hour % 12 or 12, dt.minute, "am" if dt.hour < 12 else "pm")
+
+
 def wait_for(fn, timeout, step=0.2):
     """Return fn()'s first truthy value, or None after timeout seconds."""
     end = time.monotonic() + timeout
@@ -103,16 +211,21 @@ class Stub:
         os.makedirs(self.cmd_dir)
         os.makedirs(self.cwd)
         self.n = 0
+        # A test run inside a Claude Code session inherits that session's CLAUDE_PID, which MUST NOT
+        # reach the stub tree: only a case that plants it sets it.
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PID"}
         self.root = subprocess.Popen(
             [sys.executable, "-c", ROOT_CODE, self.token, self.cmd_dir],
-            cwd=self.cwd, start_new_session=True,
+            cwd=self.cwd, start_new_session=True, env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL)
 
-    def _spawn(self, code, args):
+    def _spawn(self, code, args, env=None):
         self.n += 1
         marker = os.path.join(self.cmd_dir, "marker-%d" % self.n)
         spec = {"code": code, "args": [marker] + [str(a) for a in args]}
+        if env:
+            spec["env"] = env
         tmpname = os.path.join(self.cmd_dir, "c%03d.tmp" % self.n)
         with open(tmpname, "w") as f:
             json.dump(spec, f)
@@ -123,6 +236,10 @@ class Stub:
         """Ask the root to start a child running code. Returns the marker path the
         child writes when it is done or ready."""
         return self._spawn(code, args)
+
+    def spawn_env(self, code, env, *args):
+        """Like spawn, with these variables added to the child's environment."""
+        return self._spawn(code, args, env)
 
     def spawn_matching(self, code):
         """Like spawn, but the child's command line also carries the token."""
@@ -145,10 +262,12 @@ class SampleTestBase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="asample-test-")
         self.home = os.path.join(self.tmp, "home")
         os.makedirs(self.home)
-        self.env = dict(os.environ, HOME=self.home)
+        self.env = {k: v for k, v in os.environ.items() if k not in SEAMS}
+        self.env["HOME"] = self.home
         self.runs = []
         self.pids = []
         self.stubs = []
+        self.journals = []
 
     def tearDown(self):
         for run in self.runs:
@@ -157,17 +276,21 @@ class SampleTestBase(unittest.TestCase):
             except Exception:
                 pass
         for pid in self.pids:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+            # A process that leads its own group takes its children with it.
+            for kill in (os.killpg, os.kill):
+                try:
+                    kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
         for stub in self.stubs:
             stub.kill()
+        for journal in self.journals:
+            journal.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # --- driving the script -------------------------------------------------
 
-    def sample(self, *args, timeout=60):
+    def sample(self, *args, timeout=60, env=None, preexec_fn=None):
         """Run the script; returns (returncode, stdout, stderr). Output goes via
         files so a sampler that kept a pipe open could not hang the test."""
         out = os.path.join(self.tmp, "o-%s" % uuid.uuid4().hex)
@@ -176,16 +299,17 @@ class SampleTestBase(unittest.TestCase):
             p = subprocess.run(
                 [sys.executable, SCRIPT] + [str(a) for a in args],
                 stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
-                env=self.env, timeout=timeout)
+                env=self.env if env is None else env, timeout=timeout,
+                preexec_fn=preexec_fn)
         with open(out) as f:
             so = f.read()
         with open(err) as f:
             se = f.read()
         return p.returncode, so, se
 
-    def start(self, run, *opts):
+    def start(self, run, *opts, preexec_fn=None):
         self.runs.append(run)
-        rc, so, se = self.sample("start", run, *opts)
+        rc, so, se = self.sample("start", run, *opts, preexec_fn=preexec_fn)
         self.assertEqual(rc, 0, "start %s: rc=%s out=%r err=%r" % (run, rc, so, se))
         pid = self.pid_from(so, run)
         self.pids.append(pid)
@@ -264,6 +388,146 @@ class SampleTestBase(unittest.TestCase):
             if line.strip():
                 self.assertFalse(line[0].islower(),
                                  "Line starts lowercase: %r" % line)
+
+    # --- faults: seams, the journal, a record that may end in a cut line ---------
+
+    def seam_env(self, **seams):
+        """From now on every call of the script carries these seams in its environment."""
+        self.env = dict(self.env, **seams)
+
+    def open_journal(self):
+        journal = Journal(self.tmp)
+        self.journals.append(journal)
+        return journal
+
+    def free_file(self, value):
+        """Creates the file the free-space seam reads, and returns its path."""
+        path = os.path.join(self.tmp, "free")
+        self.set_free(value, path)
+        return path
+
+    def set_free(self, value, path=None):
+        path = path or os.path.join(self.tmp, "free")
+        new = path + ".new"
+        with open(new, "w") as f:
+            f.write(str(value))
+        os.replace(new, path)
+
+    def gone(self, pid):
+        try:
+            with open("/proc/%d/stat" % pid, "rb") as f:
+                return f.read().rsplit(b")", 1)[1].split()[0] == b"Z"
+        except OSError:
+            return True
+
+    def wait_gone(self, pid, timeout=20):
+        self.assertTrue(wait_for(lambda: self.gone(pid), timeout),
+                        "The sampler was still running after %s s" % timeout)
+
+    def raw_lines(self, run):
+        """The record's lines as parsed objects, with None for a line that is not JSON."""
+        try:
+            with open(self.record_path(run)) as f:
+                data = f.read()
+        except OSError:
+            return []
+        out = []
+        for line in data.split("\n"):
+            if not line.strip():
+                continue
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                out.append(None)
+        return out
+
+    def record_ends_with_newline(self, run):
+        with open(self.record_path(run)) as f:
+            return f.read().endswith("\n")
+
+    def end_of(self, run, timeout=20):
+        """The record's end line, waited for through a record that may hold a cut line."""
+        def look():
+            lines = self.raw_lines(run)
+            if lines and lines[-1] is not None and lines[-1].get("kind") == "end":
+                return lines[-1]
+            return None
+        got = wait_for(look, timeout)
+        self.assertIsNotNone(got, "No end line within %ss" % timeout)
+        return got
+
+    def whole_samples(self, run):
+        """How many samples the record holds whole, counted by their session lines (one session)."""
+        return len([r for r in self.raw_lines(run) if r is not None and r.get("kind") == "session"])
+
+    def run_to_floor(self, run, journal=None):
+        """Starts a sampler with room, drops the free space under the floor after its second
+        sample, and waits for it to end. Returns its PID and its end line."""
+        stub = self.make_stub()
+        seams = {SEAM_FREE: self.free_file(10 * 1024 ** 3)}
+        if journal is not None:
+            seams[SEAM_LOG] = journal.path
+        self.seam_env(**seams)
+        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
+        self.wait_session(run, lambda s: s["seq"] >= 2)
+        self.set_free(FLOOR_BYTES - 1)
+        end = self.wait_end(run, 15)
+        self.wait_gone(pid)
+        return pid, end
+
+    def start_refused(self, run, stub, **seams):
+        """A start whose sampler is expected to exit before its start line: (rc, stdout, stderr)."""
+        env = dict(self.env, **seams)
+        self.runs.append(run)
+        rc, so, se = self.sample("start", run, "--interval", "1", "--match", stub.match, env=env)
+        if rc == 0:
+            # A sampler that started when it MUST NOT have: tearDown still ends it.
+            try:
+                self.pids.append(self.pid_from(so, run))
+            except AssertionError:
+                pass
+        return rc, so, se
+
+    # --- orphans: processes that outlive the shell that started them ----------------
+
+    def launch_orphan(self, stub, name, modes, secs, tail, new_session, env=None):
+        """Has the stub tree start `sh -c "<orphan script> & <tail>"`. Returns the files the orphan
+        writes: its PID and its done marker."""
+        script = os.path.join(self.tmp, "orphan.py")
+        if not os.path.exists(script):
+            with open(script, "w") as f:
+                f.write(ORPHAN_SCRIPT)
+        pidfile = os.path.join(self.tmp, name + ".pid")
+        done = os.path.join(self.tmp, name + ".done")
+        cmd = "%s %s %s %s %s %s & %s" % (
+            shlex.quote(sys.executable), shlex.quote(script), shlex.quote(pidfile),
+            shlex.quote(done), secs, shlex.quote(modes), tail)
+        stub.spawn_env(LAUNCH_CODE, env or {}, cmd, "1" if new_session else "0")
+        return pidfile, done
+
+    def orphan_pid(self, pidfile, timeout=20):
+        """The PID the orphan wrote, added to the pids tearDown kills."""
+        def look():
+            try:
+                with open(pidfile) as f:
+                    return int(f.read())
+            except (OSError, ValueError):
+                return None
+        pid = wait_for(look, timeout)
+        self.assertIsNotNone(pid, "The orphan never wrote its PID")
+        self.pids.append(pid)
+        return pid
+
+    def wait_samples_after(self, run, count, timeout=20):
+        seq = self.last_seq(run)
+        self.assertTrue(wait_for(lambda: self.last_seq(run) >= seq + count, timeout),
+                        "Fewer than %d more samples within %s s" % (count, timeout))
+
+    def wait_done(self, run, done, after=3, timeout=45):
+        """Waits for the orphan's done marker, then for `after` more samples."""
+        self.assertTrue(wait_for(lambda: os.path.exists(done), timeout),
+                        "The orphan was not done within %s s" % timeout)
+        self.wait_samples_after(run, after)
 
 
 class TestMeasurement(SampleTestBase):
@@ -648,6 +912,749 @@ class TestRecordFormat(SampleTestBase):
         self.assertTrue([r for r in recs if r["kind"] == "host" and r["seq"] >= seq + 2])
         late = [r for r in recs if r["kind"] == "session" and r["seq"] >= seq + 2]
         self.assertEqual(late, [], "A dead session still has session lines")
+
+
+class TestJournal(SampleTestBase):
+    """Every failure of the sampler is said once in the journal (E1.0-T01-S01, pin 1).
+
+    RFC 2119 keywords; the capitals are load-bearing. A line the sampler sends to the journal MUST
+    be one syslog datagram, `<priority>agentspace-sample[<pid>]: <text>`, to the socket the
+    AGENTSPACE_SAMPLE_TEST_LOG seam names. The write failures are planted with
+    AGENTSPACE_SAMPLE_TEST_FAIL_WRITE, and a real one with a 2048 byte file size limit; the floor is
+    planted with AGENTSPACE_SAMPLE_TEST_FREE. No test fills a real filesystem.
+    """
+
+    ENOSPC = os.strerror(errno.ENOSPC)
+
+    def run_failing(self, run, k):
+        """Starts a sampler whose K-th record write fails, and waits for it to end."""
+        journal = self.open_journal()
+        stub = self.make_stub()
+        self.seam_env(**{SEAM_FAIL: str(k), SEAM_LOG: journal.path})
+        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
+        self.wait_gone(pid)
+        return pid, journal
+
+    def test_failed_write_is_said_in_the_journal(self):
+        # Plant: S-JOURNAL (the journal send is a no-op).
+        pid, journal = self.run_failing("jwrite", 3)
+        text = ("Run jwrite: a write to its record failed after 1 sample: %s (ENOSPC). "
+                "The sampler ends with reason write-failed." % self.ENOSPC)
+        self.assertEqual(journal.messages(), [(11, pid, text)])
+
+    def test_floor_is_said_in_the_journal(self):
+        # Plant: S-JOURNAL (as above).
+        # Plant: S-FLOOROFF (the floor check removed).
+        journal = self.open_journal()
+        pid, end = self.run_to_floor("jfloor", journal)
+        hosts = [r for r in self.records("jfloor") if r["kind"] == "host"]
+        text = ("Run jfloor: the record's disk has 127 MiB free, under the floor of 128 MiB. "
+                "The sampler ends with reason disk-floor after %s. "
+                "Start a new run once the disk has room." % sample_count(len(hosts)))
+        self.assertEqual(journal.messages(), [(12, pid, text)])
+
+    def test_file_size_limit_is_said_in_the_journal(self):
+        # Plant: S-JOURNAL (as above).
+        # Plant: S-SIGXFSZ (SIGXFSZ set back to its default action, which ends the sampler before
+        # it says anything).
+        journal = self.open_journal()
+        stub = self.make_stub()
+        self.seam_env(**{SEAM_LOG: journal.path})
+        pid, _ = self.start("jlimit", "--interval", "1", "--match", stub.match,
+                            preexec_fn=limit_file_size)
+        self.wait_gone(pid)
+        strerror = os.strerror(errno.EFBIG)
+        first = ("Run jlimit: a write to its record failed after %s: %s (EFBIG). "
+                 "The sampler ends with reason write-failed."
+                 % (sample_count(self.whole_samples("jlimit")), strerror))
+        second = ("Run jlimit: its end line could not be written either: %s (EFBIG). "
+                  "The record has no end line." % strerror)
+        self.assertEqual(journal.messages(), [(11, pid, first), (11, pid, second)])
+
+    def test_start_line_write_failure_is_said_in_the_journal(self):
+        # Plant: S-JOURNAL (as above).
+        journal = self.open_journal()
+        stub = self.make_stub()
+        rc, so, se = self.start_refused("jstart", stub, **{SEAM_FAIL: "1", SEAM_LOG: journal.path})
+        self.assertEqual(rc, 1, "start: out=%r err=%r" % (so, se))
+        messages = journal.messages()
+        self.assertEqual(len(messages), 1, "Datagrams: %r" % (messages,))
+        priority, pid, text = messages[0]
+        self.assertEqual((priority, text), (11,
+            "Run jstart: the sampler could not write its files before its start line: %s (ENOSPC). "
+            "The sampler did not start." % self.ENOSPC))
+        self.assertGreater(pid, 1)
+
+    def test_start_under_the_floor_is_said_in_the_journal(self):
+        # Plant: S-JOURNAL (as above).
+        # Plant: S-FLOOROFF (the floor check removed).
+        journal = self.open_journal()
+        stub = self.make_stub()
+        rc, so, se = self.start_refused("jnostart", stub, **{
+            SEAM_FREE: self.free_file(100 * 1048576), SEAM_LOG: journal.path})
+        self.assertEqual(rc, 1, "start: out=%r err=%r" % (so, se))
+        messages = journal.messages()
+        self.assertEqual(len(messages), 1, "Datagrams: %r" % (messages,))
+        priority, pid, text = messages[0]
+        self.assertEqual((priority, text), (12,
+            "Run jnostart: the record's disk has 100 MiB free, under the floor of 128 MiB. "
+            "The sampler did not start."))
+        self.assertGreater(pid, 1)
+
+
+class TestStartRefusals(SampleTestBase):
+    """Start says on its stderr why the sampler did not start (pin 1)."""
+
+    def test_start_line_write_failure_is_said_on_start_stderr(self):
+        # Plant: S-STARTERR (exit status 5 given start's generic message).
+        stub = self.make_stub()
+        rc, so, se = self.start_refused("sstart", stub, **{SEAM_FAIL: "1"})
+        want = ("The sampler could not write the record %s, so it did not start; "
+                "the journal says why (journalctl -t agentspace-sample).\n"
+                % self.record_path("sstart"))
+        self.assertEqual((rc, so, se), (1, "", want))
+
+    def test_start_under_the_floor_is_refused_on_stderr(self):
+        # Plant: S-STARTERR (exit status 6 given start's generic message).
+        # Plant: S-FLOOROFF (the floor check removed, so the sampler starts).
+        stub = self.make_stub()
+        rc, so, se = self.start_refused("sfloor", stub, **{SEAM_FREE: self.free_file(0)})
+        want = ("The record's disk has under 128 MiB free, the sampler's floor, so it did not "
+                "start; the journal says how much (journalctl -t agentspace-sample).\n")
+        self.assertEqual((rc, so, se), (1, "", want))
+
+    def test_start_under_the_floor_creates_no_record(self):
+        # Plant: S-STARTFLOORLATE (the floor checked after the record is created).
+        stub = self.make_stub()
+        rc, so, se = self.start_refused("snorecord", stub,
+                                        **{SEAM_FREE: self.free_file(FLOOR_BYTES - 1)})
+        self.assertEqual(rc, 1, "start: out=%r err=%r" % (so, se))
+        self.assertFalse(os.path.exists(self.record_path("snorecord")))
+
+
+class TestWriteFailure(SampleTestBase):
+    """A failed write ends the sampler with a last line that says so (pin 2).
+
+    RFC 2119 keywords; the capitals are load-bearing. Its K-th write fails after half its bytes
+    (the seam), so the record holds one cut line, and the end line MUST follow on a line of its own.
+    """
+
+    def run_failing(self, run, k=3):
+        stub = self.make_stub()
+        self.seam_env(**{SEAM_FAIL: str(k)})
+        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
+        self.wait_gone(pid)
+        return pid
+
+    def test_failed_write_ends_with_a_write_failed_end_line(self):
+        # Plant: S-NOEND (no end line attempted after a failed write).
+        self.run_failing("wend")
+        lines = self.raw_lines("wend")
+        end = lines[-1]
+        self.assertIsNotNone(end, "The last line is cut")
+        self.assertEqual({k: end.get(k) for k in ("kind", "reason", "samples", "error")},
+                         {"kind": "end", "reason": "write-failed", "samples": 1, "error": "ENOSPC"})
+        self.assertRegex(end["t"], T_RE)
+        self.assertTrue(self.record_ends_with_newline("wend"))
+
+    def test_cut_line_is_the_only_one_and_sits_before_the_end_line(self):
+        # Plant: S-NOEND (as above).
+        # Plant: S-NOJOIN (the end line written with no newline before it, so it joins the cut line).
+        self.run_failing("wcut")
+        lines = self.raw_lines("wcut")
+        cut = [i for i, r in enumerate(lines) if r is None]
+        self.assertEqual(cut, [len(lines) - 2], "Cut lines at %r of %d" % (cut, len(lines)))
+
+    def test_whole_samples_before_the_failure_are_kept(self):
+        # Plant: none. A control: no fault of the failure path is known to lose the whole samples.
+        self.run_failing("wkept")
+        lines = [r for r in self.raw_lines("wkept") if r is not None]
+        self.assertEqual([r["kind"] for r in lines[:3]], ["start", "host", "session"])
+        self.assertEqual([r["seq"] for r in lines[1:3]], [1, 1])
+
+    def test_failed_write_ends_the_sampler(self):
+        # Plant: S-KEEPGOING (the failure swallowed, so the sampler runs on).
+        pid = self.run_failing("wgone")
+        self.assertTrue(self.gone(pid))
+
+    def test_status_after_a_failed_write_says_no_sampler_is_running(self):
+        # Plant: S-KEEPGOING (as above).
+        self.run_failing("wstatus")
+        rc, so, se = self.sample("status")
+        self.assertEqual((rc, so, se), (0, "No sampler is running.\n", ""))
+
+    def test_stop_after_a_failed_write_says_the_record_is_partial(self):
+        # Plant: S-STOPNOTE (stop says nothing of a partial record).
+        # Plant: S-NOEND (as above).
+        self.run_failing("wstop")
+        end = self.end_of("wstop")
+        rc, so, se = self.sample("stop", "wstop")
+        self.assertEqual((rc, se), (0, ""))
+        lines = so.splitlines()
+        self.assertEqual(len(lines), 2, "Stop printed %d lines" % len(lines))
+        self.assertRegex(lines[0], r"^The sampler for run wstop had already ended: write-failed, "
+                                   r"after 1 samples?\.$")
+        self.assertEqual(lines[1], "The record is partial: the sampler ended early, at %s."
+                         % clock_text(parse_t(end["t"])))
+
+    def test_file_size_limit_leaves_no_end_line_and_stop_points_at_the_journal(self):
+        # Plant: S-STOPJOURNAL (stop's message for a record with no end line left as it was).
+        stub = self.make_stub()
+        pid, _ = self.start("wlimit", "--interval", "1", "--match", stub.match,
+                            preexec_fn=limit_file_size)
+        self.wait_gone(pid)
+        lines = self.raw_lines("wlimit")
+        self.assertFalse([r for r in lines if r is not None and r.get("kind") == "end"])
+        rc, so, se = self.sample("stop", "wlimit")
+        want = ("The sampler for run wlimit is not running, and its record has no end line; "
+                "the journal may say why (journalctl -t agentspace-sample).\n")
+        self.assertEqual((rc, so, se), (1, "", want))
+
+
+class TestDiskFloor(SampleTestBase):
+    """The disk floor of 128 MiB, 134217728 bytes (pin 3), planted with the free-space seam.
+
+    RFC 2119 keywords; the capitals are load-bearing. A sampler MUST end when the free space is
+    strictly under the floor, and MUST NOT write a sample taken under it.
+    """
+
+    def test_floor_ends_with_a_disk_floor_end_line(self):
+        # Plant: S-FLOOROFF (the floor check removed).
+        _pid, end = self.run_to_floor("floor")
+        hosts = [r for r in self.records("floor", strict=True) if r["kind"] == "host"]
+        self.assertEqual(
+            {k: end.get(k) for k in ("kind", "reason", "samples", "free_bytes", "floor_bytes")},
+            {"kind": "end", "reason": "disk-floor", "samples": len(hosts),
+             "free_bytes": FLOOR_BYTES - 1, "floor_bytes": FLOOR_BYTES})
+
+    def test_floor_ends_the_sampler(self):
+        # Plant: S-FLOOROFF (as above).
+        pid, _end = self.run_to_floor("floorgone")
+        self.assertTrue(self.gone(pid))
+
+    def test_no_sample_is_written_under_the_floor(self):
+        # Plant: S-FLOORLATE (the floor checked after the sample is written).
+        # Plant: S-FLOOROFF (as above).
+        _pid, end = self.run_to_floor("floorlate")
+        hosts = [r for r in self.records("floorlate", strict=True) if r["kind"] == "host"]
+        self.assertGreaterEqual(len(hosts), 2)
+        self.assertEqual(len(hosts), end["samples"])
+        under = [h["seq"] for h in hosts if h["disk_free_bytes"] < FLOOR_BYTES]
+        self.assertEqual(under, [], "Samples written under the floor: %r" % (under,))
+
+    def test_free_exactly_at_the_floor_keeps_sampling(self):
+        # Plant: S-FLOORLE (the floor compared with <= in place of <).
+        stub = self.make_stub()
+        self.seam_env(**{SEAM_FREE: self.free_file(FLOOR_BYTES)})
+        pid, _ = self.start("atfloor", "--interval", "1", "--match", stub.match)
+        self.wait_session("atfloor", lambda s: s["seq"] >= 4, timeout=20)
+        self.assertFalse(self.gone(pid), "The sampler ended at exactly the floor")
+        self.assertEqual([r for r in self.records("atfloor") if r["kind"] == "end"], [])
+
+    def test_an_unreadable_free_reading_is_not_under_the_floor(self):
+        # Plant: S-UNKNOWNFLOOR (a reading that cannot be read taken as zero bytes free).
+        stub = self.make_stub()
+        path = os.path.join(self.tmp, "free-garbage")
+        with open(path, "w") as f:
+            f.write("not a number")
+        self.seam_env(**{SEAM_FREE: path})
+        pid, _ = self.start("unknown", "--interval", "1", "--match", stub.match)
+        self.wait_session("unknown", lambda s: s["seq"] >= 3, timeout=20)
+        self.assertFalse(self.gone(pid), "The sampler ended on a reading it could not read")
+        self.assertEqual([r for r in self.records("unknown") if r["kind"] == "end"], [])
+
+    def test_stop_after_a_floor_end_says_the_record_is_partial(self):
+        # Plant: S-STOPNOTE (stop says nothing of a partial record).
+        _pid, end = self.run_to_floor("floorstop")
+        rc, so, se = self.sample("stop", "floorstop")
+        self.assertEqual((rc, se), (0, ""))
+        lines = so.splitlines()
+        self.assertEqual(len(lines), 2, "Stop printed %d lines" % len(lines))
+        self.assertRegex(lines[0], r"^The sampler for run floorstop had already ended: disk-floor, "
+                                   r"after \d+ samples?\.$")
+        self.assertEqual(lines[1], "The record is partial: the sampler ended early, at %s."
+                         % clock_text(parse_t(end["t"])))
+
+    def test_stop_after_a_clean_end_says_nothing_of_a_partial_record(self):
+        # Plant: S-STOPNOTEALWAYS (the partial-record line printed after every end).
+        stub = self.make_stub()
+        self.start("cleanstop", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.wait_end("cleanstop", 15)
+        rc, so, se = self.sample("stop", "cleanstop")
+        self.assertEqual((rc, se), (0, ""))
+        self.assertEqual(len(so.splitlines()), 1, "Stop printed %d lines" % len(so.splitlines()))
+        self.assertNotIn("partial", so)
+
+
+class TestSeamsAndNewMembers(SampleTestBase):
+    """The second format's additive members (pin 8) and the seams that plant them (pin 4)."""
+
+    def test_record_under_a_seam_names_it(self):
+        # Plant: S-SEAMMUTE (test_seams never written).
+        stub = self.make_stub()
+        journal = self.open_journal()
+        self.seam_env(**{SEAM_FREE: self.free_file(10 * 1024 ** 3), SEAM_LOG: journal.path})
+        self.start("seamed", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.wait_session("seamed")
+        start = self.records("seamed")[0]
+        self.assertEqual(start["kind"], "start")
+        self.assertEqual(start["test_seams"], sorted([SEAM_FREE, SEAM_LOG]))
+
+    def test_record_without_seams_names_none(self):
+        # Plant: S-SEAMALWAYS (test_seams written, empty, when no seam is set).
+        stub = self.make_stub()
+        self.start("unseamed", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.wait_session("unseamed")
+        self.assertNotIn("test_seams", self.records("unseamed")[0])
+
+    def test_host_line_carries_the_free_bytes(self):
+        # Plant: S-FREEFIELD (disk_free_bytes not taken from the reading the floor check uses).
+        stub = self.make_stub()
+        self.seam_env(**{SEAM_FREE: self.free_file(10737418240)})
+        self.start("freefield", "--interval", "1", "--for", "4s", "--match", stub.match)
+        self.wait_end("freefield", 20)
+        hosts = [r for r in self.records("freefield") if r["kind"] == "host"]
+        self.assertGreaterEqual(len(hosts), 2)
+        self.assertEqual([h["disk_free_bytes"] for h in hosts], [10737418240] * len(hosts))
+
+    def test_host_line_free_bytes_without_a_seam_is_a_real_reading(self):
+        # Plant: S-FREENULL (disk_free_bytes null on every host line).
+        stub = self.make_stub()
+        self.start("freereal", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.wait_end("freereal", 20)
+        hosts = [r for r in self.records("freereal") if r["kind"] == "host"]
+        self.assertGreaterEqual(len(hosts), 2)
+        total = os.statvfs(self.home).f_blocks * os.statvfs(self.home).f_frsize
+        for h in hosts:
+            self.assertIsInstance(h["disk_free_bytes"], int)
+            self.assertGreater(h["disk_free_bytes"], 0)
+            self.assertLessEqual(h["disk_free_bytes"], total)
+
+    def test_sampler_names_the_second_format(self):
+        # Plant: S-VERSION (the version left at agentspace-sample 1).
+        stub = self.make_stub()
+        self.start("version", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.wait_session("version")
+        self.assertEqual(self.records("version")[0]["sampler"], "agentspace-sample 2")
+        rc, so, se = self.sample("--version")
+        self.assertEqual((rc, so, se), (0, "agentspace-sample 2\n", ""))
+
+
+class Harness(SampleTestBase):
+    """A test case's machinery with no test of its own, for a scenario that several cases read."""
+
+    def noop(self):
+        pass
+
+
+class ScenarioBase(unittest.TestCase):
+    """A scenario is played once for its class, and each case reads what it left (E1.0-T01-S01).
+
+    RFC 2119 keywords; the capitals are load-bearing. play() MUST NOT let a failed scenario end the
+    class with one error: it stores the failure, and every case of the class then fails by its own
+    name. A case MUST NOT print, log or format the environment of any process it started, or any
+    value held in one (AGENTS.md, "Terry's real files in a review"); it reports by name or count.
+    """
+
+    failure = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = Harness("noop")
+        cls.h.setUp()
+        cls.addClassCleanup(cls.h.tearDown)
+        try:
+            cls.play(cls.h)
+        except Exception as e:
+            cls.failure = "The scenario failed: %s: %s" % (type(e).__name__, e)
+
+    @classmethod
+    def play(cls, h):
+        raise NotImplementedError
+
+    def setUp(self):
+        if self.failure:
+            self.fail(self.failure)
+
+    @classmethod
+    def start_with_stub(cls, h, run):
+        stub = h.make_stub()
+        h.start(run, "--interval", "1", "--match", stub.match)
+        return stub, h.wait_session(run)
+
+    def rise(self, line):
+        return line["tools"]["cpu_s"] - self.base["tools"]["cpu_s"]
+
+
+class LineageScenario(ScenarioBase):
+    """The stub root leads its session. A shell it runs ends at once, leaving a burning orphan of
+    8 s of CPU, in the root's session, with no CLAUDE_PID, that no sample saw as a descendant."""
+
+    run_name = "lineage"
+
+    @classmethod
+    def play(cls, h):
+        stub, cls.base = cls.start_with_stub(h, cls.run_name)
+        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", False)
+        h.orphan_pid(pidfile)
+        h.wait_done(cls.run_name, done)
+        cls.lines = h.sessions(cls.run_name)
+
+    def test_fast_orphan_of_a_session_leader_stub_is_counted(self):
+        # Plant: S-LINEAGEOFF (tier C, the session lineage, removed).
+        rise = self.rise(self.lines[-1])
+        self.assertAlmostEqual(rise, 8.0, delta=1.5, msg="tools.cpu_s rose by %.2f s" % rise)
+
+
+class ClaudePidScenario(ScenarioBase):
+    """A shell that leads a new session runs at once, leaving a burning orphan of 8 s of CPU whose
+    session leader is gone and whose environment holds CLAUDE_PID, the stub root's PID, and a canary
+    variable. The sampler runs on until 3 samples after the burn ends, and its journal socket is
+    bound, so every place a byte of the orphan's environment could go is read."""
+
+    run_name = "claudepid"
+    canary_name = "AGENTSPACE_TEST_CANARY"
+
+    @classmethod
+    def play(cls, h):
+        journal = h.open_journal()
+        h.seam_env(**{SEAM_LOG: journal.path})
+        stub = h.make_stub()
+        h.runs.append(cls.run_name)
+        rc, start_out, start_err = h.sample("start", cls.run_name, "--interval", "1",
+                                            "--match", stub.match)
+        h.assertEqual(rc, 0, "start: rc=%s" % rc)
+        h.pids.append(h.pid_from(start_out, cls.run_name))
+        cls.base = h.wait_session(cls.run_name)
+        canary = uuid.uuid4().hex
+        env = {"CLAUDE_PID": str(stub.root.pid), cls.canary_name: canary}
+        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", True, env)
+        h.orphan_pid(pidfile)
+        h.wait_done(cls.run_name, done)
+        rc, stop_out, stop_err = h.sample("stop", cls.run_name)
+        cls.lines = h.sessions(cls.run_name)
+        cls.counted = any(s["tools"].get("orphan_procs", 0) >= 1 for s in cls.lines)
+
+        # Every place the orphan's environment could reach, by the name of the place. The canary's
+        # value is compared and never kept in a message.
+        surfaces = {
+            "start stdout": start_out.encode(), "start stderr": start_err.encode(),
+            "stop stdout": stop_out.encode(), "stop stderr": stop_err.encode(),
+            "journal": journal.joined(),
+        }
+        folder = os.path.join(h.home, "agentspace-samples")
+        for name in sorted(os.listdir(folder)):
+            kind = ("record" if name.endswith(".jsonl") else "error file" if name.endswith(".error")
+                    else "marker" if name == "sampler.json" else "other file")
+            with open(os.path.join(folder, name), "rb") as f:
+                surfaces[kind] = surfaces.get(kind, b"") + f.read()
+        needle = canary.encode()
+        cls.leaks = sorted(name for name, data in surfaces.items() if needle in data)
+        cls.surface_count = len(surfaces)
+
+    def test_fast_orphan_carrying_claude_pid_is_counted(self):
+        # Plant: S-CLAUDEPIDOFF (tier D, the CLAUDE_PID match, removed).
+        rise = self.rise(self.lines[-1])
+        self.assertAlmostEqual(rise, 8.0, delta=1.5, msg="tools.cpu_s rose by %.2f s" % rise)
+
+    def test_tools_cpu_never_drops_when_an_orphan_ends(self):
+        # Plant: S-DEPARTEDOFF (no departed sum: an ended orphan's CPU leaves tools.cpu_s).
+        values = [s["tools"]["cpu_s"] for s in self.lines]
+        self.assertGreaterEqual(len(values), 10)
+        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
+
+    def test_ended_orphans_cpu_is_kept_in_departed(self):
+        # Plant: S-DEPARTEDOFF (as above).
+        self.assertGreaterEqual(self.lines[-1]["tools"]["departed_cpu_s"], 6.5)
+
+    def test_session_lines_carry_the_departed_and_orphan_members(self):
+        # Plant: S-NOMEMBERS (departed_cpu_s and orphan_procs left off the session line).
+        for s in self.lines:
+            self.assertIsInstance(s["tools"]["departed_cpu_s"], (int, float))
+            self.assertIsInstance(s["tools"]["orphan_procs"], int)
+
+    def test_orphan_environment_never_reaches_any_output(self):
+        # Plant: S-ENVLEAK (the orphan's environment written into the record).
+        # Plant: S-CLAUDEPIDOFF (the orphan is never counted, so its environment was never read and
+        # the case proves nothing).
+        self.assertTrue(self.counted, "The orphan was never counted, so its environment was not read")
+        self.assertGreaterEqual(self.surface_count, 6)
+        self.assertEqual(self.leaks, [], "The canary reached: %s" % ", ".join(self.leaks))
+
+
+class SeenOrphanScenario(ScenarioBase):
+    """A shell runs a burning orphan of 8 s of CPU that leads its own session, with no CLAUDE_PID,
+    and sleeps 3 s before it ends, so samples see the orphan as a descendant first."""
+
+    run_name = "seen"
+
+    @classmethod
+    def play(cls, h):
+        stub, cls.base = cls.start_with_stub(h, cls.run_name)
+        pidfile, done = h.launch_orphan(stub, "o", "setsid", 8, "sleep 3; exit 0", False)
+        h.orphan_pid(pidfile)
+
+        def look():
+            for s in h.sessions(cls.run_name):
+                if s["tools"].get("orphan_procs") == 1:
+                    return s
+            return None
+        cls.found = wait_for(look, 25)
+
+    def test_seen_orphan_is_counted_after_reparenting(self):
+        # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
+        # and tier C off).
+        self.assertIsNotNone(self.found, "No sample counted the orphan after its shell ended")
+
+
+class OrphansChildScenario(ScenarioBase):
+    """As the seen orphan, but it burns nothing itself: after its shell ends it starts a child of 8 s
+    of CPU in a session of that child's own. Only the child's parent links it to the session."""
+
+    run_name = "orphanchild"
+
+    @classmethod
+    def play(cls, h):
+        stub, cls.base = cls.start_with_stub(h, cls.run_name)
+        pidfile, done = h.launch_orphan(stub, "o", "setsid,fork", 8, "sleep 3; exit 0", False)
+        h.orphan_pid(pidfile)
+        h.orphan_pid(pidfile + ".child", 30)
+        child_started = datetime.now().astimezone()
+        cls.mid = h.wait_session(
+            cls.run_name, lambda s: (parse_t(s["t"]) - child_started).total_seconds() >= 5, timeout=30)
+        cls.child_alive = not os.path.exists(done + ".child")
+
+    def test_orphans_child_is_counted(self):
+        # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
+        # and tier C off).
+        # Plant: S-STICKYDESC (attributed processes kept, but not their descendants).
+        self.assertTrue(self.child_alive, "The burning child ended before the sample")
+        rise = self.rise(self.mid)
+        self.assertGreaterEqual(rise, 3.5, "tools.cpu_s rose by only %.2f s mid-burn" % rise)
+
+
+class NoLineageScenario(ScenarioBase):
+    """A shell that leads a new session runs at once, leaving a burning orphan of 8 s of CPU with no
+    CLAUDE_PID, no attributed ancestor and no attributed session. Its environment holds a decoy
+    variable whose name only ends in CLAUDE_PID, set to the stub root's PID. The sampler reads 4
+    samples while the orphan burns."""
+
+    run_name = "nolineage"
+
+    @classmethod
+    def play(cls, h):
+        stub, cls.base = cls.start_with_stub(h, cls.run_name)
+        decoy = {"NOT_CLAUDE_PID": str(stub.root.pid)}
+        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", True, decoy)
+        pid = h.orphan_pid(pidfile)
+        seq = h.last_seq(cls.run_name)
+        h.wait_samples_after(cls.run_name, 4)
+        cls.alive = not h.gone(pid) and not os.path.exists(done)
+        cls.lines = [s for s in h.sessions(cls.run_name) if s["seq"] > seq]
+
+    def test_fast_orphan_without_lineage_is_not_counted(self):
+        # Plant: S-OVERCLAIM (every unattributed process that started after a session is claimed).
+        # Plant: S-ENVSUBSTR (the decoy variable read as CLAUDE_PID).
+        self.assertTrue(self.alive, "The orphan ended before the samples were read")
+        self.assertGreaterEqual(len(self.lines), 3)
+        self.assertEqual([s["tools"]["orphan_procs"] for s in self.lines], [0] * len(self.lines))
+
+    def test_a_variable_that_only_ends_in_claude_pid_names_no_session(self):
+        # Plant: S-ENVSUBSTR (CLAUDE_PID= found anywhere in the environment, not at a variable's start).
+        # Plant: S-OVERCLAIM (as above: it fails this case too, since both plants count the decoy's orphan).
+        self.assertTrue(self.alive, "The orphan ended before the samples were read")
+        self.assertEqual(max(s["tools"]["procs"] for s in self.lines), 0)
+
+
+class ReapedChildScenario(ScenarioBase):
+    """A child of 4 s of CPU of the stub root, which reaps it, so its CPU moves into the root's
+    cutime and cstime."""
+
+    run_name = "reaped"
+
+    @classmethod
+    def play(cls, h):
+        stub, cls.base = cls.start_with_stub(h, cls.run_name)
+        marker = stub.spawn(BURN_CODE, "4")
+        h.assertTrue(wait_for(lambda: os.path.exists(marker), 40), "The child never finished")
+        h.wait_samples_after(cls.run_name, 3)
+        cls.lines = h.sessions(cls.run_name)
+
+    def test_reaped_childs_cpu_is_counted_once(self):
+        # Plant: S-DOUBLE (an ended process's CPU added to the departed sum with no credit against
+        # its parent's reaped CPU), and the existing test_cpu_burn_counts_in_tools_not_self.
+        rise = self.rise(self.lines[-1])
+        self.assertAlmostEqual(rise, 4.0, delta=1.0, msg="tools.cpu_s rose by %.2f s" % rise)
+
+    def test_reaped_child_leaves_nothing_in_departed(self):
+        # Plant: S-DOUBLE (as above: the matched amount left in the departed sum, so a child
+        # reaped by a counted parent stays in departed_cpu_s as well as in its parent's term). The
+        # last line is 3 samples after the reap, past the one-sample window of ruling R4.
+        self.assertEqual(self.lines[-1]["tools"]["departed_cpu_s"], 0.0)
+
+    def test_tools_cpu_never_drops_when_a_counted_parent_reaps_a_child(self):
+        # Plant: none. This is the case for ruling R4's remaining one-sample window: it asserts
+        # tools.cpu_s, never departed_cpu_s. The window is a race of microseconds between two stat
+        # reads, which no test can plant, so the case holds the invariant and names no plant.
+        values = [s["tools"]["cpu_s"] for s in self.lines]
+        self.assertGreaterEqual(len(values), 8)
+        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
+
+
+def load_sampler_module():
+    """Loads the script as a module of its own, under a name that is not __main__, so main never
+    runs. Each call returns a fresh module, so a stand-in set on one never reaches another."""
+    loader = importlib.machinery.SourceFileLoader("agentspace_sample_in_process", SCRIPT)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def stat(ppid, start, sid, utime=0, stime=0, cutime=0, cstime=0, state=b"S"):
+    """One synthetic /proc/<pid>/stat reading, in the order read_stat returns it: (ppid, utime,
+    stime, cutime, cstime, starttime, state, sid)."""
+    return (ppid, utime, stime, cutime, cstime, start, state, sid)
+
+
+class InProcessAttribution(unittest.TestCase):
+    """Cases for Sampler.attribute, played in process over synthetic readings (the architect's
+    ruling R5).
+
+    RFC 2119 keywords; the capitals are load-bearing. A case MUST NOT start a process, read /proc
+    or read an environment: each reading is a fixed tuple, and the only functions replaced are the
+    module's read_stat, which answers the re-check after the scan, and claude_pid_of. A case MUST
+    NOT print, log or format an environment value; none exists here. The session is PID 100,
+    started at 1000 ticks, and the sampler's own PID is set to 0 so no synthetic PID is its own.
+    """
+
+    SESSION = 100
+    SESSION_START = 1000
+
+    def setUp(self):
+        self.module = load_sampler_module()
+        self.sampler = self.module.Sampler({
+            "run": "inproc", "interval_s": 1, "for_s": 60, "match": "claude",
+            "folder": "/nonexistent-in-process", "starter_pid": 0, "starter_ticks": 0,
+        })
+        self.sampler.pid = 0
+        self.seq = 0
+        self.after_scan = {}
+        self.named = {}
+        for name, stand_in in (("read_stat", self.read_stat), ("claude_pid_of", self.claude_pid_of)):
+            patcher = mock.patch.object(self.module, name, stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def read_stat(self, pid):
+        """The re-check's reading: what a process looks like after the scan, or gone."""
+        if pid not in self.after_scan:
+            raise FileNotFoundError(pid)
+        return self.after_scan[pid]
+
+    def claude_pid_of(self, pid):
+        """The CLAUDE_PID an orphan carries, as a PID, or None."""
+        return self.named.get(pid)
+
+    def step(self, procs, reaped=()):
+        """One sample's attribution over procs ({pid: stat}), as sample() sets it up. A PID in
+        reaped is read by the scan and gone by the re-check. Returns tools.cpu_s in ticks, from
+        the session line's own sum: the departed sum, the session's cutime and cstime, and each
+        other counted process's raw ticks."""
+        self.seq += 1
+        children = {}
+        for pid in sorted(procs):
+            children.setdefault(procs[pid][0], []).append(pid)
+        pid_key = {pid: (pid, st[5]) for pid, st in procs.items()}
+        self.sampler.live = set(pid_key.values())
+        self.after_scan = {pid: st for pid, st in procs.items() if pid not in reaped}
+        session = pid_key[self.SESSION]
+        self.sampler.attribute(self.seq, procs, children, pid_key, [session])
+        state = self.sampler.sessions_state[session]
+        own = procs[self.SESSION]
+        return state.departed + own[3] + own[4] + sum(
+            ks.raw for key, ks in self.sampler.keys.items()
+            if ks.session == session and key != session)
+
+    def session(self, **kw):
+        return stat(1, self.SESSION_START, self.SESSION, **kw)
+
+    def test_a_child_reaped_during_the_scan_is_counted_once(self):
+        # Plant: S-RECHECK (the re-check after the scan removed: a counted process the scan read
+        # alive but its parent reaped before the parent's own read is then counted live, and its
+        # CPU is in its parent's cutime too). The child C (PID 200) is read first, alive at 450
+        # ticks, and its parent P (PID 300) after the reap, holding C's 500. The series is
+        # 310, 510, 510, 510: never falling, and C's CPU once. Without the re-check it is 960.
+        p = lambda cut, c=None: {
+            100: self.session(),
+            300: stat(100, 3000, 100, utime=10, cutime=cut),
+            **({} if c is None else {200: stat(300, 2000, 100, utime=c)}),
+        }
+        series = [
+            self.step(p(0, 300)),
+            self.step(p(500, 450), reaped=(200,)),
+            self.step(p(500)),
+            self.step(p(500)),
+        ]
+        self.assertEqual(series, [310, 510, 510, 510])
+
+    def test_a_pending_entry_never_matches_an_absorbed_entry_of_an_earlier_sample(self):
+        # Plant: S-MATCHORDER (a pending entry allowed to match an absorbed entry of an earlier
+        # sample). The session's cutime rises by 500 at sample 2, from a child never counted. At
+        # sample 3 its counted child E (400 ticks) is gone and nothing was reaped, so the 500
+        # absorbed a sample ago MUST NOT pay off E's 400. The series is 400, 900, 900; with the
+        # plant it is 400, 900, 500, a fall.
+        e = {200: stat(100, 3000, 100, utime=400)}
+        series = [
+            self.step({100: self.session(), **e}),
+            self.step({100: self.session(cutime=500), **e}),
+            self.step({100: self.session(cutime=500)}),
+        ]
+        self.assertEqual(series, [400, 900, 900])
+
+    def test_a_pid_seen_again_with_a_later_start_time_is_not_the_old_owners(self):
+        # Plant: S-PIDREUSE-KEY (the start time dropped from an owned key's liveness test in tier
+        # B, so a PID that comes back with a later start time is still the old owner's and its
+        # descendants are claimed). The session's child C is PID 200, started at 2000 with 300
+        # ticks. At sample 2 PID 200 is another process, started at 5000, outside the session,
+        # with a child of 9000 ticks. Only C's 300 is the session's.
+        first = {100: self.session(), 200: stat(100, 2000, 100, utime=300)}
+        second = {
+            100: self.session(),
+            200: stat(1, 5000, 200, utime=50),
+            210: stat(200, 5100, 200, utime=9000),
+        }
+        self.step(first)
+        self.assertEqual(self.step(second), 300)
+
+    def test_tier_c_refuses_an_orphan_that_started_before_the_leader_it_names(self):
+        # Plant: S-PIDREUSE-START-C (tier C's start-time comparison removed). Both orphans carry
+        # the session's ID, 100, a leader that started at 1000. The one that started at 1500 is
+        # the session's (40 ticks); the one that started at 900 belongs to an earlier holder of
+        # PID 100 (7000 ticks) and MUST NOT be counted.
+        procs = {
+            100: self.session(),
+            400: stat(1, 1500, 100, utime=40),
+            410: stat(1, 900, 100, utime=7000),
+        }
+        self.assertEqual(self.step(procs), 40)
+
+    def test_tier_d_refuses_an_orphan_that_started_before_the_process_it_names(self):
+        # Plant: S-PIDREUSE-START-D (tier D's start-time comparison removed). Both orphans' CLAUDE_PID
+        # names the session's child K (PID 200, started at 2000, 100 ticks). The one that started
+        # at 2500 is the session's (40 ticks); the one that started at 1500, after the session
+        # but before K, names a K that is not the process it saw (7000 ticks) and MUST NOT be
+        # counted.
+        self.named = {500: 200, 600: 200}
+        procs = {
+            100: self.session(),
+            200: stat(100, 2000, 100, utime=100),
+            500: stat(1, 1500, 500, utime=7000),
+            600: stat(1, 2500, 600, utime=40),
+        }
+        self.assertEqual(self.step(procs), 140)
 
 
 if __name__ == "__main__":
