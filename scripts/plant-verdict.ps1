@@ -10,7 +10,9 @@
 #   -Plant   The plant's id, such as `pl03`, or its whole name, such as `pl03-renew`. A case is tagged with
 #            it when its name carries `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, the
 #            form of conformance/lease-cli/test-stable-alias-lease-commands.ps1. The id is matched whole,
-#            so `pl1` never matches a case tagged `pl10-expired`.
+#            so `pl1` never matches a case tagged `pl10-expired`. A tag list is split on `,` and `;`, and
+#            the first word of each item is its tag, so a note after `;`, as in `(plant pl02-place; P11 b)`,
+#            does not hide the tag.
 #
 # It reads the harness's result lines (conformance/lease-cli/harness.ps1, Write-ConformanceResult), which
 # start with `PASS `, `FAIL ` or `SKIPPED ` in capitals, case-sensitively. A line's tag is the first
@@ -65,8 +67,8 @@ foreach ($f in $files) {
     $tagged = $false
     $m = $tagRx.Match($line)
     if ($m.Success) {
-      foreach ($t in ($m.Groups[1].Value -split ',')) {
-        $t = $t.Trim()
+      foreach ($t in ($m.Groups[1].Value -split '[,;]')) {
+        $t = ($t.Trim() -split '\s+')[0]
         if ($t -ceq $Plant -or $t.StartsWith("$Plant-", [StringComparison]::Ordinal)) { $tagged = $true; break }
       }
     }

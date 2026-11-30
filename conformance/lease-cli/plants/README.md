@@ -15,6 +15,7 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
   the edited lines are unchanged there.
 - **`make-plants.ps1` rebuilds them** against any commit:
   `pwsh -NoProfile -File conformance\lease-cli\plants\make-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants pl03,pl06]`.
+  It runs `git -C <repo> archive`, so it MUST be run from a git checkout, never from a `git archive` extract.
   It extracts the commit's tree into `<folder>\planted-plNN`, makes the plant's exact edit there,
   stops if the text is not found exactly once or the file does not change, and writes the patch to
   `<folder>\patches`. A run that stops on a plant means the code moved, and the plant MUST be
