@@ -120,6 +120,9 @@ sessions will pass 80%.
   by that name once v1.0-T04 (#0306, the box ends) is merged and installed, Terry has run its
   hosts.json script, and the agentbox stack is deleted (D128's order, a MUST). Then swimcoach's
   next lease makes `agentspace-host-swimcoach`, and you sync it and bring Terry its disk's grow.
+- **After the agentbox stack's delete, delete the box's leftover laptop files** (#0306's pins,
+  OQ9): `board-holder.json` and its log, and the root push stamp, in `%USERPROFILE%\.agentspace`.
+  The box's last code is #0308 (E1.0-T05-S01, carrying #0307), on the laptop after the delete.
 
 ## Rules you will meet first
 
