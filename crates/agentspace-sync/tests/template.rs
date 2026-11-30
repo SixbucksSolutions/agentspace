@@ -9,6 +9,11 @@
 //! - **`HostOs` and `RootVolumeGiB` default to what `agentbox` has**, and every other parameter,
 //!   resource and property stays, so `agentbox`'s change set stays empty (D44). The live change set
 //!   is the change-set checker's, not a test's.
+//! - **One change to that rule, D120's and not D44's** (D121, Q6): the role's one inline statement
+//!   for the CloudWatch agent (E1.0-T00-S03, #0287). The first `deploy` of each stack after that
+//!   install changes the role's `Policies` alone, modified in place with no replacement and nothing
+//!   else; every later `deploy` is empty again. The statement MUST be exactly the one D120 gives,
+//!   and `role_holds_one_statement_putmetricdata_on_cwagent_alone` holds it so.
 //! - **The Windows `UserData` branch is chosen by `HostOs`.**
 //! - **The two Linux branches are byte for byte what they were** at `5d88698`, the commit that
 //!   started v0.12-T03, whose template is `fixtures/template-5d88698.yaml`.
@@ -272,4 +277,202 @@ fn the_linux_branches_stay_the_two_arms_of_has_ca_public_key_in_their_order() {
         first.zip(second).is_some_and(|(a, b)| a < b),
         "The Linux branch that installs the CA MUST come before the one that does not, as the If's two arms"
     );
+}
+
+/// The lines of the resource `name` under `Resources`: from its key to the next key of the same
+/// indentation, trailing blank lines dropped.
+fn resource(text: &str, name: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let key = format!("  {name}:");
+    let start = lines
+        .iter()
+        .position(|l| *l == key)
+        .unwrap_or_else(|| panic!("The template has no resource {name}"));
+    let mut out: Vec<String> = lines[start + 1..]
+        .iter()
+        .take_while(|l| l.trim().is_empty() || indent(l) > 2)
+        .map(|l| l.to_string())
+        .collect();
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    out
+}
+
+/// The lines of the property `name` of a resource's `Properties`: from its key to the next key of
+/// the same indentation.
+fn property(resource: &[String], name: &str) -> Option<Vec<String>> {
+    let key = format!("      {name}:");
+    let start = resource.iter().position(|l| *l == key)?;
+    Some(
+        resource[start..]
+            .iter()
+            .enumerate()
+            .take_while(|(i, l)| *i == 0 || l.trim().is_empty() || indent(l) > 6)
+            .map(|(_, l)| l.clone())
+            .collect(),
+    )
+}
+
+/// The `Policies` property D120 gives the role (C-ROLE, D121): one policy, one statement, Allow
+/// `cloudwatch:PutMetricData` on `*` while `cloudwatch:namespace` is `CWAgent`, and nothing more.
+const ROLE_POLICIES: &str = "      Policies:
+        - PolicyName: cloudwatch-agent-metrics
+          PolicyDocument:
+            Version: \"2012-10-17\"
+            Statement:
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: \"*\"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: CWAgent";
+
+/// The role's check: its `Policies` exactly `ROLE_POLICIES`, once, its managed policies
+/// `AmazonSSMManagedInstanceCore` alone, and its properties these four and no other.
+fn check_role(t: &str) -> Result<(), String> {
+    let role = resource(t, "Role");
+    let keys: Vec<&str> = role
+        .iter()
+        .filter(|l| indent(l) == 6 && !l.trim().is_empty() && !l.trim_start().starts_with('-'))
+        .map(|l| l.trim())
+        .collect();
+    let want_keys = [
+        "AssumeRolePolicyDocument:",
+        "ManagedPolicyArns:",
+        "Policies:",
+        "Tags:",
+    ];
+    if keys != want_keys {
+        return Err(format!(
+            "The role's properties are {keys:?}, not {want_keys:?}"
+        ));
+    }
+    let policies = property(&role, "Policies").ok_or("The role has no Policies")?;
+    let want: Vec<String> = ROLE_POLICIES.lines().map(str::to_string).collect();
+    if policies != want {
+        return Err(format!(
+            "The role's Policies MUST be exactly D120's one statement: {policies:#?}"
+        ));
+    }
+    let managed =
+        property(&role, "ManagedPolicyArns").ok_or("The role has no ManagedPolicyArns")?;
+    let want_managed = [
+        "      ManagedPolicyArns:",
+        "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+    ];
+    if managed != want_managed {
+        return Err(format!(
+            "The role's ManagedPolicyArns MUST be AmazonSSMManagedInstanceCore alone: {managed:#?}"
+        ));
+    }
+    // Outside its trust policy, whose own statement lets EC2 assume it, the role holds the words
+    // of a policy statement only as often as D120's statement does.
+    let assume = property(&role, "AssumeRolePolicyDocument").unwrap_or_default();
+    let text = role
+        .iter()
+        .filter(|l| !assume.contains(l))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    for word in [
+        "PolicyName:",
+        "Statement:",
+        "Action:",
+        "Effect:",
+        "cloudwatch:",
+    ] {
+        let n = text.matches(word).count();
+        let want_n = ROLE_POLICIES.matches(word).count();
+        if n != want_n {
+            return Err(format!(
+                "The role holds {word} {n} times where D120's statement holds it {want_n}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Plants R-COND, R-WIDE, R-NS and R-MORE.
+#[test]
+fn role_holds_one_statement_putmetricdata_on_cwagent_alone() {
+    assert_eq!(check_role(&template()), Ok(()));
+}
+
+#[test]
+fn the_role_check_finds_the_baselines_role_without_the_statement() {
+    // Proof of the checker on the template before the story: the extractor finds the role, its
+    // managed policy and its properties, and the check fails for the missing Policies alone.
+    let b = baseline();
+    let role = resource(&b, "Role");
+    assert!(role.iter().any(|l| l.trim() == "AssumeRolePolicyDocument:"));
+    assert_eq!(
+        property(&role, "ManagedPolicyArns").map(|p| p.len()),
+        Some(2),
+        "The extractor finds the baseline's managed policy"
+    );
+    assert_eq!(property(&role, "Policies"), None);
+    let err = check_role(&b).unwrap_err();
+    assert!(err.starts_with("The role's properties are"), "{err}");
+}
+
+#[test]
+fn the_role_check_refuses_each_planted_fault_of_the_statement() {
+    // Proof of the checker on planted values, each the template with one fault.
+    let t = template();
+    let plants = [
+        (
+            "the condition removed",
+            t.replace(
+                "                Condition:\n                  StringEquals:\n                    cloudwatch:namespace: CWAgent\n",
+                "",
+            ),
+        ),
+        (
+            "the action widened",
+            t.replace(
+                "Action: cloudwatch:PutMetricData",
+                "Action: \"cloudwatch:*\"",
+            ),
+        ),
+        (
+            "the namespace changed",
+            t.replace(
+                "cloudwatch:namespace: CWAgent",
+                "cloudwatch:namespace: CWAgent2",
+            ),
+        ),
+        (
+            "the resource narrowed to a made-up ARN",
+            t.replace("Resource: \"*\"", "Resource: arn:aws:cloudwatch:::x"),
+        ),
+        (
+            "a second action",
+            t.replace(
+                "Action: cloudwatch:PutMetricData",
+                "Action: [cloudwatch:PutMetricData, cloudwatch:GetMetricData]",
+            ),
+        ),
+        (
+            "a second statement",
+            t.replace(
+                "                    cloudwatch:namespace: CWAgent\n",
+                "                    cloudwatch:namespace: CWAgent\n              - Effect: Allow\n                Action: logs:PutLogEvents\n                Resource: \"*\"\n",
+            ),
+        ),
+        (
+            "a second managed policy",
+            t.replace(
+                "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore\n",
+                "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore\n        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy\n",
+            ),
+        ),
+    ];
+    for (what, planted) in plants {
+        assert_ne!(planted, t, "The plant {what} MUST change the template");
+        assert!(
+            check_role(&planted).is_err(),
+            "The role check MUST refuse {what}"
+        );
+    }
 }

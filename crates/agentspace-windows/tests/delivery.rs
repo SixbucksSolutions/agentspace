@@ -141,6 +141,8 @@ fn sync_carries_every_file_box_windows_holds_but_its_tests() {
     assert_eq!(names(&plan()), on_disk);
 }
 
+// Plant [W-LIST] (box/windows/cloudwatch-agent.json removed) fails this case; the case above, which
+// reads the folder whole, passes it, as a control that the list is what changed.
 #[test]
 fn sync_carries_the_host_agents_files_of_the_spec() {
     let carried = names(&plan());
@@ -156,6 +158,7 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "localswim",
         "sshd_config.agentspace",
         "idle.conf",
+        "cloudwatch-agent.json",
     ] {
         assert!(carried.contains(name), "{name}");
     }

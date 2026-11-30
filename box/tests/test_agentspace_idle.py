@@ -114,13 +114,19 @@ echo "$*" >> "$d/calls"
 case "$1" in
   is-active)
     shift
+    quiet=0
+    for a in "$@"; do
+      case "$a" in --quiet | -q) quiet=1 ;; esac
+    done
     for a in "$@"; do
       case "$a" in -*) continue ;; esac
       if [ -s "$d/procs" ] && grep -Eq -- "${a%.service}" "$d/procs"; then
-        echo active; exit 0
+        [ "$quiet" = 1 ] || echo active
+        exit 0
       fi
     done
-    echo inactive; exit 3 ;;
+    [ "$quiet" = 1 ] || echo inactive
+    exit 3 ;;
 esac
 exit 0
 """
@@ -761,6 +767,62 @@ class SessionManagerWorker(IdleCheckBase):
         code, out = self.past_horizon()
         self.assertEqual(self.poweroffs(), [], out)
         self.assertLine(out, "Active: Patching")
+
+
+REPO_IDLE_CONF = os.path.join(HERE, os.pardir, "system", "idle.conf")
+CLOUDWATCH_PROC = "/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent"
+# The CloudWatch agent's CPU per 5-minute check, as D121 plants it (C-IDLE-CPU): an estimate of
+# about 1.5 CPU-seconds, doubled. The architect's live check stops the story at 4 or more.
+AGENT_CPU_SECONDS = 3
+
+
+class CloudWatchAgentOnly(IdleCheckBase):
+    """D120, P3 and D121 (E1.0-T00-S03, #0287): a host running nothing but the CloudWatch agent,
+    3 CPU-seconds a check, with no session and no patch run, reads idle. The settings file is the
+    repository's own box/system/idle.conf, not the test's copy, so a change to the shipped
+    threshold is caught. The CPU is the agent's figure in jiffies, from getconf CLK_TCK."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf = os.path.normpath(REPO_IDLE_CONF)
+        self.assertTrue(os.path.isfile(self.conf), "The repository's idle.conf MUST be there")
+        r = subprocess.run(["getconf", "CLK_TCK"], env={"PATH": SAFE_PATH, "LC_ALL": "C"},
+                           stdout=subprocess.PIPE, text=True, check=True)
+        self.tck = int(r.stdout.strip())
+        self.set_procs(CLOUDWATCH_PROC)
+
+    def agent_check(self, cpu_seconds, minutes_idle):
+        """The baseline, then a check that sees cpu_seconds of busy ticks since it."""
+        self.baseline()
+        self.set_last_active(minutes_idle)
+        self.set_cpu(1000 + cpu_seconds * self.tck)
+        code, out = self.run_check()
+        return out
+
+    @staticmethod
+    def check_lines(out):
+        """The check's lines, every one: the stub systemctl prints nothing under --quiet, as the
+        real one does, so nothing is filtered."""
+        return out.splitlines()
+
+    def test_agent_alone_past_the_limit_powers_off(self):
+        # Plants: I-CONF (BUSY_CPU_SECONDS lowered to 3), I-AGENT (the agent counted as a session).
+        out = self.agent_check(AGENT_CPU_SECONDS, 70)
+        self.assertEqual((self.check_lines(out), len(self.poweroffs())),
+                         (["Idle for 70 min (limit 60); powering off"], 1))
+
+    def test_agent_alone_inside_the_limit_reads_idle_with_its_cpu(self):
+        # Plants: I-CONF, I-AGENT.
+        out = self.agent_check(AGENT_CPU_SECONDS, 30)
+        self.assertEqual((self.check_lines(out), self.poweroffs()),
+                         (["Idle for 30 min of 60 (CPU 3 s since last check)"], []))
+
+    def test_control_the_shipped_threshold_reads_cpu_work_as_active(self):
+        # The control, tagged with no plant: the same shape at the shipped threshold, 6 seconds,
+        # reads as CPU work, so the cases above read the threshold and are not idle by default.
+        out = self.agent_check(6, 70)
+        self.assertEqual((self.check_lines(out), self.poweroffs()),
+                         (["Active: CPU work: 6 s since last check"], []))
 
 
 if __name__ == "__main__":

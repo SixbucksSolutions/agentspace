@@ -18,13 +18,24 @@
 #   8. Registers the scheduled tasks.
 #   9. Installs the CA's public key and the agentspace lines of sshd_config as one transaction,
 #      and checks sshd's effective settings.
-#  10. Starts this boot's patch run when it has not finished.
+#  10. Puts the Amazon CloudWatch agent in place at the version $CloudWatchAgentVersion names, its
+#      MSI checked against $CloudWatchAgentMsiSha256 before it runs, applies cloudwatch-agent.json
+#      with the agent's own control tool and sets the service to start automatically. It is left
+#      alone when the pinned version is there with that config applied and the service running and
+#      automatic. A failure of this step prints one install.ps1: warning: line and changes nothing
+#      else: the exit status is the other steps' (D120, D121). The download's connect waits at most
+#      600 seconds and, under PowerShell 7, any stall at most 60 (a slow but steady download
+#      finishes), and the control tool at most 120 (then it and its children are stopped), its
+#      output drained to nothing; then the service is waited for at most 30 seconds to read
+#      Running. The MSI's install is never stopped, so msiexec's wait has no limit (D121, as
+#      amended).
+#  11. Starts this boot's patch run when it has not finished.
 # The Installed: and Patch run: lines go to stdout, and every install.ps1: line to stderr. It never
 # asks for input and never restarts the host.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams; pins P17 and P18):
 # AGENTSPACE_INSTALL_ONLY set to sshd-config, AGENTSPACE_SSHD_CONFIG and
-# AGENTSPACE_SSHD_TEST_PROGRAM, set together or not at all. Set, steps 1 to 8 and 10 are skipped
+# AGENTSPACE_SSHD_TEST_PROGRAM, set together or not at all. Set, steps 1 to 8, 10 and 11 are skipped
 # and step 9's edit runs alone, on the file AGENTSPACE_SSHD_CONFIG names, beside which the CA file
 # is agentspace_ca.pub. sshd.exe -t -f <file> is the named program given the temporary file's full
 # path as its one argument, and sshd -T for the PerSourcePenalties probe is the same program given
@@ -41,6 +52,14 @@ $ProgressPreference = 'SilentlyContinue'
 $PowerShell7Version = '7.6.10'
 $PowerShell7MsiSha256 = '7d8daea48b450d4d62fcd1ac4d6faa7ac2db5e11aba5061ee81b7496adca8c07'
 $PowerShell7ReleaseBase = 'https://github.com/PowerShell/PowerShell/releases/download'
+# The Amazon CloudWatch agent that step 10 installs, pinned, never the newest (D120, D121; docs/
+# operator.md, Which CloudWatch agent a host gets): its version as the agent's own CWAGENT_VERSION
+# file holds it (the MSI's ProductVersion is not it), the SHA-256 of that version's
+# windows/amd64/<version>/amazon-cloudwatch-agent.msi, and the bucket it is fetched from. A move
+# MUST change the three, the two .deb pins of box/system/install.sh and operator.md's table together.
+$CloudWatchAgentVersion = '1.300075.0b2061'
+$CloudWatchAgentMsiSha256 = '139a79214b89449a80bc1f1574b04cd9f44436c33266e649720c7e928c494e24'
+$CloudWatchAgentBase = 'https://amazoncloudwatch-agent.s3.amazonaws.com'
 $scriptName = 'install'
 $seamNames = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_SSHD_TEST_PROGRAM')
 $pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
@@ -52,6 +71,18 @@ $sshdExe = 'C:\Windows\System32\OpenSSH\sshd.exe'
 $agentspaceDir = 'C:\ProgramData\agentspace'
 $hostSshdConfig = 'C:\ProgramData\ssh\sshd_config'
 $penaltyLine = 'PerSourcePenaltyExemptList 127.0.0.1,::1'
+# Step 10's programs and files, each by its full path, never by name.
+$cloudWatchMsiexec = 'C:\Windows\System32\msiexec.exe'
+$cloudWatchCtl = 'C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1'
+$cloudWatchVersionFile = 'C:\Program Files\Amazon\AmazonCloudWatchAgent\CWAGENT_VERSION'
+$cloudWatchService = 'AmazonCloudWatchAgent'
+$cloudWatchRecord = 'C:\ProgramData\agentspace\cloudwatch-agent.json'
+# How long step 10 waits for the agent's control tool, in seconds, before it stops the tool and its
+# children (D121). The package install has no such limit and MUST NOT get one.
+$cloudWatchCtlLimitSeconds = 120
+# How long step 10 waits, after the control tool, for the service to read Running, in seconds; past
+# it the step's check gives its "after the install" reason (D121, as amended at the review).
+$cloudWatchServiceWaitSeconds = 30
 
 function Write-AgentspaceOut([string]$Text) {
     [Console]::Out.WriteLine($Text)
@@ -106,6 +137,29 @@ function Invoke-AgentspaceProgram([string]$FilePath, [string[]]$ArgumentList) {
     $process = [System.Diagnostics.Process]::Start($startInfo)
     $process.WaitForExit()
     return $process.ExitCode
+}
+
+# Runs a program with its stdout and stderr drained to nothing, waits at most LimitSeconds for it, and
+# returns its exit code, or $null when it was still running then: it and its children are stopped by
+# taskkill, found by its full path. Both streams are redirected and read as the program writes them, with
+# no handler, so its output reaches neither of install.ps1's streams and a full pipe never stops it, as
+# Linux sends the ctl's to /dev/null. A program whose stopping is not safe MUST NOT be run with it (D121).
+function Invoke-AgentspaceProgramLimited([string]$FilePath, [string[]]$ArgumentList, [int]$LimitSeconds) {
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-AgentspaceArgument $_ }) -join ' ')
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $process.BeginOutputReadLine()
+    $process.BeginErrorReadLine()
+    if ($process.WaitForExit($LimitSeconds * 1000)) { return $process.ExitCode }
+    $taskkill = Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'
+    try { & $taskkill /T /F /PID $process.Id 2>$null | Out-Null } catch { }
+    try { $process.Kill() } catch { }
+    [void]$process.WaitForExit(10000)
+    return $null
 }
 
 # The seam: every variable set, or none.
@@ -476,6 +530,113 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
     Write-AgentspaceOut 'Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)'
 }
 
+# What step 10 finds: the agent's own version file (the installed version, never the MSI's product
+# version), and the service's state. A version file or a service that is not there reads as $null and
+# missing.
+function Get-AgentspaceCloudWatchState([string]$VersionFile, [string]$ServiceName) {
+    $version = $null
+    if (Test-Path -LiteralPath $VersionFile -PathType Leaf) {
+        $version = ([IO.File]::ReadAllText($VersionFile) -split "`n")[0].Trim()
+    }
+    $status = 'missing'
+    $startType = 'missing'
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $service) {
+        $status = [string]$service.Status
+        $startType = [string]$service.StartType
+    }
+    return @{ Version = $version; Status = $status; StartType = $startType; Running = ($status -ceq 'Running'); Automatic = ($startType -ceq 'Automatic') }
+}
+
+# Step 10 (D120, D121): puts the CloudWatch agent of one version in place and applies its config.
+# - Left alone, with no download, no msiexec and no ctl, when the installed version is Version, the
+#   record at RecordPath is byte for byte ConfigSource, and the service is running and automatic.
+# - A version other than Version, or none, is replaced: <Base>/windows/amd64/<Version>/
+#   amazon-cloudwatch-agent.msi is downloaded into the temp folder, its SHA-256 checked against Sha256
+#   before msiexec sees it (one that differs installs nothing), and installed by the MSI's own major
+#   upgrade. The download is removed whatever happens.
+# - The download is bounded by -TimeoutSec 600 and, under PowerShell 7 alone, -OperationTimeoutSeconds 60 (D121, as
+#   amended), each splatted from one hashtable so Windows PowerShell 5.1, which has no -OperationTimeoutSeconds, parses
+#   and runs the step. Under 5.1 -TimeoutSec is the request's own timeout; under PowerShell 7 it is an alias of
+#   -ConnectionTimeoutSeconds, which bounds the connect, and -OperationTimeoutSeconds bounds any stall of 60 seconds,
+#   not the whole body, so a slow but steady download finishes. A timeout is a failed download.
+# - The config is applied with the agent's own control tool, run by PowerShellPath, whose -s starts
+#   the service, its stdout and stderr drained to nothing, and waited for at most CtlLimitSeconds:
+#   past that the tool and its children are stopped and the step fails, with no record, so the next
+#   sync applies again. msiexec is waited for without a limit, and MUST NOT be stopped: a killed
+#   client does not stop the Installer service's install (D121). Then the service is set to start
+#   automatically when it does not, and waited for at most ServiceWaitSeconds to read Running; past
+#   that the check gives its "after the install" reason. The record is written only once the
+#   version, the service and the start type are as pinned, so a failure is retried by the next sync.
+# Returns the Installed: line and throws one error otherwise; the caller turns it into the warning.
+function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [string]$Base, [string]$ConfigSource, [string]$RecordPath, [string]$MsiexecPath, [string]$PowerShellPath, [string]$CtlPath, [string]$VersionFile, [string]$ServiceName, [int]$CtlLimitSeconds, [int]$ServiceWaitSeconds) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $msiName = 'amazon-cloudwatch-agent.msi'
+    $msiUrl = $Base + '/windows/amd64/' + $Version + '/' + $msiName
+    $doneLine = 'Installed: CloudWatch agent ' + $Version + ' sends memory and disk to CWAgent every 60 seconds ('
+    if (-not (Test-Path -LiteralPath $ConfigSource -PathType Leaf)) {
+        throw 'cloudwatch-agent.json is missing beside install.ps1; run agentspace-operator sync, which sends it'
+    }
+    $configBytes = [IO.File]::ReadAllBytes($ConfigSource)
+    $recordBytes = $null
+    if (Test-Path -LiteralPath $RecordPath -PathType Leaf) { $recordBytes = [IO.File]::ReadAllBytes($RecordPath) }
+    $found = Get-AgentspaceCloudWatchState $VersionFile $ServiceName
+    $pinnedThere = ($null -ne $found.Version -and $found.Version -ceq $Version)
+    if ($pinnedThere -and (Test-AgentspaceSameBytes $recordBytes $configBytes) -and $found.Running -and $found.Automatic) {
+        return ($doneLine + 'already there)')
+    }
+    if ($pinnedThere) {
+        $how = 'config applied'
+    } else {
+        if ($null -eq $found.Version) { $how = 'installed' } else { $how = 'replaced ' + $found.Version }
+        $msiPath = Join-Path ([IO.Path]::GetTempPath()) $msiName
+        $download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }
+        if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }
+        try {
+            try {
+                Invoke-WebRequest @download
+            } catch {
+                throw ($msiUrl + ' could not be downloaded (' + $_.Exception.Message + ')')
+            }
+            $actual = (Get-FileHash -LiteralPath $msiPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $Sha256.ToLowerInvariant()) {
+                throw ($msiName + ' from ' + $msiUrl + ' has SHA-256 ' + $actual + ', not the pinned ' + $Sha256 + '; it was removed and nothing was installed')
+            }
+            $code = Invoke-AgentspaceProgram $MsiexecPath @('/i', $msiPath, '/qn', '/norestart')
+        } finally {
+            Remove-Item -LiteralPath $msiPath -Force -ErrorAction SilentlyContinue
+        }
+        if ($code -ne 0 -and $code -ne 3010) { throw ('msiexec exited ' + $code + ' installing amazon-cloudwatch-agent ' + $Version) }
+    }
+    $code = Invoke-AgentspaceProgramLimited $PowerShellPath @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $CtlPath, '-a', 'fetch-config', '-m', 'ec2', '-s', '-c', ('file:' + $ConfigSource)) $CtlLimitSeconds
+    if ($null -eq $code) { throw ('amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within ' + $CtlLimitSeconds + ' seconds and was stopped') }
+    if ($code -ne 0) { throw ('amazon-cloudwatch-agent-ctl exited ' + $code + ' applying cloudwatch-agent.json') }
+    $now = Get-AgentspaceCloudWatchState $VersionFile $ServiceName
+    if (-not $now.Automatic) {
+        try {
+            Set-Service -Name $ServiceName -StartupType Automatic
+        } catch {
+            throw ('the service ' + $ServiceName + ' could not be set to start automatically (' + $_.Exception.Message + ')')
+        }
+    }
+    # The ctl's -s starts the service, which may still be starting: it is waited for, at most ServiceWaitSeconds, to read
+    # Running. A wait that runs out is no failure of its own; the check below reads the state and gives the reason.
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $service) {
+        try { $service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds)) } catch { }
+    }
+    $now = Get-AgentspaceCloudWatchState $VersionFile $ServiceName
+    if ($null -eq $now.Version -or $now.Version -cne $Version) {
+        if ($null -eq $now.Version) { $seen = 'no CWAGENT_VERSION' } else { $seen = 'CWAGENT_VERSION ' + $now.Version }
+        throw ('after the install, ' + $seen + ' where ' + $Version + ' was expected')
+    }
+    if (-not ($now.Running -and $now.Automatic)) {
+        throw ('after the install, the service ' + $ServiceName + ' is ' + $now.Status + ' with start type ' + $now.StartType + ' where Running and Automatic was expected')
+    }
+    Copy-AgentspaceFile $ConfigSource $RecordPath
+    return ($doneLine + $how + ')')
+}
+
 # The seam's one step: nothing before or after it runs.
 if ($underSeam) {
     Install-AgentspaceSshdConfig $env:AGENTSPACE_SSHD_CONFIG $env:AGENTSPACE_SSHD_TEST_PROGRAM
@@ -588,7 +749,17 @@ Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at 
 # 9. The CA's public key and sshd_config's agentspace lines.
 Install-AgentspaceSshdConfig $hostSshdConfig ''
 
-# 10. Last, this boot's patch run, when it has not finished (#0163's twin).
+# 10. The CloudWatch agent (D120, D121). A failure is one warning line on stderr and changes nothing
+# else, so the exit status stays the other steps' and the host stays usable without memory in the
+# console; the next sync tries again.
+try {
+    $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
+    Write-AgentspaceOut $cloudWatchLine
+} catch {
+    Write-AgentspaceError ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
+}
+
+# 11. Last, this boot's patch run, when it has not finished (#0163's twin).
 $patchedPath = Join-Path $agentspaceDir 'patched'
 $patchedThisBoot = $false
 if (Test-Path -LiteralPath $patchedPath -PathType Leaf) {

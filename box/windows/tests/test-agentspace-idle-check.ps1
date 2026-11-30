@@ -239,6 +239,32 @@ try {
     Assert-WtStdoutLine -Result $r -Pattern '^Idle for \d+ min of 60 \(CPU 3 s since last check\)$'
   }
 
+  # --- The CloudWatch agent against the idle check (E1.0-T00-S03, #0287; D120, D121's C-IDLE-CPU) -----------------------
+  # A host whose only work is the CloudWatch agent's, 3 CPU-seconds since the last check (the busy file holds that
+  # check's counter; 3 s is half the threshold and twice the estimate), with no session, no patch run and no worker,
+  # MUST read idle: the agent MUST NOT keep a host awake (D120). The settings file is the repository's own idle.conf, beside the script under test, not the test's
+  # copy, so a plant that lowers the shipped threshold fails both cases ([W-CONF]: BUSY_CPU_SECONDS=2).
+  $agentOnly = @{ Ticks = 30000000 }
+  Test-WtCase 'Agent (idle) [W-CONF]: a host whose only CPU work is 3 s a check, 70 minutes past its last activity, with the repository''s idle.conf, powers off' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (70 * 60)
+    $seam = @{ AGENTSPACE_IDLE_STATE = $c.State; AGENTSPACE_IDLE_CONF = (Join-Path (Split-Path -Parent $scriptPath) 'idle.conf'); AGENTSPACE_IDLE_FACTS = $c.FactsPath }
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ cpu_busy_ticks = $script:WtBaseTicks + $agentOnly.Ticks }
+    $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath -Seam $seam
+    Assert-WtPoweredOff -Case $c -Result $r
+    Assert-WtStdoutLine -Result $r -Pattern '^Idle for 70 min \(limit 60\); powering off$'
+  }
+  Test-WtCase 'Agent (idle) [W-CONF]: a host whose only CPU work is 3 s a check, 30 minutes past its last activity, with the repository''s idle.conf, is idle and counts the 3 s' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (30 * 60 + 20)
+    $seam = @{ AGENTSPACE_IDLE_STATE = $c.State; AGENTSPACE_IDLE_CONF = (Join-Path (Split-Path -Parent $scriptPath) 'idle.conf'); AGENTSPACE_IDLE_FACTS = $c.FactsPath }
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ cpu_busy_ticks = $script:WtBaseTicks + $agentOnly.Ticks }
+    $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath -Seam $seam
+    Assert-WtNotPoweredOff -Case $c -Result $r
+    Assert-WtStdoutLine -Result $r -Pattern '^Idle for 30 min of 60 \(CPU 3 s since last check\)$'
+    Assert-WtNoStdoutLine -Result $r -Pattern '^Active:'
+  }
+
   # --- The state files -----------------------------------------------------------------------------------
   Test-WtCase 'State: An active run records the time as the last activity' {
     $c = New-WtIdle -TestHome $testHome
