@@ -183,6 +183,15 @@ its subagents.
   long as it runs** (found in T7, 2026-11-17, in two cases: E1.04's implementer, resumed while the
   dev lead was in E3.02's worktree, and E1.05's, resumed in its own worktree before the dev lead
   moved to E1.04's, both had their edits refused).
+  - **Not always so, found in v1.0-T02, 2026-11-30:** a freshly launched runner, still running in
+    T02-S01's worktree, was refused every shell call after its second once the dev lead entered
+    T02-S02's worktree ("isolated in the worktree t02-s02 ... in a different worktree"). It stopped
+    cleanly, reporting `BLOCKED`, and was relaunched. **So while any subagent of one story runs, a
+    dev lead SHOULD NOT `EnterWorktree` another story's worktree** unless that subagent writes
+    nothing in its own. A runner that works only outside the worktrees (a `git archive`
+    extraction) SHOULD be launched from the worktree the dev lead will stay in, and every tasking
+    tells a subagent to stop and report on an "isolated in the worktree" refusal, never to work
+    around it.
   - **For follow-up work, a dev lead SHOULD launch a fresh subagent rather than resume one.**
   - **A message sent to a running subagent can turn it into a resumed one** (v0.08-T01,
     2026-11-21): if it finishes before it reads the message, the harness resumes it with the
