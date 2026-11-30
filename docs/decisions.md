@@ -5904,6 +5904,59 @@ load-bearing.
 - **The architect's handoff is [docs/handoff-v1.0-architect.md](handoff-v1.0-architect.md)**, and
   AGENTS.md's role sections name the split.
 
+### D127. Hosts sized from measured load: the resident lease at `s` between turns, a measured footprint per agent, and swap
+
+**Decided, Terry, 2026-11-30: "Yes, all three"**, relayed by the keeper, on the architect's three-part
+refinement of the keeper's proposal in [runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md), after
+Terry's "if we size per project at p90/p95 load, we can rightsize and save some money". RFC 2119
+keywords; the capitals are load-bearing.
+- **The measurements it rests on** (that record): over 12 sampled ItineraryWatch turns, CPU is near
+  idle with short bursts (no turn's p90 above 1.61 cores), and memory peaked at 7.02 GiB in v0.2-T02,
+  about 1.24 GiB an agent before D73's doubling. Over 20 running hours, CloudWatch shows the host at
+  p95 0.37 cores and 1.3 GiB, peak 4.2 GiB, almost all of it a resident architect between turns.
+- **CPU is sized from the p95 and memory from the peak with headroom.** A host short of CPU runs a
+  build slower; a host short of memory kills a process. A fixed size per project MUST NOT replace
+  the plan's count: memory grows with the agents at once, so a turn is still sized by its plan
+  (D73 to D75).
+
+**Part 1, now, with no code change: a resident architect's long-lived lease is `s` between turns.**
+A turn's plan lease still sizes the host for the turn. D66 resizes a host only when no ready lease
+holds it, so the keeper that holds the resident lease MUST follow this order, and MUST NOT change a
+resident lease while a turn's agents run on its host:
+1. **Before a turn:** release the resident `s` lease; create the turn's plan lease, which makes the
+   host `pending` and resizes it up (D66's third row, D68); once it is `ready`, create the resident
+   lease again at `s`, which lands at once on the larger host (D66's second row).
+2. **After a turn:** release the turn's lease, then release the resident lease and create it again
+   at `s`; with no other ready lease the host resizes down to `m9g.large`.
+- **Each resize stops and starts the host, which ends every session on it**, the resident
+  architect's included. So a resident architect MUST write down what it is holding before each
+  boundary, and the keeper MUST tell it before releasing its lease. Whether its Claude session
+  resumes on its own over the stable alias (D118) or needs Terry to reopen it is not yet shown; the
+  first boundary shows it and is recorded here.
+- **agentspace's host** goes to `s` at v1.0-T01's close, after its PRs merge and the live checks on
+  this host are done, since T02 and T03 run on the laptop (D124). **ItineraryWatch's** is its
+  keeper's to change, at its next turn boundary, by the same order.
+- **Saving:** half of each idle host-hour, $0.098 an hour a host (`m9g.large` against
+  `m9g.xlarge`, us-east-2).
+
+**Part 2, a lease CLI story: a measured footprint per agent in place of D73's.** A plan's size is a
+fixed base plus a share per agent at once, about a quarter of a vCPU and 1.25 GiB an agent, with the
+base for the OS and a resident architect. **The story's first step fits both figures from the 12
+turns' records**, with memory checked against every turn's peak, and brings them to the architect
+as pins before any code. It changes which size a plan gets, never what a size promises, so the
+contract's sizes stand (D65, D93). It replaces D73's half a vCPU and 2 GiB once installed, and
+AGENTS.md's sizing section with it.
+
+**Part 3, a Linux story: a swap file on every Linux host**, 2 to 4 GiB, made idempotently by
+`box/system/install.sh` at `sync`, as a backstop against a memory peak like v0.2-T02's. The size is
+pinned by the story, the disk floor (AGENTS.md, "Growing the box's disk") is counted, and the idle
+check (D78) and guard MUST still find a host idle with swap on. Windows hosts keep their page file
+as it is.
+
+- **Where parts 2 and 3 go in v1.0 is Terry's call**, laid out on his word as D125 was. The
+  architect's recommendation is below in its message to him, and the layout it leads to is added
+  here when he answers.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
