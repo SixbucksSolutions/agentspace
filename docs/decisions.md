@@ -5986,9 +5986,18 @@ as it is.
     floor is 2 vCPUs and 4 GiB, and `c9g.large` is the cheapest latest-generation C, M or R type
     that meets it.
   - **Until the story is installed, the resident lease stays `s`.**
-- **Where parts 2 and 3 go in v1.0 is Terry's call**, laid out on his word as D125 was. The
-  architect's recommendation is below in its message to him, and the layout it leads to is added
-  here when he answers.
+- **Laid out in v1.0 on Terry's word, 2026-11-30 ("Yes, both")**, changing D125's layout:
+  - **Part 3 is #0302, E1.0-T01-S03**, in T01 on agentspace's host, started after S02's agents are
+    done so the turn never runs more than 5 agents at once. T01's budget goes from 3 to 3.5 hours.
+  - **Part 2 is #0301, E1.0-T03-S02**, in T03 on the laptop, beside S01: the lease CLI is built
+    and tested there, and the turns' records it fits from are kept there. T03 goes from 3 to 3.5
+    hours and from 3 to 5 agents at once. Its first pins carry the size-to-type map and Terry hears
+    (a)'s and (b)'s prices before any code.
+  - **The plan is #0053's `agentspace-plan` block and docs/plans/v1.0.json**, both changed the same
+    day. T01's lease is unchanged: its plan still counts at `m`.
+  - **The `v1.0` milestone's cap goes from 10 to 20 hours.** Its 10 was set before T01 to T03 were
+    laid out and covered T00's three stories; by 11:00am on 2026-11-30 it was 91% spent with 3 of
+    10 cards done. What is left is T01's rest (about 3 hours), T02 (3.5), T03 (3.5) and the close.
 
 ## Keys
 
