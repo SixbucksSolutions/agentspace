@@ -5837,6 +5837,42 @@ load-bearing.
   agent by D73's method, and C class's 1 GiB an agent would have undersized v0.2.
 - **Where the turns run, and so which host they lease, is decided next** (D124).
 
+### D124. v1.0-T01 runs on agentspace's own Linux host; T02 and T03 on the laptop
+
+**Decided, Terry, 2026-11-30: "yes, 01 on EC2, 02-03 on laptop"**, on the architect's
+recommendation. RFC 2119 keywords; the capitals are load-bearing.
+- **T01's stories are Linux-native**: the sampler, `agentspace-footprint` and `agentspace-agents`
+  are Python that runs on hosts, and their tests are `box/tests`. **They MUST be built and tested
+  on agentspace's `linux/arm64` host**, under a lease sized from v1.0's plan for T01, which is the
+  first time agentspace develops itself on its own lease.
+- **T02 and T03 are Windows-bound** (the keeper, PowerShell conformance, the operator's Windows
+  build), so **they run on the laptop**, as every release has. No Windows host is made.
+- **The host for T01 needs Terry's sign-ins** (Claude Code and gh), walked one step at a time, and
+  git's identity set to `main`'s before the first commit (AGENTS.md). The dev lead's session runs on
+  the host over the stable alias `agentspace-project.agentspace` (D118).
+
+### D125. v1.0's layout: three turns, seven stories
+
+**Decided, architect, 2026-11-30**, on Terry's "go ahead and plan out v1.0 epic so we can size
+appropriately", to D123 and D124. The plan is #0053's `agentspace-plan` block and
+[docs/plans/v1.0.json](plans/v1.0.json). RFC 2119 keywords; the capitals are load-bearing.
+
+| Turn | Where | Stories | Agents at once | Size | Budget |
+|---|---|---|---|---|---|
+| T01 | agentspace's `linux/arm64` host | S01 the sampler, sound (#0109, #0082); S02 `agentspace-agents` joins a worktree's subagents (#0282) | 5 | `m` | 3 h |
+| T02 | The laptop | S01 the keeper helpers (#0190); S02 the keeper's record write (#0289); S03 `status -All` during a terminate (#0278); S04 the plant tags and the fmt gate (#0285, #0288) | 9 | No lease | 3.5 h |
+| T03 | The laptop | S01 the keeper enforces D122 (#0290); then the architect's live close | 3 | No lease | 3 h |
+
+- **The two sampler cards are one story**, since both change `agentspace-sample`, and two stories
+  on one file in one turn would collide.
+- **`docs/footprint.md` is T01-S01's alone**; T01-S02 asks the architect if it needs a change there.
+- **T02's stories each edit only their own rows of `docs/conformance.md`**, and the second to merge
+  rebases onto the first.
+- **T03-S01 waits on T02-S02**, since both change the keeper.
+- **The close is the architect's, not a story**: the done-when's last part, the host stopping after
+  the epic's leases end, shown at the end of one of Terry's work sessions or by D122's backstop,
+  with the observer armed, then the release's handoff.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

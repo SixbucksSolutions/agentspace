@@ -296,6 +296,17 @@ count by hand ends.
   `agentspace-operator status -All` that it is `stopped`. It MUST NOT wait for the idle stop (D11)
   or the guard (D56). v0.05-T01's box was stopped at its close, 3:00am Pacific.
 
+## Naming sessions
+
+**Terry, 2026-11-30, by a screenshot of his sidebar: a session is named for its role, with where
+it runs in parentheses, and sits under the session that started it, in its project's group.**
+ItineraryWatch's reads "Agentspace keeper (laptop)", then under it "Architect (EC2)", then under
+that "v0.4 T01 dev lead (EC2)".
+- **A session this repo's architect starts MUST be named `<release> <turn> dev lead (<where>)`**,
+  `<where>` being `laptop` or `EC2`: for example `v1.0 T01 dev lead (EC2)` and
+  `v1.0 T02 dev lead (laptop)`.
+- **The architect's own session is `Architect (laptop)`** while it runs on the laptop.
+
 ## Two hours without Terry: leases released, hosts stopped
 
 **Terry, 2026-11-30 (D122):** he tells ItineraryWatch's keeper when his daily work sessions start
