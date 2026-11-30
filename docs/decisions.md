@@ -5997,7 +5997,9 @@ load-bearing.
        code that reads such a record is removed by a follow-up story once the stack is deleted**,
        so nothing of the box is left in the product: #0307, laid out in v1.0 as T05 on Terry's
        "Yes, in v1.0", as #0308 E1.0-T05-S01 on the laptop, 1.5 hours, 2 agents at once, after
-       the stack's delete. The `v1.0` milestone's cap goes from 23 to 25 hours.
+       the stack's delete. #0308 was made to carry #0307 because Bot was believed unable to move
+       a card out of Backlog; it can (checked the same day), so #0307 was archived as folded into
+       #0308. The `v1.0` milestone's cap goes from 23 to 25 hours.
   2. **After the install, swimcoach's next lease makes `agentspace-host-swimcoach`** in us-east-2
      at its plan's size (D25, D48, D127), signed in by Terry one step at a time, as every new host
      is.

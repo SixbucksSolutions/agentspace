@@ -148,7 +148,10 @@ installs, the reporter, the board watcher, starting a laptop session) is `Agents
 - **The architect MUST be the only agent that moves a card** (Terry, 2026-11-22: "architect MUST
   be the agent to move all cards"). Dev leads and subagents MUST NOT move any card, to any lane.
   A dev lead that needs a card moved, to Needs Terry above all, asks the architect, which moves it.
-  Only Terry moves a card to Completed, and moves a card the board refuses Bot (out of Backlog).
+  Only Terry moves a card to Completed. **Bot can move a card out of Backlog** (checked 2026-11-30,
+  when #0307 moved to Ready For Work with exit 0; earlier docs say the board refused it), but a
+  card leaves Backlog only on Terry's word (The board, below). A Backlog card he places in a
+  release is moved, never carried by a new card through a `references` link.
 
 The git authority above belongs to the architect. A dev lead pushes only its own branch.
 
