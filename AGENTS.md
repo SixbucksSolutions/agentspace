@@ -279,7 +279,14 @@ least 4 GB of RAM."** D39 recorded it while hosts were sized by hand, and from v
 host was sized by its lease (D69). **On 2026-11-24 Terry took D73's footprint in its place** (Q14:
 "Yes, half a vCPU"): half a vCPU and 2 GiB for each agent working at once. **From v0.10's install
 (2026-11-25, E0.10-T05-S01) a turn's lease is sized by its plan** (D73 to D75), and the architect's
-count by hand ends.
+count by hand ends. **On 2026-11-30 Terry took sizing from measured load in place of D73's
+footprint** (D127: "Yes, all three"; the data is
+[docs/runs/v1.0-host-sizing.md](docs/runs/v1.0-host-sizing.md)).
+- **A host MUST be the latest generation of C, M or R class, and T class MUST NOT be used** (Terry,
+  2026-11-30: "I want latest generation of C/M/R class -- T class MUST NOT be used"). This
+  widens D123's M class only. The latest generation in us-east-2 on 2026-11-30 is the 9th
+  (`c9g`, `m9g`, `r9g`); no 10th was listed. The class SHOULD be the one whose vCPU-to-memory ratio
+  fits the measured load best: CPU from the p95, memory from the peak (D127).
 - **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
