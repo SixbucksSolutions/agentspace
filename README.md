@@ -26,6 +26,7 @@ installed programs ([Build](#build), [Install it](#install-it)).
 | Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its project's last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
 | Idle stop | On-host timer: powers off after 60 minutes with no session, no patch run and no CPU work (Terry: a lunch break shouldn't cost a reboot); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
 | Backstop | CloudWatch alarm: stops it after 24 hours averaging under 1% CPU once v0.08 is installed, 3 hours until then ([D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24)) |
+| Memory | Once E1.0-T00-S03 is installed and a host synced: the Amazon CloudWatch agent, one pinned version, sends memory to CloudWatch every 60 seconds, so the EC2 console's Monitoring tab shows it beside CPU, network and disk, which the hypervisor alone cannot see. A Linux host sends memory used, swap used and the root filesystem's use; a Windows host its committed memory in use and `C:`'s free space. About $0.30 a month per metric per host: about $0.90 for a Linux host and $0.60 for a Windows host ([D120](docs/decisions.md#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286); [Memory in the console](#memory-in-the-console)) |
 | Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as the CloudFormation stack `agentbox` |
 
 **The AWS side keeps the project's first name, agentbox:** the stack, its resource names and its
@@ -107,6 +108,12 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
     `ClientAliveCountMax 5`, so a logged-in session whose client has gone, which the Session
     Manager tunnel never reports, is dropped with its forwards about 90 seconds after it goes quiet
     (D12, 0.02.T1.1 finding). It shares the CA drop-in's `sshd -t` gate and rollback.
+  - The Amazon CloudWatch agent, at its pinned version with each package's SHA-256 checked before
+    it installs, and its config from `box/system/cloudwatch-agent.json`, enabled so it survives a
+    stop and start ([Memory in the console](#memory-in-the-console)). A host that already runs
+    the pinned version with that config is left as it is. If this step fails, `sync` prints an
+    `install.sh: warning:` line and still succeeds: memory is not reported until the next `sync`,
+    and the host is usable (D120, D121).
 
   It also copies the laptop's `~/.claude/CLAUDE.md` (Terry's global instructions for Claude
   Code) there, builds and installs the localswim CLI, and sends the current localswim Bot token
@@ -127,7 +134,10 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
   every host, the box included** (D67), and the file's `InstanceType`, if it has one, is ignored:
   it is not passed, and a plain `deploy` keeps the host's type. A lease's `--size` normally sizes
   a host, through its provisioning run, and every `deploy` records the stack's type in
-  `hosts.json` ([state.md, The instance type](docs/state.md#the-instance-type)).
+  `hosts.json` ([state.md, The instance type](docs/state.md#the-instance-type)). **The first
+  `deploy` of each stack after E1.0-T00-S03's install adds the CloudWatch agent's one statement to
+  the host's role**, its only change, and every later `deploy` changes nothing again
+  ([Memory in the console](#memory-in-the-console)).
 - **`ca`** creates the agentspace SSH CA that signs lease certificates
   ([D7](docs/decisions.md#d7-ssh-access-through-short-lived-certificates-from-an-agentspace-ca)),
   once, as `%USERPROFILE%\.agentspace\ca\agentspace_ca` and `agentspace_ca.pub`, locked to the
@@ -647,6 +657,59 @@ Three things stop a host:
   whatever is running there.
 - **Every host is guarded, the box included** (Terry, 2026-11-21). Direct work on the box through
   his own `agentspace` entry is done under a swimcoach lease, as on any host.
+
+### Memory in the console
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+**Once E1.0-T00-S03 (#0287) is installed, a host's memory is in the EC2 console**
+([D120](docs/decisions.md#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286),
+[D121](docs/decisions.md#d121-t00cs-pins-the-cloudwatch-agents-version-seams-and-failure-rule)).
+EC2's own metrics come from the hypervisor, which sees CPU, network and disk traffic but not
+memory, so each host runs the Amazon CloudWatch agent, which publishes from inside the host to the
+`CWAgent` namespace that the console's Monitoring tab includes.
+
+- **Where to look:** the EC2 console, the instance, its Monitoring tab. The agent's metrics appear
+  there beside EC2's own, dimensioned by `InstanceId`, within about 5 minutes of the `sync` that
+  installs the agent, and then one point a minute while the host runs. A stopped host sends
+  nothing, so its graph has a gap, as EC2's own do.
+- **What a Linux host sends, every 60 seconds:** `mem_used_percent` (memory in use) and
+  `swap_used_percent` (0 on Ubuntu's image, which has no swap), each by `InstanceId` alone; and
+  `disk_used_percent` for the root filesystem, `/`, by `InstanceId`, `path` and `fstype`.
+- **What a Windows host sends, every 60 seconds:** `Memory % Committed Bytes In Use`, and
+  `LogicalDisk % Free Space` for `C:`, each by `InstanceId` and the agent's own Windows
+  dimensions. No Windows host has run the agent yet: the first one made after the install is its
+  first run (D120).
+- **Nothing else:** no logs, no process lists and no CPU of its own (EC2 already gives CPU).
+- **What it costs:** about $0.30 a month per metric per host, for a host that runs all month: about
+  $0.90 for a Linux host (three metrics) and $0.60 for a Windows host (two). CloudWatch's free tier
+  covers the account's first 10 custom metrics, so the first few hosts' metrics cost nothing while
+  the account stays within it. The agent's one `PutMetricData` request a minute, about 43,800 a
+  month per host, is inside the free tier's million requests.
+- **What it may do:** the host's role gains one statement, `cloudwatch:PutMetricData` on `*` with
+  the condition that the namespace is `CWAgent` (D120): it writes metrics to that namespace alone,
+  and reads nothing. The first `deploy` of each stack after the install adds it, and changes
+  nothing else.
+- **It never keeps a host awake**: the idle check finds a host with nothing but the agent running
+  idle, as it found it before (D78, D120).
+- **The version is pinned, as PowerShell 7's is**: one version with each package's SHA-256,
+  checked before it installs, and moved only by a pull request
+  ([operator.md, Which CloudWatch agent a host gets](docs/operator.md#which-cloudwatch-agent-a-host-gets)).
+  The agent takes about 250 MB of a host's disk.
+- **A failed install never fails `sync`**: `sync` prints
+  `install.sh: warning: the CloudWatch agent was not set up: <reason>; ...` (or `install.ps1:` on
+  Windows), the host stays usable, memory is not reported, and the next `sync` tries again (P4).
+  A person who sees the warning SHOULD run `sync` for that host again once the reason is fixed.
+- **How long it can hold `sync`**: `sync` has no time limit of its own, so the step bounds what it
+  can stop safely (D121, as amended). On Linux the whole download is limited to 600 seconds, the
+  wait for dpkg's lock to 300, and the agent's control tool's apply to 130
+  (`timeout -k 10 120`): 1,030 seconds at most. On Windows the download's connect is limited to
+  600 seconds and, under PowerShell 7, any stall to 60, not the whole body, so a slow but steady
+  download finishes, and that is accepted; the control tool's apply is limited to 120, and a
+  stopped control tool is given up to 10 seconds to end. The package's install itself is never
+  stopped, since a killed dpkg leaves the package database half-configured and killing `msiexec`
+  does not stop Windows Installer's install, so it takes as long as it takes; the architect's live
+  check measures it ([operator.md, sync](docs/operator.md#sync)).
 
 ### Signing in on a new host
 

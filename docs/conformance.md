@@ -2331,12 +2331,74 @@ host, never a program of the laptop that the harness starts, so the harness, the
   child of its own). Its stubs gained the forms these need: `ss -Htnp` with a `dport` filter,
   `pgrep -P` and `date +%s`.
 - **`box/tests/test_agentspace_install.py` is `install.sh`'s own test** (E0.12-T02-S03, #0252; #0193),
-  in the same folder, run by the same whole discovery and, like this file, not a conformance file: 60
-  cases in five classes (`NoPathLine` 10, `ExistingPathLine` 28, `RefusedValue` 14, `NothingElse` 7
-  and `WithNoSeam` 1), counted from its methods at `3c90d25`, for the edges of the `/etc/environment`
-  `PATH` edit (#0166). It runs the install's one step through two seam variables for `box/tests`
+  in the same folder, run by the same whole discovery and, like this file, not a conformance file.
+  **E0.12-T02-S03 wrote it with 60 cases in five classes** (`NoPathLine` 10, `ExistingPathLine` 28,
+  `RefusedValue` 14, `NothingElse` 7 and `WithNoSeam` 1), counted from its methods at `3c90d25`, for
+  the edges of the `/etc/environment` `PATH` edit (#0166); **from E1.0-T00-S03 (#0287) it holds more,
+  and the story's run record gives the counts**. It runs the install's one step through two seam variables for `box/tests`
   alone (D63), `AGENTSPACE_ENVIRONMENT_FILE` and `AGENTSPACE_INSTALL_ONLY` set to `environment`, and
   `WithNoSeam` runs a copy of `install.sh` from a throwaway folder with neither set.
+- **From E1.0-T00-S03 (#0287) the same file also tests `install.sh`'s CloudWatch agent step**
+  (D120, D121; [operator.md, What sync installs](operator.md#what-sync-installs)), in classes of
+  its own. **The file's and the folder's counts are not given here: the story's run record gives
+  the counts**, from the head's methods and its run.
+  - **Its seam is two variables for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY` set to
+    `cloudwatch`, which runs the agent's step alone, its lines included, and exits 0 whatever the
+    step did, touching nothing else (no CA check, no file of the install's other steps); and
+    `AGENTSPACE_CLOUDWATCH_RECORD`, the file the step writes in place of
+    `/etc/agentspace/cloudwatch-agent.json`. Messages name the real path whatever the seam names.
+    **Any other value of `AGENTSPACE_INSTALL_ONLY` is refused** with
+    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment and cloudwatch`
+    on stderr and exit 1, and a case MUST assert that text. No unit, script or file that `sync`
+    installs or runs sets either, and `install.sh`'s header comment names both.
+  - **A case runs a copy of `install.sh` and `cloudwatch-agent.json` from a throwaway folder that
+    holds no `agentspace_ca.pub`**, as `WithNoSeam` does, so a script that ignored the seam stops at
+    the CA check.
+  - **Every program the step starts is a stand-in first on `PATH`**: `dpkg`, `dpkg-query`, `curl`,
+    `sha256sum`, `apt-get`, `timeout`, `amazon-cloudwatch-agent-ctl` and `systemctl`, but the file
+    tools `mktemp`, `cmp` and `install`, which run as themselves. **Each appends one line
+    per call to `calls` in its folder: its name, then each argument, joined by a tab**, so a case
+    asserts every call, its order and its arguments exactly, never skipping one. Each answers from
+    a file in its folder, on the stream the real program prints to: `dpkg --print-architecture`
+    prints `arch` (`arm64` by default) on stdout; `dpkg-query` prints `installed` on stdout and
+    exits 0, or prints `dpkg-query: no packages found matching amazon-cloudwatch-agent` on stderr
+    and exits 1 when that file is absent; `curl` copies `package` to the path after `-o` and exits
+    0, or exits the number in `curl-exit` with `curl: (22) The requested URL returned error: 404` on
+    stderr; `sha256sum <file>` prints the `sha256` file's text, two spaces and `<file>` on stdout,
+    and records the bytes it was given; `apt-get` records its environment's `DEBIAN_FRONTEND`
+    too, prints a line on stdout, writes `installed` with the pinned version on success and exits
+    `apt-exit` (0 by default); the ctl prints the real ctl's lines on stdout and exits `ctl-exit`
+    (0 by default), and on 0 with `-s` writes `active` and `enabled`; `timeout` records its own
+    call, then skips its options (`-k` and `-s` with their values, and the long ones) and the
+    duration and starts the rest of its arguments, as the real one does, and exits with that
+    program's status, or with the number in `timeout-exit` (124 as the real one answers when the
+    limit ran out, 137 when `-k`'s kill was needed), so the ctl's call is asserted with its
+    `timeout -k 10 120` before it (D121, as amended: 130 seconds at most); and
+    `systemctl is-active` and `is-enabled`, with or without `--quiet`, answer from `active` and
+    `enabled` as systemctl does.
+    **A stand-in `sha256sum` is what gives a stand-in package the pinned hash**, so no seam
+    overrides the product's pin.
+  - **What its cases show** is operator.md's [Which checks show it](operator.md#which-checks-show-it)
+    rows for E1.0-T00-S03: the constants against operator.md's table, the config file against its
+    block, every call in order on a host with none, a hash that differs installing nothing, the
+    idempotent and replacing paths, each failure as a warning with exit 0 and its reason exactly
+    (operator.md's list, the download's folder, the ctl stopped at its limit, the record's write
+    and the two checks after it among them), the bounds (`--max-time 600`,
+    `DPkg::Lock::Timeout=300` and `timeout -k 10 120` before the ctl, each in its exact call, a
+    plant that drops `-k 10` failing it (`L-NOKILL`), and no
+    `timeout` before `apt-get` or `dpkg` anywhere in `install.sh`), and the seam itself.
+    **Each case names the plant it fails on**, and a plant's verdict is its target cases failing and
+    no case tagged with it passing.
+- **From E1.0-T00-S03 (#0287) `test_agentspace_idle.py` shows that a host running only the
+  CloudWatch agent reads idle** (D78, D120; D121's 3 CPU-seconds): the existing two-run shape, a
+  second `/proc/stat` 3 CPU-seconds above the first (`300` jiffies at a `getconf CLK_TCK` of 100,
+  computed from `getconf` in the test, never assumed), `amazon-cloudwatch-agent` among the stub
+  `pgrep`'s processes, no session, and the last activity 70 minutes ago, powering off with
+  `Idle for 70 min (limit 60); powering off`; and the same at 30 minutes printing
+  `Idle for 30 min of 60 (CPU 3 s since last check)`. **Its settings file is the repository's
+  `box/system/idle.conf`, never a copy of the test's**, so a plant that lowers the shipped threshold
+  fails it. `box/windows/tests/test-agentspace-idle-check.ps1` holds the Windows twin, with
+  `cpu_busy_ticks` 30,000,000 above the base and `box/windows/idle.conf`.
 - **Its seams** are the three variables D63 pins for `box/tests` alone: `AGENTSPACE_IDLE_STATE` (the
   state folder, `/run/agentspace` unset), `AGENTSPACE_IDLE_CONF` (the settings file,
   `/etc/agentspace/idle.conf` unset) and `AGENTSPACE_PROC_STAT` (the CPU reading, `/proc/stat`
@@ -2357,7 +2419,9 @@ host, never a program of the laptop that the harness starts, so the harness, the
   (the whole pattern, in WSL, at `main`'s build of 3c90d25): `test_agentspace_agents.py` 51,
   `test_agentspace_footprint.py` 82, `test_agentspace_idle.py` 49, `test_agentspace_install.py` 60 and
   `test_agentspace_sample.py` 17, counted by file from the run's own result lines
-  ([docs/runs/e0.12-t04-s05.md](runs/e0.12-t04-s05.md)). **The one-file command is not
+  ([docs/runs/e0.12-t04-s05.md](runs/e0.12-t04-s05.md)). **From E1.0-T00-S03 (#0287) it runs more**,
+  in `test_agentspace_install.py` and `test_agentspace_idle.py`, and the story's run record gives
+  the counts. **The one-file command is not
   the box's result**: v0.10-T04's crates-and-box runner ran it with that pattern and covered 22 of the 172,
   and the architect caught the gap, so a runner MUST give the whole pattern. **A test and a test run MUST
   NOT start WSL, except a whole-suite run's crates-and-box runner** (E0.08-T04-S04, #0185, and
@@ -3041,7 +3105,8 @@ from the 109 conformance files**, and a whole-suite run runs all eight.
   pin P9 as pin P15 changes it): `box/windows/` holds `bootstrap.ps1`, `install.ps1`,
   `agentspace-boot.ps1`, `agentspace-patch.ps1`, `agentspace-patch-check.ps1`,
   `agentspace-idle-check.ps1`, `agentspace-tools.ps1`, `localswim.ps1`, `localswim` (the Git Bash
-  shim that runs `localswim.ps1`), `sshd_config.agentspace` and `idle.conf`, and
+  shim that runs `localswim.ps1`), `sshd_config.agentspace`, `idle.conf` and, from E1.0-T00-S03
+  (#0287), `cloudwatch-agent.json`, and
   `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`,
   `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1` and
   `tests\test-agentspace-patch-check.ps1`, the last two built by E0.12-T03-S07 (#0260) as the
@@ -3058,7 +3123,7 @@ from the 109 conformance files**, and a whole-suite run runs all eight.
 - **A test runs one script as a subprocess, and MUST NOT import or dot-source it**, as the Linux
   twin does. **Each test is written from operator.md's Windows hosts and from this page, by an author
   who has not read the script** (D96; #0192 and #0193 require the same for Linux), so that a test
-  cannot copy a defect of the script it tests. **It has two exceptions and no others**, each of
+  cannot copy a defect of the script it tests. **It has three exceptions and no others**, each of
   which takes definitions from a script's parse tree alone and runs them, never the script:
   - **`test-agentspace-guard.ps1`'s case 6** (pin P17, F7): `install.ps1` is never run, as
     anyone, so its account test, the one definition of `Test-AgentspaceHostAgent`, is evaluated
@@ -3072,6 +3137,44 @@ from the 109 conformance files**, and a whole-suite run runs all eight.
     installs software, and a host-script variable that overrides a hash check is a worse risk
     than a test that runs the function alone. **It covers only that function and its helpers,
     and MUST NOT be read as allowing a whole script to be dot-sourced.**
+  - **The CloudWatch agent's run cases** (D121, option A; E1.0-T00-S03, #0287):
+    `Install-AgentspaceCloudWatchAgent`, and every helper it calls, `Get-AgentspaceCloudWatchState`
+    among them, taken from `install.ps1`'s parse tree and run in a driver under a fresh Windows
+    PowerShell 5.1, by which the whole of `install.ps1` is parsed, with `TMP` and `TEMP` in the
+    case's folder, against a stand-in release reached by a `file:` URL, a stand-in `msiexec` and a
+    stand-in ctl runner, each a `.cmd` that records its arguments ([operator.md, The tests'
+    seams](operator.md#the-tests-seams)). **The function reads the state itself, so the run cases
+    MUST NOT reach the laptop's services** (architect, 2026-11-30): every generated driver defines
+    stand-ins for `Get-Service` and `Set-Service` at its top level, ahead of its one `try`, and a
+    case MUST assert that of every driver, shown failing on a planted driver without them
+    (`W-STANDINS`); and **every run case passes the service name `AgentspaceTestCloudWatch`, a name
+    no machine has**, in place of `AmazonCloudWatchAgent`, whose real name only the script's one
+    call holds. **What no run reaches is checked exactly from the parse tree**: the one call and its
+    11 arguments, the last `$cloudWatchCtlLimitSeconds`; that constant, `120`; the download in both
+    its branches (D121, as amended): its one call, `Invoke-WebRequest @download`, splatting a
+    hashtable assigned once of exactly `-UseBasicParsing`, `-Uri $msiUrl`, `-OutFile $msiPath` and
+    `-TimeoutSec 600` (`W-NOTIMEOUT`), the one key added to it, exactly
+    `$download['OperationTimeoutSeconds'] = 60` (`W-NOSTALL`), and that key added only as the one
+    statement of an `if` beside the hashtable, with no `else`, whose condition is exactly
+    `$PSVersionTable.PSVersion.Major -ge 7` (`W-STALLALWAYS`), each part shown refusing planted
+    texts by a control case. Windows bounds the connect at 600 seconds and, under PowerShell 7, any
+    stall at 60, not the whole body, so a slow but steady download finishes, and that is accepted;
+    under 5.1, where the run cases run, `-TimeoutSec` is the request's own timeout and the key is
+    never added; the ctl's one call through
+    `Invoke-AgentspaceProgramLimited` (`W-CTLWAIT`, `W-CTLSECS`); `msiexec`'s one call through
+    `Invoke-AgentspaceProgram`, waited for with no limit and never stopped (`W-MSILIMIT`); and
+    `Invoke-AgentspaceProgramLimited`'s
+    `$taskkill = Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'` and
+    `& $taskkill /T /F /PID $process.Id`, each exactly (`W-TASKKILL-BARE`, `W-TASKKILL-PID`). A
+    case's own ctl limit is a few seconds, so the run case of a ctl that outlasts it, stopped with
+    its process tree, runs in seconds. **Step 10 runs under PowerShell 7 on a host**, so what
+    PowerShell 7 alone does is shown only by the first Windows host's run (D120). Reason: the same
+    as PowerShell 7's, and a new environment seam would change `install.ps1`'s seam detection,
+    which `test-agentspace-guard.ps1` asserts as fixed text. **It covers only that function and its
+    helpers**, and the same bar on dot-sourcing a script holds. **`windows-test-common.ps1` is
+    loaded by many files, so every file that loads it (`git grep -l`) MUST be run again with a
+    change to it** (D121). **The files' counts from E1.0-T00-S03 are not given here: the story's
+    run record gives the counts.**
 - **The home is the harness's rule** (N2; architect, 2026-11-26, for v0.12-T02, pin P16). A test
   makes one throwaway folder
   named `agentspace-conformance-<12 hex>` directly under `%TEMP%`, outside any git working tree,
@@ -3900,6 +4003,22 @@ the test that shows the rest, never "Later", and **E0.12-T05-S02 is the live che
 | operator.md: `bootstrap`, `sync`, `up` and `grow` on a Windows host: scripts sent by `scp` and run by `-File`, the localswim CLI built for `windows/amd64`, `box\windows` sent, and Session Manager's PowerShell document for the patch check and wait | `conformance/operator/test-unmet-windows-deploy-sync.ps1` (W24 to W27; W25 shows that `box\windows\tests\` is never carried, pin P15) | **W26's two deadline messages** (`agentspace-sync`'s `tests/platform_sync.rs`, `agentspace-box`'s `tests/messages.rs` and `tests/waits.rs`) and **W27's grow step** (operator.md's text, E0.12-T05-S02's live check). Each step running on a host: E0.12-T05-S02. The 8191-character limit is cmd.exe's and the login shell is Git Bash (D97), so a long command is shown short by W32 and the shell by the desktop app's session |
 | operator.md: the guard explaining a Windows host by its platform's leases and sending it its horizon through the PowerShell document | `conformance/operator/test-unmet-windows-guard.ps1` (W28) | **W28's written bytes and the guard's JSON** (`agentspace-windows`' `tests/horizon.rs` and `agentspace-guard`'s tests). A running `windows/amd64` host with only Linux leases stopped, and a Windows host `stopped` within D56's bound after the release: E0.12-T05-S02 |
 | operator.md: the Windows login (`agent`, the operator's certificate and its key ID), the ProxyCommand's lookup of a Windows host, and the token push to `agent`'s profile with the Windows zone ID | `conformance/operator/test-unmet-windows-hosts.ps1` (W29) and `test-unmet-windows-proxy.ps1` (W30 to W32) | **W32's "no `127.0.0.1`"**: the tunnel's source address, E0.12-T05-S02's live check. A certificate login as `agent` through the tunnel (the source is `::1`), the token's permissions on the host and the zone set with `Set-TimeZone`: E0.12-T05-S02. The spike showed the login and the `RemoteForward` once ([docs/runs/e0.12-t01-s05.md](runs/e0.12-t01-s05.md)) |
+
+**v1.0-T00c's rows, the CloudWatch agent** (D120, D121; E1.0-T00-S03, #0287). **No conformance case
+is added for them** (D121, Q5): the role's statement is the template's text, which a crate test
+reads, and the agent's step runs on a host, which `box/tests` and `box/windows/tests` reach through
+their own seams. A stand-in `aws` that recorded the template's SHA-256 would change
+`host-commands-common.ps1`, which 21 conformance files load, to show what `embedded.rs` already
+shows.
+
+| Area | Shown by a test | Not shown by a test, and the live check that shows it |
+|---|---|---|
+| operator.md, The stack: the role's one inline statement, `cloudwatch-agent-metrics`, allowing `cloudwatch:PutMetricData` on `*` with `StringEquals` `cloudwatch:namespace` `CWAgent`, and `ManagedPolicyArns` still `AmazonSSMManagedInstanceCore` alone (D120; D121, Q5) | `crates/agentspace-sync/tests/template.rs`'s role case, the block byte for byte and once, each of the condition removed, the action widened and the namespace changed planted to fail it; and `crates/agentspace-sync/src/embedded.rs`'s existing test that the operator carries the repository's template byte for byte, so the operator deploys the statement | The first `deploy` of each stack changing the role's `Policies` alone and every later one empty (D121, Q6), and the agent's `PutMetricData` accepted under the condition: the architect's live check, after the install, on ItineraryWatch's host and `agentbox`'s stack ([operator.md, Which checks show it](operator.md#which-checks-show-it)) |
+| operator.md, What sync installs: `install.sh`'s CloudWatch agent step, its pin, its calls, its idempotence, its failures as a warning with exit 0, each reason exactly, and its seam | `box/tests/test_agentspace_install.py` ([The idle check's test](#the-idle-checks-test)) | The real `apt-get`, ctl and systemd, and memory in the console within 5 minutes: the architect's live check, on ItineraryWatch's Linux host |
+| operator.md, sync and What sync installs: the step's bounds on Linux (D121, as amended): the download's `--max-time 600`, the lock wait's `DPkg::Lock::Timeout=300` and the ctl's `timeout -k 10 120`, 130 seconds at most, each in its exact call; a ctl stopped at its limit (exit 124 or 137) reported with its reason and leaving the record unwritten; no `timeout` before `apt-get` or `dpkg` | `box/tests/test_agentspace_install.py`, plants that remove the ctl's limit (`L-CTLWAIT`) or drop its `-k 10` (`L-NOKILL`) each failing it | The package's install, which is not bounded and is never stopped: its time on a real host, the architect's live check (D121) |
+| operator.md, The idle check and the lease horizon: a host running only the agent, 3 CPU-seconds a check, read idle (D78, D121) | `box/tests/test_agentspace_idle.py` and `box/windows/tests/test-agentspace-idle-check.ps1` | The agent's measured CPU a check, under 4 seconds or the story stops (D121): the architect's live check |
+| operator.md, What the install does, step 10: `install.ps1`'s CloudWatch agent step, taken from the parse tree (D121, option A), its reasons exactly, the staged config missing and `Set-Service` failing among them, and the record written only after the check after the install | The `box/windows` test that takes `Install-AgentspaceCloudWatchAgent` from the parse tree ([`box/windows/`'s tests](#boxwindowss-tests)), every driver defining the `Get-Service` and `Set-Service` stand-ins and every run passing the service name `AgentspaceTestCloudWatch` | The real `msiexec`, the ctl under Windows PowerShell 5.1 and the service, and the step under PowerShell 7: the first Windows host made after the install (D120), since its ctl's behavior rests on Amazon's documentation alone (D121, Q3) |
+| operator.md, sync and What the install does, step 10: the step's bounds on Windows (D121, as amended): the download's one call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added only under exactly `$PSVersionTable.PSVersion.Major -ge 7`, so the connect is bounded at 600 seconds and, under PowerShell 7, any stall at 60, not the whole body; `$cloudWatchCtlLimitSeconds` `120` and the ctl's call through `Invoke-AgentspaceProgramLimited`; a ctl that outlasts its limit stopped with its process tree by `taskkill /T /F`, named by its full path, reported with its reason and leaving the record as it was; `msiexec` waited for with no limit and never stopped | The `box/windows` test, from the parse tree and by a run with a few seconds' limit; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-TASKKILL-BARE` and `W-TASKKILL-PID` | What `-TimeoutSec 600` (there `-ConnectionTimeoutSeconds`) and `-OperationTimeoutSeconds 60` bound under PowerShell 7, the real ctl's stop, and the package's install, which is not bounded: the first Windows host made after the install (D120) |
 
 ## The remaining work
 

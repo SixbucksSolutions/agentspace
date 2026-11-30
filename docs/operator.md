@@ -2020,7 +2020,8 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
   it as it masks an instance ID ([Messages](#messages)), and it is never committed. **From
   v1.0-T00 this holds on every platform, `linux/arm64` and the box included** (D111; dev lead,
   2026-11-28, for v1.0-T00, pin L2): a stack `deploy` creates is given its platform's image, and a
-  stack it updates is given none, so `agentbox`'s change set stays empty on an update.
+  stack it updates is given none, so `agentbox`'s change set stays empty on an update, but for
+  D120's one change to the role, below.
 - **Why the image is read once**: the template's `ImageId` MUST NOT
   change on a live stack, since a change replaces the instance and destroys its disk
   ([The stack](#the-stack)). A dynamic reference to the public parameter in the template, or a
@@ -2051,6 +2052,15 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
   stack with the parameters the box's `deploy` passes, and finding no change in it, as D44's was
   read for v0.07 and D58's alarm change for v0.08 ([Which checks show it](#which-checks-show-it));
   it waits on Terry's sign-in (D101).
+- **D120 changes the role once, and every stack's change set with it** (D121, Q6; E1.0-T00-S03,
+  #0287): the first `deploy` of each stack after the install that carries the role's
+  `cloudwatch-agent-metrics` statement ([The stack](#the-stack)) changes the `Role` resource's
+  `Policies` alone, modified in place with no replacement, and nothing else; **every later `deploy`
+  of that stack MUST be empty again**. This is D120's change, not a change to D44, whose empty
+  change set was the proof for the story that added `HostName`. `agentbox`'s stack is still deployed
+  (rebuilt in us-east-2 by D107's move, and stopped), so the architect's live check deploys it too,
+  reading its change set first to show it modifies the role alone, without starting its instance
+  (D121).
 
 ### Which checks show it
 
@@ -2268,6 +2278,28 @@ keeper](conformance.md#coverage-of-the-operator-and-the-keeper) name.
 | **`linux/amd64`'s live check:** `create --platform linux/amd64 --project agentspace` answering `pending`; its run making `agentspace-linux-amd64-host-agentspace` from the image the public parameter named; the lease `ready`; over its alias, `uname -m` printing `x86_64`, glibc 2.43 or newer, and each `agent-linux` tool answering; `status -All` printing the host's `Platform` line; `--size s` and the default size each meeting the host as D66 says; the release letting the guard stop it within D56's bound; the arm64 host not started | Live check, E0.12-T05-S01 (D100), with instance, volume and image IDs masked in its record |
 | The laptop's AWS sign-in reading the public parameter with no change to it | Live check, E0.12-T05-S01, by its run with today's sign-in |
 
+**What E1.0-T00-S03 adds on Linux, the CloudWatch agent, is shown by `box/tests`, the template's
+tests and the architect's live check** (D120, D121; #0287). No case makes an AWS call or reaches a
+host (P5); every program the agent's step starts is a stand-in on `PATH` that records each call
+([conformance.md, The idle check's test](conformance.md#the-idle-checks-test)). The Windows rows
+are in [Which checks show it, on Windows](#which-checks-show-it-on-windows).
+
+| Behavior | Shown by |
+|---|---|
+| `install.sh`'s constants the table of [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets): the version, the Debian version and both .deb hashes, each matched by its shape first | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| `box/system/cloudwatch-agent.json` byte for byte this page's block | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| The agent's step on a host with none: every call exactly, in order (`dpkg-query`, `systemctl`, `dpkg --print-architecture`, the exact `curl` of the version-pinned URL, `sha256sum` of the file downloaded, the exact `apt-get` with `DEBIAN_FRONTEND=noninteractive`, the exact ctl, the checks after it); the record written; `(installed)`; an `amd64` host fetching and checking the amd64 package | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| A hash that differs: no `apt-get` and no ctl started, the download and its folder removed, the warning with D103's refusal text on stderr, no `Installed:` line, exit 0 | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| Left alone when pinned, applied and running: no download, no install, no ctl, nothing written, `(already there)`; an older and a newer version each replaced, `(replaced <old version>)`; a record that differs, or a unit stopped or disabled, re-applied with no download, `(config applied)` | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| Each failure (no pinned package for the architecture, the download's folder, the download, `apt-get`, the ctl stopped at its limit, the ctl, the record's write, each check after it): its reason exactly, its warning alone on stderr, no `Installed:` line, exit 0; a failed or stopped ctl leaving the record unwritten | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| The bounds (D121, as amended): the download's `--max-time 600` and the lock wait's `DPkg::Lock::Timeout=300`, each in its exact call; the ctl's call exactly `timeout -k 10 120 amazon-cloudwatch-agent-ctl ...`, plants that remove the limit (`L-CTLWAIT`), change it (`L-CTLSECS`) or drop its `-k 10` (`L-NOKILL`) each failing it; `timeout`'s exits 124 and 137 reported as the limit's reason; no `timeout` around `apt-get` or `dpkg` | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| The package's install taking as long as it takes, never stopped: its time on a real host | The architect's live check (D121), which measures it |
+| `AGENTSPACE_INSTALL_ONLY=cloudwatch` running the step alone, with no CA check and no other step; any other value refused with its message | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
+| A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/system/idle.conf`: powered off at 70 minutes, and `Idle for 30 min of 60 (CPU 3 s since last check)` at 30 | `box/tests/test_agentspace_idle.py`, E1.0-T00-S03 (D121) |
+| The role's `cloudwatch-agent-metrics` statement in the template byte for byte, once, with `ManagedPolicyArns` still `AmazonSSMManagedInstanceCore` alone | `crates/agentspace-sync/tests/template.rs`, E1.0-T00-S03 |
+| The operator carrying the repository's template byte for byte, so it deploys the statement | `crates/agentspace-sync/src/embedded.rs`'s existing test; conformance.md's coverage row (D121, Q5) |
+| **The live check** (D120, D121): `deploy` of ItineraryWatch's host and of `agentbox`, each change set read first and modifying the role's `Policies` alone, with no replacement and without starting `agentbox`'s instance; `sync` printing the agent's `Installed:` line; memory in the console's Monitoring tab within 5 minutes, and what the console shows for each Linux metric; `df -h /` before and after; the time the package's install took, which no limit bounds (D121); the agent's CPU over a 5-minute check, from `systemctl show amazon-cloudwatch-agent.service -p CPUUsageNSec` read twice 5 minutes apart, under 4 seconds, or the story stops (D121) | The architect, after the install, on ItineraryWatch's running Linux host |
+
 ## Commands
 
 ### The top level
@@ -2363,7 +2395,8 @@ in one region only (D111; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L5). *
 is given no image and no platform type**, so a host keeps the image it was made from, and its type
 unless `-InstanceType` is given, whatever its platform. **The box's `deploy` updating `agentbox` is
 exactly as before v0.12**: no `ImageId` is passed, so `agentbox`'s change set stays empty (D44,
-D94). **The box's `deploy` learns whether its stack exists first**, as a host's does, so it knows
+D94), but for the first `deploy` after D120's install, which changes the role's `Policies` alone,
+and is empty again from the next (D121, Q6; [The stack](#the-stack)). **The box's `deploy` learns whether its stack exists first**, as a host's does, so it knows
 which of the two it makes (step 3; pin L3).
 
 **Every `deploy` that is not a provisioning run's own deploy step takes its host's
@@ -2498,7 +2531,8 @@ box's.
    own check, made by `deploy` after the file matches its schema, which does not forbid them
    ([state.md, Files in the checkout](state.md#files-in-the-checkout)): `deploy` sets both itself
    for a host that is not the box, and on the box either would change the `agentbox` stack's names
-   or its first boot, whose change set MUST stay empty (D44). Any stack parameter can be set there,
+   or its first boot, whose change set MUST stay empty (D44), but for D120's one change to the
+   role ([The stack](#the-stack); D121, Q6). Any stack parameter can be set there,
    not only `VpcId` and `SubnetId`.
    **A file that names `ImageId` is not valid either**, whatever the stack and whatever its
    value (dev lead, 2026-11-28, for v1.0-T00, pin L4; it replaces this step's earlier sentence that
@@ -2585,7 +2619,9 @@ box's.
    - **The box's stack, updated** (the existence check found a state an update can start from):
      `SshPublicKey` and every member of the file but `InstanceType`, and no `HostName`, no
      `CaPublicKey` and no `ImageId`, so its change set is empty when nothing else changed (D44;
-     P5). **With `-InstanceType <type>`, `InstanceType=<type>` is passed too, last** (D67, D71;
+     P5). **The first such `deploy` after D120's install is the one exception**: its change set
+     modifies the role's `Policies` alone, with no replacement, and every later one is empty again
+     (D121, Q6; [The stack](#the-stack)). **With `-InstanceType <type>`, `InstanceType=<type>` is passed too, last** (D67, D71;
      architect, 2026-11-23, for v0.09-T01, pin P32);
      without it, `InstanceType` is not passed, so `cloudformation deploy` keeps its previous value,
      as `UsePreviousValue=true` gives it (below). It makes no `ssm get-parameter` (dev lead,
@@ -2888,6 +2924,87 @@ its warning for a failed patch run ([The patch wait](#the-patch-wait)); `go buil
 `install.sh:` lines among them; one `The host is ready.` per ssh or scp, from its nested
 ProxyCommand; and the push's, its nested ProxyCommand's `The host is ready.` included. **Exit
 codes:** 0 and 1, whatever the push did ([What the laptop checks](#what-the-laptop-checks)).
+
+**The CloudWatch agent's warning passes through `sync`'s stderr and MUST NOT change its exit
+code** (P4; D120, D121): a failure of the install's agent step is the one line
+`install.sh: warning: the CloudWatch agent was not set up: <reason>; memory is not reported, the host is usable, and the next sync tries again`
+(`install.ps1: warning: ...` on a Windows host), and the install still exits 0, so row 4
+succeeds, `sync` goes on to the patch wait and its other rows, and a provisioning run's `sync`
+reaches `ready` as before ([What sync installs](#what-sync-installs); [What the install
+does](#what-the-install-does)). `-Quiet` does not withhold it: it is the remote install's own
+stderr, which `sync` passes through as it is written. The next `sync` tries the step again.
+
+**`sync` has no time limit of its own over the install, so the agent's step bounds what it can
+stop safely, and no more, and its worst case is stated here** (D121, as amended for P4's bound).
+Row 4, on both Linux platforms and on Windows, is one ssh that the operator starts and waits for
+until it exits, with no time limit (`ssh_to` in
+`crates/agentspace-sync/src/lib.rs` calls the operator's `Remote::ssh`, whose runner, `run_remote`
+in `crates/agentspace-run/src/lib.rs`, starts the program and waits for its exit with nothing that
+ends it; the Windows row's remote command, `crates/agentspace-windows/src/scripts.rs`, runs
+`install.ps1` and waits for it too), as [bootstrap](#bootstrap) has none. The host alias's
+keepalives (`ServerAliveInterval 30`, `ServerAliveCountMax 4`; [The `agentspace` SSH
+entry](#the-agentspace-ssh-entry)) end the ssh only when the host stops answering for about 120
+seconds, never while a slow step runs. **So the step's own bounds are the only bounds over row 4.**
+
+- **Three parts are bounded, each where stopping it is safe, the Windows download in part:**
+  - **The download.** Linux bounds the whole download at 600 seconds: curl's `--max-time 600`,
+    which holds its `--connect-timeout 20`. **Windows bounds the connect at 600 seconds and any
+    stall at 60, not the whole body** (D121, as amended): the step builds one hashtable,
+    `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }`, adds
+    `OperationTimeoutSeconds = 60` to it only when `$PSVersionTable.PSVersion.Major -ge 7`, and
+    calls `Invoke-WebRequest @download`. On a host the step runs under PowerShell 7, where
+    `-TimeoutSec` is an alias of `-ConnectionTimeoutSeconds`, which bounds the connect, and
+    `-OperationTimeoutSeconds` ends a download that receives nothing for 60 seconds. **A slow but
+    steady Windows download still finishes, and that is accepted**; no wall-clock limit is built
+    around it. Under Windows PowerShell 5.1, which has no `-OperationTimeoutSeconds` and where
+    `-TimeoutSec` is the request's own timeout, the key is never added, so 5.1 parses and runs the
+    step (the tests' run cases run it there). The dev lead's check at 4:44am, 2026-11-30, read
+    `Invoke-WebRequest`'s parameter metadata under the laptop's PowerShell 7.6.10 (names and
+    aliases only): "`TimeoutSec -> parameter ConnectionTimeoutSeconds; aliases: TimeoutSec; type
+    Int32`" and "`OperationTimeoutSeconds -> parameter OperationTimeoutSeconds; aliases: ; type
+    Int32`". So `-TimeoutSec` is `-ConnectionTimeoutSeconds`'s alias and `-OperationTimeoutSeconds`
+    exists; what each bounds at run time is the ruled reading above, which metadata does not show.
+    A download stopped at its limit is a failed download: nothing is installed, and the file is
+    removed.
+  - **The wait for dpkg's lock, 300 seconds, on Linux alone**: `apt-get`'s
+    `-o DPkg::Lock::Timeout=300`, while the boot's patch run or cloud-init holds the lock. A wait
+    that runs out is `apt-get`'s failure, with nothing installed.
+  - **The ctl's `fetch-config`, 130 seconds on Linux and 120 plus the stop on Windows.** Linux:
+    `timeout -k 10 120 amazon-cloudwatch-agent-ctl ...`, which sends TERM at 120 seconds and kills a
+    ctl that ignores it 10 seconds later (D121, as amended); `timeout` then exits 124 or 137.
+    Windows: the ctl is waited for 120 seconds (`$cloudWatchCtlLimitSeconds`, passed to
+    `Invoke-AgentspaceProgramLimited`), and past that its process tree is stopped with
+    `taskkill /T /F`, `taskkill.exe` named by its full path in the System32 folder; the step then
+    waits up to 10 seconds more for the ctl to end. A ctl stopped at its limit is the warning's
+    `amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped`.
+    **Stopping it is safe because the record is not written**, so the next `sync` applies the config
+    again.
+- **The package's install is not bounded, and MUST NOT be stopped** (D121): no `timeout` around
+  `apt-get` or `dpkg`, and no stop of `msiexec`. A killed dpkg leaves the host's package database
+  half-configured, which breaks the boot's patch run and every later `apt`. Killing the `msiexec`
+  client does not stop the Windows Installer service's install, so a limit there would be a false
+  bound. On Linux the install starts only once dpkg's lock is had, within the 300 seconds above;
+  past that, `apt-get` unpacking about 250 MB and the package's `preinst` stopping an agent of
+  another version first run until they end. On Windows `msiexec /i` runs until it ends, the MSI's
+  major upgrade removing another version first, and when another install holds Windows Installer,
+  `msiexec` acts as Windows Installer decides.
+- **The install's time is what the architect's live check measures** (D120, D121), on
+  ItineraryWatch's Linux host; no Windows host has run it yet.
+
+**The step's worst case, on a host that answers:**
+
+| Part | Linux | Windows |
+|---|---|---|
+| The download | 600 seconds, the whole download: `curl --max-time 600` | The connect, 600 seconds (`-TimeoutSec 600`), and any stall, 60 seconds under PowerShell 7 (`-OperationTimeoutSeconds 60`); not the whole body, so a slow but steady download runs until it ends |
+| The wait for dpkg's lock | 300 seconds: `apt-get -o DPkg::Lock::Timeout=300` | No such wait of agentspace's |
+| The package's install | Not bounded, never stopped: `apt-get`'s unpacking and the package's scripts | Not bounded, never stopped: `msiexec /i` |
+| The ctl's `fetch-config` | 130 seconds: `timeout -k 10 120` | 120 seconds, then the ctl's process tree stopped by `taskkill /T /F` (and up to 10 seconds for it to end) |
+| In all | **1,030 seconds bounded (600 + 300 + 130), plus the package's install**, as the live check measures it | **The connect's 600 seconds and the ctl's 120, plus about 10 for the stop, a download's steady transfer and the package's install**, none of the last two bounded; no Windows host has run it (D120, D121) |
+
+**A step that takes long delays `sync` and nothing else**: the host stays reachable, its
+lease or provisioning run waits on `sync`, and nothing of the agent's is needed for a lease (P4).
+`sync`'s own rows have no bound over row 4 beyond the step's, so a package install that never ends
+holds `sync` until a person ends it.
 
 **Its ssh and scp calls, in order** (B-23, A-30). Each is one process, started as
 [Programs it starts](#programs-it-starts) says (or through [the test seam](#the-test-seam)), with
@@ -5990,9 +6107,111 @@ set a keyword that another drop-in already sets.
   Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)
   ```
 
+- **Then sets up the Amazon CloudWatch agent, the pinned version with its config** (D120, D121;
+  [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), last but one: after
+  the SSH steps' closing lines, so an install that exits 1 at an SSH step never reaches it, and
+  before this boot's patch run is started, so the patch run the install starts never holds dpkg's
+  lock against it. **Its failure MUST NOT fail the install** (P4; below). The step:
+  - **Reads three things, in this order:**
+    1. `dpkg-query -W -f '${Status}\t${Version}\n' amazon-cloudwatch-agent`. **The pinned package
+       is installed only when it prints exactly `install ok installed`, a tab and
+       `1.300075.0b2061-1`**; a query that fails, a package removed with its config files left
+       (`deinstall ok config-files`) and another version are each not the pinned package.
+    2. Whether the record, `/etc/agentspace/cloudwatch-agent.json`, is byte for byte the staged
+       `cloudwatch-agent.json` (`cmp -s`): the config applied.
+    3. `systemctl is-enabled --quiet` and `systemctl is-active --quiet` on
+       `amazon-cloudwatch-agent.service`, both exiting 0: the agent enabled and running.
+  - **Leaves the agent alone when all three hold**: it then starts no `dpkg --print-architecture`,
+    `mktemp`, `curl`, `sha256sum`, `apt-get`, `timeout` or ctl, writes nothing, and its line ends
+    `(already there)`. The
+    ctl's own `status` is not read: its `version` is the installed file, which dpkg-query already
+    gives.
+  - **Replaces another version, or installs where there is none**: it reads the architecture with
+    `dpkg --print-architecture`, downloads that architecture's package into a folder `mktemp -d`
+    makes, checks its SHA-256 with `sha256sum` against the pin before anything is installed, and
+    then runs exactly
+    `DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades -o DPkg::Lock::Timeout=300 <folder>/amazon-cloudwatch-agent.deb`.
+    `--allow-downgrades`, since another version includes a newer one. **`apt-get`, never
+    `dpkg -i`**, since the boot's patch run and cloud-init can hold dpkg's lock while `sync`
+    installs, and `apt-get` waits up to 300 seconds for it where `dpkg` fails at once.
+  - **Applies the config when it installed the package, or when reading 2 or 3 did not hold**, with
+    exactly
+    `timeout -k 10 120 amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:<staging>/cloudwatch-agent.json -s`,
+    `<staging>` the folder `install.sh` runs from. `-s` stops the agent, enables
+    `amazon-cloudwatch-agent.service` and restarts it, so the agent survives a stop and start of
+    the host. **The ctl MUST be limited by `timeout -k 10 120`** (D121, as amended): TERM at 120
+    seconds, and SIGKILL 10 seconds later for a ctl that ignores it, so the apply takes 130 seconds
+    at most. `timeout`'s exit 124, its own for a command it stopped at the limit, and 137, a
+    command killed by SIGKILL, are reported as the limit's reason below, and any other non-zero
+    exit as the ctl's. **The record MUST be written only after
+    the ctl exits 0** (`install -D -m 0644`, root-owned), so a failed or stopped apply is tried
+    again by the next `sync`.
+  - **MUST NOT put a time limit on the package's install**: no `timeout` around `apt-get` or
+    `dpkg`, since a killed dpkg leaves the package database half-configured, which breaks the boot's
+    patch run and every later `apt` (D121). The install is bounded only by `apt-get`'s 300-second
+    wait for dpkg's lock; [sync](#sync) gives the step's worst case.
+  - **Then checks** that dpkg-query prints the pinned line again, and that the unit is enabled and
+    active.
+  - **Prints one line on stdout**:
+    `Installed: CloudWatch agent 1.300075.0b2061 sends memory and disk to CWAgent every 60 seconds (<state>)`,
+    `<state>` one of `installed` (none was there), `replaced <old version>` (dpkg's version of the
+    package it found), `config applied` (the package was the pinned one) and `already there`.
+  - **Names every program it starts bare**, found on root's `PATH`, as it names `systemctl` and
+    `sshd`: `dpkg`, `dpkg-query`, `curl`, `sha256sum`, `apt-get`, `timeout`,
+    `amazon-cloudwatch-agent-ctl` (the package's link in `/usr/bin`) and `systemctl`, and the
+    coreutils and diffutils it uses on files, `mktemp`, `cmp` and `install`. That is what lets
+    `box/tests` put a stand-in for any of them first on `PATH` ([conformance.md, The idle check's
+    test](conformance.md#the-idle-checks-test), where `install.sh`'s test is given).
+  - **Catches and reports every failure of its own, and none fails the install** (P4; D121): no
+    pinned package for the host's architecture, a download folder that cannot be made, a download
+    that fails, a hash that differs, an `apt-get` that fails, a ctl stopped at its limit, a ctl that
+    fails, a record that cannot be written, and each of the two checks after it. It stops at its
+    first failure and prints one line on stderr, and no `Installed:` line:
+
+    ```
+    install.sh: warning: the CloudWatch agent was not set up: <reason>; memory is not reported, the host is usable, and the next sync tries again
+    ```
+
+    `<reason>` is one of these, in the order the step can reach them, each value in it the step's
+    own (`<url>` the version-pinned URL, `<n>` the program's exit status, `<version>`
+    `1.300075.0b2061`):
+    - `no pinned package for architecture <arch>`, `<arch>` what `dpkg --print-architecture`
+      printed, empty when it failed
+    - `<url> could not be downloaded (mktemp exited <n>)`, when the download's folder cannot be made
+    - `<url> could not be downloaded (curl exited <n>)`
+    - `amazon-cloudwatch-agent.deb from <url> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`
+    - `apt-get exited <n> installing amazon-cloudwatch-agent <version>`
+    - `amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped`,
+      when `timeout -k 10 120` exits 124 or 137
+    - `amazon-cloudwatch-agent-ctl exited <n> applying cloudwatch-agent.json`
+    - `/etc/agentspace/cloudwatch-agent.json could not be written (install exited <n>)`, the record
+      named by its real path whatever file the seam names
+    - `after the install, amazon-cloudwatch-agent is '<status> <version>' where 'install ok installed 1.300075.0b2061-1' was expected`,
+      `<status>` and `<version>` what dpkg-query printed, its tab made a space, and
+      `after the install, amazon-cloudwatch-agent is 'not installed' where 'install ok installed 1.300075.0b2061-1' was expected`
+      when it printed nothing
+    - `after the install, amazon-cloudwatch-agent.service is '<enabled> <active>' where 'enabled active' was expected`,
+      `<enabled>` and `<active>` what `systemctl is-enabled` and `systemctl is-active` printed
+
+    **The install's exit status MUST NOT be changed by the step**: it goes on to the patch run, and
+    exits 0 when every other step succeeded. **A hash that differs installs nothing**, since the
+    hash is checked before `apt-get` starts. **The downloaded file and its folder MUST be removed
+    on every path**, by the install's clean-up as it exits. The step MUST NOT run under `set -e`'s
+    abort: **the install calls it through one function,
+    `cloudwatch_step() { install_cloudwatch || true; }`, on the host's path after the SSH steps
+    and under the seam `AGENTSPACE_INSTALL_ONLY=cloudwatch` alike**, and the step tests each
+    command's status itself, since a function in an `||` list runs with `set -e` off. **What the
+    programs it starts print is not specified**: the step's own lines are its `Installed:` line or
+    its warning.
+  - **Its worst case on a host that answers is 1,030 seconds bounded (the whole download's 600, the
+    lock wait's 300 and the ctl's 130), plus the package's install, which is not bounded and MUST NOT be
+    stopped** ([sync](#sync) gives each part, why the install is left unbounded, and that `sync`
+    has no time limit of its own over it).
+
 - **Last, starts this boot's patch run when it has not finished** (D61's change, #0163), after
-  every other change and check has succeeded, so an install that exits 1 starts no patch run, and
-  the patch run's upgrades and any reboot never overlap the SSH steps above. It prints one line:
+  every other change and check has succeeded, the CloudWatch agent's step whatever its outcome, so
+  an install that exits 1 starts no patch run, and the patch run's upgrades and any reboot never
+  overlap the SSH steps or the agent's install above. It prints one line:
   - **`/run/agentspace/patched` exists:** it starts nothing, and prints
     `Patch run: finished this boot; not started again`.
   - **Otherwise** it starts `agentspace-patch.service` with `systemctl start --no-block`, which
@@ -6016,8 +6235,11 @@ set a keyword that another drop-in already sets.
 
 **The `Installed:` lines and the `Patch run:` line go to the box's stdout, and so to `sync`'s
 stdout; the `install.sh:` lines go to stderr.** Exit 0 means everything above took effect, the
-patch run's start queued when it was due, and `sync` fails on any other exit. The install's lines
-are as E0.08-T01-S05 builds `box/system/install.sh`.
+patch run's start queued when it was due, and `sync` fails on any other exit, **with one
+exception: the CloudWatch agent's step, whose failure is its `install.sh: warning:` line and leaves
+the exit 0** (P4; D121). **That warning is the one `install.sh:` line that does not mean exit 1.**
+The install's lines are as E0.08-T01-S05 builds `box/system/install.sh`, and the agent's step as
+E1.0-T00-S03 (#0287) adds it.
 
 ### The box's files
 
@@ -6038,10 +6260,15 @@ are as E0.08-T01-S05 builds `box/system/install.sh`.
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
 | `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, and a dead client dropped after about 90 seconds (D7, D12) |
 | `/etc/environment`, its `PATH` lines | `sync` | Puts the login user's tool folders on every ssh session's `PATH` (#0166); the file's other lines are left as they are ([What sync installs](#what-sync-installs)) |
+| `/opt/aws/amazon-cloudwatch-agent/` (the agent, its ctl, `bin/CWAGENT_VERSION` and its config under `etc/`), `/usr/bin/amazon-cloudwatch-agent-ctl` (a link to the ctl) | `sync`, through `apt-get`, from the pinned .deb | The Amazon CloudWatch agent, about 250 MB installed (D120, D121; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its config under `etc/` is the ctl's translation of the record's file, and MUST NOT be edited on the host |
+| `/etc/systemd/system/amazon-cloudwatch-agent.service` (enabled, started) | The package; enabled and started by the ctl's `fetch-config -s` at `sync` | Runs the agent, which sends memory, swap and the root filesystem's use to `CWAgent` every 60 seconds |
+| `/etc/agentspace/cloudwatch-agent.json` | `sync`, only after the ctl applied it | The record: a copy of `box/system/cloudwatch-agent.json` as last applied, so the next `sync` leaves an applied config alone ([What sync installs](#what-sync-installs)) |
+| The system user and group `cwagent` | The package, as it installs | The agent's own account, made by its `preinst` |
 | `~/.config/localswim/bot.env` (login user's, mode 0600, folder 0700 when created) | The token push | The board's URL and Bot token, for the wrapper |
 | `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the box |
 | The system time zone | The token push | The laptop's zone (D32) |
 | `/tmp/agentspace-system/`, `/tmp/localswim` | `sync`, briefly | Staging; removed once installed |
+| A folder `mktemp -d` makes, holding `amazon-cloudwatch-agent.deb` | `sync`'s install, briefly | The agent's download, 70 to 78 MB; removed however the step ends |
 
 **The credential file is read by the wrapper as shell assignments**: it exports each line for one
 run of the CLI and never prints them. A value that holds a character a POSIX shell reads as syntax
@@ -6080,6 +6307,170 @@ next boot ([grow](#grow)), and a host MUST do the same. On today's box it is the
 image's own boot-time setup (cloud-init's partition and filesystem growth, which run at every
 boot); agentspace installs nothing for it, and the stack's first-boot user data does not
 configure it.
+
+### Which CloudWatch agent a host gets
+
+**Every host runs the Amazon CloudWatch agent, so the EC2 console's Monitoring tab shows its
+memory** (D120, #0286; D121, for v1.0-T00c): EC2's own metrics come from the hypervisor, which does
+not see memory, and the agent publishes it from inside the host to CloudWatch's `CWAgent`
+namespace. **A host gets the agent from one version, pinned with the SHA-256 of each package it
+fetches, never "the newest"**, as [Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)
+pins what an install fetches (D103). A Linux host's install puts it in place at every `sync`
+([What sync installs](#what-sync-installs)), and a Windows host's install at its step 10 ([What the
+install does](#what-the-install-does)). RFC 2119 keywords; the capitals are load-bearing.
+
+**The pinned version is `1.300075.0b2061`** (D121, Q1), the one Amazon's own `CWAGENT_VERSION` file
+named on 2026-11-30. dpkg records the .deb as version `1.300075.0b2061-1`, the Debian revision `-1`
+after it. **The packages and their SHA-256s:**
+
+| Package | Version-pinned URL | Bytes | SHA-256 |
+|---|---|---|---|
+| Ubuntu arm64 .deb | `https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/arm64/1.300075.0b2061/amazon-cloudwatch-agent.deb` | 70509136 | `05ab93819738c616baf7680693e56de0107225edb5371586b1b4d4d7042054db` |
+| Ubuntu amd64 .deb | `https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/amd64/1.300075.0b2061/amazon-cloudwatch-agent.deb` | 78128540 | `7b22430a255ebdeae68398f83b1e36d10194c5dc8824526c0d4f26ce3b6ea696` |
+| Windows amd64 MSI | `https://amazoncloudwatch-agent.s3.amazonaws.com/windows/amd64/1.300075.0b2061/amazon-cloudwatch-agent.msi` | 81264640 | `139a79214b89449a80bc1f1574b04cd9f44436c33266e649720c7e928c494e24` |
+
+Each hash was read from a download of its URL whose `<package>.sig` verified with Amazon's
+published key of fingerprint `9376 16F3 450B 7D80 6CBD 9725 D581 6730 3B78 9C72`; no package is
+in the repository (D121).
+
+- **The pin is constants at the top of each install script, each assigned once and never changed
+  by the script.** `box/system/install.sh` holds five shell variables: `cloudwatch_version`
+  (`1.300075.0b2061`), `cloudwatch_deb_version` (`1.300075.0b2061-1`), `cloudwatch_base`
+  (`https://amazoncloudwatch-agent.s3.amazonaws.com`), `cloudwatch_sha256_arm64` and
+  `cloudwatch_sha256_amd64`. `box/windows/install.ps1` holds three PowerShell variables:
+  `$CloudWatchAgentVersion`, `$CloudWatchAgentMsiSha256` and `$CloudWatchAgentBase`, the same
+  version and base. **`bootstrap.ps1` and `bootstrap.sh` MUST NOT install the agent**: only `sync`'s
+  install does. **Each OS's tests hold its script's constants to the table above**, the version and
+  each hash matched by its shape first (`^1\.[0-9]+\.[0-9]+b[0-9]+$`, `^[0-9a-f]{64}$`), so the two
+  scripts agree through this page and neither test reads the other OS's script.
+- **The URL is built from the constants, with no API call**:
+  `<base>/ubuntu/<arch>/<version>/amazon-cloudwatch-agent.deb` on Linux, `<arch>` the host's
+  `dpkg --print-architecture` (`arm64` or `amd64`), and
+  `<base>/windows/amd64/<version>/amazon-cloudwatch-agent.msi` on Windows. **A host MUST fetch from
+  this global bucket's version-pinned path, never a `latest` path and never a region's bucket**
+  (D121, Q2): `latest` moves at Amazon's next release, which would fail the hash on every host.
+  Amazon's download page gives only the `latest` paths; the version-pinned path is in the same
+  bucket and serves the same bytes.
+- **Linux fetches with curl**, exactly
+  `curl -fsSL --proto =https --tlsv1.2 --connect-timeout 20 --max-time 600 -o <file> <url>`, into a
+  folder `mktemp -d` makes, removed however the step ends. **Windows fetches with exactly
+  `Invoke-WebRequest @download`**, `$download` being
+  `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }` with
+  `OperationTimeoutSeconds = 60` added only when `$PSVersionTable.PSVersion.Major -ge 7`, into
+  `[IO.Path]::GetTempPath()`, with TLS 1.2 added, as `Install-AgentspacePowerShell7` does, and
+  removes the file in a `finally`. **Linux's whole download MUST be limited to 600 seconds; Windows's
+  connect MUST be limited to 600 seconds and, under PowerShell 7, any stall to 60, not the whole
+  body, so a slow but steady Windows download finishes** (D121, as amended). A download stopped at
+  its limit is a failed download, its warning's reason the download's own ([sync](#sync) gives the
+  step's worst case and what each parameter bounds).
+- **The SHA-256 MUST be checked before `apt-get` or `msiexec` is started**, compared with the pin
+  (ignoring case on Windows). One that differs installs nothing, the file is removed, and the reason
+  is `amazon-cloudwatch-agent.deb from <url> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`
+  (`amazon-cloudwatch-agent.msi` on Windows), in the warning of [What sync
+  installs](#what-sync-installs).
+- **The agent's version on a host is the installed `CWAGENT_VERSION` file's first line, never the
+  MSI's product version**: the MSI's `ProductVersion` is `1.4.37931`, not the agent's. On Linux the
+  installed package's version is read from dpkg ([What sync installs](#what-sync-installs)).
+
+**One config file per OS, applied with the agent's own control tool, `amazon-cloudwatch-agent-ctl`**
+(D120): namespace `CWAgent`, `append_dimensions` `InstanceId` alone, every 60 seconds, and nothing
+else: no `logs`, no `procstat`, no `cpu`, no `aggregation_dimensions` (D121, Q4), no `region` (the
+agent reads it from instance metadata) and no `run_as_user` (the package's default). **Each file
+MUST be these bytes exactly, LF line endings, UTF-8 with no BOM, ending in one LF**, and each OS's
+tests compare its file with its block here.
+
+**`box/system/cloudwatch-agent.json` holds exactly these bytes**, applied from `sync`'s staging
+folder and recorded at `/etc/agentspace/cloudwatch-agent.json`:
+
+```json
+{
+  "agent": {
+    "metrics_collection_interval": 60
+  },
+  "metrics": {
+    "namespace": "CWAgent",
+    "append_dimensions": {
+      "InstanceId": "${aws:InstanceId}"
+    },
+    "metrics_collected": {
+      "mem": {
+        "measurement": ["mem_used_percent"]
+      },
+      "swap": {
+        "measurement": ["swap_used_percent"]
+      },
+      "disk": {
+        "resources": ["/"],
+        "measurement": ["used_percent"],
+        "drop_device": true
+      }
+    }
+  }
+}
+```
+
+**`box/windows/cloudwatch-agent.json` holds exactly these bytes**, applied from `sync`'s staging
+folder and recorded at `C:\ProgramData\agentspace\cloudwatch-agent.json`:
+
+```json
+{
+  "agent": {
+    "metrics_collection_interval": 60
+  },
+  "metrics": {
+    "namespace": "CWAgent",
+    "append_dimensions": {
+      "InstanceId": "${aws:InstanceId}"
+    },
+    "metrics_collected": {
+      "Memory": {
+        "measurement": ["% Committed Bytes In Use"]
+      },
+      "LogicalDisk": {
+        "resources": ["C:"],
+        "measurement": ["% Free Space"]
+      }
+    }
+  }
+}
+```
+
+- **The metrics and their dimensions, as the agent sends them:**
+  - Linux `mem_used_percent` and `swap_used_percent`: `InstanceId` alone, which is what the
+    console's per-instance memory view needs (D120, D121).
+  - Linux `disk_used_percent`: `InstanceId`, `path` (`/`) and `fstype` (`ext4` on Ubuntu's image),
+    the agent's own dimensions riding along; `drop_device` removes `device`, which Nitro renames
+    across boots.
+  - Windows `Memory % Committed Bytes In Use`: `InstanceId` and `objectname`. Windows
+    `LogicalDisk % Free Space`: `InstanceId`, `objectname` and `instance` (`C:`).
+- **Swap on a host with none**: Ubuntu's EC2 image has no swap, and the agent reports
+  `swap_used_percent` 0 for a zero total. This is reasoned from the agent's library, not run; the
+  architect's live check confirms it, and if no value comes, the metric is dropped from the file
+  rather than worked around.
+- **Both files are valid against the agent's own schema** (`amazon-cloudwatch-agent-schema.json`
+  from the arm64 .deb), checked on the laptop for D121. The agent's own `config-translator` and
+  `-schematest` run only on a host, so the live check is their first run.
+- **The Windows ctl's behavior rests on Amazon's documentation, and no Windows host has run it
+  yet** (D121, Q3): that `fetch-config -s` enables and starts the `AmazonCloudWatchAgent` service,
+  and that the ctl runs under Windows PowerShell 5.1. Its text is inside the MSI's cabinet, which
+  MUST NOT be extracted on the laptop (no `msiexec /a`, no Windows Installer run). The first
+  Windows host made after the install is its first run (D120). The Linux ctl's behavior here is
+  read from the .deb's own `amazon-cloudwatch-agent-ctl`.
+
+**Moving the pin, to a newer version or back to an older one, is a change to the install scripts,
+made by a person or an agent in a pull request the architect reviews, and never by a host**, as
+[Which PowerShell 7 a host gets](#which-powershell-7-a-host-gets)'s pin moves:
+- **An agentspace program MUST NOT change the pin by itself**, on a host or on the laptop.
+- **The version, the Debian version, both .deb hashes, the MSI hash and this section's table MUST
+  move together, in one commit.**
+- **Each hash MUST come from a download of its version-pinned URL whose `.sig` verifies with
+  Amazon's key of fingerprint `9376 16F3 450B 7D80 6CBD 9725 D581 6730 3B78 9C72`.** A hash taken
+  from a download alone, unsigned, MUST NOT be pinned: Amazon publishes no SHA-256 file, and the
+  signature is its integrity record.
+- **`box/tests` and `box/windows/tests` MUST both be run with the change**, and pass, before its
+  pull request is merged.
+- **A moved pin is not shown working until a host's `sync` installs it and its memory reaches the
+  console**, on the installed build that carries it.
 
 ### What up waits for
 
@@ -6167,6 +6558,13 @@ its own alarm (D44).
 - **The stack's alarm stops it after 24 hours averaging under 1% CPU**, whatever sessions are open
   ([The stack](#the-stack); D58). It is the backstop for a host whose idle check has died, idle,
   with the laptop away.
+
+**The CloudWatch agent MUST NOT keep a host awake** (D120): it is not a session, so it never holds
+off either stop, and its own CPU, planted at 3 CPU-seconds a check in the tests (D121), is half of
+the idle check's 6, so a host running nothing but the agent reads idle ([Which checks show
+it](#which-checks-show-it)). **The architect's live check measures it, and a reading of 4
+CPU-seconds or more a check stops the story before the threshold is touched** (D121). The alarm's
+1% of the instance's CPU over 24 hours is far above it.
 
 ### The idle check and the lease horizon
 
@@ -6594,8 +6992,105 @@ still installs it on a host that lacks it. The install, in this order:
 9. **Installs the CA's public key and the agentspace lines of `sshd_config` as one transaction**
    ([sshd's settings on a Windows host](#sshds-settings-on-a-windows-host)), and checks sshd's
    effective settings, with that section's lines.
-10. **Last, starts this boot's patch run when it has not finished** (#0163's twin), after every
-    other step has succeeded, with `Start-ScheduledTask` on the patch task, which returns at once.
+10. **Sets up the Amazon CloudWatch agent, the pinned version with its config** (D120, D121;
+    [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), the twin of
+    `install.sh`'s step ([What sync installs](#what-sync-installs)). **Its failure MUST NOT fail
+    the install** (P4). It runs under PowerShell 7, and its code MUST be Windows PowerShell 5.1
+    syntax, since the whole file is parsed by 5.1. **Its work is one function,
+    `Install-AgentspaceCloudWatchAgent`, which takes every path, program and name as a parameter
+    and reads the state itself, through `Get-AgentspaceCloudWatchState`** (D121, option A; [The
+    tests' seams](#the-tests-seams)). **The script MUST call it once, with exactly these 11
+    arguments, in this order**, the last the ctl's limit:
+
+    ```
+    Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds
+    ```
+
+    Each is one top-level constant of `install.ps1`, assigned once: `$cloudWatchRecord`
+    `C:\ProgramData\agentspace\cloudwatch-agent.json`, `$cloudWatchMsiexec`
+    `C:\Windows\System32\msiexec.exe`, `$powershell51Path`
+    `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `$cloudWatchCtl`
+    `C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1`,
+    `$cloudWatchVersionFile` `C:\Program Files\Amazon\AmazonCloudWatchAgent\CWAGENT_VERSION`,
+    `$cloudWatchService` `AmazonCloudWatchAgent` and `$cloudWatchCtlLimitSeconds` `120`. **The
+    function MUST NOT name a URL, program, path or service of its own**: the script's one call is
+    the only place the real ones reach it. The step:
+    - **Refuses at once when the staged `cloudwatch-agent.json` is missing beside `install.ps1`**,
+      before it reads anything else.
+    - **Reads three things, through `Get-AgentspaceCloudWatchState`**, which takes the version
+      file's path and the service's name: `CWAGENT_VERSION`'s first line, trimmed, equal to the
+      pinned version (never the MSI's product version, which is not the agent's); the record,
+      byte for byte the staged `cloudwatch-agent.json`; and `Get-Service` of the service,
+      `Running` with `StartType` `Automatic`. A version file or a service that is not there reads
+      as none and `missing`.
+    - **Leaves the agent alone when all three hold**: no download, no `msiexec`, no ctl, nothing
+      written, and its line ends `(already there)`.
+    - **Replaces another version, or installs where there is none**: downloads the MSI into
+      `[IO.Path]::GetTempPath()` with exactly `Invoke-WebRequest @download`, splatting
+      `$download = @{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }`,
+      to which `if ($PSVersionTable.PSVersion.Major -ge 7) { $download['OperationTimeoutSeconds'] = 60 }`
+      adds the stall limit (D121, as amended). On a host the step runs under PowerShell 7, so the
+      connect is bounded at 600 seconds and any stall at 60, not the whole body: a slow but steady
+      download finishes. Windows PowerShell 5.1 has no `-OperationTimeoutSeconds`, and binding it
+      there would fail at run time, so it is added only under 7, by splatting, which 5.1 parses.
+      Then the step checks its SHA-256 against the pin before `msiexec` sees it, then runs
+      `C:\Windows\System32\msiexec.exe /i <file> /qn /norestart` through
+      `Invoke-AgentspaceProgram`, exit 0 or 3010 meaning success. The MSI's major upgrade removes
+      any installed version, older or newer, first. The file is removed in a `finally`, whatever
+      happens. **`msiexec` MUST be waited for with no limit and MUST NOT be stopped** (D121):
+      killing the `msiexec` client does not stop the Windows Installer service's install, so a
+      limit there would be a false bound.
+    - **Applies the config when it installed the package, or when the record or the service did
+      not hold**, with
+      `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Program Files\Amazon\AmazonCloudWatchAgent\amazon-cloudwatch-agent-ctl.ps1" -a fetch-config -m ec2 -s -c file:<staging>\cloudwatch-agent.json`,
+      `<staging>` the folder `install.ps1` runs from (Amazon's form; D121, Q3). **The ctl MUST be
+      limited to `$cloudWatchCtlLimitSeconds`, 120 seconds** (D121, as amended): it is run by
+      `Invoke-AgentspaceProgramLimited`, which waits that long for it and, past that, stops its
+      process tree with `& $taskkill /T /F /PID $process.Id`, `$taskkill` exactly
+      `Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'`, never `taskkill` by
+      name, then waits up to 10 seconds more for it to end. Stopping it is safe: the record is not
+      written, so the next `sync` applies again.
+    - **Then, when the service's start type is not `Automatic`, runs `Set-Service -Name <service>
+      -StartupType Automatic`**, since the MSI's start type is the only one Amazon's package sets
+      and the agent MUST survive a stop and start of the host.
+    - **Then checks** that `CWAGENT_VERSION` is the pinned version and that the service is
+      `Running` and `Automatic`. **The record MUST be written only after that check passes**, so a
+      failure anywhere before it is tried again by the next `sync` (stricter than the twin on
+      Linux, whose record is written before its check; D121, accepted).
+    - **Prints the same line as Linux's** on stdout:
+      `Installed: CloudWatch agent 1.300075.0b2061 sends memory and disk to CWAgent every 60 seconds (<state>)`.
+    - **Catches every failure of its own, and none fails the install**: it stops at its first
+      failure and prints one line on stderr, and no `Installed:` line:
+      `install.ps1: warning: the CloudWatch agent was not set up: <reason>; memory is not reported, the host is usable, and the next sync tries again`.
+      `<reason>` is one of these, in the order the step can reach them (`<url>` the version-pinned
+      URL, `<n>` the program's exit code, `<version>` `1.300075.0b2061`):
+      - `cloudwatch-agent.json is missing beside install.ps1; run agentspace-operator sync, which sends it`
+      - `<url> could not be downloaded (<the download's own error>)`, a connect stopped at its 600
+        seconds and a stall stopped at its 60 included
+      - `amazon-cloudwatch-agent.msi from <url> has SHA-256 <actual>, not the pinned <pinned>; it was removed and nothing was installed`,
+        `<actual>` in lower case
+      - `msiexec exited <n> installing amazon-cloudwatch-agent <version>`, for any exit but 0 and
+        3010
+      - `amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped`
+      - `amazon-cloudwatch-agent-ctl exited <n> applying cloudwatch-agent.json`
+      - `the service AmazonCloudWatchAgent could not be set to start automatically (<error>)`,
+        `<error>` `Set-Service`'s own message
+      - `after the install, no CWAGENT_VERSION where 1.300075.0b2061 was expected`, or
+        `after the install, CWAGENT_VERSION <found> where 1.300075.0b2061 was expected`
+      - `after the install, the service AmazonCloudWatchAgent is <status> with start type <start type> where Running and Automatic was expected`,
+        `missing` for each when there is no such service
+      - PowerShell's own message, for an error the step does not word itself, such as the
+        record's copy failing
+
+      The install goes on to step 11, and its exit status is unchanged by the step.
+    - **Rests on Amazon's documentation for the ctl, and no Windows host has run it yet** (D121,
+      Q3; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its worst
+      case, the connect's 600 seconds and the ctl's 120, plus about 10 for the ctl's stop, a
+      download's steady transfer and the package's install, the last two not bounded, is in
+      [sync](#sync).
+11. **Last, starts this boot's patch run when it has not finished** (#0163's twin), after every
+    other step has succeeded, the CloudWatch agent's step whatever its outcome, with
+    `Start-ScheduledTask` on the patch task, which returns at once.
     It prints one line, as `install.sh` does:
     - `Patch run: finished this boot; not started again`, when `C:\ProgramData\agentspace\patched`
       exists and was written this boot;
@@ -6606,7 +7101,8 @@ still installs it on a host that lacks it. The install, in this order:
       `install.ps1: Task Scheduler refused to start agentspace-patch; this boot's patch run has not started`.
 
 **The `Installed:` and `Patch run:` lines go to stdout, and every `install.ps1:` line to stderr.**
-Exit 0 means every step took effect. **It never asks for input and never restarts the host.** Its
+Exit 0 means every step took effect, but step 10, whose failure is its `install.ps1: warning:` line
+and leaves the exit 0 (P4). **It never asks for input and never restarts the host.** Its
 seams for the tests are [The tests' seams](#the-tests-seams)'.
 
 ### The host agent's files
@@ -6631,6 +7127,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The idle limits and the horizon's grace, as Linux's: `IDLE_MINUTES=60`, `BUSY_CPU_SECONDS=6`, `HORIZON_GRACE_MINUTES=15` (N14) |
+| `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
 | `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
@@ -6655,6 +7152,11 @@ install writes `sshd_config`'s lines with its own.
 | `<home>\.config\localswim\bot.env` | The token push | The board's URL and Bot token, readable by `agent` and Administrators alone (D96) |
 | `<home>\.claude\CLAUDE.md` | `sync` | A copy of the laptop's; MUST NOT be edited on the host (D96) |
 | The system time zone | The token push | The laptop's Windows zone (D96) |
+| `C:\Program Files\Amazon\AmazonCloudWatchAgent\` (the agent, its ctl `amazon-cloudwatch-agent-ctl.ps1` and `CWAGENT_VERSION`) | `sync`'s install, step 10, through `msiexec` | The Amazon CloudWatch agent (D120, D121) |
+| `C:\ProgramData\Amazon\AmazonCloudWatchAgent\` | The MSI, then the ctl | The agent's own config, the ctl's translation of the record's file; MUST NOT be edited on the host |
+| The service `AmazonCloudWatchAgent` (LocalSystem, automatic, running) | The MSI; started by the ctl's `fetch-config -s`, and set to automatic by step 10 when it is not | Runs the agent |
+| `C:\ProgramData\agentspace\cloudwatch-agent.json` | `sync`'s install, step 10, only after the check after the install passed: the version pinned and the service running and automatic | The record: `box/windows/cloudwatch-agent.json` as last applied, so the next `sync` leaves an applied config alone |
+| `amazon-cloudwatch-agent.msi` in the temporary folder | `sync`'s install, step 10, briefly | The agent's download, about 81 MB; removed whatever happens next |
 
 - **The state files are this boot's alone**, as Linux keeps them in `/run`: the boot task removes
   `lease-horizon`, `patched`, `patch-failed`, `last-active` and `busy` at every boot. **Every reader
@@ -7157,7 +7659,7 @@ keeper's test
 |---|---|---|
 | `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active`, `busy` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `cpu_busy_ticks`, the busy counter in 100-nanosecond units, `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
 | `agentspace-patch.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` | The state folder, which holds the markers, `last-patch-reboot` and `patch.log`; and Windows Update and the session probes: a JSON file holding `boot`, `result` (`ok` or `failed`), `restart_needed`, a boolean, `logins_since_boot`, a count, and `workers`, a count. **It calls no Windows Update API and starts no tools, and in place of `shutdown.exe /r` it writes `restart` in the state folder**, in `poweroff`'s form |
-| `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8 and 10, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines |
+| `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines |
 | `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, and it exits 0 |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
 
@@ -7198,6 +7700,61 @@ keeper's test
   is the second exception, beside `test-agentspace-guard.ps1`'s case 6, to the rule that a test
   runs a script only as a subprocess ([conformance.md, `box/windows/`'s
   tests](conformance.md#boxwindowss-tests)).
+- **The CloudWatch agent's step has no environment seam either** (D121, option A; E1.0-T00-S03,
+  #0287): `install.ps1`'s seam skips step 10, and no new variable is added, so the account guard
+  and its seam names are unchanged. Its test takes `Install-AgentspaceCloudWatchAgent` and the
+  helpers it calls (`Get-AgentspaceCloudWatchState`, `Invoke-AgentspaceProgram`,
+  `Invoke-AgentspaceProgramLimited` and the smaller ones) from the script's parse tree alone, never
+  the script, and runs them in a driver under a fresh Windows PowerShell 5.1, by which the whole of
+  `install.ps1` is parsed, against a stand-in release reached by a `file:` URL in place of the
+  base, a stand-in `msiexec` and a stand-in ctl runner, each a `.cmd` that records its arguments,
+  with `TMP` and `TEMP` in the case's folder and the record's path and the version file's in it.
+  The function takes every path, program and name as a parameter, its 11 in this order: the
+  version, the SHA-256, the base URL, the config file, the record's path, `msiexec`'s path, the
+  PowerShell that runs the ctl, the ctl's path, the version file's path, the service's name and
+  the ctl's limit in seconds. **It reads the state itself**, through `Get-AgentspaceCloudWatchState`,
+  so the service is reached only through `Get-Service` and `Set-Service`. It returns its one
+  `Installed:` line, or throws the one error its warning carries.
+  - **The run cases MUST NOT reach the laptop's services** (architect, 2026-11-30): every
+    generated driver defines stand-ins for `Get-Service` and `Set-Service` once each, at its top
+    level, ahead of its one `try`, answering from and recording to files in the case's folder, and
+    a case MUST assert that of every driver, from the driver's parse tree, shown failing on a
+    planted driver without one or both or with one after the `try`. **Every run case passes the
+    service name `AgentspaceTestCloudWatch`, a name no machine has**, in place of
+    `AmazonCloudWatchAgent`, so a driver that ever reached the service controller would find
+    nothing and change nothing. The real name is held only by the script's one call.
+  - **A case passes its own ctl limit**, a few seconds, so the case of a ctl that outlasts it runs
+    in seconds; the script's own limit, `$cloudWatchCtlLimitSeconds` `120`, is checked from the
+    parse tree.
+  - **The script's parts no run reaches MUST be checked exactly from the parse tree**: the one call
+    and its 11 arguments ([What the install does](#what-the-install-does), step 10); the download
+    (D121, as amended), in both its branches: the one call `Invoke-WebRequest @download`, after
+    `$download` is assigned once the hashtable
+    `@{ UseBasicParsing = $true; Uri = $msiUrl; OutFile = $msiPath; TimeoutSec = 600 }` (plant
+    `W-NOTIMEOUT`, `TimeoutSec` removed), the one key written to it,
+    `$download['OperationTimeoutSeconds'] = 60`, before the call (plant `W-NOSTALL`, the key
+    removed), and that key written only as the one statement of an `if` beside the hashtable, with
+    no `else`, whose condition is exactly `$PSVersionTable.PSVersion.Major -ge 7` (plant
+    `W-STALLALWAYS`, the key written with no condition); the ctl's
+    one call through `Invoke-AgentspaceProgramLimited`, with `$CtlLimitSeconds` last; `msiexec`'s
+    one call through `Invoke-AgentspaceProgram`, whose one wait is `$process.WaitForExit()` with
+    no limit and no stop; and `Invoke-AgentspaceProgramLimited`'s two lines
+    `$taskkill = Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'` and
+    `& $taskkill /T /F /PID $process.Id`, each exactly once (architect, 2026-11-30; plants
+    `W-TASKKILL-BARE`, a bare `taskkill`, and `W-TASKKILL-PID`, the PID from anything but
+    `$process`).
+  - **The hash cases pass the stand-in's own hash to install, and the script's pinned hash to
+    refuse.**
+  - **Step 10 runs under PowerShell 7 on a host, and the run cases under Windows PowerShell 5.1**,
+    so what PowerShell 7 alone does, its `Invoke-WebRequest`'s `-TimeoutSec` (there an alias of
+    `-ConnectionTimeoutSeconds`) and `-OperationTimeoutSeconds` among it, is shown only by the
+    first Windows host's run (D120). The run cases show that the 5.1 branch, with no
+    `OperationTimeoutSeconds` key, downloads.
+
+  **Taking the function from the parse tree is the third exception**, beside
+  `test-agentspace-guard.ps1`'s case 6 and PowerShell 7's case, to the rule that a test runs a
+  script only as a subprocess ([conformance.md, `box/windows/`'s
+  tests](conformance.md#boxwindowss-tests)).
 
 ### Which checks show it, on Windows
 
@@ -7225,6 +7782,13 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The `sshd_config` edit: the lines at the top, a block anywhere replaced, every other line byte for byte, no write and no restart when unchanged, a begin line with no end refused with the file unchanged, a failed test keeping both files, and the `PerSourcePenaltyExemptList` line written when the probe's output holds the keyword and not otherwise (pin P17) | `box/windows` test, E0.12-T03-S07 |
 | The restart rule: no restart after a login this boot, with a worker running, or within 15 minutes of the last; a restart otherwise, with no marker; `patch-failed` on a failed result | `box/windows` test, E0.12-T03-S07 |
 | PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |
+| The CloudWatch agent's pin: `install.ps1`'s three constants the table of [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets), each matched by its shape first; `bootstrap.ps1` holding none; `box/windows/cloudwatch-agent.json` byte for byte that section's block | `box/windows` test, E1.0-T00-S03 |
+| The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 11 arguments; a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr, the record unwritten; step 10 between steps 9 and 11; the new code parsing under Windows PowerShell 5.1 | `box/windows` test, E1.0-T00-S03 |
+| The run cases kept off the laptop's services: every generated driver defining the `Get-Service` and `Set-Service` stand-ins ahead of its `try`, shown failing on a planted driver without them; every run passing the service name `AgentspaceTestCloudWatch` | `box/windows` test, E1.0-T00-S03 (architect, 2026-11-30) |
+| The bounds (D121, as amended): the download's exact call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added to it once, only under exactly `$PSVersionTable.PSVersion.Major -ge 7`; `$cloudWatchCtlLimitSeconds` `120`, and the ctl's one call through `Invoke-AgentspaceProgramLimited` with it; a ctl that outlasts its limit stopped at it, reported with its reason and leaving the record as it was; `taskkill` by its full path and the PID from `$process`, each line exactly; `msiexec` waited for with no limit and never stopped | `box/windows` test, E1.0-T00-S03; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-TASKKILL-BARE` and `W-TASKKILL-PID` |
+| A host running only the agent, 3 CPU-seconds a check (30,000,000 ticks), read idle against the shipped `box/windows/idle.conf` | `box/windows/tests/test-agentspace-idle-check.ps1`, E1.0-T00-S03 (D121) |
+| `delivery.rs`'s spec list naming `cloudwatch-agent.json`, so the operator carries it to a Windows host | Crate test of `agentspace-windows`, E1.0-T00-S03 |
+| The agent on a real Windows host: the ctl's `fetch-config -s` starting the service, the metrics in the console | Not shown in E1.0-T00-S03: no Windows host is made for it (D120). The first Windows host made after the install is its first run |
 | **`windows/amd64`'s live check**: the lease `pending`, then its run making the host from the image the parameter named, and the lease `ready`; the first boot's log; `sync`'s `Installed:` lines; the bootstrap's tools each found by `command -v` in Git Bash over the lease's alias; `localswim` answering from Git Bash; `DefaultShell` Git Bash's; Terry's sign-ins as `agent` (D52); a desktop-app session working a card on the board; the release letting the guard stop the host within D56's bound | Live check, E0.12-T05-S02 (D100), with instance, volume and image IDs and the host's computer name masked in its record |
 
 ### What T05-S02 measures
@@ -7293,7 +7857,39 @@ and every other parameter at its previous value, `InstanceType` included, but wh
 
 **Resources:**
 - **An IAM role** for EC2 with the AWS managed policy `AmazonSSMManagedInstanceCore`, and an
-  instance profile for it. That is what lets Session Manager reach the box.
+  instance profile for it. That is what lets Session Manager reach the box. **From E1.0-T00-S03
+  (#0287) the role also holds one inline policy, for the CloudWatch agent** (D120, D121), in its
+  `Properties` after `ManagedPolicyArns` and before `Tags`, exactly:
+
+  ```yaml
+        Policies:
+          - PolicyName: cloudwatch-agent-metrics
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: cloudwatch:PutMetricData
+                  Resource: "*"
+                  Condition:
+                    StringEquals:
+                      cloudwatch:namespace: CWAgent
+  ```
+
+  - **It is write-only, to metrics in the `CWAgent` namespace alone**, and #0283's narrowed role,
+    after 1.0, MUST keep it (D120). `ManagedPolicyArns` still names `AmazonSSMManagedInstanceCore`
+    alone: Amazon's `CloudWatchAgentServerPolicy`, which is broader, MUST NOT be attached.
+  - **The agent needs nothing else for its config** ([Which CloudWatch agent a host
+    gets](#which-cloudwatch-agent-a-host-gets)): `InstanceId` comes from instance metadata, not
+    `ec2:DescribeTags`; a `file:` config needs no `ssm:GetParameter`; and with no `logs` section it
+    needs no `logs:` action.
+  - **The role has no `RoleName`, so the update modifies it in place and never replaces it**, and
+    `CAPABILITY_IAM`, which `deploy` already passes, covers an inline policy. **The first `deploy`
+    of each stack after the install changes the role's `Policies` alone, and every later `deploy`
+    of that stack is empty again** (D121, Q6): D120's change, not a change to D44 ([The platform
+    seam](#the-platform-seam), "`agentbox`'s change set stays empty"). A stack update changes the
+    role alone, never the instance (D120).
+  - **No agentspace program calls CloudWatch**: the agent on each host does, with the instance's
+    role. The operator's own calls ([Calls by command](#calls-by-command)) are unchanged.
 - **A security group with no inbound rules** and all outbound traffic allowed. Nothing reaches the
   box but Session Manager.
 - **The instance**, in the subnet, with the role, the security group, shutdown behavior `stop`,
@@ -7343,7 +7939,10 @@ above gains reading a public parameter, which today's administrator sign-in alre
 no parameter of the account's own and writes none. Every other call a `linux/amd64` host needs is
 one the box's commands already make. **`retire` adds one right** (D104): to delete a stack, and
 with it the stack's role, instance profile, security group, instance, volume and alarm, which
-today's administrator sign-in already has.
+today's administrator sign-in already has. **The role's inline policy adds one right** (D120):
+putting an inline policy on the stack's role (`iam:PutRolePolicy`, and `iam:DeleteRolePolicy` when
+a stack is deleted), which today's administrator sign-in already has. The laptop itself makes no
+CloudWatch call for the agent.
 
 ### Calls by command
 

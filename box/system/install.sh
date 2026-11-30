@@ -3,28 +3,49 @@
 # Run as root; agentspace-operator sync copies the files up and runs it. Safe to run again: every
 # sync runs it, on every host.
 #
-# AGENTSPACE_ENVIRONMENT_FILE and AGENTSPACE_INSTALL_ONLY are for box/tests alone (D63), and no
-# unit, script or file that sync installs or runs sets either. AGENTSPACE_ENVIRONMENT_FILE names
-# the file the PATH step edits in place of /etc/environment, its temporary file made beside it.
-# AGENTSPACE_INSTALL_ONLY=environment runs that step alone, its checks and its Installed: line
-# included, and exits with its status, touching nothing else: no CA check, no systemd, no other
-# file. Unset or empty, the file is /etc/environment and every step runs, as on a host.
+# AGENTSPACE_ENVIRONMENT_FILE, AGENTSPACE_CLOUDWATCH_RECORD and AGENTSPACE_INSTALL_ONLY are for
+# box/tests alone (D63): a unit, script or file that sync installs or runs MUST NOT set any of
+# them. AGENTSPACE_ENVIRONMENT_FILE names the file the PATH step edits in place of
+# /etc/environment, its temporary file made beside it. AGENTSPACE_CLOUDWATCH_RECORD names the
+# file the CloudWatch agent step records its applied config in, in place of
+# /etc/agentspace/cloudwatch-agent.json. AGENTSPACE_INSTALL_ONLY=environment runs the PATH step
+# alone, its checks and its Installed: line included, and exits with its status;
+# AGENTSPACE_INSTALL_ONLY=cloudwatch runs the CloudWatch agent step alone, its line or its warning
+# included, and exits 0 whatever the step did (D121, C-FAIL). Either touches nothing else: no CA
+# check, no other step's file. Unset or empty, the files are the host's own and every step runs,
+# as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment) ;;
+  "" | environment | cloudwatch) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the one it takes is environment" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment and cloudwatch" >&2
     exit 1
     ;;
 esac
 
+# The CloudWatch agent's pins (D120, D121): one version, and the SHA-256 of each architecture's
+# .deb, read from Amazon's packages for that version, each verified against Amazon's signing key.
+# Each is assigned once here and MUST NOT be changed by the script. They MUST move together, with
+# install.ps1's and operator.md's table ("Which CloudWatch agent a host gets"), in one commit.
+cloudwatch_version=1.300075.0b2061
+cloudwatch_deb_version=1.300075.0b2061-1
+cloudwatch_base=https://amazoncloudwatch-agent.s3.amazonaws.com
+cloudwatch_sha256_arm64=05ab93819738c616baf7680693e56de0107225edb5371586b1b4d4d7042054db
+cloudwatch_sha256_amd64=7b22430a255ebdeae68398f83b1e36d10194c5dc8824526c0d4f26ce3b6ea696
+
+# The folder this script and the files sync sends beside it are in, as an absolute path, read
+# before any step changes the working directory.
+script_dir=$(cd "$(dirname "$0")" && pwd)
+
 # The temporary files this run makes, removed however it exits.
 backup=""
 env_tmp=""
+cloudwatch_dir=""
 cleanup() {
   if [ -n "$backup" ]; then rm -rf "$backup"; fi
   if [ -n "$env_tmp" ]; then rm -f "$env_tmp"; fi
+  if [ -n "$cloudwatch_dir" ]; then rm -rf "$cloudwatch_dir"; fi
 }
 trap cleanup EXIT
 
@@ -140,9 +161,149 @@ install_environment() {
   echo "Installed: $env_name's PATH holds the ubuntu user's tool folders ($env_state)"
 }
 
+# The CloudWatch agent step (D120, D121): the pinned agent installed, its config applied and its
+# service enabled and running, so the host's memory, swap and root disk reach the CWAgent
+# namespace every 60 seconds.
+# - The state is three readings, in this order: dpkg-query's status and version of the package,
+#   the record byte for byte the config file beside this script, and the unit enabled and active.
+#   When all three hold, the step MUST start no download, no apt-get and no ctl, and writes nothing.
+# - Another version, or none, is replaced: the host's architecture's .deb is fetched from the
+#   version-pinned path, never latest, and its SHA-256 MUST be checked before anything installs; a
+#   hash that differs is refused, and the download is removed (by cleanup) with nothing installed.
+#   apt-get, not dpkg -i, installs it, waiting up to 300 seconds for a dpkg lock that cloud-init or
+#   the patch run holds, and --allow-downgrades lets it replace a newer version too. The install
+#   MUST NOT be killed: no timeout wraps apt-get or dpkg, since a killed dpkg leaves the package
+#   database half-configured and breaks the patch run and every later apt (D121). It is bounded
+#   only by that 300-second lock wait.
+# - The config is applied by the agent's own ctl, whose -s enables and restarts the unit so the
+#   agent survives a stop and start. The ctl MUST be limited by timeout -k 10 120 (D121, as
+#   amended): one that outlasts 120 seconds is sent TERM, and one that ignores it is killed 10
+#   seconds later, so the apply takes 130 seconds at most. Stopping it is safe because the record
+#   is not written. The record MUST be written only after the ctl succeeds, so a failed or stopped
+#   apply is retried by the next sync.
+# - P4: a failure of this step MUST NOT fail sync or provisioning. It stops at its first failure
+#   and prints one warning line on stderr, and nothing else of its own; install.sh's exit status
+#   is what the other steps make it. So every command's status is tested here explicitly: the
+#   step runs as a function in an || list, where set -e does not apply.
+cloudwatch_record=${AGENTSPACE_CLOUDWATCH_RECORD:-/etc/agentspace/cloudwatch-agent.json}
+# The messages name the record as operator.md gives it, whatever file the seam names.
+cloudwatch_record_name=/etc/agentspace/cloudwatch-agent.json
+cloudwatch_unit=amazon-cloudwatch-agent.service
+
+cloudwatch_warn() {
+  echo "install.sh: warning: the CloudWatch agent was not set up: $1; memory is not reported, the host is usable, and the next sync tries again" >&2
+}
+
+# Prints dpkg-query's status and version of the package, tab-separated, or nothing when it has none.
+cloudwatch_package() {
+  dpkg-query -W -f '${Status}\t${Version}\n' amazon-cloudwatch-agent 2>/dev/null || true
+}
+
+# The step: prints its Installed: line and returns 0, or prints its warning and returns 1.
+install_cloudwatch() {
+  local config="$script_dir/cloudwatch-agent.json" tab=$'\t' pinned found state arch sha url deb
+  local actual enabled active applied=no running=yes rc=0
+  pinned="install ok installed${tab}$cloudwatch_deb_version"
+  # The three readings, each taken every time, in this order.
+  found=$(cloudwatch_package)
+  if cmp -s "$cloudwatch_record" "$config"; then applied=yes; fi
+  if ! systemctl is-enabled --quiet "$cloudwatch_unit"; then running=no; fi
+  if ! systemctl is-active --quiet "$cloudwatch_unit"; then running=no; fi
+  if [ "$found" = "$pinned" ]; then
+    if [ "$applied" = yes ] && [ "$running" = yes ]; then
+      echo "Installed: CloudWatch agent $cloudwatch_version sends memory and disk to CWAgent every 60 seconds (already there)"
+      return 0
+    fi
+    state="config applied"
+  else
+    case $found in
+      "install ok installed$tab"*) state="replaced ${found#*"$tab"}" ;;
+      *) state="installed" ;;
+    esac
+    arch=$(dpkg --print-architecture 2>/dev/null) || arch=""
+    case $arch in
+      arm64) sha=$cloudwatch_sha256_arm64 ;;
+      amd64) sha=$cloudwatch_sha256_amd64 ;;
+      *)
+        cloudwatch_warn "no pinned package for architecture $arch"
+        return 1
+        ;;
+    esac
+    url=$cloudwatch_base/ubuntu/$arch/$cloudwatch_version/amazon-cloudwatch-agent.deb
+    cloudwatch_dir=$(mktemp -d) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      cloudwatch_dir=""
+      cloudwatch_warn "$url could not be downloaded (mktemp exited $rc)"
+      return 1
+    fi
+    deb=$cloudwatch_dir/amazon-cloudwatch-agent.deb
+    curl -fsSL --proto =https --tlsv1.2 --connect-timeout 20 --max-time 600 -o "$deb" "$url" \
+      </dev/null 2>/dev/null || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      cloudwatch_warn "$url could not be downloaded (curl exited $rc)"
+      return 1
+    fi
+    # The hash is checked before anything installs; nothing below runs on a mismatch.
+    actual=$(sha256sum "$deb" 2>/dev/null) || actual=""
+    actual=${actual%% *}
+    if [ "$actual" != "$sha" ]; then
+      cloudwatch_warn "amazon-cloudwatch-agent.deb from $url has SHA-256 $actual, not the pinned $sha; it was removed and nothing was installed"
+      return 1
+    fi
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades \
+      -o DPkg::Lock::Timeout=300 "$deb" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      cloudwatch_warn "apt-get exited $rc installing amazon-cloudwatch-agent $cloudwatch_version"
+      return 1
+    fi
+  fi
+  timeout -k 10 120 amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c "file:$config" -s \
+    </dev/null >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0) ;;
+    124 | 137)
+      cloudwatch_warn "amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 120 seconds and was stopped"
+      return 1
+      ;;
+    *)
+      cloudwatch_warn "amazon-cloudwatch-agent-ctl exited $rc applying cloudwatch-agent.json"
+      return 1
+      ;;
+  esac
+  install -D -m 0644 "$config" "$cloudwatch_record" 2>/dev/null || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    cloudwatch_warn "$cloudwatch_record_name could not be written (install exited $rc)"
+    return 1
+  fi
+  # The check after it: the package as pinned, and the unit enabled and active.
+  found=$(cloudwatch_package)
+  if [ "$found" != "$pinned" ]; then
+    found=${found/"$tab"/ }
+    cloudwatch_warn "after the install, amazon-cloudwatch-agent is '${found:-not installed}' where 'install ok installed $cloudwatch_deb_version' was expected"
+    return 1
+  fi
+  enabled=$(systemctl is-enabled "$cloudwatch_unit" 2>/dev/null) || true
+  active=$(systemctl is-active "$cloudwatch_unit" 2>/dev/null) || true
+  if [ "$enabled" != enabled ] || [ "$active" != active ]; then
+    cloudwatch_warn "after the install, $cloudwatch_unit is '$enabled $active' where 'enabled active' was expected"
+    return 1
+  fi
+  echo "Installed: CloudWatch agent $cloudwatch_version sends memory and disk to CWAgent every 60 seconds ($state)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+cloudwatch_step() {
+  install_cloudwatch || true
+}
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
+  exit 0
+fi
+if [ "$install_only" = cloudwatch ]; then
+  cloudwatch_step
   exit 0
 fi
 
@@ -227,6 +388,12 @@ fi
 echo "Installed: SSH trusts the agentspace CA ($(ssh-keygen -l -f "$ca_pub" | cut -d' ' -f2)), root login closed"
 echo "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
 echo "Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)"
+
+# The CloudWatch agent (D120): after the SSH steps, so a failed SSH step never reaches it, and
+# before this sync starts this boot's patch run, so that start never races it for the dpkg lock;
+# a patch run already under way, or cloud-init, is waited for by apt-get's lock timeout. Its
+# failure is a warning, never this script's exit status (P4).
+cloudwatch_step
 
 # Start this boot's patch run if it has not finished (D61's change, #0163): a host whose first
 # boot came before sync installed the patch service has had no patch run, and sync waits for the
