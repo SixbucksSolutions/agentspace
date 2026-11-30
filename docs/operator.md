@@ -3993,6 +3993,37 @@ SSM       <ssm>
 - **`<ssm>`** is `online` when the instance is running and Session Manager reports its agent
   `Online`, `not yet` when it is running and not online, and `-` in every other state.
 
+**An instance that is going away, its root volume already detached, is reported, not failed**
+(#0278; dev lead's pin T02-S03-P1 of v1.0-T02). While an instance is `shutting-down` or
+`terminated`, EC2 can answer with no root volume: no `BlockDeviceMappings` element whose
+`DeviceName` is the `RootDeviceName`, or one with no `Ebs.VolumeId`, an empty or missing
+`BlockDeviceMappings` included. **For such an answer `status` MUST print the same five lines, with
+`Disk      -` in place of the size and volume, and MUST NOT fail:**
+
+```
+Instance  <id>
+State     terminated
+Type      <type>
+Disk      -
+SSM       -
+```
+
+- **`Disk` is the label padded to 10 characters, then `-`**, with no size and no volume ID.
+  `Instance`, `State` and `Type` print as they do for any instance, and `SSM` is `-`, as for every
+  state that is not `running`.
+- **No `ec2 describe-volumes` call is made for it**, since there is no volume to ask about.
+- **This holds for `status`, `status -Host <project>` and `status -All` alike.** Under `-All` the
+  host's `Leases` line, and a `Guard` line where one applies, follow as for any host, and the host
+  MUST NOT count as failed, so `status -All` exits 0 when every other host reads ([status
+  -All](#status--all)).
+- **In every other state (`pending`, `running`, `stopping`, `stopped`) a missing root volume MUST
+  stay a failure**, with the message it had before #0278,
+  `agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId.`
+  ([Calls by command](#calls-by-command)), since an instance that is not going away always has its
+  root volume. So does a missing `RootDeviceName`, in any state.
+- **`grow` is not changed by it**: it needs the root volume in every state, and a missing one fails
+  it with the same message ([grow](#grow)).
+
 **`status` never starts a host.** **Stdout:** nothing. **Exit codes:** 0 and 1. **The five
 lines print only once every call they need has succeeded** (architect, 2026-11-19, for
 E0.06-T04-S02): a failed call prints its failure line alone, never a partial report before it.
@@ -8320,7 +8351,9 @@ logged with `step=instance` ([guard](#guard), step 6); a running host's missing 
 it whether or not a live lease explains the host. When no element
 of `BlockDeviceMappings` has the `RootDeviceName`, or it has no `Ebs.VolumeId`, `<member>` is
 `Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId` (architect, 2026-11-19, for
-E0.06-T03-S01).
+E0.06-T03-S01). **The one exception is `status`'s read of an instance that is `shutting-down` or
+`terminated`**: a missing root volume there is reported as `Disk      -` and fails nothing
+([status](#status); #0278, dev lead's pin T02-S03-P1 of v1.0-T02).
 
 **The same form holds for every call's members, with these exceptions** (architect, 2026-11-19,
 for E0.06-T01-S03):
