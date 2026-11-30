@@ -37,6 +37,7 @@ state file's own format.
 """
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -823,6 +824,55 @@ class CloudWatchAgentOnly(IdleCheckBase):
         out = self.agent_check(6, 70)
         self.assertEqual((self.check_lines(out), self.poweroffs()),
                          (["Active: CPU work: 6 s since last check"], []))
+
+
+
+# E1.0-T01-S03 (#0302; D127, part 3; pin 9 and R3's A1): the idle check reads nothing about memory
+# or swap, so a host with a swap file on reads idle as before. Each word is matched whole, so a
+# word that only contains one, such as "freed" or "freeze", is not a match.
+MEMORY_WORDS = (r"/proc/swaps\b", r"/proc/meminfo\b", r"\bswapon\b", r"\bSwap\b",
+                r"\bswappiness\b", r"\bfree\b")
+
+
+def memory_words_in(text):
+    """Each (pattern, line number) at which a line of `text` holds a whole memory or swap word."""
+    found = []
+    for number, line in enumerate(text.split("\n"), 1):
+        for word in MEMORY_WORDS:
+            if re.search(word, line):
+                found.append((word, number))
+    return found
+
+
+class NoMemoryOrSwap(unittest.TestCase):
+    """The idle check names none of /proc/swaps, /proc/meminfo, swapon, Swap, swappiness or free."""
+
+    def test_the_idle_check_names_no_memory_or_swap_word(self):
+        # Plant: S-IDLE (the check made to read memory or swap, `free -m` added to it).
+        with open(SCRIPT, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertEqual(memory_words_in(text), [])
+
+    def test_the_scan_finds_a_planted_line_for_each_word(self):
+        # Proof of the scan: each planted line is found by the word it holds.
+        planted = {
+            r"/proc/swaps\b": "swaps=$(cat /proc/swaps)",
+            r"/proc/meminfo\b": "awk '/^MemAvailable/ {print $2}' /proc/meminfo",
+            r"\bswapon\b": "swapon --show --noheadings",
+            r"\bSwap\b": "grep -c Swap /var/log/x",
+            r"\bswappiness\b": "sysctl -n vm.swappiness",
+            r"\bfree\b": "free -m | head -n 2",
+        }
+        self.assertEqual({word: [w for w, _ in memory_words_in(line)]
+                          for word, line in planted.items()},
+                         {word: [word] for word in planted})
+
+    def test_the_scan_passes_planted_near_misses(self):
+        # Proof of the scan: a line that only contains a word is not a match.
+        near = ["# The descriptor was freed", "# Freeze the clock", "freely=1", "unfree", "freed",
+                "cat /proc/swaps2", "cat /proc/meminfo2", "swapons", "Swapfile", "Swapping",
+                "swappinesses", "# Freed memory is not read here"]
+        self.assertEqual([memory_words_in(line) for line in near], [[]] * len(near))
 
 
 if __name__ == "__main__":

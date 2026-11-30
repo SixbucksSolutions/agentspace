@@ -36,6 +36,16 @@ starts the rest, so the ctl's call is asserted with its `timeout -k 10 120` pref
 amended, P4's bound), and answers 124 or 137 when a case asks, as timeout does when the limit runs
 out. Nothing is fetched, installed or started. Each case names, in a comment, the
 plants of target\\runs\\linux\\plants it is meant to fail on.
+
+The swap file step (E1.0-T01-S03, #0302; D127, part 3; the architect's pins 1 to 11 and ruling R3)
+is tested by the classes from SwapBase on. Its seam is AGENTSPACE_INSTALL_ONLY=swap, which runs that
+step alone and exits 0 whatever it did, and AGENTSPACE_SWAP_ROOT, a folder put before the step's
+four paths. The swap programs it starts (df, fallocate, mkswap, swapon, swapoff, timeout, systemctl
+and sysctl) are stand-ins first on PATH, each recording its call to the stand-in folder's `calls`
+file and refusing any path outside the swap root; stat, chmod, rm, cmp and install are the real ones
+on the throwaway tree, apart from a stat stand-in that answers 0 for an owner where R3's A2 needs a
+file root owns. The swap classes skip as root. Each case names, in a comment, the plants of the
+story's S- table that it is meant to fail on.
 """
 
 import json
@@ -1246,13 +1256,14 @@ class CloudWatchSeam(CloudWatchBase):
         self.step()
         self.assertEqual((os.listdir(self.cwd), os.listdir(self.home)), ([], []))
 
-    def test_any_other_value_is_refused_naming_both_steps(self):
-        # Plant: L-SEAM-REFUSAL (the refusal's text not updated).
+    def test_any_other_value_is_refused_naming_every_step(self):
+        # Plants: L-SEAM-REFUSAL (the refusal's text not updated), S-SEAM-REFUSAL (the text not
+        # naming swap, E1.0-T01-S03).
         code, out, err = self.run_step(only="sshd")
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment and cloudwatch"], []))
+                     "ones it takes are environment, cloudwatch and swap"], []))
 
 
 def script_text():
@@ -1509,8 +1520,9 @@ class CloudWatchScript(unittest.TestCase):
                          [True, True, True])
 
     def test_no_file_sync_installs_or_runs_sets_the_seam_variables(self):
-        # Plant: L-D63. D63: no unit, script or file that sync installs or runs sets a seam.
-        names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD")
+        # Plants: L-D63, S-D63 (a file that sync installs naming AGENTSPACE_SWAP_ROOT). D63: no
+        # unit, script or file that sync installs or runs sets a seam.
+        names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT")
         found = []
         for path in seam_scan_files():
             with open(path, encoding="utf-8", errors="replace") as fh:
@@ -1526,6 +1538,1356 @@ class CloudWatchScript(unittest.TestCase):
                           "box/system/install.sh" in files,
                           any(f.startswith("crates/agentspace-sync/src/") for f in files)],
                          [True, True, False, True])
+
+
+
+# The swap file step (E1.0-T01-S03, #0302; D127, part 3). Every expected value below is written from
+# the architect's pins 1 to 11 and ruling R3 and from operator.md ("What sync installs"), never from
+# the script's code. The step is driven as a subprocess under AGENTSPACE_INSTALL_ONLY=swap and
+# AGENTSPACE_SWAP_ROOT, which puts a throwaway folder before the step's four paths. The classes that
+# run it skip as root, as WithNoSeam does: no case touches the host's real swap, disk or /etc, and
+# every stand-in that takes a path refuses one outside the case's folder.
+
+GIB = 1 << 30
+SW_PIN = 2 * GIB
+SW_UNIT = "swapfile.swap"
+SW_SYSTEM_DIR = os.path.join(REPO, "box", "system")
+SW_STAGED_UNIT = os.path.join(SW_SYSTEM_DIR, "swapfile.swap")
+SW_STAGED_CONF = os.path.join(SW_SYSTEM_DIR, "60-agentspace-swap.conf")
+SW_HEADER_LINE = ("# Installed by agentspace-operator sync (box/system/install.sh, D127); every "
+                  "sync puts it back.\n")
+SW_UNIT_BYTES = (SW_HEADER_LINE + "[Unit]\nDescription=agentspace swap file (D127)\n\n[Swap]\n"
+                 "What=/swapfile\n\n[Install]\nWantedBy=swap.target\n").encode()
+SW_CONF_BYTES = (SW_HEADER_LINE + "vm.swappiness = 10\n").encode()
+SW_PROC_HEADER = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
+SW_DF_HEADER = "         Used         Avail"
+
+
+def sw_installed(state):
+    return ("Installed: a 2 GiB swap file at /swapfile, on at every boot, swappiness 10 (%s)"
+            % state)
+
+
+def sw_warning(reason):
+    return ("install.sh: warning: the swap file is not as pinned: %s; the host is usable, and "
+            "the next sync tries again" % reason)
+
+
+def sw_over(percent):
+    return ("the root filesystem would be %d%% used with the swap file, past the 80%% grow "
+            "line, so nothing was made; grow the root volume and sync again" % percent)
+
+
+# The calls, as the stand-ins record them: the program's name, then each argument.
+CALL_SW_ENABLED_Q = ("systemctl", "is-enabled", "--quiet", SW_UNIT)
+CALL_SW_SYSCTL_N = ("sysctl", "-n", "vm.swappiness")
+SW_READINGS = [CALL_SW_ENABLED_Q, CALL_SW_SYSCTL_N]
+CALL_SW_DF = ("df", "-B1", "--output=used,avail", "/")
+CALL_SW_RELOAD = ("systemctl", "daemon-reload")
+CALL_SW_ENABLE = ("systemctl", "enable", "--quiet", SW_UNIT)
+CALL_SW_SYSCTL_W = ("sysctl", "-q", "-w", "vm.swappiness=10")
+SW_CHECK = [("systemctl", "is-enabled", SW_UNIT), CALL_SW_SYSCTL_N]
+
+
+def sw_making(path):
+    """The making as operator.md gives it: fallocate, mkswap and swapon, each as timeout starts it
+    where it is bounded, and chmod, which is a real program and records nothing."""
+    return [("timeout", "-k", "10", "60", "fallocate", "-l", str(SW_PIN), path),
+            ("fallocate", "-l", str(SW_PIN), path),
+            ("timeout", "-k", "10", "60", "mkswap", path),
+            ("mkswap", path),
+            ("swapon", path)]
+
+
+def sw_unswap(path):
+    return [("timeout", "-k", "10", "60", "swapoff", path), ("swapoff", path)]
+
+
+def sw_stat_calls(path):
+    """The calls the stat stand-in records: the size and mode, and the owner of a file not listed."""
+    return ("stat", "-c", "%s %a", "--", path), ("stat", "-c", "%u", "--", path)
+
+
+# The stand-ins. Each appends its call to `calls` in its own folder, answers from files there, and
+# prints on the stream the real program prints to. Each that takes a path refuses one outside the
+# swap root (`swap-root`), as the real program refuses a path it may not use.
+SW_HEAD = r"""#!/bin/bash
+d="$(cd "$(dirname "$0")" && pwd)"
+record() { { printf '%s' "$1"; shift; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/calls"; }
+root="$(cat "$d/swap-root")"
+inside() { case "$1" in "$root"/*) return 0 ;; esac; return 1; }
+"""
+
+SW_STANDINS = {
+    # Prints its header, then the `df-line` file's line, or `df-with`'s while the swap file is still
+    # there, so a case can show that a file was removed before df was read. `df-exit` fails it.
+    "df": r"""record df "$@"
+if [ "$*" != "-B1 --output=used,avail /" ]; then echo "df: the stand-in takes -B1 --output=used,avail / alone" >&2; exit 2; fi
+if [ -e "$d/df-exit" ]; then
+  echo "df: cannot read table of mounted file systems: No such file or directory" >&2
+  exit "$(cat "$d/df-exit")"
+fi
+echo "         Used         Avail"
+if [ -e "$d/df-with" ] && [ -e "$root/swapfile" ]; then cat "$d/df-with"; else cat "$d/df-line"; fi
+""",
+    # Makes a sparse file of the length with truncate. `fallocate-exit` leaves an empty file, as the
+    # real one creates the file before it fails, and fails; `fallocate-makes-nothing` exits 0 and
+    # makes no file.
+    "fallocate": r"""record fallocate "$@"
+if [ "$1" != -l ] || [ $# -ne 3 ]; then echo "fallocate: the stand-in takes -l <length> <path> alone" >&2; exit 2; fi
+if ! inside "$3"; then echo "fallocate: cannot open $3: Permission denied" >&2; exit 1; fi
+if [ -e "$d/fallocate-exit" ]; then
+  : > "$3"
+  echo "fallocate: fallocate failed: No space left on device" >&2
+  exit "$(cat "$d/fallocate-exit")"
+fi
+if [ -e "$d/fallocate-makes-nothing" ]; then exit 0; fi
+truncate -s "$2" "$3"
+""",
+    # Records the path in `mkswapped` and prints the real program's two lines, or exits `mkswap-exit`.
+    "mkswap": r"""record mkswap "$@"
+if [ $# -ne 1 ]; then echo "mkswap: the stand-in takes a path alone" >&2; exit 2; fi
+if ! inside "$1"; then echo "mkswap: cannot open $1: Permission denied" >&2; exit 1; fi
+if [ ! -f "$1" ]; then echo "mkswap: cannot open $1: No such file or directory" >&2; exit 1; fi
+if [ -e "$d/mkswap-exit" ]; then
+  echo "mkswap: $1: warning: the stand-in was told to fail" >&2
+  exit "$(cat "$d/mkswap-exit")"
+fi
+echo "$1" >> "$d/mkswapped"
+echo "Setting up swapspace version 1, size = 2 GiB (2147479552 bytes)"
+echo "no label, UUID=00000000-0000-0000-0000-000000000000"
+""",
+    # Refuses a path outside the root, a missing one, one mkswap did not set up, and one already
+    # listed (as the kernel does); `swapon-exit` fails it. On success it lists the path in the
+    # root's proc/swaps unless the folder holds `swapon-no-list`; `swapon-removes-file` and
+    # `swapon-removes-proc` then take the file, or proc/swaps, away.
+    "swapon": r"""record swapon "$@"
+if [ $# -ne 1 ]; then echo "swapon: the stand-in takes a path alone" >&2; exit 2; fi
+if ! inside "$1"; then echo "swapon: cannot open $1: Permission denied" >&2; exit 1; fi
+if [ ! -f "$1" ]; then echo "swapon: cannot open $1: No such file or directory" >&2; exit 255; fi
+if ! grep -qxF -- "$1" "$d/mkswapped" 2>/dev/null; then echo "swapon: $1: read swap header failed" >&2; exit 255; fi
+proc="$root/proc/swaps"
+if awk -v p="$1" 'NR > 1 && $1 == p && $2 != "(deleted)" { f = 1 } END { exit !f }' "$proc"; then
+  echo "swapon: $1: swapon failed: Device or resource busy" >&2
+  exit 255
+fi
+if [ -e "$d/swapon-exit" ]; then
+  echo "swapon: $1: swapon failed: Invalid argument" >&2
+  exit "$(cat "$d/swapon-exit")"
+fi
+if [ ! -e "$d/swapon-no-list" ]; then printf '%s\tfile\t2097148\t0\t-2\n' "$1" >> "$proc"; fi
+if [ -e "$d/swapon-removes-file" ]; then rm -f -- "$1"; fi
+if [ -e "$d/swapon-removes-proc" ]; then rm -f -- "$proc"; fi
+exit 0
+""",
+    # Takes the path's line out of the root's proc/swaps, or every line for -a. It refuses a file
+    # that is gone, as the real one does; `swapoff-exit` fails it.
+    "swapoff": r"""record swapoff "$@"
+proc="$root/proc/swaps"
+if [ "$*" = "-a" ]; then
+  head -n 1 "$proc" > "$proc.new" && mv -f "$proc.new" "$proc"
+  exit 0
+fi
+if [ $# -ne 1 ]; then echo "swapoff: the stand-in takes a path or -a alone" >&2; exit 2; fi
+if ! inside "$1"; then echo "swapoff: cannot open $1: Permission denied" >&2; exit 1; fi
+if [ ! -f "$1" ]; then echo "swapoff: $1: swapoff failed: No such file or directory" >&2; exit 255; fi
+if [ -e "$d/swapoff-exit" ]; then
+  echo "swapoff: $1: swapoff failed: Cannot allocate memory" >&2
+  exit "$(cat "$d/swapoff-exit")"
+fi
+awk -v p="$1" 'NR == 1 || $1 != p' "$proc" > "$proc.new" && mv -f "$proc.new" "$proc"
+""",
+    # The CloudWatch stand-in's, with one more file: `timeout-exit-<program>` replaces the status of
+    # that program alone, and `timeout-exit` that of any. Like the real one, it prints nothing.
+    "timeout": r"""record timeout "$@"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -k | -s) if [ $# -lt 3 ]; then break; fi; shift 2 ;;
+    --*) shift ;;
+    *) break ;;
+  esac
+done
+if [ $# -lt 2 ]; then echo "timeout: the stand-in takes a duration and a command" >&2; exit 125; fi
+shift
+prog=$(basename "$1")
+code=0
+"$@" || code=$?
+if [ -e "$d/timeout-exit-$prog" ]; then code=$(cat "$d/timeout-exit-$prog")
+elif [ -e "$d/timeout-exit" ]; then code=$(cat "$d/timeout-exit"); fi
+exit "$code"
+""",
+    # is-enabled answers from `swap-enabled`; enable makes it unless `enable-no-effect`; `enable-exit`
+    # and `daemon-reload-exit` fail those verbs. Any unit but swapfile.swap is refused.
+    "systemctl": r"""record systemctl "$@"
+quiet=0
+verb=""
+unit=""
+for a in "$@"; do
+  case "$a" in --quiet) quiet=1 ;; -*) ;; *) if [ -z "$verb" ]; then verb=$a; else unit=$a; fi ;; esac
+done
+case "$verb" in
+  is-enabled)
+    if [ "$unit" != swapfile.swap ]; then echo "Failed to get unit file state for $unit: No such file or directory" >&2; exit 1; fi
+    if [ -e "$d/swap-enabled" ]; then [ "$quiet" = 1 ] || echo enabled; exit 0; fi
+    [ "$quiet" = 1 ] || echo disabled
+    exit 1 ;;
+  enable)
+    if [ "$unit" != swapfile.swap ]; then echo "Failed to enable unit: Unit file $unit does not exist." >&2; exit 1; fi
+    if [ -e "$d/enable-exit" ]; then echo "Failed to enable unit: Access denied" >&2; exit "$(cat "$d/enable-exit")"; fi
+    if [ ! -e "$d/enable-no-effect" ]; then : > "$d/swap-enabled"; fi
+    exit 0 ;;
+  daemon-reload)
+    if [ -e "$d/daemon-reload-exit" ]; then echo "Failed to reload daemon: Access denied" >&2; exit "$(cat "$d/daemon-reload-exit")"; fi
+    exit 0 ;;
+esac
+echo "systemctl: the stand-in takes is-enabled, enable and daemon-reload alone" >&2
+exit 2
+""",
+    # -n vm.swappiness prints the `swappiness` file (60 without one); -q -w vm.swappiness=10 writes
+    # 10 to it, unless the folder holds `sysctl-exit` (which fails it) or `sysctl-no-effect`.
+    "sysctl": r"""record sysctl "$@"
+case "$*" in
+  "-n vm.swappiness")
+    if [ -e "$d/swappiness" ]; then cat "$d/swappiness"; else echo 60; fi
+    exit 0 ;;
+  "-q -w vm.swappiness=10")
+    if [ -e "$d/sysctl-exit" ]; then
+      echo "sysctl: setting key \"vm.swappiness\": Operation not permitted" >&2
+      exit "$(cat "$d/sysctl-exit")"
+    fi
+    if [ ! -e "$d/sysctl-no-effect" ]; then echo 10 > "$d/swappiness"; fi
+    exit 0 ;;
+esac
+echo "sysctl: the stand-in takes -n vm.swappiness or -q -w vm.swappiness=10 alone" >&2
+exit 2
+""",
+}
+
+# The one stand-in for a real program, put first on PATH only where R3's A2 needs a file owned by
+# root, which a test running as another user cannot make: `stat -c %u` answers 0 for a path inside
+# the root, and `stat-exit` and `stat-owner-exit` fail the size read and the owner read. It records
+# to `stat-calls`, not `calls`, and passes every other call to the real stat.
+SW_STAT_STANDIN = SW_HEAD + r"""{ printf 'stat'; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/stat-calls"
+path=""
+for a in "$@"; do path=$a; done
+if ! inside "$path"; then echo "stat: cannot statx '$path': Permission denied" >&2; exit 1; fi
+case "$*" in
+  "-c %u -- "*)
+    if [ -e "$d/stat-owner-exit" ]; then echo "stat: cannot statx '$path': Input/output error" >&2; exit "$(cat "$d/stat-owner-exit")"; fi
+    echo 0
+    exit 0 ;;
+  "-c %s %a -- "*)
+    if [ -e "$d/stat-exit" ]; then echo "stat: cannot statx '$path': Input/output error" >&2; exit "$(cat "$d/stat-exit")"; fi ;;
+esac
+command -p stat "$@"
+exit $?
+"""
+
+# The one stand-in for chmod, put first on PATH only where a case needs the in-place chmod of a
+# listed file to fail, which the real chmod does not do on a file the test owns. It takes `0600
+# <path>` alone, refuses a path outside the swap root, prints on stderr as the real chmod does, and
+# fails with the status in `chmod-exit`.
+SW_CHMOD_STANDIN = SW_HEAD + r"""record chmod "$@"
+if [ $# -ne 2 ] || [ "$1" != 0600 ]; then echo "chmod: the stand-in takes 0600 <path> alone" >&2; exit 2; fi
+if ! inside "$2"; then echo "chmod: cannot access '$2': Permission denied" >&2; exit 1; fi
+echo "chmod: changing permissions of '$2': Operation not permitted" >&2
+exit "$(cat "$d/chmod-exit")"
+"""
+
+
+class SwapBase(unittest.TestCase):
+    """A throwaway tree: the script and the two files it stages, the stand-ins, the swap root with
+    its proc, systemd and sysctl.d folders, a working directory, a home and a temp folder. It starts
+    as a host with no swap, no unit, no sysctl file, swappiness 60 and a roomy root disk (4 GiB used
+    and 16 GiB available), whose stand-ins make the file a stand-in swapon lists."""
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real "
+                          "swap and /etc")
+        self.root = tempfile.mkdtemp(prefix="install-swap-test-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.system = os.path.join(self.root, "system")
+        self.stubs = os.path.join(self.root, "stubs")
+        self.sroot = os.path.join(self.root, "sroot")
+        self.cwd = os.path.join(self.root, "cwd")
+        self.home = os.path.join(self.root, "home")
+        self.tmp = os.path.join(self.root, "tmp")
+        for d in (self.system, self.stubs, self.sroot, self.cwd, self.home, self.tmp):
+            os.mkdir(d)
+        self.proc_dir = os.path.join(self.sroot, "proc")
+        self.systemd_dir = os.path.join(self.sroot, "etc", "systemd", "system")
+        self.sysctl_dir = os.path.join(self.sroot, "etc", "sysctl.d")
+        for d in (self.proc_dir, self.systemd_dir, self.sysctl_dir):
+            os.makedirs(d)
+        # Runs before the tree is removed (last in, first out): a case may have made a folder
+        # read-only.
+        self.addCleanup(os.chmod, self.sroot, 0o755)
+        self.swapfile = os.path.join(self.sroot, "swapfile")
+        self.proc = os.path.join(self.proc_dir, "swaps")
+        self.unit = os.path.join(self.systemd_dir, "swapfile.swap")
+        self.conf = os.path.join(self.sysctl_dir, "60-agentspace-swap.conf")
+        self.script = os.path.join(self.system, "install.sh")
+        shutil.copyfile(SCRIPT, self.script)
+        shutil.copyfile(SW_STAGED_UNIT, os.path.join(self.system, "swapfile.swap"))
+        shutil.copyfile(SW_STAGED_CONF, os.path.join(self.system, "60-agentspace-swap.conf"))
+        for name, body in SW_STANDINS.items():
+            self.put_program(name, SW_HEAD + body)
+        self.stub_file("swap-root", self.sroot)
+        with open(self.proc, "w") as fh:
+            fh.write(SW_PROC_HEADER)
+        self.set_df(4 * GIB, 16 * GIB)
+
+    # Scenario helpers.
+    def put_program(self, name, text):
+        p = os.path.join(self.stubs, name)
+        with open(p, "w") as fh:
+            fh.write(text)
+        os.chmod(p, 0o755)
+
+    def stat_standin(self):
+        """Puts the stat stand-in first on PATH: files read as owned by root (R3, A2)."""
+        self.put_program("stat", SW_STAT_STANDIN)
+
+    def chmod_standin(self, status):
+        """Puts the chmod stand-in first on PATH: it fails with this status."""
+        self.put_program("chmod", SW_CHMOD_STANDIN)
+        self.stub_file("chmod-exit", "%d\n" % status)
+
+    def stub_file(self, name, data=""):
+        with open(os.path.join(self.stubs, name), "w") as fh:
+            fh.write(data)
+
+    def set_df(self, used, avail, name="df-line"):
+        self.stub_file(name, "%d %d\n" % (used, avail))
+
+    def put_swapfile(self, size=SW_PIN, mode=0o600, listed=True, stale=False):
+        with open(self.swapfile, "wb") as fh:
+            if stale:
+                fh.write(b"STALE\n")
+            fh.truncate(size)
+        os.chmod(self.swapfile, mode)
+        if listed:
+            self.list_swap(self.swapfile)
+
+    def list_swap(self, path, kind="file", name=None):
+        with open(self.proc, "a") as fh:
+            fh.write("%s\t%s\t2097148\t0\t-2\n" % (name or path, kind))
+
+    def put_unit_and_conf(self, unit=True, conf=True):
+        if unit:
+            shutil.copyfile(SW_STAGED_UNIT, self.unit)
+        if conf:
+            shutil.copyfile(SW_STAGED_CONF, self.conf)
+
+    def set_swappiness(self, value):
+        self.stub_file("swappiness", "%d\n" % value)
+
+    def set_enabled(self):
+        self.stub_file("swap-enabled")
+
+    def already_there(self):
+        """The host as pinned: the file listed at 2147483648 bytes, mode 0600, the unit as shipped
+        and enabled, the sysctl file as shipped, swappiness 10."""
+        self.put_swapfile()
+        self.put_unit_and_conf()
+        self.set_enabled()
+        self.set_swappiness(10)
+
+    def age_files(self):
+        """Gives every file in the swap root an old modification time, so a rewrite shows."""
+        for d, _, files in os.walk(self.sroot):
+            for f in files:
+                os.utime(os.path.join(d, f), (1000000000, 1000000000), follow_symlinks=False)
+
+    def snapshot(self):
+        """Every file in the swap root: its path, inode, modification time, size and mode."""
+        rows = []
+        for d, _, files in os.walk(self.sroot):
+            for f in files:
+                p = os.path.join(d, f)
+                s = os.lstat(p)
+                rows.append((os.path.relpath(p, self.sroot), s.st_ino, s.st_mtime_ns, s.st_size,
+                             stat.S_IMODE(s.st_mode)))
+        return sorted(rows)
+
+    def read_bytes(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def proc_lines(self):
+        with open(self.proc) as fh:
+            return [ln.rstrip("\n") for ln in fh.readlines()[1:]]
+
+    def _recorded(self, name):
+        p = os.path.join(self.stubs, name)
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return [tuple(ln.rstrip("\n").split("\t")) for ln in fh if ln.strip()]
+
+    def calls(self):
+        return self._recorded("calls")
+
+    def stat_calls(self):
+        return self._recorded("stat-calls")
+
+    def forget_calls(self):
+        p = os.path.join(self.stubs, "calls")
+        if os.path.exists(p):
+            os.remove(p)
+
+    def fresh_calls(self, check=True):
+        """Every call of a host with none, in order: the readings, df, the making, the unit, the
+        sysctl file and the checks after it."""
+        return (SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
+                + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W] + (SW_CHECK if check else []))
+
+    def run_step(self, only="swap"):
+        env = {
+            "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": only,
+            "AGENTSPACE_SWAP_ROOT": self.sroot,
+        }
+        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+    def step(self):
+        """Runs the step under the seam, which MUST exit 0 whatever the step did (P4)."""
+        code, out, err = self.run_step()
+        self.assertEqual(code, 0, "The seam's run MUST exit 0 whatever the step did")
+        return out, err
+
+    def outcome(self):
+        """Stdout, stderr's lines and the calls, for one assertion on what the step did."""
+        out, err = self.step()
+        return out, err.splitlines(), self.calls()
+
+    def warned(self, reason, calls):
+        """What a failure MUST be: no stdout, the one warning alone on stderr, and these calls."""
+        return ("", [sw_warning(reason)], calls)
+
+
+class SwapFresh(SwapBase):
+    """A host with no swap file: made at the pin, on, enabled at boot, with swappiness 10."""
+
+    def test_every_call_exactly_in_order(self):
+        # Plants: S-NONE, S-SIZE, S-SIZE-4G, S-UNIT, S-UNIT-ENABLE, S-SYSCTL, S-BOUND, S-BOUND-MKSWAP,
+        # S-BOUND-SWAPON, S-BOUND-LIMIT, S-BARE, S-MODE, S-CHECK, S-ROOT, S-DISK-DENOM.
+        self.step()
+        self.assertEqual(self.calls(), self.fresh_calls())
+
+    def test_the_file_is_listed_at_the_pin(self):
+        # Plants: S-NONE, S-SIZE, S-ROOT.
+        self.step()
+        self.assertEqual((os.stat(self.swapfile).st_size, self.proc_lines()),
+                         (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_the_file_is_0600(self):
+        # Plants: S-NONE, S-MODE.
+        self.step()
+        self.assertEqual(stat.S_IMODE(os.stat(self.swapfile).st_mode), 0o600)
+
+    def test_prints_made_alone(self):
+        # Plants: S-NONE, S-QUIET, S-MODE, S-SYSCTL, S-UNIT-ENABLE, S-ROOT.
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("made")], ""))
+
+    def test_swappiness_is_set(self):
+        # Plants: S-NONE, S-SYSCTL.
+        self.step()
+        self.assertEqual(self.read_bytes(os.path.join(self.stubs, "swappiness")), b"10\n")
+
+    def test_the_unit_is_installed_as_shipped(self):
+        # Plants: S-NONE, S-UNIT, S-ROOT.
+        self.step()
+        self.assertEqual(self.read_bytes(self.unit), SW_UNIT_BYTES)
+
+    def test_the_sysctl_file_is_installed_as_shipped(self):
+        # Plants: S-NONE, S-CONF, S-ROOT.
+        self.step()
+        self.assertEqual(self.read_bytes(self.conf), SW_CONF_BYTES)
+
+    def test_the_unit_and_the_sysctl_file_are_mode_0644(self):
+        # Plants: S-NONE, S-INSTALL-MODE.
+        self.step()
+        self.assertEqual((stat.S_IMODE(os.stat(self.unit).st_mode),
+                          stat.S_IMODE(os.stat(self.conf).st_mode)), (0o644, 0o644))
+
+    def test_the_unit_is_enabled(self):
+        # Plants: S-NONE, S-UNIT-ENABLE.
+        self.step()
+        self.assertTrue(os.path.exists(os.path.join(self.stubs, "swap-enabled")))
+
+    def test_the_tree_holds_the_four_files_and_nothing_else(self):
+        # Plants: S-NONE, S-ROOT.
+        self.step()
+        found = sorted(os.path.relpath(os.path.join(d, f), self.root)
+                       for d, _, files in os.walk(self.root) for f in files
+                       if not d.startswith(self.stubs))
+        self.assertEqual(found, sorted([
+            os.path.join("system", "install.sh"),
+            os.path.join("system", "swapfile.swap"),
+            os.path.join("system", "60-agentspace-swap.conf"),
+            os.path.join("sroot", "swapfile"),
+            os.path.join("sroot", "proc", "swaps"),
+            os.path.join("sroot", "etc", "systemd", "system", "swapfile.swap"),
+            os.path.join("sroot", "etc", "sysctl.d", "60-agentspace-swap.conf")]))
+
+class SwapAlreadyThere(SwapBase):
+    """The file listed at 2147483648 bytes and mode 0600, the unit as shipped and enabled, the
+    sysctl file as shipped, swappiness 10: the step reads and changes nothing."""
+
+    def test_only_the_readings_are_taken(self):
+        # Plants: S-TWICE, S-DISK-ALWAYS, S-SIZE.
+        self.already_there()
+        self.step()
+        self.assertEqual(self.calls(), SW_READINGS)
+
+    def test_it_says_already_there(self):
+        # Plants: S-TWICE, S-SIZE, S-NONE.
+        self.already_there()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("already there")], ""))
+
+    def test_nothing_is_written(self):
+        # Plants: S-TWICE.
+        self.already_there()
+        self.age_files()
+        before = self.snapshot()
+        self.step()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_second_run_changes_nothing(self):
+        # Plants: S-TWICE, S-NONE, S-DISK-ALWAYS. The first run makes the file; the second reads.
+        self.step()
+        self.age_files()
+        before = self.snapshot()
+        self.forget_calls()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err, self.calls(), self.snapshot()),
+                         ([sw_installed("already there")], "", SW_READINGS, before))
+
+
+class SwapRepair(SwapBase):
+    """What the step does with what it finds at the path, in the unit and in the sysctl file."""
+
+    def test_a_0644_file_is_chmodded_in_place(self):
+        # Plants: S-MODE-INPLACE, S-MODE-READ.
+        self.already_there()
+        os.chmod(self.swapfile, 0o644)
+        ino = os.stat(self.swapfile).st_ino
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls, stat.S_IMODE(os.stat(self.swapfile).st_mode),
+                          os.stat(self.swapfile).st_ino),
+                         ([sw_installed("settings applied")], [], SW_READINGS + SW_CHECK, 0o600,
+                          ino))
+
+    def test_a_unit_not_as_shipped_is_put_right(self):
+        # Plants: S-UNIT, S-LAZY.
+        self.already_there()
+        with open(self.unit, "w") as fh:
+            fh.write("[Swap]\nWhat=/other\n")
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.unit)),
+                         ([sw_installed("settings applied")], [],
+                          SW_READINGS + [CALL_SW_RELOAD] + SW_CHECK, SW_UNIT_BYTES))
+
+    def test_a_disabled_unit_is_enabled(self):
+        # Plants: S-UNIT-ENABLE, S-LAZY.
+        self.already_there()
+        os.remove(os.path.join(self.stubs, "swap-enabled"))
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls),
+                         ([sw_installed("settings applied")], [],
+                          SW_READINGS + [CALL_SW_ENABLE] + SW_CHECK))
+
+    def test_a_sysctl_file_not_as_shipped_is_put_right(self):
+        # Plants: S-CONF, S-LAZY. Swappiness is 10, so the value is not set again.
+        self.already_there()
+        with open(self.conf, "w") as fh:
+            fh.write("vm.swappiness = 60\n")
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.conf)),
+                         ([sw_installed("settings applied")], [], SW_READINGS + SW_CHECK,
+                          SW_CONF_BYTES))
+
+    def test_a_swappiness_not_10_is_set(self):
+        # Plants: S-SYSCTL, S-LAZY.
+        self.already_there()
+        self.set_swappiness(60)
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls),
+                         ([sw_installed("settings applied")], [],
+                          SW_READINGS + [CALL_SW_SYSCTL_W] + SW_CHECK))
+
+    def test_a_sysctl_file_put_right_does_not_set_swappiness_again(self):
+        # Plant: S-SYSCTL-ALWAYS (sysctl -w run though swappiness already reads 10).
+        self.already_there()
+        os.remove(self.conf)
+        out, err, calls = self.outcome()
+        self.assertEqual(calls, SW_READINGS + SW_CHECK)
+
+    def test_a_unit_put_right_leaves_the_sysctl_file_alone(self):
+        # Plant: S-REWRITE (the sysctl file written without its cmp).
+        self.already_there()
+        os.remove(self.unit)
+        self.age_files()
+        before = [r for r in self.snapshot() if r[0].startswith(os.path.join("etc", "sysctl.d"))]
+        self.step()
+        after = [r for r in self.snapshot() if r[0].startswith(os.path.join("etc", "sysctl.d"))]
+        self.assertEqual(after, before)
+
+    def test_a_sysctl_file_put_right_leaves_the_unit_alone(self):
+        # Plant: S-REWRITE-UNIT (the unit written without its cmp, and daemon-reload run).
+        self.already_there()
+        os.remove(self.conf)
+        out, err, calls = self.outcome()
+        self.assertEqual(calls, SW_READINGS + SW_CHECK)
+
+    def test_an_unlisted_file_at_the_pin_is_made_again(self):
+        # Plants: S-STALE. A file not listed is not swap, whatever its size and mode: it is
+        # removed, so the stale bytes are gone, and made again.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6],
+                          self.proc_lines()),
+                         ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6,
+                          [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_an_unlisted_file_of_another_size_is_removed_and_made(self):
+        # Plants: S-UNLISTED-KEEP (the file left where it is: the stale bytes stay).
+        self.stat_standin()
+        self.put_swapfile(size=GIB, mode=0o644, listed=False, stale=True)
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6],
+                          os.stat(self.swapfile).st_size),
+                         ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6, SW_PIN))
+
+    def test_a_listed_file_of_another_size_is_replaced(self):
+        # Plants: S-WRONGSIZE, S-SWAPOFF, S-BOUND-SWAPOFF.
+        self.put_swapfile(size=GIB)
+        out, err, calls = self.outcome()
+        expected = (SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)
+                    + sw_making(self.swapfile)[:]
+                    + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W] + SW_CHECK)
+        self.assertEqual((out.splitlines(), err, calls, os.stat(self.swapfile).st_size,
+                          self.proc_lines()),
+                         ([sw_installed("replaced")], [], expected, SW_PIN,
+                          [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_another_swap_area_is_left_alone(self):
+        # Plant: S-OTHER (swapoff -a, which turns every area off).
+        other = [self.sroot + "/zram0\tpartition\t2097148\t0\t100",
+                 self.sroot + "/other-swap\tfile\t1024\t0\t-3"]
+        for line in other:
+            with open(self.proc, "a") as fh:
+                fh.write(line + "\n")
+        self.put_swapfile(size=GIB)
+        self.step()
+        self.assertEqual(sorted(self.proc_lines()),
+                         sorted(other + [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_replacing_with_another_swap_area_on_turns_off_the_file_alone(self):
+        # Plant: S-OTHER.
+        self.list_swap(self.sroot + "/zram0", kind="partition")
+        self.put_swapfile(size=GIB)
+        calls = self.outcome()[2]
+        self.assertEqual([c for c in calls if c[0] == "swapoff"], [("swapoff", self.swapfile)])
+
+    def test_a_swap_area_with_a_similar_name_is_not_the_file(self):
+        # Plant: S-OTHER-COUNT (a prefix of the path counted as the path).
+        self.stat_standin()
+        self.list_swap(self.swapfile + "2")
+        self.put_swapfile(listed=False)
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls),
+                         ([sw_installed("made")], [], self.fresh_calls()))
+
+    def test_a_deleted_line_does_not_list_the_file(self):
+        # Plant: S-DELETED (the type field not read). /proc/swaps prints `/swapfile (deleted)` for
+        # a file that was removed while on.
+        self.stat_standin()
+        self.list_swap(self.swapfile, name=self.swapfile + " (deleted)")
+        self.put_swapfile(listed=False)
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls),
+                         ([sw_installed("made")], [], self.fresh_calls()))
+
+    def test_a_listed_file_is_not_asked_its_owner(self):
+        # Plant: S-OWNER-LISTED (stat -c %u run for a listed file too).
+        self.stat_standin()
+        self.already_there()
+        self.step()
+        self.assertEqual(self.stat_calls(), [sw_stat_calls(self.swapfile)[0]])
+
+    def test_an_unlisted_file_is_asked_its_owner_after_its_size(self):
+        # Plant: S-FOREIGN.
+        self.stat_standin()
+        self.put_swapfile(listed=False)
+        self.step()
+        size_call, owner_call = sw_stat_calls(self.swapfile)
+        self.assertEqual(self.stat_calls(), [size_call, owner_call, size_call])
+
+
+class SwapForeign(SwapBase):
+    """R3, A2: an unlisted regular file is removed only when it is not a symlink and root owns it.
+    These cases run as another user, so the file's owner is not root."""
+
+    def foreign_file(self):
+        self.put_swapfile(listed=False, stale=True)
+        self.age_files()
+        return self.snapshot()
+
+    def reason(self):
+        return ("/swapfile is owned by user %d, not root, and is not on as swap, so it was left "
+                "as it is" % os.getuid())
+
+    def test_a_file_owned_by_another_user_is_left_and_warned(self):
+        # Plants: S-FOREIGN, S-FOREIGN-DROP.
+        self.foreign_file()
+        self.assertEqual(self.outcome(), self.warned(self.reason(), SW_READINGS))
+
+    def test_a_file_owned_by_another_user_is_left_untouched(self):
+        # Plants: S-FOREIGN, S-FOREIGN-DROP.
+        before = self.foreign_file()
+        self.step()
+        self.assertEqual((self.snapshot(), self.read_bytes(self.swapfile)[:6]),
+                         (before, b"STALE\n"))
+
+    def test_a_file_owned_by_another_user_is_not_counted_against_the_disk(self):
+        # Plant: S-FOREIGN-DROP (the disk read, and the file replaced, for a file left alone).
+        self.foreign_file()
+        self.step()
+        self.assertEqual([c for c in self.calls() if c[0] in ("df", "fallocate", "swapon")], [])
+
+    def test_a_file_owned_by_root_is_removed_and_made(self):
+        # Plants: S-FOREIGN (owner test inverted). The stat stand-in answers 0 for the owner.
+        self.stat_standin()
+        self.foreign_file()
+        out, err, calls = self.outcome()
+        self.assertEqual((out.splitlines(), err, calls, self.read_bytes(self.swapfile)[:6]),
+                         ([sw_installed("made")], [], self.fresh_calls(), b"\0" * 6))
+
+
+class SwapDisk(SwapBase):
+    """The small-root-disk rule (pin 3): made only at or under 80% of used plus available."""
+
+    TOTAL = 10 * GIB
+
+    def disk(self, used):
+        self.set_df(used, self.TOTAL - used)
+
+    def test_past_the_line_makes_nothing(self):
+        # Plants: S-DISK. 7 GiB used of 10 is 90% with the 2 GiB file.
+        self.disk(7 * GIB)
+        out, err, calls = self.outcome()
+        self.assertEqual((out, calls, os.path.lexists(self.swapfile), self.proc_lines(),
+                          os.path.exists(self.unit), os.path.exists(self.conf)),
+                         ("", SW_READINGS + [CALL_SW_DF], False, [], False, False))
+
+    def test_past_the_line_warns_with_its_percent(self):
+        # Plants: S-DISK, S-DISK-PERCENT (the percent rounded down). One byte past 90% reads 91.
+        self.set_df(7 * GIB + 1, 3 * GIB - 1)
+        out, err = self.step()
+        self.assertEqual((out, err.splitlines()), ("", [sw_warning(sw_over(91))]))
+
+    def test_exactly_80_percent_is_made(self):
+        # Plant: S-DISK-EDGE (the line read as under 80%, not at or under).
+        self.disk(6 * GIB)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("made")], ""))
+
+    def test_one_byte_past_is_refused(self):
+        # Plants: S-DISK, S-DISK-EDGE-HIGH (the line at 81%), S-DISK-PERCENT (80.0000001% reads 81).
+        self.set_df(6 * GIB + 1, 4 * GIB - 1)
+        out, err = self.step()
+        self.assertEqual((out, err.splitlines()), ("", [sw_warning(sw_over(81))]))
+
+    def test_the_base_is_used_plus_available(self):
+        # Plant: S-DISK-DENOM (used, or available, alone as the base). 3 GiB of 4.5 GiB is 66.7%;
+        # as a share of used alone it would be 300%.
+        self.set_df(GIB, 3 * GIB + GIB // 2)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("made")], ""))
+
+    def test_the_percent_is_of_used_plus_available(self):
+        # Plant: S-DISK-DENOM. 7 GiB of 7 GiB is 100%.
+        self.set_df(5 * GIB, 2 * GIB)
+        out, err = self.step()
+        self.assertEqual((out, err.splitlines()), ("", [sw_warning(sw_over(100))]))
+
+    def test_a_listed_file_replaced_counts_its_bytes_as_freed(self):
+        # Plant: S-DISK-CREDIT. 6.5 GiB used with the 1 GiB file is 7.5 GiB with the new one, 75%;
+        # without the credit it would be 8.5 GiB, 85%.
+        self.put_swapfile(size=GIB)
+        self.set_df(6 * GIB + GIB // 2, 3 * GIB + GIB // 2)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("replaced")], ""))
+
+    def test_a_listed_file_of_another_size_stays_on_when_it_would_cross(self):
+        # Plants: S-DISK. 9 GiB used less the 1 GiB file, plus 2 GiB, is 10 GiB: 100%.
+        self.put_swapfile(size=GIB)
+        self.disk(9 * GIB)
+        out, err, calls = self.outcome()
+        self.assertEqual((out, err, calls, os.stat(self.swapfile).st_size, self.proc_lines()),
+                         ("", [sw_warning(sw_over(100))], SW_READINGS + [CALL_SW_DF], GIB,
+                          [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_a_bigger_listed_file_is_replaced_past_the_line(self):
+        # Plant: S-DISK-SHRINK (swap_bytes at or under the credit not allowed). 9.5 GiB used, less
+        # the 3 GiB file and plus 2 GiB, is 85%, but the new file is the smaller.
+        self.put_swapfile(size=3 * GIB)
+        self.set_df(9 * GIB + GIB // 2, GIB // 2)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("replaced")], ""))
+
+    def test_an_unlisted_file_is_removed_before_df(self):
+        # Plant: S-DISK-UNLISTED. df reads 95% while the 2 GiB unlisted file is there and 75%
+        # once it is gone.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        self.set_df(7 * GIB + GIB // 2, 2 * GIB + GIB // 2, name="df-with")
+        self.set_df(5 * GIB + GIB // 2, 4 * GIB + GIB // 2)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("made")], ""))
+
+    def test_an_unlisted_file_is_removed_though_the_disk_has_no_room(self):
+        # Plants: S-DISK-UNLISTED, S-UNLISTED-KEEP. The removal is the one change a refusal leaves.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        self.disk(9 * GIB)
+        self.set_df(9 * GIB, GIB, name="df-with")
+        out, err = self.step()
+        self.assertEqual((out, err.splitlines(), os.path.lexists(self.swapfile)),
+                         ("", [sw_warning(sw_over(110))], False))
+
+
+class SwapFailures(SwapBase):
+    """P4: each failure stops the step with its one warning on stderr, nothing on stdout, and the
+    seam's run exits 0. The program that fails is a stand-in told to, or a real one on a file
+    whose shape makes it fail."""
+
+    # The proc/swaps and file states a failure leaves are asserted by their own cases below.
+
+    def test_an_unreadable_proc_swaps_touches_nothing(self):
+        # Plants: S-PROC, S-EXIT, S-STREAM. A stale file that root owns is there to be removed.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        os.chmod(self.proc, 0)
+        self.assertEqual(self.outcome(), self.warned("/proc/swaps could not be read", []))
+
+    def test_a_missing_proc_swaps_touches_nothing(self):
+        # Plants: S-PROC, S-EXIT, S-STREAM.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        os.remove(self.proc)
+        self.assertEqual(self.outcome(), self.warned("/proc/swaps could not be read", []))
+
+    def test_an_unreadable_proc_swaps_leaves_the_file_as_it_was(self):
+        # Plant: S-PROC.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        os.chmod(self.proc, 0)
+        self.step()
+        self.assertEqual(self.read_bytes(self.swapfile)[:6], b"STALE\n")
+
+    def test_a_stat_that_fails_is_warned(self):
+        # Plants: S-STAT, S-EXIT, S-STREAM.
+        self.stat_standin()
+        self.put_swapfile()
+        self.stub_file("stat-exit", "3\n")
+        self.assertEqual(self.outcome(), self.warned("stat exited 3 reading /swapfile", []))
+
+    def test_an_owner_stat_that_fails_is_warned(self):
+        # Plants: S-STAT-OWNER, S-EXIT, S-STREAM.
+        self.stat_standin()
+        self.put_swapfile(listed=False)
+        self.stub_file("stat-owner-exit", "4\n")
+        self.assertEqual(self.outcome(), self.warned("stat exited 4 reading /swapfile", []))
+
+    def test_a_directory_at_the_path_is_left_and_warned(self):
+        # Plants: S-NOTFILE, S-EXIT, S-STREAM.
+        os.mkdir(self.swapfile)
+        self.assertEqual(self.outcome(), self.warned(
+            "/swapfile is not a regular file, so it was left as it is", SW_READINGS))
+        self.assertTrue(os.path.isdir(self.swapfile) and os.listdir(self.swapfile) == [])
+
+    def test_a_symlink_at_the_path_is_left_and_warned(self):
+        # Plants: S-NOTFILE, S-EXIT, S-STREAM. Its target is a file that MUST NOT be changed.
+        target = os.path.join(self.sroot, "target")
+        with open(target, "wb") as fh:
+            fh.write(b"TARGET\n")
+        os.symlink(target, self.swapfile)
+        self.assertEqual(self.outcome(), self.warned(
+            "/swapfile is not a regular file, so it was left as it is", SW_READINGS))
+        self.assertEqual((os.readlink(self.swapfile), self.read_bytes(target)), (target, b"TARGET\n"))
+
+    def test_a_dangling_symlink_at_the_path_is_left_and_warned(self):
+        # Plants: S-NOTFILE, S-EXIT, S-STREAM.
+        target = os.path.join(self.sroot, "nowhere")
+        os.symlink(target, self.swapfile)
+        self.assertEqual(self.outcome(), self.warned(
+            "/swapfile is not a regular file, so it was left as it is", SW_READINGS))
+        self.assertEqual((os.readlink(self.swapfile), os.path.lexists(target)), (target, False))
+
+    def test_a_rm_that_fails_on_an_unlisted_file_is_warned(self):
+        # Plants: S-RC-RM, S-EXIT, S-STREAM. The folder is read-only, so rm cannot remove the file.
+        self.stat_standin()
+        self.put_swapfile(listed=False, stale=True)
+        os.chmod(self.sroot, 0o555)
+        self.assertEqual(self.outcome(), self.warned("rm exited 1 removing /swapfile", SW_READINGS))
+
+    def test_a_df_that_fails_is_warned(self):
+        # Plants: S-RC-DF, S-EXIT, S-STREAM.
+        self.stub_file("df-exit", "7\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "the root filesystem's use could not be read (df exited 7)",
+            SW_READINGS + [CALL_SW_DF]))
+
+    def df_shape(self, text, shown):
+        self.stub_file("df-line", text)
+        self.assertEqual(self.outcome(), self.warned(
+            "df printed '%s' where the root filesystem's used and available bytes were expected"
+            % shown, SW_READINGS + [CALL_SW_DF]))
+
+    def test_a_df_line_that_is_not_two_integers_is_warned(self):
+        # Plants: S-DFZERO, S-EXIT, S-STREAM.
+        self.df_shape("garbage\n", "garbage")
+
+    def test_a_df_header_alone_is_warned(self):
+        # Plants: S-DFZERO, S-EXIT, S-STREAM.
+        self.df_shape("", SW_DF_HEADER)
+
+    def test_a_df_line_of_zero_bytes_is_warned(self):
+        # Plants: S-DFZERO, S-EXIT, S-STREAM.
+        self.df_shape("0 0\n", "0 0")
+
+    def test_a_df_line_with_a_third_field_is_warned(self):
+        # Plants: S-DFSHAPE, S-EXIT, S-STREAM.
+        self.df_shape("100 200 300\n", "100 200 300")
+
+    def test_a_df_line_with_a_word_before_the_numbers_is_warned(self):
+        # Plants: S-DFSHAPE, S-EXIT, S-STREAM.
+        self.df_shape("x 100 200\n", "x 100 200")
+
+    def test_a_df_number_of_19_digits_is_warned(self):
+        # Plants: S-DFSHAPE, S-EXIT, S-STREAM.
+        self.df_shape("1234567890123456789 5\n", "1234567890123456789 5")
+
+    def test_a_df_number_of_16_digits_is_warned(self):
+        # Plant: S-DFBOUND (the digit bound back to 18, where need * 100 can overflow). A 16-digit
+        # field MUST be read as no number, so the line is df's unexpected shape.
+        self.df_shape("1234567890123456 5\n", "1234567890123456 5")
+
+    def test_a_failed_swapoff_leaves_the_file_on(self):
+        # Plants: S-SWAPOFF, S-RC-SWAPOFF, S-EXIT, S-STREAM.
+        self.put_swapfile(size=GIB)
+        self.stub_file("swapoff-exit", "9\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "swapoff exited 9 turning off /swapfile to replace it; it is left on",
+            SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+        self.assertEqual((os.stat(self.swapfile).st_size, self.proc_lines()),
+                         (GIB, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_a_swapoff_stopped_at_its_limit_is_warned(self):
+        # Plants: S-BOUND-SWAPOFF (no timeout, so the stand-in's 124 is never read), S-EXIT.
+        self.put_swapfile(size=GIB)
+        self.stub_file("timeout-exit-swapoff", "124\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "swapoff did not finish within 60 seconds and was stopped turning off /swapfile to "
+            "replace it; it is left on", SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+
+    def test_a_swapoff_killed_at_its_limit_is_warned_as_stopped(self):
+        # Plant: S-STOPPED-REASON (only 124 read as the limit's). 137 is SIGKILL, timeout's -k.
+        self.put_swapfile(size=GIB)
+        self.stub_file("timeout-exit-swapoff", "137\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "swapoff did not finish within 60 seconds and was stopped turning off /swapfile to "
+            "replace it; it is left on", SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+
+    def test_a_rm_that_fails_on_a_listed_file_is_warned(self):
+        # Plants: S-RC-RM-LISTED, S-EXIT, S-STREAM. Once swapoff succeeded, rm cannot remove it.
+        self.put_swapfile(size=GIB)
+        os.chmod(self.sroot, 0o555)
+        self.assertEqual(self.outcome(), self.warned(
+            "rm exited 1 removing /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_unswap(self.swapfile)))
+
+    def test_a_fallocate_that_fails_is_warned(self):
+        # Plants: S-RC-FALLOCATE, S-EXIT, S-STREAM.
+        self.stub_file("fallocate-exit", "28\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "fallocate exited 28 making /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+
+    def test_a_failed_fallocate_leaves_no_file(self):
+        # Plant: S-PARTIAL. The stand-in leaves an empty file, as the real one creates it first.
+        self.stub_file("fallocate-exit", "28\n")
+        self.step()
+        self.assertFalse(os.path.lexists(self.swapfile))
+
+    def test_a_fallocate_stopped_at_its_limit_is_warned(self):
+        # Plants: S-BOUND (no timeout, so the stand-in's 124 is never read), S-BOUND-LIMIT, S-EXIT.
+        self.stub_file("timeout-exit-fallocate", "124\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "fallocate did not finish within 60 seconds and was stopped making /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+
+    def test_a_fallocate_stopped_at_its_limit_leaves_no_file(self):
+        # Plants: S-PARTIAL, S-BOUND.
+        self.stub_file("timeout-exit-fallocate", "124\n")
+        self.step()
+        self.assertFalse(os.path.lexists(self.swapfile))
+
+    def test_a_fallocate_killed_at_its_limit_is_warned_as_stopped(self):
+        # Plants: S-STOPPED-REASON (only 124 read as the limit's), S-BOUND.
+        self.stub_file("timeout-exit-fallocate", "137\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "fallocate did not finish within 60 seconds and was stopped making /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+
+    def test_a_chmod_that_fails_is_warned(self):
+        # Plants: S-RC-CHMOD, S-EXIT, S-STREAM. The stand-in fallocate makes no file, so chmod
+        # finds none.
+        self.stub_file("fallocate-makes-nothing")
+        self.assertEqual(self.outcome(), self.warned(
+            "chmod exited 1 on /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+
+    def test_an_in_place_chmod_that_fails_is_warned(self):
+        # Plant: S-CHMODFAIL (the in-place chmod's status test dropped). The file is listed at the
+        # pin with mode 0644, so only the readings and the chmod run; the stand-in chmod fails.
+        self.already_there()
+        os.chmod(self.swapfile, 0o644)
+        self.chmod_standin(4)
+        self.assertEqual(self.outcome(), self.warned(
+            "chmod exited 4 on /swapfile", SW_READINGS + [("chmod", "0600", self.swapfile)]))
+
+    def test_a_mkswap_that_fails_is_warned(self):
+        # Plants: S-RC-MKSWAP, S-EXIT, S-STREAM.
+        self.stub_file("mkswap-exit", "5\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "mkswap exited 5 on /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:4]))
+
+    def test_a_failed_mkswap_leaves_no_file(self):
+        # Plant: S-PARTIAL.
+        self.stub_file("mkswap-exit", "5\n")
+        self.step()
+        self.assertFalse(os.path.lexists(self.swapfile))
+
+    def test_a_mkswap_stopped_at_its_limit_is_warned(self):
+        # Plants: S-BOUND-MKSWAP (no timeout, so the stand-in's 124 is never read), S-EXIT.
+        self.stub_file("timeout-exit-mkswap", "124\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "mkswap did not finish within 60 seconds and was stopped on /swapfile",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:4]))
+
+    def test_a_swapon_that_fails_is_warned(self):
+        # Plants: S-RC-SWAPON, S-BOUND-SWAPON, S-EXIT, S-STREAM.
+        self.stub_file("swapon-exit", "6\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "swapon exited 6 on /swapfile", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)))
+
+    def test_a_failed_swapon_leaves_no_file(self):
+        # Plant: S-PARTIAL.
+        self.stub_file("swapon-exit", "6\n")
+        self.step()
+        self.assertFalse(os.path.lexists(self.swapfile))
+
+    def test_a_failed_swapon_installs_no_unit(self):
+        # Plants: S-UNIT-EARLY. The unit is written, reloaded and enabled only once swapon succeeds.
+        self.stub_file("swapon-exit", "6\n")
+        self.step()
+        self.assertEqual((os.path.exists(self.unit),
+                          [c for c in self.calls() if c[:2] in (("systemctl", "daemon-reload"),
+                                                                 ("systemctl", "enable"))]),
+                         (False, []))
+
+    def test_a_unit_that_cannot_be_written_is_warned(self):
+        # Plants: S-RC-UNIT, S-EXIT, S-STREAM. Its folder is gone, so install exits 1.
+        os.rmdir(self.systemd_dir)
+        self.assertEqual(self.outcome(), self.warned(
+            "/etc/systemd/system/swapfile.swap could not be written (install exited 1); swap is "
+            "on until the next boot", SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)))
+
+    def test_a_unit_that_cannot_be_written_leaves_swap_on(self):
+        # No plant: it states what the failure leaves (operator.md, "What each failure leaves").
+        os.rmdir(self.systemd_dir)
+        self.step()
+        self.assertEqual((os.stat(self.swapfile).st_size, self.proc_lines()),
+                         (SW_PIN, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def test_a_daemon_reload_that_fails_is_warned(self):
+        # Plants: S-RC-RELOAD, S-EXIT, S-STREAM.
+        self.stub_file("daemon-reload-exit", "4\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "systemctl daemon-reload exited 4",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile) + [CALL_SW_RELOAD]))
+
+    def test_an_enable_that_fails_is_warned(self):
+        # Plants: S-RC-ENABLE, S-EXIT, S-STREAM.
+        self.stub_file("enable-exit", "5\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "systemctl enable swapfile.swap exited 5; swap is on until the next boot",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
+            + [CALL_SW_RELOAD, CALL_SW_ENABLE]))
+
+    def test_a_sysctl_file_that_cannot_be_written_is_warned(self):
+        # Plants: S-RC-CONF, S-EXIT, S-STREAM. Its folder is gone, so install exits 1.
+        os.rmdir(self.sysctl_dir)
+        self.assertEqual(self.outcome(), self.warned(
+            "/etc/sysctl.d/60-agentspace-swap.conf could not be written (install exited 1)",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
+            + [CALL_SW_RELOAD, CALL_SW_ENABLE]))
+
+    def test_a_sysctl_that_fails_is_warned(self):
+        # Plants: S-RC-SYSCTL, S-EXIT, S-STREAM.
+        self.stub_file("sysctl-exit", "7\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "sysctl exited 7 setting vm.swappiness to 10",
+            SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)
+            + [CALL_SW_RELOAD, CALL_SW_ENABLE, CALL_SW_SYSCTL_W]))
+
+    def test_a_swapon_that_lists_nothing_is_warned(self):
+        # Plants: S-CHECK, S-EXIT, S-STREAM.
+        self.stub_file("swapon-no-list")
+        self.assertEqual(self.outcome(), self.warned(
+            "after the step, /swapfile is '2147483648 600 not listed' where '2147483648 600 "
+            "listed' was expected", self.fresh_calls(check=False)))
+
+    def test_a_file_gone_after_the_step_reads_missing(self):
+        # Plants: S-CHECK, S-EXIT, S-STREAM.
+        self.stub_file("swapon-removes-file")
+        self.assertEqual(self.outcome(), self.warned(
+            "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was "
+            "expected", self.fresh_calls(check=False)))
+
+    def test_a_stat_that_fails_after_the_step_reads_missing(self):
+        # Plant: S-AFTER-STAT (the after-check's `|| size=missing` fallback dropped). On a host
+        # with no file, the only size read is the one after the step, and it fails while the file
+        # is there and listed.
+        self.stat_standin()
+        self.stub_file("stat-exit", "3\n")
+        self.assertEqual(self.outcome(), self.warned(
+            "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was "
+            "expected", self.fresh_calls(check=False)))
+
+    def test_a_proc_swaps_gone_after_the_step_is_warned(self):
+        # Plants: S-CHECK, S-EXIT, S-STREAM.
+        self.stub_file("swapon-removes-proc")
+        self.assertEqual(self.outcome(), self.warned(
+            "/proc/swaps could not be read", self.fresh_calls(check=False)))
+
+    def test_a_unit_not_enabled_after_the_step_is_warned(self):
+        # Plants: S-CHECK, S-UNIT-ENABLE, S-EXIT, S-STREAM.
+        self.stub_file("enable-no-effect")
+        self.assertEqual(self.outcome(), self.warned(
+            "after the step, swapfile.swap is 'disabled' where 'enabled' was expected",
+            self.fresh_calls()[:-1]))
+
+    def test_a_swappiness_not_10_after_the_step_is_warned(self):
+        # Plants: S-CHECK, S-SYSCTL, S-EXIT, S-STREAM.
+        self.stub_file("sysctl-no-effect")
+        self.assertEqual(self.outcome(), self.warned(
+            "after the step, vm.swappiness is '60' where '10' was expected", self.fresh_calls()))
+
+
+class SwapSeam(SwapBase):
+    """AGENTSPACE_INSTALL_ONLY=swap runs the step alone; AGENTSPACE_SWAP_ROOT names its folder."""
+
+    def test_the_seam_runs_the_step_with_no_ca_check(self):
+        # Plants: S-SEAM, S-NONE. The script's folder holds no agentspace_ca.pub, so a run that
+        # went on to the CA check would exit 1 with its message.
+        self.assertFalse(os.path.exists(os.path.join(self.system, "agentspace_ca.pub")))
+        code, out, err = self.run_step()
+        self.assertEqual((code, out.splitlines(), err), (0, [sw_installed("made")], ""))
+
+def swap_bytes_in(text):
+    """install.sh's swap_bytes, which MUST be assigned exactly once."""
+    found = re.findall(r"^swap_bytes=(.*)$", text, re.M)
+    if len(found) != 1:
+        raise AssertionError("swap_bytes MUST be assigned exactly once, not %d times" % len(found))
+    return found[0]
+
+
+def operator_swap_bytes():
+    with open(OPERATOR_MD, encoding="utf-8") as fh:
+        found = re.findall(r"`swap_bytes=([^`]*)`", fh.read())
+    if not found or len(set(found)) != 1:
+        raise AssertionError("operator.md MUST name swap_bytes, always the same")
+    return found[0]
+
+
+def swap_size_problem(value, page_value):
+    """None when value is a decimal integer equal to the page's and inside D127's 2 to 4 GiB; else
+    why not."""
+    if not re.match(r"^[0-9]+$", value):
+        return "The size %r is not a decimal integer" % value
+    if value != page_value:
+        return "The size %s differs from operator.md's %s" % (value, page_value)
+    if not 2 * GIB <= int(value) <= 4 * GIB:
+        return "The size %s is outside D127's 2 to 4 GiB" % value
+    return None
+
+
+def operator_block(marker):
+    """The fenced block that follows `marker` in operator.md, its list indentation removed."""
+    with open(OPERATOR_MD, encoding="utf-8") as fh:
+        text = fh.read()
+    at = text.index(marker)
+    fence = text.index("```", at)
+    indent = text[text.rfind("\n", 0, fence) + 1:fence]
+    start = text.index("\n", fence) + 1
+    end = text.index("\n" + indent + "```", start)
+    lines = text[start:end].split("\n")
+    return "\n".join(ln[len(indent):] if ln.startswith(indent) else ln.strip()
+                     for ln in lines) + "\n"
+
+
+SWAP_PROGRAMS = ("df", "fallocate", "mkswap", "swapon", "swapoff", "timeout", "systemctl",
+                 "sysctl", "stat", "chmod", "rm", "cmp", "install")
+
+
+def swap_step_region(text):
+    """The swap step's text: its paths, helpers and install_swap, to the swap_step wrapper."""
+    return text[text.index("swap_root=${AGENTSPACE_SWAP_ROOT:-}"):text.index("swap_step() {")]
+
+
+def absolute_program_uses(code):
+    """Each command line of `code` that starts a swap program by an absolute path. Continued lines
+    are joined first and comment lines dropped; a path ends at a blank or shell punctuation, so
+    /etc/sysctl.d/x and /etc/systemd/system/swapfile.swap are not /sysctl or /system."""
+    found = []
+    pattern = re.compile(r"(?:^|[\s;&|(`$!\"'=])/(?:[\w.+-]+/)*(?:%s)(?=[\s;&|)`\"']|$)"
+                         % "|".join(SWAP_PROGRAMS))
+    for line in code.replace("\\\n", " ").split("\n"):
+        if line.lstrip().startswith("#"):
+            continue
+        if pattern.search(line):
+            found.append(line.strip())
+    return found
+
+
+class SwapScript(unittest.TestCase):
+    """install.sh's swap text and the two files it ships, against operator.md and the pins."""
+
+    def test_the_size_is_operator_mds_and_inside_d127(self):
+        # Plants: S-SIZE, S-SIZE-4G (1 or 4 GiB in the constant).
+        self.assertIsNone(swap_size_problem(swap_bytes_in(script_text()), operator_swap_bytes()))
+
+    def test_the_size_is_2_gib_exactly(self):
+        # Plants: S-SIZE, S-SIZE-4G (written from pin 1, apart from operator.md).
+        self.assertEqual(swap_bytes_in(script_text()), str(SW_PIN))
+
+    def test_the_size_check_refuses_planted_values(self):
+        # Proof of the checker: each planted value, a shape or a bound or an equality broken, is
+        # refused, and the real one passes first.
+        page = operator_swap_bytes()
+        self.assertIsNone(swap_size_problem(str(SW_PIN), str(SW_PIN)))
+        for value in ("1073741824", "4294967297", "2147483648 ", "$((2 * 1024 * 1024 * 1024))",
+                      "0x80000000", ""):
+            self.assertIsNotNone(swap_size_problem(value, value), value)
+        self.assertIsNotNone(swap_size_problem(str(4 * GIB), page))
+        self.assertIsNotNone(swap_size_problem(page, str(4 * GIB)))
+
+    def test_the_size_scan_finds_a_second_assignment(self):
+        # Proof of the extractor: two assignments, and none, are refused.
+        for planted in ("swap_bytes=1\nswap_bytes=2\n", "echo none\n"):
+            with self.assertRaises(AssertionError):
+                swap_bytes_in(planted)
+
+    def test_the_unit_is_operator_mds_block(self):
+        # Plants: S-UNIT-FILE. Written from pin 5, and from operator.md's block.
+        with open(SW_STAGED_UNIT, "rb") as fh:
+            data = fh.read()
+        block = operator_block("**`box/system/swapfile.swap` holds exactly these bytes**")
+        self.assertEqual((data, block.encode("utf-8")), (SW_UNIT_BYTES, SW_UNIT_BYTES))
+
+    def test_the_conf_is_operator_mds_block(self):
+        # Plants: S-CONF-FILE. Written from pin 4, and from operator.md's block.
+        with open(SW_STAGED_CONF, "rb") as fh:
+            data = fh.read()
+        block = operator_block("**`box/system/60-agentspace-swap.conf` holds exactly these bytes**")
+        self.assertEqual((data, block.encode("utf-8")), (SW_CONF_BYTES, SW_CONF_BYTES))
+
+    def test_the_block_reader_finds_a_planted_block_and_keeps_its_blank_line(self):
+        # Proof of the reader: the unit's block has a blank line, which MUST come through empty.
+        block = operator_block("**`box/system/swapfile.swap` holds exactly these bytes**")
+        self.assertEqual(block.split("\n")[3], "")
+        self.assertTrue(block.endswith("WantedBy=swap.target\n"))
+
+    def test_every_swap_program_is_named_bare(self):
+        # Plant: S-BARE (df named by an absolute path). A stand-in first on PATH can stand for a
+        # program only when the step names it bare.
+        region = swap_step_region(script_text())
+        self.assertEqual(absolute_program_uses(region), [])
+
+    def test_the_absolute_check_finds_planted_lines(self):
+        # Proof of the checker: each planted line, a swap program by an absolute path, is found.
+        planted = [
+            "  df_out=$(/usr/bin/df -B1 --output=used,avail / </dev/null 2>/dev/null) || rc=$?\n",
+            "  /usr/sbin/swapon \"$swap_file\" </dev/null >/dev/null 2>&1 || rc=$?\n",
+            "  timeout -k 10 60 /usr/bin/fallocate -l \"$swap_bytes\" \"$swap_file\"\n",
+            "  if ! /usr/bin/systemctl is-enabled --quiet x; then :; fi\n",
+            "  size=$(/usr/bin/stat -c '%s %a' -- \"$f\")\n",
+            "  /bin/rm -f -- \"$swap_file\"\n",
+            "  x=\"$(/usr/sbin/sysctl -n vm.swappiness)\"\n",
+            "  /usr/bin/install -m 0644 a b\n",
+        ]
+        self.assertEqual([len(absolute_program_uses(p)) for p in planted], [1] * len(planted))
+
+    def test_the_absolute_check_passes_lines_without_one(self):
+        # Proof of the checker: the step's own paths, strings and comments are not a program by an
+        # absolute path.
+        clean = [
+            "  df_out=$(df -B1 --output=used,avail / </dev/null 2>/dev/null) || rc=$?\n",
+            "swap_conf_file_name=/etc/sysctl.d/60-agentspace-swap.conf\n",
+            "swap_unit_file_name=/etc/systemd/system/swapfile.swap\n",
+            "swap_proc=$swap_root/proc/swaps\n",
+            "  rm -f -- \"$swap_file\" </dev/null >/dev/null 2>&1 || rc=$?\n",
+            "# /usr/bin/df is not named here, never\n",
+            "  swap_warn \"stat exited $rc reading $swap_file_name\"\n",
+        ]
+        self.assertEqual([absolute_program_uses(c) for c in clean], [[]] * len(clean))
+
+    def test_the_step_never_fails_the_install(self):
+        # Plant: S-EXIT. The host's path and the seam share this one call (P4).
+        body = re.search(r"^swap_step\(\) \{(.*?)\}$", script_text(), re.S | re.M)
+        self.assertEqual(body.group(1).strip().rstrip(";").strip() if body else None,
+                         "install_swap || true")
+
+    def test_the_step_runs_after_cloudwatch_and_before_the_patch_run(self):
+        # Plant: S-PLACE.
+        lines = script_text().split("\n")
+        cloudwatch = [i for i, ln in enumerate(lines) if ln == "cloudwatch_step"]
+        swap = [i for i, ln in enumerate(lines) if ln == "swap_step"]
+        self.assertEqual((len(cloudwatch), len(swap)), (1, 1),
+                         "One call of each step on the host's path, unindented")
+        patch = lines.index("if [ -e /run/agentspace/patched ]; then")
+        self.assertTrue(cloudwatch[0] < swap[0] < patch,
+                        "The swap step MUST come after the CloudWatch agent's and before the "
+                        "patch run")
+
+    def test_the_step_is_called_once_under_the_seam_too(self):
+        # Plant: S-SEAM-CALL (the seam running install_swap itself, so a warning exits 1).
+        lines = [ln.strip() for ln in script_text().split("\n")]
+        self.assertEqual(lines.count("swap_step"), 2)
+
+    def test_the_header_names_the_swap_seam_as_box_tests_alone(self):
+        # Plant: S-D63-HEADER.
+        header = script_text().split("\nset -euo pipefail\n")[0]
+        flat = " ".join(header.replace("#", " ").split())
+        self.assertEqual(
+            [w in flat for w in ("AGENTSPACE_SWAP_ROOT and AGENTSPACE_INSTALL_ONLY are for "
+                                 "box/tests alone (D63)", "AGENTSPACE_INSTALL_ONLY=swap")],
+            [True, True])
 
 
 if __name__ == "__main__":

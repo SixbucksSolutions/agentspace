@@ -2348,8 +2348,8 @@ host, never a program of the laptop that the harness starts, so the harness, the
     `AGENTSPACE_CLOUDWATCH_RECORD`, the file the step writes in place of
     `/etc/agentspace/cloudwatch-agent.json`. Messages name the real path whatever the seam names.
     **Any other value of `AGENTSPACE_INSTALL_ONLY` is refused** with
-    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment and cloudwatch`
-    on stderr and exit 1, and a case MUST assert that text. No unit, script or file that `sync`
+    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch and swap`
+    on stderr and exit 1, and a case MUST assert that text (`swap` added by E1.0-T01-S03, #0302). No unit, script or file that `sync`
     installs or runs sets either, and `install.sh`'s header comment names both.
   - **A case runs a copy of `install.sh` and `cloudwatch-agent.json` from a throwaway folder that
     holds no `agentspace_ca.pub`**, as `WithNoSeam` does, so a script that ignored the seam stops at
@@ -2393,6 +2393,34 @@ host, never a program of the laptop that the harness starts, so the harness, the
     `timeout` before `apt-get` or `dpkg` anywhere in `install.sh`), and the seam itself.
     **Each case names the plant it fails on**, and a plant's verdict is its target cases failing and
     no case tagged with it passing.
+- **From E1.0-T01-S03 (#0302) the same file also tests `install.sh`'s swap step** (D127, part 3;
+  [operator.md, What sync installs](operator.md#what-sync-installs)), in classes of its own. **The
+  story's run record gives the counts**, from the head's methods and its run.
+  - **Its seam is two variables for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY` set to
+    `swap`, which runs the swap step alone, its line or its warning included, and exits 0 whatever
+    the step did, touching nothing else; and `AGENTSPACE_SWAP_ROOT`, a folder the step puts before
+    each of `/swapfile`, `/proc/swaps`, `/etc/systemd/system/swapfile.swap` and
+    `/etc/sysctl.d/60-agentspace-swap.conf`. `df`'s argument stays `/`, and messages name the real
+    paths whatever the seam names. No unit, script or file that `sync` installs or runs sets
+    either, and `install.sh`'s header comment names both. A case runs a copy of `install.sh`,
+    `swapfile.swap` and `60-agentspace-swap.conf` from a throwaway folder that holds no
+    `agentspace_ca.pub`, so a script that ignored the seam stops at the CA check.
+  - **Every swap program the step starts is a stand-in first on `PATH`**, the swap classes' own
+    set, separate from the CloudWatch classes': `df`, `fallocate`, `mkswap`, `swapon`, `swapoff`,
+    `timeout`, `systemctl` and `sysctl`, each appending its call, tab-joined, to `calls`, each
+    printing on the stream the real program prints to, and each refusing any path outside the
+    case's folder. `stat`, `chmod`, `rm`, `cmp` and `install` run as themselves on the throwaway
+    tree, and a case fails them by the files it gives them. **No case runs the real `swapon`,
+    `swapoff`, `mkswap`, `fallocate` on a real path, `systemctl enable` or `sysctl -w`**, and the
+    swap classes SHOULD skip when run as root, as `WithNoSeam` does.
+  - **The owner rule (R3, A2) reads `stat -c '%u'`**: an unlisted file is removed only when that
+    prints `0`, so a case run as another user shows the removal through a `stat` stand-in that
+    answers `0` for `%u` alone and runs the real `stat` otherwise, and shows the refusal with the
+    case's own file.
+  - **What its cases show** is operator.md's [Which checks show it](operator.md#which-checks-show-it)
+    rows for E1.0-T01-S03, and **each case names the plant it fails on** (the `S-` plants of the
+    story's pins, `S-FOREIGN` among them); a plant's verdict is its target cases failing and no case
+    tagged with it passing.
 - **From E1.0-T00-S03 (#0287) `test_agentspace_idle.py` shows that a host running only the
   CloudWatch agent reads idle** (D78, D120; D121's 3 CPU-seconds): the existing two-run shape, a
   second `/proc/stat` 3 CPU-seconds above the first (`300` jiffies at a `getconf CLK_TCK` of 100,
@@ -4028,7 +4056,8 @@ the test that shows the rest, never "Later", and **E0.12-T05-S02 is the live che
 | operator.md: the guard explaining a Windows host by its platform's leases and sending it its horizon through the PowerShell document | `conformance/operator/test-unmet-windows-guard.ps1` (W28) | **W28's written bytes and the guard's JSON** (`agentspace-windows`' `tests/horizon.rs` and `agentspace-guard`'s tests). A running `windows/amd64` host with only Linux leases stopped, and a Windows host `stopped` within D56's bound after the release: E0.12-T05-S02 |
 | operator.md: the Windows login (`agent`, the operator's certificate and its key ID), the ProxyCommand's lookup of a Windows host, and the token push to `agent`'s profile with the Windows zone ID | `conformance/operator/test-unmet-windows-hosts.ps1` (W29) and `test-unmet-windows-proxy.ps1` (W30 to W32) | **W32's "no `127.0.0.1`"**: the tunnel's source address, E0.12-T05-S02's live check. A certificate login as `agent` through the tunnel (the source is `::1`), the token's permissions on the host and the zone set with `Set-TimeZone`: E0.12-T05-S02. The spike showed the login and the `RemoteForward` once ([docs/runs/e0.12-t01-s05.md](runs/e0.12-t01-s05.md)) |
 
-**v1.0-T00c's rows, the CloudWatch agent** (D120, D121; E1.0-T00-S03, #0287). **No conformance case
+**install.sh's steps: the CloudWatch agent (v1.0-T00c) and the swap file (v1.0-T01-S03)** (D120,
+D121; E1.0-T00-S03, #0287; D127; E1.0-T01-S03, #0302). **No conformance case
 is added for them** (D121, Q5): the role's statement is the template's text, which a crate test
 reads, and the agent's step runs on a host, which `box/tests` and `box/windows/tests` reach through
 their own seams. A stand-in `aws` that recorded the template's SHA-256 would change
@@ -4039,6 +4068,7 @@ shows.
 |---|---|---|
 | operator.md, The stack: the role's one inline statement, `cloudwatch-agent-metrics`, allowing `cloudwatch:PutMetricData` on `*` with `StringEquals` `cloudwatch:namespace` `CWAgent`, and `ManagedPolicyArns` still `AmazonSSMManagedInstanceCore` alone (D120; D121, Q5) | `crates/agentspace-sync/tests/template.rs`'s role case, the block byte for byte and once, each of the condition removed, the action widened and the namespace changed planted to fail it; and `crates/agentspace-sync/src/embedded.rs`'s existing test that the operator carries the repository's template byte for byte, so the operator deploys the statement | The first `deploy` of each stack changing the role's `Policies` alone and every later one empty (D121, Q6), and the agent's `PutMetricData` accepted under the condition: the architect's live check, after the install, on ItineraryWatch's host and `agentbox`'s stack ([operator.md, Which checks show it](operator.md#which-checks-show-it)) |
 | operator.md, What sync installs: `install.sh`'s CloudWatch agent step, its pin, its calls, its idempotence, its failures as a warning with exit 0, each reason exactly, and its seam | `box/tests/test_agentspace_install.py` ([The idle check's test](#the-idle-checks-test)) | The real `apt-get`, ctl and systemd, and memory in the console within 5 minutes: the architect's live check, on ItineraryWatch's Linux host |
+| operator.md, What sync installs and sync: `install.sh`'s swap step (D127, part 3; E1.0-T01-S03, #0302), its size, its shipped unit and sysctl file, its readings and calls in order, its idempotence, the small-root-disk rule, its bounds (`timeout -k 10 60` before `fallocate`, `mkswap` and `swapoff`, none before `swapon`), its failures as a warning with exit 0, each reason exactly, the owner rule (R3, A2), its place after the CloudWatch agent's step, and its seam | `box/tests/test_agentspace_install.py` ([The idle check's test](#the-idle-checks-test)), with stand-ins for every swap program | The real `fallocate`, `mkswap`, `swapon`, systemd and `sysctl`, and "on at every boot": the story's live check on agentspace's host, and the host's next start for the boot (R3, Q7) |
 | operator.md, sync and What sync installs: the step's bounds on Linux (D121, as amended): the download's `--max-time 600`, the lock wait's `DPkg::Lock::Timeout=300` and the ctl's `timeout -k 10 120`, 130 seconds at most, each in its exact call; a ctl stopped at its limit (exit 124 or 137) reported with its reason and leaving the record unwritten; no `timeout` before `apt-get` or `dpkg`; a download folder `mktemp -d` cannot make (`L-MKTEMP`) and a record `install -D` cannot write (`L-RECORD-RC`), each its own reason | `box/tests/test_agentspace_install.py`, plants that remove the ctl's limit (`L-CTLWAIT`) or drop its `-k 10` (`L-NOKILL`) each failing it | The package's install, which is not bounded and is never stopped: its time on a real host, the architect's live check (D121) |
 | operator.md, The idle check and the lease horizon: a host running only the agent, 3 CPU-seconds a check, read idle (D78, D121) | `box/tests/test_agentspace_idle.py` and `box/windows/tests/test-agentspace-idle-check.ps1` | The agent's measured CPU a check, under 4 seconds or the story stops (D121): the architect's live check |
 | operator.md, What the install does, step 10: `install.ps1`'s CloudWatch agent step, taken from the parse tree (D121, option A), its reasons exactly, the staged config missing and `Set-Service` failing among them, and the record written only after the check after the install | The `box/windows` test that takes `Install-AgentspaceCloudWatchAgent` from the parse tree ([`box/windows/`'s tests](#boxwindowss-tests)), every driver defining the `Get-Service` and `Set-Service` stand-ins and every run passing the service name `AgentspaceTestCloudWatch` | The real `msiexec`, the ctl under Windows PowerShell 5.1 and the service, and the step under PowerShell 7: the first Windows host made after the install (D120), since its ctl's behavior rests on Amazon's documentation alone (D121, Q3) |

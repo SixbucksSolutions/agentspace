@@ -1,0 +1,9 @@
+# Installed by agentspace-operator sync (box/system/install.sh, D127); every sync puts it back.
+[Unit]
+Description=agentspace swap file (D127)
+
+[Swap]
+What=/swapfile
+
+[Install]
+WantedBy=swap.target
