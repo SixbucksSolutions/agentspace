@@ -598,5 +598,11 @@ Docs cite its cards as `#0001`.
   reads. The zone MUST be read from the system when the time is printed, never assumed or
   hard-coded: Terry travels, and the laptop's zone travels with him. Machine-readable timestamps (JSON, state files, ISO 8601 that code parses) keep their
   own format.
+- **Every time written, to Terry, to another session or in a doc, MUST come from a command read
+  before it is written, and MUST NOT be estimated.** The time Terry said something comes from his
+  message's timestamp in the session's transcript. Found 2026-11-30: the keeper sent the architect
+  eight estimated times for Terry's words, off by 10 to 35 minutes, and then one more it called
+  "read from the clock" before reading it; T02's dev lead slipped the same way that day. None
+  reached a commit.
 - **Humor and casual register belong in conversation with Terry, never in commits, docs, code
   comments or program output.**
