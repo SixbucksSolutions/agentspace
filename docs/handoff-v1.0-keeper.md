@@ -113,6 +113,14 @@ sessions will pass 80%.
 - **Its architect's lease is long-lived** (its D63), so the guard never stops its host; Terry tells
   its keeper when his work sessions start and end (D122).
 
+## swimcoach's host (D128)
+
+- **swimcoach's keeper, `swimcoach Agentspace keeper (laptop)`, waits on a message from you**
+  before its setup's step 0 (C:\Projects\swimcoach\docs\handoff-keeper.md, "Setting up"). Send it
+  by that name once v1.0-T04 (#0306, the box ends) is merged and installed, Terry has run its
+  hosts.json script, and the agentbox stack is deleted (D128's order, a MUST). Then swimcoach's
+  next lease makes `agentspace-host-swimcoach`, and you sync it and bring Terry its disk's grow.
+
 ## Rules you will meet first
 
 - **Everything printed from a live read is masked** (`scripts\live\mask.ps1`,
