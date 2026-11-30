@@ -5958,6 +5958,47 @@ resident lease while a turn's agents run on its host:
   2026-12-01's first lease, part 1 applies to both hosts**: a resident lease starts at the
   resident size (`s` until part 2's story is installed), and turns follow the order above. It is
   not an exception to part 1.
+
+### D128. The box ends: swimcoach's host becomes `agentspace-host-swimcoach`, an ordinary project host
+
+**Proposed, architect, 2026-11-30, on Terry's "Rename it from agentbox to match naming system for
+other project-specific agentspace hosts"**, relayed by the keeper as swimcoach moves to the
+keeper and architect model. Its placement waits on Terry. RFC 2119 keywords; the capitals are
+load-bearing.
+- **It replaces D43's "nothing about them renamed or replaced"** and ends the box's special case
+  (D43, D44's `HostName` default, D55's registry rule, D104's refusal). The box is stopped, and
+  swimcoach has nothing in flight (the keeper, 2026-11-30).
+- **A CloudFormation stack cannot be renamed**, so the change is a new host and a retired one, not a
+  rename:
+  1. **A product story ends the special case:**
+     - `hosts.json` no longer needs exactly one `agentbox` record (state.md's registry rule 3), and
+       a laptop with no `hosts.json` reads no hosts, where today it reads the seed box.
+     - No operator command defaults to the box: what takes no `-Host` today MUST ask for `-Host` or
+       `-All`, with a message that says so.
+     - No `agentspace` operator alias is written for swimcoach; its host's alias is
+       `agentspace-host.swimcoach` (D91).
+     - `retire` no longer refuses by the box's name, and the template's `HostName` loses its
+       `agentbox` default, so every stack names its host.
+     - A script Terry runs, on the model of D111's, removes swimcoach's `agentbox` record from his
+       real `hosts.json`, tested on a throwaway home, keeping a before-copy and printing counts
+       only.
+     - `agentbox` stays only where it is history, or code that migrates an old box's files
+       (install.sh's unit renames); the story's pins name each of its 379 hits in 82 files as kept
+       or changed.
+  2. **After the install, swimcoach's next lease makes `agentspace-host-swimcoach`** in us-east-2
+     at its plan's size (D25, D48, D127), signed in by Terry one step at a time, as every new host
+     is.
+  3. **Then the `agentbox` stack is deleted** by the keeper, on Terry's yes for that host (D104),
+     with `aws cloudformation delete-stack`, since `retire` works from registry records and the
+     record is gone. **What on the box's disk is worth keeping is swimcoach's to say first**, and a
+     snapshot is taken only if it says so.
+  - Terry's own `agentspace` SSH entry, which reaches the box, is his to remove; the stable alias
+    `agentspace-project.swimcoach` (D118) replaces it.
+- **Placement, the architect's recommendation: v1.0's T04, on the laptop, after T03.** Ending the
+  box's special case finishes v1.0's "a real project on a plan-sized host" for the first project.
+  It runs after T03, not in it, because T03-S02 changes the EC2 driver and the lease CLI's sizer,
+  which the box's registry rule also reaches. Estimate 2.75 hours active, 3 agents at once, no
+  lease. The alternative is its own epic after 1.0.
 - **Saving:** half of each idle host-hour, $0.098 an hour a host (`m9g.large` against
   `m9g.xlarge`, us-east-2).
 
