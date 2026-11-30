@@ -187,8 +187,9 @@ its subagents.
     T02-S01's worktree, was refused every shell call after its second once the dev lead entered
     T02-S02's worktree ("isolated in the worktree t02-s02 ... in a different worktree"). It stopped
     cleanly, reporting `BLOCKED`, and was relaunched. **So while any subagent of one story runs, a
-    dev lead SHOULD NOT `EnterWorktree` another story's worktree** unless that subagent writes
-    nothing in its own. A runner that works only outside the worktrees (a `git archive`
+    dev lead SHOULD NOT `EnterWorktree` another story's worktree**, even when that subagent writes
+    nothing in its own: the refused runner wrote nothing there either, so the guard follows the
+    shell's working folder, not its writes (corrected the same day). A runner that works only outside the worktrees (a `git archive`
     extraction) SHOULD be launched from the worktree the dev lead will stay in, and every tasking
     tells a subagent to stop and report on an "isolated in the worktree" refusal, never to work
     around it.
