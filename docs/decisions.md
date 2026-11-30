@@ -5995,7 +5995,9 @@ load-bearing.
        behaviour (its `agentspace` alias, its holder file names, its alias form) until Terry's
        script removes it, so his laptop behaves as today between the install and the script. **The
        code that reads such a record is removed by a follow-up story once the stack is deleted**,
-       so nothing of the box is left in the product.
+       so nothing of the box is left in the product: #0307, laid out in v1.0 as T05 on Terry's
+       "Yes, in v1.0", as #0308 E1.0-T05-S01 on the laptop, 1.5 hours, 2 agents at once, after
+       the stack's delete. The `v1.0` milestone's cap goes from 23 to 25 hours.
   2. **After the install, swimcoach's next lease makes `agentspace-host-swimcoach`** in us-east-2
      at its plan's size (D25, D48, D127), signed in by Terry one step at a time, as every new host
      is.
