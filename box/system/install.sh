@@ -3,23 +3,25 @@
 # Run as root; agentspace-operator sync copies the files up and runs it. Safe to run again: every
 # sync runs it, on every host.
 #
-# AGENTSPACE_ENVIRONMENT_FILE, AGENTSPACE_CLOUDWATCH_RECORD and AGENTSPACE_INSTALL_ONLY are for
-# box/tests alone (D63): a unit, script or file that sync installs or runs MUST NOT set any of
-# them. AGENTSPACE_ENVIRONMENT_FILE names the file the PATH step edits in place of
-# /etc/environment, its temporary file made beside it. AGENTSPACE_CLOUDWATCH_RECORD names the
-# file the CloudWatch agent step records its applied config in, in place of
-# /etc/agentspace/cloudwatch-agent.json. AGENTSPACE_INSTALL_ONLY=environment runs the PATH step
-# alone, its checks and its Installed: line included, and exits with its status;
+# AGENTSPACE_ENVIRONMENT_FILE, AGENTSPACE_CLOUDWATCH_RECORD, AGENTSPACE_SWAP_ROOT and
+# AGENTSPACE_INSTALL_ONLY are for box/tests alone (D63): a unit, script or file that sync installs
+# or runs MUST NOT set any of them. AGENTSPACE_ENVIRONMENT_FILE names the file the PATH step edits
+# in place of /etc/environment, its temporary file made beside it. AGENTSPACE_CLOUDWATCH_RECORD
+# names the file the CloudWatch agent step records its applied config in, in place of
+# /etc/agentspace/cloudwatch-agent.json. AGENTSPACE_SWAP_ROOT names a folder the swap step puts
+# before each of its four paths, /swapfile, /proc/swaps, /etc/systemd/system/swapfile.swap and
+# /etc/sysctl.d/60-agentspace-swap.conf (D127). AGENTSPACE_INSTALL_ONLY=environment runs the PATH
+# step alone, its checks and its Installed: line included, and exits with its status;
 # AGENTSPACE_INSTALL_ONLY=cloudwatch runs the CloudWatch agent step alone, its line or its warning
-# included, and exits 0 whatever the step did (D121, C-FAIL). Either touches nothing else: no CA
-# check, no other step's file. Unset or empty, the files are the host's own and every step runs,
-# as on a host.
+# included, and exits 0 whatever the step did (D121, C-FAIL); AGENTSPACE_INSTALL_ONLY=swap runs the
+# swap step alone in the same way (D127). Each touches nothing else: no CA check, no other step's
+# file. Unset or empty, the files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch) ;;
+  "" | environment | cloudwatch | swap) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment and cloudwatch" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch and swap" >&2
     exit 1
     ;;
 esac
@@ -33,6 +35,11 @@ cloudwatch_deb_version=1.300075.0b2061-1
 cloudwatch_base=https://amazoncloudwatch-agent.s3.amazonaws.com
 cloudwatch_sha256_arm64=05ab93819738c616baf7680693e56de0107225edb5371586b1b4d4d7042054db
 cloudwatch_sha256_amd64=7b22430a255ebdeae68398f83b1e36d10194c5dc8824526c0d4f26ce3b6ea696
+
+# The swap file's size in bytes (D127): 2 GiB, assigned once here and never changed by the script,
+# and never derived from the host's memory, so a host resized at a turn's boundary keeps its file.
+# It MUST move with operator.md's "What sync installs" in one commit.
+swap_bytes=2147483648
 
 # The folder this script and the files sync sends beside it are in, as an absolute path, read
 # before any step changes the working directory.
@@ -297,6 +304,270 @@ cloudwatch_step() {
   install_cloudwatch || true
 }
 
+# The swap step (D127): a 2 GiB swap file at /swapfile, on now and at every boot through the
+# systemd unit swapfile.swap, with vm.swappiness 10, so a short memory peak pages out rather than
+# meeting the OOM killer.
+# - The state is four readings, taken every time, in this order: /proc/swaps listing the path as a
+#   file; the path a regular file and not a symlink, with its size and mode (and, when it is not
+#   listed, its owner); the unit byte for byte the staged swapfile.swap and enabled; the sysctl
+#   file byte for byte the staged 60-agentspace-swap.conf and vm.swappiness reading 10. When all
+#   hold, the step MUST start nothing more and write nothing: no df, swapoff, rm, fallocate, chmod,
+#   mkswap, swapon, install, daemon-reload, enable or sysctl -w.
+# - The file is made only when the root filesystem stays at or under 80% used with it, counted
+#   from df's used and available bytes, a listed file being replaced counted as freed. A listed
+#   file of another size is turned off and removed first. An unlisted file is not swap: it is
+#   removed before df is read, but only when root owns it; any other is left with a warning.
+#   Another swap area is never touched.
+# - fallocate, mkswap and swapoff MUST be limited by timeout -k 10 60; swapon is not. A file that
+#   fallocate, chmod, mkswap or swapon failed on is removed, so nothing half-made is left, and the
+#   unit is written and enabled only after swapon succeeds.
+# - P4, as the CloudWatch agent's step: a failure MUST NOT fail sync or provisioning. The step stops
+#   at its first failure and prints one warning line on stderr, and nothing else of its own. Every
+#   command's status is tested here explicitly, since the step runs in an || list.
+swap_root=${AGENTSPACE_SWAP_ROOT:-}
+swap_file=$swap_root/swapfile
+swap_proc=$swap_root/proc/swaps
+swap_unit_file=$swap_root/etc/systemd/system/swapfile.swap
+swap_conf_file=$swap_root/etc/sysctl.d/60-agentspace-swap.conf
+# The messages name each path as operator.md gives it, whatever folder the seam names.
+swap_file_name=/swapfile
+swap_unit_file_name=/etc/systemd/system/swapfile.swap
+swap_conf_file_name=/etc/sysctl.d/60-agentspace-swap.conf
+swap_unit=swapfile.swap
+
+swap_warn() {
+  echo "install.sh: warning: the swap file is not as pinned: $1; the host is usable, and the next sync tries again" >&2
+}
+
+# Sets swap_listed to yes when /proc/swaps has a line whose first field is the path and whose
+# second is file, and to no otherwise; returns 1 when /proc/swaps cannot be read.
+swap_read_listed() {
+  local swaps line field type
+  swap_listed=no
+  if [ ! -f "$swap_proc" ]; then return 1; fi
+  { swaps=$(<"$swap_proc"); } 2>/dev/null || return 1
+  while IFS= read -r line; do
+    field=""
+    type=""
+    read -r field type _ <<<"$line" || true
+    if [ "$field" = "$swap_file" ] && [ "$type" = file ]; then swap_listed=yes; fi
+  done <<<"$swaps"
+  return 0
+}
+
+# The reason for a bounded program's failure: timeout's 124 and 137 are its limit's.
+swap_bounded_reason() {
+  case $2 in
+    124 | 137) echo "$1 did not finish within 60 seconds and was stopped $3" ;;
+    *) echo "$1 exited $2 $3" ;;
+  esac
+}
+
+# Removes what a failed making left at the path, reporting nothing.
+swap_discard() {
+  rm -f -- "$swap_file" </dev/null >/dev/null 2>&1 || true
+}
+
+# The step: prints its Installed: line and returns 0, or prints its warning and returns 1.
+install_swap() {
+  local staged_unit="$script_dir/swapfile.swap" staged_conf="$script_dir/60-agentspace-swap.conf"
+  local present=no size="" mode="" owner="" unit_same=no unit_enabled=no conf_same=no swappiness
+  local listed state credit=0 df_out df_line used avail total need percent enabled rc=0
+  # The four readings, each taken every time, in this order.
+  if ! swap_read_listed; then
+    swap_warn "/proc/swaps could not be read"
+    return 1
+  fi
+  listed=$swap_listed
+  if [ -L "$swap_file" ]; then
+    present=other
+  elif [ -f "$swap_file" ]; then
+    present=yes
+    size=$(stat -c '%s %a' -- "$swap_file" 2>/dev/null) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "stat exited $rc reading $swap_file_name"
+      return 1
+    fi
+    mode=${size#* }
+    size=${size%% *}
+    if [ "$listed" = no ]; then
+      owner=$(stat -c '%u' -- "$swap_file" 2>/dev/null) || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        swap_warn "stat exited $rc reading $swap_file_name"
+        return 1
+      fi
+    fi
+  elif [ -e "$swap_file" ]; then
+    present=other
+  fi
+  if cmp -s "$staged_unit" "$swap_unit_file"; then unit_same=yes; fi
+  if systemctl is-enabled --quiet "$swap_unit" </dev/null >/dev/null 2>&1; then unit_enabled=yes; fi
+  if cmp -s "$staged_conf" "$swap_conf_file"; then conf_same=yes; fi
+  swappiness=$(sysctl -n vm.swappiness </dev/null 2>/dev/null) || swappiness=""
+
+  if [ "$present" = other ]; then
+    swap_warn "$swap_file_name is not a regular file, so it was left as it is"
+    return 1
+  fi
+  if [ "$present" = yes ] && [ "$listed" = no ] && [ "$owner" != 0 ]; then
+    swap_warn "$swap_file_name is owned by user $owner, not root, and is not on as swap, so it was left as it is"
+    return 1
+  fi
+  if [ "$listed" = yes ] && [ "$present" = yes ] && [ "$size" = "$swap_bytes" ]; then
+    if [ "$mode" = 600 ] && [ "$unit_same" = yes ] && [ "$unit_enabled" = yes ] \
+      && [ "$conf_same" = yes ] && [ "$swappiness" = 10 ]; then
+      echo "Installed: a 2 GiB swap file at $swap_file_name, on at every boot, swappiness 10 (already there)"
+      return 0
+    fi
+    state="settings applied"
+    if [ "$mode" != 600 ]; then
+      chmod 0600 "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        swap_warn "chmod exited $rc on $swap_file_name"
+        return 1
+      fi
+    fi
+  else
+    if [ "$listed" = yes ] && [ "$present" = yes ]; then
+      state=replaced
+      credit=$size
+    else
+      state=made
+      # A file that is not on is not swap: it is removed before df is read.
+      if [ "$present" = yes ]; then
+        rm -f -- "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+        if [ "$rc" -ne 0 ]; then
+          swap_warn "rm exited $rc removing $swap_file_name"
+          return 1
+        fi
+      fi
+    fi
+    # The small-root-disk rule: made only when the root filesystem stays at or under 80% used.
+    df_out=$(df -B1 --output=used,avail / </dev/null 2>/dev/null) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "the root filesystem's use could not be read (df exited $rc)"
+      return 1
+    fi
+    df_line=${df_out##*$'\n'}
+    total=0
+    if [[ $df_line =~ ^[[:space:]]*([0-9]{1,18})[[:space:]]+([0-9]{1,18})[[:space:]]*$ ]]; then
+      used=$((10#${BASH_REMATCH[1]}))
+      avail=$((10#${BASH_REMATCH[2]}))
+      total=$((used + avail))
+    fi
+    if [ "$total" -le 0 ]; then
+      swap_warn "df printed '$df_line' where the root filesystem's used and available bytes were expected"
+      return 1
+    fi
+    need=$((used - credit + swap_bytes))
+    if [ "$swap_bytes" -gt "$credit" ] && [ $((need * 100)) -gt $((80 * total)) ]; then
+      percent=$(((need * 100 + total - 1) / total))
+      swap_warn "the root filesystem would be ${percent}% used with the swap file, past the 80% grow line, so nothing was made; grow the root volume and sync again"
+      return 1
+    fi
+    if [ "$state" = replaced ]; then
+      timeout -k 10 60 swapoff "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        swap_warn "$(swap_bounded_reason swapoff "$rc" "turning off $swap_file_name to replace it; it is left on")"
+        return 1
+      fi
+      rm -f -- "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        swap_warn "rm exited $rc removing $swap_file_name"
+        return 1
+      fi
+    fi
+    # The making, each failure removing what it made; swapon last, so nothing half-made is on.
+    timeout -k 10 60 fallocate -l "$swap_bytes" "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_discard
+      swap_warn "$(swap_bounded_reason fallocate "$rc" "making $swap_file_name")"
+      return 1
+    fi
+    chmod 0600 "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_discard
+      swap_warn "chmod exited $rc on $swap_file_name"
+      return 1
+    fi
+    timeout -k 10 60 mkswap "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_discard
+      swap_warn "$(swap_bounded_reason mkswap "$rc" "on $swap_file_name")"
+      return 1
+    fi
+    swapon "$swap_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_discard
+      swap_warn "swapon exited $rc on $swap_file_name"
+      return 1
+    fi
+  fi
+  # The unit, then the sysctl file and the running value, each only when it is not as shipped.
+  if [ "$unit_same" = no ]; then
+    install -m 0644 "$staged_unit" "$swap_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "$swap_unit_file_name could not be written (install exited $rc); swap is on until the next boot"
+      return 1
+    fi
+    systemctl daemon-reload </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "systemctl daemon-reload exited $rc"
+      return 1
+    fi
+  fi
+  if [ "$unit_enabled" = no ]; then
+    systemctl enable --quiet "$swap_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "systemctl enable $swap_unit exited $rc; swap is on until the next boot"
+      return 1
+    fi
+  fi
+  if [ "$conf_same" = no ]; then
+    install -m 0644 "$staged_conf" "$swap_conf_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "$swap_conf_file_name could not be written (install exited $rc)"
+      return 1
+    fi
+  fi
+  if [ "$swappiness" != 10 ]; then
+    sysctl -q -w vm.swappiness=10 </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      swap_warn "sysctl exited $rc setting vm.swappiness to 10"
+      return 1
+    fi
+  fi
+  # The checks after it: the file listed at its size and mode, the unit enabled, swappiness 10.
+  if ! swap_read_listed; then
+    swap_warn "/proc/swaps could not be read"
+    return 1
+  fi
+  size=missing
+  if [ -f "$swap_file" ] && [ ! -L "$swap_file" ]; then
+    size=$(stat -c '%s %a' -- "$swap_file" 2>/dev/null) || size=missing
+  fi
+  if [ "$swap_listed" = yes ]; then listed=listed; else listed="not listed"; fi
+  if [ "$size $listed" != "$swap_bytes 600 listed" ]; then
+    swap_warn "after the step, $swap_file_name is '$size $listed' where '$swap_bytes 600 listed' was expected"
+    return 1
+  fi
+  enabled=$(systemctl is-enabled "$swap_unit" </dev/null 2>/dev/null) || true
+  if [ "$enabled" != enabled ]; then
+    swap_warn "after the step, $swap_unit is '$enabled' where 'enabled' was expected"
+    return 1
+  fi
+  swappiness=$(sysctl -n vm.swappiness </dev/null 2>/dev/null) || swappiness=""
+  if [ "$swappiness" != 10 ]; then
+    swap_warn "after the step, vm.swappiness is '$swappiness' where '10' was expected"
+    return 1
+  fi
+  echo "Installed: a 2 GiB swap file at $swap_file_name, on at every boot, swappiness 10 ($state)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+swap_step() { install_swap || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -304,6 +575,10 @@ if [ "$install_only" = environment ]; then
 fi
 if [ "$install_only" = cloudwatch ]; then
   cloudwatch_step
+  exit 0
+fi
+if [ "$install_only" = swap ]; then
+  swap_step
   exit 0
 fi
 
@@ -394,6 +669,11 @@ echo "Installed: a session whose client has gone is dropped about 90 seconds aft
 # a patch run already under way, or cloud-init, is waited for by apt-get's lock timeout. Its
 # failure is a warning, never this script's exit status (P4).
 cloudwatch_step
+
+# The swap file (D127): after the CloudWatch agent's step and before this sync starts this boot's
+# patch run, so the patch run's upgrades and any reboot never overlap its making. Its failure is a
+# warning, never this script's exit status (P4).
+swap_step
 
 # Start this boot's patch run if it has not finished (D61's change, #0163): a host whose first
 # boot came before sync installed the patch service has had no patch run, and sync waits for the

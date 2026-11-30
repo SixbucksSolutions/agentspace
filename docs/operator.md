@@ -2300,6 +2300,24 @@ are in [Which checks show it, on Windows](#which-checks-show-it-on-windows).
 | The operator carrying the repository's template byte for byte, so it deploys the statement | `crates/agentspace-sync/src/embedded.rs`'s existing test; conformance.md's coverage row (D121, Q5) |
 | **The live check** (D120, D121): `deploy` of ItineraryWatch's host and of `agentbox`, each change set read first and modifying the role's `Policies` alone, with no replacement and without starting `agentbox`'s instance; `sync` printing the agent's `Installed:` line; memory in the console's Monitoring tab within 5 minutes, and what the console shows for each Linux metric; `df -h /` before and after; the time the package's install took, which no limit bounds (D121); the agent's CPU over a 5-minute check, from `systemctl show amazon-cloudwatch-agent.service -p CPUUsageNSec` read twice 5 minutes apart, under 4 seconds, or the story stops (D121) | The architect, after the install, on ItineraryWatch's running Linux host |
 
+**What E1.0-T01-S03 adds on Linux, the swap file, is shown by `box/tests` and a live check on
+agentspace's host** (D127, part 3; #0302). No case reaches a host or turns real swap on: every
+swap program the step starts is a stand-in first on `PATH` that records each call and refuses any
+path outside the case's folder, and the step works under `AGENTSPACE_SWAP_ROOT`
+([conformance.md, The idle check's test](conformance.md#the-idle-checks-test)).
+
+| Behavior | Shown by |
+|---|---|
+| `install.sh`'s `swap_bytes` the 2 GiB of [What sync installs](#what-sync-installs), inside D127's 2 to 4 GiB; `box/system/swapfile.swap` and `box/system/60-agentspace-swap.conf` each byte for byte this page's block | `box/tests/test_agentspace_install.py`, E1.0-T01-S03 |
+| The step on a host with none: every call exactly, in order (the readings, `df`, `timeout -k 10 60 fallocate`, `timeout -k 10 60 mkswap`, `swapon` unwrapped, `daemon-reload`, `enable`, `sysctl -w`, the checks after it); the file listed at 2147483648 bytes, mode 0600; `(made)` alone on stdout, `mkswap`'s output withheld | `box/tests/test_agentspace_install.py`, E1.0-T01-S03 |
+| Left alone when as pinned: only the readings, no `df`, nothing written, `(already there)`, and a second run changing nothing; a mode other than 0600 put right in place, and a unit or sysctl not as pinned put right, `(settings applied)`; a listed file of another size turned off, removed and made again, `(replaced)`; an unlisted file owned by root removed before `df`, `(made)`; an unlisted file owned by another user, a folder and a symlink each left as they are, with their warning; another swap area never turned off or counted | `box/tests/test_agentspace_install.py`, E1.0-T01-S03 |
+| The small-root-disk rule: the base `used + avail`; exactly 80% made and one byte past refused, with its percent; a listed file being replaced counted as freed | `box/tests/test_agentspace_install.py`, E1.0-T01-S03 |
+| Each failure (an unreadable `/proc/swaps`, `df`, `df`'s line, `swapoff`, `rm`, `fallocate`, `fallocate` stopped at its limit, `chmod`, `mkswap`, `swapon`, the unit's and the sysctl file's writes, `daemon-reload`, `enable`, `sysctl -w`, each check after it): its reason exactly, its warning alone on stderr, no `Installed:` line, exit 0; a failed `fallocate`, `mkswap` or `swapon` leaving no file, and a failed `swapon` installing no unit | `box/tests/test_agentspace_install.py`, E1.0-T01-S03 |
+| The step after `cloudwatch_step` and before the patch run, through `swap_step() { install_swap \|\| true; }`; every swap program named bare; `AGENTSPACE_INSTALL_ONLY=swap` running the step alone, and the refusal text naming `swap`; `AGENTSPACE_SWAP_ROOT` named in the header and set by no shipped file | `box/tests/test_agentspace_install.py`, E1.0-T01-S03 |
+| `agentspace-idle-check` reading none of `/proc/swaps`, `/proc/meminfo`, `swapon`, `Swap`, `swappiness` or `free`, each matched as a whole word, the match proven on a planted line and a planted near miss first | `box/tests/test_agentspace_idle.py`, E1.0-T01-S03 |
+| **The live check** (D127; R3, Q7 and A3): this boot's patch marker read right before the `sync` is asked for, and no `sync` asked for without it; `df` before and after; `sync` printing `(made)`; `/proc/swaps` listing `/swapfile` as a `file` of 2097148 KiB; `stat` reading `2147483648 600`; `systemctl is-enabled swapfile.swap` printing `enabled`; `vm.swappiness` 10; a second `sync` printing `(already there)` with the files' times unchanged | The live check of E1.0-T01-S03, on agentspace's running host after the keeper rebuilds and installs the operator |
+| **"On at every boot"**: `/swapfile` listed again after the host's next start, with no `sync` between | The architect, at agentspace's host's next start; T01 has no resize at its close, so the story's live check leaves this line to the architect (R3, Q7) |
+
 ## Commands
 
 ### The top level
@@ -3016,6 +3034,20 @@ seconds, never while a slow step runs. **So the step's own bounds are the only b
 lease or provisioning run waits on `sync`, and nothing of the agent's is needed for a lease (P4).
 `sync`'s own rows have no bound over row 4 beyond the step's, so a package install that never ends
 holds `sync` until a person ends it.
+
+**The swap step's warning passes through `sync`'s stderr and MUST NOT change its exit code either**
+(P4; D127): a failure of the install's swap step is the one line
+`install.sh: warning: the swap file is not as pinned: <reason>; the host is usable, and the next sync tries again`,
+and the install still exits 0, so row 4 succeeds and `sync` goes on as for the agent's warning
+([What sync installs](#what-sync-installs)). `-Quiet` does not withhold it. A host whose root
+filesystem has no room prints it at every `sync` until the host is grown.
+
+**The swap step's worst case on a host that answers is 210 seconds bounded**: `fallocate`, `mkswap`
+and, when it replaces a file of another size, `swapoff`, each under `timeout -k 10 60` (60 seconds,
+then 10 more before the kill). `swapon`, `df`, `stat`, `rm`, `chmod`, `install`, `systemctl` and
+`sysctl` are not bounded, and each takes under a second on ext4. A host already as pinned starts
+only `systemctl is-enabled` and `sysctl -n`, and changes nothing. With the agent's step, row 4's
+bounded time is 1,240 seconds (1,030 + 210), plus the agent package's install.
 
 **Its ssh and scp calls, in order** (B-23, A-30). Each is one process, started as
 [Programs it starts](#programs-it-starts) says (or through [the test seam](#the-test-seam)), with
@@ -6119,8 +6151,8 @@ set a keyword that another drop-in already sets.
   ```
 
 - **Then sets up the Amazon CloudWatch agent, the pinned version with its config** (D120, D121;
-  [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), last but one: after
-  the SSH steps' closing lines, so an install that exits 1 at an SSH step never reaches it, and
+  [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), after the SSH
+  steps' closing lines and before the swap step, so an install that exits 1 at an SSH step never reaches it, and
   before this boot's patch run is started, so the patch run the install starts never holds dpkg's
   lock against it. **Its failure MUST NOT fail the install** (P4; below). The step:
   - **Reads three things, in this order:**
@@ -6219,10 +6251,195 @@ set a keyword that another drop-in already sets.
     stopped** ([sync](#sync) gives each part, why the install is left unbounded, and that `sync`
     has no time limit of its own over it).
 
+- **Then makes a 2 GiB swap file at `/swapfile`, on now and at every boot, with
+  `vm.swappiness` 10** (D127, part 3; E1.0-T01-S03, #0302), after the CloudWatch agent's step,
+  whatever its outcome, and before this boot's patch run is started, so the patch run's upgrades
+  and any reboot never overlap its making. **Its failure MUST NOT fail the install** (P4; below).
+  - **The size is one constant, `swap_bytes=2147483648`**, assigned once in `install.sh` and never
+    changed by the script. **It MUST NOT be derived from the host's memory**: D127, part 1, resizes
+    a host at turn boundaries, and a size from memory would remake the file at every `sync` after a
+    resize. 2 GiB is the least of D127's range: swap on gp3 EBS is slow, so it is a backstop for a
+    short peak, not a place to run, and more of it prolongs thrashing before the OOM killer. **It
+    MUST NOT be made smaller to fit a disk**: a host with no room gets none (below). The file is
+    `/swapfile`, on the root filesystem, a regular file owned by root, mode 0600.
+  - **Reads four things, every time, in this order:**
+    1. `/proc/swaps`, which **lists the file** when it has a line whose first field is `/swapfile`
+       and whose second is `file`. A `/swapfile (deleted)` line does not list it, and another swap
+       area MUST be left as it is: never turned off, and never counted toward the pin.
+    2. Whether `/swapfile` is a regular file and not a symlink (`-f` and not `-L`), and if so
+       `stat -c '%s %a' -- /swapfile`, its size and mode; for one that is not listed, also
+       `stat -c '%u' -- /swapfile`, its owner.
+    3. Whether `/etc/systemd/system/swapfile.swap` is byte for byte the staged `swapfile.swap`
+       (`cmp -s`), and whether `systemctl is-enabled --quiet swapfile.swap` exits 0.
+    4. Whether `/etc/sysctl.d/60-agentspace-swap.conf` is byte for byte the staged
+       `60-agentspace-swap.conf` (`cmp -s`), and whether `sysctl -n vm.swappiness` prints `10`.
+  - **Leaves everything alone when the file is listed, reads `2147483648 600`, the unit is as
+    shipped and enabled, and the sysctl file is as shipped with swappiness 10**: it then starts no
+    `df`, `swapoff`, `rm`, `fallocate`, `chmod`, `mkswap`, `swapon`, `install`,
+    `systemctl daemon-reload`, `systemctl enable` or `sysctl -w`, writes nothing, and its line
+    ends `(already there)`. So a host already as pinned starts only `systemctl is-enabled` and
+    `sysctl -n` (and `stat` and `cmp`, which read).
+  - **Otherwise acts on what it read at the path:**
+
+    | At `/swapfile` | What the step does | `<state>` |
+    |---|---|---|
+    | Listed, 2147483648 bytes, mode not 0600 | `chmod 0600 /swapfile` in place, then the unit and the sysctl as needed | `settings applied` |
+    | Listed, 2147483648 bytes, mode 0600, the unit or the sysctl not as pinned | The unit or the sysctl put right | `settings applied` |
+    | Listed, another size | The disk rule, the listed file's bytes counted as freed; `timeout -k 10 60 swapoff /swapfile`; `rm -f -- /swapfile`; then made | `replaced` |
+    | A regular file owned by root (uid 0), not listed | `rm -f -- /swapfile` before `df` is read: a file that is not on is not swap; then made | `made` |
+    | A regular file owned by another user, not listed | Nothing: the warning, and the file left as it is (R3, A2) | The warning |
+    | Nothing | Made | `made` |
+    | Not a regular file: a folder, a symlink (whatever it points to), or anything else | Nothing: the warning, and the path left as it is | The warning |
+
+  - **The small-root-disk rule** (AGENTS.md, "Growing the box's disk"): the file is made only when
+    the root filesystem stays at or under 80% used with it, the line at which a host is grown.
+    - It reads `df -B1 --output=used,avail /`, whose last line MUST be two decimal integers, the
+      used and the available bytes; any other line is a failure. The base is
+      `total = used + avail`, the base of `df`'s `Use%` and of CloudWatch's `disk_used_percent`,
+      not `df`'s size, which counts the blocks reserved for root.
+    - `credit` is the listed file's size when it is the one being replaced, and 0 otherwise.
+    - **The file is made only when `swap_bytes <= credit`, or when
+      `(used - credit + swap_bytes) * 100 <= 80 * total`**, in bash's integer arithmetic: exactly
+      80% is made, and one byte past it is not.
+    - **When it would cross the line, nothing is made**, no smaller file either, and the step
+      prints its warning; a listed file of another size stays on. Nothing is remembered: every
+      `sync` at which the file is not as pinned reads `df` again, so the first `sync` after a
+      `grow` makes it. **The "already there" path MUST NOT read `df`.**
+    - **Once made, the file counts as used disk**, in `df`'s `Use%`, in CloudWatch's
+      `disk_used_percent`, and against the 80% grow line and the 60% floor.
+  - **Makes the file with exactly these calls, in this order**, each one's output sent to
+    `/dev/null`:
+    1. `timeout -k 10 60 fallocate -l 2147483648 /swapfile`
+    2. `chmod 0600 /swapfile`
+    3. `timeout -k 10 60 mkswap /swapfile`
+    4. `swapon /swapfile`, not wrapped in `timeout`
+
+    **`fallocate`, `mkswap` and `swapoff` MUST be limited by `timeout -k 10 60`**: TERM at 60
+    seconds, and SIGKILL 10 seconds later for one that ignores it. `timeout`'s exits 124 and 137
+    are reported as the limit's reason below. **When `fallocate`, `chmod`, `mkswap` or `swapon`
+    fails, the step runs `rm -f -- /swapfile`**, unreported, so nothing half-made is left; `swapon`
+    is last, so nothing half-made is ever on, and a run killed part way leaves at most a file that
+    is not listed, which the next `sync` removes.
+  - **Writes and enables the unit only after `swapon` succeeds**, then the sysctl file:
+    - `install -m 0644 <staging>/swapfile.swap /etc/systemd/system/swapfile.swap`, only when
+      reading 3's `cmp -s` failed, followed by `systemctl daemon-reload`; then
+      `systemctl enable --quiet swapfile.swap`, only when reading 3's `systemctl is-enabled --quiet`
+      failed. A swap unit, not an `/etc/fstab` line: the unit's name is
+      `systemd-escape -p --suffix=swap /swapfile`, and `What=` is always `/swapfile`.
+    - `install -m 0644 <staging>/60-agentspace-swap.conf /etc/sysctl.d/60-agentspace-swap.conf`,
+      only when reading 4's `cmp -s` failed; then `sysctl -q -w vm.swappiness=10`, only when
+      reading 4's `sysctl -n vm.swappiness` did not print `10`. A second run writes and sets
+      nothing.
+  - **`box/system/swapfile.swap` holds exactly these bytes**, LF line endings, ending in one LF:
+
+    ```
+    # Installed by agentspace-operator sync (box/system/install.sh, D127); every sync puts it back.
+    [Unit]
+    Description=agentspace swap file (D127)
+
+    [Swap]
+    What=/swapfile
+
+    [Install]
+    WantedBy=swap.target
+    ```
+
+  - **`box/system/60-agentspace-swap.conf` holds exactly these bytes**, LF line endings, ending in
+    one LF:
+
+    ```
+    # Installed by agentspace-operator sync (box/system/install.sh, D127); every sync puts it back.
+    vm.swappiness = 10
+    ```
+
+  - **Then checks** that `/proc/swaps` lists the file, that `stat -c '%s %a'` reads
+    `2147483648 600`, that `systemctl is-enabled swapfile.swap` prints `enabled`, and that
+    `sysctl -n vm.swappiness` prints `10`.
+  - **Prints one line on stdout**:
+    `Installed: a 2 GiB swap file at /swapfile, on at every boot, swappiness 10 (<state>)`,
+    `<state>` one of `made`, `replaced`, `settings applied` and `already there`, as the table and
+    the readings above give it.
+  - **Names every program it starts bare**, found on root's `PATH`: `df`, `fallocate`, `mkswap`,
+    `swapon`, `swapoff`, `timeout`, `systemctl` and `sysctl`, and the coreutils and diffutils it
+    uses on files, `stat`, `chmod`, `rm`, `cmp` and `install`, so `box/tests` can put a stand-in
+    for any of them first on `PATH`.
+  - **Catches and reports every failure of its own, and none fails the install** (P4). It stops at
+    its first failure and prints one line on stderr, and no `Installed:` line:
+
+    ```
+    install.sh: warning: the swap file is not as pinned: <reason>; the host is usable, and the next sync tries again
+    ```
+
+    `<reason>` is one of these, in the order the step can reach them, each path named as on a host
+    whatever folder the seam names, `<n>` the program's exit status. For `fallocate`, `mkswap`
+    and `swapoff`, `<program> did not finish within 60 seconds and was stopped` takes the place of
+    `<program> exited <n>` when `timeout` exits 124 or 137:
+    - `/proc/swaps could not be read`
+    - `stat exited <n> reading /swapfile`
+    - `/swapfile is not a regular file, so it was left as it is`
+    - `/swapfile is owned by user <uid>, not root, and is not on as swap, so it was left as it is`,
+      `<uid>` the owner's number as `stat -c '%u'` printed it (R3, A2)
+    - `rm exited <n> removing /swapfile`, removing a file that is not listed, before `df`
+    - `the root filesystem's use could not be read (df exited <n>)`
+    - `df printed '<line>' where the root filesystem's used and available bytes were expected`,
+      `<line>` `df`'s last line; a line whose used and available bytes add to 0 is one
+    - `the root filesystem would be <p>% used with the swap file, past the 80% grow line, so nothing was made; grow the root volume and sync again`,
+      `<p>` the ceiling of `(used - credit + swap_bytes) * 100 / total`
+    - `swapoff exited <n> turning off /swapfile to replace it; it is left on`, or
+      `swapoff did not finish within 60 seconds and was stopped turning off /swapfile to replace it; it is left on`
+    - `rm exited <n> removing /swapfile`, removing the listed file once it is off
+    - `fallocate exited <n> making /swapfile`, or
+      `fallocate did not finish within 60 seconds and was stopped making /swapfile`
+    - `chmod exited <n> on /swapfile`, for the new file or, in place, for a listed one
+    - `mkswap exited <n> on /swapfile`, or
+      `mkswap did not finish within 60 seconds and was stopped on /swapfile`
+    - `swapon exited <n> on /swapfile`
+    - `/etc/systemd/system/swapfile.swap could not be written (install exited <n>); swap is on until the next boot`
+    - `systemctl daemon-reload exited <n>`
+    - `systemctl enable swapfile.swap exited <n>; swap is on until the next boot`
+    - `/etc/sysctl.d/60-agentspace-swap.conf could not be written (install exited <n>)`
+    - `sysctl exited <n> setting vm.swappiness to 10`
+    - `/proc/swaps could not be read`, at the check after it
+    - `after the step, /swapfile is '<size> <mode> <listed|not listed>' where '2147483648 600 listed' was expected`,
+      `<size> <mode>` what `stat -c '%s %a'` printed, or `missing` when `/swapfile` is not a
+      regular file or `stat` fails
+    - `after the step, swapfile.swap is '<state>' where 'enabled' was expected`, `<state>` what
+      `systemctl is-enabled swapfile.swap` printed
+    - `after the step, vm.swappiness is '<v>' where '10' was expected`, `<v>` what
+      `sysctl -n vm.swappiness` printed
+
+    **What each failure leaves**: one before the making changes nothing (but a file that is not
+    listed, removed before `df`); a failed `swapoff` leaves the old file on; a failed `fallocate`,
+    `chmod`, `mkswap` or `swapon` leaves no file; and from the unit's write on, swap is on and good,
+    and the next `sync`'s `settings applied` finishes the rest. **The install's exit status MUST
+    NOT be changed by the step**, as for the CloudWatch agent's: **the install calls it through one
+    function, `swap_step() { install_swap || true; }`, on the host's path after `cloudwatch_step`
+    and under the seam `AGENTSPACE_INSTALL_ONLY=swap` alike**, and the step tests each command's
+    status itself. **What the programs it starts print is not specified**: the step's own lines are
+    its `Installed:` line or its warning.
+  - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=swap` runs the step
+    alone, its line or its warning included, and exits 0 whatever the step did, with no CA check
+    and no other step; and `AGENTSPACE_SWAP_ROOT`, a folder the step puts before each of its four
+    paths, `/swapfile`, `/proc/swaps`, `/etc/systemd/system/swapfile.swap` and
+    `/etc/sysctl.d/60-agentspace-swap.conf`. `df`'s argument stays `/`, the unit's `What=` stays
+    `/swapfile`, and the messages name the real paths. Unset or empty, the paths are the host's
+    own. No unit, script or file that `sync` installs or runs sets either, and `install.sh`'s
+    header comment names both.
+  - **Its worst case on a host that answers is 210 seconds bounded**: `fallocate`, `mkswap` and,
+    when it replaces a file of another size, `swapoff`, each under `timeout -k 10 60` (60 seconds,
+    then 10 more before the kill; 3 × 70). `swapon`, `df`, `stat`, `rm`, `chmod`, `install`,
+    `systemctl` and `sysctl` are not bounded, and each takes under a second on ext4. A host
+    already as pinned starts only `systemctl is-enabled` and `sysctl -n`, and changes nothing.
+  - **`agentspace-idle-check` and the guard read nothing about memory or swap**, so a host with
+    swap on reads idle as before (D78; D127): the idle check counts busy CPU from `/proc/stat`,
+    sessions from `ss` and `pgrep`, and the patch run from `systemctl is-active`, and the guard
+    reads nothing on the host.
+
 - **Last, starts this boot's patch run when it has not finished** (D61's change, #0163), after
-  every other change and check has succeeded, the CloudWatch agent's step whatever its outcome, so
-  an install that exits 1 starts no patch run, and the patch run's upgrades and any reboot never
-  overlap the SSH steps or the agent's install above. It prints one line:
+  every other change and check has succeeded, the CloudWatch agent's step and the swap step
+  whatever their outcomes, so an install that exits 1 starts no patch run, and the patch run's
+  upgrades and any reboot never overlap the SSH steps, the agent's install or the swap file's
+  making above. It prints one line:
   - **`/run/agentspace/patched` exists:** it starts nothing, and prints
     `Patch run: finished this boot; not started again`.
   - **Otherwise** it starts `agentspace-patch.service` with `systemctl start --no-block`, which
@@ -6246,11 +6463,12 @@ set a keyword that another drop-in already sets.
 
 **The `Installed:` lines and the `Patch run:` line go to the box's stdout, and so to `sync`'s
 stdout; the `install.sh:` lines go to stderr.** Exit 0 means everything above took effect, the
-patch run's start queued when it was due, and `sync` fails on any other exit, **with one
-exception: the CloudWatch agent's step, whose failure is its `install.sh: warning:` line and leaves
-the exit 0** (P4; D121). **That warning is the one `install.sh:` line that does not mean exit 1.**
-The install's lines are as E0.08-T01-S05 builds `box/system/install.sh`, and the agent's step as
-E1.0-T00-S03 (#0287) adds it.
+patch run's start queued when it was due, and `sync` fails on any other exit, **with two
+exceptions: the CloudWatch agent's step and the swap step, whose failures are their
+`install.sh: warning:` lines and leave the exit 0** (P4; D121; D127). **Those two warnings are the
+only `install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
+`box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, and the swap step as
+E1.0-T01-S03 (#0302) adds it.
 
 ### The box's files
 
@@ -6275,6 +6493,9 @@ E1.0-T00-S03 (#0287) adds it.
 | `/etc/systemd/system/amazon-cloudwatch-agent.service` (enabled, started) | The package; enabled and started by the ctl's `fetch-config -s` at `sync` | Runs the agent, which sends memory, swap and the root filesystem's use to `CWAgent` every 60 seconds |
 | `/etc/agentspace/cloudwatch-agent.json` | `sync`, only after the ctl applied it | The record: a copy of `box/system/cloudwatch-agent.json` as last applied, so the next `sync` leaves an applied config alone ([What sync installs](#what-sync-installs)) |
 | The system user and group `cwagent` | The package, as it installs | The agent's own account, made by its `preinst` |
+| `/swapfile` (root's, mode 0600, 2 GiB, on) | `sync`, when the root filesystem stays at or under 80% used with it | The swap file (D127): 2 GiB of swap behind the host's memory, used only under memory pressure. It counts as used disk ([What sync installs](#what-sync-installs)) |
+| `/etc/systemd/system/swapfile.swap` (enabled) | `sync`, only after `swapon` succeeded | Turns `/swapfile` on at every boot; a copy of `box/system/swapfile.swap` (D127) |
+| `/etc/sysctl.d/60-agentspace-swap.conf` | `sync` | `vm.swappiness = 10` at every boot; a copy of `box/system/60-agentspace-swap.conf`, which `sync` also applies with `sysctl -w` when the running value is not 10 (D127) |
 | `~/.config/localswim/bot.env` (login user's, mode 0600, folder 0700 when created) | The token push | The board's URL and Bot token, for the wrapper |
 | `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the box |
 | The system time zone | The token push | The laptop's zone (D32) |
@@ -6318,6 +6539,13 @@ next boot ([grow](#grow)), and a host MUST do the same. On today's box it is the
 image's own boot-time setup (cloud-init's partition and filesystem growth, which run at every
 boot); agentspace installs nothing for it, and the stack's first-boot user data does not
 configure it.
+
+**Disk and memory: `sync` makes a 2 GiB swap file at `/swapfile` on every Linux host whose root
+filesystem would stay at or under 80% used with it** (D127; AGENTS.md, "Growing the box's disk").
+It counts as used disk from then on, adds 2 GiB of swap behind the host's memory, used at
+swappiness 10 only under memory pressure, and is turned on at every boot by `swapfile.swap`. A
+fresh host's 8 GiB root usually has no room until it is grown, and each `sync` until then prints
+the step's warning ([What sync installs](#what-sync-installs)).
 
 ### Which CloudWatch agent a host gets
 
@@ -6454,7 +6682,10 @@ folder and recorded at `C:\ProgramData\agentspace\cloudwatch-agent.json`:
     across boots.
   - Windows `Memory % Committed Bytes In Use`: `InstanceId` and `objectname`. Windows
     `LogicalDisk % Free Space`: `InstanceId`, `objectname` and `instance` (`C:`).
-- **Swap on a host with none**: Ubuntu's EC2 image has no swap, and the agent reports
+- **Swap on a host with none**: from E1.0-T01-S03 (#0302; D127) `sync` makes a 2 GiB swap file on
+  every Linux host whose root filesystem has room for it ([What sync installs](#what-sync-installs)),
+  and `swap_used_percent` reports its use. A host without one has no swap: Ubuntu's EC2 image has
+  none, and a host whose root has no room yet gets none until it is grown. For it the agent reports
   `swap_used_percent` 0 for a zero total. This is reasoned from the agent's library, not run; the
   architect's live check confirms it, and if no value comes, the metric is dropped from the file
   rather than worked around.
