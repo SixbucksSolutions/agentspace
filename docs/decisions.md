@@ -5936,6 +5936,15 @@ resident lease while a turn's agents run on its host:
 - **agentspace's host** goes to `s` at v1.0-T01's close, after its PRs merge and the live checks on
   this host are done, since T02 and T03 run on the laptop (D124). **ItineraryWatch's** is its
   keeper's to change, at its next turn boundary, by the same order.
+- **Changed the same day for ItineraryWatch by Terry's "Keep the architect on m"**, relayed by its
+  keeper and then agentspace's: each resize ends the resident architect's session, against
+  ItineraryWatch's D64 ("the architect will last for a full day"). **Its resident lease stays `m`
+  all day**, with no release and remake at turn boundaries, and part 1 does not apply to its host
+  unless Terry says otherwise. **For agentspace's host the architect recommends the same**: one
+  resize at T01's close saves about $0.10 an hour, which AGENTS.md ("Sizing a host": cents an hour
+  SHOULD NOT outweigh speed or Terry's time) puts below the cost of a dropped session. So the
+  keeper MUST NOT resize it at T01's close unless Terry says to. Part 1 stays the rule for a
+  resident that can be dropped, and part 2's resident size is still built.
 - **Saving:** half of each idle host-hour, $0.098 an hour a host (`m9g.large` against
   `m9g.xlarge`, us-east-2).
 
