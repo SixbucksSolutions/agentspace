@@ -745,7 +745,9 @@ v0.12's only the box's 259 ([The idle check's test](#the-idle-checks-test)) and 
      its throwaway home, and the D77 and provision cases seed their own `hosts.json` and lease state
      file ([Running the suite](#running-the-suite), "What v0.10 changes"). **Beside the files, a v0.10
      whole run runs the crates** (`cargo test --workspace --locked --no-fail-fast`, `cargo fmt --all
-     --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`) **and the box's tests
+     --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`; from v1.0-T02 the
+     fmt step MUST be `scripts\fmt-check.ps1` instead (#0288), since `--all` can fail with os error 206
+     and format nothing) **and the box's tests
      in WSL, with the whole discovery command, so that every `test_agentspace_*.py` file runs and not
      one** ([The idle check's test](#the-idle-checks-test)). **A run MAY start early on a diff-checked
      base when no merge after it can change its inputs** (the architect's pin P55, as in v0.09), and the
@@ -760,7 +762,9 @@ v0.12's only the box's 259 ([The idle check's test](#the-idle-checks-test)) and 
      `conformance\operator\test-*.ps1` (39), every `conformance\keeper\test-*.ps1` (7) and every
      `conformance\schemas\test-*.ps1` (2), which are **94 files**, with `test-unmet-start-paths.ps1 -Case
      deadline` once more, so **95 file runs**; the crates (`cargo test --workspace --locked --no-fail-fast`,
-     `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`); and
+     `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`; from
+     v1.0-T02 the fmt step MUST be `scripts\fmt-check.ps1` instead (#0288), since `--all` can fail with
+     os error 206 and format nothing); and
      the box's tests in WSL by the whole discovery command, which prints `Ran 172 tests`. **The
      empty-program run is of the 46 lease CLI files, and each MUST exit 1.** **A run MAY start early on a
      diff-checked base** (the architect's pin P55, as in v0.09 and v0.10), and **the record MUST show the
@@ -3644,6 +3648,20 @@ changes.
   code and its lines, and the six controls MUST pass.** The PR carries both lists.
 - **Not shown here:** the certificate and alias `status -Host` writes for such a host after its
   report, which are as for any state (the architect, 2026-11-30, ruling R7 of v1.0-T02).
+
+### v1.0-T02-S04's plant tags and the two process scripts
+
+**RFC 2119 keywords again.** E1.0-T02-S04 (#0296, carrying #0285 and #0288) changes one case file
+and adds two process scripts (D28: process tools, not product).
+
+| File | What changed | Card |
+|---|---|---|
+| `conformance/lease-cli/test-stable-alias-lease-commands.ps1` | **A case's plant tag MUST name only a plant the case fails on**, and `(no plant: <why>)` names the rule a case guards that no plant breaks. The 11 cases that passed on their tagged plant (pl03 one, pl06 five, pl07 one, pl10 one, pl14 two, and pl08 one, which #0285 did not list) were each given a stronger assertion, the tag of a plant they fail on, or `(no plant: ...)`. Against the plants rebuilt from the file's own plant table, every tagged case fails on its plant and none passes; against the base, 118 passed | #0296 |
+| `scripts\plant-verdict.ps1` | No case: it reads a plant run's masked output and refuses a verdict with any tagged PASS, or with no tagged FAIL, or with no PASS or FAIL line at all | #0296 |
+| `scripts\fmt-check.ps1` | No case: `cargo fmt -p <member> --check` for every workspace member read from `cargo metadata`, failing on a formatting difference and on os error 206 alike | #0296 |
+
+- **A plant's verdict MUST be read with `scripts\plant-verdict.ps1`**, never from a count of
+  failures alone ([architect.md](architect.md)).
 
 ## The gaps
 

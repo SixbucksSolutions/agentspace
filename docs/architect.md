@@ -560,8 +560,10 @@ deliberately red tests green.** A dev lead's brief carries these.
   shared the worktree's target overwrote its artifacts, and two subagents saw spurious failures.
   Plants are named by absolute path under `target\<role>\planted-*`.
 - **`Copy-Item -Recurse -Exclude` copies whole build trees**; copy a tree with `robocopy /E /XD
-  target debug release`. `cargo fmt --all --check` fails with os error 206 in a deep folder; run
-  `cargo fmt -p <package> --check` per package.
+  target debug release`. `cargo fmt --all --check` fails with os error 206 in a deep folder, and a
+  check that reads only the exit code cannot tell that from a formatting difference (#0288): a runner
+  MUST check formatting with `scripts\fmt-check.ps1` ("The formatting gate and the plant verdict",
+  below), never `cargo fmt --all --check` and never a list of packages written by hand.
 - **"Owns those test lines" includes the test's name and doc comment**: S02's walk-count test kept
   a name and comment its new count contradicted, until review.
 - **A ruling pending on a story holds its reviewer when the wait is shorter than a fix pass** (P17
@@ -606,6 +608,8 @@ deliberately red tests green.** A dev lead's brief carries these.
 - **A plant's verdict is read from both sides**: its target cases' failures counted, and its run
   grepped for cases tagged with it that PASS. Runner 1 found 11 tagged cases passing on their own
   plants (#0285) after the merge; the dev lead's recount and the architect's counted failures only.
+  A runner MUST count a plant's verdict with `scripts\plant-verdict.ps1` ("The formatting gate and
+  the plant verdict", below), never by a count of failures alone.
 - **A change that adds stderr on success reaches every conformance file whose fixture seeds ready
   leases**, not only those that list the changed folder; plan the whole suite from the start, and
   diagnose from the fixture. The first diagnosis ("missing alias files") was wrong: a case had left a
@@ -787,6 +791,8 @@ reads before it prints it").
      commands T03 builds, its PRs were merged without the workspace tests, and `main` went red in
      about a dozen help tests until #0151 (found by T02's dev lead). A spec that runs ahead of its
      code SHOULD say which tests it breaks, and the story that builds the code fixes them.
+   - **The review's formatting check and each plant's verdict use the two scripts** ("The formatting
+     gate and the plant verdict", below).
 4. **Prove a harness before calling a defect.** In v0.05 a no-stdout run first "showed" exit 0,
    because the harness gave the child a hidden console; with no console the build was right.
    **Before a conformance run against a build, check that every `AGENTSPACE_*_CMD` names a file
@@ -813,6 +819,36 @@ reads before it prints it").
    `gh pr merge <n> --squash --match-head-commit <sha>`, then confirm `MERGED`, then
    `git push origin --delete <branch>`, then move the card to Ready For Review, then tell the dev
    lead.
+
+## The formatting gate and the plant verdict
+
+**Learned in v1.0-T02, 2026-11-30 (E1.0-T02-S04, #0285 and #0288).** RFC 2119 keywords; the capitals
+are load-bearing. Every runner step that checks formatting or counts a plant uses these, each run
+through `scripts\heavy-gate.ps1` like any other.
+- **Formatting is checked with `scripts\fmt-check.ps1`**: `pwsh -NoProfile -File scripts\fmt-check.ps1
+  [-Checkout <folder>]`. It reads the workspace's members from `cargo metadata --no-deps`, runs
+  `cargo fmt -p <member> --check` for each, and reports each as clean, a formatting difference, `os
+  error 206` or another error. It exits 0 only when every member is clean, 1 on any other result and 2
+  when the member list cannot be read.
+  - **A runner MUST NOT run `cargo fmt --all --check`, and MUST NOT write a package list by hand.**
+    `--all` hands rustfmt every target's path in one command line, which fails with os error 206 from a
+    deep folder and formats nothing, with the same exit code 1 as a real difference.
+  - **An `os error 206` is a failure, not a pass**: nothing was checked for that member, and the
+    runner reruns it from a shorter folder. A runner MUST NOT treat exit 1 as a formatting difference
+    without the script's per-member line.
+  - **`cargo fmt` without `--check` MUST NOT run**; the script never does.
+  - **A plant for the gate is an unformatted file in a copy of the tree** (`git archive` of the base,
+    under `target\<role>\planted-*`), never in a worktree's own crates.
+- **A plant's verdict is counted with `scripts\plant-verdict.ps1`**: `pwsh -NoProfile -File
+  scripts\plant-verdict.ps1 -Output <masked file or folder> -Plant <plNN>`. It reads a case's tag
+  `(plant plNN-name)` from the masked output (a folder's `*.masked.txt` files only), and prints the
+  tagged FAIL and tagged PASS counts, each passing case's name, and the untagged FAIL count.
+  - **It exits 0 only when at least one tagged case failed and no tagged case passed.** It exits 1 on
+    a tagged pass, naming the case, or on no tagged failure, and 2 when the output holds no PASS or
+    FAIL line, so an empty or wrong file never reads as a verdict.
+  - **A runner MUST NOT call a plant caught from a count of failures.** Each tagged pass MUST be
+    explained, or its tag corrected, before the plant counts.
+  - **The plant's id is matched whole**, so `pl1` never counts a case tagged `pl10-expired`.
 
 ## Closing a turn
 
