@@ -38,6 +38,10 @@
 #   (Get-RunRoots): every process a case starts, every holder record and launch result in a case's
 #   state folder, and every root file a case registers. The keeper starts its holders and its guard
 #   through WMI, so they are never the keeper's descendants, and are found only by their records.
+# - A case's watcher of launch results looks every 100 ms, never faster, and is stopped and joined when
+#   the case ends (Stop-RunProcesses). A root file that is missing or unreadable, or whose line names a
+#   PID that ran with another creation time, is a problem the run reports (Get-OwnRootFileProblems): a
+#   check that no process was left behind MUST fail on it, never pass blind (R12, items 2 and 4).
 # - The one read of every process is the snapshot, Get-CimInstance -ClassName Win32_Process -Property
 #   ProcessId,ParentProcessId,CreationDate, and nothing more. A root is used only when the snapshot's
 #   creation time for its PID is within 1 ms of the root's; below it, a process belongs to the tree
@@ -98,16 +102,31 @@ namespace AgentspaceTest
     }
 
     // Keeps the first complete copy of every board-holder-launch.* file that appears in a folder
-    // (never a temporary file), however briefly it lives. A file is complete when it ends in a line feed.
+    // (never a temporary file). A file is complete when it ends in a line feed. It looks every
+    // IntervalMs milliseconds: 1 by default, for a watcher that lives for one pass and MUST see the
+    // launch files however briefly they live; a case's own watcher of launch results (Start-CaseRootWatch)
+    // looks every 100 ms, and never faster, since it runs for the whole case (R12, item 4).
     public sealed class FileCapture
     {
         readonly string dir;
+        readonly int intervalMs;
         Thread thread;
         volatile bool stop;
         readonly ConcurrentDictionary<string, byte[]> files = new ConcurrentDictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        public FileCapture(string dir) { this.dir = dir; }
+        public FileCapture(string dir) : this(dir, 1) { }
+        public FileCapture(string dir, int intervalMs)
+        {
+            if (intervalMs < 1) throw new ArgumentOutOfRangeException("intervalMs");
+            this.dir = dir;
+            this.intervalMs = intervalMs;
+        }
+        // The time between two looks, in milliseconds.
+        public int IntervalMs { get { return intervalMs; } }
+        // True while the watcher's thread runs: false before Start, and once Stop has joined it.
+        public bool IsAlive { get { Thread t = thread; return t != null && t.IsAlive; } }
         public void Start() { thread = new Thread(Run); thread.IsBackground = true; thread.Start(); }
-        public ConcurrentDictionary<string, byte[]> Stop() { stop = true; thread.Join(); return files; }
+        // Ends the watcher and joins its thread; a second call joins a thread that has ended, at once.
+        public ConcurrentDictionary<string, byte[]> Stop() { stop = true; Thread t = thread; if (t != null) t.Join(); return files; }
         // The files kept so far, while the watcher runs on.
         public KeyValuePair<string, byte[]>[] Snapshot() { return files.ToArray(); }
         void Run()
@@ -136,7 +155,7 @@ namespace AgentspaceTest
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
-                Thread.Sleep(1);
+                Thread.Sleep(intervalMs);
             }
         }
     }
@@ -541,23 +560,102 @@ function ConvertFrom-JsonBytes([byte[]]$Bytes) {
 }
 
 # A root file: one line per root, "<pid> <creation time as the records write it>", written by a
-# process the case made, for itself. Read shared; a line of another shape is skipped.
-function Read-OwnRootFile([string]$Path) {
-  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+# process the case made, for itself. Read shared. Returns Read (missing, unreadable or ok), Why (for
+# missing and unreadable) and Roots (the roots of the lines of that shape). It is unreadable when it
+# cannot be opened and read, when it holds a line of another shape, or when it holds no line.
+function Read-OwnRootFileText([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [pscustomobject]@{ Read = 'missing'; Why = 'it does not exist'; Roots = @() } }
   try {
     $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
     try { $text = [IO.StreamReader]::new($fs, [Text.Encoding]::ASCII).ReadToEnd() } finally { $fs.Dispose() }
-  } catch { return }
+  } catch { return [pscustomobject]@{ Read = 'unreadable'; Why = 'it could not be opened and read'; Roots = @() } }
+  $roots = [System.Collections.Generic.List[object]]::new()
+  $other = 0
   foreach ($l in ($text -split "`r?`n")) {
+    if ($l -eq '') { continue }
+    $root = $null
     if ($l -cmatch '\A(\d{1,10}) (\S+)\z') {
+      $idText = $Matches[1]
       $t = ConvertFrom-RecordTime $Matches[2]
-      if ($null -ne $t -and [long]$Matches[1] -le [int]::MaxValue) { New-OwnRoot -Id ([int]$Matches[1]) -StartTime $t }
+      if ($null -ne $t -and [long]$idText -gt 0 -and [long]$idText -le [int]::MaxValue) { $root = New-OwnRoot -Id ([int]$idText) -StartTime $t }
     }
+    if ($null -ne $root) { $roots.Add($root) } else { $other++ }
+  }
+  if ($other -gt 0) { return [pscustomobject]@{ Read = 'unreadable'; Why = "it holds $other line(s) that are not ""<pid> <creation time>"""; Roots = $roots.ToArray() } }
+  if ($roots.Count -eq 0) { return [pscustomobject]@{ Read = 'unreadable'; Why = 'it holds no line'; Roots = @() } }
+  [pscustomobject]@{ Read = 'ok'; Why = ''; Roots = $roots.ToArray() }
+}
+
+# The roots of a root file's lines of the right shape (Read-OwnRootFileText).
+function Read-OwnRootFile([string]$Path) { @((Read-OwnRootFileText $Path).Roots) }
+
+# Each root file a case registered (Register-OwnRootFile), by path: the name its reasons give it, the
+# outcome of its last read (Read and Why, as Read-OwnRootFileText gives them), and the check of each line
+# it held (Lines, by "<pid>|<ticks>"): matched (the PID ran with the creation time the line holds),
+# differs (the PID ran with another creation time) or not running. A line's check is made at its first
+# read, against a snapshot taken after that read, and never changed, so that a PID reused later is never
+# taken for the process the line named (R12, item 2).
+$script:rootFileChecks = @{}
+
+# Names a root file for the run to read whenever it gathers its roots, and to check at its end
+# (Get-OwnRootFileProblems). -Name is what a reason calls it, such as "G1's guard-self.log".
+function Register-OwnRootFile([string]$Path, [string]$Name = '') {
+  if ($script:rootFiles.Contains($Path)) { return }
+  $script:rootFiles.Add($Path)
+  $label = if ($Name) { $Name } else { [IO.Path]::GetFileName($Path) }
+  $script:rootFileChecks[$Path] = [pscustomobject]@{ Name = $label; Read = 'missing'; Why = 'it does not exist'; Lines = [System.Collections.Generic.Dictionary[string, string]]::new() }
+}
+
+# Reads each registered root file of $Paths, records the outcome and checks each new line (above), and
+# returns the roots the files name. One snapshot serves every new line; a snapshot that holds no process
+# (the read failed) settles no line.
+function Update-OwnRootFileChecks([string[]]$Paths) {
+  $times = $null
+  foreach ($path in @($Paths)) {
+    $st = $script:rootFileChecks[$path]
+    if ($null -eq $st) { continue }
+    $c = Read-OwnRootFileText $path
+    $st.Read = $c.Read
+    $st.Why = $c.Why
+    foreach ($r in @($c.Roots)) {
+      $key = "$($r.Id)|$($r.StartTime.Ticks)"
+      if ($st.Lines.ContainsKey($key)) { continue }
+      if ($null -eq $times) {
+        $times = @{}
+        foreach ($e in @(Get-ProcessSnapshot)) { if ($null -ne $e -and $null -ne $e.CreationDate) { $times[[int]$e.ProcessId] = $e.CreationDate.ToUniversalTime() } }
+      }
+      if ($times.Count -eq 0) { continue }
+      $t = $times[$r.Id]
+      $st.Lines[$key] = if ($null -eq $t) { 'not running' } elseif ([Math]::Abs(($t - $r.StartTime).TotalMilliseconds) -lt 1) { 'matched' } else { 'differs' }
+    }
+    $c.Roots
   }
 }
 
-# Names a root file for the run to read (Read-OwnRootFile) whenever it gathers its roots.
-function Register-OwnRootFile([string]$Path) { if (-not $script:rootFiles.Contains($Path)) { $script:rootFiles.Add($Path) } }
+# The check of a registered root file's lines for one PID: matched when any of them matched, else
+# differs, else not running, else absent (no line names the PID, or the file is not registered).
+function Get-OwnRootFileLineCheck([string]$Path, [int]$Id) {
+  $st = $script:rootFileChecks[$Path]
+  if ($null -eq $st) { return 'absent' }
+  $found = @($st.Lines.Keys | Where-Object { $_ -cmatch "\A$Id\|" } | ForEach-Object { $st.Lines[$_] })
+  foreach ($v in 'matched', 'differs', 'not running') { if ($found -ccontains $v) { return $v } }
+  'absent'
+}
+
+# The problems of every registered root file, each one sentence that names the file and says why, after
+# one more read of each: a file that is missing or unreadable, and a line that names a PID which ran with
+# another creation time. A root file is the only way the run finds the process that wrote it, so while one
+# of these holds the run cannot say that it left no process behind (R12, item 2). No path is printed.
+function Get-OwnRootFileProblems {
+  $null = Update-OwnRootFileChecks @($script:rootFiles)
+  foreach ($path in @($script:rootFiles)) {
+    $st = $script:rootFileChecks[$path]
+    if ($st.Read -ceq 'missing') { "$($st.Name) is missing ($($st.Why)), so the process that was to record itself in it cannot be found or stopped." }
+    elseif ($st.Read -cne 'ok') { "$($st.Name) is unreadable ($($st.Why)), so the process that was to record itself in it cannot be found or stopped." }
+    $differs = @($st.Lines.Keys | Where-Object { $st.Lines[$_] -ceq 'differs' } | ForEach-Object { ($_ -split '\|')[0] })
+    if ($differs.Count -gt 0) { "$($st.Name) names PID $($differs -join ', '), which ran with a creation time other than the one recorded, so its line is not that process's and the process it recorded cannot be found." }
+  }
+}
 
 # Gathers the roots that the records, the launch results and the root files name.
 function Update-RunRoots {
@@ -573,7 +671,7 @@ function Update-RunRoots {
     }
   }
   foreach ($cap in @($script:resultCaptures)) { Register-CapturedRoots $cap.Snapshot() }
-  foreach ($file in @($script:rootFiles)) { foreach ($r in @(Read-OwnRootFile $file)) { Register-OwnRoot $r } }
+  foreach ($r in @(Update-OwnRootFileChecks @($script:rootFiles))) { Register-OwnRoot $r }
 }
 
 function Register-CapturedRoots($Pairs) {
@@ -582,17 +680,53 @@ function Register-CapturedRoots($Pairs) {
   }
 }
 
-# Called by New-CaseHome: gathers the last case's roots, stops its watcher, and watches the new case's
-# state folder for launch results.
-function Start-CaseRootWatch([string]$StateDir) {
-  Update-RunRoots
-  foreach ($cap in @($script:resultCaptures)) { try { Register-CapturedRoots ($cap.Stop().ToArray()) } catch { } }
-  $script:resultCaptures.Clear()
-  $script:recordDirs.Clear()
-  $script:recordDirs.Add($StateDir)
-  $cap = [AgentspaceTest.FileCapture]::new($StateDir)
+# The case's watcher of launch results (R12, item 4): it looks every 100 ms and never faster, and it is
+# stopped and joined when the case ends (Stop-RunProcesses, which every case's cleanup calls), or at the
+# latest when the next case's home is made. $script:caseWatches holds every watcher made for the current
+# case, running or ended, for Get-CaseRootWatches.
+$script:caseWatchIntervalMs = 100
+$script:caseWatchDir = $null
+$script:caseWatches = [System.Collections.Generic.List[object]]::new()
+
+# Starts a watcher on the case's state folder.
+function Start-CaseRootWatchThread {
+  $cap = [AgentspaceTest.FileCapture]::new($script:caseWatchDir, $script:caseWatchIntervalMs)
   $cap.Start()
   $script:resultCaptures.Add($cap)
+  $script:caseWatches.Add($cap)
+}
+
+# Stops every running watcher and joins its thread, then keeps the roots of the launch results it caught.
+function Stop-CaseRootWatch {
+  foreach ($cap in @($script:resultCaptures)) {
+    $caught = $cap.Stop()
+    Register-CapturedRoots ($caught.ToArray())
+  }
+  $script:resultCaptures.Clear()
+}
+
+# Starts the case's watcher again when a keeper starts after a cleanup in the middle of the case
+# (Stop-RunProcesses) stopped it; a watcher that runs is left as it is.
+function Resume-CaseRootWatch {
+  if ($null -eq $script:caseWatchDir -or $script:resultCaptures.Count -gt 0) { return }
+  Start-CaseRootWatchThread
+}
+
+# The current case's watchers, running or ended: IntervalMs and IsAlive of each.
+function Get-CaseRootWatches {
+  @($script:caseWatches | ForEach-Object { [pscustomobject]@{ IntervalMs = $_.IntervalMs; IsAlive = $_.IsAlive } })
+}
+
+# Called by New-CaseHome: gathers the last case's roots, stops its watcher if it still runs, and watches
+# the new case's state folder for launch results.
+function Start-CaseRootWatch([string]$StateDir) {
+  Update-RunRoots
+  Stop-CaseRootWatch
+  $script:recordDirs.Clear()
+  $script:recordDirs.Add($StateDir)
+  $script:caseWatchDir = $StateDir
+  $script:caseWatches.Clear()
+  Start-CaseRootWatchThread
 }
 
 # Every root the run knows of, gathered afresh.
@@ -661,8 +795,12 @@ function Get-RunProcesses([object[]]$Root) {
   @(Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-RunProcesses')
 }
 
-# Stops every tree of the run's roots, and waits up to 30 seconds for them to be gone.
+# Stops the case's watcher of launch results and joins it, then stops every tree of the run's roots, and
+# waits up to 30 seconds for them to be gone. Every case's cleanup calls it, so the watcher never outlives
+# its case (R12, item 4).
 function Stop-RunProcesses {
+  Update-RunRoots
+  Stop-CaseRootWatch
   $roots = @(Get-RunRoots)
   if ($roots.Count -gt 0) { Stop-OwnTree -Roots $roots }
   Wait-Until { (Get-RunProcesses -Root @(Get-RunRoots)).Count -eq 0 } 30 | Out-Null
@@ -699,6 +837,7 @@ function ConvertTo-ArgString([string[]]$Items) {
 function Start-KeeperProcess([string[]]$KeeperArgs, [string]$Tag) {
   $out = Join-Path $env:AGENTSPACE_STATE_DIR "$Tag.out"
   $err = Join-Path $env:AGENTSPACE_STATE_DIR "$Tag.err"
+  Resume-CaseRootWatch
   $p = Start-Process -FilePath $keeperCmd -ArgumentList (ConvertTo-ArgString $KeeperArgs) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
   $null = $p.Handle
   Register-OwnRoot $p

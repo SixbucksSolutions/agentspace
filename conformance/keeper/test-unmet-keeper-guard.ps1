@@ -44,7 +44,9 @@
 #   G11 The stand-in stays alive: the keeper exits 0 while it runs, outside the keeper's job; a new keeper takes
 #       board-holder-keeper.lock meanwhile; the case ends each stand-in by the PID of its start line, paired with the
 #       creation time that the stand-in recorded for itself, never by the PID alone.
-#   G12 A one-pass run starts no guard and logs no guard line.
+#   G12 A one-pass run starts no guard and logs no guard line. After it, two checks of the harness named
+#       conformance.md#the-harness (G12) (keeper-common.ps1; R12, item 4): the case's watcher of launch results
+#       looks no faster than every 100 ms, and no thread of it is alive once the case has ended.
 #   G13 The start is not inside a pass: board-holder.lock held by the case, and a start line all the same.
 #   G14 A .cmd stand-in whose path holds a space receives exactly the one argument "guard".
 #   G15 The two usage errors for -GuardIntervalSeconds, byte for byte, each exit 2, nothing logged.
@@ -98,6 +100,9 @@
 # own PID and creation time first, in guard-self.log beside itself, through a short pwsh that reads its
 # parent (the stand-in's cmd.exe) by its own PID: that line is the record the case pairs the start line's
 # PID with (keeper-common.ps1, New-OwnRoot), and the run's cleanup reads it too (Register-OwnRootFile).
+# The run's last check, that it leaves no process behind, MUST NOT pass blind (R12, item 2): it fails, naming
+# why, when a guard-self.log is missing or unreadable, when a line of it names a PID that ran with another
+# creation time, or when a start line's PID never matched a line of it while that stand-in ran.
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, SKIPPED <check name>: <reason>, then one
 # summary line; exit 0 when every check passed, 1 when any failed, 2 when none failed but any was skipped.
@@ -212,7 +217,7 @@ function New-GuardStandIn([switch]$Stay, [switch]$Missing, [switch]$DumpEnv, [st
         'set "POWERSHELL_TELEMETRY_OPTOUT=1"', 'set "POWERSHELL_UPDATECHECK=Off"')
       $lines += ('"{0}" -NoProfile -NonInteractive -File "%~dp0guard-self.ps1" >>"%~dp0guard-self.log"' -f (Join-Path $PSHOME 'pwsh.exe'))
       $lines += 'endlocal'
-      Register-OwnRootFile (Join-Path $dir 'guard-self.log')
+      Register-OwnRootFile (Join-Path $dir 'guard-self.log') "$($script:caseId)'s guard-self.log"
       $lines += 'ping -n 1200 127.0.0.1 >nul'
     }
     $lines += 'exit /b 0'
@@ -286,6 +291,7 @@ function Start-WatchIn([string[]]$Extra, [string]$WorkDir, [hashtable]$KeeperEnv
   $err = Join-Path $script:caseHome.StateDir "$Tag.err"
   try {
     foreach ($n in $KeeperEnv.Keys) { Set-ProcessVariable $n $KeeperEnv[$n] }
+    Resume-CaseRootWatch
     $p = Start-Process -FilePath $keeperCmd -ArgumentList (ConvertTo-ArgString $keeperArgs) -WorkingDirectory $WorkDir -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
     $null = $p.Handle
     Register-OwnRoot $p
@@ -307,12 +313,33 @@ function Test-SamePath([string]$A, [string]$B) {
 # The root (keeper-common.ps1, New-OwnRoot) of the stand-in that a start line's PID names: the line of the stand-in's own
 # guard-self.log that holds that PID, with the creation time the stand-in recorded for itself. Waits up to $Seconds for the
 # line, since the stand-in writes it just after it starts. $null when no line holds the PID: a PID in a log alone is never
-# a root.
+# a root. Each read checks the file's new lines against the running processes (keeper-common.ps1, Update-OwnRootFileChecks),
+# and the PID is kept, with the case and the file, for the run's last check (Get-StandInRecordProblems).
+$script:standInStarts = [System.Collections.Generic.List[object]]::new()
 function Get-StandInRoot([int]$ProcessId, $Stand, [int]$Seconds = 30) {
   if ($ProcessId -le 0 -or -not $Stand.SelfLog) { return $null }
+  if (-not @($script:standInStarts | Where-Object { $_.Id -eq $ProcessId -and $_.Path -ceq $Stand.SelfLog }).Count) {
+    $script:standInStarts.Add([pscustomobject]@{ Case = $script:caseId; Path = $Stand.SelfLog; Id = $ProcessId })
+  }
   $box = @{ Root = $null }
-  [void](Wait-Until { $box.Root = @(Read-OwnRootFile $Stand.SelfLog | Where-Object { $_.Id -eq $ProcessId }) | Select-Object -First 1; $null -ne $box.Root } $Seconds)
+  [void](Wait-Until { $box.Root = @(Update-OwnRootFileChecks @($Stand.SelfLog) | Where-Object { $_.Id -eq $ProcessId }) | Select-Object -First 1; $null -ne $box.Root } $Seconds)
   $box.Root
+}
+
+# One sentence for each start line's PID whose stand-in never matched a line of its guard-self.log while it ran: the case
+# could then find that stand-in by no record of its own, and the run cannot say it left no process behind (R12, item 2).
+function Get-StandInRecordProblems {
+  foreach ($s in @($script:standInStarts)) {
+    $check = Get-OwnRootFileLineCheck $s.Path $s.Id
+    if ($check -cne 'matched') {
+      $what = switch ($check) {
+        'differs' { 'its line holds a creation time other than the running process''s' }
+        'not running' { 'the process was not running when its line was first read' }
+        default { 'no line holds its PID' }
+      }
+      "$($s.Case): the stand-in its start line names (PID $($s.Id)) never matched a line of its guard-self.log while it ran: $what."
+    }
+  }
 }
 
 # True when the process is the case's own stand-in: the stand-in recorded this PID for itself (Get-StandInRoot), it is running
@@ -736,17 +763,27 @@ try {
 
   # G12. A one-pass run, with AGENTSPACE_GUARD_CMD set, never starts the guard and logs no line for one. The run's own exit is the point at
   # which a start, if it were made, has returned; the stand-in is then given 4 seconds to appear, which it does not.
-  if (Test-Selected 'G12') { Invoke-GuardCase 'G12' 'keeper.md#when-the-keeper-starts-it' {
-    Write-Leases @()
-    $stand = New-GuardStandIn
-    $code = Invoke-Keeper ''
-    Add-GuardCheck ($code -eq 0) 'The one-pass run exits 0' "The exit code was $code."
-    $log = Read-LogLines -IncludeGuard
-    Add-GuardCheck ($log.Count -eq 1 -and $log[0] -cmatch ($logTimeRx + 'idle lease=- alias=- pid=-\z')) 'The run logs the pass''s idle line alone: no guard line' "The log: $($log -join ' | ')"
-    $ran = Wait-GuardRuns $stand 1 4
-    Add-GuardCheck (-not $ran) 'The stand-in did not run' "Runs seen: $(@(Read-GuardRuns $stand).Count)."
-    Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
-  } }
+  if (Test-Selected 'G12') {
+    Invoke-GuardCase 'G12' 'keeper.md#when-the-keeper-starts-it' {
+      Write-Leases @()
+      $stand = New-GuardStandIn
+      $code = Invoke-Keeper ''
+      Add-GuardCheck ($code -eq 0) 'The one-pass run exits 0' "The exit code was $code."
+      $log = Read-LogLines -IncludeGuard
+      Add-GuardCheck ($log.Count -eq 1 -and $log[0] -cmatch ($logTimeRx + 'idle lease=- alias=- pid=-\z')) 'The run logs the pass''s idle line alone: no guard line' "The log: $($log -join ' | ')"
+      $ran = Wait-GuardRuns $stand 1 4
+      Add-GuardCheck (-not $ran) 'The stand-in did not run' "Runs seen: $(@(Read-GuardRuns $stand).Count)."
+      Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
+    }
+    # The harness's own watcher of launch results, read once the case has ended (R12, item 4; keeper-common.ps1,
+    # Get-CaseRootWatches): every watcher made for the case, each with its interval and whether its thread is alive.
+    $script:caseSpec = 'conformance.md#the-harness'
+    $watches = @(Get-CaseRootWatches)
+    $fast = @($watches | Where-Object { $_.IntervalMs -lt 100 })
+    Add-GuardCheck ($watches.Count -ge 1 -and $fast.Count -eq 0) 'The case''s watcher of launch results looks no faster than every 100 ms' "Watchers made for the case: $($watches.Count); intervals in ms: $(@($watches | ForEach-Object { $_.IntervalMs }) -join ', ')."
+    $alive = @($watches | Where-Object { $_.IsAlive })
+    Add-GuardCheck ($watches.Count -ge 1 -and $alive.Count -eq 0) 'The case''s watcher of launch results is stopped and joined when the case ends: no thread of it is alive' "Watchers made for the case: $($watches.Count); threads still alive: $($alive.Count)."
+  }
 
   # G13. The case holds board-holder.lock, so the pass logs skipped; the start is not inside a pass and does not wait on that lock, so the
   # start line is logged, before the skipped line, all the same.
@@ -848,9 +885,15 @@ try {
   Restore-CaseEnvironment
   Stop-RunProcesses
   $leftBehind = @(Get-RunProcesses).Count
+  # Read before the run's folder is removed. A stand-in that recorded itself nowhere the run can read is not among the
+  # processes counted above, so each such gap is a reason of its own, and the check never passes blind (R12, item 2).
+  $recordProblems = @(Get-OwnRootFileProblems) + @(Get-StandInRecordProblems)
   if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }
-else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status FAIL -Reason "$leftBehind process(es) of this run were still running after the cleanup." }
+$leftWhy = @()
+if ($leftBehind -gt 0) { $leftWhy += "$leftBehind process(es) of this run were still running after the cleanup." }
+$leftWhy += @($recordProblems | Where-Object { $_ })
+if ($leftWhy.Count -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }
+else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status FAIL -Reason (Format-Masked ($leftWhy -join ' ')) }
 Exit-ConformanceRun
