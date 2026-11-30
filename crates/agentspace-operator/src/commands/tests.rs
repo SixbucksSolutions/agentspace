@@ -683,6 +683,35 @@ fn status_of_an_instance_not_going_away_with_no_root_volume_still_fails() {
     }
 }
 
+#[test]
+fn status_of_an_instance_going_away_with_no_root_device_name_still_fails() {
+    for state in ["shutting-down", "terminated"] {
+        let mut answer = instance(state);
+        let members = answer["Reservations"][0]["Instances"][0]
+            .as_object_mut()
+            .unwrap();
+        members.remove("RootDeviceName");
+        members.remove("BlockDeviceMappings");
+        let home = home_with_cache("status-going-away-no-root-device");
+        let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+        let result = rig.run(&request(Command::Status));
+        assert!(result.is_err(), "{state}: {result:?}");
+        let failure = result.unwrap_err();
+        assert_eq!(
+            failure.message,
+            "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].RootDeviceName.",
+            "{state}"
+        );
+        assert_eq!(failure.caller, CallerFailure::CouldNotReach, "{state}");
+        assert!(rig.say.lines().is_empty(), "{state}");
+        assert_eq!(
+            rig.aws.calls(),
+            vec![format!("ec2 describe-instances --instance-ids {ID}")],
+            "{state}: only describe-instances"
+        );
+    }
+}
+
 // ---- grow ----
 
 /// Both Linux platforms' online grow in its remote command form, as ssh is given it: the literal of
