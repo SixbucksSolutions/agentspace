@@ -156,6 +156,7 @@ line's text after `Status:`, without its full stop.
 - [D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it](#d116-a-projects-architect-resident-on-its-host-is-covered-by-its-own-lease-for-now-v10s-footprint-design-counts-it): Decided
 - [D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns](#d117-itinerarywatchs-v02-t04-runs-at-l-through-the-architects-own-lease-made-between-turns): Decided
 - [D118. A stable SSH alias per project and platform, pointing at one live lease, as v1.0's T00-S02 (#0281)](#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281): Decided
+- [D119. #0283, a host's instance role, is deferred to after 1.0](#d119-0283-a-hosts-instance-role-is-deferred-to-after-10): Decided
 
 ## The interface
 
@@ -5653,6 +5654,22 @@ beside ItineraryWatch's turns, with T04 not waiting.
   `agentspace-project.itinerarywatch` no longer resolved. The architect stopped the host with
   `agentspace-operator down -Host itinerarywatch` (exit 0, 8:53:23pm), as AGENTS.md says, without
   waiting for the guard; the box was already stopped.
+
+### D119. #0283, a host's instance role, is deferred to after 1.0
+
+**Decided, Terry, 2026-11-29**: "Yeah that's very safe to defer", on the architect's recommendation.
+- **Why it is safe to wait:** the role holds `AmazonSSMManagedInstanceCore` alone. It cannot change
+  infrastructure; beyond Session Manager it reads Parameter Store across the account and shows the
+  account ID. A count by type on 2026-11-29 found 17 parameters, all plain `String` (13 in
+  us-east-2, 4 in us-west-2), and no `SecureString`. Only Terry's own agents reach it, and
+  ItineraryWatch's D45 keeps its agents off the role.
+- **The one thing outside agentspace:** 11 of us-east-2's parameters sit under `itinerary_watch`,
+  most likely the earlier ItineraryWatch's, which the architect did not read past that prefix
+  (AGENTS.md, "ItineraryWatch is a clean room"). Any agent on ItineraryWatch's host can read them
+  through the role, a clean-room leak and possibly plain secrets. The architect recommended that
+  Terry review them himself, deleting what the new project does not need and making any secret a
+  `SecureString`.
+- **#0283 stays in Backlog as an after-1.0 card**, listed in roadmap.md's "After 1.0".
 
 ## Keys
 

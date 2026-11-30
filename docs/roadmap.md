@@ -131,6 +131,7 @@ when Terry says so (D14).
 | #0016 | More backends: Azure VMs, bare metal, a Mac mini at home |
 | #0017 | A placement policy that turns cost and start-latency hints into backends |
 | #0032 | Hardening the CA trust on each host |
+| #0283 | A host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (Terry, 2026-11-29: deferred to after 1.0, D119) |
 | #0280 | Switching regions as a config file change, in 15 to 30 minutes rather than v1.0-T00's hours, since Terry travels and wants agents close (Terry, 2026-11-29; D107's fixed region, operator.md's Q15) |
 
 ## Someday, maybe
