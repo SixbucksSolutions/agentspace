@@ -5990,8 +5990,11 @@ load-bearing.
      is.
   3. **Then the `agentbox` stack is deleted** by the keeper, on Terry's yes for that host (D104),
      with `aws cloudformation delete-stack`, since `retire` works from registry records and the
-     record is gone. **What on the box's disk is worth keeping is swimcoach's to say first**, and a
-     snapshot is taken only if it says so.
+     record is gone. **Nothing on the box's disk is kept** (Terry, 2026-11-30, relayed by the
+     keeper: "I approve of starting fresh"). swimcoach's keeper said nothing of swimcoach's is
+     there to keep: its repository has only `main`, everything is pushed as it is made, and no
+     swimcoach agent has worked on the box since #0054. Terry's word covers agentspace's own
+     leftovers too, so the box is not started to check them, and no snapshot is taken.
   - Terry's own `agentspace` SSH entry, which reaches the box, is his to remove; the stable alias
     `agentspace-project.swimcoach` (D118) replaces it.
 - **Placement, the architect's recommendation: v1.0's T04, on the laptop, after T03.** Ending the
