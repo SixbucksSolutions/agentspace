@@ -151,7 +151,7 @@ line's text after `Status:`, without its full stop.
 - [D111. The move to us-east-2 runs now, as v1.0's T00, one story ahead of v1.0's layout](#d111-the-move-to-us-east-2-runs-now-as-v10s-t00-one-story-ahead-of-v10s-layout): Decided
 - [D112. In us-east-2, every host goes in the region's one VPC, in its public subnet 10.10.10.0/24](#d112-in-us-east-2-every-host-goes-in-the-regions-one-vpc-in-its-public-subnet-10101000024): Decided
 - [D113. ItineraryWatch's entry in Terry's project list: `itinerarywatch`, approved 2026-11-28, `linux/arm64` alone](#d113-itinerarywatchs-entry-in-terrys-project-list-itinerarywatch-approved-2026-11-28-linuxarm64-alone): Decided
-- [D114. agentspace's and ItineraryWatch's architects talk through two mailboxes on the laptop's message queue](#d114-agentspaces-and-itinerarywatchs-architects-talk-through-two-mailboxes-on-the-laptops-message-queue): Decided
+- [D114. agentspace's and ItineraryWatch's architects talk through two mailboxes on the laptop's message queue](#d114-agentspaces-and-itinerarywatchs-architects-talk-through-two-mailboxes-on-the-laptops-message-queue): Replaced by cross-session messaging, 2026-11-30
 - [D115. ItineraryWatch's v0.1-T01 is v1.0's first measured turn, measured before the sampler's hardening](#d115-itinerarywatchs-v01-t01-is-v10s-first-measured-turn-measured-before-the-samplers-hardening): Decided
 - [D116. A project's architect resident on its host is covered by its own lease for now; v1.0's footprint design counts it](#d116-a-projects-architect-resident-on-its-host-is-covered-by-its-own-lease-for-now-v10s-footprint-design-counts-it): Decided
 - [D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns](#d117-itinerarywatchs-v02-t04-runs-at-l-through-the-architects-own-lease-made-between-turns): Decided
@@ -5545,11 +5545,15 @@ directly communicate? create one queue for IW->AS and a second for the other dir
   localswim board on the box"). But the ids file and the client are on the laptop only, so
   ItineraryWatch's agents on its host ask its architect, which writes to agentspace's. Corrected the
   same day: this first said that only laptop sessions can reach the queue.
-- **Changed 2026-11-30 (Terry, through ItineraryWatch's keeper): the two architects talk by
-  cross-session messaging (`SendMessage`), and the mailboxes are retired**, after Terry took every
-  watcher down for the night and the `iw_to_as` messages stopped reaching agentspace's architect.
-  The two mailboxes stay registered but unwatched, and `scripts\mailbox.ps1` stays as the model
-  your global CLAUDE.md names.
+- **Replaced 2026-11-30 by cross-session messaging (Terry): "replace all references to webdis comms
+  between agents to use cross-session messaging instead"**, after Terry took every watcher down for
+  the night and the `iw_to_as` messages stopped reaching agentspace's architect. Terry chose "Remove
+  them all" when the architect asked. ItineraryWatch's keeper deleted the four mailboxes, their ids
+  files and their cursor files, and rewrote Terry's global CLAUDE.md section as "Sessions talk to
+  each other through cross-session messaging", which says agents MUST NOT use the webdis queue to
+  talk to each other. The architect removed `scripts\mailbox.ps1` and AGENTS.md's mailbox steps, and
+  synced ItineraryWatch's running host. **What follows is history**: how the mailboxes worked on
+  2026-11-29.
 - **Changed the same day by ItineraryWatch's D8 (Terry):** ItineraryWatch's architect works on its
   host, and a keeper session of ItineraryWatch's stays on the laptop for its lease, its mailboxes
   and Bot's board writes. So ItineraryWatch's end of both mailboxes is that keeper session, and its
