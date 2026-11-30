@@ -157,6 +157,7 @@ line's text after `Status:`, without its full stop.
 - [D117. ItineraryWatch's v0.2-T04 runs at `l`, through the architect's own lease, made between turns](#d117-itinerarywatchs-v02-t04-runs-at-l-through-the-architects-own-lease-made-between-turns): Decided
 - [D118. A stable SSH alias per project and platform, pointing at one live lease, as v1.0's T00-S02 (#0281)](#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281): Decided
 - [D119. #0283, a host's instance role, is deferred to after 1.0](#d119-0283-a-hosts-instance-role-is-deferred-to-after-10): Decided
+- [D120. Memory in the EC2 console: the CloudWatch agent on every host, as v1.0's T00-S03 (#0286)](#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286): Decided
 
 ## The interface
 
@@ -5679,6 +5680,35 @@ beside ItineraryWatch's turns, with T04 not waiting.
   Terry review them himself, deleting what the new project does not need and making any secret a
   `SecureString`.
 - **#0283 stays in Backlog as an after-1.0 card**, listed in roadmap.md's "After 1.0".
+
+### D120. Memory in the EC2 console: the CloudWatch agent on every host, as v1.0's T00-S03 (#0286)
+
+**Decided, Terry, 2026-11-30**: "Now, as a story", after asking for RAM utilization in the EC2
+console's Monitoring tab. The architect had recommended v1.0's hardening turn, beside #0283.
+- **Why it is missing:** EC2's own metrics come from the hypervisor, which sees CPU, network and
+  disk but not memory. An agent inside the host publishes memory to CloudWatch's `CWAgent` namespace,
+  which the console's Monitoring tab already includes.
+- **The agent:** the Amazon CloudWatch agent, **pinned to one version with its SHA-256 for each
+  package it fetches**, as D103 pins what an install fetches. On Linux it is installed for the host's
+  architecture by `box/system/install.sh` at `sync`, and on Windows by `box/windows/install.ps1`. Both
+  are idempotent: a host that already runs the pinned version is left as it is.
+- **What it collects, every 60 seconds, dimensioned by `InstanceId` alone** so the console's
+  per-instance view finds it: on Linux `mem_used_percent`, `swap_used_percent` and the root
+  filesystem's `used_percent`; on Windows `Memory % Committed Bytes In Use` and `C:`'s
+  `LogicalDisk % Free Space`. Nothing else: no logs, no procstat. About $0.30 a month per metric per
+  host.
+- **The role gains one statement**: `cloudwatch:PutMetricData`, on `*`, with a condition that
+  `cloudwatch:namespace` is `CWAgent`. It is write-only and to metrics, and #0283's narrowed role,
+  after 1.0, MUST keep it. A stack update changes only the role, never the instance.
+- **The agent MUST NOT keep a host awake.** The idle check (D78) and the guard MUST still find a host
+  with nothing but the agent running idle, shown in the story's tests and live.
+- **No AWS call and no host in the story's code or tests.** Its live check is the architect's, after
+  the install, on ItineraryWatch's running Linux host: a `deploy` that updates the role, a `sync` that
+  installs the agent, and memory in the console within 5 minutes. **A Windows host is not made for
+  it**: none exists, and making one costs instance hours that are Terry's to approve. Windows is shown
+  by tests, and live on the next Windows host made.
+- **The story is E1.0-T00-S03**, a third story in v1.0's T00, run as T00c. #0286 is carried whole by a
+  `references` link, since Bot cannot move a card out of Backlog.
 
 ## Keys
 
