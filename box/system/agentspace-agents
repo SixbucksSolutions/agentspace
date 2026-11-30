@@ -357,6 +357,16 @@ def _checkout(cwd):
     return cwd
 
 
+def _worktree(cwd):
+    """A cwd's worktree: the path cut after the folder under /.claude/worktrees/, else None."""
+    cwd = cwd.rstrip("/") or cwd
+    if WORKTREES not in cwd + "/":
+        return None
+    root, rest = (cwd + "/").split(WORKTREES, 1)
+    name = rest.split("/", 1)[0]
+    return (root + WORKTREES + name) if name else None
+
+
 def join(record_sessions, transcripts):
     """Pick each record session's main transcript.
 
@@ -369,14 +379,19 @@ def join(record_sessions, transcripts):
 
     A transcript is a candidate when its [first, last] overlaps the session's by at least 1
     second, and some checkout root of the session's cwds equals one of the transcript's; a
-    transcript with no cwd at all stays a candidate. The most overlap seconds wins. Candidates
-    within 1 second of the most go to more matching roots, then the greater overlap, then the
-    smaller name. No candidate leaves the session unjoined; it is never guessed from time alone.
+    transcript with no cwd at all stays a candidate. Only the candidates that share the most of
+    the session's worktrees (a cwd cut after its folder under /.claude/worktrees/) go on, so a
+    session in a worktree joins the transcript written there, not its checkout's; a transcript
+    with no cwd shares none, so it loses to one that shares a worktree. Among them the
+    most overlap seconds wins. Candidates within 1 second of the most go to more matching
+    roots, then the greater overlap, then the smaller name. No candidate leaves the session
+    unjoined; it is never guessed from time alone.
     """
     joined = {}
     ties = []
     for session in record_sessions:
         roots = {_checkout(c) for c in session["cwds"] if is_str(c) and c}
+        trees = {_worktree(c) for c in session["cwds"] if is_str(c) and c} - {None}
         candidates = []
         for name in sorted(transcripts):
             info = transcripts[name]
@@ -388,11 +403,14 @@ def join(record_sessions, transcripts):
             matching = len(roots & theirs)
             if theirs and not matching:
                 continue
-            candidates.append((name, overlap, matching))
+            shared = len(trees & ({_worktree(c) for c in info["cwd_set"]} - {None}))
+            candidates.append((name, overlap, matching, shared))
         if not candidates:
             joined[session["session"]] = None
             continue
-        most = max(overlap for _n, overlap, _m in candidates)
+        best = max(c[3] for c in candidates)
+        candidates = [c for c in candidates if c[3] == best]
+        most = max(c[1] for c in candidates)
         tied = [c for c in candidates if most - c[1] <= 1]
         tied.sort(key=lambda c: (-c[2], -c[1], c[0]))
         pick = tied[0]
