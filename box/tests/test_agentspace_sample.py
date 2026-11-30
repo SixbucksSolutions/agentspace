@@ -4,13 +4,18 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 Run on the box (Linux, /proc): python3 -m unittest -v test_agentspace_sample
 
-The script is driven as a subprocess and MUST NOT be imported. Its path comes from
+The script is driven as a subprocess and MUST NOT be imported, except by the in-process
+cases of class InProcessAttribution (the architect's ruling R5), which load it by
+importlib's SourceFileLoader and call Sampler.attribute over synthetic readings, with
+read_stat and claude_pid_of replaced and no /proc read. Its path comes from
 the AGENTSPACE_SAMPLE environment variable, defaulting to ../system/agentspace-sample
 relative to this file. Every test sets HOME to its own temp directory, so the
 sampler's state (~/agentspace-samples/) never touches another sampler on the box.
 """
 
 import errno
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -25,6 +30,7 @@ import tempfile
 import time
 import unittest
 import uuid
+from unittest import mock
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -937,7 +943,8 @@ class TestJournal(SampleTestBase):
         self.assertEqual(journal.messages(), [(11, pid, text)])
 
     def test_floor_is_said_in_the_journal(self):
-        # Plants: S-JOURNAL (as above), S-FLOOROFF (the floor check removed).
+        # Plant: S-JOURNAL (as above).
+        # Plant: S-FLOOROFF (the floor check removed).
         journal = self.open_journal()
         pid, end = self.run_to_floor("jfloor", journal)
         hosts = [r for r in self.records("jfloor") if r["kind"] == "host"]
@@ -947,8 +954,9 @@ class TestJournal(SampleTestBase):
         self.assertEqual(journal.messages(), [(12, pid, text)])
 
     def test_file_size_limit_is_said_in_the_journal(self):
-        # Plants: S-JOURNAL (as above), S-SIGXFSZ (SIGXFSZ set back to its default action, which
-        # ends the sampler before it says anything).
+        # Plant: S-JOURNAL (as above).
+        # Plant: S-SIGXFSZ (SIGXFSZ set back to its default action, which ends the sampler before
+        # it says anything).
         journal = self.open_journal()
         stub = self.make_stub()
         self.seam_env(**{SEAM_LOG: journal.path})
@@ -978,7 +986,8 @@ class TestJournal(SampleTestBase):
         self.assertGreater(pid, 1)
 
     def test_start_under_the_floor_is_said_in_the_journal(self):
-        # Plants: S-JOURNAL (as above), S-FLOOROFF (the floor check removed).
+        # Plant: S-JOURNAL (as above).
+        # Plant: S-FLOOROFF (the floor check removed).
         journal = self.open_journal()
         stub = self.make_stub()
         rc, so, se = self.start_refused("jnostart", stub, **{
@@ -1006,8 +1015,8 @@ class TestStartRefusals(SampleTestBase):
         self.assertEqual((rc, so, se), (1, "", want))
 
     def test_start_under_the_floor_is_refused_on_stderr(self):
-        # Plants: S-STARTERR (exit status 6 given start's generic message), S-FLOOROFF (the floor
-        # check removed, so the sampler starts).
+        # Plant: S-STARTERR (exit status 6 given start's generic message).
+        # Plant: S-FLOOROFF (the floor check removed, so the sampler starts).
         stub = self.make_stub()
         rc, so, se = self.start_refused("sfloor", stub, **{SEAM_FREE: self.free_file(0)})
         want = ("The record's disk has under 128 MiB free, the sampler's floor, so it did not "
@@ -1049,8 +1058,8 @@ class TestWriteFailure(SampleTestBase):
         self.assertTrue(self.record_ends_with_newline("wend"))
 
     def test_cut_line_is_the_only_one_and_sits_before_the_end_line(self):
-        # Plants: S-NOEND (as above), S-NOJOIN (the end line written with no newline before it, so it
-        # joins the cut line).
+        # Plant: S-NOEND (as above).
+        # Plant: S-NOJOIN (the end line written with no newline before it, so it joins the cut line).
         self.run_failing("wcut")
         lines = self.raw_lines("wcut")
         cut = [i for i, r in enumerate(lines) if r is None]
@@ -1075,7 +1084,8 @@ class TestWriteFailure(SampleTestBase):
         self.assertEqual((rc, so, se), (0, "No sampler is running.\n", ""))
 
     def test_stop_after_a_failed_write_says_the_record_is_partial(self):
-        # Plants: S-STOPNOTE (stop says nothing of a partial record), S-NOEND (as above).
+        # Plant: S-STOPNOTE (stop says nothing of a partial record).
+        # Plant: S-NOEND (as above).
         self.run_failing("wstop")
         end = self.end_of("wstop")
         rc, so, se = self.sample("stop", "wstop")
@@ -1123,7 +1133,8 @@ class TestDiskFloor(SampleTestBase):
         self.assertTrue(self.gone(pid))
 
     def test_no_sample_is_written_under_the_floor(self):
-        # Plants: S-FLOORLATE (the floor checked after the sample is written), S-FLOOROFF (as above).
+        # Plant: S-FLOORLATE (the floor checked after the sample is written).
+        # Plant: S-FLOOROFF (as above).
         _pid, end = self.run_to_floor("floorlate")
         hosts = [r for r in self.records("floorlate", strict=True) if r["kind"] == "host"]
         self.assertGreaterEqual(len(hosts), 2)
@@ -1347,7 +1358,7 @@ class ClaudePidScenario(ScenarioBase):
         self.assertAlmostEqual(rise, 8.0, delta=1.5, msg="tools.cpu_s rose by %.2f s" % rise)
 
     def test_tools_cpu_never_drops_when_an_orphan_ends(self):
-        # Plants: S-DEPARTEDOFF (no departed sum: an ended orphan's CPU leaves tools.cpu_s).
+        # Plant: S-DEPARTEDOFF (no departed sum: an ended orphan's CPU leaves tools.cpu_s).
         values = [s["tools"]["cpu_s"] for s in self.lines]
         self.assertGreaterEqual(len(values), 10)
         drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
@@ -1364,8 +1375,9 @@ class ClaudePidScenario(ScenarioBase):
             self.assertIsInstance(s["tools"]["orphan_procs"], int)
 
     def test_orphan_environment_never_reaches_any_output(self):
-        # Plants: S-ENVLEAK (the orphan's environment written into the record), S-CLAUDEPIDOFF (the
-        # orphan is never counted, so its environment was never read and the case proves nothing).
+        # Plant: S-ENVLEAK (the orphan's environment written into the record).
+        # Plant: S-CLAUDEPIDOFF (the orphan is never counted, so its environment was never read and
+        # the case proves nothing).
         self.assertTrue(self.counted, "The orphan was never counted, so its environment was not read")
         self.assertGreaterEqual(self.surface_count, 6)
         self.assertEqual(self.leaks, [], "The canary reached: %s" % ", ".join(self.leaks))
@@ -1414,8 +1426,9 @@ class OrphansChildScenario(ScenarioBase):
         cls.child_alive = not os.path.exists(done + ".child")
 
     def test_orphans_child_is_counted(self):
-        # Plants: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
-        # and tier C off), S-STICKYDESC (attributed processes kept, but not their descendants).
+        # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
+        # and tier C off).
+        # Plant: S-STICKYDESC (attributed processes kept, but not their descendants).
         self.assertTrue(self.child_alive, "The burning child ended before the sample")
         rise = self.rise(self.mid)
         self.assertGreaterEqual(rise, 3.5, "tools.cpu_s rose by only %.2f s mid-burn" % rise)
@@ -1441,15 +1454,15 @@ class NoLineageScenario(ScenarioBase):
         cls.lines = [s for s in h.sessions(cls.run_name) if s["seq"] > seq]
 
     def test_fast_orphan_without_lineage_is_not_counted(self):
-        # Plants: S-OVERCLAIM (every unattributed process that started after a session is claimed),
-        # S-ENVSUBSTR (the decoy variable read as CLAUDE_PID).
+        # Plant: S-OVERCLAIM (every unattributed process that started after a session is claimed).
+        # Plant: S-ENVSUBSTR (the decoy variable read as CLAUDE_PID).
         self.assertTrue(self.alive, "The orphan ended before the samples were read")
         self.assertGreaterEqual(len(self.lines), 3)
         self.assertEqual([s["tools"]["orphan_procs"] for s in self.lines], [0] * len(self.lines))
 
     def test_a_variable_that_only_ends_in_claude_pid_names_no_session(self):
-        # Plant: S-ENVSUBSTR (CLAUDE_PID= found anywhere in the environment, not at a variable's
-        # start). S-OVERCLAIM (as above) fails it too, since both count the decoy's orphan.
+        # Plant: S-ENVSUBSTR (CLAUDE_PID= found anywhere in the environment, not at a variable's start).
+        # Plant: S-OVERCLAIM (as above: it fails this case too, since both plants count the decoy's orphan).
         self.assertTrue(self.alive, "The orphan ended before the samples were read")
         self.assertEqual(max(s["tools"]["procs"] for s in self.lines), 0)
 
@@ -1488,6 +1501,160 @@ class ReapedChildScenario(ScenarioBase):
         self.assertGreaterEqual(len(values), 8)
         drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
         self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
+
+
+def load_sampler_module():
+    """Loads the script as a module of its own, under a name that is not __main__, so main never
+    runs. Each call returns a fresh module, so a stand-in set on one never reaches another."""
+    loader = importlib.machinery.SourceFileLoader("agentspace_sample_in_process", SCRIPT)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def stat(ppid, start, sid, utime=0, stime=0, cutime=0, cstime=0, state=b"S"):
+    """One synthetic /proc/<pid>/stat reading, in the order read_stat returns it: (ppid, utime,
+    stime, cutime, cstime, starttime, state, sid)."""
+    return (ppid, utime, stime, cutime, cstime, start, state, sid)
+
+
+class InProcessAttribution(unittest.TestCase):
+    """Cases for Sampler.attribute, played in process over synthetic readings (the architect's
+    ruling R5).
+
+    RFC 2119 keywords; the capitals are load-bearing. A case MUST NOT start a process, read /proc
+    or read an environment: each reading is a fixed tuple, and the only functions replaced are the
+    module's read_stat, which answers the re-check after the scan, and claude_pid_of. A case MUST
+    NOT print, log or format an environment value; none exists here. The session is PID 100,
+    started at 1000 ticks, and the sampler's own PID is set to 0 so no synthetic PID is its own.
+    """
+
+    SESSION = 100
+    SESSION_START = 1000
+
+    def setUp(self):
+        self.module = load_sampler_module()
+        self.sampler = self.module.Sampler({
+            "run": "inproc", "interval_s": 1, "for_s": 60, "match": "claude",
+            "folder": "/nonexistent-in-process", "starter_pid": 0, "starter_ticks": 0,
+        })
+        self.sampler.pid = 0
+        self.seq = 0
+        self.after_scan = {}
+        self.named = {}
+        for name, stand_in in (("read_stat", self.read_stat), ("claude_pid_of", self.claude_pid_of)):
+            patcher = mock.patch.object(self.module, name, stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def read_stat(self, pid):
+        """The re-check's reading: what a process looks like after the scan, or gone."""
+        if pid not in self.after_scan:
+            raise FileNotFoundError(pid)
+        return self.after_scan[pid]
+
+    def claude_pid_of(self, pid):
+        """The CLAUDE_PID an orphan carries, as a PID, or None."""
+        return self.named.get(pid)
+
+    def step(self, procs, reaped=()):
+        """One sample's attribution over procs ({pid: stat}), as sample() sets it up. A PID in
+        reaped is read by the scan and gone by the re-check. Returns tools.cpu_s in ticks, from
+        the session line's own sum: the departed sum, the session's cutime and cstime, and each
+        other counted process's raw ticks."""
+        self.seq += 1
+        children = {}
+        for pid in sorted(procs):
+            children.setdefault(procs[pid][0], []).append(pid)
+        pid_key = {pid: (pid, st[5]) for pid, st in procs.items()}
+        self.sampler.live = set(pid_key.values())
+        self.after_scan = {pid: st for pid, st in procs.items() if pid not in reaped}
+        session = pid_key[self.SESSION]
+        self.sampler.attribute(self.seq, procs, children, pid_key, [session])
+        state = self.sampler.sessions_state[session]
+        own = procs[self.SESSION]
+        return state.departed + own[3] + own[4] + sum(
+            ks.raw for key, ks in self.sampler.keys.items()
+            if ks.session == session and key != session)
+
+    def session(self, **kw):
+        return stat(1, self.SESSION_START, self.SESSION, **kw)
+
+    def test_a_child_reaped_during_the_scan_is_counted_once(self):
+        # Plant: S-RECHECK (the re-check after the scan removed: a counted process the scan read
+        # alive but its parent reaped before the parent's own read is then counted live, and its
+        # CPU is in its parent's cutime too). The child C (PID 200) is read first, alive at 450
+        # ticks, and its parent P (PID 300) after the reap, holding C's 500. The series is
+        # 310, 510, 510, 510: never falling, and C's CPU once. Without the re-check it is 960.
+        p = lambda cut, c=None: {
+            100: self.session(),
+            300: stat(100, 3000, 100, utime=10, cutime=cut),
+            **({} if c is None else {200: stat(300, 2000, 100, utime=c)}),
+        }
+        series = [
+            self.step(p(0, 300)),
+            self.step(p(500, 450), reaped=(200,)),
+            self.step(p(500)),
+            self.step(p(500)),
+        ]
+        self.assertEqual(series, [310, 510, 510, 510])
+
+    def test_a_pending_entry_never_matches_an_absorbed_entry_of_an_earlier_sample(self):
+        # Plant: S-MATCHORDER (a pending entry allowed to match an absorbed entry of an earlier
+        # sample). The session's cutime rises by 500 at sample 2, from a child never counted. At
+        # sample 3 its counted child E (400 ticks) is gone and nothing was reaped, so the 500
+        # absorbed a sample ago MUST NOT pay off E's 400. The series is 400, 900, 900; with the
+        # plant it is 400, 900, 500, a fall.
+        e = {200: stat(100, 3000, 100, utime=400)}
+        series = [
+            self.step({100: self.session(), **e}),
+            self.step({100: self.session(cutime=500), **e}),
+            self.step({100: self.session(cutime=500)}),
+        ]
+        self.assertEqual(series, [400, 900, 900])
+
+    def test_a_pid_seen_again_with_a_later_start_time_is_not_the_old_owners(self):
+        # Plant: S-PIDREUSE-KEY (the start time dropped from an owned key's liveness test in tier
+        # B, so a PID that comes back with a later start time is still the old owner's and its
+        # descendants are claimed). The session's child C is PID 200, started at 2000 with 300
+        # ticks. At sample 2 PID 200 is another process, started at 5000, outside the session,
+        # with a child of 9000 ticks. Only C's 300 is the session's.
+        first = {100: self.session(), 200: stat(100, 2000, 100, utime=300)}
+        second = {
+            100: self.session(),
+            200: stat(1, 5000, 200, utime=50),
+            210: stat(200, 5100, 200, utime=9000),
+        }
+        self.step(first)
+        self.assertEqual(self.step(second), 300)
+
+    def test_tier_c_refuses_an_orphan_that_started_before_the_leader_it_names(self):
+        # Plant: S-PIDREUSE-START-C (tier C's start-time comparison removed). Both orphans carry
+        # the session's ID, 100, a leader that started at 1000. The one that started at 1500 is
+        # the session's (40 ticks); the one that started at 900 belongs to an earlier holder of
+        # PID 100 (7000 ticks) and MUST NOT be counted.
+        procs = {
+            100: self.session(),
+            400: stat(1, 1500, 100, utime=40),
+            410: stat(1, 900, 100, utime=7000),
+        }
+        self.assertEqual(self.step(procs), 40)
+
+    def test_tier_d_refuses_an_orphan_that_started_before_the_process_it_names(self):
+        # Plant: S-PIDREUSE-START-D (tier D's start-time comparison removed). Both orphans' CLAUDE_PID
+        # names the session's child K (PID 200, started at 2000, 100 ticks). The one that started
+        # at 2500 is the session's (40 ticks); the one that started at 1500, after the session
+        # but before K, names a K that is not the process it saw (7000 ticks) and MUST NOT be
+        # counted.
+        self.named = {500: 200, 600: 200}
+        procs = {
+            100: self.session(),
+            200: stat(100, 2000, 100, utime=100),
+            500: stat(1, 1500, 500, utime=7000),
+            600: stat(1, 2500, 600, utime=40),
+        }
+        self.assertEqual(self.step(procs), 140)
 
 
 if __name__ == "__main__":

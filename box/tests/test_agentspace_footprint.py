@@ -937,7 +937,8 @@ class BackCompat(Base):
         self.assertEqual(p.stdout, read_fixture("footprint-clean.expected.json"))
 
     def test_record_from_before_this_story_reads_unchanged_in_markdown(self):
-        # Plants: F-STRICT (as above), F-NOTEALWAYS (the early-end note printed for every end reason).
+        # Plant: F-STRICT (as above).
+        # Plant: F-NOTEALWAYS (the early-end note printed for every end reason).
         p = run(fx("clean"))
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout, read_fixture("footprint-clean.expected.md"))
@@ -998,7 +999,8 @@ class WriteFailedRecord(Base):
         self.notes(summarize("write-failed-session"), skipped=1)
 
     def test_markdown_adds_the_early_end_note_beside_the_malformed_line(self):
-        # Plants: F-PARTIAL (as above), F-NOTEOFF (the early-end note dropped).
+        # Plant: F-PARTIAL (as above).
+        # Plant: F-NOTEOFF (the early-end note dropped).
         notes = sections(markdown("write-failed"))["notes"]
         lines = sorted(l.strip()[2:] for l in notes.splitlines() if l.strip())
         self.assertEqual(lines, sorted([
