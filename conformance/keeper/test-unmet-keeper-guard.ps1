@@ -410,16 +410,18 @@ try {
       Add-GuardCheck ($runs.Count -ge 1 -and (Get-OneArgRuns $runs).Count -eq $runs.Count) 'The stand-in received exactly the one argument "guard"' "Runs: $($runs.Count); runs with exactly that argument: $((Get-OneArgRuns $runs).Count)."
       Add-GuardCheck ($runs.Count -ge 1 -and @($runs | Where-Object { Test-SameHome $_.Dir }).Count -eq $runs.Count) 'The stand-in''s working folder is the home folder, the keeper''s USERPROFILE' "Runs: $($runs.Count); runs in the home folder: $(@($runs | Where-Object { Test-SameHome $_.Dir }).Count)."
       # The line's PID is the process the start created: for a .cmd program, the cmd.exe that runs it, whose command line holds the
-      # stand-in's path. The stand-in stays alive, so the process is running; it is ended by this PID, once its command line is checked.
+      # stand-in's path. The stand-in stays alive, so the process is running; it is ended by the root that pairs this PID with the
+      # creation time the stand-in recorded for itself in guard-self.log, once its command line is checked.
       $m = if ($starts.Count -ge 1) { [regex]::Match($starts[0], 'pid=(\d+)\z') } else { $null }
       $guardPid = if ($m -and $m.Success) { [int]$m.Groups[1].Value } else { 0 }
-      # The command line is read only once the process is seen to be a cmd.exe that started after the case began.
+      # The command line is read only once the stand-in's own guard-self.log pairs this PID with the running process's creation time,
+      # and that time is after the case began (Test-OwnStandIn).
       $alive = $guardPid -gt 0 -and (Test-Alive $guardPid)
       $own = Test-OwnStandIn $guardPid $stand $began
       $cl = if ($own) { Get-CommandLine (Get-StandInRoot $guardPid $stand) } else { '' }
       $at = if ($own) { $cl.IndexOf($stand.Path, [StringComparison]::OrdinalIgnoreCase) } else { -1 }
       $named = $own -and $at -ge 0 -and $cl.Substring($at + $stand.Path.Length) -match '\Aguard\b|\A"?\s+"?guard\b'
-      Add-GuardCheck $named 'The pid= field is the process that was started: a running cmd.exe, started after the case began, whose command line names the stand-in, followed by the argument guard' "The pid field was $(if ($guardPid -gt 0) { 'a number' } else { 'not a number' }); that process was $(if ($alive) { 'running' } else { 'not running' }); it $(if ($own) { 'passed' } else { 'failed' }) the check of its name and start time; its command line $(if ($named) { 'matched' } else { 'did not match' })."
+      Add-GuardCheck $named 'The pid= field is the process that was started: a running cmd.exe, started after the case began, whose command line names the stand-in, followed by the argument guard' "The pid field was $(if ($guardPid -gt 0) { 'a number' } else { 'not a number' }); that process was $(if ($alive) { 'running' } else { 'not running' }); it $(if ($own) { 'passed' } else { 'failed' }) the check of its self-record and start time; its command line $(if ($named) { 'matched' } else { 'did not match' })."
       Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
     } finally {
       if ($p) { Stop-Watch $p }
