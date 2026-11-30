@@ -4056,7 +4056,8 @@ the test that shows the rest, never "Later", and **E0.12-T05-S02 is the live che
 | operator.md: the guard explaining a Windows host by its platform's leases and sending it its horizon through the PowerShell document | `conformance/operator/test-unmet-windows-guard.ps1` (W28) | **W28's written bytes and the guard's JSON** (`agentspace-windows`' `tests/horizon.rs` and `agentspace-guard`'s tests). A running `windows/amd64` host with only Linux leases stopped, and a Windows host `stopped` within D56's bound after the release: E0.12-T05-S02 |
 | operator.md: the Windows login (`agent`, the operator's certificate and its key ID), the ProxyCommand's lookup of a Windows host, and the token push to `agent`'s profile with the Windows zone ID | `conformance/operator/test-unmet-windows-hosts.ps1` (W29) and `test-unmet-windows-proxy.ps1` (W30 to W32) | **W32's "no `127.0.0.1`"**: the tunnel's source address, E0.12-T05-S02's live check. A certificate login as `agent` through the tunnel (the source is `::1`), the token's permissions on the host and the zone set with `Set-TimeZone`: E0.12-T05-S02. The spike showed the login and the `RemoteForward` once ([docs/runs/e0.12-t01-s05.md](runs/e0.12-t01-s05.md)) |
 
-**v1.0-T00c's rows, the CloudWatch agent** (D120, D121; E1.0-T00-S03, #0287). **No conformance case
+**install.sh's steps: the CloudWatch agent (v1.0-T00c) and the swap file (v1.0-T01-S03)** (D120,
+D121; E1.0-T00-S03, #0287; D127; E1.0-T01-S03, #0302). **No conformance case
 is added for them** (D121, Q5): the role's statement is the template's text, which a crate test
 reads, and the agent's step runs on a host, which `box/tests` and `box/windows/tests` reach through
 their own seams. A stand-in `aws` that recorded the template's SHA-256 would change
