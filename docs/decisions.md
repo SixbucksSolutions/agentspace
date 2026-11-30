@@ -5953,6 +5953,19 @@ pinned by the story, the disk floor (AGENTS.md, "Growing the box's disk") is cou
 check (D78) and guard MUST still find a host idle with swap on. Windows hosts keep their page file
 as it is.
 
+- **Changed the same day by Terry's "I want latest generation of C/M/R class -- T class MUST NOT be
+  used"**, relayed by the keeper, which widens D123's M class (AGENTS.md, "Sizing a host"). A host
+  MUST be the latest generation of C, M or R (the 9th in us-east-2 on 2026-11-30: `c9g`, `m9g`,
+  `r9g`) and MUST NOT be T class. **Part 2's story owns the map from size to instance type.**
+  - **Its first pin MUST settle what a size promises.** D65 and D66 make a size a vCPU and memory
+    floor, and D66 meets a lease by both. On the `m9g` ladder every size has 4 GiB a vCPU. An R
+    class host has 8, so the measured load (9 agents in about 2 vCPUs and 11 GiB) fits no size on
+    today's ladder without overpaying for one of the two. The pin chooses between (a) keeping the
+    sizes' floors and mapping each to the cheapest latest-generation C, M or R type that meets
+    both, with no contract change, and (b) new floors or a plan that asks for vCPUs and memory
+    apart, which changes what a size promises and so is contract v3 (D93's reasoning for Q19).
+    The architect rules it, and Terry hears the price of each before any code.
+  - **Until that story is installed, part 1 uses today's `s`, `m9g.large`.**
 - **Where parts 2 and 3 go in v1.0 is Terry's call**, laid out on his word as D125 was. The
   architect's recommendation is below in its message to him, and the layout it leads to is added
   here when he answers.
