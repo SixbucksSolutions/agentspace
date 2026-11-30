@@ -305,7 +305,9 @@ that "v0.4 T01 dev lead (EC2)".
 - **A session this repo's architect starts MUST be named `<release> <turn> dev lead (<where>)`**,
   `<where>` being `laptop` or `EC2`: for example `v1.0 T01 dev lead (EC2)` and
   `v1.0 T02 dev lead (laptop)`.
-- **The architect's own session is `Architect (laptop)`** while it runs on the laptop.
+- **This repo's laptop session is `Agentspace keeper (laptop)`**, the name Terry gave it. Whether
+  agentspace's architect moves to an EC2 host under it, as ItineraryWatch's did, is open (Terry's
+  call, 2026-11-30).
 
 ## Two hours without Terry: leases released, hosts stopped
 
