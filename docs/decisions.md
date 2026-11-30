@@ -5966,6 +5966,22 @@ as it is.
     apart, which changes what a size promises and so is contract v3 (D93's reasoning for Q19).
     The architect rules it, and Terry hears the price of each before any code.
   - **Until that story is installed, part 1 uses today's `s`, `m9g.large`.**
+- **The resident size is `m9g.medium` (1 vCPU, 4 GiB, $0.049 an hour), on Terry's "why not
+  m9g.medium for 4GB? Architects don't do much heavy lifting"**, relayed by the keeper, 2026-11-30.
+  Over ItineraryWatch's 12 sampled turns its resident architect, with its tools, used 0.44 GiB at
+  p95 and 0.70 at peak, and 0.05 cores at p95 (runs/v1.0-host-sizing.md). The host holding only the
+  OS and the architect read 0.92 to 2.95 GiB at each turn's start, which 4 GiB holds, with part 3's
+  swap file behind it.
+  - **No size maps to it today, so part 2's story adds one** below `s` (for example `xs`), as the
+    size a resident lease asks for. `size` is a pattern in the lease schemas (`^[a-z0-9]{1,8}$`),
+    not an enum, so a new size name is additive. The story's pins MUST still check every place
+    that lists the sizes (the CLI's help, lease-api.md, the plan sizer's ladder), and a plan MUST
+    NOT be sized below `s`.
+  - **The caveat, checked by the architect:** agentspace's architect on its host runs Python tests
+    and reviews. Its Rust builds are the laptop's (T02, T03), and a turn's reviews and tests run on
+    the turn's larger host, so one vCPU between turns slows only the architect's own reads and
+    small runs. `main`'s `box/tests` took 73 seconds on 4 vCPUs, and the suite is single-process.
+  - **Until the story is installed, the resident lease stays `s`.**
 - **Where parts 2 and 3 go in v1.0 is Terry's call**, laid out on his word as D125 was. The
   architect's recommendation is below in its message to him, and the layout it leads to is added
   here when he answers.
