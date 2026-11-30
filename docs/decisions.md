@@ -5996,7 +5996,7 @@ as it is.
   - **The plan is #0053's `agentspace-plan` block and docs/plans/v1.0.json**, both changed the same
     day. T01's lease is unchanged: its plan still counts at `m`.
   - **The `v1.0` milestone's cap goes from 10 to 20 hours.** Its 10 was set before T01 to T03 were
-    laid out and covered T00's three stories; by 11:00am on 2026-11-30 it was 91% spent with 3 of
+    laid out and covered T00's three stories; at 10:27am on 2026-11-30 it was 91% spent with 3 of
     10 cards done. What is left is T01's rest (about 3 hours), T02 (3.5), T03 (3.5) and the close.
 
 ## Keys
