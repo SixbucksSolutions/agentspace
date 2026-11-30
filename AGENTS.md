@@ -315,12 +315,16 @@ count by hand ends.
 it runs in parentheses, and sits under the session that started it, in its project's group.**
 ItineraryWatch's reads "Agentspace keeper (laptop)", then under it "Architect (EC2)", then under
 that "v0.4 T01 dev lead (EC2)".
-- **A session this repo's architect starts MUST be named `<release> <turn> dev lead (<where>)`**,
-  `<where>` being `laptop` or `EC2`: for example `v1.0 T01 dev lead (EC2)` and
-  `v1.0 T02 dev lead (laptop)`.
-- **This repo's laptop session is `Agentspace keeper (laptop)`**, the name Terry gave it. Whether
-  agentspace's architect moves to an EC2 host under it, as ItineraryWatch's did, is open (Terry's
-  call, 2026-11-30).
+- **Every session's name MUST start with its project's name** (Terry, 2026-11-30, renaming every
+  session "due to agent namespace conflicts"): both projects had an "Agentspace keeper (laptop)"
+  and an "Architect (EC2)", so a message sent by bare name could reach the wrong one, or the
+  sender itself. agentspace's prefix is `Agentspace Inception`; ItineraryWatch's is
+  `ItineraryWatch`.
+- **A session this repo starts for a turn MUST be named
+  `Agentspace Inception <release> <turn> dev lead (<where>)`**, `<where>` being `laptop` or `EC2`:
+  for example `Agentspace Inception v1.0 T01 dev lead (EC2)`.
+- **This repo's sessions are `Agentspace Inception keeper (laptop)` and, under it,
+  `Agentspace Inception Architect (EC2)`** (D126), the names Terry gave them.
 
 ## Two hours without Terry: leases released, hosts stopped
 
