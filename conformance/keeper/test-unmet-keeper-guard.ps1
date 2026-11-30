@@ -110,11 +110,11 @@
 # no failure (G17).
 # Two plants show that the stand-in's record is what the case and the cleanup rest on (R18, item 3), each
 # made by edits to this file alone, both shortening the -Stay stand-in's wait from "ping -n 1200" to
-# "ping -n 60" so that a stand-in no record finds ends on its own: c06-self-differs writes a creation time
-# 5 seconds early ("$up.CreationDate.ToUniversalTime().ToString(" -> "$up.CreationDate.ToUniversalTime()
-# .AddSeconds(-5).ToString("), and c07-self-badshape writes a line of another shape ("[Console]::Out.WriteLine(
-# $line)" -> "[Console]::Out.WriteLine('pid=' + $line)"). The checks that MUST fail on them carry their ids
-# in their names, in the form scripts\plant-verdict.ps1 reads: G1's pid= check, G11's checks of its own
+# "ping -n 60" so that a stand-in no record finds ends on its own: c06-self-differs makes guard-self.ps1
+# write its parent's creation time 5 seconds early (an .AddSeconds(-5) before the time's ToString), and
+# c07-self-badshape makes it write a line of another shape ('pid=' before the line it writes). Each edit's
+# text MUST be found once in this file, so these comments hold none of them. The checks that MUST fail on
+# them carry their ids in their names, in the form scripts\plant-verdict.ps1 reads: G1's pid= check, G11's checks of its own
 # stand-in, the run's last check (both), and G17's four checks of its record (c07 alone).
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, SKIPPED <check name>: <reason>, then one
