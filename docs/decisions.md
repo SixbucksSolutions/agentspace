@@ -5710,6 +5710,49 @@ console's Monitoring tab. The architect had recommended v1.0's hardening turn, b
 - **The story is E1.0-T00-S03**, a third story in v1.0's T00, run as T00c. #0286 is carried whole by a
   `references` link, since Bot cannot move a card out of Backlog.
 
+### D121. T00c's pins: the CloudWatch agent's version, seams and failure rule
+
+**Decided, architect, 2026-11-30, for v1.0-T00c**, on the spec and pin writer's 13 pins and 7
+questions (the story's pins file). Every pin is taken as written, with the rulings below. RFC 2119
+keywords; the capitals are load-bearing.
+- **The version is `1.300075.0b2061`** (Q1), the one Amazon's own `CWAGENT_VERSION` file names, its
+  packages verified against Amazon's key of fingerprint
+  `9376 16F3 450B 7D80 6CBD 9725 D581 6730 3B78 9C72`. Its release notes had no entry for it yet;
+  a signature, not a notes entry, is what makes a package pinnable. SHA-256s: arm64 .deb
+  `05ab93819738c616baf7680693e56de0107225edb5371586b1b4d4d7042054db`, amd64 .deb
+  `7b22430a255ebdeae68398f83b1e36d10194c5dc8824526c0d4f26ce3b6ea696`, Windows MSI
+  `139a79214b89449a80bc1f1574b04cd9f44436c33266e649720c7e928c494e24`.
+- **A host fetches from the global bucket's version-pinned path** (Q2), never `latest`, which
+  moves at Amazon's next release and would then fail the hash on every host.
+- **The MSI MUST NOT be extracted with `msiexec /a` on the laptop** (Q3): it runs the Windows
+  Installer engine on Terry's computer for a read the design does not need. The Windows ctl's
+  behavior rests on Amazon's documentation, and operator.md MUST say so, and that no Windows host
+  has run it, until the first one made does (D120).
+- **The plain config, with no `aggregation_dimensions`** (Q4). D120's "`InstanceId` alone" is met
+  by memory and swap, which are what the console's memory view needs; the agent's own dimensions on
+  disk and the Windows metrics ride along. The live check MUST report what the console shows for
+  each Linux metric.
+- **The role statement is shown by `template.rs` and `embedded.rs`, with conformance.md's coverage
+  row, and no new conformance case** (Q5).
+- **The first `deploy` of each stack after the install changes the role alone** (Q6): its
+  `Policies` modified in place, no replacement, nothing else. Every later `deploy` is empty again.
+  This is D120's change, not a change to D44, whose empty change set was the proof for the story
+  that added `HostName`. `agentbox` is still deployed (rebuilt in us-east-2 by D107's move, and
+  stopped), so the live check MUST also deploy it, reading its change set first to show it modifies
+  the role alone, without starting its instance.
+- **The disk rule is unchanged** (Q7): about 250 MB installed. The live check MUST read `df -h /`
+  before and after the install.
+- **P4's worst case MUST be bounded and stated**: a download of up to 600 seconds and a dpkg lock
+  wait of up to 300 are each inside `sync`. The dev lead MUST check whether the operator's `sync`
+  has a timeout of its own over ssh; if it does, the step's worst case MUST fit inside it with
+  margin, and operator.md MUST state the step's worst case either way.
+- **The idle plant is 3 CPU-seconds a check, on both OSes, and the live stop is 4** (C-IDLE-CPU),
+  stricter than P3's "near 6". A live reading of 4 or more stops the story before the threshold
+  is touched.
+- **Windows is option A**: the step is one function taken from the parse tree, with no new
+  environment seam, and conformance.md records it as the third exception to "a script runs only
+  as a subprocess".
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
