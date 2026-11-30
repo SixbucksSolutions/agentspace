@@ -101,5 +101,10 @@ if ($taggedFail -lt 1) {
   'Refused: No case tagged with this plant failed, so the plant was not caught.'
   exit 1
 }
-'Verdict: The plant was caught: every tagged case failed.'
+if ($taggedSkipped -gt 0) {
+  "Verdict: The plant was caught: every tagged case that ran failed, and $taggedSkipped tagged case(s) were SKIPPED, so the run is incomplete."
+}
+else {
+  'Verdict: The plant was caught: every tagged case failed.'
+}
 exit 0
