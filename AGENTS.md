@@ -532,6 +532,18 @@ Docs cite its cards as `#0001`.
 - At least one every 10 minutes while work goes on.
 - Lanes counted for that milestone's cards only.
 - `stop` only when Terry says the milestone is complete.
+- **Every release and every turn MUST be a milestone** (Terry, 2026-11-30, swimcoach card #0064;
+  that document's "Releases and turns in an agentspace project", swimcoach commit 4b04619, adopted
+  here as written):
+  - **A release `vX.YY` is a milestone from when its epic card enters In Progress on Terry's
+    approval until it leaves In Progress on his word**, such as his acceptance of its demo, never
+    by itself when its last turn merges. Stories laid out but not yet approved are a proposal, and
+    start no milestone.
+  - **The architect MUST tell the keeper with `SendMessage` about every change to
+    `milestones.json`**; the keeper pulls it, keeps the reporter running, and sends `stop`.
+  - **The reporter MUST NOT stop silently**: its exit MUST reach the keeper as a notification, and
+    the keeper restarts it. Until a scheduled task starts it at logon, the keeper watches the
+    reporter's process under a Monitor, re-armed each window (from 2026-11-30, 1:05pm Eastern).
   - **A turn's milestone lives as long as its dev lead** (Terry, 2026-11-18: "start reporting
     turns when their dev lead is created, remove turns when dev lead is archived"). The architect
     adds it once the turn's dev lead is confirmed running, never before (Terry, 2026-11-30), and
@@ -552,10 +564,11 @@ Docs cite its cards as `#0001`.
     2026-11-17).
   - `T1` to `T8` each cover their turn's stories (D14).
   - **A release `vX.YY` covers all of its stories, never the epic, and `vX.YY-Tnn` each cover one
-    of its turns (D29).** The release milestone is added when its stories are laid out, and a
-    turn's milestone when that turn starts. v0.02's first two keep the names they were reported
+    of its turns (D29).** The release milestone is added when its epic enters In Progress on
+    Terry's approval (above), and a turn's milestone once its dev lead is confirmed running. v0.02's first two keep the names they were reported
     under, `v0.2` and `v0.2-T1`.
-  - The architect edits `milestones.json` when stories are added or a turn starts.
+  - The architect edits `milestones.json` when stories are added or a turn starts, and tells the
+    keeper each time.
   - **When Terry says a milestone is complete, it MUST be removed from `milestones.json` before
     `swimcoach stop` is sent.** The running reporter re-reads the file each pass, and would report
     a stopped milestone back onto his phone.
