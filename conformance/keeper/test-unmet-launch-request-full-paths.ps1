@@ -21,7 +21,11 @@
 #   not affected.
 # - A watcher inside the case keeps a copy of the launch request as it appears (keeper.md, "Checking
 #   the keeper": a check MAY watch the state folder for the launch files), and a pass it missed is run
-#   again, from nothing, as test-keeper.ps1 does.
+#   again, from nothing, as test-keeper.ps1 does. That watcher lives for one pass: it is stopped and joined
+#   when its pass ends, and a check of the harness says so (R14, item 1). The case's own watcher of launch
+#   results (keeper-common.ps1, Start-CaseRootWatch) is started again before each keeper start, since a
+#   missed pass's cleanup (Stop-RunProcesses) stops it, and a check of the harness says it ran during every
+#   pass (R14, item 2).
 # - It holds the request to state.md: its `log`, `directory` and `result` are full paths, and are the
 #   full paths the relative state folder resolves to against the keeper's working folder (the log and
 #   the result) and the home folder (the directory). The precondition is a check of its own: the value
@@ -79,10 +83,17 @@ try {
 
   $caught = @{}
   $code = $null
+  # Each pass's one-pass watcher, whether its thread was alive once its pass had ended, and how many of the case's own
+  # watchers of launch results ran when the pass's keeper was started (R14, items 1 and 2).
+  $passCaps = [System.Collections.Generic.List[object]]::new()
+  $caseWatchesAtStart = [System.Collections.Generic.List[int]]::new()
   for ($attempt = 1; $attempt -le 4 -and $precondition; $attempt++) {
     $cap = [AgentspaceTest.FileCapture]::new($stateFull)
     $cap.Start()
     try {
+      # A missed pass's cleanup (Stop-RunProcesses, below) stopped the case's own watcher; it runs again for this pass.
+      Resume-CaseRootWatch
+      $caseWatchesAtStart.Add(@(Get-CaseRootWatches | Where-Object { $_.IsAlive }).Count)
       $out = Join-Path $stateFull 'keeper.out'
       $err = Join-Path $stateFull 'keeper.err'
       # Relative for this one start only: the process takes its environment when it is created.
@@ -96,6 +107,7 @@ try {
       Register-OwnRoot $p
       if (-not $p.WaitForExit(180000)) { Stop-OwnTree -Roots $p; $code = -999 } else { $code = $p.ExitCode }
     } finally { $files = $cap.Stop() }
+    $passCaps.Add([pscustomobject]@{ Attempt = $attempt; AliveAfter = $cap.IsAlive })
     foreach ($k in @($files.Keys)) { if (-not $caught.ContainsKey($k)) { $caught[$k] = $files[$k] } }
     if ($null -ne (Find-LaunchSet @($caught.Keys))) { break }
     # Missed: stop the holder and drop its record, so that the next pass starts one again.
@@ -105,6 +117,18 @@ try {
   }
 
   if ($precondition) {
+    # The harness's own watchers (conformance.md, "The harness"; R14): the one-pass watcher is stopped and joined when its pass
+    # ends, and the case's watcher of launch results, which a missed pass's cleanup stops, runs again during every pass.
+    $aliveAfter = @($passCaps | Where-Object { $_.AliveAfter })
+    $harness = 'conformance.md#the-harness'
+    $n = "${harness}: Each one-pass watcher of launch files is stopped and joined when its pass ends: no thread of it is alive after the pass"
+    if ($passCaps.Count -ge 1 -and $aliveAfter.Count -eq 0) { Write-ConformanceResult -Name $n -Status PASS }
+    else { Write-ConformanceResult -Name $n -Status FAIL -Reason "One-pass watchers made: $($passCaps.Count); alive after their pass: $($aliveAfter.Count) (passes $(@($aliveAfter | ForEach-Object { $_.Attempt }) -join ', '))." }
+    $n = "${harness}: The case's watcher of launch results runs when each pass's keeper is started: exactly one of its threads is alive"
+    $off = @($caseWatchesAtStart | Where-Object { $_ -ne 1 })
+    if ($caseWatchesAtStart.Count -ge 1 -and $off.Count -eq 0) { Write-ConformanceResult -Name $n -Status PASS }
+    else { Write-ConformanceResult -Name $n -Status FAIL -Reason "Passes: $($caseWatchesAtStart.Count); watchers alive at each keeper start: $($caseWatchesAtStart -join ', ')." }
+
     Add-Check ($code -eq 0) 'The keeper started with a relative AGENTSPACE_STATE_DIR exits 0' "The exit code was $code."
     $rec = Read-Record
     Add-Check ([bool]$rec) 'The keeper used the state folder the relative name resolves to: it found the lease there and recorded a holder' 'No board-holder.json was written in the state folder the relative name names.'
