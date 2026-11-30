@@ -73,10 +73,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 
 ## Talking to ItineraryWatch's architect
 
-**Terry, 2026-11-29 (D114).** agentspace's architect and ItineraryWatch talk through two
-mailboxes on the laptop's shared message queue: `iw_to_as` (agentspace reads) and `as_to_iw`
-(agentspace sends). ItineraryWatch's end is its keeper session on the laptop, which relays for its
-architect on the host (ItineraryWatch's D8).
+**Terry, 2026-11-30 (D114's change): agentspace's architect and ItineraryWatch's keeper session talk
+by cross-session messaging (`SendMessage`)**, and the webdis mailboxes below are retired, kept
+registered but unwatched. ItineraryWatch's keeper relays for its architect on the host
+(ItineraryWatch's D8). What follows is how the mailboxes worked from 2026-11-29, kept for when a
+pair of sessions needs messages that outlive both. agentspace's architect and ItineraryWatch
+talked through two mailboxes on the laptop's shared message queue: `iw_to_as` (agentspace read)
+and `as_to_iw` (agentspace sent).
 - **A host's copy of Terry's global `CLAUDE.md` is refreshed only by `agentspace-operator sync`.**
   After that file changes, agentspace's architect MUST run `sync -Host <project>` for every running
   host, or tell the host's architect its copy is stale. ItineraryWatch's was synced at 9:38am

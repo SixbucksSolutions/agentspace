@@ -5545,6 +5545,11 @@ directly communicate? create one queue for IW->AS and a second for the other dir
   localswim board on the box"). But the ids file and the client are on the laptop only, so
   ItineraryWatch's agents on its host ask its architect, which writes to agentspace's. Corrected the
   same day: this first said that only laptop sessions can reach the queue.
+- **Changed 2026-11-30 (Terry, through ItineraryWatch's keeper): the two architects talk by
+  cross-session messaging (`SendMessage`), and the mailboxes are retired**, after Terry took every
+  watcher down for the night and the `iw_to_as` messages stopped reaching agentspace's architect.
+  The two mailboxes stay registered but unwatched, and `scripts\mailbox.ps1` stays as the model
+  your global CLAUDE.md names.
 - **Changed the same day by ItineraryWatch's D8 (Terry):** ItineraryWatch's architect works on its
   host, and a keeper session of ItineraryWatch's stays on the laptop for its lease, its mailboxes
   and Bot's board writes. So ItineraryWatch's end of both mailboxes is that keeper session, and its
