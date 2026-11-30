@@ -57,9 +57,12 @@ fn create_temp(path: &Path, name: &std::ffi::OsStr) -> io::Result<(PathBuf, File
 /// only where the file system refuses those semantics). A reader sees the old file or the new
 /// one, never part of either.
 ///
-/// A rename that fails because another process holds the file without sharing delete is tried
-/// again every 50 milliseconds, and stops within 5 seconds, then fails with
-/// `ErrorKind::TimedOut`. A replace never creates a folder (state.md, Replacing a file): a missing
+/// A rename that fails because the file is in use (`ReplaceFailure::Held`: another process holds
+/// it without sharing delete, or its deletion is pending) is tried again every 50 milliseconds, and
+/// stops within 5 seconds, then fails with `ErrorKind::TimedOut` and `the file stayed in use:
+/// <code>`. Any other failure of the rename fails at once with `the file could not be replaced:
+/// <code>`, where `<code>` is `Windows error <n>` on Windows and the system's own text elsewhere
+/// (`sys::describe_code`). A replace never creates a folder (state.md, Replacing a file): a missing
 /// folder is an error and leaves nothing behind, and the caller makes the folder first. The
 /// temporary file is deleted if anything fails before the move, and a failed rename leaves none
 /// either.
@@ -99,12 +102,18 @@ fn write_atomically_with(
         let error = if path.is_dir() {
             // A folder at the path is not a held file, and waiting does not change it.
             Some(io::Error::other("a folder is where the file belongs"))
-        } else if failure == ReplaceFailure::Other {
-            Some(io::Error::other("the file could not be replaced"))
+        } else if let ReplaceFailure::Other(code) = failure {
+            Some(io::Error::other(format!(
+                "the file could not be replaced: {}",
+                sys::describe_code(code)
+            )))
         } else if start.elapsed() >= wait {
             Some(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "the file stayed in use",
+                format!(
+                    "the file stayed in use: {}",
+                    sys::describe_code(failure.code())
+                ),
             ))
         } else {
             None
@@ -247,7 +256,7 @@ mod tests {
         let mut tries = 0u32;
         let mut held = |_: &File, _: &Path, _: &Path| {
             tries += 1;
-            Err(ReplaceFailure::Held)
+            Err(ReplaceFailure::Held(32))
         };
         let wait = Duration::from_millis(300);
         let every = Duration::from_millis(50);
@@ -273,7 +282,7 @@ mod tests {
         let mut replace = |h: &File, from: &Path, to: &Path| {
             tries += 1;
             if tries < 3 {
-                Err(ReplaceFailure::Held)
+                Err(ReplaceFailure::Held(32))
             } else {
                 sys::replace(h, from, to)
             }
@@ -300,7 +309,7 @@ mod tests {
         let mut tries = 0u32;
         let mut other = |_: &File, _: &Path, _: &Path| {
             tries += 1;
-            Err(ReplaceFailure::Other)
+            Err(ReplaceFailure::Other(2))
         };
         let began = Instant::now();
         let e = write_atomically_with(&file, b"new", REPLACE_WAIT, RETRY_EVERY, &mut other)
@@ -311,6 +320,97 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(leftovers(&dir), ["x.json"]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A stand-in replace that always fails with `failure`, so a test sees the text it gives.
+    fn failing_with(dir: &Path, failure: ReplaceFailure, wait: Duration) -> io::Error {
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let mut replace = |_: &File, _: &Path, _: &Path| Err(failure);
+        write_atomically_with(&file, b"new", wait, Duration::from_millis(10), &mut replace)
+            .unwrap_err()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failure_that_is_not_held_names_its_windows_error() {
+        let dir = folder("othertext");
+        let e = failing_with(&dir, ReplaceFailure::Other(2), REPLACE_WAIT);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            e.to_string(),
+            "the file could not be replaced: Windows error 2"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_read_only_targets_access_denied_names_windows_error_5() {
+        let dir = folder("readonlytext");
+        let e = failing_with(&dir, ReplaceFailure::Other(5), REPLACE_WAIT);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            e.to_string(),
+            "the file could not be replaced: Windows error 5"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_hold_that_outlasts_the_wait_names_its_windows_error() {
+        let dir = folder("heldtext");
+        let e = failing_with(&dir, ReplaceFailure::Held(32), Duration::from_millis(50));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(e.to_string(), "the file stayed in use: Windows error 32");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_pending_deletion_that_outlasts_the_wait_names_windows_error_5() {
+        let dir = folder("pendingtext");
+        let e = failing_with(&dir, ReplaceFailure::Held(5), Duration::from_millis(50));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(e.to_string(), "the file stayed in use: Windows error 5");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_failure_names_the_systems_own_text_for_its_code() {
+        let dir = folder("othertext");
+        let e = failing_with(&dir, ReplaceFailure::Other(2), REPLACE_WAIT);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "the file could not be replaced: {}",
+                io::Error::from_raw_os_error(2)
+            )
+        );
+    }
+
+    #[test]
+    fn a_held_failure_of_access_denied_is_tried_again() {
+        let dir = folder("heldfive");
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let mut tries = 0u32;
+        let mut replace = |h: &File, from: &Path, to: &Path| {
+            tries += 1;
+            if tries < 3 {
+                Err(ReplaceFailure::Held(5))
+            } else {
+                sys::replace(h, from, to)
+            }
+        };
+        let written = write_atomically_with(
+            &file,
+            b"new",
+            Duration::from_secs(5),
+            Duration::from_millis(10),
+            &mut replace,
+        );
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!((written.is_ok(), tries), (true, 3));
     }
 
     /// Opens `path` the way a process that shares only read would (the prototype's keeper

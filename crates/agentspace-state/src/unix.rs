@@ -8,6 +8,10 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::Path;
 
+/// `EINVAL`, the code given to a rename that failed with no code of its own (a path holding a NUL,
+/// which std refuses before it calls the system). It is 22 on every system std supports here.
+const EINVAL: u32 = 22;
+
 /// Opens `leases.lock` and takes an advisory lock on it, which is let go when the file is closed.
 pub fn open_lock(path: &Path) -> Result<File, OpenFailure> {
     let file = OpenOptions::new()
@@ -35,7 +39,15 @@ pub fn create_temp_file(path: &Path) -> io::Result<File> {
 }
 
 /// Renames `from` over `to`, which is atomic on these systems; `temp` is not needed. It is one
-/// attempt, since nothing here holds a file against a rename.
+/// attempt, since nothing here holds a file against a rename, so every failure is `Other` with
+/// the system's code.
 pub fn replace(_temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailure> {
-    fs::rename(from, to).map_err(|_| ReplaceFailure::Other)
+    fs::rename(from, to)
+        .map_err(|e| ReplaceFailure::Other(e.raw_os_error().map_or(EINVAL, |c| c.cast_unsigned())))
+}
+
+/// A replace's error code as the text that names it: the system's own text for the code, as
+/// `io::Error` gives it, such as `Permission denied (os error 13)`.
+pub fn describe_code(code: u32) -> String {
+    io::Error::from_raw_os_error(code.cast_signed()).to_string()
 }
