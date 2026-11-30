@@ -5966,7 +5966,7 @@ as it is.
     apart, which changes what a size promises and so is contract v3 (D93's reasoning for Q19).
     The architect rules it, and Terry hears the price of each before any code.
   - **Until that story is installed, part 1 uses today's `s`, `m9g.large`.**
-- **The resident size is `m9g.medium` (1 vCPU, 4 GiB, $0.049 an hour), on Terry's "why not
+- **The resident size was first `m9g.medium` (1 vCPU, 4 GiB, $0.049 an hour), on Terry's "why not
   m9g.medium for 4GB? Architects don't do much heavy lifting"**, relayed by the keeper, 2026-11-30.
   Over ItineraryWatch's 12 sampled turns its resident architect, with its tools, used 0.44 GiB at
   p95 and 0.70 at peak, and 0.05 cores at p95 (runs/v1.0-host-sizing.md). The host holding only the
@@ -5977,10 +5977,14 @@ as it is.
     not an enum, so a new size name is additive. The story's pins MUST still check every place
     that lists the sizes (the CLI's help, lease-api.md, the plan sizer's ladder), and a plan MUST
     NOT be sized below `s`.
-  - **The caveat, checked by the architect:** agentspace's architect on its host runs Python tests
-    and reviews. Its Rust builds are the laptop's (T02, T03), and a turn's reviews and tests run on
-    the turn's larger host, so one vCPU between turns slows only the architect's own reads and
-    small runs. `main`'s `box/tests` took 73 seconds on 4 vCPUs, and the suite is single-process.
+  - **Changed the same day to `c9g.large` (2 vCPUs, 4 GiB, $0.087 an hour), by Terry's "Totes fine
+    going c9g.large if 2 VCPU/4GB is the right fit ... I need to remember my time literally is
+    money"**, relayed by the keeper. The memory is the same 4 GiB, and a second vCPU keeps the
+    resident architect's bursts (1.37 cores at peak) from being slowed for about 4 cents an hour.
+    AGENTS.md, "Sizing a host", now says cents an hour SHOULD NOT outweigh speed or Terry's time,
+    and a choice at that level SHOULD NOT be brought to him. Under option (a) above, the new size's
+    floor is 2 vCPUs and 4 GiB, and `c9g.large` is the cheapest latest-generation C, M or R type
+    that meets it.
   - **Until the story is installed, the resident lease stays `s`.**
 - **Where parts 2 and 3 go in v1.0 is Terry's call**, laid out on his word as D125 was. The
   architect's recommendation is below in its message to him, and the layout it leads to is added
