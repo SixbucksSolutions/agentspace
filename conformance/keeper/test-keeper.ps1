@@ -21,13 +21,13 @@
 # - The stand-in for ssh.exe is conformance\keeper\ssh-stub.cmd, copied into the run's folder so that
 #   its command line is unique to this run. It prints a line, then waits about 20 minutes, and carries
 #   its arguments on its own command line; the ping it runs is its child, which makes a tree.
-# - Nothing is ever stopped by matching a command line alone, except the run's own cleanup: it stops
-#   the processes whose command line holds this run's unique throwaway folder, which only this run
-#   and the keepers and holders it started can have. Every keeper a case starts is stopped by the PID
-#   of the process the case started, and that process's own children, never by a search for one. A
-#   holder is spared when a case kills a keeper, because a holder MUST outlive its keeper (keeper.md,
-#   "What the keeper does"). Each process is pinned by a handle and its start time checked first, so
-#   a reused PID is never stopped. taskkill /T, which follows parent PIDs alone, is never used.
+# - A case's processes are found and stopped only from its roots (keeper-common.ps1; #0190): a
+#   Process object the case started, or a PID with the creation time a record holds (a holder's record,
+#   a launch result). Nothing is found by a search of every process's command line, and a PID alone is
+#   never stopped. The run's own cleanup stops the trees of every root the run learned of. A holder is
+#   spared when a case kills a keeper, because a holder MUST outlive its keeper (keeper.md, "What the
+#   keeper does"). Each process is pinned by a handle and its start time checked first, so a reused
+#   PID is never stopped. taskkill /T, which follows parent PIDs alone, is never used.
 # - One case denies PROCESS_TERMINATE on a stub of its own, through the stub's DACL, so that the
 #   keeper cannot open it to stop it. Cleanup gives that right back to that stub alone, through the
 #   handle the case kept, after checking its start time.
@@ -233,7 +233,7 @@ try {
     Write-Result $alive 'Start: The recorded PID is a running process after the pass exits'
     $startTime = if ($alive) { Format-Utc (Get-Process -Id $recPid).StartTime } else { '' }
     Write-Result ($alive -and $rec -and (Test-StartTimeExact $rec['process_started_at'] $startTime)) 'Start: The record holds exactly that process''s start time, UTC truncated to the millisecond' "The record has '$(if ($rec) { $rec['process_started_at'] })' and the process started at '$startTime'."
-    $cl = if ($alive) { Get-CommandLine $recPid } else { '' }
+    $cl = if ($alive) { Get-CommandLine (ConvertTo-RecordRoot $rec) } else { '' }
     $tail = '-N -o ExitOnForwardFailure=yes ' + [regex]::Escape((Get-TestAlias 'a')) + '"?\s*\z'
     Write-Result ($cl.Contains($stub) -and $cl -cmatch $tail) 'Start: The holder runs -SshExe -N -o ExitOnForwardFailure=yes <alias>' "The holder's command line is '$cl'."
     $log = Read-LogLines
@@ -318,7 +318,7 @@ try {
     Write-Leases @($r)
     $dead = Start-Stub (Get-TestAlias 'a')
     Write-Record $dead.Pid $dead.Started (Get-TestId 'a') (Get-TestAlias 'a')
-    Stop-OwnTree $dead.Pid
+    Stop-OwnTree -Roots $dead.Process
     Wait-Until { -not (Test-Alive $dead.Pid) } 30 | Out-Null
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Dead PID: The pass exits 0' "The exit code was $code."
@@ -410,7 +410,7 @@ try {
     $rec = Read-Record
     Write-Result ($rec -and $rec['lease_id'] -ceq (Get-TestId 'b') -and $rec['alias'] -ceq (Get-TestAlias 'b')) 'Last expiry: The record names the ready lease that expires last, not a released or expired one'
     $recPid = if ($rec) { [int]$rec['pid'] } else { -1 }
-    $cl = if ($recPid -gt 0) { Get-CommandLine $recPid } else { '' }
+    $cl = if ($recPid -gt 0) { Get-CommandLine (ConvertTo-RecordRoot $rec) } else { '' }
     Write-Result ($cl.Contains((Get-TestAlias 'b')) -and -not $cl.Contains((Get-TestAlias 'a')) -and -not $cl.Contains((Get-TestAlias 'c'))) 'Last expiry: The holder runs for that lease''s alias'
     Write-Result ((Get-HolderProcesses).Count -eq 1) 'Last expiry: One holder only'
   }
@@ -926,11 +926,11 @@ try {
         $p1 = Start-Watch @('-IntervalSeconds', '60', '-MaxPasses', '5') $stub -Tag 'first'
         $ran = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'idle').Count -ge 1 } 60 $p1
         Write-Result $ran 'Watch single: The first keeper logged its first pass'
-        $firstPids = @($p1.Id) + @(Get-DescendantPids $p1.Id)
+        $firstPids = @($p1.Id) + @(Get-DescendantPids -Root $p1)
       }
       $p2 = Start-Watch @('-IntervalSeconds', '60', '-MaxPasses', '3') $stub -Tag 'second'
       $ended = $p2.WaitForExit(90000)
-      if (-not $ended) { Stop-OwnTree $p2.Id }
+      if (-not $ended) { Stop-OwnTree -Roots $p2 }
       Write-Result ($ended -and $p2.ExitCode -eq 0) "Watch single: The second keeper exits 0 on its own (ended $ended, code $(if ($ended) { $p2.ExitCode } else { 'none' }))"
       $log = Read-LogLines
       $other = @(Get-OtherKeeperLines $log)

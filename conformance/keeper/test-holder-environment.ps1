@@ -100,7 +100,7 @@ try {
   $keeperHadStateDir = -not [string]::IsNullOrEmpty($env:AGENTSPACE_STATE_DIR)
 
   $p = Start-KeeperProcess @('-SshExe', $stub, '-Now', $now) 'keeper'
-  if (-not $p.WaitForExit(180000)) { Stop-OwnTree $p.Id }
+  if (-not $p.WaitForExit(180000)) { Stop-OwnTree -Roots $p }
 
   $log = Read-LogLines
   $rec = Read-Record
@@ -125,11 +125,9 @@ try {
   $agentspaceNames = @($names | Where-Object { $_ -like 'AGENTSPACE_*' })
   Add-Check ($complete -and $agentspaceNames.Count -eq 0) 'No AGENTSPACE_ variable reaches the holder' "The holder's environment held $($agentspaceNames.Count) AGENTSPACE_ names."
 
-  # Stop only the holder this run caused, by its recorded PID and only when its command line is this run's stub.
-  if ($rec) {
-    $hp = [int]$rec['pid']
-    if (Test-HolderLine (Get-CommandLine $hp)) { Stop-OwnTree $hp }
-  }
+  # Stop only the holder this run caused, by its record's PID and creation time, and only when its command line is this run's stub.
+  $hr = ConvertTo-RecordRoot $rec
+  if ($hr -and (Test-HolderLine (Get-CommandLine $hr))) { Stop-OwnTree -Roots $hr }
 } finally {
   Restore-CaseEnvironment
   Stop-RunProcesses

@@ -132,15 +132,18 @@ function Lock-PassLock($Process) {
   if ($got) { $box.Stream } else { $null }
 }
 
-# Stops the holder that the keeper's record names, and what is below it: only a process whose command
-# line is this run's stub with the holder's arguments, and whose start time is the record's.
+# Stops the holder that the keeper's record names, and what is below it: only a process whose start
+# time is the record's, and whose command line, read once that is shown, is this run's stub with the
+# holder's arguments.
 function Stop-RecordedHolder($Record, [scriptblock]$AfterKill = {}) {
-  $holderPid = [int]$Record['pid']
-  if (-not (Test-HolderLine (Get-CommandLine $holderPid))) { return $false }
+  $root = ConvertTo-RecordRoot $Record
+  if (-not $root) { return $false }
+  $holderPid = $root.Id
+  if (-not (Test-HolderLine (Get-CommandLine $root))) { return $false }
   $p = [Diagnostics.Process]::GetProcessById($holderPid)
   $null = $p.Handle
   if ((Format-Utc $p.StartTime) -cne $Record['process_started_at']) { return $false }
-  Stop-OwnTree $holderPid
+  Stop-OwnTree -Roots $root
   & $AfterKill
   Wait-Until { -not (Test-Alive $holderPid) } 30
 }

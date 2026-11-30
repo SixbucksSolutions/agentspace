@@ -125,8 +125,8 @@ try {
     $recP = Read-HostRecord $pProject
     Add-HostCheck ($null -ne $recB -and $recB['lease_id'] -ceq (Get-HostLeaseId 'b2') -and $recB['alias'] -ceq (Get-HostAlias $boxProject 'b2')) 'The box''s holder goes through the box lease that expires last' 'The box record is absent or names another lease.'
     Add-HostCheck ($null -ne $recP -and $recP['lease_id'] -ceq (Get-HostLeaseId 'c1') -and $recP['alias'] -ceq (Get-HostAlias $pProject 'c1')) 'agentspace''s holder goes through its lease with the lowest ID among those that share the latest expiry' 'The agentspace record is absent or names another lease.'
-    $clB = if ($recB) { Get-CommandLine ([int]$recB['pid']) } else { '' }
-    $clP = if ($recP) { Get-CommandLine ([int]$recP['pid']) } else { '' }
+    $clB = if ($recB) { Get-CommandLine (ConvertTo-RecordRoot $recB) } else { '' }
+    $clP = if ($recP) { Get-CommandLine (ConvertTo-RecordRoot $recP) } else { '' }
     Add-HostCheck ($clB.Contains((Get-HostAlias $boxProject 'b2')) -and -not $clB.Contains('-agentspace-') -and $clP.Contains((Get-HostAlias $pProject 'c1')) -and -not $clP.Contains((Get-HostAlias $pProject 'c2')) -and -not $clP.Contains('-swimcoach-')) 'Each holder runs for its own host''s alias, and never the other host''s' "Box holder: $clB; agentspace holder: $clP"
     Add-HostCheck ((Get-HolderProcesses).Count -eq 2) 'Two holders only' "Holders found: $((Get-HolderProcesses).Count)"
   } }
@@ -283,7 +283,7 @@ try {
       Add-HostCheck ($ended -and $p.ExitCode -eq 0) 'With hosts.lock held: The pass exits 0' "$(if ($ended) { "The exit code was $($p.ExitCode)." } else { 'The pass had not ended 60 seconds after both starts.' })"
     } finally {
       $held.Dispose()
-      if ($p -and -not $p.HasExited) { Stop-OwnTree $p.Id }
+      if ($p -and -not $p.HasExited) { Stop-OwnTree -Roots $p }
     }
     Add-HostCheck ((& $stamp $lockPath) -ceq $lockStamp) 'With hosts.lock held: hosts.lock is never written' 'The lock file''s length or time stamps changed.'
     Add-HostCheck ((& $stamp $regPath) -ceq $stampBefore -and ([Convert]::ToBase64String([IO.File]::ReadAllBytes($regPath)) -ceq [Convert]::ToBase64String($bytesBefore))) 'With hosts.lock held: The registry''s bytes and time stamps are unchanged' 'The pass wrote the registry.'

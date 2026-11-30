@@ -42,7 +42,8 @@
 #   G9  A relative AGENTSPACE_GUARD_CMD is made full against the keeper's working folder.
 #   G10 The guard's environment, compared by variable name only: never a value is printed.
 #   G11 The stand-in stays alive: the keeper exits 0 while it runs, outside the keeper's job; a new keeper takes
-#       board-holder-keeper.lock meanwhile; the case ends the stand-in by the PID of the start line, checked first.
+#       board-holder-keeper.lock meanwhile; the case ends each stand-in by the PID of its start line, paired with the
+#       creation time that the stand-in recorded for itself, never by the PID alone.
 #   G12 A one-pass run starts no guard and logs no guard line.
 #   G13 The start is not inside a pass: board-holder.lock held by the case, and a start line all the same.
 #   G14 A .cmd stand-in whose path holds a space receives exactly the one argument "guard".
@@ -92,6 +93,11 @@
 # keeper task and the box are never read, written, listed or hashed, and no real guard or AWS CLI is run.
 # Every write and delete goes through Assert-ConformancePath at the call. The stand-in writes beside itself.
 # The check reports a mismatch by name or count, never by the value of a variable it captured.
+# The keeper starts the guard through WMI, so a stand-in is never a descendant of a process the case
+# started, and the start line gives its PID alone. A stand-in that stays alive (-Stay) therefore records its
+# own PID and creation time first, in guard-self.log beside itself, through a short pwsh that reads its
+# parent (the stand-in's cmd.exe) by its own PID: that line is the record the case pairs the start line's
+# PID with (keeper-common.ps1, New-OwnRoot), and the run's cleanup reads it too (Register-OwnRootFile).
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, SKIPPED <check name>: <reason>, then one
 # summary line; exit 0 when every check passed, 1 when any failed, 2 when none failed but any was skipped.
@@ -189,14 +195,33 @@ function New-GuardStandIn([switch]$Stay, [switch]$Missing, [switch]$DumpEnv, [st
       $lines += 'if defined AGENTSPACE_CASE_OWN >>"%~dp0guard-env.log" echo AGENTSPACE_CASE_OWN=present'
       $lines += '>>"%~dp0guard-env.log" echo ENV-END'
     }
-    if ($Stay) { $lines += 'ping -n 1200 127.0.0.1 >nul' }
+    if ($Stay) {
+      # The stand-in's own record (the file's header): a pwsh, the one this check runs under, named by its full path, writes
+      # "<pid> <creation time>" of its parent, the stand-in's cmd.exe, to guard-self.log, before the stand-in waits.
+      $selfScript = Join-Path $dir 'guard-self.ps1'
+      $selfLines = @('# Writes the PID and the creation time of this process''s parent, the stand-in that started it. See test-unmet-keeper-guard.ps1.',
+        '$me = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$PID" -Property ProcessId,ParentProcessId',
+        '$up = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($me.ParentProcessId)" -Property ProcessId,CreationDate',
+        '$line = ''{0} {1}'' -f $up.ProcessId, $up.CreationDate.ToUniversalTime().ToString(''yyyy-MM-ddTHH:mm:ss.fffffffZ'', [Globalization.CultureInfo]::InvariantCulture)',
+        '[Console]::Out.WriteLine($line)')
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $selfScript), (($selfLines -join "`r`n") + "`r`n"))
+      # The stand-in runs in the user's logon environment, so the pwsh is given folders of its own beside the stand-in for
+      # what it writes when it starts, inside the case's home, and no update check or telemetry.
+      foreach ($sub in 'self\Local', 'self\Roaming', 'self\Temp') { New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $dir $sub)) | Out-Null }
+      $lines += @('setlocal', 'set "LOCALAPPDATA=%~dp0self\Local"', 'set "APPDATA=%~dp0self\Roaming"', 'set "TEMP=%~dp0self\Temp"', 'set "TMP=%~dp0self\Temp"',
+        'set "POWERSHELL_TELEMETRY_OPTOUT=1"', 'set "POWERSHELL_UPDATECHECK=Off"')
+      $lines += ('"{0}" -NoProfile -NonInteractive -File "%~dp0guard-self.ps1" >>"%~dp0guard-self.log"' -f (Join-Path $PSHOME 'pwsh.exe'))
+      $lines += 'endlocal'
+      Register-OwnRootFile (Join-Path $dir 'guard-self.log')
+      $lines += 'ping -n 1200 127.0.0.1 >nul'
+    }
     $lines += 'exit /b 0'
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $path), (($lines -join "`r`n") + "`r`n"))
   }
   $full = Assert-ConformancePath -ConformanceHome $runHome -Path $path
   $value = if ($GuardCmd) { $GuardCmd } else { $full }
   Set-CaseEnvironment @{ AGENTSPACE_GUARD_CMD = $value }
-  [pscustomobject]@{ Path = $full; Runs = (Join-Path $dir 'guard-runs.log'); EnvLog = (Join-Path $dir 'guard-env.log'); Value = $value }
+  [pscustomobject]@{ Path = $full; Runs = (Join-Path $dir 'guard-runs.log'); EnvLog = (Join-Path $dir 'guard-env.log'); SelfLog = (Join-Path $dir 'guard-self.log'); Value = $value }
 }
 
 # The stand-in's runs, in order: A1 (its first argument, %~1), A2 (its second, %2) and Dir of each line of guard-runs.log, read shared.
@@ -263,6 +288,7 @@ function Start-WatchIn([string[]]$Extra, [string]$WorkDir, [hashtable]$KeeperEnv
     foreach ($n in $KeeperEnv.Keys) { Set-ProcessVariable $n $KeeperEnv[$n] }
     $p = Start-Process -FilePath $keeperCmd -ArgumentList (ConvertTo-ArgString $keeperArgs) -WorkingDirectory $WorkDir -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
     $null = $p.Handle
+    Register-OwnRoot $p
   } finally {
     foreach ($n in $KeeperEnv.Keys) { Set-ProcessVariable $n $before[$n] }
   }
@@ -278,18 +304,26 @@ function Test-SamePath([string]$A, [string]$B) {
   } catch { $false }
 }
 
-# True when the process is the case's own stand-in: running, a cmd.exe, started no earlier than $Since (the time the case began),
-# and its command line names the stand-in's path. The command line is read only after the name and the start time say that the
-# process can be the case's own: a PID in a log may have been reused by a process that the case did not start, and the case
-# reads nothing of such a process. Only then may the case end it by this PID.
+# The root (keeper-common.ps1, New-OwnRoot) of the stand-in that a start line's PID names: the line of the stand-in's own
+# guard-self.log that holds that PID, with the creation time the stand-in recorded for itself. Waits up to $Seconds for the
+# line, since the stand-in writes it just after it starts. $null when no line holds the PID: a PID in a log alone is never
+# a root.
+function Get-StandInRoot([int]$ProcessId, $Stand, [int]$Seconds = 30) {
+  if ($ProcessId -le 0 -or -not $Stand.SelfLog) { return $null }
+  $box = @{ Root = $null }
+  [void](Wait-Until { $box.Root = @(Read-OwnRootFile $Stand.SelfLog | Where-Object { $_.Id -eq $ProcessId }) | Select-Object -First 1; $null -ne $box.Root } $Seconds)
+  $box.Root
+}
+
+# True when the process is the case's own stand-in: the stand-in recorded this PID for itself (Get-StandInRoot), it is running
+# with the creation time it recorded, started no earlier than $Since (the time the case began), and its command line, read only
+# once those hold, is a cmd.exe's that names the stand-in's path. A PID in a log may have been reused by a process that the
+# case did not start, and the case reads nothing of such a process. Only then may the case end it, by that root.
 function Test-OwnStandIn([int]$ProcessId, $Stand, [DateTime]$Since) {
-  if ($ProcessId -le 0) { return $false }
-  try {
-    $proc = Get-Process -Id $ProcessId -ErrorAction Stop
-    if ($proc.ProcessName -ine 'cmd') { return $false }
-    if ($proc.StartTime.ToUniversalTime() -lt $Since) { return $false }
-  } catch { return $false }
-  (Get-CommandLine $ProcessId).IndexOf($Stand.Path, [StringComparison]::OrdinalIgnoreCase) -ge 0
+  $root = Get-StandInRoot $ProcessId $Stand
+  if (-not $root -or $root.StartTime -lt $Since.ToUniversalTime()) { return $false }
+  $cl = Get-CommandLine $root
+  $cl -match '(?i)\A"?[^"]*\bcmd(\.exe)?"?\s' -and $cl.IndexOf($Stand.Path, [StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
 # The PID of a "guard started" line, or 0.
@@ -343,7 +377,7 @@ try {
       # The command line is read only once the process is seen to be a cmd.exe that started after the case began.
       $alive = $guardPid -gt 0 -and (Test-Alive $guardPid)
       $own = Test-OwnStandIn $guardPid $stand $began
-      $cl = if ($own) { Get-CommandLine $guardPid } else { '' }
+      $cl = if ($own) { Get-CommandLine (Get-StandInRoot $guardPid $stand) } else { '' }
       $at = if ($own) { $cl.IndexOf($stand.Path, [StringComparison]::OrdinalIgnoreCase) } else { -1 }
       $named = $own -and $at -ge 0 -and $cl.Substring($at + $stand.Path.Length) -match '\Aguard\b|\A"?\s+"?guard\b'
       Add-GuardCheck $named 'The pid= field is the process that was started: a running cmd.exe, started after the case began, whose command line names the stand-in, followed by the argument guard' "The pid field was $(if ($guardPid -gt 0) { 'a number' } else { 'not a number' }); that process was $(if ($alive) { 'running' } else { 'not running' }); it $(if ($own) { 'passed' } else { 'failed' }) the check of its name and start time; its command line $(if ($named) { 'matched' } else { 'did not match' })."
@@ -351,8 +385,8 @@ try {
     } finally {
       if ($p) { Stop-Watch $p }
       # The process that the line names is ended only after it was seen to be a cmd.exe started after the case began, whose command
-      # line names this run's stand-in.
-      if ($guardPid -gt 0 -and (Test-OwnStandIn $guardPid $stand $began)) { Stop-OwnTree $guardPid }
+      # line names this run's stand-in, and only by the root that pairs its PID with the creation time it recorded for itself.
+      if ($guardPid -gt 0 -and (Test-OwnStandIn $guardPid $stand $began)) { Stop-OwnTree -Roots (Get-StandInRoot $guardPid $stand) }
     }
   } }
 
@@ -691,7 +725,7 @@ try {
       Add-GuardCheck ($own -and @(Get-OtherKeeperLines $log2).Count -eq 0 -and @(Get-PassLines $log2).Count -eq 2) 'The new keeper took board-holder-keeper.lock: no "another keeper is running" line, and its pass is logged beside the first keeper''s' "Other-keeper lines: $(@(Get-OtherKeeperLines $log2).Count); pass lines: $(@(Get-PassLines $log2).Count) (2 expected). The log: $($log2 -join ' | ')"
       Add-GuardCheck (Test-OwnStandIn $first $stand $began) 'The first stand-in is still running while the new keeper ran' 'The first stand-in is no longer running.'
     } finally {
-      foreach ($q in $guardPids) { if (Test-OwnStandIn $q $stand $began) { Stop-OwnTree $q } }
+      foreach ($q in $guardPids) { if (Test-OwnStandIn $q $stand $began) { Stop-OwnTree -Roots (Get-StandInRoot $q $stand) } }
       if ($p) { Stop-Watch $p }
       if ($p2) { Stop-Watch $p2 }
     }
@@ -770,7 +804,7 @@ try {
       $stand = New-GuardStandIn
       $p = Start-KeeperProcess $argv 'usage'
       $ended = $p.WaitForExit(60000)
-      if (-not $ended) { Stop-OwnTree $p.Id }
+      if (-not $ended) { Stop-OwnTree -Roots $p }
       Add-GuardCheck ($ended -and $p.ExitCode -eq 2) "$text exits 2" "Ended: $ended; exit code: $(if ($ended) { $p.ExitCode } else { 'none' })."
       $errPath = Join-Path $script:caseHome.StateDir 'usage.err'
       $errText = if (Test-Path -LiteralPath $errPath) { [IO.File]::ReadAllText($errPath) } else { '' }

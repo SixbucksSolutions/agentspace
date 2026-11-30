@@ -93,7 +93,8 @@ try {
         Set-ProcessVariable 'AGENTSPACE_STATE_DIR' $stateFull
       }
       $null = $p.Handle
-      if (-not $p.WaitForExit(180000)) { Stop-OwnTree $p.Id; $code = -999 } else { $code = $p.ExitCode }
+      Register-OwnRoot $p
+      if (-not $p.WaitForExit(180000)) { Stop-OwnTree -Roots $p; $code = -999 } else { $code = $p.ExitCode }
     } finally { $files = $cap.Stop() }
     foreach ($k in @($files.Keys)) { if (-not $caught.ContainsKey($k)) { $caught[$k] = $files[$k] } }
     if ($null -ne (Find-LaunchSet @($caught.Keys))) { break }
@@ -126,12 +127,9 @@ try {
     }
   }
 
-  # Stop only the holder this run caused, by its recorded PID and only when its command line is this run's stub.
-  $rec2 = Read-Record
-  if ($rec2) {
-    $hp = [int]$rec2['pid']
-    if (Test-HolderLine (Get-CommandLine $hp)) { Stop-OwnTree $hp }
-  }
+  # Stop only the holder this run caused, by its record's PID and creation time, and only when its command line is this run's stub.
+  $hr = ConvertTo-RecordRoot (Read-Record)
+  if ($hr -and (Test-HolderLine (Get-CommandLine $hr))) { Stop-OwnTree -Roots $hr }
 } finally {
   Restore-CaseEnvironment
   Stop-RunProcesses
