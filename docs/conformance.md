@@ -3686,16 +3686,24 @@ architect's rulings R12 and R13.
   roots, before it ends anything; a root whose live creation time differs from the one passed by
   1 ms or more is neither ended nor walked. A Local-kind start time is compared as its UTC instant.
 - **A root file that is missing, unreadable, or names a process whose creation time does not match
-  MUST fail the case's "The run leaves no process behind" check, naming why** (R12).
+  MUST fail the case's "The run leaves no process behind" check, naming why** (R12). **Every start
+  line of a `-Stay` guard stand-in MUST reach a matching line in its `guard-self.log`**; a guard
+  that exits on its own before the first read is "not running" and no failure, since nothing is
+  left behind (R14, case G17).
 - **The per-case watcher of launch results polls no faster than every 100 ms, and is stopped and
-  joined when the case ends** (R12, the two G12 checks).
+  joined when the case ends** (R12, the two G12 checks). **The three one-pass watchers**, in
+  `test-keeper.ps1`, `keeper-hosts-common.ps1` and `test-unmet-launch-request-full-paths.ps1`, keep
+  their fast poll, since a launch request or claim they catch lives only briefly, **and each is
+  stopped and joined when its pass ends** (R14).
 
 | File | What changed | Card |
 |---|---|---|
 | `conformance/keeper/keeper-common.ps1` | `New-OwnRoot`, the one snapshot read and the one command-line read, the tree walk, `Stop-OwnTree -Roots`, `Get-HolderProcesses -Root` and `Get-RunProcesses -Root`, the run's roots (every Process the run started, every holder record, launch result and registered root file), the root files' checks, and the per-case watcher | #0293 |
 | `conformance/keeper/test-keeper-helpers-scope.ps1` (new) | 35 cases, starting no keeper: through a stand-in for `Get-CimInstance` that records each call's `-Filter` and `-Property`, the helpers' reads (K01 to K12); a PID alone, alone or mixed, refused, and a mismatched or Local-kind start time (B01 to B10, M01 to M03); `-SparingHolders` and the stop's scope (C01 to C06); `Stop-Watch`, `Stop-KeeperOnly` and `Wait-Watch` passing roots (D01 to D03); nothing left (H01). Against `main`'s helper, 24 fail by their assertions | #0293 |
-| `conformance/keeper/test-unmet-keeper-guard.ps1` | A `-Stay` guard stand-in records its own PID and creation time in `guard-self.log`, which the case reads as a root; two G12 checks of the per-case watcher | #0293 |
-| `test-keeper.ps1`, `test-holder-environment.ps1`, `test-unmet-launch-request-full-paths.ps1`, `test-unmet-holder-dies-mid-pass.ps1`, `test-unmet-hosts-pass.ps1`, `test-unmet-hosts-watch.ps1` and `test-unmet-platform-holders.ps1`, changed | No new case: each passes a Process object or a record's root where it passed a PID, and keeps its count | #0293 |
+| `conformance/keeper/test-unmet-keeper-guard.ps1` | A `-Stay` guard stand-in records its own PID and creation time in `guard-self.log`, which the case reads as a root; two G12 checks of the per-case watcher; G17, a recording stand-in that does not stay and exits before the first read, read as "not running" and no failure | #0293 |
+| `conformance/keeper/test-unmet-launch-request-full-paths.ps1` | Resumes the per-case watcher after its own keeper start; two harness checks per registry mode: each one-pass watcher is stopped and joined when its pass ends, and one case watcher is alive at each pass's keeper start | #0293 |
+| `conformance/keeper/keeper-hosts-common.ps1` | No case: its one-pass capture is stopped in a `finally` of its own, so a sampler that throws cannot skip it | #0293 |
+| `test-keeper.ps1`, `test-holder-environment.ps1`, `test-unmet-holder-dies-mid-pass.ps1`, `test-unmet-hosts-pass.ps1`, `test-unmet-hosts-watch.ps1` and `test-unmet-platform-holders.ps1`, changed | No new case: each passes a Process object or a record's root where it passed a PID, and keeps its count | #0293 |
 
 - **Not shown here, known gaps** (R12, R13): a WMI-born launcher that hangs, a holder neither
   recorded nor seen by the watcher, and an orphan of a dead record root are found by no root, so
