@@ -120,11 +120,15 @@ first.**
    - **A step that needs the keeper off for more than a minute needs its task disabled**, since the
      task's one-minute trigger starts a new keeper (v0.08-T05). Disabling it is a change to his task,
      so it is asked for here, with the turn, not mid-turn.
-6. **Add the turn's milestone**, commit and push, and **move every story of the turn to In
+6. **Start the dev lead** with `start_session`, or through the keeper for a laptop turn (D126),
+   and confirm it is running (its first message, or its session's state) before step 7.
+7. **Then add the turn's milestone**, commit and push, and **move every story of the turn to In
    Progress** (AGENTS.md, "The board"; Terry, 2026-11-22). The milestone's clock runs only while
    its cards are In Progress, so a turn whose cards still sit in Ready For Work is not counted.
-7. **Start the dev lead** with `start_session`: Opus/high, fresh context, `use_worktree: false`. Its
-   brief MUST name its cards and branches, its watcher reader (`agentspace-vX.YY-tnn`), the
+   **Never before the dev lead runs** (Terry, 2026-11-30): a start can wait on his approval of a
+   harness prompt or his click on a card, and that wait MUST NOT be on the clock.
+   The dev lead of step 6 is Opus/high, fresh context, `use_worktree: false`. Its brief MUST
+   name its cards and branches, its watcher reader (`agentspace-vX.YY-tnn`), the
    rulings already made for it, and these rules: read AGENTS.md first; enter a story's worktree
    itself before launching its subagents; subagents finish in one run; one PR per story, never
    merged by itself, and no push after its head is sent; it moves no card, and asks the architect

@@ -474,9 +474,12 @@ Docs cite its cards as `#0001`.
 - **A story reaches Ready For Review only once its pull request is merged** (Terry, 2026-11-18,
   after approving a story whose PR was still open). **Every story of a turn MUST be moved to In
   Progress when the turn starts** (Terry, 2026-11-22: "the dev process is to move all turn stories
-  to in progress when the turn starts"): the architect moves them all as it starts the turn's dev
-  lead, in the same step as the turn's milestone, so the milestone's clock runs from the turn's
-  start. v0.08-T02's four stayed in Ready For Work until 7:19am, about 35 minutes into the turn,
+  to in progress when the turn starts"): the architect moves them all in the same step as the
+  turn's milestone, so the milestone's clock runs from the turn's start. **Both MUST wait until
+  the dev lead's session is confirmed running** (Terry, 2026-11-30: "add milestones AFTER dev lead
+  is launched, as I often get a harness prompt to allow starting a new turn and don't want clock
+  started yet"): a start that waits on his approval, or a card he must click, is not yet the
+  turn's start. v0.08-T02's four stayed in Ready For Work until 7:19am, about 35 minutes into the turn,
   when Terry noticed. Each stays there while its PR is open, and every move is the architect's
   (Roles and pull requests, above). The architect moves it to Ready For Review
   when it merges the PR. So everything in Ready For Review is merged and safe for Terry to
@@ -531,7 +534,8 @@ Docs cite its cards as `#0001`.
 - `stop` only when Terry says the milestone is complete.
   - **A turn's milestone lives as long as its dev lead** (Terry, 2026-11-18: "start reporting
     turns when their dev lead is created, remove turns when dev lead is archived"). The architect
-    adds it when it starts the turn's dev lead, and removes it and sends `stop` when it archives
+    adds it once the turn's dev lead is confirmed running, never before (Terry, 2026-11-30), and
+    removes it and sends `stop` when it archives
     that dev lead, which is once every pull request of the turn is merged to `main`. It does not
     wait for Terry to move the stories to Completed. A release's milestone still ends only on his
     word.
