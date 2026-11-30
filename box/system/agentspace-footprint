@@ -7,6 +7,21 @@ It reads the record that agentspace-sample writes (its format is pinned on card 
 Markdown, or with --json one JSON object holding the same numbers. Decision D33. Python 3,
 standard library only, so it runs on the box and on the laptop alike. Exit 0, or 2 with a message
 on stderr for a missing file or bad arguments.
+
+RFC 2119 keywords; the capitals are load-bearing. What a session's tools are, from
+"agentspace-sample 2" (v1.0-T01-S01, #0291): a session's tools are every process attributed to it
+while that process lives, plus the CPU each attributed process had at its last sample once it ends
+outside a counted parent. A process is attributed when it is seen in the session's process tree or
+its parent is attributed, or, orphaned before it could be seen, when its session ID is an
+attributed session leader's or its CLAUDE_PID names the session; once attributed, a process (its
+PID and start time) stays the session's until it ends or the session does. Records from
+"agentspace-sample 1" counted every live descendant of the session alone.
+
+A record MUST read the same whichever sampler wrote it: the second format's new members change no
+figure, and the JSON's shape is the same for both. A record whose sampler ended early (end reason
+disk-floor or write-failed) gains a Markdown note saying so. A write-failed record MAY end with a
+partial line, which is counted as malformed, and its figures stop at the last whole sample, the
+end line's "samples".
 """
 
 import argparse
@@ -17,6 +32,9 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Context, Decimal
 
 GAP_FACTOR = 3
+
+# End reasons that leave the record partial: the sampler ended before its run was done.
+EARLY_REASONS = ("disk-floor", "write-failed")
 
 
 def die(message):
@@ -202,6 +220,17 @@ def summarize(lines, skipped, window_from, window_to):
         die("the record has no valid start line")
     # The end line belongs to the record, not to the window.
     notes.missing_end = not any(kind == "end" for kind, _o, _w in lines)
+    end = next(((obj, when) for kind, obj, when in lines if kind == "end"), None)
+    early = None
+    if end is not None and end[0]["reason"] in EARLY_REASONS:
+        early = (end[0]["reason"], end[1])
+    # A write-failed record's last sample can be cut short (ruling A1): its figures MUST stop at
+    # the last whole sample, which the end line's "samples" counts. A whole line of the cut
+    # sample is left out, never counted as malformed.
+    if end is not None and end[0]["reason"] == "write-failed" and is_int(end[0].get("samples")):
+        last = end[0]["samples"]
+        lines = [line for line in lines
+                 if line[0] not in ("host", "session") or line[1]["seq"] <= last]
     run = start["run"]
     interval = float(start["interval_s"])
     cpus = start["cpus"]
@@ -344,7 +373,7 @@ def summarize(lines, skipped, window_from, window_to):
     for row in session_rows:
         times.append(row.pop("_times"))
         result["sessions"].append(row)
-    return result, tz, hosts, times
+    return result, tz, hosts, times, early
 
 
 def half_up(value, places):
@@ -381,7 +410,7 @@ def three(group):
     return [fmt(group["peak"]), fmt(group["p95"]), fmt(group["p50"])]
 
 
-def markdown(result, tz, hosts, times):
+def markdown(result, tz, hosts, times, early=None):
     info = result["run"]
     out = ["# Footprint of run %s" % info["run"], ""]
     if hosts:
@@ -452,6 +481,9 @@ def markdown(result, tz, hosts, times):
                      % plural(notes["gaps"], "gap"))
     if notes["missing_end"]:
         lines.append("No end line: the record was summarized up to its last complete line.")
+    if early is not None:
+        # Markdown only: the JSON's shape MUST stay as it was (ruling R2, Q7).
+        lines.append("The sampler ended early (%s): its record stops at %s." % (early[0], clock(early[1], tz)))
     out += ["- " + text for text in lines] if lines else ["None."]
     return "\n".join(out) + "\n"
 
@@ -492,7 +524,7 @@ def main(argv):
         die("--from is after --to")
 
     lines, skipped = read_record(args.record)
-    result, tz, hosts, times = summarize(lines, skipped, window[0], window[1])
+    result, tz, hosts, times, early = summarize(lines, skipped, window[0], window[1])
     try:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     except (AttributeError, ValueError):
@@ -500,7 +532,7 @@ def main(argv):
     if args.json:
         sys.stdout.write(json.dumps(result, indent=2) + "\n")
     else:
-        sys.stdout.write(markdown(result, tz, hosts, times))
+        sys.stdout.write(markdown(result, tz, hosts, times, early))
     return 0
 
 

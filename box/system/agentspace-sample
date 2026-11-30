@@ -9,22 +9,35 @@ Usage:
 The record is ~/agentspace-samples/<run>.jsonl, in the format pinned on story E0.03-T01-S01's
 card: a start line, then for each sample one host line and one line per live session, then an
 end line. Python 3, standard library only (D33).
+
+RFC 2119 keywords; the capitals are load-bearing. From v1.0-T01-S01 (#0291, architect's ruling R2):
+- A failed write to the record MUST end the sampler with an end line of reason write-failed, and a
+  disk under FLOOR_BYTES free MUST end it with reason disk-floor, each said in the journal
+  (journalctl -t agentspace-sample) and never on the record's disk alone.
+- A session's tools are every process attributed to it while that process lives, plus the CPU
+  each attributed process had at its last sample once it ends outside a counted parent. A process
+  is attributed when it is seen in the session's process tree or its parent is attributed, or,
+  orphaned before it could be seen, when its session ID is an attributed session leader's or its
+  CLAUDE_PID names the session; once attributed, a process (its PID and start time) stays the
+  session's until it ends or the session does.
 """
 
 import datetime
+import errno
 import fcntl
 import json
 import math
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
 import traceback
 
-VERSION = "agentspace-sample 1"
+VERSION = "agentspace-sample 2"
 
 # The default --match, from E0.03-T01-S01's spike (D33's findings): a Claude Code session on the
 # box is one native `claude` process, whose argv[0] is the path it was called by, such as
@@ -81,6 +94,38 @@ INTERNAL_COMMAND = "_sample"
 # Exit codes of the detached sampler, which start turns into its own refusal.
 CHILD_RUNNING = 3
 CHILD_RECORD_EXISTS = 4
+# The sampler could not write its record (pin 2), or the record's disk was under the floor at
+# start (pin 3).
+CHILD_WRITE_FAILED = 5
+CHILD_DISK_FLOOR = 6
+
+# The disk floor (pin 3): the sampler MUST NOT take a sample while the record's disk has fewer
+# than this many bytes free. Exactly the floor keeps sampling.
+FLOOR_BYTES = 134217728
+
+# The journal (pin 1): one syslog datagram per event. PRI 11 is user.err, 12 is user.warning.
+JOURNAL_SOCKET = "/dev/log"
+JOURNAL_TAG = "agentspace-sample"
+JOURNAL_HINT = "journalctl -t agentspace-sample"
+PRI_ERR = 11
+PRI_WARNING = 12
+
+# End reasons that leave the record partial: the sampler ended before its run was done.
+EARLY_REASONS = ("disk-floor", "write-failed")
+
+# The test seams (pin 4), read only from the detached sampler's environment. With none set, every
+# path is the real one: statvfs for the floor, every record write real, /dev/log for the journal.
+SEAM_FREE = "AGENTSPACE_SAMPLE_TEST_FREE"
+SEAM_FAIL_WRITE = "AGENTSPACE_SAMPLE_TEST_FAIL_WRITE"
+SEAM_LOG = "AGENTSPACE_SAMPLE_TEST_LOG"
+SEAMS = (SEAM_FREE, SEAM_FAIL_WRITE, SEAM_LOG)
+DECIMAL_RE = re.compile(r"[0-9]+")
+
+# Tier D (pin 5, ruling R2): the most of /proc/<pid>/environ read, and the digits CLAUDE_PID MAY
+# hold. Only those digits are kept.
+ENVIRON_MAX = 131072
+ENVIRON_KEY = b"CLAUDE_PID="
+ENVIRON_DIGITS_RE = re.compile(rb"[0-9]{1,10}")
 
 SCRIPT_PATH = os.path.abspath(__file__)
 SCRIPT_NAME = os.path.basename(SCRIPT_PATH)
@@ -112,6 +157,10 @@ class DeadlineOverrun(Exception):
     """Raised by SIGALRM when a sample is still running well past the deadline (R5)."""
 
 
+class WriteFailed(Exception):
+    """A write to the record failed, and the write-failed ending (pin 2) has already run."""
+
+
 # ---------------------------------------------------------------------------------------------
 # Times and paths
 
@@ -125,11 +174,17 @@ def iso(dt):
     return dt.isoformat(timespec="milliseconds")
 
 
+def clock_hm(dt):
+    """h:mm plus am or pm alone, in the box's zone (D32)."""
+    dt = dt.astimezone()
+    hour = dt.hour % 12 or 12
+    return "%d:%02d%s" % (hour, dt.minute, "am" if dt.hour < 12 else "pm")
+
+
 def clock(dt):
     """A time for a human: h:mm plus am or pm, in the box's zone (D32)."""
     dt = dt.astimezone()
-    hour = dt.hour % 12 or 12
-    text = "%d:%02d%s" % (hour, dt.minute, "am" if dt.hour < 12 else "pm")
+    text = clock_hm(dt)
     today = now_local().date()
     if dt.date() == today + datetime.timedelta(days=1):
         text += " tomorrow"
@@ -159,12 +214,30 @@ def dumps(obj):
     return json.dumps(obj, separators=(",", ":"))
 
 
+def plural_samples(n):
+    return "%d sample%s" % (n, "" if n == 1 else "s")
+
+
+def errname(err):
+    """The errno's symbolic name, such as ENOSPC, or the bare number when it has none."""
+    return errno.errorcode.get(err.errno, str(err.errno))
+
+
+def strerror(err):
+    if err.strerror:
+        return err.strerror
+    try:
+        return os.strerror(err.errno)
+    except (TypeError, ValueError):
+        return "Unknown error"
+
+
 # ---------------------------------------------------------------------------------------------
 # /proc readers. Each one raises OSError (or ValueError) when the process has gone.
 
 
 def read_stat(pid):
-    """Returns (ppid, utime, stime, cutime, cstime, starttime, state) from /proc/<pid>/stat."""
+    """Returns (ppid, utime, stime, cutime, cstime, starttime, state, sid) from /proc/<pid>/stat."""
     with open("/proc/%d/stat" % pid, "rb") as f:
         data = f.read()
     # comm is in parentheses and can itself hold spaces and parentheses, so split after the last.
@@ -177,7 +250,47 @@ def read_stat(pid):
         int(rest[14]),
         int(rest[19]),
         rest[0],
+        int(rest[3]),  # The session ID, field 6 (pin 5).
     )
+
+
+def claude_pid_of(pid):
+    """The CLAUDE_PID in /proc/<pid>/environ as an int, or None (tier D: pin 5, ruling R2).
+
+    It reads at most ENVIRON_MAX bytes and keeps only CLAUDE_PID's digits. It MUST catch every
+    exception and return None, so that no exception, traceback, .error file or journal text can
+    carry the environment's bytes, and the buffer MUST NOT be stored, logged or passed on. A
+    DeadlineOverrun caught here is lost, which is safe: this read does not block, and the loop's
+    own deadline check ends the run right after the sample.
+    """
+    try:
+        fd = os.open("/proc/%d/environ" % pid, os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            data = b""
+            while len(data) < ENVIRON_MAX:
+                chunk = os.read(fd, ENVIRON_MAX - len(data))
+                if not chunk:
+                    break
+                data += chunk
+        finally:
+            os.close(fd)
+        # Matched by bytes, at offset 0 or after a NUL, so FOO_CLAUDE_PID= never matches.
+        if data.startswith(ENVIRON_KEY):
+            begin = len(ENVIRON_KEY)
+        else:
+            found = data.find(b"\0" + ENVIRON_KEY)
+            if found < 0:
+                return None
+            begin = found + 1 + len(ENVIRON_KEY)
+        end = data.find(b"\0", begin)
+        value = data[begin:] if end < 0 else data[begin:end]
+        data = None
+        # Digits only, checked before int(), never a bare int() of the value.
+        if ENVIRON_DIGITS_RE.fullmatch(value) is None:
+            return None
+        return int(value)
+    except BaseException:
+        return None
 
 
 def read_cmdline(pid):
@@ -510,6 +623,21 @@ def cmd_start(args):
                     file=sys.stderr,
                 )
                 return 2
+            # Codes 5 and 6 MUST each get their own message, naming the journal (pin 1).
+            if code == CHILD_WRITE_FAILED:
+                print(
+                    "The sampler could not write the record %s, so it did not start; the journal "
+                    "says why (%s)." % (record, JOURNAL_HINT),
+                    file=sys.stderr,
+                )
+                return 1
+            if code == CHILD_DISK_FLOOR:
+                print(
+                    "The record's disk has under 128 MiB free, the sampler's floor, so it did not "
+                    "start; the journal says how much (%s)." % JOURNAL_HINT,
+                    file=sys.stderr,
+                )
+                return 1
             print(
                 "The sampler exited with status %d before it wrote its start line%s."
                 % (code, see_error(folder, opts["run"])),
@@ -553,6 +681,25 @@ def see_error(folder, run):
     return "; see %s" % path if os.path.exists(path) else ""
 
 
+def see_error_or_journal(folder, run):
+    """The .error file when there is one, else the journal (pin 1)."""
+    return see_error(folder, run) or "; the journal may say why (%s)" % JOURNAL_HINT
+
+
+def print_ended(text, end):
+    """Prints stop's line for an ended sampler, and for an early end, that the record is partial.
+
+    Stop MUST exit 0 for an early end (ruling R2, Q3); the second line says the record is partial.
+    """
+    print(text)
+    if end.get("reason") in EARLY_REASONS:
+        try:
+            at = ", at %s" % clock_hm(datetime.datetime.fromisoformat(end["t"]))
+        except (KeyError, TypeError, ValueError):
+            at = ""
+        print("The record is partial: the sampler ended early%s." % at)
+
+
 # ---------------------------------------------------------------------------------------------
 # stop and status
 
@@ -570,11 +717,11 @@ def cmd_stop(args):
             return 2
         end = end_line(record)
         if end is not None:
-            print("The sampler for run %s had already ended: %s, after %s samples."
-                  % (run, end.get("reason"), end.get("samples")))
+            print_ended("The sampler for run %s had already ended: %s, after %s samples."
+                        % (run, end.get("reason"), end.get("samples")), end)
             return 0
         print("The sampler for run %s is not running, and its record has no end line%s."
-              % (run, see_error(folder, run)), file=sys.stderr)
+              % (run, see_error_or_journal(folder, run)), file=sys.stderr)
         return 1
 
     pid = int(marker["pid"])
@@ -593,8 +740,8 @@ def cmd_stop(args):
         # Read after the liveness check, so an end line written just before the exit is seen.
         end = end_line(record)
         if end is not None and not alive:
-            print("The sampler for run %s ended: %s, after %s samples."
-                  % (run, end.get("reason"), end.get("samples")))
+            print_ended("The sampler for run %s ended: %s, after %s samples."
+                        % (run, end.get("reason"), end.get("samples")), end)
             return 0
         if not alive or time.monotonic() >= until:
             break
@@ -611,7 +758,7 @@ def cmd_stop(args):
               % (run, pid, wait_s), file=sys.stderr)
     else:
         print("The sampler for run %s exited without writing its end line%s."
-              % (run, see_error(folder, run)), file=sys.stderr)
+              % (run, see_error_or_journal(folder, run)), file=sys.stderr)
     return 1
 
 
@@ -640,6 +787,37 @@ def cmd_status(args):
 # The detached sampler
 
 
+class KeyState:
+    """What the sampler keeps for one counted process, keyed by (pid, start ticks) (pins 5, 6)."""
+
+    __slots__ = ("session", "raw", "cut", "parent", "pending", "absorbed")
+
+    def __init__(self, session):
+        self.session = session  # The session's key; a key never moves between sessions.
+        self.raw = None  # utime + stime + cutime + cstime at its last sample; None before one.
+        self.cut = None  # cutime + cstime at its last sample.
+        self.parent = None  # Its parent's key at its last sample, when the parent was readable.
+        # The two short pools of pin 6, each entry [seq, ticks], oldest first. An entry lives the
+        # sample it arose in and the next.
+        self.pending = []
+        self.absorbed = []
+
+
+class SessionState:
+    """What the sampler keeps for one live session; all of it is dropped when the session ends."""
+
+    __slots__ = ("key", "departed", "lineages")
+
+    def __init__(self, key):
+        self.key = key
+        # The departed sum (pin 6): CPU, in ticks, of the session's processes that ended, less
+        # what a counted parent's cutime and cstime has since absorbed of it.
+        self.departed = 0
+        # Tier C's lineages (pin 5): {leader pid: leader start ticks} for each attributed
+        # process seen as a session leader.
+        self.lineages = {}
+
+
 class Sampler:
     def __init__(self, config):
         self.run = config["run"]
@@ -654,13 +832,31 @@ class Sampler:
         self.stop_file = stop_path(self.folder, self.run)
         self.marker = os.path.join(self.folder, MARKER_NAME)
         self.signalled = False
-        self.out = None
+        self.fd = None
         self.lock_fd = None
         self.seq = 0
         # The end line is written once, by the main thread or the watchdog, whichever is first.
         self.write_lock = threading.Lock()
         self.ended = False
         self.ending = False
+        # Record writes (pin 2): how many were made, how many samples were wholly written, and
+        # whether the last write left a line without its newline.
+        self.writes = 0
+        self.written = 0
+        self.line_open = False
+        self.floor_free = None
+        # Attribution (pins 5, 6).
+        self.sessions_state = {}
+        self.keys = {}
+        self.env_cache = {}
+        self.live = set()
+        # The test seams (pin 4), read only from this process's environment. Inert in production:
+        # with none set, each path below is the real one.
+        self.seams = sorted(name for name in SEAMS if os.environ.get(name))
+        self.seam_free = os.environ.get(SEAM_FREE) or None
+        fail = os.environ.get(SEAM_FAIL_WRITE, "")
+        self.fail_write = int(fail) if DECIMAL_RE.fullmatch(fail) and int(fail) > 0 else None
+        self.log_path = os.environ.get(SEAM_LOG) or JOURNAL_SOCKET
 
     def on_signal(self, signum, frame):
         self.signalled = True
@@ -669,30 +865,152 @@ class Sampler:
         if not self.ending:
             raise DeadlineOverrun()
 
-    def watchdog(self, at_mono):
-        """Ends a run whose main thread is blocked in the kernel past its deadline (R5)."""
-        time.sleep(max(0.0, at_mono - time.monotonic()))
-        if self.write_end("deadline"):
-            self.cleanup()
-            os._exit(0)
+    # --- The journal (pin 1) ------------------------------------------------------------------
 
-    def write(self, obj):
+    def journal(self, pri, text):
+        """Sends one syslog datagram, <PRI>agentspace-sample[<pid>]: <text>, to the journal.
+
+        A failed send MUST be ignored: nothing else is tried, and nothing goes to the record's disk.
+        """
+        try:
+            data = ("<%d>%s[%d]: %s" % (pri, JOURNAL_TAG, os.getpid(), text)).encode(
+                "utf-8", "replace")
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC)
+            try:
+                sock.sendto(data, socket.MSG_DONTWAIT, self.log_path)
+            finally:
+                sock.close()
+        except Exception:
+            pass
+
+    def journal_write_failed(self, err):
+        self.journal(PRI_ERR, "Run %s: a write to its record failed after %s: %s (%s). The "
+                     "sampler ends with reason write-failed."
+                     % (self.run, plural_samples(self.written), strerror(err), errname(err)))
+
+    def journal_end_failed(self, err):
+        self.journal(PRI_ERR, "Run %s: its end line could not be written either: %s (%s). The "
+                     "record has no end line." % (self.run, strerror(err), errname(err)))
+
+    def journal_floor(self, free):
+        self.journal(PRI_WARNING, "Run %s: the record's disk has %d MiB free, under the floor of "
+                     "128 MiB. The sampler ends with reason disk-floor after %s. Start a new run "
+                     "once the disk has room."
+                     % (self.run, free // 1048576, plural_samples(self.written)))
+
+    def journal_start_floor(self, free):
+        self.journal(PRI_WARNING, "Run %s: the record's disk has %d MiB free, under the floor of "
+                     "128 MiB. The sampler did not start." % (self.run, free // 1048576))
+
+    def journal_start_write(self, err):
+        self.journal(PRI_ERR, "Run %s: the sampler could not write its files before its start "
+                     "line: %s (%s). The sampler did not start."
+                     % (self.run, strerror(err), errname(err)))
+
+    def journal_crash(self, exc):
+        # The exception's type only, never its message.
+        self.journal(PRI_ERR, "Run %s: the sampler failed with %s. Its traceback is in %s.error "
+                     "when that file could be written." % (self.run, type(exc).__name__, self.run))
+
+    # --- The disk floor (pin 3) ---------------------------------------------------------------
+
+    def free_bytes(self):
+        """Free bytes on the record's disk, or None when unknown, which is never under the floor."""
+        if self.seam_free is not None:
+            try:
+                with open(self.seam_free, "rb") as f:
+                    text = f.read().decode("ascii").strip()
+            except (OSError, ValueError):
+                return None
+            return int(text) if DECIMAL_RE.fullmatch(text) else None
+        try:
+            st = os.statvfs(self.folder)
+        except OSError:
+            return None
+        return st.f_bavail * st.f_frsize
+
+    @staticmethod
+    def under_floor(free):
+        # Strictly under: exactly FLOOR_BYTES free keeps sampling.
+        return free is not None and free < FLOOR_BYTES
+
+    # --- Writing the record (pin 2) -----------------------------------------------------------
+
+    def put(self, data):
+        """One record write: every byte of data, a short write continued. Raises OSError."""
+        self.writes += 1
+        if self.fail_write is not None and self.writes == self.fail_write:
+            # The FAIL_WRITE seam: half the bytes, then the error a full disk gives.
+            self.put_all(data[:len(data) // 2])
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        self.put_all(data)
+
+    def put_all(self, data):
+        view = memoryview(data)
+        while len(view):
+            n = os.write(self.fd, view)
+            if n <= 0:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            self.line_open = view[n - 1] != 0x0A
+            view = view[n:]
+
+    def put_or_end(self, data):
+        """A record write under the write lock. A failure ends the run with reason write-failed.
+
+        On an OSError: J-WRITE to the journal, one attempt at the write-failed end line (after a
+        newline when the failed write left a partial line), and J-ENDFAIL when that fails too.
+        Then raises WriteFailed, and the sampler MUST exit CHILD_WRITE_FAILED.
+        """
+        try:
+            self.put(data)
+        except OSError as err:
+            self.ended = True
+            self.journal_write_failed(err)
+            end = dumps({"kind": "end", "t": iso(now_local()), "reason": "write-failed",
+                         "samples": self.written, "error": errname(err)}) + "\n"
+            try:
+                self.put((b"\n" if self.line_open else b"") + end.encode("utf-8"))
+            except OSError as err2:
+                self.journal_end_failed(err2)
+            raise WriteFailed()
+
+    def write_sample(self, data):
         with self.write_lock:
             if self.ended:
                 return
-            self.out.write(dumps(obj) + "\n")
-            self.out.flush()
+            self.put_or_end(data)
+            self.written += 1
 
     def write_end(self, reason):
-        """Writes the end line unless one was written. Returns True when this call wrote it."""
+        """Writes the end line unless one was written. Returns True when this call wrote it.
+
+        Raises WriteFailed when the end line could not be written; put_or_end has then made its
+        one attempt at a write-failed end line.
+        """
         with self.write_lock:
             if self.ended:
                 return False
-            self.out.write(dumps({"kind": "end", "t": iso(now_local()), "reason": reason,
-                                  "samples": self.seq}) + "\n")
-            self.out.flush()
             self.ended = True
+            obj = {"kind": "end", "t": iso(now_local()), "reason": reason, "samples": self.written}
+            if reason == "disk-floor":
+                obj["free_bytes"] = self.floor_free
+                obj["floor_bytes"] = FLOOR_BYTES
+            # A line cut short by a DeadlineOverrun mid-write is closed first.
+            data = (b"\n" if self.line_open else b"") + (dumps(obj) + "\n").encode("utf-8")
+            self.put_or_end(data)
             return True
+
+    def watchdog(self, at_mono):
+        """Ends a run whose main thread is blocked in the kernel past its deadline (R5)."""
+        time.sleep(max(0.0, at_mono - time.monotonic()))
+        try:
+            wrote = self.write_end("deadline")
+            code = 0
+        except WriteFailed:
+            wrote, code = True, CHILD_WRITE_FAILED
+        if wrote:
+            self.cleanup()
+            os._exit(code)
 
     def excluded(self, pid, start_ticks, argv):
         """True for the sampler's own processes, which MUST NOT be a session or counted in one.
@@ -705,7 +1023,10 @@ class Sampler:
         return is_own_invocation(argv)
 
     def setup(self):
-        """Takes the lock, creates the record and writes the marker. Returns an exit code or None."""
+        """Takes the lock, checks the floor, creates the record. Returns an exit code or None.
+
+        An OSError is raised to main, which MUST end with CHILD_WRITE_FAILED (pin 2).
+        """
         os.makedirs(self.folder, exist_ok=True)
         self.lock_fd = os.open(os.path.join(self.folder, LOCK_NAME),
                                os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
@@ -713,8 +1034,16 @@ class Sampler:
             fcntl.flock(self.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return CHILD_RUNNING
+        # The floor at start (pin 3a): after the lock, before the record exists.
+        free = self.free_bytes()
+        if self.under_floor(free):
+            self.journal_start_floor(free)
+            return CHILD_DISK_FLOOR
         try:
-            self.out = open(self.record, "x", encoding="utf-8")
+            # No buffered file (pin 2): each line goes out in os.write calls of its own.
+            self.fd = os.open(self.record,
+                              os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND | os.O_CLOEXEC,
+                              0o644)
         except FileExistsError:
             return CHILD_RECORD_EXISTS
         try:
@@ -750,15 +1079,17 @@ class Sampler:
         except (OSError, ValueError, AttributeError):
             pass
 
+    # --- One sample ---------------------------------------------------------------------------
+
     def scan(self):
-        """One pass over /proc: {pid: stat tuple}, children by parent, and the matching PIDs."""
+        """One pass over /proc: {pid: stat tuple}, children by parent, and the matching PIDs.
+
+        PIDs are read in ascending order, so a parent is most often read before its children.
+        """
         procs = {}
         children = {}
         matching = set()
-        for name in os.listdir("/proc"):
-            if not name.isdigit():
-                continue
-            pid = int(name)
+        for pid in sorted(int(name) for name in os.listdir("/proc") if name.isdigit()):
             try:
                 st = read_stat(pid)
             except (OSError, ValueError, IndexError):
@@ -779,15 +1110,27 @@ class Sampler:
             children.setdefault(ppid, []).append(pid)
         return procs, children, matching
 
-    def sessions(self, procs, matching):
-        """The outermost matching processes: a match with no matching ancestor."""
+    def sessions(self, procs, matching, pid_key):
+        """The outermost matching processes: a match with no matching ancestor.
+
+        A process already attributed to a live session, or under one that is, is never a
+        session itself (pin 5, step 1).
+        """
+        alive = {key for key in self.sessions_state if key in self.live}
+
+        def owned(pid):
+            ks = self.keys.get(pid_key[pid])
+            return ks is not None and ks.session in alive and ks.session != pid_key[pid]
+
         out = []
         for pid in matching:
+            if owned(pid):
+                continue
             ancestor = procs[pid][0]
             seen = 0
             outermost = True
             while ancestor > 1 and ancestor in procs and seen < 4096:
-                if ancestor in matching:
+                if ancestor in matching or owned(ancestor):
                     outermost = False
                     break
                 ancestor = procs[ancestor][0]
@@ -796,16 +1139,194 @@ class Sampler:
                 out.append(pid)
         return sorted(out)
 
-    def sample(self, seq):
+    def claim_tree(self, root_pid, session, children, pid_key):
+        """Attributes to session every live descendant of root_pid by ppid that no other session
+        holds; a subtree another session holds stays that session's (first owner wins)."""
+        stack = list(children.get(root_pid, ()))
+        while stack:
+            pid = stack.pop()
+            key = pid_key[pid]
+            ks = self.keys.get(key)
+            if ks is None:
+                self.keys[key] = KeyState(session)
+                self.env_cache.pop(key, None)
+            elif ks.session != session:
+                continue
+            stack.extend(children.get(pid, ()))
+
+    def claim(self, key, session, children, pid_key):
+        self.keys[key] = KeyState(session)
+        self.env_cache.pop(key, None)
+        self.claim_tree(key[0], session, children, pid_key)
+
+    def record_lineages(self, procs, sessions):
+        """Tier C's lineages: each attributed process seen as a session leader (sid = pid)."""
+        for key, ks in self.keys.items():
+            if key in self.live and procs[key[0]][7] == key[0]:
+                self.sessions_state[ks.session].lineages.setdefault(key[0], key[1])
+
+    def attribute(self, seq, procs, children, pid_key, sessions):
+        """Pin 5's tiers A to D, then the re-check and pin 6's departed sum.
+
+        On return, self.keys holds exactly the live counted processes of the live sessions, each
+        with this sample's raw and cut, and self.live the keys alive at this sample.
+        """
+        session_set = set(sessions)
+        # A session that ended, or is no longer a session: everything of it is dropped, and
+        # nothing more is written for it.
+        for key in list(self.sessions_state):
+            if key not in session_set:
+                del self.sessions_state[key]
+        for key in [k for k, ks in self.keys.items() if ks.session not in session_set]:
+            del self.keys[key]
+        for key in sessions:
+            if key not in self.sessions_state:
+                self.sessions_state[key] = SessionState(key)
+                self.keys[key] = KeyState(key)
+        for key in [k for k in self.env_cache if k not in self.live]:
+            del self.env_cache[key]
+
+        # Tier A, the live tree: every live descendant of S by ppid is S's.
+        for s in sessions:
+            self.claim_tree(s[0], s, children, pid_key)
+
+        # Tier B, sticky: every live key S held at an earlier sample stays S's, with its live
+        # descendants by ppid, whether its parent is now PID 1 or a subreaper.
+        for key, ks in list(self.keys.items()):
+            if key in self.live and key not in session_set:
+                self.claim_tree(key[0], ks.session, children, pid_key)
+
+        # Tier C, session lineage: a live unowned P is S's when sid(P) is a leader S holds, or S
+        # itself as a leader, and P started no earlier than that leader. A lineage is dropped
+        # once no live process has its sid, or its PID is alive as a leader with another start
+        # time (PID reuse).
+        self.record_lineages(procs, sessions)
+        live_sids = {st[7] for st in procs.values()}
+        by_sid = {}
+        for s in sessions:
+            lineages = self.sessions_state[s].lineages
+            for leader, leader_start in list(lineages.items()):
+                st = procs.get(leader)
+                if leader not in live_sids or (
+                        st is not None and st[7] == leader and st[5] != leader_start):
+                    del lineages[leader]
+                    continue
+                by_sid.setdefault(leader, (s, leader_start))
+        for pid in sorted(procs):
+            st = procs[pid]
+            key = pid_key[pid]
+            if key in self.keys:
+                continue
+            hit = by_sid.get(st[7])
+            if hit is not None and st[5] >= hit[1]:
+                self.claim(key, hit[0], children, pid_key)
+
+        # Tier D, CLAUDE_PID: a live unowned P is S's when its environment's CLAUDE_PID names S
+        # or a live process S holds, and P started no earlier than the process it names. The
+        # environ is read only for a live, unowned, non-zombie process that is not the sampler's
+        # own, not PID 1 or 2 or a kernel thread, and started no earlier than the earliest live
+        # session; once per key, and only CLAUDE_PID's digits are kept.
+        if sessions:
+            earliest = min(s[1] for s in sessions)
+            for pid in sorted(procs):
+                st = procs[pid]
+                key = pid_key[pid]
+                if key in self.keys:
+                    continue
+                if (pid in (1, 2) or st[0] == 2 or st[6] == b"Z" or pid == self.pid
+                        or st[5] < earliest):
+                    continue
+                if key in self.env_cache:
+                    named = self.env_cache[key]
+                else:
+                    named = claude_pid_of(pid)
+                    self.env_cache[key] = named
+                if named is None or named not in pid_key:
+                    continue
+                target = pid_key[named]
+                owner = self.keys.get(target)
+                if owner is None or owner.session not in session_set or st[5] < target[1]:
+                    continue
+                self.claim(key, owner.session, children, pid_key)
+        self.record_lineages(procs, sessions)
+
+        # The re-check: a counted process reaped during the scan, after its parent's stat was
+        # read, is treated as gone at this sample, so its CPU is never counted both in its own
+        # stat and in its parent's cutime and cstime.
+        for key in list(self.keys):
+            if key in session_set:
+                continue
+            try:
+                again = read_stat(key[0])[5] == key[1]
+            except (OSError, ValueError, IndexError):
+                again = False
+            if not again:
+                self.live.discard(key)
+
+        # Pin 6: a counted process gone at this sample moves its CPU as of its last sample into
+        # the departed sum, whole. Its nearest still-live ancestor on its last-seen parent chain
+        # (walking through processes that also went), when it is S or S's, then owes that much
+        # to absorb from its own cutime and cstime.
+        gone = {key for key in self.keys if key not in self.live}
+        for key in sorted(gone):
+            ks = self.keys[key]
+            if ks.raw is None:
+                continue  # Never written in a sample, so it has nothing to move.
+            state = self.sessions_state[ks.session]
+            state.departed += ks.raw
+            parent = ks.parent
+            hops = 0
+            while parent is not None and parent in gone and hops < 4096:
+                parent = self.keys[parent].parent
+                hops += 1
+            if parent is not None and parent in self.live:
+                heir = self.keys.get(parent)
+                if heir is not None and heir.session == ks.session:
+                    heir.pending.append([seq, ks.raw])
+        for key in gone:
+            del self.keys[key]
+
+        # Each live counted process: what its cutime and cstime rose by this sample is absorbed,
+        # and matched against what it owes, oldest first. A match comes off the departed sum,
+        # since that CPU is now in this process's own term. An absorbed entry is only matched by
+        # a pending entry of the same or an earlier sample, so the sum never drops.
+        for key, ks in self.keys.items():
+            st = procs[key[0]]
+            cut = st[3] + st[4]
+            if ks.cut is not None and cut > ks.cut:
+                ks.absorbed.append([seq, cut - ks.cut])
+            ks.pending = [e for e in ks.pending if e[0] >= seq - 1]
+            ks.absorbed = [e for e in ks.absorbed if e[0] >= seq - 1]
+            state = self.sessions_state[ks.session]
+            for owe in ks.pending:
+                for got in ks.absorbed:
+                    if owe[1] <= 0:
+                        break
+                    if got[0] < owe[0] or got[1] <= 0:
+                        continue
+                    c = min(owe[1], got[1])
+                    owe[1] -= c
+                    got[1] -= c
+                    state.departed -= c
+            ks.pending = [e for e in ks.pending if e[1] > 0]
+            ks.absorbed = [e for e in ks.absorbed if e[1] > 0]
+            ks.raw = st[1] + st[2] + cut
+            ks.cut = cut
+            ks.parent = pid_key.get(st[0])
+
+    def sample(self, seq, free):
         t = iso(now_local())
         busy, total = read_host_cpu()
         mem = read_meminfo()
         mem_used = mem.get(b"MemTotal", 0) - mem.get(b"MemAvailable", 0)
         load1 = read_load1()
         procs, children, matching = self.scan()
-        sessions = self.sessions(procs, matching)
+        pid_key = {pid: (pid, st[5]) for pid, st in procs.items()}
+        self.live = set(pid_key.values())
+        sessions = [pid_key[pid] for pid in self.sessions(procs, matching, pid_key)]
+        self.attribute(seq, procs, children, pid_key, sessions)
         own = os.times()
-        self.write({
+        lines = [{
             "kind": "host",
             "t": t,
             "seq": seq,
@@ -814,14 +1335,19 @@ class Sampler:
             "mem_used_kib": mem_used,
             "load1": load1,
             "sampler_cpu_s": round(own.user + own.system, 2),
-        })
-        for pid in sessions:
-            line = self.session_line(t, seq, pid, procs, children)
+            # From the same reading the floor was checked against (pin 3).
+            "disk_free_bytes": free,
+        }]
+        for key in sessions:
+            line = self.session_line(t, seq, key, procs, children)
             if line is not None:
-                self.write(line)
+                lines.append(line)
+        # One sample is one write of all its lines (pin 2).
+        self.write_sample("".join(dumps(obj) + "\n" for obj in lines).encode("utf-8"))
 
-    def session_line(self, t, seq, pid, procs, children):
-        _, utime, stime, cutime, cstime, start_ticks, _ = procs[pid]
+    def session_line(self, t, seq, key, procs, children):
+        pid = key[0]
+        _, utime, stime, cutime, cstime, start_ticks, _, _ = procs[pid]
         try:
             cwd = os.readlink("/proc/%d/cwd" % pid)
         except OSError:
@@ -830,22 +1356,29 @@ class Sampler:
             cwd = ""  # Unreadable (another user's process): the record keeps cwd a string (R8a).
         self_pss, self_rss = read_mem(pid)
 
-        # Every live descendant, from this sample's parent tree. A descendant whose stat was read
-        # counts in procs and its CPU counts, even if it ends before its memory is read; memory
-        # that cannot be read counts 0. Its CPU then moves into its parent's cutime and cstime,
-        # so tools.cpu_s does not drop at the next sample.
-        tools_ticks = cutime + cstime
-        tools_pss = tools_rss = tools_procs = 0
+        # The live tree, for orphan_procs: every live descendant of S by ppid.
+        tree = set()
         stack = list(children.get(pid, ()))
         while stack:
             child = stack.pop()
-            c = procs[child]
-            tools_ticks += c[1] + c[2] + c[3] + c[4]
-            pss, rss = read_mem(child)
+            tree.add(child)
+            stack.extend(children.get(child, ()))
+
+        # tools.cpu_s (pin 6): the departed sum, S's own cutime and cstime, and every live counted
+        # process's utime, stime, cutime and cstime. Memory that cannot be read counts 0.
+        state = self.sessions_state[key]
+        tools_ticks = state.departed + cutime + cstime
+        tools_pss = tools_rss = tools_procs = orphans = 0
+        for other, ks in self.keys.items():
+            if ks.session != key or other == key:
+                continue
+            tools_ticks += ks.raw
+            pss, rss = read_mem(other[0])
             tools_pss += pss
             tools_rss += rss
             tools_procs += 1
-            stack.extend(children.get(child, ()))
+            if other[0] not in tree:
+                orphans += 1
 
         return {
             "kind": "session",
@@ -863,11 +1396,13 @@ class Sampler:
                 "pss_kib": tools_pss,
                 "rss_kib": tools_rss,
                 "procs": tools_procs,
+                "departed_cpu_s": round(state.departed / CLK_TCK, 2),
+                "orphan_procs": orphans,
             },
         }
 
     def loop(self, mono0, deadline_mono):
-        """Samples until a signal, the stop file or the deadline. Returns the end line's reason."""
+        """Samples until a signal, the stop file, the deadline or the floor. Returns the reason."""
         next_sample = mono0
         while True:
             if self.signalled:
@@ -881,8 +1416,15 @@ class Sampler:
                 reason = "deadline"
                 break
             if now >= next_sample:
+                # The floor (pin 3b): checked at the top of each sample slot, before the sample
+                # is taken, so no sample is taken or written under it.
+                free = self.free_bytes()
+                if self.under_floor(free):
+                    self.floor_free = free
+                    reason = "disk-floor"
+                    break
                 self.seq += 1
-                self.sample(self.seq)
+                self.sample(self.seq, free)
                 next_sample += self.interval
                 if next_sample <= time.monotonic():
                     # A sample that ran past the next slot: start counting again from now
@@ -900,8 +1442,18 @@ class Sampler:
         for signum in END_SIGNALS:
             signal.signal(signum, self.on_signal)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        # A write past RLIMIT_FSIZE MUST come back as EFBIG, never kill the sampler (pin 2), so
+        # SIGXFSZ stays ignored and MUST NOT be set back to its default.
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
 
-        code = self.setup()
+        try:
+            code = self.setup()
+        except OSError as err:
+            self.journal_start_write(err)
+            return CHILD_WRITE_FAILED
+        except BaseException as exc:
+            self.crash(exc)
+            return 1
         if code is not None:
             return code
         try:
@@ -909,9 +1461,8 @@ class Sampler:
             mono0 = time.monotonic()
             deadline = started + datetime.timedelta(seconds=self.for_s)
             deadline_mono = mono0 + self.for_s
-            self.write_marker(deadline)
             mem = read_meminfo()
-            self.write({
+            start = {
                 "kind": "start",
                 "t": iso(started),
                 "run": self.run,
@@ -921,7 +1472,15 @@ class Sampler:
                 "cpus": os.cpu_count(),
                 "mem_total_kib": mem.get(b"MemTotal", 0),
                 "sampler": VERSION,
-            })
+            }
+            if self.seams:
+                start["test_seams"] = self.seams  # Only when a seam is set (pin 4).
+            try:
+                self.write_marker(deadline)
+                self.put((dumps(start) + "\n").encode("utf-8"))
+            except OSError as err:
+                self.journal_start_write(err)
+                return CHILD_WRITE_FAILED
 
             # The sampler MUST end by itself (D33), even when a sample never returns (R5).
             signal.signal(signal.SIGALRM, self.on_alarm)
@@ -938,19 +1497,34 @@ class Sampler:
             self.ending = True
             signal.alarm(0)
 
+            if reason == "disk-floor":
+                self.journal_floor(self.floor_free)
             self.write_end(reason)
-            self.out.close()
             return 0
-        except BaseException:
-            # The record gets no end line; the traceback goes beside it, since stderr is /dev/null.
-            try:
-                with open(error_path(self.folder, self.run), "w", encoding="utf-8") as f:
-                    traceback.print_exc(file=f)
-            except OSError:
-                pass
+        except WriteFailed:
+            return CHILD_WRITE_FAILED
+        except BaseException as exc:
+            self.crash(exc)
             return 1
         finally:
+            self.ending = True
+            signal.alarm(0)
             self.cleanup()
+            if self.fd is not None:
+                try:
+                    os.close(self.fd)
+                except OSError:
+                    pass
+
+    def crash(self, exc):
+        """An unexpected failure: the traceback beside the record when it can be written, since
+        stderr is /dev/null, and J-CRASH to the journal."""
+        try:
+            with open(error_path(self.folder, self.run), "w", encoding="utf-8") as f:
+                traceback.print_exc(file=f)
+        except OSError:
+            pass
+        self.journal_crash(exc)
 
 
 def cmd_internal():
