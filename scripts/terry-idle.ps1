@@ -71,10 +71,11 @@ function Get-HostLatest([string]$Project) {
 
 function Invoke-Check([bool]$First) {
     try {
-        $null = & $op status -Host itinerarywatch 2>&1   # refreshes the operator certificate
         $running = @(Get-RunningHosts)
         $latest = Get-LaptopLatest
         foreach ($h in $running) {
+            # Each host's operator certificate lasts an hour; refresh every running host's, not one.
+            $null = & $op status -Host $h 2>&1
             $t = Get-HostLatest $h
             if ($null -ne $t -and ($null -eq $latest -or $t -gt $latest)) { $latest = $t }
         }
