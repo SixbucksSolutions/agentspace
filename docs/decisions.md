@@ -5788,6 +5788,32 @@ keywords; the capitals are load-bearing.
   environment seam, and conformance.md records it as the third exception to "a script runs only
   as a subprocess".
 
+### D122. Two hours without Terry's input: every lease released and every host stopped
+
+**Decided, Terry, 2026-11-30, 9:19am Eastern**: "I will explicitly tell the keeper when daily work
+sessions start/stop, so it will grab and release leases. If there has not been any terry input for
+at least two hours, revoke/expire leases and stop the host." It came after ItineraryWatch made its
+architect's lease long-lived (its D63), which keeps the host running, at about $0.20 an hour at `m`.
+RFC 2119 keywords; the capitals are load-bearing.
+- **ItineraryWatch's leases follow Terry's day.** He tells its keeper when a work session starts
+  and ends, and the keeper makes and releases the leases.
+- **The backstop: when Terry has typed nothing for 2 hours, every ready or pending lease MUST be
+  released, and every running host stopped** (`agentspace-operator down -All`).
+- **Terry's input is a message he typed into a Claude Code session**: a transcript entry whose
+  origin is human, on the laptop or on a running host, where his Remote Control sessions live. A
+  peer session's message, a task notification, a board event or a hook is not his input.
+- **It MUST NOT act on a guess.** When a running host's transcripts cannot be read, or AWS cannot be
+  reached, the check acts on nothing and says why.
+- **It warns 15 minutes ahead**, so a message from Terry in time keeps the work going.
+- **Until a product story builds it into the keeper, the architect runs it**:
+  `scripts\terry-idle.ps1` under a Monitor, re-armed every 28 minutes, for as long as the
+  architect's session runs. **A Monitor dies with its session**, so the rule holds only while the
+  architect runs. The keeper's own version, which runs at every logon, is the durable one
+  (#0290).
+- **What it replaces for v1.0's done-when**: the host's stop after an epic's last release is shown
+  at the end of one of Terry's work sessions, or by this backstop, not by a hold ItineraryWatch
+  makes for it.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

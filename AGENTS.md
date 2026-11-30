@@ -296,6 +296,20 @@ count by hand ends.
   `agentspace-operator status -All` that it is `stopped`. It MUST NOT wait for the idle stop (D11)
   or the guard (D56). v0.05-T01's box was stopped at its close, 3:00am Pacific.
 
+## Two hours without Terry: leases released, hosts stopped
+
+**Terry, 2026-11-30 (D122):** he tells ItineraryWatch's keeper when his daily work sessions start
+and stop, and the keeper makes and releases the leases then. **As a backstop, when Terry has typed
+nothing for 2 hours, every ready or pending lease MUST be released and every running host
+stopped.**
+- **His input is a message he typed into a Claude Code session**, on the laptop or on a running
+  host: a transcript entry whose origin is human. Peer messages, notifications and hooks don't
+  count.
+- **The architect MUST keep `scripts\terry-idle.ps1` armed under a Monitor** for as long as its
+  session runs, and re-arm it when it ends its 28-minute window. It warns 15 minutes before it
+  acts, and acts on nothing when it cannot read a running host or reach AWS.
+- **The keeper's own version is #0290**, which makes the rule hold when no architect is running.
+
 ## Terry's real files in a review
 
 **Terry, 2026-11-19: "isolation is enough".** A review or a check MUST NOT list, read or hash
