@@ -598,6 +598,26 @@ deliberately red tests green.** A dev lead's brief carries these.
 - **Git Bash rewrites an argument that starts with `/aws/` into a Windows path**, so an SSM
   parameter name is read from PowerShell or with `MSYS_NO_PATHCONV=1`; the architect's first read of
   the image parameters failed that way and looked like an AWS refusal.
+**Learned in v1.0-T00b, 2026-11-29, the stable SSH alias (PR #207, #0284).**
+- **A plant's verdict is read from both sides**: its target cases' failures counted, and its run
+  grepped for cases tagged with it that PASS. Runner 1 found 11 tagged cases passing on their own
+  plants (#0285) after the merge; the dev lead's recount and the architect's counted failures only.
+- **A change that adds stderr on success reaches every conformance file whose fixture seeds ready
+  leases**, not only those that list the changed folder; plan the whole suite from the start, and
+  diagnose from the fixture. The first diagnosis ("missing alias files") was wrong: a case had left a
+  foreign-marked file on a lease that expired last.
+- **Two conformance cases that share a project share its stable alias**; each case gets its own
+  project.
+- **A plant table is rechecked against the final tests before the runner starts**: rules the cases
+  added later (a tie-break, an order, two P12 cases) had no plant until the review.
+- **A fix pass that changes no product source keeps the head's build valid**, shown by an empty
+  `:(glob)crates/*/src/**` diff, so only the changed tests and their loaders are rerun. The architect's
+  own first diff check without `:(glob)` printed nothing for a 39-file PR.
+- **`git apply` inside a worktree's repository can apply nothing silently**; a plant run checks that
+  its patch changed the tree.
+- **An install while a lease is ready renames the running ProxyCommand program aside** and copies the
+  new one in (README, Install it, step 3); the install refuses only pending leases and running
+  installed operators.
 - **A Monitor loop that writes a record ends itself before the Monitor's 30-minute expiry** (found
   2026-11-29). The observer's loop was killed mid-read at each expiry, which left a read with no
   `.exit` and empty output, and logged a FAIL a minute after every re-arm: two in a row, 30 minutes
