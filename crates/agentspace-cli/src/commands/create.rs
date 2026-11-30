@@ -16,8 +16,8 @@ use serde_json::Value;
 use super::board::{self, BoardRead, EpicReader, Localswim};
 use super::plan::read_plan;
 use super::support::{
-    Purpose, alias_of, check_value, context, driver_failure, failed, flag, lease_document_is_valid,
-    paths, state_dir, store_error, unwritable_why,
+    Purpose, alias_of, check_value, context, driver_failure, failed, flag, keep_stable,
+    lease_document_is_valid, paths, state_dir, store_error, unwritable_why,
 };
 use crate::quote::escape_controls;
 use crate::{LeaseError, ParsedCommand, Sub, World};
@@ -388,6 +388,13 @@ pub(crate) fn create_with(
         return Err(undo.run("the lease's document is not valid"));
     }
     record_it(dir, &next, &held, &undo)?;
+    // From v1.0-T00, still under the lock and once the record of a `ready` lease is written: the
+    // project's stable alias for the lease's platform, whose failure fails no `create`
+    // (docs/state.md, Creation, in order, and "A project's stable alias", Its writers, 1; D118).
+    if ready && let Some(record) = next.leases.last() {
+        keep_stable(Sub::Create, Some(&ctx.ssh_dir), &next.leases, record, now);
+    }
+    drop(held);
     Ok(doc)
 }
 

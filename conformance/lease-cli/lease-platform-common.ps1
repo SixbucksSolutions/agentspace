@@ -16,6 +16,9 @@
 # - A failure reason never quotes a value a stand-in captured, and quotes a program's output only through the
 #   shared mask (Complete-ConformanceCheck, Add-CcResult and Get-ConformanceSuccessProblems do).
 
+# The stable alias's helpers (E1.0-T00-S02, D118): a ready lease also makes the project's stable alias in agentspace.d.
+. (Join-Path $PSScriptRoot 'lease-stable-common.ps1')
+
 # The EC2 driver's name, as state.md gives it (the lease state file). A stored record of the driver names it.
 $script:LpDriver = 'ec2'
 
@@ -157,24 +160,30 @@ function Invoke-LpCreate {
 # --- What a case compares ------------------------------------------------------------------------------------
 
 # The files a command may change, as they are: the hashes of hosts.json and projects.json, each stored record as
-# a canonical text by its ID, and the names of the lease folders and of the alias files.
+# a canonical text by its ID, and the names of the lease folders and of the alias files. Aliases holds the names that
+# are not a project's stable alias (E1.0-T00-S02, D118), and Stable the first line of each file whose name starts
+# agentspace-project., by name.
 function Get-LpSnapshot {
   param([Parameter(Mandatory)]$Lab)
   $records = @{}
   $state = Read-CcState $Lab
   if ($state) { foreach ($r in $state['leases']) { $records[[string]$r['id']] = ConvertTo-CcCanonical $r } }
+  $dirState = Get-SaDirState $Lab
   [pscustomobject]@{
     Hosts = Get-PvHostsHash $Lab
     Projects = Get-CcFileHash (Get-PvProjectsPath $Lab)
     Records = $records
     LeaseDirs = @(Get-CcFileNames (Join-Path $Lab.UserProfile '.agentspace\leases'))
-    Aliases = @(Get-CcFileNames (Join-Path $Lab.SshDir 'agentspace.d'))
+    Aliases = @($dirState.Others)
+    Stable = $dirState.Stable
   }
 }
 
 # The problems with what a command changed since $Before: the registry and the project list as they were, every
 # record that was there as it was, and exactly $NewRecords records, $NewFiles lease folders and $NewFiles alias
-# files added.
+# files added. From v1.0-T00 (P11 b) the folder of aliases holds exactly the stable aliases it held before and the
+# stable alias of the project and platform of each record the command added ready, each by its owner mark and name,
+# and no other file (Get-SaSnapshotStableProblems).
 function Get-LpChangeProblems {
   param([Parameter(Mandatory)]$Before, [Parameter(Mandatory)]$After, [int]$NewRecords = 0, [int]$NewFiles = 0, [switch]$RegistryChanges)
   $p = [System.Collections.Generic.List[string]]::new()
@@ -192,6 +201,7 @@ function Get-LpChangeProblems {
   $aliases = $After.Aliases.Count - $Before.Aliases.Count
   if ($aliases -ne $NewFiles) { $p.Add("The alias folder gained $aliases files, not $NewFiles") }
   foreach ($n in $Before.Aliases) { if ($After.Aliases -cnotcontains $n) { $p.Add('An alias file is gone') } }
+  foreach ($x in (Get-SaSnapshotStableProblems -Before $Before -After $After)) { $p.Add($x) }
   return , $p
 }
 

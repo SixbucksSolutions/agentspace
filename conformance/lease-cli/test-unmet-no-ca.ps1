@@ -148,6 +148,7 @@ try {
     if ($n -ne 0) { $p.Add($(if ($n -lt 0) { 'The state file is not a JSON document' } else { "The state file holds $n records" })) }
     $leases = Get-UnmetFileNames (Join-Path $labA.UserProfile '.agentspace\leases')
     if ($leases.Count -gt 0) { $p.Add("There are $($leases.Count) entries under the leases folder") }
+    # From v1.0-T00 (D118, P11 b): no lease is ready where this lists agentspace.d, so no stable alias is expected there either and the folder holds nothing.
     $aliases = Get-UnmetFileNames (Join-Path $labA.SshDir 'agentspace.d')
     if ($aliases.Count -gt 0) { $p.Add("There are $($aliases.Count) alias files") }
     Add-UnmetResult -Name "$create`: With no CA, a failed create leaves no record, no lease folder and no alias file (lease-api.md#concurrency-and-atomicity)" -Problems $p

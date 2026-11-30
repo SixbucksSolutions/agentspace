@@ -302,6 +302,7 @@ function Test-PgWithin {
 # The names of what a lease CLI left in the lease folder, and in the alias folder (nothing for a pending lease).
 function Get-PgLeaseFiles {
   param([Parameter(Mandatory)]$Lab)
+  # From v1.0-T00 (D118, P11 b): no lease is ready where this lists agentspace.d, so no stable alias is expected there either and the folder holds nothing.
   @(Get-CcFileNames (Join-Path $Lab.UserProfile '.agentspace\leases')) + @(Get-CcFileNames (Join-Path $Lab.SshDir 'agentspace.d'))
 }
 

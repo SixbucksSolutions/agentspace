@@ -220,6 +220,14 @@ Include agentspace.d/*
   whoever writes a ProxyCommand line already runs commands, and `up` checks the alias again before
   any ssh ([operator.md, The ProxyCommand](docs/operator.md#the-proxycommand)). Nothing in a
   checkout is read at run time, so no checkout needs to exist for a connection (D37).
+- **Once v1.0-T00 is installed, `agentspace.d` also holds one stable alias per project and
+  platform**, `agentspace-project.<project>` for `linux/arm64` and
+  `agentspace-project.<project>.<os>-<arch>` for another, which the lease CLI keeps as a copy of one
+  ready lease's alias file under a name that does not change
+  ([D118](docs/decisions.md#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281);
+  [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)). Its first line,
+  `# agentspace project alias <project> <platform>; ...`, tells it apart from a lease's alias and
+  an operator alias. How a person uses it is step 3 of "Use a lease from a project" below.
 
 ### Use a lease from a project
 
@@ -282,6 +290,34 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    time, or by the laptop's stamp coming back, never from the app's output.
    From cmd or PowerShell, `ssh` is Windows OpenSSH. From Git Bash it MUST be called by its full
    path, `C:\Windows\System32\OpenSSH\ssh.exe`, because MSYS ssh mangles the ProxyCommand.
+
+   **Once v1.0-T00 is installed, connect through the project's stable alias instead, and keep one
+   Claude desktop SSH environment per project and platform**
+   ([D118](docs/decisions.md#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281);
+   [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)):
+   - **The stable alias is `agentspace-project.<project>`** for a `linux/arm64` lease, and
+     `agentspace-project.<project>.<os>-<arch>` for another platform, as in
+     `agentspace-project.agentspace.windows-amd64`. The box's is `agentspace-project.swimcoach`.
+     `ssh agentspace-project.<project>` works as `ssh <alias>` does, from a terminal too.
+   - **It points at the project's ready lease on that platform that expires last**, the newest of
+     them on a tie, and the lease CLI moves it whenever that can change: when a lease is created
+     ready or placed, renewed, or released. So a long-lived lease, such as an architect's, holds
+     it, and a turn's lease released before it leaves it in place.
+   - **A desktop SSH environment whose host is the stable alias SHOULD be the one a person keeps**,
+     one per project and platform. It keeps working as leases come and go, as long as at least one
+     lease of the project on that platform is ready when they connect. With none ready the file is
+     gone, ssh says the host is unknown, and a new lease brings it back.
+   - **The agents, the keeper's holder and every script keep using a lease's own alias**,
+     `ssh.host_alias`, which names that lease alone; nothing in a lease's JSON names the stable
+     alias.
+   - **A release of the lease it points at ends the sessions through it**, as it ends those through
+     the lease's own alias (step 5), and a new session then reaches the lease it points at next.
+     Whether the desktop app picks the next lease up when it reconnects a session by itself, or
+     keeps the released lease's ProxyCommand line until the session is opened again, is not yet
+     observed; a session that the ProxyCommand refuses after a release SHOULD be opened again.
+   - **A `create`, `renew` or `release` that could not update it still succeeds**, and says so in
+     one `warning:` line on stderr; the next of those commands for the project's leases on that
+     platform updates it.
 4. **A desktop-app session MUST have a holder open on the laptop for as long as it needs the
    board, and the keeper provides it.** The app connects with `ClearAllForwardings=yes`, so the
    alias's `RemoteForward` lines never apply to its own connection (card #0042). The holder holds
@@ -361,8 +397,9 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    the host drops each ended session about 90 seconds later. **Archiving a desktop-app session
    does not close its SSH connections** (E0.02-T03-S01); the release ends them, and no session
    keeps a host up once the project holds no live lease: the guard stops it within 25 minutes of
-   the release ([A host's life](#a-hosts-life)). The desktop app's SSH environment SHOULD then be
-   removed, since its alias no longer exists. The project's checkout stays on the box.
+   the release ([A host's life](#a-hosts-life)). A desktop SSH environment whose host is the
+   lease's own alias SHOULD then be removed, since that alias no longer exists; one whose host is
+   the project's stable alias SHOULD be kept (step 3). The project's checkout stays on the box.
 
    **Once v0.11 is installed, the ProxyCommand refuses the alias of a lease that is released, expired, unsatisfiable or pending**, with exit 1 and no connection, so a client that kept the alias's ProxyCommand line after the release, as the desktop app does, cannot connect through it again (#0229; [operator.md, A lease that is not ready (#0229)](docs/operator.md#a-lease-that-is-not-ready-0229)).
 

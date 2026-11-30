@@ -27,6 +27,7 @@ mod reasons;
 #[cfg(test)]
 mod release_tests;
 mod sizes;
+mod stable;
 mod text;
 mod walk;
 
@@ -40,6 +41,10 @@ use crate::walk::Walker;
 pub use crate::sizes::{
     SIZES, instance_type_for, instance_type_on, meets, meets_on, resize_target, resize_target_keyed,
 };
+// A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
+// keeps for `create`, `renew` and `release` and `place_pending` for a run: not a driver operation.
+pub use crate::stable::{is_ec2_lease, keep_stable_alias};
+pub use agentspace_alias::{StableDone, StableWhy};
 
 use agentspace_hosts::HostKey;
 
@@ -147,6 +152,12 @@ pub struct PendingPlaced {
     /// in that order (operator.md, provision, step 9's lines; architect, 2026-11-23, for
     /// v0.09-T03, pinned before the turn on pin P37).
     pub unplaced: Vec<Unplaced>,
+    /// From v1.0-T00: the `<why>` of the project's stable alias's last write in this call, when
+    /// that write failed (docs/state.md, "A project's stable alias"; driver.md, place_pending, step
+    /// 2.6; pin S-RUNLOG). `None` when the last write succeeded or the call placed no lease. A
+    /// failed write leaves the lease placed, and the next write repairs it, so only the last one is
+    /// named. The run logs it as operator.md, provision, step 9 says.
+    pub stable_alias: Option<String>,
 }
 
 /// One lease [`place_pending`] did not place `ready`, and what became of it.

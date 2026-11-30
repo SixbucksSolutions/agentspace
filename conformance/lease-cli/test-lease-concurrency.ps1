@@ -58,6 +58,8 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+# The stable alias's helpers (E1.0-T00-S02, D118): a ready create also makes the project's stable alias in agentspace.d.
+. (Join-Path $PSScriptRoot 'lease-stable-common.ps1')
 
 $conc = 'lease-api.md#concurrency-and-atomicity'
 $harnessPath = Join-Path $PSScriptRoot 'harness.ps1'
@@ -244,6 +246,7 @@ try {
     foreach ($k in $problems.Keys) { $problems[$k].Clear() }
     Reset-CcSshDir $lab
     $readyIds = [System.Collections.Generic.List[string]]::new()
+    $readyAliases = [System.Collections.Generic.List[string]]::new()
     $roundsB = 2
     for ($round = 1; $round -le $roundsB; $round++) {
       $countBefore = Get-CcRecordCount $lab
@@ -254,6 +257,7 @@ try {
         $doc = ConvertFrom-CcJson $x.Stdout
         if ($doc -and (Test-CcSuccess $x) -and $doc['state'] -ceq 'ready') {
           $readyIds.Add([string]$doc['id'])
+          $readyAliases.Add([string]$doc['ssh']['host_alias'])
           $dir = Get-CcLeaseDir $lab ([string]$doc['id'])
           if (-not (Test-Path -LiteralPath (Join-Path $dir 'id_ed25519-cert.pub')) -or -not (Test-Path -LiteralPath (Get-CcAliasPath $lab ([string]$doc['ssh']['host_alias'])))) {
             $problems.Files.Add("B round $round`: lease $(([string]$doc['id']).Substring(0, 8)) lacks its certificate or alias file.")
@@ -266,6 +270,7 @@ try {
       elseif (@($ldoc['leases']).Count -lt $countBefore -or @($ldoc['leases']).Count -gt $countBefore + 3) { $problems.Reader.Add("B round $round`: list showed $(@($ldoc['leases']).Count) leases.") }
     }
     $aliasFiles = Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')
+    $dirStateB = Get-SaDirState $lab
     $configBytes = if (Test-Path -LiteralPath (Join-Path $lab.SshDir 'config')) { [IO.File]::ReadAllBytes((Join-Path $lab.SshDir 'config')) } else { $null }
     Test-Cc "$conc`: B. Three ready creates at once, $roundsB rounds: every create reports a valid lease, and each lease is in the state file exactly once" {
       if ($problems.Report.Count) { return $problems.Report[0] }
@@ -279,12 +284,35 @@ try {
       if ($problems.Reader.Count) { return $problems.Reader[0] }
       $true
     }
-    Test-Cc "$conc`: B. Each lease has its own certificate and alias file, agentspace.d holds one alias file per lease, and the Include line is added once (state.md#the-include-line)" {
+    # From v1.0-T00 (P11 b) agentspace.d also holds one stable alias for each of the three projects (ready1 to ready3, on
+    # linux/arm64), each by its owner mark and name, and no other file (D118; state.md#a-projects-stable-alias).
+    Test-Cc "$conc`: B. Each lease has its own certificate and alias file, agentspace.d holds one alias file per lease and the three projects' stable aliases only, and the Include line is added once (state.md#the-include-line)" {
       if ($problems.Files.Count) { return $problems.Files[0] }
       if ($readyIds.Count -ne 3 * $roundsB) { return "$($readyIds.Count) ready leases were made." }
-      if ($aliasFiles.Count -ne $readyIds.Count) { return "agentspace.d holds $($aliasFiles.Count) files for $($readyIds.Count) leases." }
+      $q = Get-SaListingProblems -Lab $lab -LeaseAliases @($readyAliases) -StableNames @(1..3 | ForEach-Object { Get-SaStableName -Project "ready$_" -Platform 'linux/arm64' }) -State $dirStateB
+      if ($q.Count -gt 0) { return "agentspace.d: $($q -join '; ')." }
       $cfg = if ($configBytes) { [Text.UTF8Encoding]::new($false).GetString($configBytes) } else { '' }
       if ($cfg -cne "Include agentspace.d/*`n") { return 'The config is not exactly one Include line.' }
+      $true
+    }
+
+    # Each project's stable alias is a copy of the alias file of one of the project's two leases, whichever the choice
+    # (their expiries can fall in one second), so it never names a lease that was not ready (P4).
+    Test-Cc "state.md#a-projects-stable-alias: B. After three creates at once, each project's stable alias is a copy of the alias file of one of its own leases, with only its first two lines changed" {
+      if ($readyIds.Count -ne 3 * $roundsB) { return "$($readyIds.Count) ready leases were made." }
+      foreach ($k in 1..3) {
+        $proj = "ready$k"
+        $path = Get-SaStablePath -Lab $lab -Project $proj -Platform 'linux/arm64'
+        $actual = Get-SaBytes $path
+        $ok = $false
+        foreach ($id in $readyIds) {
+          $rec = Get-CcRecord $lab $id
+          if ($null -eq $rec -or $rec['project'] -cne $proj) { continue }
+          $src = Get-SaLeaseAliasBytes -Lab $lab -Record $rec
+          if ($null -ne $src -and (Get-SaBytesProblems -Source $src -Actual $actual -Project $proj -Platform 'linux/arm64').Count -eq 0) { $ok = $true }
+        }
+        if (-not $ok) { return "The stable alias of $proj is not a copy of one of its leases' alias files." }
+      }
       $true
     }
 

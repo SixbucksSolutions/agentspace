@@ -92,6 +92,7 @@ try {
     if (-not [Linq.Enumerable]::SequenceEqual([byte[]]$now, [byte[]]$original)) { $p.Add('The config changed') }
     $extra = @(Get-UnmetFileNames $lab.SshDir | Where-Object { $_ -like 'config.agentspace-*' })
     if ($extra.Count -gt 0) { $p.Add("There are $($extra.Count) backup or temporary files beside the config") }
+    # From v1.0-T00 (D118, P11 b): no lease is ready where this lists agentspace.d, so no stable alias is expected there either and the folder holds nothing.
     $aliases = Get-UnmetFileNames (Join-Path $lab.SshDir 'agentspace.d')
     if ($aliases.Count -gt 0) { $p.Add("There are $($aliases.Count) alias files") }
     $leases = Get-UnmetFileNames (Join-Path $lab.UserProfile '.agentspace\leases')

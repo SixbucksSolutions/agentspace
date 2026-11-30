@@ -148,6 +148,10 @@ fn a_stored_ready_record_without_a_driver_is_the_ec2_drivers_and_stays_without_o
     let ec2 = lab.fake("ec2");
     let old = Rec::ready(ID1, "swim").driver(None);
     lab.seed(std::slice::from_ref(&old));
+    // From v1.0-T00 a renew of the EC2 driver's lease copies its alias file into the project's
+    // stable alias (docs/state.md, "A project's stable alias"; pin S-DRIVER), so the lease has the
+    // file the real driver would have left, and the run's stderr stays empty.
+    lab.seed_alias(&old);
     lab.run(&["lease", "renew", ID1]).lease_doc();
     assert!(other.calls().is_empty());
     assert_eq!(ec2.calls(), renewed(ID1, 3600));

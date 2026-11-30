@@ -1,7 +1,8 @@
 //! agentspace-alias (docs/decisions.md, D38): the alias file, the `Include` line and the
 //! ProxyCommand line, as text and bytes, and the files they live in. The text half (this file) reads
 //! and writes no file and reads no environment variable. The disk half ([`ensure_include`],
-//! [`write_alias`], [`check_alias_owner`], [`remove_alias`] and [`find_proxy_program`]) is on
+//! [`write_alias`], [`check_alias_owner`], [`remove_alias`], [`find_proxy_program`] and, from
+//! v1.0-T00, a project's stable alias's [`keep_stable_alias`]) is on
 //! Windows the contract's; on another system it builds with std equivalents that are NOT the
 //! contract's.
 //!
@@ -11,12 +12,18 @@
 #![deny(unsafe_code)]
 
 mod disk;
+// A project's stable alias (docs/state.md, "A project's stable alias"; D118), from v1.0-T00.
+mod stable;
 // The only module that calls Windows, and so the only one that may hold `unsafe`.
 mod windows;
 
 pub use disk::{
     AliasFailure, AliasFailureKind, check_alias_owner, check_host_alias_owner, ensure_include,
     find_proxy_program, remove_alias, remove_host_alias, write_alias, write_host_alias,
+};
+pub use stable::{
+    STABLE_ALIAS_COMMENT, StableDone, StableLease, StableWhy, choose_stable, keep_stable_alias,
+    stable_alias_name, stable_owner_mark, stable_owner_mark_line, stable_warning,
 };
 
 use std::fmt;

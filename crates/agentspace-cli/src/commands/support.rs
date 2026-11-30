@@ -450,6 +450,50 @@ pub fn lease_document_is_valid(doc: &Value) -> bool {
     validate_output(OutputKind::Lease, doc)
 }
 
+/// The OpenSSH client folder `renew` keeps the project's stable alias in: the one `release` uses,
+/// `AGENTSPACE_SSH_DIR` made full when it is set and else the home's `.ssh` (pin S-RENEW-SSH). It is
+/// read for the stable alias alone, and never given to the driver, whose context stays `renew`'s
+/// (lease-api.md, Environment). `None` when it cannot be made full or there is no home, which fails
+/// the stable alias's write and never the `renew`.
+pub fn stable_ssh_dir(paths: &Paths, sub: Sub) -> Option<PathBuf> {
+    let home = paths.usable(&paths.resolved.home, sub).ok().flatten()?;
+    match paths.usable(&paths.resolved.ssh_dir, sub) {
+        Ok(Some(dir)) => Some(dir.to_path_buf()),
+        Ok(None) => Some(home.join(".ssh")),
+        Err(_) => None,
+    }
+}
+
+/// Writes the project's stable alias for the platform of `lease`, the lease the command changed,
+/// choosing from `leases`, the records as the command has just written them, as of `now`, its one
+/// reading of the clock under the lock it holds (docs/state.md, "A project's stable alias"; D118).
+/// Only a lease of the EC2 driver makes a write (pin S-DRIVER). A failure fails no command: it
+/// raises S-WARN's one line, and the command's exit code, document and records stay as they are.
+/// `ssh_dir` `None` is a folder that cannot be used, and fails the write.
+pub fn keep_stable(sub: Sub, ssh_dir: Option<&Path>, leases: &[Record], lease: &Record, now: i64) {
+    if !agentspace_driver_ec2::is_ec2_lease(lease) {
+        return;
+    }
+    let done = match ssh_dir {
+        Some(dir) => agentspace_driver_ec2::keep_stable_alias(
+            dir,
+            leases,
+            &lease.project,
+            &lease.platform,
+            now,
+        ),
+        None => Err(agentspace_driver_ec2::StableWhy::WriteFailed),
+    };
+    if let Err(why) = done {
+        crate::run::warn(agentspace_alias::stable_warning(
+            sub.name(),
+            &lease.project,
+            &lease.platform,
+            why,
+        ));
+    }
+}
+
 /// A lease's host alias: `agentspace-<project>-<first 8 hex digits of id>` (lease-api.md, Fields).
 pub fn alias_of(project: &str, id: &str) -> String {
     format!("agentspace-{project}-{}", id.get(..8).unwrap_or(id))

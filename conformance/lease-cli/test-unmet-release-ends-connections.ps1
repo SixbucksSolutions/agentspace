@@ -15,6 +15,10 @@
 #   R3  an-ssh-clients-destination R8 the-order-of-a-release                   R13 each-with-its-tree
 #   R4  which-processes-are-the-aliass-clients  R9  the-order-of-a-release      R14 the-order-of-a-release
 #   R5  which-processes-are-the-aliass-clients  R10 the-order-of-a-release      R15 the-order-of-a-release
+# One case beside them is the stable alias's (E1.0-T00-S02, S-WARN; plant pl12-no-warning): a release whose
+# stable write cannot copy the lease it would point at exits 0 with its document and warns on stderr, in the
+# project `confwarn`, which no other case uses. Every other case of this file keeps the stable write able to
+# copy, so its empty-stderr check stays exact: R10 gives back the alias file it changed.
 # Sections they cite: driver.md, "Ending a lease's connections" with "The order of a release", "Which
 # processes are the alias's clients", "An ssh client's destination", "Each with its tree", "The count" and
 # "Where the count is logged"; docs/state.md, "The release log"; docs/lease-api.md, "agentspace lease
@@ -93,6 +97,7 @@ $aCount = 'driver.md#the-count'
 $aOrder = 'driver.md#the-order-of-a-release'
 $aClients = 'driver.md#which-processes-are-the-aliass-clients'
 $aDest = 'driver.md#an-ssh-clients-destination'
+$aStable = 'state.md#a-projects-stable-alias'
 $aLog = 'driver.md#where-the-count-is-logged'
 $proxyImage = 'agentspace-ssh-proxy.exe'
 
@@ -641,6 +646,25 @@ function Get-CeName([string]$Anchor, [string]$Row, [string]$Text) { "$Anchor`: $
 
 function New-CeProblems { , [System.Collections.Generic.List[string]]::new() }
 
+# The problems with a lease command's standard error that must be S-WARN's one line for a stable alias
+# whose copy was refused (docs/state.md, "A project's stable alias", "A failed write fails no lease command"):
+# `agentspace lease <sub>: warning: The stable host alias <stable name> could not be updated: <why>. The next
+# create, renew or release of the project's leases on <platform> updates it.` and one line feed. The line is
+# matched by its shape; the sub-command, the stable name (from the project and the platform), the platform and
+# the copy reason are each compared exactly.
+function Get-CeWarnProblems {
+  param([Parameter(Mandatory)][AllowEmptyString()][string]$Stderr, [Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
+  $p = [System.Collections.Generic.List[string]]::new()
+  $m = [regex]::Match($Stderr, '\Aagentspace lease (create|renew|release): warning: The stable host alias (agentspace-project\.[a-z0-9.-]+) could not be updated: (.+?)\. The next create, renew or release of the project''s leases on ([a-z0-9]+/[a-z0-9]+) updates it\.\n\z')
+  if (-not $m.Success) { $p.Add("Standard error is not S-WARN's one line and one line feed ($($Stderr.Length) characters)"); return , $p }
+  $stable = if ($Platform -ceq 'linux/arm64') { "agentspace-project.$Project" } else { "agentspace-project.$Project.$($Platform.Replace('/', '-'))" }
+  if ($m.Groups[1].Value -cne $Sub) { $p.Add('The line names another sub-command than the one that ran') }
+  if ($m.Groups[2].Value -cne $stable) { $p.Add('The line names another stable alias than the project''s') }
+  if ($m.Groups[3].Value -cne 'the host alias file of the lease it would point at could not be copied') { $p.Add('The reason is not the copy reason') }
+  if ($m.Groups[4].Value -cne $Platform) { $p.Add('The line names another platform than the lease''s') }
+  return , $p
+}
+
 # A ready lease made by create. Returns Id, Alias, Doc, AliasFile and LeaseDir, or $null (after a FAIL line)
 # when create did not give one.
 function New-CeCaseLease {
@@ -1009,6 +1033,7 @@ try {
         Start-CeStand -Lab $lab -Stand $s -Line "ssh.exe $($l.Alias)"
         if (-not (Wait-CeStarted -Tops @($s))) { Write-ConformanceResult -Name (Get-CeName $aOrder 'R10' 'Setup, the stand-in started') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
         # The alias file's owner mark now names another lease, drawn at random for the run.
+        $originalBytes = [IO.File]::ReadAllBytes($l.AliasFile)
         $text = [IO.File]::ReadAllText($l.AliasFile, $utf8)
         $other = [guid]::NewGuid().ToString()
         $changed = [regex]::Replace($text, '\A# agentspace lease [0-9A-Fa-f-]+;', "# agentspace lease $other;")
@@ -1030,6 +1055,11 @@ try {
         if ($now.Lease - $rel.LeaseBefore -ne 0) { $p.Add('release.log gained a line for the lease') }
         if ($now.All - $rel.AllBefore -ne 0) { $p.Add("release.log gained $($now.All - $rel.AllBefore) lines") }
         Add-CeProblemResult -Name (Get-CeName $aOrder 'R10' 'release.log gains no line') -Problems $p
+        # The lease stays ready, and a later case's release has the project's stable alias copy the ready lease
+        # that expires last (state.md, "A project's stable alias"), which is this one. Its alias file is given
+        # its own bytes back, with its own owner mark, so that the stable write's copy of it succeeds and the
+        # later cases' stderr stays empty. The one case that wants a refused copy is S-WARN's, below.
+        [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path $l.AliasFile), $originalBytes)
       }
 
       # === R11: release.log is a folder, in a home of its own =====================================================
@@ -1100,6 +1130,48 @@ try {
         foreach ($q in (Get-CeExitProblems $rel.Run)) { $p.Add($q) }
         foreach ($q in (Get-CeLogProblems -Lab $lab -Id $l.Id -Rel $rel -TextPattern '\AEnded 10 of the lease''s connections\.\z')) { $p.Add($q) }
         Add-CeProblemResult -Name (Get-CeName $aTree 'R13' 'Release ends all ten, and release.log says Ended 10 of the lease''s connections.') -Problems $p
+      }
+
+      # === S-WARN: a release whose stable alias cannot copy the lease it would point at ===========================
+      # The matcher is proven first: it accepts the line the spec gives, built from the parts, and rejects a
+      # planted wrong reason, a planted line with no closing period and an empty standard error (the plant
+      # pl12-no-warning prints no warning).
+      Invoke-CeCase $aStable 'S-WARN' {
+        $good = "agentspace lease release: warning: The stable host alias agentspace-project.confwarn could not be updated: the host alias file of the lease it would point at could not be copied. The next create, renew or release of the project's leases on linux/arm64 updates it.`n"
+        $plants = [ordered]@{
+          'a reason that is not the copy reason' = $good.Replace('the host alias file of the lease it would point at could not be copied', 'it could not be written')
+          'no closing period' = $good.Replace('updates it.', 'updates it')
+          'an empty standard error' = ''
+        }
+        $p = New-CeProblems
+        foreach ($q in (Get-CeWarnProblems -Stderr $good -Sub 'release' -Project 'confwarn' -Platform 'linux/arm64')) { $p.Add("The built right line is refused: $q") }
+        foreach ($k in $plants.Keys) {
+          if ((Get-CeWarnProblems -Stderr $plants[$k] -Sub 'release' -Project 'confwarn' -Platform 'linux/arm64').Count -eq 0) { $p.Add("The planted line with $k is accepted") }
+        }
+        Add-CeProblemResult -Name (Get-CeName $aStable 'S-WARN' 'Setup, the matcher for the warning line accepts the line built from the spec and rejects three planted wrong ones') -Problems $p
+        if ($p.Count -gt 0) { return }
+
+        # A project of its own, so no case of `conf` meets this one's records. Its first lease expires last, as it
+        # is made with the default TTL, and its second, with a TTL of one hour, expires first and is the one released.
+        $first = New-CcReadyLease -Lab $lab -Project 'confwarn'
+        $second = New-CcReadyLease -Lab $lab -Project 'confwarn' -Ttl '1h'
+        if (-not $first.Ok -or -not $second.Ok) {
+          Write-ConformanceResult -Name (Get-CeName $aStable 'S-WARN' 'Setup, two ready leases of one project are made by create') -Status FAIL -Reason "create did not give a ready lease: $(Format-CcRun $(if (-not $first.Ok) { $first.Run } else { $second.Run }))"
+          return
+        }
+        $pointed = Get-CcAliasPath $lab ([string]$first.Doc['ssh']['host_alias'])
+        $released = [string]$second.Doc['id']
+        if (-not (Test-Path -LiteralPath $pointed -PathType Leaf)) {
+          Write-ConformanceResult -Name (Get-CeName $aStable 'S-WARN' 'Setup, the ready lease that expires last has an alias file') -Status FAIL -Reason 'The alias file of the lease that the stable alias would point at is not there to be removed'
+          return
+        }
+        # The pointed-at lease's alias file is gone, as a lease alias written into another ssh folder is.
+        Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $lab -Path $pointed) -Force
+        $rel = Invoke-CeRelease -Lab $lab -Id $released
+        $clone = [pscustomobject]@{ ExitCode = $rel.Run.ExitCode; Stdout = $rel.Run.Stdout; Stderr = ''; Json = $rel.Run.Json }
+        $p = Get-CeDocProblems -Run $clone -Id $released -Created $second.Doc -Expires $true
+        foreach ($q in (Get-CeWarnProblems -Stderr ([string]$rel.Run.Stderr) -Sub 'release' -Project 'confwarn' -Platform ([string]$second.Doc['platform']))) { $p.Add($q) }
+        Add-CeProblemResult -Name (Get-CeName $aStable 'S-WARN' 'Release of a ready lease whose project''s other ready lease, the one the stable alias would point at, has no alias file exits 0 with its document, and standard error is exactly the one warning line with the copy reason (plant pl12-no-warning)') -Problems $p
       }
 
       # === R15: a client that comes back is ended too, with no timing assumed =====================================

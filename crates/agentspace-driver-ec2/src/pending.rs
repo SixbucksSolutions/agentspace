@@ -30,6 +30,10 @@
 //!   known to be smaller than any lease (architect, 2026-11-23, for v0.09-T03, pin P40).
 //! - **Its result MUST name every lease it did not place `ready` in one list, in the order the call
 //!   tried them** (D71's pin, PR #139).
+//! - **From v1.0-T00, once a lease's `ready` record is written, it MUST write the project's stable
+//!   alias for the platform in the same hold** (D118; docs/state.md, "A project's stable alias"),
+//!   and a failure of that write MUST leave the lease placed and be named in the result's
+//!   `stable_alias` (pin S-RUNLOG).
 
 use std::collections::HashSet;
 
@@ -207,7 +211,23 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
                 lease.expires_at = Some(format_time(expires_at));
                 lease.ssh = Some(Ssh { host_alias, user });
                 match agentspace_state::write(&ctx.state_dir, &file, &guard) {
-                    Ok(()) => result.placed += 1,
+                    Ok(()) => {
+                        result.placed += 1;
+                        // From v1.0-T00, in the same hold, once the record is written: the
+                        // project's stable alias for the platform, chosen from the file as just
+                        // written, as of one reading of the clock for this hold (docs/state.md,
+                        // "A project's stable alias", Its writers, 2; driver.md, place_pending,
+                        // step 2.6). A failure leaves the lease placed, and is named in the result.
+                        result.stable_alias = crate::stable::keep_stable_alias(
+                            &ctx.ssh_dir,
+                            &file.leases,
+                            project,
+                            &lease_platform,
+                            now(),
+                        )
+                        .err()
+                        .map(|why| why.text().to_string());
+                    }
                     Err(e) => {
                         // The lease stays `pending`, so its files go as release removes them; what
                         // cannot be removed is named, and goes with the next placement's leftovers

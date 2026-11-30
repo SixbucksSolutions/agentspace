@@ -61,7 +61,7 @@ const HOST_FOREIGN_WHY: &str = "the operator's alias file for the host belongs t
 const INVALID_ALIAS_WHY: &str = "the host alias is not a valid name";
 
 /// The folder the `Include` line reads.
-fn alias_dir(ssh_dir: &Path) -> PathBuf {
+pub(crate) fn alias_dir(ssh_dir: &Path) -> PathBuf {
     ssh_dir.join("agentspace.d")
 }
 
@@ -76,7 +76,7 @@ fn alias_path(ssh_dir: &Path, alias: &str) -> Result<PathBuf, AliasFailure> {
 
 /// Whether `path` exists and is not a folder (a link counts as what it points to, and a link that
 /// points nowhere is not a folder).
-fn exists_and_not_a_folder(path: &Path) -> bool {
+pub(crate) fn exists_and_not_a_folder(path: &Path) -> bool {
     match fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => !fs::metadata(path).is_ok_and(|m| m.is_dir()),
         Ok(m) => !m.is_dir(),
@@ -141,7 +141,7 @@ fn format_utc(unix: i64) -> String {
 /// Writes `bytes` to a new file `<dir>\<name>.agentspace-tmp-<32 hex digits>`, which never
 /// overwrites a file, and returns its path. Its access rules are the folder's. A failure removes
 /// the file again.
-fn write_temp(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn write_temp(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     let mut last = io::Error::other("no temporary name");
     for _ in 0..8 {
         let path = dir.join(format!("{name}.agentspace-tmp-{}", random_hex()?));
@@ -299,7 +299,7 @@ fn existing(
 }
 
 /// Whether the owner mark of `bytes` names the lease `id`, compared without regard to ASCII case.
-fn names_lease(bytes: &[u8], id: &str) -> bool {
+pub(crate) fn names_lease(bytes: &[u8], id: &str) -> bool {
     owner_mark(bytes).is_some_and(|mark| mark == id.to_lowercase())
 }
 
