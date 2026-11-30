@@ -265,6 +265,11 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   his word, and the architect ran `grow -Host itinerarywatch -GiB 20` at 8:59am Eastern, which made
   it 28 GiB (27G, 4.0G used, 16%). A volume never shrinks, so it stays at 28, about $0.64 a month
   more than he approved.
+- **agentspace's own host, ahead of v1.0-T01, on Terry's word** (2026-11-30: "EBS grow is approved
+  as needed"): the filesystem was at 69% after the clone and the architect's first session, and a
+  cleaning pass freed nothing. The keeper grew it 8 to 20 GiB (`grow -Host agentspace -GiB 12`,
+  checked against `status -Host` first) at 9:58am Eastern: 19G, 4.7G used (26%). Below the floor
+  on his word, sized like the box's 20 GiB for seven crates' builds.
 
 ## Sizing a host before it runs agents
 
