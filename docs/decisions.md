@@ -5770,6 +5770,17 @@ keywords; the capitals are load-bearing.
     runner starts. operator.md MUST state what each OS bounds: on Linux the whole download at 600
     seconds; on Windows the connect at 600 and any stall at 60, not the whole body. A slow but
     steady download still finishes, and that is accepted. No wall-clock runspace is built.
+  - **Ruled at 5:35am on the story's review.** **The Windows ctl's output MUST be drained to
+    nothing**, as Linux's is, so that the step's one warning line is all it puts on stderr and its
+    success puts nothing on `sync`'s stdout. **After the ctl, Windows MUST wait up to 30 seconds for
+    the service to read `Running`** before it checks; past that, the "after the install" reason
+    applies. **The Windows run cases run under Windows PowerShell 5.1, not 7**, because 7's
+    `Invoke-WebRequest` refuses a `file:` URI. So the 7-only `-OperationTimeoutSeconds` branch is
+    shown by its text alone, and run for the first time on the first Windows host (D120). The live
+    check MUST record the first line of `timeout --version` on the host, since a coreutils other
+    than GNU's may exit with other codes; P4 holds either way. **Each rule covered only by a
+    control case MUST gain its plant in this story**, not on a card. v1.0-T00c's cap moves from 3
+    to 3.5 hours for it.
 - **The idle plant is 3 CPU-seconds a check, on both OSes, and the live stop is 4** (C-IDLE-CPU),
   stricter than P3's "near 6". A live reading of 4 or more stops the story before the threshold
   is touched.
