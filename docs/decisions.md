@@ -5641,6 +5641,14 @@ beside ItineraryWatch's turns, with T04 not waiting.
   as at least one lease is ready whenever Terry connects.
 - **The story is E1.0-T00-S02**, a second story in v1.0's T00. v1.0's own turns are still laid out on
   Terry's word. Its specs are state.md's alias file section and README's lease steps.
+- **Done, 2026-11-29.** PR #207 merged as fa41e1d and was installed at 8:35pm Eastern, the running
+  ProxyCommand program renamed aside under ItineraryWatch's open sessions. After Terry's AWS sign-in
+  was renewed, ItineraryWatch renewed its architect's `l` lease, which wrote
+  `agentspace-project.itinerarywatch`, and at 8:38:43pm the architect connected through it with
+  `ssh -o BatchMode=yes agentspace-project.itinerarywatch`, exit 0, on the 8-vCPU host. **Not yet
+  shown live:** the alias repointing when a turn's lease comes and goes, and its removal at the
+  epic's last release, which ItineraryWatch's next turns and v0.2's end show. Late finding: 11
+  plant-tagged conformance cases pass on their own plant (#0285).
 
 ## Keys
 
