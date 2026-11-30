@@ -180,7 +180,11 @@ needs no launch files: `guard.lock` is its proof of life, as `provision.lock` is
 run's.
 
 **Every JSON file the keeper writes is replaced atomically
-([docs/state.md](state.md#the-keepers-files)).**
+([docs/state.md](state.md#the-keepers-files)).** A replace whose rename finds the file in use,
+held by another process without sharing delete or with its deletion pending, is tried again every
+50 milliseconds and stops within 5 seconds; any other failure fails it at once. Each failure names
+its Windows error code, except `a folder is where the file belongs`, the one failure that carries
+no code ([state.md, Replacing a file](state.md#replacing-a-file)).
 
 **One of each of these files serves every host:** `board-holder.log`, the launch files, the two
 locks and the launcher's error log. A launch request names the log of the host it starts a holder
@@ -685,7 +689,7 @@ not say is `ready`.
 
 **The pass time is fixed when the pass begins**, before the lock is taken: `-Now` when given, else
 the current UTC second. Every line of the pass carries it, every host's included, so a `started`
-line can carry a time up to about 95 seconds before it is written for each start the pass made
+line can carry a time up to about 105 seconds before it is written for each start the pass made
 before it, its own included, plus the pass's wait for `board-holder.lock` (up to 10 seconds)
 ([Timings](#timings-of-a-start)). A `skipped` line likewise carries the pass time, and is written
 about 10 seconds later, when the lock wait ends.
@@ -1217,6 +1221,13 @@ could never be stopped later, and logs `failed` with the holder's PID:
 - **When it still runs:** `The record could not be written, and the holder could not be stopped, so
   it runs unrecorded: <error>`.
 
+**`<error>` is the replace's own text** ([state.md, Replacing a file](state.md#replacing-a-file)):
+`the file stayed in use: Windows error <n>` when the record stayed in use for the replace's 5
+seconds, `the file could not be replaced: Windows error <n>` for any other failure of the rename,
+which is not tried again, and `a folder is where the file belongs` when a folder is at the record's
+path. So a line reads, for example, `The record could not be written, so the holder was stopped, or
+had exited: the file could not be replaced: Windows error 5`.
+
 **Every other failure of steps 1 to 8** logs `failed lease=<id> alias=<alias> pid=- reason=The
 holder could not be started: <reason>`.
 
@@ -1231,23 +1242,28 @@ holder could not be started: <reason>`.
 | One create call | 10 seconds, then it is abandoned and counts as a call that threw |
 | Create retries | 3 tries, 2 seconds apart: at most 34 seconds in all |
 | Launcher deadline | 30 seconds after it is taken, just before the request is written |
+| The request's write (step 1) | Up to 5 seconds, the replace's own wait for a file in use ([state.md, Replacing a file](state.md#replacing-a-file)), counted inside the 35 seconds below, which run from just before it |
 | The pass's wait for the result, when the create succeeded | Until 35 seconds after the request, then the withdrawal |
-| The pass's wait for the result, when the create failed | None: the withdrawal comes at once, at most about 34 seconds after the request |
+| The pass's wait for the result, when the create failed | None: the withdrawal comes at once, at most about 34 seconds after the request is written, so about 39 after the deadline is taken when the request's write waited its 5 seconds |
 | The wait after a launcher claimed first | 60 more seconds, counted from the first try to withdraw |
-| The longest a start can hold its pass, and so `board-holder.lock` | The withdrawal comes at most 35 seconds after the request, whether the create succeeded or failed, then up to 60 more: about 95 seconds |
+| The record's write (step 9) | Up to 5 seconds, the replace's own wait for a file in use, after the result |
+| The longest a start can hold its pass, and so `board-holder.lock` | The withdrawal comes at most about 39 seconds after the deadline is taken (35 when the request's write did not wait), whether the create succeeded or failed, then up to 60 more, then up to 5 for the record's write: about 105 seconds |
 | A start whose create failed, and whose withdrawal wins | The time of its create calls only: at most about 34 seconds after three tries, and the time of one call when that call returns a non-zero code |
-| A pass that starts holders on several hosts | One start after another, never two at once: up to about 95 seconds for each host it starts on, since one pass at a time serves every host (D55; architect, 2026-11-20, for v0.07-T01) |
+| A pass that starts holders on several hosts | One start after another, never two at once: up to about 105 seconds for each host it starts on, since one pass at a time serves every host (D55; architect, 2026-11-20, for v0.07-T01) |
 | Polling of the result file | Every 100 ms |
 
 **Nothing in a start is retried in a loop (D14).** A start that fails is retried by a later pass,
-under a keeper's backoff for that host.
+under a keeper's backoff for that host. The bounded wait inside a file's replace, for the request
+and for the record, is not a start retried in a loop: it is a property of the write itself
+([state.md, Replacing a file](state.md#replacing-a-file)), one write that ends within 5 seconds,
+and a start that a write fails is failed and left to a later pass as any other.
 
 **Starts on two hosts never overlap**, so one set of launch files is in the state folder at a time,
-and a slow start on one host delays the turns after it in the same pass, by at most its 95
+and a slow start on one host delays the turns after it in the same pass, by at most its 105
 seconds. Two hosts that both need a holder at logon get both in one pass. A one-pass run or a
 keeper beside a pass that long finds `board-holder.lock` held and logs `skipped`, as in v0.06.
 
-**The bound on each create call keeps a start inside its 95 seconds.** The prototype sets no bound
+**The bound on each create call keeps a start inside its 105 seconds.** The prototype sets no bound
 on a create call, so one call that hangs holds the pass, and `board-holder.lock`, for as long as it
 hangs ([Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet)).
 
@@ -1350,7 +1366,7 @@ So:
   its last**, whatever its hold-offs, when `guard.lock` is free each time the keeper tries it: a
   wait of up to `-BackoffMaxSeconds` or the grace never holds a due start back, since the start is
   made in the wait. That is the "up to 5 minutes until the next guard run" in D56's stated time,
-  plus at most one pass (about 95 seconds for each host the pass starts a holder on,
+  plus at most one pass (about 105 seconds for each host the pass starts a holder on,
   [Timings of a start](#timings-of-a-start)). A try in a wait that finds the lock held is the
   exception: the next try comes just before the next pass, which that wait can put off by up to
   its own length.
@@ -1899,7 +1915,7 @@ command that holds it never delays a pass, and a pass never delays them.
   at once.
 - **Who takes it:** every pass, as its first step, before it looks at anything. It is created if
   missing, and held as [docs/state.md](state.md#the-keepers-files) says.
-- **For how long:** the whole pass, every host's turn included: up to about 95 seconds for each
+- **For how long:** the whole pass, every host's turn included: up to about 105 seconds for each
   host it starts a holder on ([Timings of a start](#timings-of-a-start)), and released when the
   pass ends, whatever happened.
 - **A second taker** tries again every 100 ms for up to 10 seconds. One that still cannot take it

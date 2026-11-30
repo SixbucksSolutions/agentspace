@@ -83,6 +83,11 @@ pub(crate) fn remove_file(state_dir: &Path, host: &HostKey) -> Result<(), String
 mod tests {
     use super::*;
 
+    /// How long the held-open test keeps the record open, in milliseconds: well inside the
+    /// replace's 5-second wait (state.md, Replacing a file), which MUST exceed it.
+    #[cfg(windows)]
+    const HOLD_MS: u64 = 150;
+
     fn record() -> HolderRecord {
         HolderRecord {
             pid: 4242,
@@ -137,6 +142,53 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, vec![std::ffi::OsString::from("board-holder.json")]);
+    }
+
+    /// A keeper-level guard of the replace's wait (state.md, Replacing a file): a reader that holds
+    /// the record open without sharing delete makes the replace meet a sharing violation until it
+    /// lets go, and the keeper's write waits that out rather than failing.
+    #[cfg(windows)]
+    #[test]
+    fn a_record_write_waits_out_a_reader_holding_it_open_without_sharing_delete() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::sync::{Arc, Barrier};
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = state();
+        let records = FileRecords::new();
+        records.write(dir.path(), &record()).unwrap();
+        // Open for reading, sharing read only: a replace of the file fails while this is open.
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(file(&dir))
+            .expect("The record can be held open");
+        let ready = Arc::new(Barrier::new(2));
+        let release = {
+            let ready = Arc::clone(&ready);
+            std::thread::spawn(move || {
+                ready.wait();
+                std::thread::sleep(std::time::Duration::from_millis(HOLD_MS));
+                drop(held);
+            })
+        };
+        let mut second = record();
+        second.pid = 77;
+        // The handle is open before this point, and the hold is timed from just before the write.
+        ready.wait();
+        let written = records.write(dir.path(), &second);
+        release.join().expect("The releasing thread finishes");
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            (written, records.read(dir.path()), names),
+            (
+                Ok(()),
+                Some(second),
+                vec![std::ffi::OsString::from("board-holder.json")]
+            )
+        );
     }
 
     #[test]

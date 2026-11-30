@@ -6,7 +6,7 @@
 //! **The pass withdraws an unanswered request by claiming it itself**, with `abandoned`. If the
 //! pass's claim wins, no launcher can claim the request and none starts a holder. If a launcher
 //! claimed first, the pass waits on for its answer, up to 60 more seconds. These specs take as
-//! long as the spec's bounds do: about 35 seconds, 38 seconds, and 95 seconds, and run side by
+//! long as the spec's bounds do: about 35 seconds, 38 seconds, and 105 seconds, and run side by
 //! side.
 //!
 //! **The launcher in these specs is a program that never claims** (`hostname.exe`, which WMI

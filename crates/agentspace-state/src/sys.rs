@@ -9,7 +9,7 @@ mod imp;
 #[path = "unix.rs"]
 mod imp;
 
-pub use imp::{create_temp_file, open_lock, open_read, replace};
+pub use imp::{create_temp_file, describe_code, open_lock, open_read, replace};
 
 /// Why the lock file could not be opened.
 #[derive(Debug, PartialEq, Eq)]
@@ -20,13 +20,24 @@ pub enum OpenFailure {
     Other,
 }
 
-/// Why a file could not be moved over another.
-#[derive(Debug, PartialEq, Eq)]
+/// Why a file could not be moved over another, with the system's own error code, which a caller
+/// names in its text (`describe_code`; state.md, Replacing a file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplaceFailure {
-    /// Another process holds a file without sharing delete: tried again, up to a deadline. Only
-    /// the Windows half makes it.
+    /// The target is in use and the rename can succeed later: tried again, up to a deadline. Only
+    /// the Windows half makes it: a sharing or lock violation, or access denied on a target that is
+    /// a regular file and not read-only, which is a file whose deletion is pending.
     #[cfg_attr(not(windows), allow(dead_code))]
-    Held,
+    Held(u32),
     /// Anything else: fails at once.
-    Other,
+    Other(u32),
+}
+
+impl ReplaceFailure {
+    /// The system's error code the rename failed with.
+    pub fn code(self) -> u32 {
+        match self {
+            ReplaceFailure::Held(code) | ReplaceFailure::Other(code) => code,
+        }
+    }
 }

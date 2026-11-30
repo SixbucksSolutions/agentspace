@@ -350,6 +350,43 @@ command waits for it; it adds no wait of its own to that limit. A retry of the h
 under [the host registry lock](#the-host-registry-lock) the same way. The prototype retries every 20 milliseconds for 10 seconds (the lease state file)
 or every 50 milliseconds for 5 seconds (the keeper's JSON files).
 
+**Which failures of a Windows rename mean the file is in use** (architect, 2026-11-30, ruling R6
+for E1.0-T02-S02, #0289). A writer that retries MUST treat these as the file in use, and only
+these, and retries them within the bounds above:
+- **From the POSIX rename:** a sharing violation (Windows error 32) or a lock violation (33), which
+  is another process holding the file, or its folder, without sharing delete; and **access denied
+  (5) when the file exists, is a regular file (not a folder or a link) and is not read-only.** The
+  last is taken to be a file whose deletion is pending: it was deleted while another process still
+  had it open, it stays in its folder until that process lets go, and the rename is refused until
+  then. An access-control refusal reads the same, so it is taken for one too: it is waited on for
+  the writer's bounds, and then fails with `the file stayed in use: Windows error 5`.
+  The writer MUST tell it from a read-only file by the file's attributes, read without opening the
+  file (from its folder's entry, `FindFirstFileW`), since a file whose deletion is pending cannot
+  be opened. **Access denied on a read-only file, a folder, a link or a missing file is a real
+  fault**, and waiting does not change it.
+- **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
+  classic rename semantics report a held file as any of the three.
+
+**Every other failure of the rename MUST fail at once, and carries its code in the error of every
+writer that has no text of its own; the lease state file's writer and the host registry's keep their
+own text, with no code (below).** `write_atomically` names the code in its error, so that a failure
+seen in a log says which it was:
+- **Retried until the wait ran out:** `the file stayed in use: Windows error <n>`, `<n>` being the
+  last try's code.
+- **Failed at once:** `the file could not be replaced: Windows error <n>`.
+- **On a system other than Windows**, the rename is one attempt, and the system's own text for the
+  code stands in place of `Windows error <n>`, such as `Permission denied (os error 13)`.
+
+These texts are lowercase because each follows its caller's own words, as in
+`The launch request could not be written: the file could not be replaced: Windows error 5`. They
+MUST NOT carry a path, which would carry the user's profile. The lease state file's writer keeps
+its `<why>` ([lease-api.md, Messages](lease-api.md#messages)), and the host registry's writer its
+own text, each with no code; both retry the same failures as above. **This list, the access-denied
+rule included, applies to every writer that replaces a file through `agentspace-state`'s
+`sys::replace`**, the lease store's writer of the lease state file among them, which keeps its own
+bounds, every 20 milliseconds for up to 10 seconds (the architect, 2026-11-30, ruling R9 of
+v1.0-T02).
+
 **Every other write on this page is one attempt, with no retry:** `config`'s replace, its backup
 and a new `config`, the alias file's move, a host's operator alias's move, a project's stable
 alias's move and its removal, the key pair (a
@@ -3488,7 +3525,11 @@ missing. **Access rules, for every keeper file:** inherited; the keeper sets non
   ([Replacing a file](#replacing-a-file)): `board-holder.json.<hex>.tmp`,
   `board-holder.<host name>.json.<hex>.tmp`, `board-holder-launch.<hex>.json.<hex>.tmp` and
   `board-holder-launch.<hex>.result.json.<hex>.tmp`, where the two `<hex>` are separate values. A rename that fails because the file is in use is
-  tried again every 50 milliseconds for up to 5 seconds.
+  tried again every 50 milliseconds for up to 5 seconds, then fails with `the file stayed in use:
+  Windows error <n>`; "in use" includes a file whose deletion is pending, and any other failure
+  fails at once with `the file could not be replaced: Windows error <n>`
+  ([Replacing a file](#replacing-a-file)). The wait is the write's own, inside one write: a
+  caller that writes a file once still writes it once.
 - **Read whole.** A reader SHOULD share read, write and delete; the prototype's keeper and launcher
   share read only, which the writer's retry covers
   ([Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet)).
