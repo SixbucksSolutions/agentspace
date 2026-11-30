@@ -5986,7 +5986,16 @@ load-bearing.
        of each file and prints counts only.
      - `agentbox` stays only where it is history, or code that migrates an old box's files
        (install.sh's unit renames); the story's pins name each of its 379 hits in 82 files as kept
-       or changed.
+       or changed. **Corrected by T04's pins:** the 379 in 82 was a count over `crates/`,
+       `box/system/install.sh`, `infra/` and `scripts/` alone; the whole tree at d9294a3 holds 833
+       lines in 194 files, of which 22 files are history kept as a class.
+     - **How far it goes (the architect's ruling on T04's pins, option A′):** every rule by which
+       swimcoach's project, or a missing `-Host`, means the box ends in the story. A record whose
+       stack is `agentbox`, which only a registry from before the story holds, keeps the box's
+       behaviour (its `agentspace` alias, its holder file names, its alias form) until Terry's
+       script removes it, so his laptop behaves as today between the install and the script. **The
+       code that reads such a record is removed by a follow-up story once the stack is deleted**,
+       so nothing of the box is left in the product.
   2. **After the install, swimcoach's next lease makes `agentspace-host-swimcoach`** in us-east-2
      at its plan's size (D25, D48, D127), signed in by Terry one step at a time, as every new host
      is.
