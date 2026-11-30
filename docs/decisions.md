@@ -5746,6 +5746,19 @@ keywords; the capitals are load-bearing.
   wait of up to 300 are each inside `sync`. The dev lead MUST check whether the operator's `sync`
   has a timeout of its own over ssh; if it does, the step's worst case MUST fit inside it with
   margin, and operator.md MUST state the step's worst case either way.
+  - **Ruled on the phase 2 spec writer's finding, 4:05am**: `sync` has no time limit of its own
+    on either OS. So the step bounds what it can stop safely, and no more. **The Windows download
+    MUST carry `-TimeoutSec 600`**, matching Linux's `curl --max-time 600`. **The ctl's
+    `fetch-config` MUST be limited to 120 seconds on both OSes** (`timeout 120` on Linux; on
+    Windows waited with a 120-second limit and killed past it). Killing it is safe: the record is
+    not written, so the next `sync` applies again. A timeout is one more C-FAIL reason. **The
+    package install MUST NOT be killed**, neither `apt-get`/`dpkg` nor `msiexec`. A killed dpkg
+    leaves the host's package database half-configured, and that breaks the patch run and every
+    later apt. Killing the msiexec client doesn't stop the Windows Installer service's install,
+    so a kill there gives a false bound. The install is bounded only by apt's 300-second lock
+    wait. operator.md MUST state the bounded parts (600 + 300 + 120 seconds), say that the
+    package install is left unbounded and why, and give the install's time as the live check
+    measures it.
 - **The idle plant is 3 CPU-seconds a check, on both OSes, and the live stop is 4** (C-IDLE-CPU),
   stricter than P3's "near 6". A live reading of 4 or more stops the story before the threshold
   is touched.
