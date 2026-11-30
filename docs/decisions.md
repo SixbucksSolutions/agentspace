@@ -5961,9 +5961,9 @@ resident lease while a turn's agents run on its host:
 
 ### D128. The box ends: swimcoach's host becomes `agentspace-host-swimcoach`, an ordinary project host
 
-**Proposed, architect, 2026-11-30, on Terry's "Rename it from agentbox to match naming system for
-other project-specific agentspace hosts"**, relayed by the keeper as swimcoach moves to the
-keeper and architect model. Its placement waits on Terry. RFC 2119 keywords; the capitals are
+**Decided, Terry, 2026-11-30: "Rename it from agentbox to match naming system for other
+project-specific agentspace hosts"**, relayed by the keeper as swimcoach moves to the keeper and
+architect model, on the architect's design; placed by Terry's "Yes, T04". RFC 2119 keywords; the capitals are
 load-bearing.
 - **It replaces D43's "nothing about them renamed or replaced"** and ends the box's special case
   (D43, D44's `HostName` default, D55's registry rule, D104's refusal). The box is stopped, and
@@ -5997,11 +5997,11 @@ load-bearing.
      leftovers too, so the box is not started to check them, and no snapshot is taken.
   - Terry's own `agentspace` SSH entry, which reaches the box, is his to remove; the stable alias
     `agentspace-project.swimcoach` (D118) replaces it.
-- **Placement, the architect's recommendation: v1.0's T04, on the laptop, after T03.** Ending the
-  box's special case finishes v1.0's "a real project on a plan-sized host" for the first project.
-  It runs after T03, not in it, because T03-S02 changes the EC2 driver and the lease CLI's sizer,
-  which the box's registry rule also reaches. Estimate 2.75 hours active, 3 agents at once, no
-  lease. The alternative is its own epic after 1.0.
+- **Placed in v1.0 as T04, on the laptop, after T03 (Terry: "Yes, T04")**: #0306,
+  E1.0-T04-S01, 2.75 hours active, 3 agents at once with its dev lead, no lease. It runs after T03,
+  not in it, because T03-S02 changes the EC2 driver and the lease CLI's sizer, which the box's
+  registry rule also reaches; #0297 and #0301 `blocks` it. The plan is #0053's `agentspace-plan`
+  block and docs/plans/v1.0.json, and the `v1.0` milestone's cap goes from 20 to 23 hours.
 - **Saving:** half of each idle host-hour, $0.098 an hour a host (`m9g.large` against
   `m9g.xlarge`, us-east-2).
 
