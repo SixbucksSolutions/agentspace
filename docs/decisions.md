@@ -5979,9 +5979,11 @@ load-bearing.
        `agentspace-host.swimcoach` (D91).
      - `retire` no longer refuses by the box's name, and the template's `HostName` loses its
        `agentbox` default, so every stack names its host.
-     - A script Terry runs, on the model of D111's, removes swimcoach's `agentbox` record from his
-       real `hosts.json`, tested on a throwaway home, keeping a before-copy and printing counts
-       only.
+     - A script Terry runs, on the model of D111's and D113's, removes swimcoach's `agentbox` record
+       from his real `hosts.json` and **adds swimcoach's entry to his `projects.json`**
+       (`{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone, D54, D91), which the
+       box never needed and a new host does. It is tested on a throwaway home, keeps a before-copy
+       of each file and prints counts only.
      - `agentbox` stays only where it is history, or code that migrates an old box's files
        (install.sh's unit renames); the story's pins name each of its 379 hits in 82 files as kept
        or changed.
@@ -6010,6 +6012,18 @@ load-bearing.
   not in it, because T03-S02 changes the EC2 driver and the lease CLI's sizer, which the box's
   registry rule also reaches; #0297 and #0301 `blocks` it. The plan is #0053's `agentspace-plan`
   block and docs/plans/v1.0.json, and the `v1.0` milestone's cap goes from 20 to 23 hours.
+- **Moved ahead of T03 the same day, on Terry's "Yes please run as early as possible to unblock
+  swimcoach dev"** (1:15pm Eastern by the keeper's clock). #0306 touches a file of every T02 story
+  (the keeper's conformance helpers, the host registry and state.md, the operator's commands and
+  operator.md, a stable alias test file), so its code MUST NOT run beside T02. So:
+  - **Its dev lead starts now, for its pins alone**: the implementer reads and sends its pins, and
+    no file in a worktree is written, until every T02 pull request is merged.
+  - **Its build starts when T02's last pull request merges**, from a worktree made off `main`
+    after it, ahead of T03.
+  - **T03 waits on T04**, since T03-S01 changes the keeper and T03-S02 the sizer and driver, which
+    #0306 also reaches. The board's links say so: #0293 to #0296 `blocks` #0306, and #0306
+    `blocks` #0297 and #0301.
+  - Its turn milestone, `v1.0-T04`, is added once its dev lead is confirmed running.
 - **Saving:** half of each idle host-hour, $0.098 an hour a host (`m9g.large` against
   `m9g.xlarge`, us-east-2).
 
