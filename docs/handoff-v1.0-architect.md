@@ -82,6 +82,10 @@ written by the laptop session that was the architect until then, which is now th
 5. **T01's stories are Python and `box/tests`**: run them on this host with `python3 -m unittest`
    from `git archive` of the head, never from the worktree. `scripts\heavy-gate.ps1` is the
    laptop's.
+   - **The archive MUST be the whole tree, not `box/` alone**: `test_agentspace_install.py` reads
+     `docs/operator.md`, so a `box/`-only archive gives 3 errors and 1 failure. From a full
+     archive of `main` at d1dd94d, `python3 -m unittest discover -s box/tests` ran 323 tests, OK, in
+     73 seconds on this host (architect, 2026-11-30, 10:02am Eastern).
 6. **Review, merge, move to Ready For Review**, then the live checks each card names. The ones on
    this host are yours; the one on the laptop (#0292's run over ItineraryWatch's kept record) is the
    keeper's, at your request.
