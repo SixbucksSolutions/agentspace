@@ -625,6 +625,38 @@ deliberately red tests green.** A dev lead's brief carries these.
 - **The keeper's scheduled task is `agentspace board holder`** (`agentspace-keeper-install`'s
   `TASK_NAME`), and the install's script names it exactly.
 
+**Learned in v1.0-T00c, 2026-11-30, memory in the EC2 console (PR #208, #0287).**
+- **A ruling that asks for a bound MUST name the exact call, flag by flag, and what each flag
+  bounds, on every OS.** D121's "bounded and stated" took three more rulings. Each came from a
+  writer reading the call itself: Windows' download had no timeout, PowerShell 7's `-TimeoutSec`
+  bounds only the connect, and `timeout` without `-k` never kills. **A bound MUST NOT be put on
+  what is unsafe to kill**: a package manager's install is left unbounded, and the docs say why.
+- **A remembered claim about a tool is settled by reading its metadata once** (`Get-Command`'s
+  parameter names and aliases), never by building on it. The read prints names, never a path.
+- **`[control]` is a tag that proves nothing.** A plant table MUST be checked rule by rule against
+  the code: for each rule, which line would a plant break? Nine Windows rules had only control
+  cases until the review.
+- **A stand-in prints to the stream the real program prints to** (already a slip). A Windows helper
+  that passes output through MUST be checked against Linux's `>/dev/null 2>&1`, since a stand-in
+  printing only to stdout hid the ctl's stderr.
+- **A failure under load needs a reason before it is waved through.** Shown on `main`'s archive,
+  or 5/5 alone with no file of the diff in its crate, then carded (#0288, #0289).
+- **A test MUST NOT reach the laptop's real services.** A function that calls `Get-Service` by name
+  is run with stand-ins and a service name no machine has, so a missing stand-in fails loudly.
+- **A tool's location is never printed**, and `command -v` is the same as `where` (AGENTS.md):
+  a subagent's `command -v shellcheck` put the profile path in its transcript.
+- **The architect MUST NOT read the installed programs' bytes** to confirm a build (AGENTS.md,
+  Terry's real files). It did, once, for the embedded role statement. The dist's bytes and the
+  installed program's help, equal to the dist's, are enough.
+- **A stopped host's stack is updated by executing its reviewed change set**, since `deploy` runs
+  `sync`, which needs the host running. The next `deploy` is empty.
+- **A host's `timeout` may be uutils', not GNU's** (Ubuntu 26.04); check its exit codes on the
+  host before relying on them (124, 137, 0 were the same).
+- **A tasking says the subagent's final message is its report**: a subagent can't write a report
+  file under this harness.
+- **A story that rules a bound mid-turn SHOULD plan one fixer pass for it.** T00c ran five fixers
+  in sequence on shared files and needed 3.5 hours against a cap of 3.
+
 ## Live checks on Terry's laptop and the box
 
 **A live check runs on Terry's real setup, so it reads and writes only what its card names**
