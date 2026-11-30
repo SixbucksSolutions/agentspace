@@ -183,7 +183,8 @@ run's.
 ([docs/state.md](state.md#the-keepers-files)).** A replace whose rename finds the file in use,
 held by another process without sharing delete or with its deletion pending, is tried again every
 50 milliseconds and stops within 5 seconds; any other failure fails it at once. Each failure names
-its Windows error code ([state.md, Replacing a file](state.md#replacing-a-file)).
+its Windows error code, except `a folder is where the file belongs`, the one failure that carries
+no code ([state.md, Replacing a file](state.md#replacing-a-file)).
 
 **One of each of these files serves every host:** `board-holder.log`, the launch files, the two
 locks and the launcher's error log. A launch request names the log of the host it starts a holder

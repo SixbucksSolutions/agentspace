@@ -356,8 +356,10 @@ these, and retries them within the bounds above:
 - **From the POSIX rename:** a sharing violation (Windows error 32) or a lock violation (33), which
   is another process holding the file, or its folder, without sharing delete; and **access denied
   (5) when the file exists, is a regular file (not a folder or a link) and is not read-only.** The
-  last is a file whose deletion is pending: it was deleted while another process still had it
-  open, it stays in its folder until that process lets go, and the rename is refused until then.
+  last is taken to be a file whose deletion is pending: it was deleted while another process still
+  had it open, it stays in its folder until that process lets go, and the rename is refused until
+  then. An access-control refusal reads the same, so it is taken for one too: it is waited on for
+  the writer's bounds, and then fails with `the file stayed in use: Windows error 5`.
   The writer MUST tell it from a read-only file by the file's attributes, read without opening the
   file (from its folder's entry, `FindFirstFileW`), since a file whose deletion is pending cannot
   be opened. **Access denied on a read-only file, a folder, a link or a missing file is a real
@@ -365,8 +367,10 @@ these, and retries them within the bounds above:
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
   classic rename semantics report a held file as any of the three.
 
-**Every other failure of the rename MUST fail at once, with its code.** `write_atomically` names the
-code in its error, so that a failure seen in a log says which it was:
+**Every other failure of the rename MUST fail at once, and carries its code in the error of every
+writer that has no text of its own; the lease state file's writer and the host registry's keep their
+own text, with no code (below).** `write_atomically` names the code in its error, so that a failure
+seen in a log says which it was:
 - **Retried until the wait ran out:** `the file stayed in use: Windows error <n>`, `<n>` being the
   last try's code.
 - **Failed at once:** `the file could not be replaced: Windows error <n>`.

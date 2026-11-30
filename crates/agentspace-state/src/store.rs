@@ -218,10 +218,10 @@ fn create_temp(state_dir: &Path) -> Option<(PathBuf, File)> {
 /// flushed to the disk, and are moved over `leases.json` in one rename (on Windows a POSIX rename
 /// through the temporary file's handle; see `sys::replace`). A rename that fails because the file
 /// is in use (another process holds it without sharing delete, or its deletion is pending) is
-/// tried again for up to 10 seconds, within the time the caller holds the lock. The temporary file is deleted if anything fails before the move, and a failed
-/// rename leaves none either. A change that would not validate, or that repeats an ID, is refused
-/// before anything is written. `held` is the proof that the caller holds the lock; it is not
-/// checked against the folder.
+/// tried again for up to 10 seconds, within the time the caller holds the lock. The temporary
+/// file is deleted if anything fails before the move, and a failed rename leaves none either. A
+/// change that would not validate, or that repeats an ID, is refused before anything is written.
+/// `held` is the proof that the caller holds the lock; it is not checked against the folder.
 pub fn write(state_dir: &Path, file: &StateFile, held: &LockGuard) -> Result<(), StoreError> {
     write_with(state_dir, file, held, CONTRACT)
 }
