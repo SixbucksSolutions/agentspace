@@ -5759,6 +5759,17 @@ keywords; the capitals are load-bearing.
     wait. operator.md MUST state the bounded parts (600 + 300 + 120 seconds), say that the
     package install is left unbounded and why, and give the install's time as the live check
     measures it.
+  - **Ruled at 4:45am on the docs fixer's two findings.** **Linux's ctl limit MUST be
+    `timeout -k 10 120`**, so a ctl that ignores TERM is killed 10 seconds later, and 130 seconds
+    is the bound operator.md states. **On Windows, `-TimeoutSec 600` stays, and
+    `-OperationTimeoutSeconds 60` is added only when `$PSVersionTable.PSVersion.Major` is 7 or
+    more**, splatted so the 5.1 parse and run both hold. From PowerShell 7.4, `-TimeoutSec` is
+    believed to be an alias of `-ConnectionTimeoutSeconds`, which bounds the connect and not the
+    body. That belief MUST be checked once on the laptop's PowerShell 7 by reading
+    `Invoke-WebRequest`'s parameter metadata (names and aliases only, never a path) before the
+    runner starts. operator.md MUST state what each OS bounds: on Linux the whole download at 600
+    seconds; on Windows the connect at 600 and any stall at 60, not the whole body. A slow but
+    steady download still finishes, and that is accepted. No wall-clock runspace is built.
 - **The idle plant is 3 CPU-seconds a check, on both OSes, and the live stop is 4** (C-IDLE-CPU),
   stricter than P3's "near 6". A live reading of 4 or more stops the story before the threshold
   is touched.
