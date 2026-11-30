@@ -1783,6 +1783,17 @@ command -p stat "$@"
 exit $?
 """
 
+# The one stand-in for chmod, put first on PATH only where a case needs the in-place chmod of a
+# listed file to fail, which the real chmod does not do on a file the test owns. It takes `0600
+# <path>` alone, refuses a path outside the swap root, prints on stderr as the real chmod does, and
+# fails with the status in `chmod-exit`.
+SW_CHMOD_STANDIN = SW_HEAD + r"""record chmod "$@"
+if [ $# -ne 2 ] || [ "$1" != 0600 ]; then echo "chmod: the stand-in takes 0600 <path> alone" >&2; exit 2; fi
+if ! inside "$2"; then echo "chmod: cannot access '$2': Permission denied" >&2; exit 1; fi
+echo "chmod: changing permissions of '$2': Operation not permitted" >&2
+exit "$(cat "$d/chmod-exit")"
+"""
+
 
 class SwapBase(unittest.TestCase):
     """A throwaway tree: the script and the two files it stages, the stand-ins, the swap root with
@@ -1837,6 +1848,11 @@ class SwapBase(unittest.TestCase):
     def stat_standin(self):
         """Puts the stat stand-in first on PATH: files read as owned by root (R3, A2)."""
         self.put_program("stat", SW_STAT_STANDIN)
+
+    def chmod_standin(self, status):
+        """Puts the chmod stand-in first on PATH: it fails with this status."""
+        self.put_program("chmod", SW_CHMOD_STANDIN)
+        self.stub_file("chmod-exit", "%d\n" % status)
 
     def stub_file(self, name, data=""):
         with open(os.path.join(self.stubs, name), "w") as fh:
@@ -2464,6 +2480,11 @@ class SwapFailures(SwapBase):
         # Plants: S-DFSHAPE, S-EXIT, S-STREAM.
         self.df_shape("1234567890123456789 5\n", "1234567890123456789 5")
 
+    def test_a_df_number_of_16_digits_is_warned(self):
+        # Plant: S-DFBOUND (the digit bound back to 18, where need * 100 can overflow). A 16-digit
+        # field MUST be read as no number, so the line is df's unexpected shape.
+        self.df_shape("1234567890123456 5\n", "1234567890123456 5")
+
     def test_a_failed_swapoff_leaves_the_file_on(self):
         # Plants: S-SWAPOFF, S-RC-SWAPOFF, S-EXIT, S-STREAM.
         self.put_swapfile(size=GIB)
@@ -2538,6 +2559,15 @@ class SwapFailures(SwapBase):
         self.assertEqual(self.outcome(), self.warned(
             "chmod exited 1 on /swapfile",
             SW_READINGS + [CALL_SW_DF] + sw_making(self.swapfile)[:2]))
+
+    def test_an_in_place_chmod_that_fails_is_warned(self):
+        # Plant: S-CHMODFAIL (the in-place chmod's status test dropped). The file is listed at the
+        # pin with mode 0644, so only the readings and the chmod run; the stand-in chmod fails.
+        self.already_there()
+        os.chmod(self.swapfile, 0o644)
+        self.chmod_standin(4)
+        self.assertEqual(self.outcome(), self.warned(
+            "chmod exited 4 on /swapfile", SW_READINGS + [("chmod", "0600", self.swapfile)]))
 
     def test_a_mkswap_that_fails_is_warned(self):
         # Plants: S-RC-MKSWAP, S-EXIT, S-STREAM.
@@ -2635,6 +2665,16 @@ class SwapFailures(SwapBase):
     def test_a_file_gone_after_the_step_reads_missing(self):
         # Plants: S-CHECK, S-EXIT, S-STREAM.
         self.stub_file("swapon-removes-file")
+        self.assertEqual(self.outcome(), self.warned(
+            "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was "
+            "expected", self.fresh_calls(check=False)))
+
+    def test_a_stat_that_fails_after_the_step_reads_missing(self):
+        # Plant: S-AFTER-STAT (the after-check's `|| size=missing` fallback dropped). On a host
+        # with no file, the only size read is the one after the step, and it fails while the file
+        # is there and listed.
+        self.stat_standin()
+        self.stub_file("stat-exit", "3\n")
         self.assertEqual(self.outcome(), self.warned(
             "after the step, /swapfile is 'missing listed' where '2147483648 600 listed' was "
             "expected", self.fresh_calls(check=False)))

@@ -450,7 +450,7 @@ install_swap() {
     fi
     df_line=${df_out##*$'\n'}
     total=0
-    if [[ $df_line =~ ^[[:space:]]*([0-9]{1,18})[[:space:]]+([0-9]{1,18})[[:space:]]*$ ]]; then
+    if [[ $df_line =~ ^[[:space:]]*([0-9]{1,15})[[:space:]]+([0-9]{1,15})[[:space:]]*$ ]]; then
       used=$((10#${BASH_REMATCH[1]}))
       avail=$((10#${BASH_REMATCH[2]}))
       total=$((used + avail))
