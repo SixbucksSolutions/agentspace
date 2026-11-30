@@ -207,8 +207,8 @@ install_cloudwatch() {
   # The three readings, each taken every time, in this order.
   found=$(cloudwatch_package)
   if cmp -s "$cloudwatch_record" "$config"; then applied=yes; fi
-  if ! systemctl is-enabled --quiet "$cloudwatch_unit"; then running=no; fi
-  if ! systemctl is-active --quiet "$cloudwatch_unit"; then running=no; fi
+  if ! systemctl is-enabled --quiet "$cloudwatch_unit" 2>/dev/null; then running=no; fi
+  if ! systemctl is-active --quiet "$cloudwatch_unit" 2>/dev/null; then running=no; fi
   if [ "$found" = "$pinned" ]; then
     if [ "$applied" = yes ] && [ "$running" = yes ]; then
       echo "Installed: CloudWatch agent $cloudwatch_version sends memory and disk to CWAgent every 60 seconds (already there)"
@@ -230,7 +230,7 @@ install_cloudwatch() {
         ;;
     esac
     url=$cloudwatch_base/ubuntu/$arch/$cloudwatch_version/amazon-cloudwatch-agent.deb
-    cloudwatch_dir=$(mktemp -d) || rc=$?
+    cloudwatch_dir=$(mktemp -d 2>/dev/null) || rc=$?
     if [ "$rc" -ne 0 ]; then
       cloudwatch_dir=""
       cloudwatch_warn "$url could not be downloaded (mktemp exited $rc)"

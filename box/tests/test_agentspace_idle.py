@@ -114,13 +114,19 @@ echo "$*" >> "$d/calls"
 case "$1" in
   is-active)
     shift
+    quiet=0
+    for a in "$@"; do
+      case "$a" in --quiet | -q) quiet=1 ;; esac
+    done
     for a in "$@"; do
       case "$a" in -*) continue ;; esac
       if [ -s "$d/procs" ] && grep -Eq -- "${a%.service}" "$d/procs"; then
-        echo active; exit 0
+        [ "$quiet" = 1 ] || echo active
+        exit 0
       fi
     done
-    echo inactive; exit 3 ;;
+    [ "$quiet" = 1 ] || echo inactive
+    exit 3 ;;
 esac
 exit 0
 """
@@ -795,9 +801,9 @@ class CloudWatchAgentOnly(IdleCheckBase):
 
     @staticmethod
     def check_lines(out):
-        """The check's own lines: the stub systemctl answers `is-active --quiet` with a line that
-        the real one, being quiet, does not print, so that line is dropped."""
-        return [ln for ln in out.splitlines() if ln not in ("active", "inactive")]
+        """The check's lines, every one: the stub systemctl prints nothing under --quiet, as the
+        real one does, so nothing is filtered."""
+        return out.splitlines()
 
     def test_agent_alone_past_the_limit_powers_off(self):
         # Plants: I-CONF (BUSY_CPU_SECONDS lowered to 3), I-AGENT (the agent counted as a session).

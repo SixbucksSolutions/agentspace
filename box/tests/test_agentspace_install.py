@@ -669,7 +669,10 @@ if [ -e "$d/installed" ]; then cat "$d/installed"; exit 0; fi
 echo "dpkg-query: no packages found matching amazon-cloudwatch-agent" >&2
 exit 1
 """,
-    # Copies `package` to the file after -o, or fails with `curl-exit` as curl does.
+    # Copies `package` to the file after -o, or fails with `curl-exit` as curl does. It writes only
+    # inside the case's temp folder (`tmp-root`): any other file is refused as curl refuses a file
+    # it cannot write (exit 23), so a planted step that lost its folder writes nothing outside the
+    # case's tree.
     "curl": r"""record curl "$@"
 out=""
 while [ $# -gt 0 ]; do
@@ -680,6 +683,10 @@ if [ -e "$d/curl-exit" ]; then
   echo "curl: (22) The requested URL returned error: 404" >&2
   exit "$(cat "$d/curl-exit")"
 fi
+case "$out" in
+  "$(cat "$d/tmp-root")"/*) ;;
+  *) echo "curl: (23) Failure writing output to destination" >&2; exit 23 ;;
+esac
 cp "$d/package" "$out"
 """,
     # Prints the folder's `sha256` as the file's hash, and keeps the bytes it was given.
@@ -785,6 +792,9 @@ class CloudWatchBase(unittest.TestCase):
         self.stub_file("package", self.package)
         self.set_arch("arm64")
         self.stub_file("apt-installs", CW_DEB_VERSION + "\n")
+        self.stub_file("tmp-root", self.tmp)
+        # The folder TMPDIR names for the run: the case's temp folder unless a case names another.
+        self.tmpdir = self.tmp
 
     # Scenario helpers.
     def stub_file(self, name, data):
@@ -828,7 +838,7 @@ class CloudWatchBase(unittest.TestCase):
         env = {
             "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
             "HOME": self.home,
-            "TMPDIR": self.tmp,
+            "TMPDIR": self.tmpdir,
             "LC_ALL": "C",
             "AGENTSPACE_INSTALL_ONLY": only,
             "AGENTSPACE_CLOUDWATCH_RECORD": self.record,
@@ -1177,6 +1187,28 @@ class CloudWatchFailures(CloudWatchBase):
         self.stub_file("ctl-exit", "1\n")
         self.step()
         self.assertEqual(self.read_record(), old)
+
+    def test_a_temp_folder_that_cannot_be_made_is_warned_and_fetches_nothing(self):
+        # Plant: L-MKTEMP (mktemp's status not checked, so the step goes on to fetch into no
+        # folder). TMPDIR names a folder that is not there, so mktemp -d exits 1.
+        self.tmpdir = os.path.join(self.root, "no-such-folder")
+        self.assertEqual(self.outcome(),
+                         ("", [cw_warning("%s could not be downloaded (mktemp exited 1)"
+                                          % cw_url("arm64"))],
+                          READINGS + [CALL_ARCH]))
+
+    def test_a_record_that_cannot_be_written_is_warned(self):
+        # Plant: L-RECORD-RC (install's status not checked, so the step reports installed with no
+        # record). The record's folder would be under a regular file, so install -D exits 1.
+        blocker = os.path.join(self.root, "blocker")
+        with open(blocker, "w") as fh:
+            fh.write("A regular file where the record's folder would be\n")
+        self.record = os.path.join(blocker, "agentspace", "cloudwatch-agent.json")
+        got = self.outcome()
+        deb = self.downloaded()
+        self.assertEqual(got, ("", [cw_warning("/etc/agentspace/cloudwatch-agent.json could not "
+                                               "be written (install exited 1)")],
+                               self.fresh_calls("arm64", deb)[:-3]))
 
     def test_a_package_not_as_pinned_after_the_install_is_warned(self):
         # Plants: L-CHECK (no check after the install), L-EXIT.

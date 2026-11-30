@@ -703,10 +703,13 @@ memory, so each host runs the Amazon CloudWatch agent, which publishes from insi
 - **How long it can hold `sync`**: `sync` has no time limit of its own, so the step bounds what it
   can stop safely (D121, as amended). On Linux the whole download is limited to 600 seconds, the
   wait for dpkg's lock to 300, and the agent's control tool's apply to 130
-  (`timeout -k 10 120`): 1,030 seconds at most. On Windows the download's connect is limited to
-  600 seconds and, under PowerShell 7, any stall to 60, not the whole body, so a slow but steady
-  download finishes, and that is accepted; the control tool's apply is limited to 120, and a
-  stopped control tool is given up to 10 seconds to end. The package's install itself is never
+  (`timeout -k 10 120`): 1,030 seconds at most for the bounded parts, plus the package's install,
+  which is not bounded. On Windows the download's connect is limited to 600 seconds and, under
+  PowerShell 7, any stall to 60, not the whole body, so a slow but steady download finishes, and
+  that is accepted; the control tool's apply is limited to 120, a stopped control tool is given up
+  to 10 seconds to end, and the service is then waited for up to 30 seconds to read `Running`:
+  about 760 seconds for the bounded parts, plus the download's steady transfer and the package's
+  install. The control tool's own output is dropped on both. The package's install itself is never
   stopped, since a killed dpkg leaves the package database half-configured and killing `msiexec`
   does not stop Windows Installer's install, so it takes as long as it takes; the architect's live
   check measures it ([operator.md, sync](docs/operator.md#sync)).

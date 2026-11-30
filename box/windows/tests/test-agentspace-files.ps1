@@ -49,7 +49,15 @@
 #   asserted exactly from the parse tree ([W-NOTIMEOUT], [W-NOSTALL], [W-STALLALWAYS]), the ctl waited for at most 120
 #   seconds and stopped with its children past it (the limit passed as a parameter, so a case runs in seconds), and msiexec's wait with no limit, each shown on a plant. The taskkill
 #   that stops it, from install.ps1's parse tree: taskkill.exe by its path in the System folder, called once by
-#   & $taskkill /T /F /PID $process.Id, and named by no other code ([W-TASKKILL-BARE], [W-TASKKILL-PID]).
+#   & $taskkill /T /F /PID $process.Id, and named by no other code ([W-TASKKILL-BARE], [W-TASKKILL-PID]). The review's
+#   rulings (D121, as amended at the review): the ctl's stdout and stderr drained to nothing, shown by a ctl stand-in that
+#   writes on both streams when it fails ([W-PASSTHROUGH]); the service waited for at most 30 seconds to read Running
+#   after the ctl, by exactly $service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds)) on the
+#   object the Get-Service stand-in returns, whose WaitForStatus each case controls and records in bin\waits.txt, the
+#   limit passed as a parameter so a case runs in seconds and the constant 30 asserted from the parse tree ([W-NOWAIT],
+#   [W-WAITFOREVER], [W-WAITCATCH], [W-WAITSECS]); and a plant for each rule a [control] case alone had covered.
+#   These cases run under Windows PowerShell 5.1, not 7, since 7's Invoke-WebRequest refuses a file: URI: the 7-only
+#   -OperationTimeoutSeconds branch is shown by its text alone, and the first Windows host runs it (D120, D121).
 # The script's folder is -ScriptDir (default: box/windows beside this folder).
 param([string]$ScriptDir = '', [string]$Only = '')
 
@@ -226,7 +234,7 @@ function Assert-WtPinRefused {
 $cwNames = @('CloudWatchAgentVersion', 'CloudWatchAgentMsiSha256', 'CloudWatchAgentBase')
 $cwFunction = 'Install-AgentspaceCloudWatchAgent'
 $cwHelpers = @('Install-AgentspaceCloudWatchAgent', 'Get-AgentspaceCloudWatchState', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceProgramLimited', 'ConvertTo-AgentspaceArgument', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceFile', 'Write-AgentspaceOut', 'Write-AgentspaceError')
-$cwCallArgs = '$CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot ''cloudwatch-agent.json'') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds'
+$cwCallArgs = '$CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot ''cloudwatch-agent.json'') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds'
 $cwWarningBody = '{ Write-AgentspaceError (''install.ps1: warning: the CloudWatch agent was not set up: '' + $_.Exception.Message + ''; memory is not reported, the host is usable, and the next sync tries again'') }'
 $cwRuns = @{}
 # The service name every run case passes in place of install.ps1's $cloudWatchService (AmazonCloudWatchAgent): a
@@ -258,17 +266,31 @@ function Get-WtCwStepCalls {
   return @($def[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq $Command }, $true) | ForEach-Object { $_.Extent.Text -replace "`r`n", "`n" })
 }
 
-# The ctl's limit as install.ps1 holds it: $cloudWatchCtlLimitSeconds assigned once, at the top level, one integer.
-function Get-WtCwCtlLimit {
-  param([Parameter(Mandatory)]$Ast)
-  $all = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ieq 'cloudWatchCtlLimitSeconds' }, $true))
-  if ($all.Count -ne 1) { throw ('install.ps1 MUST assign $cloudWatchCtlLimitSeconds exactly once, and assigns it {0} times' -f $all.Count) }
-  if (@($Ast.EndBlock.Statements) -notcontains $all[0]) { throw '$cloudWatchCtlLimitSeconds MUST be assigned at the top level' }
+# A limit as install.ps1 holds it: the variable assigned once, at the top level, one integer.
+function Get-WtCwTopInt {
+  param([Parameter(Mandatory)]$Ast, [Parameter(Mandatory)][string]$Variable)
+  $all = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ieq $Variable }, $true))
+  if ($all.Count -ne 1) { throw ('install.ps1 MUST assign ${0} exactly once, and assigns it {1} times' -f $Variable, $all.Count) }
+  if (@($Ast.EndBlock.Statements) -notcontains $all[0]) { throw ('${0} MUST be assigned at the top level' -f $Variable) }
   $right = $all[0].Right
   if (-not ($right -is [System.Management.Automation.Language.CommandExpressionAst] -and $right.Expression -is [System.Management.Automation.Language.ConstantExpressionAst] -and $right.Expression.Value -is [int])) {
-    throw ('$cloudWatchCtlLimitSeconds MUST be assigned one integer, and is assigned {0}' -f $right.Extent.Text)
+    throw ('${0} MUST be assigned one integer, and is assigned {1}' -f $Variable, $right.Extent.Text)
   }
   return [int]$right.Expression.Value
+}
+
+# The ctl's limit as install.ps1 holds it: $cloudWatchCtlLimitSeconds.
+function Get-WtCwCtlLimit { param([Parameter(Mandatory)]$Ast) return (Get-WtCwTopInt -Ast $Ast -Variable 'cloudWatchCtlLimitSeconds') }
+
+# The service's wait as install.ps1 holds it: $cloudWatchServiceWaitSeconds.
+function Get-WtCwServiceWait { param([Parameter(Mandatory)]$Ast) return (Get-WtCwTopInt -Ast $Ast -Variable 'cloudWatchServiceWaitSeconds') }
+
+# The step's waits for the service, each as its extent text: every call of a method named WaitForStatus in the function.
+function Get-WtCwWaitCalls {
+  param([Parameter(Mandatory)]$Ast)
+  $def = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq $cwFunction }, $true))
+  if ($def.Count -ne 1) { throw ('install.ps1 MUST define {0} exactly once, and defines it {1} times' -f $cwFunction, $def.Count) }
+  return @($def[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.Member.Value -ieq 'WaitForStatus' }, $true) | ForEach-Object { $_.Extent.Text })
 }
 
 # The taskkill lines of Invoke-AgentspaceProgramLimited (D121), found from the script's parse tree and tokens and never by
@@ -442,7 +464,8 @@ function Get-WtCwDriver {
     ('$cloudWatchCtl = ' + (Format-WtCwLiteral $Case.Ctl)),
     ('$cloudWatchVersionFile = ' + (Format-WtCwLiteral $Case.VersionFile)),
     ('$cloudWatchService = ' + (Format-WtCwLiteral $Case.Service)),
-    ('$cloudWatchCtlLimitSeconds = ' + [int]$Case.CtlLimit)
+    ('$cloudWatchCtlLimitSeconds = ' + [int]$Case.CtlLimit),
+    ('$cloudWatchServiceWaitSeconds = ' + [int]$Case.ServiceWait)
   )
   $standIns = @'
 function Get-Service {
@@ -452,7 +475,27 @@ function Get-Service {
     if ($Name -cne __SERVICE__) { return $null }
     $statusFile = Join-Path $bin 'service-status.txt'
     if (-not (Test-Path -LiteralPath $statusFile)) { return $null }
-    return [pscustomobject]@{ Name = $Name; Status = [IO.File]::ReadAllText($statusFile).Trim(); StartType = [IO.File]::ReadAllText((Join-Path $bin 'service-start.txt')).Trim() }
+    $service = [pscustomobject]@{ Name = $Name; Status = [IO.File]::ReadAllText($statusFile).Trim(); StartType = [IO.File]::ReadAllText((Join-Path $bin 'service-start.txt')).Trim() }
+    # WaitForStatus as ServiceController's: it records its call in waits.txt, returns at once when the status is the one
+    # asked for, makes it so when the case says the service gets there, and otherwise waits out its timeout and throws.
+    # With no timeout it waits 25 seconds, longer than any case's limit, as the real one would wait for ever.
+    $wait = {
+        param($Status, $Timeout)
+        $bin = __BIN__
+        $limit = 'none'
+        if ($null -ne $Timeout) { $limit = [string]([TimeSpan]$Timeout).TotalSeconds }
+        [IO.File]::AppendAllText((Join-Path $bin 'waits.txt'), ('WaitForStatus ' + $Status + ' ' + $limit + "`r`n"))
+        $statusFile = Join-Path $bin 'service-status.txt'
+        if ([IO.File]::ReadAllText($statusFile).Trim() -ceq [string]$Status) { return }
+        if (Test-Path -LiteralPath (Join-Path $bin 'service-gets-there.txt')) {
+            [IO.File]::WriteAllText($statusFile, ([string]$Status + "`r`n"))
+            return
+        }
+        if ($null -eq $Timeout) { Start-Sleep -Seconds 25 } else { Start-Sleep -Milliseconds ([int]([TimeSpan]$Timeout).TotalMilliseconds) }
+        throw 'Time out has expired and the operation has not been completed.'
+    }
+    $service | Add-Member -MemberType ScriptMethod -Name WaitForStatus -Value $wait
+    return $service
 }
 function Set-Service {
     [CmdletBinding()]
@@ -516,11 +559,14 @@ function Get-WtCwDriverService {
 #   Installed ($null or a version), Service ($null or @{ Status; Start }), Record ('none', 'same', 'different'),
 #   Asset ('stand-in' or 'none'), Hash ('asset' or 'pinned'), MsiExit, CtlExit, MsiInstalls (the version the
 #   MSI leaves; the pinned one by default), MsiStart, CtlStarts, SetServiceFails, NoConfig, CtlHangs (the ctl stand-in waits 15 seconds before it applies),
-#   CtlLimit (the seconds the step waits for the ctl: install.ps1's own constant unless the case gives one).
+#   CtlLimit (the seconds the step waits for the ctl: install.ps1's own constant unless the case gives one),
+#   ServiceWait (the seconds the step waits for the service to read Running: install.ps1's own constant unless the case
+#   gives one), CtlLeavesStarting (the ctl leaves the service StartPending, not Running) and ServiceGetsThere (the
+#   service reads Running once it is waited for).
 # A run is made once however many cases read it.
 function Get-WtCwRun {
   param([hashtable]$State = @{})
-  $o = @{ Installed = $null; Service = $null; Record = 'none'; Asset = 'stand-in'; Hash = 'asset'; MsiExit = 0; CtlExit = 0; MsiInstalls = $null; MsiStart = 'Automatic'; CtlStarts = $true; SetServiceFails = $false; NoConfig = $false; CtlHangs = $false; CtlLimit = $null }
+  $o = @{ Installed = $null; Service = $null; Record = 'none'; Asset = 'stand-in'; Hash = 'asset'; MsiExit = 0; CtlExit = 0; MsiInstalls = $null; MsiStart = 'Automatic'; CtlStarts = $true; SetServiceFails = $false; NoConfig = $false; CtlHangs = $false; CtlLimit = $null; ServiceWait = $null; CtlLeavesStarting = $false; ServiceGetsThere = $false }
   foreach ($k in $State.Keys) { $o[$k] = $State[$k] }
   $key = (($o.Keys | Sort-Object | ForEach-Object { '{0}={1}' -f $_, ($o[$_] | ConvertTo-Json -Compress -Depth 3) }) -join ';')
   if ($cwRuns.ContainsKey($key)) { return $cwRuns[$key] }
@@ -530,6 +576,7 @@ function Get-WtCwRun {
   $pinned = Get-WtPinConstant -Ast $ast -Name 'install.ps1' -Variable 'CloudWatchAgentMsiSha256'
   if ($o.Installed -eq '*') { $o.Installed = $version }
   if ($null -eq $o.CtlLimit) { $o.CtlLimit = Get-WtCwCtlLimit -Ast $ast }
+  if ($null -eq $o.ServiceWait) { $o.ServiceWait = Get-WtCwServiceWait -Ast $ast }
   $dir = New-WtCase -TestHome $testHome
   $c = [pscustomobject]@{
     Dir = $dir
@@ -554,6 +601,7 @@ function Get-WtCwRun {
     Msiexec = $null
     CtlRunner = $null
     CtlLimit = $o.CtlLimit
+    ServiceWait = $o.ServiceWait
     Seconds = 0.0
     Result = $null
   }
@@ -613,12 +661,17 @@ function Get-WtCwRun {
     ">`"%~dp0ctl-finished.txt`" echo finished`r`n" +
     "if not `"%CODE%`"==`"0`" goto failed`r`n" +
     "if exist `"%~dp0ctl-no-start.txt`" goto done`r`n" +
+    "if exist `"%~dp0ctl-leaves-starting.txt`" goto starting`r`n" +
     ">`"%~dp0service-status.txt`" echo Running`r`n" +
+    "goto done`r`n" +
+    ":starting`r`n" +
+    ">`"%~dp0service-status.txt`" echo StartPending`r`n" +
     ":done`r`n" +
     "echo amazon-cloudwatch-agent-ctl: configuration applied`r`n" +
     "exit /b 0`r`n" +
     ":failed`r`n" +
     "echo amazon-cloudwatch-agent-ctl: configuration not applied`r`n" +
+    "1>&2 echo amazon-cloudwatch-agent-ctl: error: the configuration could not be applied`r`n" +
     "exit /b %CODE%`r`n"
   Write-WtText -TestHome $testHome -Path $c.Msiexec -Text $msiexecCmd
   Write-WtText -TestHome $testHome -Path $c.CtlRunner -Text $ctlCmd
@@ -630,6 +683,8 @@ function Get-WtCwRun {
   if ($o.CtlHangs) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'ctl-hangs.txt') -Text 'x' }
   if (-not $o.CtlStarts) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'ctl-no-start.txt') -Text 'x' }
   if ($o.SetServiceFails) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'set-service-fails.txt') -Text 'x' }
+  if ($o.CtlLeavesStarting) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'ctl-leaves-starting.txt') -Text 'x' }
+  if ($o.ServiceGetsThere) { Write-WtText -TestHome $testHome -Path (Join-Path $c.Bin 'service-gets-there.txt') -Text 'x' }
 
   Write-WtText -TestHome $testHome -Path $c.Driver -Text (Get-WtCwDriver -Ast $ast -Case $c)
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $testHome -Override @{ TMP = $c.Tmp; TEMP = $c.Tmp }
@@ -645,6 +700,14 @@ function Get-WtCwRun {
 function Get-WtCwCalls {
   param([Parameter(Mandatory)]$Run)
   $p = Join-Path $Run.Bin 'calls.txt'
+  if (-not (Test-Path -LiteralPath $p)) { return @() }
+  return @(Get-WtLines -Text (Read-WtText -Path $p) | ForEach-Object { $_.Trim() })
+}
+
+# The waits for the service the Get-Service stand-in recorded, in order, each trimmed.
+function Get-WtCwWaits {
+  param([Parameter(Mandatory)]$Run)
+  $p = Join-Path $Run.Bin 'waits.txt'
   if (-not (Test-Path -LiteralPath $p)) { return @() }
   return @(Get-WtLines -Text (Read-WtText -Path $p) | ForEach-Object { $_.Trim() })
 }
@@ -1036,24 +1099,27 @@ try {
     }
     foreach ($k in $want.Keys) { Assert-WtEqual (Get-WtPinConstant -Ast $ast -Name 'install.ps1' -Variable $k) $want[$k] ('install.ps1''s ${0}' -f $k) }
   }
-  Test-WtCase 'CloudWatch (pin) [control]: Install-AgentspaceCloudWatchAgent names no URL, program or path of its own, so the run cases reach only their stand-ins' {
+  Test-WtCase 'CloudWatch (pin) [W-OWNPATH]: Install-AgentspaceCloudWatchAgent names no URL, program, path or service of its own, so the run cases reach only their stand-ins' {
     $ft = Get-WtFunctionText -Ast (Get-WtScriptAst -Name 'install.ps1') -Name 'install.ps1' -Function $cwFunction
     Assert-Wt (-not ($ft -match '(?i)https?:')) 'The function MUST take the base URL as a parameter and hold no URL of its own'
     Assert-Wt (-not ($ft -match '(?i)msiexec\.exe')) 'The function MUST take msiexec''s path as a parameter'
     Assert-Wt (-not ($ft -match '(?i)powershell\.exe|pwsh\.exe')) 'The function MUST take the ctl runner''s path as a parameter'
-    Assert-Wt (-not ($ft -match '(?i)Program Files|ProgramData|System32')) 'The function MUST take every path as a parameter'
+    Assert-Wt (-not ($ft -match '(?i)Program Files|ProgramData|System32|amazon-cloudwatch-agent-ctl\.ps1|\\CWAGENT_VERSION')) 'The function MUST take every path as a parameter'
+    Assert-Wt (-not ($ft -match '(?i)AmazonCloudWatchAgent')) 'The function MUST take the service''s name as a parameter'
     Assert-Wt (-not ($ft -match '(?i)latest')) 'The function MUST NOT name a latest path'
   }
-  Test-WtCase 'CloudWatch (call) [control]: install.ps1 calls the step once, with its constants and the paths it holds, after step 9 and before the patch run' {
+  Test-WtCase 'CloudWatch (call) [W-CALLARGS]: install.ps1 calls the step once, by its exact 12 arguments: its constants, the paths it holds, the ctl''s limit and the service''s wait' {
+    $call = Get-WtCwCall -Ast (Get-WtScriptAst -Name 'install.ps1')
+    Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $cwCallArgs 'install.ps1''s call'
+  }
+  Test-WtCase 'CloudWatch (call) [W-PLACE]: the step''s one call comes after step 9''s SSH step and before this boot''s patch run is started' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $call = Get-WtCwCall -Ast $ast
-    Assert-WtEqual ((@($call.CommandElements | Select-Object -Skip 1) | ForEach-Object { $_.Extent.Text }) -join ' ') $cwCallArgs 'install.ps1''s call'
-    $text = Read-WtScriptText 'install.ps1'
+    $text = (Read-WtScriptText 'install.ps1')
     $ssh = $text.IndexOf('Install-AgentspaceSshdConfig $hostSshdConfig', [StringComparison]::Ordinal)
     $at = $call.Extent.StartOffset
     $patch = $text.IndexOf('Start-ScheduledTask', [StringComparison]::Ordinal)
-    Assert-Wt ($ssh -ge 0 -and $ssh -lt $at) 'The step MUST come after the SSH steps'
-    Assert-Wt ($patch -gt $at) 'The step MUST come before this boot''s patch run is started'
+    Assert-Wt ($ssh -ge 0 -and $ssh -lt $at -and $patch -gt $at) ('The step MUST come after the SSH step and before the patch run is started: SSH step at {0}, the step at {1}, the patch run at {2}' -f $ssh, $at, $patch)
   }
   # D121's amended download, from the parse tree (Get-WtCwDownloadProblems): the base call 5.1 makes, the key PowerShell 7
   # adds, and the condition that keeps it from 5.1.
@@ -1101,6 +1167,13 @@ try {
   }
   Test-WtCase 'CloudWatch (call) [W-CTLSECS]: the ctl''s limit is one integer, 120, assigned once at the top level of install.ps1' {
     Assert-WtEqual (Get-WtCwCtlLimit -Ast (Get-WtScriptAst -Name 'install.ps1')) 120 'install.ps1''s $cloudWatchCtlLimitSeconds'
+  }
+  Test-WtCase 'CloudWatch (call) [W-WAITSECS]: the service''s wait is one integer, 30, assigned once at the top level of install.ps1' {
+    Assert-WtEqual (Get-WtCwServiceWait -Ast (Get-WtScriptAst -Name 'install.ps1')) 30 'install.ps1''s $cloudWatchServiceWaitSeconds'
+  }
+  Test-WtCase 'CloudWatch (call) [W-NOWAIT] [W-WAITFOREVER]: the step waits for the service once, by exactly $service.WaitForStatus(''Running'', [TimeSpan]::FromSeconds($ServiceWaitSeconds))' {
+    $waits = @(Get-WtCwWaitCalls -Ast (Get-WtScriptAst -Name 'install.ps1'))
+    Assert-WtEqual ($waits -join ' | ') '$service.WaitForStatus(''Running'', [TimeSpan]::FromSeconds($ServiceWaitSeconds))' 'The step''s waits for the service'
   }
   Test-WtCase 'CloudWatch (call) [W-CTLWAIT]: the ctl is run by Invoke-AgentspaceProgramLimited, once, by its exact call, with the limit' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
@@ -1196,11 +1269,15 @@ try {
     Assert-WtEqual ((Get-WtLines -Text $c.Result.Stdout) -join ' | ') (Get-WtCwInstalledLine -Run $c -State 'already there') 'stdout'
     Assert-WtEqual $c.Result.Stderr.Trim() '' 'stderr'
   }
-  Test-WtCase 'CloudWatch (run) [control]: nothing is installed on a host with nothing, and the step reports installed' {
+  Test-WtCase 'CloudWatch (run) [control]: a host with nothing gets the agent, and the step reports installed' {
     $c = Get-WtCwRun -State @{}
     Assert-WtCwEnded -Run $c
     Assert-Wt (@(Get-WtLines -Text $c.Result.Stdout) -ccontains (Get-WtCwInstalledLine -Run $c -State 'installed')) ("stdout MUST hold the Installed: line. {0}" -f (Format-WtRun $c.Result))
     Assert-WtEqual $c.Result.Stderr.Trim() '' 'stderr'
+  }
+  Test-WtCase 'CloudWatch (run) [W-PASSTHROUGH]: with nothing there, stdout holds the Installed: line alone, none of the ctl''s' {
+    $c = Get-WtCwRun -State @{}
+    Assert-WtEqual ((Get-WtLines -Text $c.Result.Stdout) -join ' | ') (Get-WtCwInstalledLine -Run $c -State 'installed') 'stdout'
   }
   Test-WtCase 'CloudWatch (run) [W-LATEST]: with nothing there, msiexec is started once, by its exact call, with the MSI of the version-pinned URL' {
     $c = Get-WtCwRun -State @{}
@@ -1219,7 +1296,7 @@ try {
     $c = Get-WtCwRun -State @{}
     Assert-WtEqual (@(Get-WtCwCalls -Run $c | Where-Object { $_.StartsWith('Set-Service') }).Count) 0 'Set-Service''s calls'
   }
-  Test-WtCase 'CloudWatch (run) [control]: with nothing there, the record is the staged config byte for byte' {
+  Test-WtCase 'CloudWatch (run) [W-RECORD-NEVER]: with nothing there, the record is the staged config byte for byte' {
     $c = Get-WtCwRun -State @{}
     Assert-WtBytes (Read-WtBytes -Path $c.Record) $c.ConfigBytes 'The record'
   }
@@ -1227,7 +1304,7 @@ try {
     $c = Get-WtCwRun -State @{}
     Assert-WtEqual ((Get-WtNames -Path $c.Tmp) -join ',') '' 'The temp folder after the install'
   }
-  Test-WtCase 'CloudWatch (run) [control]: an msiexec that exits 3010, a restart wanted, still installs, and the host is not restarted by it' {
+  Test-WtCase 'CloudWatch (run) [W-3010]: an msiexec that exits 3010, a restart wanted, counts as an install, and the step reports installed' {
     $c = Get-WtCwRun -State @{ MsiExit = 3010 }
     Assert-WtCwEnded -Run $c
     Assert-Wt (@(Get-WtLines -Text $c.Result.Stdout) -ccontains (Get-WtCwInstalledLine -Run $c -State 'installed')) ("stdout MUST hold the Installed: line. {0}" -f (Format-WtRun $c.Result))
@@ -1261,11 +1338,17 @@ try {
   Test-WtCase 'CloudWatch (run) [control]: the pinned version there with no config recorded: the ctl applies it, and nothing is downloaded' {
     $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'none' }
     Assert-WtEqual ((Get-WtCwCalls -Run $c) -join ' | ') (Get-WtCwCtlCall -Run $c) 'The calls'
+  }
+  Test-WtCase 'CloudWatch (run) [W-RECORD-NEVER]: the pinned version there with no config recorded: the record becomes the staged config' {
+    $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'none' }
     Assert-WtBytes (Read-WtBytes -Path $c.Record) $c.ConfigBytes 'The record'
   }
-  Test-WtCase 'CloudWatch (run) [control]: the pinned version there with its service stopped: the ctl starts it, and nothing is downloaded' {
+  Test-WtCase 'CloudWatch (run) [W-STOPPED]: the pinned version there with its service stopped: the ctl is started, and nothing is downloaded' {
     $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Stopped'; Start = 'Automatic' }; Record = 'same' }
     Assert-WtEqual ((Get-WtCwCalls -Run $c) -join ' | ') (Get-WtCwCtlCall -Run $c) 'The calls'
+  }
+  Test-WtCase 'CloudWatch (run) [W-STOPPED]: the pinned version there with its service stopped is reported as config applied' {
+    $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Stopped'; Start = 'Automatic' }; Record = 'same' }
     Assert-Wt (@(Get-WtLines -Text $c.Result.Stdout) -ccontains (Get-WtCwInstalledLine -Run $c -State 'config applied')) ("stdout MUST hold the Installed: line. {0}" -f (Format-WtRun $c.Result))
   }
   Test-WtCase 'CloudWatch (run) [W-AUTO]: the pinned version there with its service set to start manually: the ctl runs, then Set-Service sets it automatic' {
@@ -1307,10 +1390,16 @@ try {
   }
 
   # --- Each other failure is one warning, and changes nothing else ---
-  Test-WtCase 'CloudWatch (run) [control]: an msiexec that fails is reported by its exit code, and the ctl never starts' {
+  Test-WtCase 'CloudWatch (run) [W-MSIEXIT]: an msiexec that fails is reported by its exit code' {
     $c = Get-WtCwRun -State @{ MsiExit = 1603 }
     Assert-WtCwWarning -Run $c -Reason ('msiexec exited 1603 installing amazon-cloudwatch-agent ' + $c.Version)
-    Assert-WtEqual (@(Get-WtCwCalls -Run $c).Count) 1 'The calls (msiexec alone)'
+  }
+  Test-WtCase 'CloudWatch (run) [W-MSIEXIT]: an msiexec that fails starts no ctl' {
+    $c = Get-WtCwRun -State @{ MsiExit = 1603 }
+    Assert-WtEqual (@(Get-WtCwCalls -Run $c | Where-Object { $_.StartsWith('ctl ', [StringComparison]::Ordinal) }).Count) 0 'The ctl''s calls'
+  }
+  Test-WtCase 'CloudWatch (run) [control]: an msiexec that fails writes no record' {
+    $c = Get-WtCwRun -State @{ MsiExit = 1603 }
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A failed install MUST NOT write the record'
   }
   Test-WtCase 'CloudWatch (run) [W-EXIT]: a ctl that fails leaves the run''s exit status as it was' {
@@ -1323,30 +1412,67 @@ try {
     foreach ($l in (Get-WtLines -Text $c.Result.Stdout)) { Assert-Wt (-not $l.Contains('warning:')) ("stdout MUST hold no warning: {0}" -f $l) }
     Assert-WtCwNoInstalledLine -Run $c
   }
+  Test-WtCase 'CloudWatch (run) [W-PASSTHROUGH]: a ctl that fails writing on both of its streams: stderr holds the step''s warning line alone' {
+    $c = Get-WtCwRun -State @{ CtlExit = 7 }
+    Assert-WtEqual ((Get-WtLines -Text $c.Result.Stderr) -join ' | ') (Get-WtCwWarning -Reason 'amazon-cloudwatch-agent-ctl exited 7 applying cloudwatch-agent.json') 'stderr'
+  }
+  Test-WtCase 'CloudWatch (run) [W-PASSTHROUGH]: a ctl that fails writing on both of its streams: stdout holds no line of the ctl''s' {
+    $c = Get-WtCwRun -State @{ CtlExit = 7 }
+    $ctl = @(Get-WtLines -Text $c.Result.Stdout | Where-Object { $_.StartsWith('amazon-cloudwatch-agent-ctl', [StringComparison]::Ordinal) })
+    Assert-WtEqual ($ctl -join ' | ') '' 'The ctl''s lines on stdout'
+  }
   Test-WtCase 'CloudWatch (run) [W-RECORD]: a ctl that fails leaves no record, so the next sync tries again' {
     $c = Get-WtCwRun -State @{ CtlExit = 7 }
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A failed apply MUST NOT write the record'
   }
-  Test-WtCase 'CloudWatch (run) [control]: a version file that does not hold the pinned version after the install is reported, naming what it holds' {
+  Test-WtCase 'CloudWatch (run) [W-CHECK]: a version file that does not hold the pinned version after the install is reported, naming what it holds' {
     $c = Get-WtCwRun -State @{ MsiInstalls = '1.0.0' }
     Assert-WtCwWarning -Run $c -Reason ('after the install, CWAGENT_VERSION 1.0.0 where ' + $c.Version + ' was expected')
+  }
+  Test-WtCase 'CloudWatch (run) [W-RECORD-EARLY]: a version file that does not hold the pinned version after the install leaves no record' {
+    $c = Get-WtCwRun -State @{ MsiInstalls = '1.0.0' }
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A step that failed its check MUST NOT write the record'
   }
-  Test-WtCase 'CloudWatch (run) [control]: a service that is not running after the ctl is reported, naming its state' {
-    $c = Get-WtCwRun -State @{ CtlStarts = $false }
+  # A service that never reads Running: the ctl starts nothing, and the wait, given 2 seconds, runs out (Q1 of the review).
+  Test-WtCase 'CloudWatch (run) [W-CHECK] [W-WAITCATCH]: a service that never reads Running after the ctl and the wait is reported with the after-the-install reason, naming its state' {
+    $c = Get-WtCwRun -State @{ CtlStarts = $false; ServiceWait = 2 }
     Assert-WtCwWarning -Run $c -Reason ('after the install, the service ' + $c.Service + ' is Stopped with start type Automatic where Running and Automatic was expected')
+  }
+  Test-WtCase 'CloudWatch (run) [W-RECORD-EARLY]: a service that never reads Running after the ctl and the wait leaves no record' {
+    $c = Get-WtCwRun -State @{ CtlStarts = $false; ServiceWait = 2 }
     Assert-Wt (-not (Test-Path -LiteralPath $c.Record)) 'A step that failed its check MUST NOT write the record'
+  }
+  Test-WtCase 'CloudWatch (run) [W-WAITFOREVER]: a service that never reads Running is waited for once, for Running, with the step''s limit' {
+    $c = Get-WtCwRun -State @{ CtlStarts = $false; ServiceWait = 2 }
+    Assert-WtEqual ((Get-WtCwWaits -Run $c) -join ' | ') 'WaitForStatus Running 2' 'The waits the stand-in recorded'
+  }
+  Test-WtCase 'CloudWatch (run) [W-WAITFOREVER]: a service that never reads Running is waited for at most the limit, then the step ends' {
+    $c = Get-WtCwRun -State @{ CtlStarts = $false; ServiceWait = 2 }
+    Assert-Wt ($c.Seconds -lt 15) ('The run MUST stop waiting at its limit of 2 seconds, and the stand-in waits 25 without one; the run took {0:N1} seconds' -f $c.Seconds)
+  }
+  Test-WtCase 'CloudWatch (run) [W-NOWAIT]: a service the ctl leaves starting, which reads Running once waited for, is reported installed' {
+    $c = Get-WtCwRun -State @{ CtlLeavesStarting = $true; ServiceGetsThere = $true; ServiceWait = 2 }
+    Assert-WtEqual ((Get-WtLines -Text $c.Result.Stdout) -join ' | ') (Get-WtCwInstalledLine -Run $c -State 'installed') 'stdout'
   }
   Test-WtCase 'CloudWatch (run) [W-CTLWAIT]: a ctl that outlasts its limit is reported once, naming the limit, and the run exits as it was' {
     $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'different'; CtlHangs = $true; CtlLimit = 2 }
     Assert-WtCwWarning -Run $c -Reason 'amazon-cloudwatch-agent-ctl did not finish applying cloudwatch-agent.json within 2 seconds and was stopped'
     Assert-WtCwNoInstalledLine -Run $c
   }
-  Test-WtCase 'CloudWatch (run) [W-CTLWAIT]: a ctl that outlasts its limit is stopped at the limit, not waited for, and does not finish' {
+  Test-WtCase 'CloudWatch (run) [control]: a ctl that outlasts its limit is started once, by its exact call' {
     $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'different'; CtlHangs = $true; CtlLimit = 2 }
     Assert-WtEqual ((Get-WtCwCalls -Run $c) -join ' | ') (Get-WtCwCtlCall -Run $c) 'The calls (the ctl, started once)'
+  }
+  Test-WtCase 'CloudWatch (run) [W-CTLWAIT]: a ctl that outlasts its limit is stopped at the limit, not waited for' {
+    $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'different'; CtlHangs = $true; CtlLimit = 2 }
     Assert-Wt ($c.Seconds -lt 10) ('The run MUST stop the ctl at its limit of 2 seconds, and the stand-in waits 15; the run took {0:N1} seconds' -f $c.Seconds)
+  }
+  Test-WtCase 'CloudWatch (run) [W-CTLWAIT]: a ctl that outlasts its limit does not finish' {
+    $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'different'; CtlHangs = $true; CtlLimit = 2 }
     Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Bin 'ctl-finished.txt'))) 'A stopped ctl MUST NOT finish'
+  }
+  Test-WtCase 'CloudWatch (run) [control]: a ctl that outlasts its limit leaves none of its stand-in''s processes running' {
+    $c = Get-WtCwRun -State @{ Installed = '*'; Service = @{ Status = 'Running'; Start = 'Automatic' }; Record = 'different'; CtlHangs = $true; CtlLimit = 2 }
     Assert-WtEqual (Get-WtCwSurvivors -Run $c) 0 'The ctl stand-in''s processes still running after the run'
   }
   Test-WtCase 'CloudWatch (run) [W-CTLWAIT]: a ctl that outlasts its limit leaves the old record, so the next sync applies again' {

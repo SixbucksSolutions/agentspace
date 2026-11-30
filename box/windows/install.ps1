@@ -25,8 +25,10 @@
 #      automatic. A failure of this step prints one install.ps1: warning: line and changes nothing
 #      else: the exit status is the other steps' (D120, D121). The download's connect waits at most
 #      600 seconds and, under PowerShell 7, any stall at most 60 (a slow but steady download
-#      finishes), and the control tool at most 120 (then it and its children are stopped); the MSI's
-#      install is never stopped, so msiexec's wait has no limit (D121, as amended).
+#      finishes), and the control tool at most 120 (then it and its children are stopped), its
+#      output drained to nothing; then the service is waited for at most 30 seconds to read
+#      Running. The MSI's install is never stopped, so msiexec's wait has no limit (D121, as
+#      amended).
 #  11. Starts this boot's patch run when it has not finished.
 # The Installed: and Patch run: lines go to stdout, and every install.ps1: line to stderr. It never
 # asks for input and never restarts the host.
@@ -78,6 +80,9 @@ $cloudWatchRecord = 'C:\ProgramData\agentspace\cloudwatch-agent.json'
 # How long step 10 waits for the agent's control tool, in seconds, before it stops the tool and its
 # children (D121). The package install has no such limit and MUST NOT get one.
 $cloudWatchCtlLimitSeconds = 120
+# How long step 10 waits, after the control tool, for the service to read Running, in seconds; past
+# it the step's check gives its "after the install" reason (D121, as amended at the review).
+$cloudWatchServiceWaitSeconds = 30
 
 function Write-AgentspaceOut([string]$Text) {
     [Console]::Out.WriteLine($Text)
@@ -134,15 +139,21 @@ function Invoke-AgentspaceProgram([string]$FilePath, [string[]]$ArgumentList) {
     return $process.ExitCode
 }
 
-# Runs a program with its output passed through, waits at most LimitSeconds for it, and returns its exit
-# code, or $null when it was still running then: it and its children are stopped by taskkill, found by
-# its full path. Only a program whose stopping is safe MUST be run with it (D121).
+# Runs a program with its stdout and stderr drained to nothing, waits at most LimitSeconds for it, and
+# returns its exit code, or $null when it was still running then: it and its children are stopped by
+# taskkill, found by its full path. Both streams are redirected and read as the program writes them, with
+# no handler, so its output reaches neither of install.ps1's streams and a full pipe never stops it, as
+# Linux sends the ctl's to /dev/null. A program whose stopping is not safe MUST NOT be run with it (D121).
 function Invoke-AgentspaceProgramLimited([string]$FilePath, [string[]]$ArgumentList, [int]$LimitSeconds) {
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $FilePath
     $startInfo.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-AgentspaceArgument $_ }) -join ' ')
     $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
     $process = [System.Diagnostics.Process]::Start($startInfo)
+    $process.BeginOutputReadLine()
+    $process.BeginErrorReadLine()
     if ($process.WaitForExit($LimitSeconds * 1000)) { return $process.ExitCode }
     $taskkill = Join-Path ([Environment]::GetFolderPath('System')) 'taskkill.exe'
     try { & $taskkill /T /F /PID $process.Id 2>$null | Out-Null } catch { }
@@ -550,14 +561,15 @@ function Get-AgentspaceCloudWatchState([string]$VersionFile, [string]$ServiceNam
 #   -ConnectionTimeoutSeconds, which bounds the connect, and -OperationTimeoutSeconds bounds any stall of 60 seconds,
 #   not the whole body, so a slow but steady download finishes. A timeout is a failed download.
 # - The config is applied with the agent's own control tool, run by PowerShellPath, whose -s starts
-#   the service, and waited for at most CtlLimitSeconds: past that the tool and its children are
-#   stopped and the step fails, with no record, so the next sync applies again. msiexec is waited
-#   for without a limit, and MUST NOT be stopped: a killed client does not stop the Installer service's
-#   install (D121). Then the service is set to start automatically when it does not. The record is
-#   written only once the version, the service and the start type are as pinned, so a failure is
-#   retried by the next sync.
+#   the service, its stdout and stderr drained to nothing, and waited for at most CtlLimitSeconds:
+#   past that the tool and its children are stopped and the step fails, with no record, so the next
+#   sync applies again. msiexec is waited for without a limit, and MUST NOT be stopped: a killed
+#   client does not stop the Installer service's install (D121). Then the service is set to start
+#   automatically when it does not, and waited for at most ServiceWaitSeconds to read Running; past
+#   that the check gives its "after the install" reason. The record is written only once the
+#   version, the service and the start type are as pinned, so a failure is retried by the next sync.
 # Returns the Installed: line and throws one error otherwise; the caller turns it into the warning.
-function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [string]$Base, [string]$ConfigSource, [string]$RecordPath, [string]$MsiexecPath, [string]$PowerShellPath, [string]$CtlPath, [string]$VersionFile, [string]$ServiceName, [int]$CtlLimitSeconds) {
+function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [string]$Base, [string]$ConfigSource, [string]$RecordPath, [string]$MsiexecPath, [string]$PowerShellPath, [string]$CtlPath, [string]$VersionFile, [string]$ServiceName, [int]$CtlLimitSeconds, [int]$ServiceWaitSeconds) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $msiName = 'amazon-cloudwatch-agent.msi'
     $msiUrl = $Base + '/windows/amd64/' + $Version + '/' + $msiName
@@ -606,8 +618,14 @@ function Install-AgentspaceCloudWatchAgent([string]$Version, [string]$Sha256, [s
         } catch {
             throw ('the service ' + $ServiceName + ' could not be set to start automatically (' + $_.Exception.Message + ')')
         }
-        $now = Get-AgentspaceCloudWatchState $VersionFile $ServiceName
     }
+    # The ctl's -s starts the service, which may still be starting: it is waited for, at most ServiceWaitSeconds, to read
+    # Running. A wait that runs out is no failure of its own; the check below reads the state and gives the reason.
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $service) {
+        try { $service.WaitForStatus('Running', [TimeSpan]::FromSeconds($ServiceWaitSeconds)) } catch { }
+    }
+    $now = Get-AgentspaceCloudWatchState $VersionFile $ServiceName
     if ($null -eq $now.Version -or $now.Version -cne $Version) {
         if ($null -eq $now.Version) { $seen = 'no CWAGENT_VERSION' } else { $seen = 'CWAGENT_VERSION ' + $now.Version }
         throw ('after the install, ' + $seen + ' where ' + $Version + ' was expected')
@@ -735,7 +753,7 @@ Install-AgentspaceSshdConfig $hostSshdConfig ''
 # else, so the exit status stays the other steps' and the host stays usable without memory in the
 # console; the next sync tries again.
 try {
-    $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds
+    $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
     Write-AgentspaceOut $cloudWatchLine
 } catch {
     Write-AgentspaceError ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
