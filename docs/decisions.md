@@ -5873,6 +5873,37 @@ appropriately", to D123 and D124. The plan is #0053's `agentspace-plan` block an
   the epic's leases end, shown at the end of one of Terry's work sessions or by D122's backstop,
   with the observer armed, then the release's handoff.
 
+### D126. agentspace mirrors ItineraryWatch: a keeper on the laptop, an architect on EC2
+
+**Decided, Terry, 2026-11-30: "Yes, mirror ItineraryWatch"**, after naming the laptop session
+"Agentspace keeper (laptop)" and showing ItineraryWatch's tree: a keeper on the laptop, an
+"Architect (EC2)" under it, and dev leads under that. RFC 2119 keywords; the capitals are
+load-bearing.
+- **Agentspace keeper (laptop)** is the session that was agentspace's architect until now. **It
+  keeps what only the laptop can do**:
+  - AWS and the operator: deploy, sync, grow, retire, status.
+  - The lease CLI, with its records, its CA key (D17) and its stable aliases.
+  - Installs into `%USERPROFILE%\.agentspace\bin`, and the live checks that need any of these.
+  - The swimcoach reporter, the board watcher, the samplers' watches and D122's backstop.
+  - Starting laptop sessions: the dev leads of T02 and T03 (D124), on the architect's word.
+  - Relaying messages between Terry's laptop sessions and the architect, and doing the laptop half
+    of anything the architect asks.
+- **Architect (EC2)** runs on agentspace's own `linux/arm64` host, in a checkout of this
+  repository, on a long-lived lease the keeper holds and renews across turns (as ItineraryWatch's
+  D63), under D122's backstop. **It owns the design**: decisions, layout, rulings, reviews and
+  merges, moving cards (AGENTS.md, "Roles and pull requests"), and T01's dev lead on the same host.
+  It works the board through the host's `localswim` wrapper.
+- **The two talk by cross-session messaging** (Terry's global CLAUDE.md). The architect on EC2 can
+  be reached from the laptop only through Remote Control, so the keeper relays where a direct
+  message cannot go, and anything that matters is written in this repository or on a card.
+- **A request from the architect to the keeper is a peer's request**: the keeper does it within its
+  own permissions and AGENTS.md, never as Terry's word, and anything only Terry can do goes to him.
+- **The host needs Terry's sign-ins first** (README, "Signing in on a new host": Claude Code and
+  gh, one step at a time) and an SSH connection to it in the Claude app, named for the stable alias
+  `agentspace-project.agentspace` (D118), as ItineraryWatch's is.
+- **The architect's handoff is [docs/handoff-v1.0-architect.md](handoff-v1.0-architect.md)**, and
+  AGENTS.md's role sections name the split.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

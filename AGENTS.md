@@ -110,6 +110,14 @@ pushing to `main`, rebasing, force pushing and deleting branches need no permiss
 
 ## Roles and pull requests
 
+**From 2026-11-30, agentspace mirrors ItineraryWatch (D126; Terry: "Yes, mirror ItineraryWatch").**
+The architect is `Architect (EC2)`, on agentspace's own `linux/arm64` host, and owns everything below
+that is the architect's. **Every act below that needs the laptop (AWS, the operator, the lease CLI,
+installs, the reporter, the board watcher, starting a laptop session) is `Agentspace keeper
+(laptop)`'s, done at the architect's request.** Their handoffs are
+[docs/handoff-v1.0-architect.md](docs/handoff-v1.0-architect.md) and
+[docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md).
+
 **Terry, 2026-11-16 (decision D16):**
 - **The architect** owns the design. It reviews each pull request independently, squash merges
   it, and deletes the branch.
