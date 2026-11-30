@@ -2398,11 +2398,15 @@ about 210 processes. Times are Pacific Standard Time, the box's and the laptop's
   Docker's work runs under containerd and `systemd-run`'s under systemd. A stub session's `sh -c
   "<8 s burn> & exit 0"` raised the host about 1 core for 8 s while tools.cpu_s stayed 0.0, procs 0.
   The host totals still show it. **v0.03-T02 (#0071) compares host CPU with the session sums plus
-  the idle baseline, as a tripwire that can pull #0082 into v0.03 before T03.**
+  the idle baseline, as a tripwire that can pull #0082 into v0.03 before T03.** **Changed by
+  v1.0-T01-S01 (#0291):** orphaned work is now counted, by the attribution in this decision's
+  first bullet's note.
 - **Smaller errors, recorded and not fixed.** A child reaped mid-scan can dip tools.cpu_s for one
   sample (not seen in 300 samples at 0.5 s); a matching process whose matching parent dies
   mid-scan can be its own session for one sample; another user's process reads 0 PSS and RSS;
-  cpu_busy_s can fall slightly, since iowait is not monotonic.
+  cpu_busy_s can fall slightly, since iowait is not monotonic. **Changed by v1.0-T01-S01
+  (#0291):** a child reaped mid-scan no longer dips tools.cpu_s, which never drops within a run
+  ([footprint.md](footprint.md), "The departed sum").
 - **A session whose working directory cannot be read is recorded with cwd "", and
   agentspace-footprint labels it `?`.** The card implies a string, so it is never null.
 - **Choices beyond the card.** `sampler.lock` (held while running) and `sampler.json` (the marker)

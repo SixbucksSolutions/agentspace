@@ -494,7 +494,9 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      next line of the record. Such an orphan is attributed by the `CLAUDE_PID` in its environment,
      which is undocumented Claude Code behaviour, seen in desktop-app sessions; without it, the
      sampler's other attribution tiers (A to C: the live tree, a process held at an earlier
-     sample, and the session ID of a session leader it saw) still hold.
+     sample, and the session ID of a session leader it saw) still hold. When the stub orphan is
+     not counted, the agent MUST say so in its report, since that session's orphaned work is then
+     missing from its figures.
 2. **Confirm it is running:**
 
    ```bash

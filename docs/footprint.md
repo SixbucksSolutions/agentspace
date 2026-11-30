@@ -490,7 +490,11 @@ now counts the unit given under "The turn that was measured".
 - **The error is an undercount, never a subtraction.** The CPU a process spends after its last
   sample, at most one interval each, can be left out. When a reap lands between the parent's read
   and the child's re-check, `departed_cpu_s` shows that child's CPU for one sample before the
-  parent's next sample takes it up, while `tools.cpu_s` still never drops.
+  parent's next sample takes it up, while `tools.cpu_s` still never drops. When a counted parent
+  and its child both end in one interval, and the child was reparented to PID 1 and reaped there
+  (a tool call killed on a timeout, say), the sampler cannot tell that from the parent having
+  reaped it: the child's CPU is matched against the session's own unrelated reaped CPU, and up to
+  all of it can be left out, at most what the session reaped in those two samples.
 
 ### When the disk fills, or a write fails
 
