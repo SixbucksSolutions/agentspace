@@ -3667,6 +3667,42 @@ and adds two process scripts (D28: process tools, not product).
   (the architect, 2026-11-30, ruling R11 of v1.0-T02). A plant is a test asset and MUST NOT be
   applied to a build that ships.
 
+### v1.0-T02-S01's keeper helpers: a case's processes by identity
+
+**RFC 2119 keywords again.** E1.0-T02-S01 (#0293, carrying #0190) changes how the keeper's checks
+find and stop their own processes, built to the dev lead's pin T02-S01-P1 of v1.0-T02 and the
+architect's rulings R12 and R13.
+- **A case's processes are found by identity, never by a search of every process.** A root is a
+  Process object the case started, or a record or result file that holds a PID with its own
+  creation time (a holder record's `pid` and `process_started_at`, a launch result, a guard
+  stand-in's `guard-self.log`), and a process is the case's only through such a root and its
+  descendants by parent PID and creation time. The keeper starts its holders and its guard through
+  WMI, so they are not the keeper process's descendants; the card's "descendants of the keeper
+  process" was written before that was known (R12).
+- **The process snapshot reads `ProcessId`, `ParentProcessId` and `CreationDate` only.** A command
+  line MAY be read only for a process already in a root's tree, one at a time by its PID, and only
+  when its creation time matches. No helper reads another process's image path.
+- **`Stop-OwnTree -Roots` refuses a PID alone**, an int or a string of digits, alone or among valid
+  roots, before it ends anything; a root whose live creation time differs from the one passed by
+  1 ms or more is neither ended nor walked. A Local-kind start time is compared as its UTC instant.
+- **A root file that is missing, unreadable, or names a process whose creation time does not match
+  MUST fail the case's "The run leaves no process behind" check, naming why** (R12).
+- **The per-case watcher of launch results polls no faster than every 100 ms, and is stopped and
+  joined when the case ends** (R12, the two G12 checks).
+
+| File | What changed | Card |
+|---|---|---|
+| `conformance/keeper/keeper-common.ps1` | `New-OwnRoot`, the one snapshot read and the one command-line read, the tree walk, `Stop-OwnTree -Roots`, `Get-HolderProcesses -Root` and `Get-RunProcesses -Root`, the run's roots (every Process the run started, every holder record, launch result and registered root file), the root files' checks, and the per-case watcher | #0293 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1` (new) | 35 cases, starting no keeper: through a stand-in for `Get-CimInstance` that records each call's `-Filter` and `-Property`, the helpers' reads (K01 to K12); a PID alone, alone or mixed, refused, and a mismatched or Local-kind start time (B01 to B10, M01 to M03); `-SparingHolders` and the stop's scope (C01 to C06); `Stop-Watch`, `Stop-KeeperOnly` and `Wait-Watch` passing roots (D01 to D03); nothing left (H01). Against `main`'s helper, 24 fail by their assertions | #0293 |
+| `conformance/keeper/test-unmet-keeper-guard.ps1` | A `-Stay` guard stand-in records its own PID and creation time in `guard-self.log`, which the case reads as a root; two G12 checks of the per-case watcher | #0293 |
+| `test-keeper.ps1`, `test-holder-environment.ps1`, `test-unmet-launch-request-full-paths.ps1`, `test-unmet-holder-dies-mid-pass.ps1`, `test-unmet-hosts-pass.ps1`, `test-unmet-hosts-watch.ps1` and `test-unmet-platform-holders.ps1`, changed | No new case: each passes a Process object or a record's root where it passed a PID, and keeps its count | #0293 |
+
+- **Not shown here, known gaps** (R12, R13): a WMI-born launcher that hangs, a holder neither
+  recorded nor seen by the watcher, and an orphan of a dead record root are found by no root, so
+  the left-behind check cannot see them; a read of a command line by `Get-Process`, .NET or
+  P/Invoke is outside the `Get-CimInstance` stand-in, and is held off by the reviewer's static check
+  of the helpers' text instead.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
