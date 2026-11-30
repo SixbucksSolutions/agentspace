@@ -469,7 +469,7 @@ class JoinWorktree(Base):
     7002-2 changes cwd from the checkout to the worktree at 20 s. Two transcripts share its checkout
     root: the checkout's aaaaaaaa-0282-... (-60 to 180 s, overlap 120 s, sorts first) and the worktree's
     bbbbbbbb-0282-... (5 to 115 s, overlap 110 s). Compared by checkout root alone they tie, and overlap
-    and then the name pick the checkout's. The worktree transcript is the one that shares the session's
+    alone picks the checkout's. The worktree transcript is the one that shares the session's
     worktree (/.claude/worktrees/lead), and it MUST win.
 
     Subagent spans in seconds after 14:40:00Z, three waves of three, never four at once:

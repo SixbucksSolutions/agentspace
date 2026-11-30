@@ -381,7 +381,8 @@ def join(record_sessions, transcripts):
     second, and some checkout root of the session's cwds equals one of the transcript's; a
     transcript with no cwd at all stays a candidate. Only the candidates that share the most of
     the session's worktrees (a cwd cut after its folder under /.claude/worktrees/) go on, so a
-    session in a worktree joins the transcript written there, not its checkout's. Among them the
+    session in a worktree joins the transcript written there, not its checkout's; a transcript
+    with no cwd shares none, so it loses to one that shares a worktree. Among them the
     most overlap seconds wins. Candidates within 1 second of the most go to more matching
     roots, then the greater overlap, then the smaller name. No candidate leaves the session
     unjoined; it is never guessed from time alone.
