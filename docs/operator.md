@@ -3993,6 +3993,37 @@ SSM       <ssm>
 - **`<ssm>`** is `online` when the instance is running and Session Manager reports its agent
   `Online`, `not yet` when it is running and not online, and `-` in every other state.
 
+**An instance that is going away, its root volume already detached, is reported, not failed**
+(#0278; dev lead's pin T02-S03-P1 of v1.0-T02). While an instance is `shutting-down` or
+`terminated`, EC2 can answer with no root volume: no `BlockDeviceMappings` element whose
+`DeviceName` is the `RootDeviceName`, or one with no `Ebs.VolumeId`, an empty or missing
+`BlockDeviceMappings` included. **For such an answer `status` MUST print the same five lines, with
+`Disk      -` in place of the size and volume, and MUST NOT fail:**
+
+```
+Instance  <id>
+State     terminated
+Type      <type>
+Disk      -
+SSM       -
+```
+
+- **`Disk` is the label padded to 10 characters, then `-`**, with no size and no volume ID.
+  `Instance`, `State` and `Type` print as they do for any instance, and `SSM` is `-`, as for every
+  state that is not `running`.
+- **No `ec2 describe-volumes` call is made for it**, since there is no volume to ask about.
+- **This holds for `status`, `status -Host <project>` and `status -All` alike.** Under `-All` the
+  host's `Leases` line, and a `Guard` line where one applies, follow as for any host, and the host
+  MUST NOT count as failed, so `status -All` exits 0 when every other host reads ([status
+  -All](#status--all)).
+- **In every other state (`pending`, `running`, `stopping`, `stopped`) a missing root volume MUST
+  stay a failure**, with the message it had before #0278,
+  `agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId.`
+  ([Calls by command](#calls-by-command)), since an instance that is not going away always has its
+  root volume. So does a missing `RootDeviceName`, in any state.
+- **`grow` is not changed by it**: it needs the root volume in every state, and a missing one fails
+  it with the same message ([grow](#grow)).
+
 **`status` never starts a host.** **Stdout:** nothing. **Exit codes:** 0 and 1. **The five
 lines print only once every call they need has succeeded** (architect, 2026-11-19, for
 E0.06-T04-S02): a failed call prints its failure line alone, never a partial report before it.
@@ -8255,7 +8286,7 @@ architect, 2026-11-26, for v0.12-T02, pins P17 and P18).
 | `up`, `sync`: [start and wait](#starting-the-box-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09); while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
 | `sync` | The above; then, after its install, [the patch wait](#the-patch-wait)'s: every 5 seconds `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and while that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace sync: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), until the answer is `patched`, or `failed`, after which no other check is made (P21). No `ec2 describe-instances` of its own: the wait never reads the launch time. The rest goes over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |
-| `status` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON); if running, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON) |
+| `status` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON), but none for an instance that is `shutting-down` or `terminated` with no root volume ([status](#status); #0278); if running, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON) |
 | `status -All`, `down -All`, `sync -All` | The single command's calls for each host in turn, in the registry's order, none for a host it skips ([Every host at once](#every-host-at-once--all)). One call never names two instances. `status -All` makes no other call: a host's launch time is read from the `ec2 describe-instances` answer its report already reads ([status](#status)). Its calls are the same when the lease state file is missing, cannot be read or is not valid (P18, architect, 2026-11-21, for v0.08-T01) |
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first ([grow](#grow)) |
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON). No `ssm get-command-invocation`. One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
@@ -8320,7 +8351,9 @@ logged with `step=instance` ([guard](#guard), step 6); a running host's missing 
 it whether or not a live lease explains the host. When no element
 of `BlockDeviceMappings` has the `RootDeviceName`, or it has no `Ebs.VolumeId`, `<member>` is
 `Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId` (architect, 2026-11-19, for
-E0.06-T03-S01).
+E0.06-T03-S01). **The one exception is `status`'s read of an instance that is `shutting-down` or
+`terminated`**: a missing root volume there is reported as `Disk      -` and fails nothing
+([status](#status); #0278, dev lead's pin T02-S03-P1 of v1.0-T02).
 
 **The same form holds for every call's members, with these exceptions** (architect, 2026-11-19,
 for E0.06-T01-S03):

@@ -3629,6 +3629,22 @@ lead, 2026-11-28, for v1.0-T00, pins L1 to L9) and each resting on [operator.md,
   host in us-east-2; **a stack parameters file naming a us-east-2 VPC and subnet**, which is
   Terry's own file and which no case reads.
 
+### v1.0-T02-S03's cases for `status` on a host that is going away
+
+**RFC 2119 keywords again.** E1.0-T02-S03 (#0295, carrying #0278) adds one file, resting on
+[operator.md, status](operator.md#status) and [status -All](operator.md#status--all) and built to
+the dev lead's pin T02-S03-P1 of v1.0-T02. No common file changes, so no other file's count
+changes.
+
+| File | Cases it holds | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-status-going-away.ps1` | An instance that is `shutting-down` or `terminated` with no root volume (an empty `BlockDeviceMappings`, none at the root device name, or one with no `Ebs.VolumeId`; an answer with no `BlockDeviceMappings` member at all is the operator crate's test alone) reported by `status -All`, `status -Host` and `status` as the five lines with `Disk      -` and `SSM       -`, exit 0, no line saying a host failed, its `Leases` line after them and no `Guard` line; the stand-in's call list exact, with `ec2 describe-instances` the one call for that instance and no `describe-volumes` or `ssm` call for it. Controls: the same answer for a `pending`, `running`, `stopping` or `stopped` instance still fails with the message it had before #0278, and `status -All` exits 1 with `1 of 3 hosts failed.` | [operator.md, status](operator.md#status), [status -All](operator.md#status--all), [Calls by command](operator.md#calls-by-command) | #0295 |
+
+- **Against `main`'s build at f1f3858, the seven going-away cases MUST fail, each by its exit
+  code and its lines, and the six controls MUST pass.** The PR carries both lists.
+- **Not shown here:** the certificate and alias `status -Host` writes for such a host after its
+  report, which are as for any state (the architect, 2026-11-30, ruling R7 of v1.0-T02).
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -3827,6 +3843,7 @@ agentspace's host unless it says one):
 | operator.md: `guard`, which hosts a live lease explains, the stop, the unexplained line, `provision.lock`, the horizon it sends, `guard.lock`, the failures and every `guard.log` line (D56, D57) | `conformance/operator/test-unmet-guard.ps1`, with `host-guard-common.ps1`, through the AWS stand-in (E0.08-T04-S01, #0182) | A host `stopped` within D56's bound, a quiet held lease keeping its host, a new lease starting the stopped host: E0.08-T06-S01 and E0.08-T06-S02. An unexplained host reported and stopped: E0.08-T06-S02. The horizon file as a real guard run writes it, its comment in Session Manager's history, and the real AWS CLI accepting the `describe-instances` filter and the send's parameters: E0.08-T05-S01. A send to a host whose Session Manager agent is not yet online failing, and the next run's reaching it: recorded where it is seen, not required (D62) |
 | state.md: live leases, a lease's end and the horizon, as the guard and `status -All` read them | Every guard and `status` case seeds the lease state file, and `agentspace-state`'s own tests (E0.08-T02-S01, #0173) | Nothing: the functions read a file |
 | operator.md: `status -All`'s `Leases` and `Guard` lines (D60) | `conformance/operator/test-unmet-status-leases.ps1`; the 12-hour form at every hour is a crate test (E0.08-T03-S02), since a case cannot choose the hour of its run | `Leases    <n> live` matching the leases held before and after each lifecycle step: E0.08-T06-S01 and E0.08-T06-S02. The `Guard` line for an unexplained host: E0.08-T06-S02 |
+| operator.md: `status` of an instance that is going away, `Disk      -` and no failure (#0278) | `conformance/operator/test-unmet-status-going-away.ps1`; the read itself is the operator crate's test, `status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash` | A real terminate's answer: none planned, since EC2's answer during a terminate is what #0278 recorded |
 | operator.md: `grow`'s refusal of `-GiB 0` and a negative `<n>` (D61, #0164) | `conformance/operator/test-unmet-grow-zero.ps1`, beside `test-unmet-commands.ps1`'s two cases; the refusal with `USERPROFILE` unset is the operator crate's test, `grows_gib_refusal_is_a_usage_error_that_needs_neither` | Nothing: the refusal reaches no host |
 | operator.md: `sync`'s patch wait, and `up` not waiting on a failed patch run (D61: #0163; P13, P21, P24) | `conformance/operator/test-unmet-sync-patch-wait.ps1`; the patch check's command text by its builder's own test under bash with a stand-in `systemctl` first on `PATH` (E0.08-T03-S05, #0181) | The install starting the run, #0163 with no 15-minute wait, a `failed` unit with a start queued, the install starting nothing when the marker exists, and a patch reboot if the run asks for one: E0.08-T05-S01 |
 | operator.md: #0166, the tool folders on every session's `PATH` | **`box/tests/test_agentspace_install.py`** (E0.12-T02-S03, #0252), through `install.sh`'s two seam variables ([The idle check's test](#the-idle-checks-test)): the edit's edges, which operator.md leaves to such a test where there is one. It is `box/system`'s install, so no conformance case. **Until then the edges were a gap**, since E0.08-T01-S05's test covered the idle check alone, **carded as #0193** (Backlog; the architect, 2026-11-22, for v0.08-T04) | The `/etc/environment` `PATH` lines as operator.md gives them with its other lines kept, the `Installed:` line's `(added)` at the first `sync` and `(already there)` at the second, and `command -v` finding every tool on both hosts: E0.08-T05-S01 |

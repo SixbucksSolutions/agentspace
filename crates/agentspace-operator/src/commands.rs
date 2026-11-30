@@ -734,15 +734,26 @@ fn string_member<'v>(answer: &'v Value, call: &str, member: Member) -> Result<&'
 struct Described {
     state: String,
     instance_type: Option<String>,
-    volume_id: String,
+    /// The root volume's ID. `None` only for an instance that is going away (`shutting-down` or
+    /// `terminated`) whose answer holds no root volume ([`going_away`]); for any other state a
+    /// missing root volume fails the read.
+    volume_id: Option<String>,
     /// The `LaunchTime` text, as the answer holds it: read by `status -All` for a host that gets a
     /// `Guard` line, and by no other command line (operator.md, status -All).
     launch_time: Option<String>,
 }
 
+/// Whether EC2's state name is one in which the instance is going away, and its root volume may
+/// already be detached: `shutting-down` or `terminated` (operator.md, status; #0278).
+fn going_away(state: &str) -> bool {
+    matches!(state, "shutting-down" | "terminated")
+}
+
 /// One `ec2 describe-instances --instance-ids <id>` (JSON). The state, the root device's name and
 /// the root volume's ID are read by both commands, and the type only when `with_type`, in that
-/// order: the first member that is missing fails.
+/// order: the first member that is missing fails. **A missing root volume does not fail the read
+/// for an instance that is going away** ([`going_away`]): its `volume_id` is then `None`, and each
+/// command decides (operator.md, status; pin T02-S03-P1 of v1.0-T02).
 fn describe_instance(aws: &dyn Aws, id: &str, with_type: bool) -> Result<Described, Failure> {
     let answer = aws.call(&Call {
         service: "ec2",
@@ -767,8 +778,10 @@ fn describe_instance(aws: &dyn Aws, id: &str, with_type: bool) -> Result<Describ
         })
         .and_then(|m| m.pointer("/Ebs/VolumeId"))
         .and_then(Value::as_str)
-        .ok_or_else(|| unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID))?
-        .to_string();
+        .map(str::to_string);
+    if volume_id.is_none() && !going_away(&state) {
+        return Err(unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID));
+    }
     let launch_time = answer
         .pointer(LAUNCH_TIME.pointer)
         .and_then(Value::as_str)
@@ -837,7 +850,16 @@ pub fn status(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 fn report_status(parts: &Parts, host: &HostRef, leases: Option<&LeaseView>) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &id, true)?;
-    let size = volume_size(parts.aws, &instance.volume_id)?;
+    // An instance going away whose root volume is already detached gets `Disk      -`, and no
+    // `ec2 describe-volumes` call (operator.md, status; pin T02-S03-P1 of v1.0-T02).
+    let disk = match &instance.volume_id {
+        Some(volume_id) => {
+            let size = volume_size(parts.aws, volume_id)?;
+            // `gp3` is a constant (operator.md, status; Q16).
+            format!("{size} GiB gp3 ({volume_id})")
+        }
+        None => "-".to_string(),
+    };
     let ssm = if instance.state == "running" {
         if ssm_online(parts.aws, &id)? {
             "online"
@@ -860,12 +882,11 @@ fn report_status(parts: &Parts, host: &HostRef, leases: Option<&LeaseView>) -> R
         _ => None,
     };
     let instance_type = instance.instance_type.unwrap_or_default();
-    // `gp3` is a constant (operator.md, status; Q16).
     for line in [
         format!("Instance  {id}"),
         format!("State     {}", instance.state),
         format!("Type      {instance_type}"),
-        format!("Disk      {size} GiB gp3 ({})", instance.volume_id),
+        format!("Disk      {disk}"),
         format!("SSM       {ssm}"),
     ] {
         parts.report.report(&line);
@@ -902,9 +923,13 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     let instance = describe_instance(parts.aws, &id, false)?;
-    let size = volume_size(parts.aws, &instance.volume_id)?;
+    // `grow` needs the root volume in every state: one that is missing fails it, as before #0278.
+    let volume = instance
+        .volume_id
+        .as_deref()
+        .ok_or_else(|| unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID))?;
+    let size = volume_size(parts.aws, volume)?;
     let new = size + i64::from(gib);
-    let volume = &instance.volume_id;
     parts.say.progress(
         &format!(
             "Growing {volume} from {size} to {new} GiB (EBS allows one change per volume every 6 hours)..."

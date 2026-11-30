@@ -608,6 +608,110 @@ fn status_fails_for_a_volume_with_no_size() {
     );
 }
 
+/// An instance's answer whose root volume is already detached, in each of the forms pin T02-S03-P1
+/// of v1.0-T02 names: no `BlockDeviceMappings`, an empty one, one with no element at the root
+/// device name, and one whose root element has no `Ebs.VolumeId` (#0278).
+fn without_root_volume(state: &str) -> Vec<(&'static str, Value)> {
+    let with_mappings = |mappings: Value| {
+        let mut answer = instance(state);
+        answer["Reservations"][0]["Instances"][0]["BlockDeviceMappings"] = mappings;
+        answer
+    };
+    let mut none = instance(state);
+    none["Reservations"][0]["Instances"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("BlockDeviceMappings");
+    vec![
+        ("no BlockDeviceMappings", none),
+        ("an empty BlockDeviceMappings", with_mappings(json!([]))),
+        (
+            "no element at the root device name",
+            with_mappings(json!([
+                {"DeviceName": "/dev/sdb", "Ebs": {"VolumeId": "vol-fedcba9876543210f"}}
+            ])),
+        ),
+        (
+            "a root element with no Ebs.VolumeId",
+            with_mappings(json!([{"DeviceName": "/dev/sda1"}])),
+        ),
+    ]
+}
+
+#[test]
+fn status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash() {
+    for state in ["shutting-down", "terminated"] {
+        for (form, answer) in without_root_volume(state) {
+            let home = home_with_cache("status-going-away");
+            let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+            let result = rig.run(&request(Command::Status));
+            assert!(result.is_ok(), "{state}, {form}: {result:?}");
+            assert_eq!(
+                rig.say.lines(),
+                vec![
+                    format!("Instance  {ID}"),
+                    format!("State     {state}"),
+                    "Type      m9g.xlarge".to_string(),
+                    "Disk      -".to_string(),
+                    "SSM       -".to_string(),
+                ],
+                "{state}, {form}"
+            );
+            assert_eq!(
+                rig.aws.calls(),
+                vec![format!("ec2 describe-instances --instance-ids {ID}")],
+                "{state}, {form}: no volume call"
+            );
+        }
+    }
+}
+
+#[test]
+fn status_of_an_instance_not_going_away_with_no_root_volume_still_fails() {
+    for state in ["pending", "running", "stopping", "stopped"] {
+        for (form, answer) in without_root_volume(state) {
+            let home = home_with_cache("status-no-root-volume");
+            let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+            let failure = rig.run(&request(Command::Status)).unwrap_err();
+            assert_eq!(
+                failure.message,
+                "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId.",
+                "{state}, {form}"
+            );
+            assert!(rig.say.lines().is_empty(), "{state}, {form}");
+        }
+    }
+}
+
+#[test]
+fn status_of_an_instance_going_away_with_no_root_device_name_still_fails() {
+    for state in ["shutting-down", "terminated"] {
+        let mut answer = instance(state);
+        let members = answer["Reservations"][0]["Instances"][0]
+            .as_object_mut()
+            .unwrap();
+        members.remove("RootDeviceName");
+        members.remove("BlockDeviceMappings");
+        let home = home_with_cache("status-going-away-no-root-device");
+        let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+        let result = rig.run(&request(Command::Status));
+        assert!(result.is_err(), "{state}: {result:?}");
+        let failure = result.unwrap_err();
+        assert_eq!(
+            failure.message,
+            "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].RootDeviceName.",
+            "{state}"
+        );
+        assert_eq!(failure.caller, CallerFailure::CouldNotReach, "{state}");
+        assert!(rig.say.lines().is_empty(), "{state}");
+        assert_eq!(
+            rig.aws.calls(),
+            vec![format!("ec2 describe-instances --instance-ids {ID}")],
+            "{state}: only describe-instances"
+        );
+    }
+}
+
 // ---- grow ----
 
 /// Both Linux platforms' online grow in its remote command form, as ssh is given it: the literal of
@@ -618,6 +722,19 @@ fn status_fails_for_a_volume_with_no_size() {
 const LINUX_GROW_REMOTE_COMMAND: &str = "sudo -n sh -c 'dev=$(findmnt -n -o SOURCE /); \
 disk=/dev/$(lsblk -n -o PKNAME $dev); part=$(cat /sys/class/block/${dev##*/}/partition); \
 growpart $disk $part; resize2fs $dev && df -h /'";
+
+#[test]
+fn grow_of_an_instance_going_away_with_no_root_volume_still_fails() {
+    let mut answer = instance("terminated");
+    answer["Reservations"][0]["Instances"][0]["BlockDeviceMappings"] = json!([]);
+    let home = home_with_cache("grow-going-away");
+    let rig = Rig::new(&home, false, false, vec![ok(answer)]);
+    let failure = rig.run(&request(Command::Grow)).unwrap_err();
+    assert_eq!(
+        failure.message,
+        "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId."
+    );
+}
 
 #[test]
 fn grow_of_a_running_box_changes_the_volume_waits_and_grows_the_filesystem_over_ssh() {
@@ -1601,6 +1718,46 @@ fn status_all_prints_the_leases_line_for_every_host_and_the_guard_line_for_a_run
     assert_eq!(lines[making_at + 2], "Leases    1 live");
     assert_eq!(lines.len(), making_at + 3, "nothing more: {lines:?}");
     assert_eq!(rig.aws.calls().len(), 6, "no call beyond the report's own");
+}
+
+#[test]
+fn status_all_reports_a_host_going_away_with_no_root_volume_and_does_not_count_it_failed() {
+    let home = home_with_two_hosts("status-all-going-away", HostState::Ready);
+    write_leases(&home, vec![]);
+    let mut terminated = instance("terminated");
+    terminated["Reservations"][0]["Instances"][0]["BlockDeviceMappings"] = json!([]);
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![ok(instance("stopped")), ok(volume(8)), ok(terminated)],
+    );
+    let result = rig.run(&all_request(Command::Status));
+    assert!(result.is_ok(), "{result:?}");
+    let lines = rig.say.lines();
+    let host_at = lines
+        .iter()
+        .position(|l| l.starts_with("Host      agentspace"))
+        .unwrap();
+    assert_eq!(
+        lines[host_at + 1..],
+        [
+            format!("Instance  {OTHER_ID}"),
+            "State     terminated".to_string(),
+            "Type      m9g.xlarge".to_string(),
+            "Disk      -".to_string(),
+            "SSM       -".to_string(),
+            "Leases    0 live".to_string(),
+        ]
+    );
+    assert_eq!(
+        rig.aws.calls(),
+        vec![
+            format!("ec2 describe-instances --instance-ids {ID}"),
+            format!("ec2 describe-volumes --volume-ids {VOLUME}"),
+            format!("ec2 describe-instances --instance-ids {OTHER_ID}"),
+        ]
+    );
 }
 
 #[test]
