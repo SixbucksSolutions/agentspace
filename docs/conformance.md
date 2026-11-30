@@ -3671,7 +3671,7 @@ and adds two process scripts (D28: process tools, not product).
 
 **RFC 2119 keywords again.** E1.0-T02-S01 (#0293, carrying #0190) changes how the keeper's checks
 find and stop their own processes, built to the dev lead's pin T02-S01-P1 of v1.0-T02 and the
-architect's rulings R12 and R13.
+architect's rulings R12, R13, R14 and R17.
 - **A case's processes are found by identity, never by a search of every process.** A root is a
   Process object the case started, or a record or result file that holds a PID with its own
   creation time (a holder record's `pid` and `process_started_at`, a launch result, a guard
