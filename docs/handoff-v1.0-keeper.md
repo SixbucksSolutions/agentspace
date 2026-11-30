@@ -113,6 +113,17 @@ sessions will pass 80%.
 - **Its architect's lease is long-lived** (its D63), so the guard never stops its host; Terry tells
   its keeper when his work sessions start and end (D122).
 
+## When D122's backstop warns or acts
+
+- **On an `IDLE WARNING` line, push it to Terry and message every project keeper with a live
+  lease** (ItineraryWatch's, swimcoach's), so each can tell Terry in its own session. Found
+  2026-11-30: the warning reached Terry's phone but not ItineraryWatch's keeper, which could not
+  pass it on.
+- **On `IDLE`**, confirm with `status -All` and `lease list`, tell those keepers and the laptop
+  dev leads that the hosts are down, and that a sampler cut off by the stop has no end line. A
+  turn cut off that way is measured again as a new run when it restarts (`<run>b`), and the cut-off
+  record is fetched when its host next runs.
+
 ## swimcoach's host (D128)
 
 - **swimcoach's keeper, `swimcoach Agentspace keeper (laptop)`, waits on a message from you**
