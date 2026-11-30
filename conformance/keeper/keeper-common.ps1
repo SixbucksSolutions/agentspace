@@ -433,9 +433,13 @@ function Get-RootIdentity($Root, [string]$Caller) {
   [pscustomobject]@{ Id = [int]$id.Value; StartTime = $t.ToUniversalTime(); Pinned = $pinned }
 }
 
-# The one read of every process: its PID, its parent's PID and its creation time, and nothing else.
+# The one read of every process: its PID, its parent's PID and its creation time, and nothing else. A
+# read that fails MUST fail the case that made it, and is never read as no process (R18, item 4): its
+# error is thrown, and so is a snapshot that holds no process, since this process is always running.
 function Get-ProcessSnapshot {
-  try { @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate) } catch { @() }
+  $s = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop)
+  if ($s.Count -eq 0) { throw 'Get-ProcessSnapshot read no process, so the snapshot failed.' }
+  $s
 }
 
 # The command line of one process already found in a root's tree (a snapshot entry), read on its own,

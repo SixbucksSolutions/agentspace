@@ -108,6 +108,14 @@
 # That last rule is the -Stay stand-ins' only, which by design live until the case ends them (R14, item 3): a
 # stand-in that does not stay and has exited on its own before its line is first read is "not running", and
 # no failure (G17).
+# Two plants show that the stand-in's record is what the case and the cleanup rest on (R18, item 3), each
+# made by edits to this file alone, both shortening the -Stay stand-in's wait from "ping -n 1200" to
+# "ping -n 60" so that a stand-in no record finds ends on its own: c06-self-differs writes a creation time
+# 5 seconds early ("$up.CreationDate.ToUniversalTime().ToString(" -> "$up.CreationDate.ToUniversalTime()
+# .AddSeconds(-5).ToString("), and c07-self-badshape writes a line of another shape ("[Console]::Out.WriteLine(
+# $line)" -> "[Console]::Out.WriteLine('pid=' + $line)"). The checks that MUST fail on them carry their ids
+# in their names, in the form scripts\plant-verdict.ps1 reads: G1's pid= check, G11's checks of its own
+# stand-in, the run's last check (both), and G17's four checks of its record (c07 alone).
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, SKIPPED <check name>: <reason>, then one
 # summary line; exit 0 when every check passed, 1 when any failed, 2 when none failed but any was skipped.
@@ -421,7 +429,7 @@ try {
       $cl = if ($own) { Get-CommandLine (Get-StandInRoot $guardPid $stand) } else { '' }
       $at = if ($own) { $cl.IndexOf($stand.Path, [StringComparison]::OrdinalIgnoreCase) } else { -1 }
       $named = $own -and $at -ge 0 -and $cl.Substring($at + $stand.Path.Length) -match '\Aguard\b|\A"?\s+"?guard\b'
-      Add-GuardCheck $named 'The pid= field is the process that was started: a running cmd.exe, started after the case began, whose command line names the stand-in, followed by the argument guard' "The pid field was $(if ($guardPid -gt 0) { 'a number' } else { 'not a number' }); that process was $(if ($alive) { 'running' } else { 'not running' }); it $(if ($own) { 'passed' } else { 'failed' }) the check of its self-record and start time; its command line $(if ($named) { 'matched' } else { 'did not match' })."
+      Add-GuardCheck $named 'The pid= field is the process that was started: a running cmd.exe, started after the case began, whose command line names the stand-in, followed by the argument guard (plants c06-self-differs, c07-self-badshape)' "The pid field was $(if ($guardPid -gt 0) { 'a number' } else { 'not a number' }); that process was $(if ($alive) { 'running' } else { 'not running' }); it $(if ($own) { 'passed' } else { 'failed' }) the check of its self-record and start time; its command line $(if ($named) { 'matched' } else { 'did not match' })."
       Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
     } finally {
       if ($p) { Stop-Watch $p }
@@ -754,17 +762,17 @@ try {
       if ($first -gt 0) { $guardPids += $first }
       Add-GuardCheck ($starts.Count -eq 1 -and $first -gt 0) 'The keeper logs one "guard started pid=<pid>" line, with the process ID' "Start lines: $($starts.Count); the PID was $(if ($first -gt 0) { 'a number' } else { 'not a number' })."
       $own = Test-OwnStandIn $first $stand $began
-      Add-GuardCheck $own 'The process of the first start line is the case''s own stand-in, started after the case began' "The process $(if ($first -gt 0 -and (Test-Alive $first)) { 'is running, and failed the check of its command line or its start time' } else { 'is not running' })."
+      Add-GuardCheck $own 'The process of the first start line is the case''s own stand-in, started after the case began (plants c06-self-differs, c07-self-badshape)' "The process $(if ($first -gt 0 -and (Test-Alive $first)) { 'is running, and failed the check of its command line or its start time' } else { 'is not running' })."
       Add-GuardCheck ($code -eq 0) 'The keeper exits 0' "The exit code was $code."
       $diedAfter = Wait-Until { -not (Test-Alive $first) } 3
-      Add-GuardCheck ($own -and -not $diedAfter) 'The stand-in is still running 3 seconds after the keeper exited: it is outside the keeper''s job' 'The stand-in ended with the keeper, or never ran.'
+      Add-GuardCheck ($own -and -not $diedAfter) 'The stand-in is still running 3 seconds after the keeper exited: it is outside the keeper''s job (plants c06-self-differs, c07-self-badshape)' 'The stand-in ended with the keeper, or never ran.'
       $p2 = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '1') $stub -Tag 'second'
       $code2 = Wait-Watch $p2 120
       $log2 = Read-LogLines -IncludeGuard
       foreach ($l in @(Get-StartLines $log2)) { $q = Get-StartPid $l; if ($q -gt 0 -and $guardPids -notcontains $q) { $guardPids += $q } }
       Add-GuardCheck ($code2 -eq 0) 'The new keeper, started while the stand-in runs, runs its pass and exits 0' "The exit code was $code2."
-      Add-GuardCheck ($own -and @(Get-OtherKeeperLines $log2).Count -eq 0 -and @(Get-PassLines $log2).Count -eq 2) 'The new keeper took board-holder-keeper.lock: no "another keeper is running" line, and its pass is logged beside the first keeper''s' "Other-keeper lines: $(@(Get-OtherKeeperLines $log2).Count); pass lines: $(@(Get-PassLines $log2).Count) (2 expected). The log: $($log2 -join ' | ')"
-      Add-GuardCheck (Test-OwnStandIn $first $stand $began) 'The first stand-in is still running while the new keeper ran' 'The first stand-in is no longer running.'
+      Add-GuardCheck ($own -and @(Get-OtherKeeperLines $log2).Count -eq 0 -and @(Get-PassLines $log2).Count -eq 2) 'The new keeper took board-holder-keeper.lock: no "another keeper is running" line, and its pass is logged beside the first keeper''s (plants c06-self-differs, c07-self-badshape)' "Other-keeper lines: $(@(Get-OtherKeeperLines $log2).Count); pass lines: $(@(Get-PassLines $log2).Count) (2 expected). The log: $($log2 -join ' | ')"
+      Add-GuardCheck (Test-OwnStandIn $first $stand $began) 'The first stand-in is still running while the new keeper ran (plants c06-self-differs, c07-self-badshape)' 'The first stand-in is no longer running.'
     } finally {
       foreach ($q in $guardPids) { if (Test-OwnStandIn $q $stand $began) { Stop-OwnTree -Roots (Get-StandInRoot $q $stand) } }
       if ($p) { Stop-Watch $p }
@@ -916,15 +924,15 @@ try {
     $script:caseSpec = 'conformance.md#the-harness'
     $box = @{ Root = $null }
     $wrote = $guardPid -gt 0 -and (Wait-Until { $box.Root = @(Read-OwnRootFile $stand.SelfLog | Where-Object { $_.Id -eq $guardPid }) | Select-Object -First 1; $null -ne $box.Root } 60)
-    Add-GuardCheck $wrote 'The stand-in that does not stay recorded the start line''s PID in its guard-self.log' "Lines of the right shape in guard-self.log: $(@(Read-OwnRootFile $stand.SelfLog).Count)."
+    Add-GuardCheck $wrote 'The stand-in that does not stay recorded the start line''s PID in its guard-self.log (plant c07-self-badshape)' "Lines of the right shape in guard-self.log: $(@(Read-OwnRootFile $stand.SelfLog).Count)."
     $gone = $wrote -and (Wait-Until { @(Get-RunProcesses -Root @($box.Root)).Count -eq 0 } 60)
-    Add-GuardCheck $gone 'The stand-in that does not stay exited on its own, before its line was first read' 'The process its line names, by its PID and creation time, was still running after 60 seconds.'
+    Add-GuardCheck $gone 'The stand-in that does not stay exited on its own, before its line was first read (plant c07-self-badshape)' 'The process its line names, by its PID and creation time, was still running after 60 seconds.'
     $own = Test-OwnStandIn $guardPid $stand $began
     $check = Get-OwnRootFileLineCheck $stand.SelfLog $guardPid
-    Add-GuardCheck ($gone -and -not $own -and $check -ceq 'not running') 'Its line, first read once it had exited, is "not running", and the case does not take it for a running stand-in of its own' "The line's check: $check; taken for the case's own running stand-in: $own."
+    Add-GuardCheck ($gone -and -not $own -and $check -ceq 'not running') 'Its line, first read once it had exited, is "not running", and the case does not take it for a running stand-in of its own (plant c07-self-badshape)' "The line's check: $check; taken for the case's own running stand-in: $own."
     $named = @(@(Get-StandInRecordProblems) + @(Get-OwnRootFileProblems) | Where-Object { $_ -and ([string]$_).StartsWith("$($script:caseId)", [StringComparison]::Ordinal) })
     $kept = @($script:standInStarts | Where-Object { $_.Case -ceq $script:caseId })
-    Add-GuardCheck ($gone -and $named.Count -eq 0 -and $kept.Count -eq 0) 'No reason of the run''s check that it leaves no process behind names a stand-in that does not stay and has exited: the matched rule is the -Stay stand-ins'' only' "Reasons that name the case: $($named.Count); start lines kept for the matched rule: $($kept.Count)."
+    Add-GuardCheck ($gone -and $named.Count -eq 0 -and $kept.Count -eq 0) 'No reason of the run''s check that it leaves no process behind names a stand-in that does not stay and has exited: the matched rule is the -Stay stand-ins'' only (plant c07-self-badshape)' "Reasons that name the case: $($named.Count); start lines kept for the matched rule: $($kept.Count)."
     $script:caseSpec = 'keeper.md#how-the-keeper-starts-it'
     Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
   } }
@@ -941,6 +949,6 @@ try {
 $leftWhy = @()
 if ($leftBehind -gt 0) { $leftWhy += "$leftBehind process(es) of this run were still running after the cleanup." }
 $leftWhy += @($recordProblems | Where-Object { $_ })
-if ($leftWhy.Count -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }
-else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status FAIL -Reason (Format-Masked ($leftWhy -join ' ')) }
+if ($leftWhy.Count -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind (plants c06-self-differs, c07-self-badshape)' -Status PASS }
+else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind (plants c06-self-differs, c07-self-badshape)' -Status FAIL -Reason (Format-Masked ($leftWhy -join ' ')) }
 Exit-ConformanceRun
