@@ -223,7 +223,7 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     document, and ends in one line feed. It changes nothing else: the stdout document and the exit
     code are those the command gives without it. A caller MUST NOT parse it, and MUST NOT read it as
     a failure. It is not a new contract version, since no document, field, error or exit code
-    changes ([Versioning](#versioning); architect's to confirm, proposed pin S-WARN).
+    changes ([Versioning](#versioning); architect, 2026-11-29, for v1.0-T00b, pin S-WARN (P11)).
 - **On failure (any other exit code), a command MUST write nothing to stdout, and exactly one error
   document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)).
 - **Output JSON MUST be compact:** no whitespace outside strings, UTF-8 with no byte order mark,
@@ -2810,8 +2810,8 @@ starts, and one that is unset or empty means the default.
   lease's alias, and gives its driver neither `AGENTSPACE_SSH_DIR` nor `AGENTSPACE_PROXY_COMMAND`.
   **From v1.0-T00 `renew` reads `AGENTSPACE_SSH_DIR` for the project's stable alias alone**, which
   it updates in the folder named there, so a check MUST keep the value the same for `renew` too
-  ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias); architect's to
-  confirm, proposed pin S-RENEW-SSH).
+  ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias); architect,
+  2026-11-29, for v1.0-T00b, pin S-RENEW-SSH (P11)).
 - **A lease that is `pending` gets its alias later, in the OpenSSH client folder and with the
   transport of the `create` or `get` that started the work placing it**
   ([docs/driver.md](driver.md#starting-a-provisioning-run)). So a check MUST keep

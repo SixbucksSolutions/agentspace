@@ -283,18 +283,18 @@ fn the_latest_expiry_wins_over_a_newer_creation() {
     );
 }
 
-/// D118's second key, which no plant of the 15 breaks: of the same `expires_at`, the newest
-/// `created_at` wins.
+/// Plant pl16-no-created: of the same `expires_at`, the newest `created_at` wins (D118's second
+/// key). The newer lease has the smaller ID, so the ID's tie-break alone would take the other.
 #[test]
 fn a_tie_on_expiry_takes_the_newest_creation() {
     let h = Home::new("by-created");
-    h.put_lease(A, "swimcoach");
-    let newer = h.put_lease(B, "swimcoach");
+    let newer = h.put_lease(A, "swimcoach");
+    h.put_lease(B, "swimcoach");
     let a = lease_alias("swimcoach", A);
     let b = lease_alias("swimcoach", B);
     let leases = [
-        ready(A, &a, NOW + 3600, NOW - 600),
-        ready(B, &b, NOW + 3600, NOW - 60),
+        ready(A, &a, NOW + 3600, NOW - 60),
+        ready(B, &b, NOW + 3600, NOW - 600),
     ];
     h.keep(&leases, "swimcoach", "linux/arm64").unwrap();
     assert_eq!(
@@ -666,7 +666,8 @@ fn an_operator_writer_leaves_a_file_with_the_stable_mark_alone() {
 
 // ---- Its warning (pin S-WARN) -------------------------------------------------------------------
 
-/// Pin S-WARN's line, exactly, for another platform's stable alias.
+/// Plant pl06-platform: pin S-WARN's line, exactly, for another platform's stable alias, whose
+/// name in the line carries the platform.
 #[test]
 fn the_warning_line_is_s_warns_exactly() {
     assert_eq!(
@@ -678,7 +679,7 @@ fn the_warning_line_is_s_warns_exactly() {
     );
 }
 
-/// docs/state.md's table of seven, row by row.
+/// No plant of the 15: docs/state.md's table of seven, row by row.
 #[test]
 fn each_why_is_the_tables() {
     let got: Vec<&str> = [

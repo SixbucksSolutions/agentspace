@@ -26,10 +26,11 @@
 #   2. A lease whose alias is a foreign file stays pending and the other is placed: the stable alias is made from the
 #      placed one, and is not made for the lease that stayed pending.
 #   3. A stable alias that cannot be written (a person's file at its place): both leases are still placed, the run exits
-#      0, the person's file is left as it was, and the run's log holds one more `place` line than a run with no failure
-#      (S-RUNLOG; operator.md's text of that line is the implementer's, so the check counts the lines and does not read
-#      the line).
-#   4. The checker, on planted records: the choice function returns the lease each rule picks.
+#      0, the person's file is left as it was, and the run's log holds one line, `place alias failed reason=<why>`, after
+#      `place done`, as operator.md's provision step 9 gives it (S-RUNLOG), with the foreign-file reason of state.md's
+#      table.
+#   4. The checker, on planted records: the choice function returns the lease each rule picks, and the log-line check
+#      accepts the exact line and refuses each variant.
 #
 # Not here: a windows/amd64 or linux/amd64 run. Its stable alias, agentspace-project.<project>.<os>-<arch>, is shown by
 # the lease CLI's check on real leases and on seeded records; a run for another platform needs a host record of that
@@ -70,10 +71,16 @@ function Initialize-SeedHome($H, $S) {
 function Get-OtherNameProblems($H, [string[]]$LeaseAliases) {
   $p = [System.Collections.Generic.List[string]]::new()
   $st = Get-SaDirState $H
-  foreach ($n in $st.Others) { if ($LeaseAliases -cnotcontains $n -and $n -cnotmatch '\Aagentspace-host\.[a-z0-9.-]+\z') { $p.Add('There is a file in agentspace.d that is neither a lease alias, a stable alias nor the host''s operator alias') } }
+  foreach ($n in $st.Others) { if ($LeaseAliases -cnotcontains $n -and $n -cne 'agentspace-host.agentspace') { $p.Add('There is a file in agentspace.d that is neither a lease alias, a stable alias nor the host''s operator alias') } }
   foreach ($a in $LeaseAliases) { if ($st.Others -cnotcontains $a) { $p.Add('A placed lease''s alias file is missing from agentspace.d') } }
   , $p
 }
+# The log line S-RUNLOG gives (operator.md, provision, step 9): the time by its shape, the step name and the words
+# matched case-sensitively, and the reason state.md's table gives for a file at the stable alias's place that is not
+# the owner's. $Raw is a log line as written.
+$runLogTime = '\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ'
+$runLogWhy = 'a file at its place is not agentspace''s, so a person has to move it'
+function Test-AliasFailedLine([string]$Raw) { $Raw -cmatch ('\A' + $runLogTime + ' place alias failed reason=' + [regex]::Escape($runLogWhy) + '\z') }
 function Get-StablePath($H) { Join-Path (Join-Path $H.SshDir 'agentspace.d') $stableName }
 
 # ---- 4. The checker, on planted records --------------------------------------------------------------------------
@@ -93,7 +100,7 @@ try {
   $future = & $t 3600; $later = & $t 7200; $past = & $t (-60); $c1 = & $t (-600); $c2 = & $t (-300)
   $tests = @(
     @{ Name = 'the latest expires_at wins over the newest created_at'; Want = $id1; Records = @((New-PlantedRecord $id1 $c1 $later), (New-PlantedRecord $id2 $c2 $future)) },
-    @{ Name = 'with the same expires_at, the newest created_at wins'; Want = $id2; Records = @((New-PlantedRecord $id1 $c1 $future), (New-PlantedRecord $id2 $c2 $future)) },
+    @{ Name = 'with the same expires_at, the newest created_at wins, though its ID is the smaller'; Want = $id1; Records = @((New-PlantedRecord $id1 $c2 $future), (New-PlantedRecord $id2 $c1 $future)) },
     @{ Name = 'with the same expires_at and created_at, the greatest ID wins, in either order'; Want = $id2; Records = @((New-PlantedRecord $id2 $c1 $future), (New-PlantedRecord $id1 $c1 $future)) },
     @{ Name = 'a lease past its expires_at is passed over'; Want = $id2; Records = @((New-PlantedRecord $id1 $c1 $past), (New-PlantedRecord $id2 $c2 $future)) },
     @{ Name = 'a lease that is not stored ready is passed over'; Want = $id2; Records = @((New-PlantedRecord $id1 $c1 $later 'released'), (New-PlantedRecord $id2 $c2 $future)) },
@@ -103,6 +110,17 @@ try {
     $got = Get-PlantedChoice $c.Records
     $name = "The checker: The choice function picks the right lease when $($c.Name)"
     if ($got -ceq $c.Want) { Write-ConformanceResult -Name $name -Status PASS } else { Write-ConformanceResult -Name $name -Status FAIL -Reason 'It picked another lease.' }
+  }
+  $lineTests = @(
+    @{ Name = 'the exact line'; Want = $true; Line = "2026-11-29T21:04:05Z place alias failed reason=$runLogWhy" },
+    @{ Name = 'a capitalized step name'; Want = $false; Line = "2026-11-29T21:04:05Z Place alias failed reason=$runLogWhy" },
+    @{ Name = 'a time of another shape'; Want = $false; Line = "2026-11-29 21:04:05 place alias failed reason=$runLogWhy" },
+    @{ Name = 'another reason'; Want = $false; Line = '2026-11-29T21:04:05Z place alias failed reason=it could not be written' },
+    @{ Name = 'a reason with more after it'; Want = $false; Line = "2026-11-29T21:04:05Z place alias failed reason=$runLogWhy now" },
+    @{ Name = 'a bare place line'; Want = $false; Line = '2026-11-29T21:04:05Z place done placed=2' })
+  foreach ($c in $lineTests) {
+    $name = "The checker: The log-line check gives $($c.Want) for $($c.Name)"
+    if ((Test-AliasFailedLine $c.Line) -eq $c.Want) { Write-ConformanceResult -Name $name -Status PASS } else { Write-ConformanceResult -Name $name -Status FAIL -Reason 'It gave the other answer.' }
   }
 } catch {
   Write-ConformanceResult -Name 'The checker: The choice function ran without an unexpected error' -Status FAIL -Reason ((ConvertTo-ConformanceMasked $_.Exception.Message) -replace '\s+', ' ')
@@ -181,7 +199,6 @@ Invoke-HpInHome -Name "${drv}: a stable alias that cannot be written" -Body {
   Write-HpBytes -H $h -Path (Get-StablePath $h) -Bytes $person
   $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
   $log = Read-HpLog $h 'agentspace'
-  $shape = Get-HpLogShape $log
   $recs = @(Read-HpLeases $h)
   $readyBoth = @($recs | Where-Object { $_['id'] -in $id1, $id2 -and $_['state'] -ceq 'ready' }).Count -eq 2
 
@@ -195,10 +212,16 @@ Invoke-HpInHome -Name "${drv}: a stable alias that cannot be written" -Body {
   Write-HpProblems "${sec}: A person's file at the stable alias's place is left as it was, byte for byte (no plant: state.md, step 2 of a write)" $p
 
   $p = New-HpProblems
-  $placeLines = @($log.Lines | Where-Object { $_.Ok -and $_.Step -eq 'place' })
-  if ($shape -cnotlike "*place done placed=2*run done") { $p.Add('The log does not show both leases placed and the run done') }
-  if ($placeLines.Count -ne 2) { $p.Add("The log holds $($placeLines.Count) place lines, not place done and the one line for the failed write") }
-  Write-HpProblems "${sec}: The run's log names a failed write of the stable alias in one more place line than a run with no failure (S-RUNLOG; plant pl02-place)" $p
+  $doneAt = -1; $aliasAt = @()
+  for ($i = 0; $i -lt $log.Lines.Count; $i++) {
+    $l = $log.Lines[$i]
+    if ($l.Ok -and $l.Step -ceq 'place' -and $l.Outcome -ceq 'done') { $doneAt = $i }
+    if (Test-AliasFailedLine $l.Raw) { $aliasAt += $i }
+  }
+  if ($doneAt -lt 0) { $p.Add('Setup: the log has no place done line') }
+  elseif ($aliasAt.Count -ne 1) { $p.Add("The log holds $($aliasAt.Count) lines of the place alias failed form, not one") }
+  elseif ($aliasAt[0] -le $doneAt) { $p.Add('The place alias failed line is not after the place done line') }
+  Write-HpProblems "${sec}: The run's log names a failed write of the stable alias in one line, place alias failed reason=<why>, with the reason of a file that is not the owner's, after place done (S-RUNLOG; no plant: S-RUNLOG)" $p
 }
 
 Exit-ConformanceRun

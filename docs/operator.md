@@ -3536,8 +3536,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     `pending` for the next run, with no live `ready` lease holding the host.
   - **`place alias failed reason=<why>`**, from v1.0-T00, last and at most once, when the call's
     last write of the project's stable alias failed, `<why>` that failure's
-    ([state.md, A project's stable alias](state.md#a-projects-stable-alias); D118; pin S-RUNLOG);
-    every lease stays placed, so it MUST NOT count as a failure of the run (pin P22).
+    ([state.md, A project's stable alias](state.md#a-projects-stable-alias); D118; architect,
+    2026-11-29, for v1.0-T00b, pin S-RUNLOG (P11)); every lease stays placed, so it MUST NOT count
+    as a failure of the run (architect, 2026-11-24, for v0.10-T01, pin P22).
 
   `refused` and `left` lines carry no `reason` field, which stays `failed`'s alone, and the
   message of a refused lease's reason is in its lease record, not the log (architect, 2026-11-23,

@@ -17,9 +17,10 @@ mod fake_driver;
 #[path = "common/lab.rs"]
 mod lab;
 
-use fake_driver::Handle;
+use fake_driver::{Call, Handle};
 use lab::{ID1, ID2, Lab, NOW, Rec};
 use std::fs;
+use std::sync::Arc;
 
 /// A lab whose one driver is a fake named `ec2`, the EC2 driver's name, which writes each `ready`
 /// lease's alias file and deletes it on release.
@@ -220,6 +221,40 @@ fn release_of_the_pointed_at_lease_points_the_stable_alias_at_the_other() {
     assert_eq!(
         fs::read(lab.stable_file("swim", "linux/arm64")).unwrap(),
         copy_of(&b_file, "swim", "linux/arm64")
+    );
+}
+
+/// Plant pl17-release-order: pin S-RELEASE's order. When `release` asks the driver to release the
+/// lease the stable alias points at, the stable alias already points at the project's other `ready`
+/// lease, since the driver then deletes the released lease's alias file.
+#[test]
+fn release_has_repointed_the_stable_alias_when_the_driver_releases() {
+    let (lab, h) = ec2_lab();
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    lab.seed(&[a.clone(), b.clone()]);
+    let a_file = lab.seed_alias(&a);
+    let b_file = lab.seed_alias(&b);
+    let stable = lab.stable_file("swim", "linux/arm64");
+    fs::write(&stable, copy_of(&a_file, "swim", "linux/arm64")).unwrap();
+    let probe: fake_driver::Probe = Arc::new(move |call: &Call| match call {
+        Call::Release { .. } => {
+            String::from_utf8_lossy(&fs::read(&stable).unwrap_or_default()).into_owned()
+        }
+        _ => String::new(),
+    });
+    h.set_probe(probe);
+    lab.run(&["lease", "release", ID1]).lease_doc();
+    let at_release: Vec<String> = h
+        .calls()
+        .iter()
+        .zip(h.probes())
+        .filter(|(call, _)| matches!(call, Call::Release { .. }))
+        .map(|(_, seen)| seen)
+        .collect();
+    assert_eq!(
+        at_release,
+        [String::from_utf8(copy_of(&b_file, "swim", "linux/arm64")).unwrap()]
     );
 }
 

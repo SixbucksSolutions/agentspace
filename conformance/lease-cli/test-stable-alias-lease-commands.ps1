@@ -316,7 +316,7 @@ try {
     Set-SaHosts -Lab $lab -Records @(
       (New-LpHostRecord -Project 'stab' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'duo' -InstanceType 'm9g.xlarge'),
       (New-LpHostRecord -Project 'duo' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
-      (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'fil' -InstanceType 'm9g.xlarge'))
+      (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'fil' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'filb' -InstanceType 'm9g.xlarge'))
     $adir = Get-SaAliasDir $lab
 
     # ---- create, renew and release of one project's leases ('stab') -----------------------------------------------
@@ -667,16 +667,16 @@ try {
       $true
     }
 
-    # ---- A file where <ssh folder> or agentspace.d has to be: the write fails first (P12; 'fil') ---------------------------
+    # ---- A file where <ssh folder> or agentspace.d has to be: the write fails first (P12; 'fil' and 'filb', one project each, so the second create does not point at the first's lease, whose alias file the reset removed) ---------------------------
     # A real create makes the lease; then a person's file takes the place of agentspace.d, or AGENTSPACE_SSH_DIR names a file,
     # and a renew writes the stable alias for the renewed lease, which is chosen. The write MUST fail at step 2, with the
     # folder's own reason, before the copy that would fail under the copy's reason (the alias file is not there).
     $filFile = $utf8.GetBytes("a person's file, where a folder has to be`n")
     foreach ($shape in @(
-        @{ Where = 'agentspace.d'; Why = $script:SaWhyDirFile; Reason = 'the folder for host aliases is a file'; InSsh = $true },
-        @{ Where = '<ssh folder>'; Why = $script:SaWhySshFile; Reason = 'the OpenSSH client folder is a file'; InSsh = $false })) {
+        @{ Project = 'fil'; Where = 'agentspace.d'; Why = $script:SaWhyDirFile; Reason = 'the folder for host aliases is a file'; InSsh = $true },
+        @{ Project = 'filb'; Where = '<ssh folder>'; Why = $script:SaWhySshFile; Reason = 'the OpenSSH client folder is a file'; InSsh = $false })) {
       Reset-CcSshDir $lab
-      $fl = New-SaReady $lab 'fil' $arm '60m'
+      $fl = New-SaReady $lab $shape.Project $arm '60m'
       $flEnv = @{}
       if ($shape.InSsh) {
         Remove-SaTree -Lab $lab -Path $adir
@@ -698,7 +698,7 @@ try {
       }
       Test-Cc "$sec`: With a file where $($shape.Where) has to be, a renew writes exactly one warning line to stderr, S-WARN's, with the reason `"$($shape.Reason)`", whether or not the lease it would copy has an alias file (plant pl15-file-first)" {
         if (-not $fl.Ok) { return 'The lease was not made.' }
-        $q = Get-SaWarningProblems -StderrBytes $flRun.StderrBytes -Sub renew -Project 'fil' -Platform $arm -Why $shape.Why
+        $q = Get-SaWarningProblems -StderrBytes $flRun.StderrBytes -Sub renew -Project $shape.Project -Platform $arm -Why $shape.Why
         if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
         $true
       }
@@ -708,7 +708,7 @@ try {
         if (-not (Test-SaBytesEqual (Get-SaBytes $flAt) $filFile)) { return 'The file changed.' }
         $true
       }
-      Test-Cc "$sec`: With a file where $($shape.Where) has to be, a renew makes nothing else: no stable alias, no temporary file, nothing new beside it or in the real ssh folder (no plant: state.md, step 2 of a write says nothing is changed; it also passes on a build with no stable alias)" {
+      Test-Cc "$sec`: With a file where $($shape.Where) has to be, a renew makes nothing else: no stable alias, no temporary file, nothing new beside it or in the lab's own ssh folder (no plant: state.md, step 2 of a write says nothing is changed; it also passes on a build with no stable alias)" {
         if (-not $fl.Ok) { return 'The lease was not made.' }
         $after = @(Get-CcFileNames $lab.Root) + @(Get-SaTreeNames $lab.SshDir)
         if (($after -join '|') -cne ($flBefore -join '|')) { return 'The files under the throwaway home changed.' }

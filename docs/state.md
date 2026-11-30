@@ -99,8 +99,10 @@ platform with a `ready` lease: a copy of one of those leases' alias files, under
 not change, `agentspace-project.<project>` for `linux/arm64`
 ([A project's stable alias](#a-projects-stable-alias)). No lease record, output or schema changes
 for it (D118). Every reader of `agentspace.d` tells it apart by its owner mark (the architect's
-rulings P1 and P2 for v1.0-T00b), and every choice of that section that D118 and those rulings
-left open is marked "architect's to confirm" with its proposed pin.
+rulings P1 and P2 for v1.0-T00b). **Where D118 and those rulings left a point open, the architect
+ruled it on the spec writer's pins (P11 and P12 for v1.0-T00b), and each ruling is cited
+"architect, 2026-11-29, for v1.0-T00b, pin S-x (P11)" where it stands**, so no fact of that
+section carries the mark "architect's to confirm".
 
 **Defects carried in.** #0041's second and third points (a record without its driver; the order
 of renew's and release's writes) are carried into this page as requirements on behavior (D28,
@@ -2891,8 +2893,8 @@ Host agentspace-host.<host name>
   that is not a file, a link included, is never followed or removed, as for a write. `retire`
   never writes the alias, and never touches the `Include` line.
 - **`retire` never writes or removes a project's stable alias**, nor its temporary file
-  ([A project's stable alias](#a-projects-stable-alias); architect's to confirm, proposed pin
-  S-RETIRE): the temporary files it removes are `agentspace-host.<host name>.agentspace-tmp-<hex>`
+  ([A project's stable alias](#a-projects-stable-alias); architect, 2026-11-29, for v1.0-T00b,
+  pin S-RETIRE (P11)): the temporary files it removes are `agentspace-host.<host name>.agentspace-tmp-<hex>`
   alone, and a stable alias's starts `agentspace-project.`.
 
 ### A project's stable alias
@@ -2907,8 +2909,9 @@ certificate, its user, its host key, its forwards and its ProxyCommand, which ke
 lease's own alias. It needs no credential of its own, no ProxyCommand of its own and no change to
 the lease contract: no lease record, no output and no holder record names it (D118; the
 architect's rulings P1 to P4 for v1.0-T00b). **The box's is `agentspace-project.swimcoach`.**
-Where D118 and those rulings left a point open, this section's choice is marked "architect's to
-confirm" with the name of the proposed pin that carries it.
+Where D118 and those rulings left a point open, the architect ruled it on the spec writer's pins,
+taking all ten as proposed (P11) and ruling a write's order (P12), and each ruling is cited
+"architect, 2026-11-29, for v1.0-T00b, pin S-x (P11)" where it stands.
 
 **Its name, `<stable name>`:**
 - **`agentspace-project.<project>` when the platform is `linux/arm64`**, and
@@ -2928,18 +2931,18 @@ confirm" with the name of the proposed pin that carries it.
   writer's reading's time is `ready`**, it is the one with the latest `expires_at`; of those with
   the same `expires_at`, the one with the newest `created_at`; and of those with the same
   `created_at` too, the one whose lease ID is the greatest, its normalized form compared byte by
-  byte (architect's to confirm, proposed pin S-TIE). Times are compared as instants, from the
+  byte (architect, 2026-11-29, for v1.0-T00b, pin S-TIE (P11)). Times are compared as instants, from the
   strings the file stores ([The lease state file](#the-lease-state-file)).
 - **A record's state at the reading's time is decided as
   [lease-api.md, States](lease-api.md#states) decides it**: a record stored `ready` whose
-  `expires_at` is at or before the reading's time is `expired`, and is not chosen (architect's to
-  confirm, proposed pin S-EXPIRED). The reading's time is the writer's own clock, read once for
+  `expires_at` is at or before the reading's time is `expired`, and is not chosen (architect,
+  2026-11-29, for v1.0-T00b, pin S-EXPIRED (P11)). The reading's time is the writer's own clock, read once for
   the write while it holds the lease state lock, as [Live leases and the lease
   horizon](#live-leases-and-the-lease-horizon) defines a reading's time.
 - **Only a lease of the EC2 driver is chosen**: a record whose `driver` is `ec2`, or a stored
   `ready` record with no `driver`, which the v0 default driver renews and releases
   ([The lease state file](#the-lease-state-file)). The alias files this page defines are that
-  driver's (architect's to confirm, proposed pin S-DRIVER).
+  driver's (architect, 2026-11-29, for v1.0-T00b, pin S-DRIVER (P11)).
 - **The choice is made from the lease state file as the writer has just written it**, under the
   lock it holds, so the stable alias names a lease that was `ready` when it was written (P4).
 - **With no such lease, the stable alias is removed** (D118), so ssh says the host is unknown
@@ -2973,8 +2976,8 @@ and for a lease on any other host, the form of
 | Placeholder | Value |
 |---|---|
 | `<project>` | The project, normalized, as the chosen lease's record stores it |
-| `<platform>` | The platform as the record stores it, `<os>/<arch>`, with its `/`, as in `linux/arm64`; written for every platform, `linux/arm64` included (architect's to confirm, proposed pin S-MARK) |
-| `<comment>` | Exactly `written by agentspace; it follows the project's ready lease that expires last, and MUST NOT be edited` (architect's to confirm, proposed pin S-MARK) |
+| `<platform>` | The platform as the record stores it, `<os>/<arch>`, with its `/`, as in `linux/arm64`; written for every platform, `linux/arm64` included (architect, 2026-11-29, for v1.0-T00b, pin S-MARK (P11)) |
+| `<comment>` | Exactly `written by agentspace; it follows the project's ready lease that expires last, and MUST NOT be edited` (architect, 2026-11-29, for v1.0-T00b, pin S-MARK (P11)) |
 | `<stable name>` | The stable alias's name, above |
 | Every other | The chosen lease's alias file's own bytes, unchanged: its `User`, both paths, its `HostKeyAlias`, its `UserKnownHostsFile` where it has one, and its ProxyCommand line, which names the lease's alias |
 
@@ -3009,8 +3012,8 @@ the platform, `;`, one space, then the comment**, written exactly so.
 **Its writers** (D118): **the lease CLI's `create`, `renew` and `release`, and a provisioning run's
 `place_pending`, each for the project and platform of the lease it changed, and only for a lease of
 the EC2 driver**, as above. The write is agentspace's own, not a driver operation: no driver is
-asked, and [driver.md](driver.md)'s boundary does not change (architect's to confirm, proposed pin
-S-WHO). Each writes at this point, under [the lease state lock](#the-lease-state-lock) it already
+asked, and [driver.md](driver.md)'s boundary does not change (architect, 2026-11-29, for
+v1.0-T00b, pin S-WHO (P11)). Each writes at this point, under [the lease state lock](#the-lease-state-lock) it already
 holds:
 1. **`create`, once it has written the record of a lease it placed `ready`**, and before it
    releases the lock ([Creation, in order](#creation-in-order)). A `create` that answers `pending`
@@ -3023,16 +3026,16 @@ holds:
 4. **`release`, of a lease stored `ready` or `released` before it, once the record is `released`
    and before the driver ends the lease's connections and deletes its alias file**
    ([Release, and what it leaves](#release-and-what-it-leaves), step 2): after its write of the
-   record, or, for a record already `released`, after the owner check of step 1 (architect's to
-   confirm, proposed pin S-RELEASE). So the stable alias never names a lease whose alias file is
+   record, or, for a record already `released`, after the owner check of step 1 (architect,
+   2026-11-29, for v1.0-T00b, pin S-RELEASE (P11)). So the stable alias never names a lease whose alias file is
    gone, as a lease's own alias never names a key that is gone, and a session that release's walks
    end reconnects to the lease the stable alias names next. A release of a `pending` or
    `unsatisfiable` lease, which was not `ready`, writes nothing, and so does a release that fails
    before that point.
 
 **No other program writes or removes it**: not `get` or `list`, not the keeper, the guard or the
-ProxyCommand, and no operator command, `retire` included (architect's to confirm, proposed pin
-S-RETIRE). A provisioning run that `get` starts writes it through `place_pending` alone.
+ProxyCommand, and no operator command, `retire` included (architect, 2026-11-29, for v1.0-T00b,
+pin S-RETIRE (P11)). A provisioning run that `get` starts writes it through `place_pending` alone.
 
 **A write, for one project and platform, in order:**
 1. **Choose the lease**, as above.
@@ -3068,8 +3071,8 @@ code and every other file it changes are as they would be without it, and a fail
 nothing of the stable alias, which stays as it was. **It is reported, and the next write repairs
 it**, whichever of the four makes it.
 - **The lease CLI reports it on stderr as one line**, the one warning a command that succeeds MAY
-  write there ([lease-api.md, Output](lease-api.md#output)), exactly (architect's to confirm,
-  proposed pin S-WARN):
+  write there ([lease-api.md, Output](lease-api.md#output)), exactly (architect, 2026-11-29, for
+  v1.0-T00b, pin S-WARN (P11)):
 
   ```
   agentspace lease <sub>: warning: The stable host alias <stable name> could not be updated: <why>. The next create, renew or release of the project's leases on <platform> updates it.
@@ -3093,8 +3096,8 @@ it**, whichever of the four makes it.
   `internal` message ([lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)).
 - **A provisioning run's `place_pending` names a failed write in its result**, beside the lease it
   placed, which stays placed, and the run logs it; a run started detached has no stderr anyone
-  reads. The log line is [operator.md, provision](operator.md#provision)'s to give (architect's to
-  confirm, proposed pin S-RUNLOG).
+  reads. The log line is [operator.md, provision](operator.md#provision)'s to give (architect,
+  2026-11-29, for v1.0-T00b, pin S-RUNLOG (P11)).
 - **A process killed between the temporary file and the move leaves the temporary file behind**,
   as for any alias file ([Q4](#open-questions)).
 
@@ -3115,8 +3118,8 @@ it**, whichever of the four makes it.
 - **`AGENTSPACE_SSH_DIR` moves it**, as it moves the lease aliases it copies, for every one of its
   writers, `renew` included ([What moves which files](#what-moves-which-files)). `renew` reads the
   variable for the stable alias alone, and still gives its driver neither it nor
-  `AGENTSPACE_PROXY_COMMAND` ([lease-api.md, Environment](lease-api.md#environment); architect's
-  to confirm, proposed pin S-RENEW-SSH).
+  `AGENTSPACE_PROXY_COMMAND` ([lease-api.md, Environment](lease-api.md#environment); architect,
+  2026-11-29, for v1.0-T00b, pin S-RENEW-SSH (P11)).
 
 ### The provisioning run's log
 
