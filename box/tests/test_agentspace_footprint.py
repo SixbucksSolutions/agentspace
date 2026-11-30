@@ -983,6 +983,20 @@ class WriteFailedRecord(Base):
         want = summarize("clean", "--to", "2026-11-18T03:00:10.000-08:00")
         self.assertEqual(without_notes(j), without_notes(want))
 
+    def test_whole_lines_of_the_cut_sample_are_left_out(self):
+        # Plant: F-CUTSAMPLE (the figures keep a whole line of the cut sample). The fixture
+        # write-failed-session holds seq 7's host line whole and its session line cut, the end line
+        # saying 6 samples, so the whole host line of seq 7 MUST be dropped and only the cut line
+        # counted as malformed. Seq 7's memory is the record's peak, so a kept line changes a figure.
+        j = summarize("write-failed-session")
+        self.assertEqual(j["run"]["samples"], 6)
+        want = summarize("clean", "--to", "2026-11-18T03:00:10.000-08:00")
+        self.assertEqual(without_notes(j), without_notes(want))
+
+    def test_only_the_cut_line_of_the_cut_sample_is_malformed(self):
+        # Plant: F-CUTCOUNT (a whole line of the cut sample left out and counted as malformed).
+        self.notes(summarize("write-failed-session"), skipped=1)
+
     def test_markdown_adds_the_early_end_note_beside_the_malformed_line(self):
         # Plants: F-PARTIAL (as above), F-NOTEOFF (the early-end note dropped).
         notes = sections(markdown("write-failed"))["notes"]

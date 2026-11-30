@@ -472,7 +472,15 @@ class SampleTestBase(unittest.TestCase):
     def start_refused(self, run, stub, **seams):
         """A start whose sampler is expected to exit before its start line: (rc, stdout, stderr)."""
         env = dict(self.env, **seams)
-        return self.sample("start", run, "--interval", "1", "--match", stub.match, env=env)
+        self.runs.append(run)
+        rc, so, se = self.sample("start", run, "--interval", "1", "--match", stub.match, env=env)
+        if rc == 0:
+            # A sampler that started when it MUST NOT have: tearDown still ends it.
+            try:
+                self.pids.append(self.pid_from(so, run))
+            except AssertionError:
+                pass
+        return rc, so, se
 
     # --- orphans: processes that outlive the shell that started them ----------------
 
@@ -929,8 +937,7 @@ class TestJournal(SampleTestBase):
         self.assertEqual(journal.messages(), [(11, pid, text)])
 
     def test_floor_is_said_in_the_journal(self):
-        # Plants: S-JOURNAL (as above), S-FLOOROFF (the floor check removed), S-FLOORLATE (the floor
-        # checked after the sample is written, so the count differs).
+        # Plants: S-JOURNAL (as above), S-FLOOROFF (the floor check removed).
         journal = self.open_journal()
         pid, end = self.run_to_floor("jfloor", journal)
         hosts = [r for r in self.records("jfloor") if r["kind"] == "host"]
@@ -971,7 +978,7 @@ class TestJournal(SampleTestBase):
         self.assertGreater(pid, 1)
 
     def test_start_under_the_floor_is_said_in_the_journal(self):
-        # Plants: S-JOURNAL (as above), S-FLOOROFF (no floor check before the record is created).
+        # Plants: S-JOURNAL (as above), S-FLOOROFF (the floor check removed).
         journal = self.open_journal()
         stub = self.make_stub()
         rc, so, se = self.start_refused("jnostart", stub, **{
@@ -1008,7 +1015,7 @@ class TestStartRefusals(SampleTestBase):
         self.assertEqual((rc, so, se), (1, "", want))
 
     def test_start_under_the_floor_creates_no_record(self):
-        # Plant: S-FLOOROFF (the floor checked after the record is created).
+        # Plant: S-STARTFLOORLATE (the floor checked after the record is created).
         stub = self.make_stub()
         rc, so, se = self.start_refused("snorecord", stub,
                                         **{SEAM_FREE: self.free_file(FLOOR_BYTES - 1)})
@@ -1042,14 +1049,15 @@ class TestWriteFailure(SampleTestBase):
         self.assertTrue(self.record_ends_with_newline("wend"))
 
     def test_cut_line_is_the_only_one_and_sits_before_the_end_line(self):
-        # Plant: S-NOEND (as above), and an end line joined on to the cut line.
+        # Plants: S-NOEND (as above), S-NOJOIN (the end line written with no newline before it, so it
+        # joins the cut line).
         self.run_failing("wcut")
         lines = self.raw_lines("wcut")
         cut = [i for i, r in enumerate(lines) if r is None]
         self.assertEqual(cut, [len(lines) - 2], "Cut lines at %r of %d" % (cut, len(lines)))
 
     def test_whole_samples_before_the_failure_are_kept(self):
-        # Plant: S-NOEND (as above).
+        # Plant: none. A control: no fault of the failure path is known to lose the whole samples.
         self.run_failing("wkept")
         lines = [r for r in self.raw_lines("wkept") if r is not None]
         self.assertEqual([r["kind"] for r in lines[:3]], ["start", "host", "session"])
@@ -1080,8 +1088,7 @@ class TestWriteFailure(SampleTestBase):
                          % clock_text(parse_t(end["t"])))
 
     def test_file_size_limit_leaves_no_end_line_and_stop_points_at_the_journal(self):
-        # Plants: S-STOPJOURNAL (stop's message for a record with no end line left as it was),
-        # S-SIGXFSZ (SIGXFSZ set back to its default action).
+        # Plant: S-STOPJOURNAL (stop's message for a record with no end line left as it was).
         stub = self.make_stub()
         pid, _ = self.start("wlimit", "--interval", "1", "--match", stub.match,
                             preexec_fn=limit_file_size)
@@ -1102,8 +1109,7 @@ class TestDiskFloor(SampleTestBase):
     """
 
     def test_floor_ends_with_a_disk_floor_end_line(self):
-        # Plants: S-FLOOROFF (the floor check removed), S-FLOORLATE (the floor checked after the
-        # sample is written, so the sample count is wrong).
+        # Plant: S-FLOOROFF (the floor check removed).
         _pid, end = self.run_to_floor("floor")
         hosts = [r for r in self.records("floor", strict=True) if r["kind"] == "host"]
         self.assertEqual(
@@ -1385,7 +1391,8 @@ class SeenOrphanScenario(ScenarioBase):
         cls.found = wait_for(look, 25)
 
     def test_seen_orphan_is_counted_after_reparenting(self):
-        # Plant: S-STICKYOFF (an attributed process forgotten at the next sample).
+        # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
+        # and tier C off).
         self.assertIsNotNone(self.found, "No sample counted the orphan after its shell ended")
 
 
@@ -1407,8 +1414,8 @@ class OrphansChildScenario(ScenarioBase):
         cls.child_alive = not os.path.exists(done + ".child")
 
     def test_orphans_child_is_counted(self):
-        # Plants: S-STICKYOFF (an attributed process forgotten at the next sample), S-STICKYDESC
-        # (attributed processes kept, but not their descendants).
+        # Plants: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
+        # and tier C off), S-STICKYDESC (attributed processes kept, but not their descendants).
         self.assertTrue(self.child_alive, "The burning child ended before the sample")
         rise = self.rise(self.mid)
         self.assertGreaterEqual(rise, 3.5, "tools.cpu_s rose by only %.2f s mid-burn" % rise)
@@ -1416,15 +1423,17 @@ class OrphansChildScenario(ScenarioBase):
 
 class NoLineageScenario(ScenarioBase):
     """A shell that leads a new session runs at once, leaving a burning orphan of 8 s of CPU with no
-    CLAUDE_PID, no attributed ancestor and no attributed session. The sampler reads 4 samples while
-    the orphan burns."""
+    CLAUDE_PID, no attributed ancestor and no attributed session. Its environment holds a decoy
+    variable whose name only ends in CLAUDE_PID, set to the stub root's PID. The sampler reads 4
+    samples while the orphan burns."""
 
     run_name = "nolineage"
 
     @classmethod
     def play(cls, h):
         stub, cls.base = cls.start_with_stub(h, cls.run_name)
-        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", True)
+        decoy = {"NOT_CLAUDE_PID": str(stub.root.pid)}
+        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", True, decoy)
         pid = h.orphan_pid(pidfile)
         seq = h.last_seq(cls.run_name)
         h.wait_samples_after(cls.run_name, 4)
@@ -1432,10 +1441,17 @@ class NoLineageScenario(ScenarioBase):
         cls.lines = [s for s in h.sessions(cls.run_name) if s["seq"] > seq]
 
     def test_fast_orphan_without_lineage_is_not_counted(self):
-        # Plant: S-OVERCLAIM (every unattributed process that started after a session is claimed).
+        # Plants: S-OVERCLAIM (every unattributed process that started after a session is claimed),
+        # S-ENVSUBSTR (the decoy variable read as CLAUDE_PID).
         self.assertTrue(self.alive, "The orphan ended before the samples were read")
         self.assertGreaterEqual(len(self.lines), 3)
         self.assertEqual([s["tools"]["orphan_procs"] for s in self.lines], [0] * len(self.lines))
+
+    def test_a_variable_that_only_ends_in_claude_pid_names_no_session(self):
+        # Plant: S-ENVSUBSTR (CLAUDE_PID= found anywhere in the environment, not at a variable's
+        # start). S-OVERCLAIM (as above) fails it too, since both count the decoy's orphan.
+        self.assertTrue(self.alive, "The orphan ended before the samples were read")
+        self.assertEqual(max(s["tools"]["procs"] for s in self.lines), 0)
 
 
 class ReapedChildScenario(ScenarioBase):
@@ -1457,6 +1473,21 @@ class ReapedChildScenario(ScenarioBase):
         # its parent's reaped CPU), and the existing test_cpu_burn_counts_in_tools_not_self.
         rise = self.rise(self.lines[-1])
         self.assertAlmostEqual(rise, 4.0, delta=1.0, msg="tools.cpu_s rose by %.2f s" % rise)
+
+    def test_reaped_child_leaves_nothing_in_departed(self):
+        # Plant: S-DOUBLE (as above: the matched amount left in the departed sum, so a child
+        # reaped by a counted parent stays in departed_cpu_s as well as in its parent's term). The
+        # last line is 3 samples after the reap, past the one-sample window of ruling R4.
+        self.assertEqual(self.lines[-1]["tools"]["departed_cpu_s"], 0.0)
+
+    def test_tools_cpu_never_drops_when_a_counted_parent_reaps_a_child(self):
+        # Plant: none. This is the case for ruling R4's remaining one-sample window: it asserts
+        # tools.cpu_s, never departed_cpu_s. The window is a race of microseconds between two stat
+        # reads, which no test can plant, so the case holds the invariant and names no plant.
+        values = [s["tools"]["cpu_s"] for s in self.lines]
+        self.assertGreaterEqual(len(values), 8)
+        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
 
 
 if __name__ == "__main__":

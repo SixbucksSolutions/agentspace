@@ -2315,7 +2315,16 @@ laptop on Pacific time. Times are the laptop's, Pacific Standard Time, with UTC 
 D27's per-agent footprint is measured.
 - **The unit sampled is a Claude Code session on the box: its `claude` process and every process
   under it.** A session's subagents run inside that one process, so their tool calls are all its
-  descendants, and nothing on the box tells one subagent's tool call from another's.
+  descendants, and nothing on the box tells one subagent's tool call from another's. **Changed by
+  v1.0-T01-S01 (#0291), architect's ruling R2, 2026-11-30:** "every process under it", which
+  counted only live descendants and so missed work a tool call orphans (#0082), is replaced by: a
+  session's tools are every process attributed to it while that process lives, plus the CPU each
+  attributed process had at its last sample once it ends outside a counted parent. A process is
+  attributed when it is seen in the session's process tree or its parent is attributed, or,
+  orphaned before it could be seen, when its session ID is an attributed session leader's or its
+  CLAUDE_PID names the session; once attributed, a process (its PID and start time) stays the
+  session's until it ends or the session does. Records from before it name
+  "agentspace-sample 1" ([docs/footprint.md](footprint.md)).
 - **Each sample MUST record the session's own process apart from its descendants.** The session's
   own process is paid once per session, whatever it is doing. Its descendants, the tool calls, are
   what grows with the number of subagents working at once (D27). The footprint table (v0.03-T03)
