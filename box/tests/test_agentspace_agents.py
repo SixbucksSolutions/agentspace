@@ -53,6 +53,12 @@ main_alone are the tools figures undivided. Their series are given in each test.
 subagents.jsonl, 6 samples (0 to 10 s), one session, 6000-1; subagents-transcripts/ holds its main
 transcript (0 to 10 s) and two subagents, X = a0000000000000061 [1, 4] and Y = a0000000000000062
 [3, 9]. The main transcript has two completion task-notifications for X and one for Y.
+
+worktree.jsonl (E1.0-T01-S02, card #0292, issue #0282), 13 samples (0 to 120 s at 10 s) after
+09:40:00 -05:00 (14:40:00Z), two sessions: 7001-1 always in /home/ubuntu/proj, and 7002-2, in
+/home/ubuntu/proj until 10 s and in /home/ubuntu/proj/.claude/worktrees/lead from 20 s. The
+transcripts are worktree-transcripts/: the checkout's aaaaaaaa-0282-... (-60 to 180 s, no subagents)
+and the worktree's bbbbbbbb-0282-... (5 to 115 s) with nine subagents in three waves of three.
 """
 import datetime
 import json
@@ -455,6 +461,79 @@ class Join(Base):
             ],
             subagents_parent_missing=["99999999-9999-4000-8000-000000000009.jsonl/agent-a000000000000orph.jsonl"],
         )
+
+
+class JoinWorktree(Base):
+    """Issue #0282: a worktree session joins its own transcript, which holds its subagents.
+
+    7002-2 changes cwd from the checkout to the worktree at 20 s. Two transcripts share its checkout
+    root: the checkout's aaaaaaaa-0282-... (-60 to 180 s, overlap 120 s, sorts first) and the worktree's
+    bbbbbbbb-0282-... (5 to 115 s, overlap 110 s). Compared by checkout root alone they tie, and overlap
+    and then the name pick the checkout's. The worktree transcript is the one that shares the session's
+    worktree (/.claude/worktrees/lead), and it MUST win.
+
+    Subagent spans in seconds after 14:40:00Z, three waves of three, never four at once:
+        1 [20,35]  2 [22,38]  3 [25,40]   4 [45,55]  5 [47,58]  6 [50,65]   7 [70,85]  8 [72,88]  9 [75,95]
+    Samples are at s = 0, 10, ..., 120, and the 12 intervals are (0,10], (10,20], ..., (110,120].
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j = summarize("worktree")
+        cls.by = dict((s["session"], s) for s in cls.j["sessions"])
+
+    def test_the_checkout_session_joins_the_checkout_transcript(self):
+        # 7001-1 stays in /home/ubuntu/proj, which no worktree of the session's names.
+        self.assertEqual(self.by["7001-1"]["transcript"], "aaaaaaaa-0282-4000-8000-000000000001.jsonl")
+
+    def test_the_checkout_session_has_no_subagents(self):
+        self.assertEqual(self.by["7001-1"]["subagents"], 0)
+
+    def test_the_worktree_session_joins_the_worktree_transcript(self):
+        # Its cwd is the checkout's at first and the worktree's from 20 s, so it names one worktree.
+        self.assertEqual(self.by["7002-2"]["transcript"], "bbbbbbbb-0282-4000-8000-000000000002.jsonl")
+
+    def test_the_worktree_session_counts_its_nine_subagents(self):
+        self.assertEqual(self.by["7002-2"]["subagents"], 9)
+
+    def test_the_worktree_session_subagents_peak_is_three(self):
+        # The waves [20,40], [45,65] and [70,95] each hold three at once and never overlap one another.
+        self.assertEqual(self.by["7002-2"]["subagents_peak"], 3)
+
+    def test_host_subagents_peak_is_three(self):
+        self.assertEqual(self.j["host"]["subagents_peak"], 3)
+
+    def test_host_subagents_peak_is_first_seen_at_the_30_s_sample(self):
+        # Subagent 3 starts at 25 s and makes the first three at once. The peak is read at a sample, so the
+        # first time it is seen is s = 30, 14:40:30Z (09:40:30 -05:00 in the record).
+        self.assertIsNotNone(self.j["host"]["subagents_peak_at"])
+        self.assertEqual(parse_time(self.j["host"]["subagents_peak_at"]),
+                         datetime.datetime(2026, 11, 29, 14, 40, 30, tzinfo=datetime.timezone.utc))
+
+    def test_the_worktree_session_interval_counts(self):
+        # n_cpu = 1 + #{start <= end of the interval and end > start of the interval}, per interval:
+        #   (0,10] 1   (10,20] 2   (20,30] 4   (30,40] 4   (40,50] 4   (50,60] 4
+        #   (60,70] 3  (70,80] 4   (80,90] 4   (90,100] 2  (100,110] 1 (110,120] 1
+        # Nine intervals have n_cpu >= 2 and three have the main agent alone.
+        self.intervals(self.by["7002-2"], 9, 3)
+
+    def test_the_worktree_session_per_agent_cpu(self):
+        # Tools cores are 10 s of CPU per 10 s = 1.0 in all 12 intervals, divided by 1, 2, 4, 4, 4, 4, 3, 4,
+        # 4, 2, 1, 1: 1.0, 0.5, 0.25 x4, 0.333, 0.25 x2, 0.5, 1.0, 1.0.
+        # sorted: 0.25 x6, 0.333, 0.5 x2, 1.0 x3 (N = 12): peak 1.0;
+        # p95 = sorted[ceil(11.4) - 1] = 12th = 1.0; p50 = sorted[ceil(6) - 1] = 6th = 0.25
+        self.stat(self.by["7002-2"]["per_agent"]["cpu_cores"], 1.0, 1.0, 0.25, "7002-2 per_agent cpu")
+
+    def test_the_worktree_session_per_agent_pss(self):
+        # Tools PSS is 100 MiB at all 13 samples. n_pss = 1 + #{start <= t <= end}, at s = 0, 10, ..., 120:
+        #   1, 1, 2, 4, 2, 4, 2, 2, 4, 2, 1, 1, 1, so the figures are 100, 100, 50, 25, 50, 25, 50, 50, 25,
+        #   50, 100, 100, 100. sorted: 25 x3, 50 x5, 100 x5 (N = 13): peak 100;
+        #   p95 = sorted[ceil(12.35) - 1] = 13th = 100; p50 = sorted[ceil(6.5) - 1] = 7th = 50
+        self.stat(self.by["7002-2"]["per_agent"]["pss_mib"], 100.0, 100.0, 50.0, "7002-2 per_agent pss")
+
+    def test_notes_are_clean(self):
+        # Both transcripts are joined, so nothing is unjoined, and no tie is left to break.
+        self.notes(self.j)
 
 
 class Tie(Base):
