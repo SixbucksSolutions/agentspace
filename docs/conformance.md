@@ -3667,6 +3667,99 @@ and adds two process scripts (D28: process tools, not product).
   (the architect, 2026-11-30, ruling R11 of v1.0-T02). A plant is a test asset and MUST NOT be
   applied to a build that ships.
 
+### v1.0-T02-S01's keeper helpers: a case's processes by identity
+
+**RFC 2119 keywords again.** E1.0-T02-S01 (#0293, carrying #0190) changes how the keeper's checks
+find and stop their own processes, built to the dev lead's pin T02-S01-P1 of v1.0-T02 and the
+architect's rulings R12, R13, R14, R17 and R18.
+- **A case's processes are found by identity, never by a search of every process.** A root is a
+  Process object the case started, or a record or result file that holds a PID with its own
+  creation time (a holder record's `pid` and `process_started_at`, a launch result, a guard
+  stand-in's `guard-self.log`), and a process is the case's only through such a root and its
+  descendants by parent PID and creation time. The keeper starts its holders and its guard through
+  WMI, so they are not the keeper process's descendants; the card's "descendants of the keeper
+  process" was written before that was known (R12).
+- **The process snapshot reads `ProcessId`, `ParentProcessId` and `CreationDate` only.** A command
+  line MAY be read only for a process already in a root's tree, one at a time by its PID, and only
+  when its creation time matches. No helper reads another process's image path.
+- **`Stop-OwnTree -Roots` refuses a PID alone**, an int or a string of digits, alone or among valid
+  roots, before it ends anything; a root whose live creation time differs from the one passed by
+  1 ms or more is neither ended nor walked. A Local-kind start time is compared as its UTC instant.
+- **A root file that is missing, unreadable, or names a process whose creation time does not match
+  MUST fail the case's "The run leaves no process behind" check, naming why** (R12). **Every start
+  line of a `-Stay` guard stand-in MUST reach a matching line in its `guard-self.log`**; a guard
+  that exits on its own before the first read is "not running" and no failure, since nothing is
+  left behind (R14, case G17).
+- **The per-case watcher of launch results polls no faster than every 100 ms, and is stopped and
+  joined when the case ends** (R12, the two G12 checks). **The three one-pass watchers**, in
+  `test-keeper.ps1`, `keeper-hosts-common.ps1` and `test-unmet-launch-request-full-paths.ps1`, keep
+  their fast poll, since a launch request or claim they catch lives only briefly, **and each is
+  stopped and joined when its pass ends** (R14).
+- **`Stop-RunProcesses` MUST end the run's roots as roots, each with its creation time, and never
+  by its PID alone** (R13). D04 registers a root with `New-OwnRoot -Id <a live decoy's PID>
+  -StartTime <its start one hour early>` and `Register-OwnRoot`, holds the fixture only once
+  `Get-RunRoots` returns that root, calls `Stop-RunProcesses`, and asserts one outcome: no error,
+  and the decoy still runs (R17).
+- **Each case of `test-keeper-helpers-scope.ps1` MUST carry, in its name, the plants it is meant to
+  fail on, in the form `scripts\plant-verdict.ps1` reads**: `(plant <id>-<name>)` or
+  `(plants <id>-<name>, <id>-<name>)`, one id per fault (R17). Every case that carries a plant's id
+  MUST fail on that plant, and a case that a plant cannot reach MUST NOT carry its id; a case MAY
+  fail on a plant it does not carry, and the verdict counts that as untagged. The controls (B08,
+  B09 and C01) are `[control]` and carry no id, and H01 is `[harness]`. **The plant table, each
+  plant's id, its one edit to `keeper-common.ps1` and the cases that carry it, is in the file's
+  header comment**, under "THE PLANT TABLE", and a plant run's verdict MUST be read with
+  `scripts\plant-verdict.ps1 -Plant <id>`.
+- **The scope file's fixture MUST find its own processes by the rule it checks the helpers against**
+  (R18, item 1). It reads every process only through `Get-ProcessSnapshot`, never a command line or an
+  image path; a process is a child of one the case holds only when the snapshot names that holder as
+  its parent, the holder's own entry matches its start time within 1 ms, and the child was created no
+  earlier than the holder. A child is opened by `GetProcessById` and kept, and so later ended, only
+  when its `StartTime` matches the snapshot's `CreationDate` within 1 ms. A command line is read only of
+  the fixture's own processes, through `Get-OwnCommandLine`. The fixture's holder-shaped program ends
+  on its own within about 5 minutes, so a child that a failed fixture could not keep outlives the run
+  by minutes at most. An older orphan whose dead parent's PID a fixture process reused is never taken
+  for its child and never ended, which was the likely cause of D03's "The root's child is not
+  holder-shaped" flake.
+- **A holder record or a launch result in the case's state folder that names a live process's PID
+  with its creation time MUST be one of the run's roots** (R12; R18, item 2). R01 and R02 write a
+  holder record with `Write-Record`, R03 and R04 a launch result that the case's watcher catches; each
+  pair asserts that `Get-RunRoots` holds the root, then that `Stop-RunProcesses` ends its process and
+  that process's child. The plant `d02-record-root-noop` makes `Register-RecordRoot` register nothing.
+- **A snapshot read that fails MUST fail the case that made it, and is never read as no process**
+  (R18, item 4). `Get-ProcessSnapshot` throws the read's error, and throws for a snapshot that holds no
+  process. S01 asks `Get-RunProcesses` about a root of no running process and asserts the answer a
+  failed snapshot read as no process would also give, nothing and no error, so it fails on the plant
+  `e01-snapshot-throws`, which makes the snapshot throw. S02 has the `Get-CimInstance` stand-in throw
+  in place of the snapshot and asserts that the helper raises that error; it fails on the plant
+  `e02-snapshot-swallowed`, which takes the failed read for no process, as the helper did before.
+- **The guard file's plants `c06-self-differs` (a `guard-self.log` line whose creation time is 5
+  seconds early) and `c07-self-badshape` (a line of another shape) are in the table too** (R18,
+  item 3): its header gives their edits, and the checks that MUST fail on them carry their ids, in
+  the form `scripts\plant-verdict.ps1` reads. No other name in that file changed.
+
+| File | What changed | Card |
+|---|---|---|
+| `conformance/keeper/keeper-common.ps1` | `New-OwnRoot`, the one snapshot read (which throws when it fails, R18) and the one command-line read, the tree walk, `Stop-OwnTree -Roots`, `Get-HolderProcesses -Root` and `Get-RunProcesses -Root`, the run's roots (every Process the run started, every holder record, launch result and registered root file), the root files' checks, and the per-case watcher | #0293 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1` (new) | 42 cases, starting no keeper: through a stand-in for `Get-CimInstance` that records each call's `-Filter` and `-Property`, the helpers' reads (K01 to K12); a PID alone, alone or mixed, refused, and a mismatched or Local-kind start time (B01 to B10, M01 to M03); `-SparingHolders` and the stop's scope (C01 to C06); `Stop-Watch`, `Stop-KeeperOnly` and `Wait-Watch` passing roots (D01 to D03), and `Stop-RunProcesses` leaving a mismatched registered root running (D04); a holder record's and a launch result's roots held and ended (R01 to R04); a failed snapshot that fails its case (S01, S02); nothing left (H01). Each case's name carries its plants' ids, and the header holds the plant table (R17). Against `main`'s helper, 24 of the first 35 fail by their assertions; D04, R01 to R04, S01 and S02 were added after that run | #0293 |
+| `conformance/keeper/test-unmet-keeper-guard.ps1` | A `-Stay` guard stand-in records its own PID and creation time in `guard-self.log`, which the case reads as a root; two G12 checks of the per-case watcher; G17, a recording stand-in that does not stay and exits before the first read, read as "not running" and no failure; the checks that fail on the plants `c06-self-differs` and `c07-self-badshape` carry their ids (R18) | #0293 |
+| `conformance/keeper/test-unmet-launch-request-full-paths.ps1` | Resumes the per-case watcher after its own keeper start; two harness checks per registry mode: each one-pass watcher is stopped and joined when its pass ends, and one case watcher is alive at each pass's keeper start | #0293 |
+| `conformance/keeper/keeper-hosts-common.ps1` | No case: its one-pass capture is stopped in a `finally` of its own, so a sampler that throws cannot skip it | #0293 |
+| `test-keeper.ps1`, `test-holder-environment.ps1`, `test-unmet-holder-dies-mid-pass.ps1`, `test-unmet-hosts-pass.ps1`, `test-unmet-hosts-watch.ps1` and `test-unmet-platform-holders.ps1`, changed | No new case: each passes a Process object or a record's root where it passed a PID, and keeps its count | #0293 |
+
+- **Not shown here, known gaps** (R12, R13): a WMI-born launcher that hangs, a holder neither
+  recorded nor seen by the watcher, and an orphan of a dead record root are found by no root, so
+  the left-behind check cannot see them; a read of a command line by `Get-Process`, .NET or
+  P/Invoke is outside the `Get-CimInstance` stand-in, and is held off by the reviewer's static check
+  of the helpers' text instead.
+- **Known gaps of R18** (item 5):
+  - **Removing `Resume-CaseRootWatch` cannot fail a case unless a pass is missed**: no case shows
+    it, since a launch result is lost only when no watcher runs while it exists.
+  - **The one-pass watchers in `test-keeper.ps1` and `keeper-hosts-common.ps1` have no
+    stopped-and-joined check of their own**; only `test-unmet-launch-request-full-paths.ps1`'s has one.
+  - **`Test-Alive` and `test-keeper.ps1`'s `Get-Process -Id` (its line 234) are allowed as a read of
+    whether a PID exists and of its start time only**, and MUST NOT be followed by a stop on the PID
+    alone. The reviewer's static check reports both lines, as reads with no creation-time match first.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

@@ -1,0 +1,922 @@
+#Requires -Version 7
+# A conformance check under D34 for the keeper's own conformance helpers (conformance/keeper/keeper-common.ps1), a process tool and not product (D28). It starts no keeper. See docs/conformance.md.
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# CHECKS E1.0-T02-S01 (card #0293, from #0190): the keeper's conformance helpers read and end only the
+# processes of the case that started them. Terry's own ssh sessions are processes of no case, and a PID
+# read from a log can be reused by an unrelated process. The rules, from the story and the pin
+# T02-S01-P1:
+# - A root is a System.Diagnostics.Process the case started (handle taken) or the object that
+#   New-OwnRoot -Id <int> -StartTime <datetime> makes.
+# - Get-HolderProcesses -Root <root> and Get-RunProcesses -Root <root> find only the root's
+#   descendants, by parent PID and creation time.
+# - The process snapshot is Get-CimInstance -ClassName Win32_Process -Property
+#   ProcessId,ParentProcessId,CreationDate and nothing more. A command line is read only for a process
+#   already in the root's tree, one at a time, with -Filter "ProcessId=<n>" -Property
+#   ProcessId,CreationDate,CommandLine.
+# - Stop-OwnTree -Roots <object[]> [-SparingHolders]: a bare PID (an int, or a string of digits) throws a
+#   message that starts "Stop-OwnTree refuses a PID alone"; a root whose live creation time differs from
+#   the one passed by 1 ms or more is neither ended nor walked. A root is checked before anything is
+#   ended, so a bare PID beside a valid root refuses the whole call. A StartTime of Kind Local is the
+#   instant it names, read as the helper does (B10's comment says which outcome it asserts).
+# - Stop-RunProcesses ends the run's roots as roots, each with its creation time, never by its PID alone:
+#   a registered root whose creation time differs from the live one is not ended (R13; D04, R17).
+# - A holder record or a launch result in the case's state folder that names a live process's PID with
+#   its creation time is one of the run's roots: Get-RunRoots holds it and Stop-RunProcesses ends its tree
+#   (R12; R18, item 2; R01 to R04).
+# - A snapshot read that fails MUST fail the case that made it: Get-ProcessSnapshot throws, and a helper
+#   that reads it never answers as though no process were running (R18, item 4; S01, S02).
+#
+# HOW IT SHOWS THEM. The case starts a decoy, a process whose command line passes Test-HolderLine and
+# which the case started directly, so it is no descendant of any root; and a root with one holder-shaped
+# child. The fixture finds and keeps its own processes by the rule it checks the helpers against (its
+# section, "Processes", says how), and every holder-shaped process it starts ends on its own within about
+# 5 minutes. A function named Get-CimInstance, defined here after keeper-common.ps1 is loaded, shadows the
+# cmdlet for the helpers: it forwards every call to the real cmdlet and records the call's -Filter and
+# -Property, and a case may have it rewrite the parent PID of the decoy in an unfiltered snapshot, so that
+# the decoy looks like a child of the root that was created before the root (a reused PID's signature), or
+# throw in place of an unfiltered read, so that the snapshot fails (S02).
+# A case asserts on the recorded calls and on which processes are still running, never on a command line.
+#
+# THE ADAPTER. Invoke-ScopedHolders, Invoke-ScopedRun, Invoke-ScopedStop and New-ScopeRoot call the
+# helpers with the pinned parameters when the helper has them, and with main's shape when it does not
+# (Get-HolderProcesses with no -Root, Stop-OwnTree with [int[]] process IDs, a plain object with an Id for
+# New-OwnRoot). They exist so that the same case runs against both helpers and, against the old one, fails
+# by the assertion that names the fault (the decoy returned, a command line read from everywhere, the
+# decoy ended), and not by a parameter-binding error that proves nothing.
+#
+# THE TAGS (the architect's ruling R17). Each case names, in its name, the plants it is meant to fail on,
+# as (plant <id>-<name>) or (plants <id>-<name>, <id>-<name>), the form scripts\plant-verdict.ps1 reads. A
+# plant is one fault, made by one exact edit to the head's keeper-common.ps1, and has one id. Every case
+# that carries a plant's id MUST fail on that plant, and a case that a plant cannot reach MUST NOT carry
+# its id; a case MAY fail on a plant whose id it does not carry (the plant's collateral, which the verdict
+# counts as untagged). "[control]" cases carry no plant id: they hold for the old helper and the new one,
+# and show that a root that should be ended IS ended, so that a "survives" case cannot pass because
+# nothing is ever ended. H01 is "[harness]".
+#
+# THE PLANT TABLE. Each edit is made to keeper-common.ps1 alone, in a copy of the tree, and its text MUST
+# be found there exactly once. "->" separates the text found from the text that replaces it.
+#   a01-snap-cmdline       Get-ProcessSnapshot: "-Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop)"
+#                          -> "-Property ProcessId,ParentProcessId,CreationDate,CommandLine -ErrorAction Stop)".
+#                          K03, K04, K08, K09, C04, C05.
+#   a02-snap-noprops       Get-ProcessSnapshot: "Win32_Process -Property ProcessId,ParentProcessId,CreationDate
+#                          -ErrorAction Stop)" -> "Win32_Process -ErrorAction Stop)". K03, K04, K08, K09, C04, C05.
+#   a03-stop-snap-noprops  Stop-OwnTree alone: its "(Get-ProcessSnapshot)" -> "@(Get-CimInstance -ClassName
+#                          Win32_Process)". C04, C05.
+#   a04-cmdline-unfiltered Get-OwnCommandLine: "Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$id"
+#                          -Property ProcessId,CreationDate,CommandLine)" -> "Get-CimInstance -ClassName
+#                          Win32_Process -Property ProcessId,CreationDate,CommandLine | Where-Object
+#                          { [int]$_.ProcessId -eq $id })". K03, K04, K05, C04, C05. K08 and K09 MUST NOT
+#                          carry it: Get-RunProcesses never calls Get-OwnCommandLine.
+#   a05-cmdline-execpath   Get-OwnCommandLine: "-Property ProcessId,CreationDate,CommandLine)" ->
+#                          "-Property ProcessId,CreationDate,CommandLine,ExecutablePath)". K05.
+#   a06-holder-from-pid    Get-HolderProcesses: "Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-HolderProcesses'"
+#                          -> "Get-OwnTree @([Diagnostics.Process]::GetCurrentProcess()) (Get-ProcessSnapshot)
+#                          'Get-HolderProcesses'". K01, K02, K04, K11.
+#   a07-run-from-pid       Get-RunProcesses: "@(Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-RunProcesses')" ->
+#                          "@(Get-OwnTree @([Diagnostics.Process]::GetCurrentProcess()) (Get-ProcessSnapshot)
+#                          'Get-RunProcesses')". K07, K12. K09 MUST NOT carry it: the walk reads no command line.
+#   a08-holder-process-roots-only  Get-HolderProcesses: a line "$Root = @($Root | Where-Object { $_ -is
+#                          [Diagnostics.Process] })" before its "@(foreach ($e in @(Get-OwnTree ...". K02.
+#   a09-barepid-accepted   Stop-OwnTree: before "foreach ($r in @($Roots)) { $null = Get-RootIdentity $r
+#                          'Stop-OwnTree' }", a line that turns an int, or a string of digits, into
+#                          [Diagnostics.Process]::GetProcessById. B01, B02, B03, B04, M01, M02, M03.
+#   a10-barepid-string-accepted  As a09, for a string of digits only. B03, B04.
+#   a11-refusal-text       Get-RootIdentity: "refuses a PID alone: a root is a Process" -> "refuses a bare
+#                          PID: a root is a Process". B01, B03, M01.
+#   a12-no-start-compare   Get-OwnTree: the line "if ([Math]::Abs(($created - $r.StartTime).TotalMilliseconds)
+#                          -ge 1) { continue }" removed. K11, K12, B05, B06, B07.
+#   a13-mismatch-walked    Get-OwnTree: that line's "{ continue }" -> "{ $walk.Add([pscustomobject]@{ Id =
+#                          $r.Id; Created = $r.StartTime }); continue }". K11, K12, B05, B06, B07.
+#   a14-tolerance-5000     Get-OwnTree: that line's "-ge 1)" -> "-ge 5000)". B07.
+#   a15-no-abs             Get-OwnTree: that line's "[Math]::Abs(($created - $r.StartTime).TotalMilliseconds)"
+#                          -> "(($created - $r.StartTime).TotalMilliseconds)". B07.
+#   a16-sparing-never      Get-OwnTree: "if ($SparingHolders -and (Test-HolderLine (Get-OwnCommandLine $c)))"
+#                          -> "if ($SparingHolders -and $false)". C02, C05, D02.
+#   a17-no-walk-time       Get-OwnTree: the line "if ($created -lt $up.Created) { continue }" removed. K06,
+#                          K10, C06.
+#   a18-stop-kills-pid-children  Stop-OwnTree: before its "$tree = @(Get-OwnTree ...", a line that kills every
+#                          process of the snapshot whose parent is $PID. B05, B07, C03.
+#   a19-stopwatch-id       Stop-Watch: "Stop-OwnTree -Roots $Process }" -> "Stop-OwnTree -Roots $Process.Id }". D01.
+#   a20-keeperonly-id      Stop-KeeperOnly: "Stop-OwnTree -Roots $Process -SparingHolders" -> "Stop-OwnTree
+#                          -Roots $Process.Id -SparingHolders". D02.
+#   a21-waitwatch-id       Wait-Watch: "Stop-OwnTree -Roots $Process; return -999" -> "Stop-OwnTree -Roots
+#                          $Process.Id; return -999". D03.
+#   b01-mismatch-get-only-stop  Get-OwnTree: "if ([Math]::Abs(" on the root's line -> "if ($Caller -like
+#                          'Stop-*' -and [Math]::Abs(". K11, K12.
+#   b02-barepid-mixed      Stop-OwnTree: "foreach ($r in @($Roots)) { $null = Get-RootIdentity ..." prefixed by
+#                          "if (@($Roots).Count -gt 1) { $Roots = @($Roots | ForEach-Object { if ($_ -is [int])
+#                          { [Diagnostics.Process]::GetProcessById($_) } else { $_ } }) }; ". M01, M02, M03.
+#   b03-start-kind         New-OwnRoot: "if ($StartTime.Kind -eq [DateTimeKind]::Unspecified)" -> "if
+#                          ($StartTime.Kind -ne [DateTimeKind]::Utc)". B10 (the zone MUST NOT be UTC).
+#   d01-runprocs-barepid   Stop-RunProcesses: "if ($roots.Count -gt 0) { Stop-OwnTree -Roots $roots }" -> "if
+#                          ($roots.Count -gt 0) { foreach ($rt in $roots) { try { Stop-OwnTree -Roots
+#                          @([Diagnostics.Process]::GetProcessById([int]$rt.Id)) } catch { } } }", each root
+#                          ended by its PID alone, its creation time ignored (R13). D04.
+#   d02-record-root-noop   Register-RecordRoot: "  if ($null -ne $r) { Register-OwnRoot $r }" -> "  if ($false)
+#                          { Register-OwnRoot $r }": no holder record or launch result is ever a root (R12;
+#                          R18, item 2). R01, R02, R03, R04.
+#   e01-snapshot-throws    Get-ProcessSnapshot: "-Property ProcessId,ParentProcessId,CreationDate -ErrorAction
+#                          Stop)" -> "-Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop); throw
+#                          'A planted snapshot failure.'". S01, whose one outcome, nothing and no error, is the
+#                          answer a failed snapshot read as no process would give (R18, item 4). Every fixture
+#                          reads the snapshot, so every case that needs one fails too, untagged.
+#   e02-snapshot-swallowed Get-ProcessSnapshot: its two lines "$s = @(Get-CimInstance -ClassName Win32_Process
+#                          -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop)" and "  if
+#                          ($s.Count -eq 0) { throw 'Get-ProcessSnapshot read no process, so the snapshot
+#                          failed.' }" -> the one line "$s = try { @(Get-CimInstance -ClassName Win32_Process
+#                          -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop) } catch { @() }":
+#                          a failed read taken for no process, as the helper did before R18. S02.
+# The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
+# test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
+# C01 is a control: no plant in the table reaches it (a16 spares nothing, so the root is still ended).
+#
+# What it touches: a throwaway folder under $env:TEMP (conformance/keeper/keeper-common.ps1's
+# Initialize-KeeperRun), the harness's child environment for it on every process, the fixture's stub and
+# the wrapper .cmd files written beside it, three case homes' holder record and launch result (R01 to R04),
+# and only the processes this run started and their children kept by the fixture's rule, each held by its
+# Process object (a handle pins the PID) and ended through it in a finally, whatever a helper did. The
+# real %USERPROFILE%\.agentspace, ~/.ssh, the CA and %LOCALAPPDATA%\localswim-v2 are never read, written,
+# listed or hashed, and nothing prints a command line or a path.
+#
+# Output: PASS <check name>, FAIL <check name>: <reason>, then one summary line; exit 0 when every check
+# passed, 1 when any failed.
+# Run:  pwsh -NoProfile -File conformance\keeper\test-keeper-helpers-scope.ps1 [-Case <wildcard on a case's ID>]
+param([string]$Case = '*')
+$ErrorActionPreference = 'Stop'
+
+if (-not $IsWindows) {
+  Write-Output 'SKIPPED conformance.md#the-harness: The keeper helpers are for Windows; this host is not Windows.'
+  Write-Output '0 passed, 0 failed, 1 skipped'
+  exit 2
+}
+
+# The real cmdlet, found before any function of this name exists and before the case's environment is set.
+$script:cimReal = Get-Command -Name Get-CimInstance -CommandType Cmdlet
+
+. (Join-Path $PSScriptRoot 'keeper-common.ps1')
+Initialize-KeeperRun
+
+# ---- The recording stand-in for Get-CimInstance ----
+
+$script:cimCalls = [System.Collections.Generic.List[object]]::new()
+$script:cimRecording = $false
+$script:cimInject = $null
+$script:cimFail = ''
+$script:injectedFailure = 'The process snapshot failed: a failure the check injected.'
+
+# Forwards to the real cmdlet. While recording, it records each call's class, filter and property list, it
+# passes an unfiltered snapshot through $script:cimInject when a case set one, and it throws $script:cimFail
+# in place of an unfiltered read (the snapshot) when a case set that.
+function Get-CimInstance {
+  [CmdletBinding()]
+  param([string]$ClassName, [string]$Filter, [string[]]$Property, [string]$Query, [string]$Namespace)
+  if ($script:cimRecording) {
+    $script:cimCalls.Add([pscustomobject]@{
+        ClassName   = $ClassName
+        HasFilter   = $PSBoundParameters.ContainsKey('Filter')
+        Filter      = $Filter
+        HasProperty = $PSBoundParameters.ContainsKey('Property')
+        Property    = @($Property)
+        Other       = (@($PSBoundParameters.Keys | Where-Object { $_ -notin 'ClassName', 'Filter', 'Property', 'ErrorAction' }) -join ',')
+      })
+  }
+  if ($script:cimRecording -and $script:cimFail -and -not $PSBoundParameters.ContainsKey('Filter')) { throw $script:cimFail }
+  $result = & $script:cimReal @PSBoundParameters
+  if ($script:cimRecording -and $null -ne $script:cimInject -and -not $PSBoundParameters.ContainsKey('Filter')) { $result = @(& $script:cimInject @($result)) }
+  $result
+}
+
+# Runs the body with recording on and returns what it produced, the message of the error it raised (or
+# $null) and the calls it made. -Fail makes every snapshot read in the body throw that message.
+function Invoke-Recorded([scriptblock]$Body, $Inject = $null, [string]$Fail = '') {
+  $script:cimCalls.Clear()
+  $script:cimInject = $Inject
+  $script:cimFail = $Fail
+  $script:cimRecording = $true
+  $out = @()
+  $err = $null
+  try { $out = @(& $Body) } catch { $err = [string]$_.Exception.Message } finally { $script:cimRecording = $false; $script:cimInject = $null; $script:cimFail = '' }
+  [pscustomobject]@{ Output = $out; Error = $err; Calls = @($script:cimCalls.ToArray()) }
+}
+
+# ---- The adapter: the pinned parameters when the helper has them, main's shape when it has not ----
+
+function Test-HasParameter([string]$Function, [string]$Name) {
+  $c = Get-Command -Name $Function -CommandType Function -ErrorAction SilentlyContinue
+  [bool]($c -and $c.Parameters.ContainsKey($Name))
+}
+
+function Invoke-ScopedHolders($Root) {
+  if (Test-HasParameter 'Get-HolderProcesses' 'Root') { Get-HolderProcesses -Root $Root } else { Get-HolderProcesses }
+}
+
+function Invoke-ScopedRun($Root) {
+  if (Test-HasParameter 'Get-RunProcesses' 'Root') { Get-RunProcesses -Root $Root } else { Get-RunProcesses }
+}
+
+function New-ScopeRoot([int]$ProcessId, [datetime]$StartTime) {
+  if (Get-Command -Name New-OwnRoot -CommandType Function -ErrorAction SilentlyContinue) { New-OwnRoot -Id $ProcessId -StartTime $StartTime }
+  else { [pscustomobject]@{ Id = $ProcessId; StartTime = $StartTime } }
+}
+
+# $Roots is an array of Process objects, New-OwnRoot objects, ints or strings of digits.
+function Invoke-ScopedStop($Roots, [switch]$SparingHolders) {
+  if (Test-HasParameter 'Stop-OwnTree' 'Roots') {
+    if ($SparingHolders) { Stop-OwnTree -Roots $Roots -SparingHolders } else { Stop-OwnTree -Roots $Roots }
+  } else {
+    $ids = @($Roots | ForEach-Object { if ($null -ne $_.PSObject.Properties['Id']) { [int]$_.Id } else { [int]$_ } })
+    if ($SparingHolders) { Stop-OwnTree $ids -SparingHolders } else { Stop-OwnTree $ids }
+  }
+}
+
+# ---- Processes ----
+#
+# THE FIXTURE'S OWN RULE (R18, item 1), the rule it checks the helpers against. It reads every process only
+# through keeper-common.ps1's snapshot (Get-ProcessSnapshot: ProcessId, ParentProcessId and CreationDate),
+# never a command line or an image path. A process is a child of one the case holds only when the snapshot
+# names the holder's PID as its parent, the holder's own entry matches its start time within 1 ms, and the
+# child was created no earlier than the holder: an older process whose dead parent's PID the holder reused
+# is never taken. A child is opened by GetProcessById, its handle taken, and kept only when its StartTime
+# matches the snapshot's CreationDate within 1 ms; otherwise it is let go, unended. A command line is read
+# only of the fixture's own processes, one at a time, through Get-OwnCommandLine (a read by its PID of
+# ProcessId, CreationDate and CommandLine, used only when that creation time is the snapshot's). These
+# reads are made outside Invoke-Recorded, so the stand-in records none of them.
+
+# Every Process object a case holds. Each has its handle taken, which pins its PID, and each is one the case
+# started or a child kept by the rule above, so Stop-Tracked ends only the case's own processes.
+$script:tracked = [System.Collections.Generic.List[object]]::new()
+
+# The snapshot entry of a process the case holds: its PID with a creation time within 1 ms of the Process
+# object's start time, or $null.
+function Get-ScopeEntry($Process, [object[]]$Snapshot) {
+  $start = $Process.StartTime.ToUniversalTime()
+  @($Snapshot | Where-Object { $null -ne $_ -and $null -ne $_.CreationDate -and [int]$_.ProcessId -eq $Process.Id -and [Math]::Abs(($_.CreationDate.ToUniversalTime() - $start).TotalMilliseconds) -lt 1 }) | Select-Object -First 1
+}
+
+# The children of a process the case holds, as snapshot entries: each names its PID as the parent and was
+# created no earlier than it. None when the snapshot holds no entry for the parent with its start time.
+function Get-ScopeKids($Parent, [object[]]$Snapshot) {
+  $up = Get-ScopeEntry $Parent $Snapshot
+  if ($null -eq $up) { return @() }
+  $born = $up.CreationDate.ToUniversalTime()
+  @($Snapshot | Where-Object { $null -ne $_ -and $null -ne $_.CreationDate -and [int]$_.ParentProcessId -eq $Parent.Id -and [int]$_.ProcessId -ne $Parent.Id -and $_.CreationDate.ToUniversalTime() -ge $born })
+}
+
+# A child found by Get-ScopeKids, as a Process object with its handle taken, kept only when its start time
+# matches the entry's creation time within 1 ms; $null otherwise, and nothing is kept or ended.
+function Open-ScopeProcess($Entry) {
+  try { $p = [Diagnostics.Process]::GetProcessById([int]$Entry.ProcessId) } catch { return $null }
+  $same = $false
+  try { $null = $p.Handle; $same = [Math]::Abs(($p.StartTime.ToUniversalTime() - $Entry.CreationDate.ToUniversalTime()).TotalMilliseconds) -lt 1 } catch { $same = $false }
+  if (-not $same) { $p.Dispose(); return $null }
+  $script:tracked.Add($p)
+  $p
+}
+
+# The command line of a process the case holds, read through its snapshot entry (Get-OwnCommandLine); ''
+# when the snapshot holds no entry for it with its start time.
+function Get-ScopeCommandLine($Process) {
+  $e = Get-ScopeEntry $Process @(Get-ProcessSnapshot)
+  if ($null -eq $e) { '' } else { Get-OwnCommandLine $e }
+}
+
+# True when a command line is the kind of child the fixture waits for: ping (Test-PingLine) or cmd.
+function Test-ScopeKind([string]$CommandLine, [string]$Kind) {
+  if ($Kind -ceq 'ping') { Test-PingLine $CommandLine } else { [bool]($CommandLine -match '(?i)\A"?[^"\s]*\bcmd(\.exe)?"?\s') }
+}
+
+# The child of a process the case holds whose command line is of the kind given (ping or cmd), as a Process
+# object kept by the rule above; throws when none appears. A console's own host process is a child too, and
+# is never of either kind.
+function Wait-ScopeKid($Parent, [ValidateSet('ping', 'cmd')][string]$Kind) {
+  $box = @{ Kid = $null }
+  $null = Wait-Until {
+    foreach ($e in @(Get-ScopeKids $Parent @(Get-ProcessSnapshot))) {
+      if (-not (Test-ScopeKind (Get-OwnCommandLine $e) $Kind)) { continue }
+      $k = Open-ScopeProcess $e
+      if ($null -ne $k) { $box.Kid = $k; return $true }
+    }
+    $false
+  } 30 $Parent
+  if ($null -eq $box.Kid) { throw "No $Kind child of a process this case started appeared." }
+  $box.Kid
+}
+
+# The fixture's holder-shaped program: a .cmd in the run's folder that waits about 5 minutes and ends on its
+# own, so that a child the fixture could not keep (a fixture that failed part way) outlives the run by
+# minutes at most. Started with the holder's arguments, its cmd.exe's command line is a holder's.
+$script:scopeStub = Join-Path $temp 'scope-stub.cmd'
+[IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $script:scopeStub), ((@('@echo off', 'REM A holder-shaped stand-in (a program outside agentspace) used by a conformance check. See docs/conformance.md.', 'ping -n 300 127.0.0.1 >nul') -join "`r`n") + "`r`n"))
+
+# A holder-shaped process the case starts itself: the fixture's stub with the holder's arguments.
+function Start-ScopeStub([string]$Alias) {
+  $p = Start-Process -FilePath $script:scopeStub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', $Alias) -PassThru -WindowStyle Hidden
+  $null = $p.Handle
+  $script:tracked.Add($p)
+  $p
+}
+
+function New-Tag { [guid]::NewGuid().ToString('N').Substring(0, 8) }
+
+# A decoy and the ping it runs.
+function New-DecoyFixture {
+  $decoy = Start-ScopeStub ('scope-decoy-' + (New-Tag))
+  $ping = Wait-ScopeKid $decoy 'ping'
+  if (-not (Test-HolderLine (Get-ScopeCommandLine $decoy))) { throw 'The decoy is not holder-shaped, so the check cannot show it ignored.' }
+  [pscustomobject]@{ Decoy = $decoy; DecoyPing = $ping; Root = $null; Inner = $null; InnerPing = $null; TreeIds = @() }
+}
+
+# A decoy, started first so that it is older than the root, then a root whose command line is no holder's
+# and whose one child is: a wrapper .cmd that runs the stub in a cmd.exe of its own, which runs the ping.
+function New-TreeFixture {
+  $f = New-DecoyFixture
+  $tag = New-Tag
+  $wrapper = Join-Path $temp "scope-root-$tag.cmd"
+  $body = ('@echo off', "cmd /d /c `"`"$($script:scopeStub)`" -N -o ExitOnForwardFailure=yes scope-holder-$tag`"") -join "`r`n"
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $wrapper), $body + "`r`n")
+  $root = Start-Process -FilePath $wrapper -PassThru -WindowStyle Hidden
+  $null = $root.Handle
+  $script:tracked.Add($root)
+  $inner = Wait-ScopeKid $root 'cmd'
+  $innerPing = Wait-ScopeKid $inner 'ping'
+  if (Test-HolderLine (Get-ScopeCommandLine $root)) { throw 'The root is holder-shaped, so the check cannot tell it from its child.' }
+  if (-not (Test-HolderLine (Get-ScopeCommandLine $inner))) { throw 'The root''s child is not holder-shaped.' }
+  $f.Root = $root; $f.Inner = $inner; $f.InnerPing = $innerPing
+  $f.TreeIds = @(Get-ScopeTreeIds $root)
+  $f
+}
+
+# The root and everything below it, by the rule above: from the snapshot, each process whose parent is in
+# the tree and that was created no earlier than that parent.
+function Get-ScopeTreeIds($Root) {
+  $snap = @(Get-ProcessSnapshot)
+  $ids = [System.Collections.Generic.List[int]]::new()
+  $ids.Add([int]$Root.Id)
+  $up = Get-ScopeEntry $Root $snap
+  if ($null -eq $up) { return @($ids) }
+  $walk = [System.Collections.Generic.List[object]]::new()
+  $walk.Add([pscustomobject]@{ Id = [int]$Root.Id; Born = $up.CreationDate.ToUniversalTime() })
+  for ($i = 0; $i -lt $walk.Count; $i++) {
+    foreach ($c in $snap) {
+      if ($null -eq $c -or $null -eq $c.CreationDate -or [int]$c.ParentProcessId -ne $walk[$i].Id -or $ids.Contains([int]$c.ProcessId)) { continue }
+      $born = $c.CreationDate.ToUniversalTime()
+      if ($born -lt $walk[$i].Born) { continue }
+      $ids.Add([int]$c.ProcessId)
+      $walk.Add([pscustomobject]@{ Id = [int]$c.ProcessId; Born = $born })
+    }
+  }
+  @($ids)
+}
+
+# A rewrite of an unfiltered snapshot: the decoy, with its real creation time, reported as a child of the
+# root. It is older than the root, which is a reused PID's signature, so a walk that checks creation time
+# leaves it out.
+function New-InjectBlock([int]$DecoyId, [int]$RootId) {
+  {
+    param($records)
+    foreach ($r in @($records)) {
+      if ([int]$r.ProcessId -eq $DecoyId) {
+        $o = [ordered]@{}
+        foreach ($property in $r.CimInstanceProperties) { $o[$property.Name] = $property.Value }
+        $o['ParentProcessId'] = [uint32]$RootId
+        [pscustomobject]$o
+      } else { $r }
+    }
+  }.GetNewClosure()
+}
+
+# Ends every process the case holds, through its object, whatever a helper did. Leaves go first.
+function Stop-Tracked {
+  for ($i = $script:tracked.Count - 1; $i -ge 0; $i--) {
+    $p = $script:tracked[$i]
+    try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+  }
+  foreach ($p in @($script:tracked)) { try { $null = $p.WaitForExit(10000) } catch { } }
+}
+
+# A process that was ended by a helper may still read as running for a moment: wait before reading a
+# survivor, and wait on the exit of one that must be gone.
+function Wait-Settled { Start-Sleep -Milliseconds 800 }
+function Test-Survived($Process) { -not $Process.HasExited }
+function Test-Ended($Process) { $Process.WaitForExit(10000) }
+
+# ---- Reading the recorded calls ----
+
+function Get-PropertyNames($Call) {
+  @($Call.Property | ForEach-Object { [string]$_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+
+function Test-SameSet($A, $B) {
+  $x = @($A | ForEach-Object { ([string]$_).ToLowerInvariant() } | Sort-Object -Unique)
+  $y = @($B | ForEach-Object { ([string]$_).ToLowerInvariant() } | Sort-Object -Unique)
+  ($x -join ',') -ceq ($y -join ',')
+}
+
+# True when the call reads command lines: it names CommandLine or ExecutablePath or *, or names no
+# property at all, which reads every one.
+function Test-AsksCommandLine($Call) {
+  if (-not $Call.HasProperty) { return $true }
+  $names = @(Get-PropertyNames $Call | ForEach-Object { $_.ToLowerInvariant() })
+  [bool]($names -contains 'commandline' -or $names -contains 'executablepath' -or $names -contains '*')
+}
+
+# The PID of a "ProcessId=<n>" filter, or $null for any other filter or none.
+function Get-FilterPid($Call) {
+  if ($Call.HasFilter -and $Call.Filter -match '\A\s*ProcessId\s*=\s*(\d+)\s*\z') { [int]$Matches[1] } else { $null }
+}
+
+function Get-ResultPid($Item) {
+  if ($null -ne $Item.PSObject.Properties['ProcessId']) { [int]$Item.ProcessId }
+  elseif ($null -ne $Item.PSObject.Properties['Id']) { [int]$Item.Id }
+  else { [int]$Item }
+}
+
+function Get-ResultPids($Recorded) { @($Recorded.Output | ForEach-Object { Get-ResultPid $_ } | Sort-Object -Unique) }
+
+# ---- Cases ----
+
+function Test-Selected([string]$Id) { $Id -like $Case -or $Id -like "$Case[a-z]" }
+
+function New-Verdict([bool]$Ok, [string]$Why = '') { [pscustomobject]@{ Ok = $Ok; Why = $Why } }
+
+function Format-Text([string]$Text, [int]$Max = 120) {
+  $m = ConvertTo-ConformanceMasked $Text
+  if ($m.Length -gt $Max) { $m.Substring(0, $Max) } else { $m }
+}
+
+# $Plants is 'control', or the ids of the plants the case is meant to fail on, as <id>-<name>.
+function Invoke-ScopeCase([string]$Id, [string[]]$Plants, [string]$Title, [scriptblock]$Body) {
+  if (-not (Test-Selected $Id)) { return }
+  $tag = if (@($Plants).Count -eq 1 -and $Plants[0] -ceq 'control') { '[control]' }
+  elseif (@($Plants).Count -eq 1) { "(plant $($Plants[0]))" }
+  else { "(plants $(@($Plants) -join ', '))" }
+  $name = "conformance.md#the-harness: $Id $Title $tag"
+  $v = $null
+  try { $v = @(& $Body) | Select-Object -Last 1 } catch { $v = New-Verdict $false ('The case raised an error: ' + (Format-Text $_.Exception.Message)) }
+  if ($null -eq $v -or $v -isnot [pscustomobject] -or $null -eq $v.PSObject.Properties['Ok']) { $v = New-Verdict $false 'The case returned no verdict.' }
+  if ($v.Ok) { Write-ConformanceResult -Name $name -Status PASS }
+  else { Write-ConformanceResult -Name $name -Status FAIL -Reason $v.Why }
+}
+
+# A fixture that could not be made fails every case that needs it, by its reason.
+function Get-FixtureVerdict($Fixture) { if ($Fixture.Error) { New-Verdict $false ('The fixture was not made: ' + $Fixture.Error) } }
+
+function New-FixtureOrError([scriptblock]$Make) {
+  try { $f = & $Make; $f | Add-Member -NotePropertyName Error -NotePropertyValue $null -Force; $f }
+  catch { [pscustomobject]@{ Error = (Format-Text $_.Exception.Message) } }
+}
+
+function Format-Pids($Pids) { if (@($Pids).Count -eq 0) { 'none' } else { (@($Pids) -join ', ') } }
+
+# Shared checks over one recorded call.
+function Test-SnapshotProps($Rec) {
+  if ($null -ne $Rec.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $Rec.Error)) }
+  $snap = @($Rec.Calls | Where-Object { -not $_.HasFilter })
+  $bad = @($snap | Where-Object { -not $_.HasProperty -or -not (Test-SameSet (Get-PropertyNames $_) @('ProcessId', 'ParentProcessId', 'CreationDate')) })
+  New-Verdict ($snap.Count -ge 1 -and $bad.Count -eq 0) "Snapshot calls without a filter: $($snap.Count); of them, asking for any other properties or for no list: $($bad.Count)."
+}
+function Test-CommandLineReads($Rec, $Fixture) {
+  if ($null -ne $Rec.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $Rec.Error)) }
+  $askers = @($Rec.Calls | Where-Object { Test-AsksCommandLine $_ })
+  $pids = @($askers | ForEach-Object { Get-FilterPid $_ })
+  $unfiltered = @($askers | Where-Object { $null -eq (Get-FilterPid $_) }).Count
+  $outside = @($pids | Where-Object { $null -ne $_ -and $Fixture.TreeIds -notcontains $_ }).Count
+  $decoyNamed = @($pids | Where-Object { $_ -eq $Fixture.Decoy.Id }).Count
+  New-Verdict ($askers.Count -ge 1 -and $unfiltered -eq 0 -and $outside -eq 0 -and $pids -contains $Fixture.Inner.Id) "Calls that read command lines: $($askers.Count); with no single PID in the filter: $unfiltered; for a PID outside the root's tree: $outside; naming the decoy: $decoyNamed; one for the root's holder: $($pids -contains $Fixture.Inner.Id)."
+}
+# For a finder that needs no command line (Get-RunProcesses): it MAY read none, and a read it makes MUST be
+# by the PID of one process in the root's tree.
+function Test-CommandLineReadsAtMostTree($Rec, $Fixture) {
+  if ($null -ne $Rec.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $Rec.Error)) }
+  $askers = @($Rec.Calls | Where-Object { Test-AsksCommandLine $_ })
+  $pids = @($askers | ForEach-Object { Get-FilterPid $_ })
+  $unfiltered = @($askers | Where-Object { $null -eq (Get-FilterPid $_) }).Count
+  $outside = @($pids | Where-Object { $null -ne $_ -and $Fixture.TreeIds -notcontains $_ }).Count
+  New-Verdict ($unfiltered -eq 0 -and $outside -eq 0) "Calls that read command lines: $($askers.Count); with no single PID in the filter: $unfiltered; for a PID outside the root's tree: $outside."
+}
+function Test-CommandLineProps($Rec) {
+  if ($null -ne $Rec.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $Rec.Error)) }
+  $filtered = @($Rec.Calls | Where-Object { $_.HasFilter })
+  $bad = @($filtered | Where-Object { -not $_.HasProperty -or -not (Test-SameSet (Get-PropertyNames $_) @('ProcessId', 'CreationDate', 'CommandLine')) })
+  New-Verdict ($filtered.Count -ge 1 -and $bad.Count -eq 0) "Filtered calls: $($filtered.Count); of them, asking for other properties or for no list: $($bad.Count)."
+}
+
+
+$leftBehind = -1
+try {
+  $null = New-CaseHome
+
+  # ---- The finders: Get-HolderProcesses and Get-RunProcesses ----
+  if ($Case -eq '*' -or $Case -like 'K*') {
+    $fx = New-FixtureOrError { New-TreeFixture }
+    $recH = $recHInject = $recR = $recRInject = $recHOwn = $recHStale = $recRStale = $null
+    if (-not $fx.Error) {
+      # A root for the tree's own PID whose creation time is an hour before the live one: a reused PID's signature.
+      $staleRoot = New-ScopeRoot $fx.Root.Id $fx.Root.StartTime.ToUniversalTime().AddHours(-1)
+      $recHStale = Invoke-Recorded { Invoke-ScopedHolders $staleRoot }
+      $recRStale = Invoke-Recorded { Invoke-ScopedRun $staleRoot }
+      $inject = New-InjectBlock $fx.Decoy.Id $fx.Root.Id
+      $recH = Invoke-Recorded { Invoke-ScopedHolders $fx.Root }
+      $ownRoot = New-ScopeRoot $fx.Root.Id $fx.Root.StartTime.ToUniversalTime()
+      $recHOwn = Invoke-Recorded { Invoke-ScopedHolders $ownRoot }
+      $recHInject = Invoke-Recorded { Invoke-ScopedHolders $fx.Root } $inject
+      $recR = Invoke-Recorded { Invoke-ScopedRun $fx.Root }
+      $recRInject = Invoke-Recorded { Invoke-ScopedRun $fx.Root } $inject
+    }
+
+    Invoke-ScopeCase 'K01' @('a06-holder-from-pid') 'Get-HolderProcesses with a root returns the root''s holder and nothing else' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recH.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recH.Error)) }
+      $got = Get-ResultPids $recH
+      New-Verdict (($got -join ',') -ceq "$($fx.Inner.Id)") "Expected only the root's holder, $($fx.Inner.Id). Returned: $(Format-Pids $got). The decoy, $($fx.Decoy.Id), returned: $($got -contains $fx.Decoy.Id)."
+    }
+    Invoke-ScopeCase 'K02' @('a06-holder-from-pid', 'a08-holder-process-roots-only') 'Get-HolderProcesses with a New-OwnRoot root returns the root''s holder and nothing else' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recHOwn.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recHOwn.Error)) }
+      $got = Get-ResultPids $recHOwn
+      New-Verdict (($got -join ',') -ceq "$($fx.Inner.Id)") "Expected only the root's holder, $($fx.Inner.Id). Returned: $(Format-Pids $got). The decoy, $($fx.Decoy.Id), returned: $($got -contains $fx.Decoy.Id)."
+    }
+    Invoke-ScopeCase 'K03' @('a01-snap-cmdline', 'a02-snap-noprops', 'a04-cmdline-unfiltered') 'Get-HolderProcesses reads a snapshot of exactly ProcessId, ParentProcessId and CreationDate' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-SnapshotProps $recH
+    }
+    Invoke-ScopeCase 'K04' @('a01-snap-cmdline', 'a02-snap-noprops', 'a04-cmdline-unfiltered', 'a06-holder-from-pid') 'Get-HolderProcesses reads a command line only by the PID of a process in the root''s tree' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-CommandLineReads $recH $fx
+    }
+    Invoke-ScopeCase 'K05' @('a04-cmdline-unfiltered', 'a05-cmdline-execpath') 'Get-HolderProcesses''s per-process read asks for exactly ProcessId, CreationDate and CommandLine' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-CommandLineProps $recH
+    }
+    Invoke-ScopeCase 'K06' @('a17-no-walk-time') 'Get-HolderProcesses does not return a process created before the root whose parent PID is the root''s' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recHInject.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recHInject.Error)) }
+      $got = Get-ResultPids $recHInject
+      New-Verdict ($got -notcontains $fx.Decoy.Id) "The decoy, $($fx.Decoy.Id), older than the root and reported as its child, was returned. Returned: $(Format-Pids $got)."
+    }
+    Invoke-ScopeCase 'K07' @('a07-run-from-pid') 'Get-RunProcesses with a root returns the root''s holder and nothing outside its tree' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recR.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recR.Error)) }
+      $got = Get-ResultPids $recR
+      $outside = @($got | Where-Object { $fx.TreeIds -notcontains $_ })
+      New-Verdict ($got -contains $fx.Inner.Id -and $outside.Count -eq 0) "Returned: $(Format-Pids $got). The root's holder, $($fx.Inner.Id), returned: $($got -contains $fx.Inner.Id). Outside the tree: $(Format-Pids $outside). The decoy is $($fx.Decoy.Id)."
+    }
+    Invoke-ScopeCase 'K08' @('a01-snap-cmdline', 'a02-snap-noprops') 'Get-RunProcesses reads a snapshot of exactly ProcessId, ParentProcessId and CreationDate' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-SnapshotProps $recR
+    }
+    Invoke-ScopeCase 'K09' @('a01-snap-cmdline', 'a02-snap-noprops') 'Get-RunProcesses reads no command line, or one only by the PID of a process in the root''s tree' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-CommandLineReadsAtMostTree $recR $fx
+    }
+    Invoke-ScopeCase 'K10' @('a17-no-walk-time') 'Get-RunProcesses does not return a process created before the root whose parent PID is the root''s' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recRInject.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recRInject.Error)) }
+      $got = Get-ResultPids $recRInject
+      New-Verdict ($got -notcontains $fx.Decoy.Id) "The decoy, $($fx.Decoy.Id), older than the root and reported as its child, was returned. Returned: $(Format-Pids $got)."
+    }
+    # A root whose creation time does not match the live one is not walked, so nothing is found below it (pin T02-S01-P1).
+    # Against main's helper, which has no -Root, the adapter makes the same call with none, so these fail by what they return.
+    Invoke-ScopeCase 'K11' @('a06-holder-from-pid', 'a12-no-start-compare', 'a13-mismatch-walked', 'b01-mismatch-get-only-stop') 'Get-HolderProcesses with a root whose creation time is an hour before the live one returns nothing' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recHStale.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recHStale.Error)) }
+      $got = Get-ResultPids $recHStale
+      New-Verdict ($got.Count -eq 0) "Expected nothing. Returned: $(Format-Pids $got). The root's holder is $($fx.Inner.Id); the decoy is $($fx.Decoy.Id)."
+    }
+    Invoke-ScopeCase 'K12' @('a07-run-from-pid', 'a12-no-start-compare', 'a13-mismatch-walked', 'b01-mismatch-get-only-stop') 'Get-RunProcesses with a root whose creation time is an hour before the live one returns nothing' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      if ($null -ne $recRStale.Error) { return New-Verdict $false ('The call raised an error: ' + (Format-Text $recRStale.Error)) }
+      $got = Get-ResultPids $recRStale
+      New-Verdict ($got.Count -eq 0) "Expected nothing. Returned: $(Format-Pids $got). The root is $($fx.Root.Id); its holder is $($fx.Inner.Id); the decoy is $($fx.Decoy.Id)."
+    }
+    Stop-Tracked
+  }
+
+  # ---- Stop-OwnTree: a PID alone ----
+  if ($Case -eq '*' -or $Case -like 'B*') {
+    # An int.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    $thrown = $null
+    if (-not $fx.Error) {
+      $thrown = try { $null = Invoke-ScopedStop @([int]$fx.Decoy.Id); [pscustomobject]@{ Threw = $false; Message = '' } } catch { [pscustomobject]@{ Threw = $true; Message = [string]$_.Exception.Message } }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'B01' @('a09-barepid-accepted', 'a11-refusal-text') 'Stop-OwnTree refuses a bare PID, an int, with a message that starts "Stop-OwnTree refuses a PID alone"' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($thrown.Threw -and $thrown.Message.StartsWith('Stop-OwnTree refuses a PID alone', [StringComparison]::Ordinal)) "Threw: $($thrown.Threw). Message starts: $(Format-Text $thrown.Message 60)"
+    }
+    Invoke-ScopeCase 'B02' @('a09-barepid-accepted') 'A bare int PID does not end the process it names' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Survived $fx.Decoy) -and (Test-Survived $fx.DecoyPing)) "The process named by its PID alone, $($fx.Decoy.Id), was ended: $($fx.Decoy.HasExited). Its child was ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # A string of digits.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    $thrown = $null
+    if (-not $fx.Error) {
+      $thrown = try { $null = Invoke-ScopedStop @([string]$fx.Decoy.Id); [pscustomobject]@{ Threw = $false; Message = '' } } catch { [pscustomobject]@{ Threw = $true; Message = [string]$_.Exception.Message } }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'B03' @('a09-barepid-accepted', 'a10-barepid-string-accepted', 'a11-refusal-text') 'Stop-OwnTree refuses a bare PID, a string of digits, with a message that starts "Stop-OwnTree refuses a PID alone"' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($thrown.Threw -and $thrown.Message.StartsWith('Stop-OwnTree refuses a PID alone', [StringComparison]::Ordinal)) "Threw: $($thrown.Threw). Message starts: $(Format-Text $thrown.Message 60)"
+    }
+    Invoke-ScopeCase 'B04' @('a09-barepid-accepted', 'a10-barepid-string-accepted') 'A bare string PID does not end the process it names' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Survived $fx.Decoy) -and (Test-Survived $fx.DecoyPing)) "The process named by its PID alone, $($fx.Decoy.Id), was ended: $($fx.Decoy.HasExited). Its child was ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # A root whose creation time is an hour before the live one: a reused PID.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    if (-not $fx.Error) {
+      $stale = New-ScopeRoot $fx.Decoy.Id $fx.Decoy.StartTime.ToUniversalTime().AddHours(-1)
+      $null = try { Invoke-ScopedStop @($stale) } catch { }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'B05' @('a12-no-start-compare', 'a13-mismatch-walked', 'a18-stop-kills-pid-children') 'A root whose creation time is an hour before the live one is not ended' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (Test-Survived $fx.Decoy) "The process, $($fx.Decoy.Id), whose creation time did not match, was ended."
+    }
+    Invoke-ScopeCase 'B06' @('a12-no-start-compare', 'a13-mismatch-walked') 'A root whose creation time does not match is not walked: its child is not ended' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (Test-Survived $fx.DecoyPing) "The child, $($fx.DecoyPing.Id), of a root whose creation time did not match, was ended."
+    }
+    Stop-Tracked
+
+    # A root whose creation time is 2 ms after the live one: the difference the pin makes a mismatch is 1 ms.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    if (-not $fx.Error) {
+      $late = New-ScopeRoot $fx.Decoy.Id $fx.Decoy.StartTime.ToUniversalTime().AddMilliseconds(2)
+      $null = try { Invoke-ScopedStop @($late) } catch { }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'B07' @('a12-no-start-compare', 'a13-mismatch-walked', 'a14-tolerance-5000', 'a15-no-abs', 'a18-stop-kills-pid-children') 'A root whose creation time is 2 ms after the live one is not ended' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (Test-Survived $fx.Decoy) "The process, $($fx.Decoy.Id), whose creation time was 2 ms off, was ended."
+    }
+    Stop-Tracked
+
+    # Controls: a root that should be ended is.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    if (-not $fx.Error) {
+      $exact = New-ScopeRoot $fx.Decoy.Id $fx.Decoy.StartTime.ToUniversalTime()
+      $null = try { Invoke-ScopedStop @($exact) } catch { }
+      $null = Test-Ended $fx.Decoy
+    }
+    Invoke-ScopeCase 'B08' 'control' 'A New-OwnRoot root with the live creation time is ended with its child' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Ended $fx.Decoy) -and (Test-Ended $fx.DecoyPing)) "The process, $($fx.Decoy.Id), ended: $($fx.Decoy.HasExited). Its child ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    if (-not $fx.Error) {
+      $null = try { Invoke-ScopedStop @($fx.Decoy) } catch { }
+      $null = Test-Ended $fx.Decoy
+    }
+    Invoke-ScopeCase 'B09' 'control' 'A Process object the case started is ended with its child' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Ended $fx.Decoy) -and (Test-Ended $fx.DecoyPing)) "The process, $($fx.Decoy.Id), ended: $($fx.Decoy.HasExited). Its child ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # A StartTime of Kind Local. The helper ACCEPTS it: New-OwnRoot reads Unspecified as UTC and converts any
+    # other kind with ToUniversalTime(), so a Local time and the same instant in UTC are the same root, and the
+    # one outcome asserted is that the decoy it names is ended. The laptop's zone MUST NOT be UTC, or the two
+    # kinds could not be told apart and the case could not fail for a Local time read as UTC.
+    $fx = New-FixtureOrError {
+      $f = New-DecoyFixture
+      $local = [DateTime]::SpecifyKind($f.Decoy.StartTime, [DateTimeKind]::Local)
+      if ($local.Kind -ne [DateTimeKind]::Local) { throw 'The start time is not of Kind Local.' }
+      if ([TimeZoneInfo]::Local.GetUtcOffset($local) -eq [TimeSpan]::Zero) { throw 'The laptop''s zone is UTC at the process''s start, so a Local time cannot be told from a UTC one.' }
+      $f | Add-Member -NotePropertyName LocalStart -NotePropertyValue $local -Force
+      $f
+    }
+    if (-not $fx.Error) {
+      $localRoot = New-ScopeRoot $fx.Decoy.Id $fx.LocalStart
+      $null = try { Invoke-ScopedStop @($localRoot) } catch { }
+      $null = Test-Ended $fx.Decoy
+    }
+    Invoke-ScopeCase 'B10' @('b03-start-kind') 'A New-OwnRoot root whose StartTime is of Kind Local, the live creation time, ends the process' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (Test-Ended $fx.Decoy) "The process, $($fx.Decoy.Id), whose creation time was given as a Local time and is the live one, was not ended."
+    }
+    Stop-Tracked
+  }
+
+  # ---- Stop-OwnTree: roots are checked before anything is ended ----
+  if ($Case -eq '*' -or $Case -like 'M*') {
+    # A valid root first, then a decoy's bare int PID: the whole call is refused, and nothing is ended.
+    $fx = New-FixtureOrError { New-TreeFixture }
+    $thrown = $null
+    if (-not $fx.Error) {
+      $thrown = try { $null = Invoke-ScopedStop @($fx.Root, [int]$fx.Decoy.Id); [pscustomobject]@{ Threw = $false; Message = '' } } catch { [pscustomobject]@{ Threw = $true; Message = [string]$_.Exception.Message } }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'M01' @('a09-barepid-accepted', 'a11-refusal-text', 'b02-barepid-mixed') 'Stop-OwnTree given a valid root and a bare int PID refuses, with a message that starts "Stop-OwnTree refuses a PID alone"' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($thrown.Threw -and $thrown.Message.StartsWith('Stop-OwnTree refuses a PID alone', [StringComparison]::Ordinal)) "Threw: $($thrown.Threw). Message starts: $(Format-Text $thrown.Message 60)"
+    }
+    Invoke-ScopeCase 'M02' @('a09-barepid-accepted', 'b02-barepid-mixed') 'Stop-OwnTree given a valid root and a bare int PID ends nothing of the valid root''s tree' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Survived $fx.Root) -and (Test-Survived $fx.Inner) -and (Test-Survived $fx.InnerPing)) "The valid root, $($fx.Root.Id), was ended: $($fx.Root.HasExited). Its holder was ended: $($fx.Inner.HasExited). The process below the holder was ended: $($fx.InnerPing.HasExited)."
+    }
+    Invoke-ScopeCase 'M03' @('a09-barepid-accepted', 'b02-barepid-mixed') 'Stop-OwnTree given a valid root and a bare int PID does not end the process the PID names' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Survived $fx.Decoy) -and (Test-Survived $fx.DecoyPing)) "The process named by its PID alone, $($fx.Decoy.Id), was ended: $($fx.Decoy.HasExited). Its child was ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+  }
+
+  # ---- Stop-OwnTree: what it ends, what it spares, what it reads ----
+  if ($Case -eq '*' -or $Case -like 'C*') {
+    $fx = New-FixtureOrError { New-TreeFixture }
+    $recS = $null
+    if (-not $fx.Error) {
+      $recS = Invoke-Recorded { Invoke-ScopedStop @($fx.Root) -SparingHolders }
+      $null = Test-Ended $fx.Root
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'C01' 'control' 'Stop-OwnTree -SparingHolders ends the root' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (Test-Ended $fx.Root) "The root, $($fx.Root.Id), was not ended. The call's error: $(Format-Text $recS.Error)"
+    }
+    Invoke-ScopeCase 'C02' @('a16-sparing-never') 'Stop-OwnTree -SparingHolders leaves the holder, and the process below it, running' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Survived $fx.Inner) -and (Test-Survived $fx.InnerPing)) "The holder, $($fx.Inner.Id), was ended: $($fx.Inner.HasExited). The process below it was ended: $($fx.InnerPing.HasExited)."
+    }
+    Invoke-ScopeCase 'C03' @('a18-stop-kills-pid-children') 'Stop-OwnTree leaves a holder-shaped process outside the root''s tree running' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Survived $fx.Decoy) -and (Test-Survived $fx.DecoyPing)) "The decoy, $($fx.Decoy.Id), was ended: $($fx.Decoy.HasExited). Its child was ended: $($fx.DecoyPing.HasExited)."
+    }
+    Invoke-ScopeCase 'C04' @('a01-snap-cmdline', 'a02-snap-noprops', 'a03-stop-snap-noprops', 'a04-cmdline-unfiltered') 'Stop-OwnTree reads a snapshot of exactly ProcessId, ParentProcessId and CreationDate' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-SnapshotProps $recS
+    }
+    Invoke-ScopeCase 'C05' @('a01-snap-cmdline', 'a02-snap-noprops', 'a03-stop-snap-noprops', 'a04-cmdline-unfiltered', 'a16-sparing-never') 'Stop-OwnTree -SparingHolders reads a command line only by the PID of a process in the root''s tree' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      Test-CommandLineReads $recS $fx
+    }
+    Stop-Tracked
+
+    # The walk's creation-time check, in Stop-OwnTree: the decoy is older than the root and reported as its child.
+    $fx = New-FixtureOrError { New-TreeFixture }
+    if (-not $fx.Error) {
+      $inject = New-InjectBlock $fx.Decoy.Id $fx.Root.Id
+      $recW = Invoke-Recorded { Invoke-ScopedStop @($fx.Root) } $inject
+      $null = Test-Ended $fx.Root
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'C06' @('a17-no-walk-time') 'Stop-OwnTree ends the root''s tree and not a process created before the root whose parent PID is the root''s' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $treeEnded = (Test-Ended $fx.Root) -and (Test-Ended $fx.Inner) -and (Test-Ended $fx.InnerPing)
+      New-Verdict ($treeEnded -and (Test-Survived $fx.Decoy)) "The root's tree ended: $treeEnded. The decoy, $($fx.Decoy.Id), older than the root and reported as its child, ended: $($fx.Decoy.HasExited). The call's error: $(Format-Text $recW.Error)"
+    }
+    Stop-Tracked
+  }
+
+  # ---- The callers that held a bare PID: Stop-Watch, Stop-KeeperOnly, Wait-Watch and Stop-RunProcesses ----
+  if ($Case -eq '*' -or $Case -like 'D*') {
+    $fx = New-FixtureOrError { New-TreeFixture }
+    if (-not $fx.Error) { $null = try { Stop-Watch $fx.Root } catch { }; $null = Test-Ended $fx.Root; Wait-Settled }
+    Invoke-ScopeCase 'D01' @('a19-stopwatch-id') 'Stop-Watch ends the process it is given and everything below it' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ((Test-Ended $fx.Root) -and (Test-Ended $fx.Inner) -and (Test-Ended $fx.InnerPing)) "The root ended: $($fx.Root.HasExited). Its holder ended: $($fx.Inner.HasExited). The process below it ended: $($fx.InnerPing.HasExited)."
+    }
+    Stop-Tracked
+
+    $fx = New-FixtureOrError { New-TreeFixture }
+    $killed = $null
+    if (-not $fx.Error) { $killed = try { Stop-KeeperOnly $fx.Root } catch { $false }; $null = Test-Ended $fx.Root; Wait-Settled }
+    Invoke-ScopeCase 'D02' @('a16-sparing-never', 'a20-keeperonly-id') 'Stop-KeeperOnly ends the keeper it is given, spares its holder and says so' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($killed -eq $true -and (Test-Ended $fx.Root) -and (Test-Survived $fx.Inner) -and (Test-Survived $fx.InnerPing)) "It answered: $killed. The root ended: $($fx.Root.HasExited). Its holder ended: $($fx.Inner.HasExited). The process below the holder ended: $($fx.InnerPing.HasExited)."
+    }
+    Stop-Tracked
+
+    $fx = New-FixtureOrError { New-TreeFixture }
+    $code = $null
+    if (-not $fx.Error) { $code = try { Wait-Watch $fx.Root 1 } catch { 'raised' }; $null = Test-Ended $fx.Root; Wait-Settled }
+    Invoke-ScopeCase 'D03' @('a21-waitwatch-id') 'Wait-Watch ends a process that does not end in time with its tree, and answers -999' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ("$code" -ceq '-999' -and (Test-Ended $fx.Root) -and (Test-Ended $fx.Inner) -and (Test-Ended $fx.InnerPing)) "It answered: $code. The root ended: $($fx.Root.HasExited). Its holder ended: $($fx.Inner.HasExited). The process below it ended: $($fx.InnerPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # The run's cleanup ends its roots as roots (R13, R17): a registered root whose creation time is an hour
+    # before the live one is a reused PID's signature, and Stop-RunProcesses MUST NOT end the process that
+    # now has the PID. The root is registered with New-OwnRoot and Register-OwnRoot as the run registers a
+    # record's, and the fixture holds only once Get-RunRoots returns it. The decoy is ended through its
+    # Process object by Stop-Tracked, whatever the helper did.
+    $fx = New-FixtureOrError {
+      $f = New-DecoyFixture
+      $staleStart = $f.Decoy.StartTime.ToUniversalTime().AddHours(-1)
+      Register-OwnRoot (New-OwnRoot -Id $f.Decoy.Id -StartTime $staleStart)
+      $held = @(Get-RunRoots | Where-Object { [int]$_.Id -eq $f.Decoy.Id -and $_.StartTime.Ticks -eq $staleStart.Ticks })
+      if ($held.Count -ne 1) { throw "Get-RunRoots holds the registered root $($held.Count) time(s), not once." }
+      $f
+    }
+    $stopErr = $null
+    if (-not $fx.Error) {
+      $stopErr = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'D04' @('d01-runprocs-barepid') 'Stop-RunProcesses leaves running a process whose PID a registered root names with a creation time an hour before the live one' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($null -eq $stopErr -and (Test-Survived $fx.Decoy)) "The call's error: $(if ($null -eq $stopErr) { 'none' } else { Format-Text $stopErr }). The process, $($fx.Decoy.Id), whose creation time did not match its root's, was ended: $($fx.Decoy.HasExited)."
+    }
+    Stop-Tracked
+  }
+
+  # ---- The run's record roots: a holder record and a launch result (R12; R18, item 2) ----
+  if ($Case -eq '*' -or $Case -like 'R*') {
+    # A holder record in a fresh case's state folder, written as the keeper writes it (Write-Record): a live
+    # decoy's PID and its creation time, in the form the records hold. The run reads it as a root
+    # (Update-RunRoots, Register-RecordRoot); the decoy was started by the case directly and registered
+    # nowhere else, so only that record can make it one of the run's roots.
+    $null = New-CaseHome
+    $fx = New-FixtureOrError {
+      $f = New-DecoyFixture
+      Write-Record $f.Decoy.Id (Format-Utc $f.Decoy.StartTime) (Get-TestId 'e') (Get-TestAlias 'e')
+      $f
+    }
+    $held = 0
+    $stopErr = $null
+    if (-not $fx.Error) {
+      $held = @(Get-RunRoots | Where-Object { [int]$_.Id -eq $fx.Decoy.Id -and [Math]::Abs(($_.StartTime - $fx.Decoy.StartTime.ToUniversalTime()).TotalMilliseconds) -lt 1 }).Count
+      $stopErr = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
+      $null = Test-Ended $fx.Decoy
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'R01' @('d02-record-root-noop') 'Get-RunRoots holds the root that a holder record in the case''s state folder names, with its creation time' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($held -ge 1) "Roots of the run that name the decoy, $($fx.Decoy.Id), with the creation time its record holds: $held."
+    }
+    Invoke-ScopeCase 'R02' @('d02-record-root-noop') 'Stop-RunProcesses ends the process that a holder record names, and its child' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($null -eq $stopErr -and (Test-Ended $fx.Decoy) -and (Test-Ended $fx.DecoyPing)) "The call's error: $(if ($null -eq $stopErr) { 'none' } else { Format-Text $stopErr }). The decoy, $($fx.Decoy.Id), ended: $($fx.Decoy.HasExited). Its child ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # A launch result in a fresh case's state folder, named and shaped as the launcher writes one: the case's
+    # watcher (Start-CaseRootWatch) catches it, and the run reads it as a root (Register-CapturedRoots,
+    # Register-RecordRoot). It is written under a .tmp name and renamed, so the watcher never reads it half
+    # written.
+    $null = New-CaseHome
+    $fx = New-FixtureOrError {
+      $f = New-DecoyFixture
+      $name = 'board-holder-launch.' + [guid]::NewGuid().ToString('N') + '.result.json'
+      $text = ([ordered]@{ pid = $f.Decoy.Id; process_started_at = (Format-Utc $f.Decoy.StartTime) } | ConvertTo-Json -Compress) + "`n"
+      $part = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR "$name.tmp")
+      [IO.File]::WriteAllText($part, $text)
+      Move-Item -LiteralPath $part -Destination (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR $name))
+      $f
+    }
+    $heldResult = $false
+    $stopErr = $null
+    if (-not $fx.Error) {
+      $heldResult = Wait-Until { @(Get-RunRoots | Where-Object { [int]$_.Id -eq $fx.Decoy.Id -and [Math]::Abs(($_.StartTime - $fx.Decoy.StartTime.ToUniversalTime()).TotalMilliseconds) -lt 1 }).Count -ge 1 } 10
+      $stopErr = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
+      $null = Test-Ended $fx.Decoy
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'R03' @('d02-record-root-noop') 'Get-RunRoots holds the root that a launch result in the case''s state folder names, with its creation time, within 10 seconds' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict $heldResult "No root of the run named the decoy, $($fx.Decoy.Id), with the creation time its launch result holds, within 10 seconds."
+    }
+    Invoke-ScopeCase 'R04' @('d02-record-root-noop') 'Stop-RunProcesses ends the process that a launch result names, and its child' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($null -eq $stopErr -and (Test-Ended $fx.Decoy) -and (Test-Ended $fx.DecoyPing)) "The call's error: $(if ($null -eq $stopErr) { 'none' } else { Format-Text $stopErr }). The decoy, $($fx.Decoy.Id), ended: $($fx.Decoy.HasExited). Its child ended: $($fx.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+  }
+
+  # ---- A failed snapshot (R18, item 4) ----
+  if ($Case -eq '*' -or $Case -like 'S*') {
+    # A root that names no running process: a PID with a creation time in the year 2000. Neither case starts a
+    # process, so neither rests on a fixture that reads the snapshot itself.
+    $nobody = New-ScopeRoot 2147483646 ([DateTime]::new(2000, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))
+    $recOk = Invoke-Recorded { Invoke-ScopedRun $nobody }
+    $recFail = Invoke-Recorded { Invoke-ScopedRun $nobody } -Fail $script:injectedFailure
+    # Its one outcome, an empty answer with no error, is the one a snapshot that failed and was read as no
+    # process would also give: so it MUST fail when the snapshot throws, and passes only on a real read.
+    Invoke-ScopeCase 'S01' @('e01-snapshot-throws') 'Get-RunProcesses, for a root that names no running process, answers nothing and raises no error' {
+      New-Verdict ($null -eq $recOk.Error -and $recOk.Output.Count -eq 0) "The call's error: $(if ($null -eq $recOk.Error) { 'none' } else { Format-Text $recOk.Error }). Processes returned: $($recOk.Output.Count)."
+    }
+    Invoke-ScopeCase 'S02' @('e02-snapshot-swallowed') 'Get-RunProcesses raises the error of a snapshot read that failed, and never answers no process' {
+      $snaps = @($recFail.Calls | Where-Object { -not $_.HasFilter }).Count
+      New-Verdict ($snaps -ge 1 -and $recFail.Error -ceq $script:injectedFailure) "Snapshot reads made: $snaps. The call's error: $(if ($null -eq $recFail.Error) { 'none' } elseif ($recFail.Error -ceq $script:injectedFailure) { 'the injected failure' } else { Format-Text $recFail.Error }). Processes returned: $($recFail.Output.Count)."
+    }
+  }
+} finally {
+  Stop-Tracked
+  Restore-CaseEnvironment
+  $leftBehind = @($script:tracked | Where-Object { -not $_.HasExited }).Count
+  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'conformance.md#the-harness: H01 The run leaves no process it started behind [harness]' -Status PASS }
+else { Write-ConformanceResult -Name 'conformance.md#the-harness: H01 The run leaves no process it started behind [harness]' -Status FAIL -Reason "$leftBehind process(es) this run started were still running after the cleanup." }
+Exit-ConformanceRun

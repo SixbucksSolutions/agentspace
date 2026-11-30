@@ -313,8 +313,13 @@ function Invoke-CapturedPass([string]$At, [int]$Starts) {
   for ($attempt = 1; $attempt -le 4; $attempt++) {
     $cap = [AgentspaceTest.FileCapture]::new($env:AGENTSPACE_STATE_DIR)
     $smp = [AgentspaceTestHosts.LaunchSampler]::new($env:AGENTSPACE_STATE_DIR)
-    $cap.Start(); $smp.Start()
-    try { $code = Invoke-Keeper $At } finally { $smp.Stop(); $files = $cap.Stop() }
+    # The watcher lives for this pass only: it is stopped and joined when the pass ends, even when the sampler's own
+    # start or stop fails (R14, item 1).
+    $cap.Start()
+    try {
+      $smp.Start()
+      try { $code = Invoke-Keeper $At } finally { $smp.Stop() }
+    } finally { $files = $cap.Stop() }
     $tokens = @($smp.Tokens)
     $names = @($files.Keys)
     $seen = @($tokens | Where-Object { $names -ccontains "board-holder-launch.$_.json" -and $names -ccontains "board-holder-launch.$_.claim" -and $names -ccontains "board-holder-launch.$_.result.json" })

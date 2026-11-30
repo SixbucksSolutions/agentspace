@@ -221,7 +221,7 @@ try {
       $firstLog = Read-LogLines
       $afterFirst = [IO.File]::ReadAllText($recordPath)
       # The keeper adopted the holder, so its end is a tracked holder's end, which the keeper's next look meets with the release grace.
-      Stop-OwnTree $h.Pid
+      Stop-OwnTree -Roots $h.Process
       $graced = Wait-Until { @(Get-HostGraces (Read-LogLines) '').Count -ge 1 } 60 $proc
     } finally { if ($proc) { Stop-Watch $proc }; $smp.Stop() }
     $log = Read-LogLines

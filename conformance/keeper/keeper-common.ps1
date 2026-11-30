@@ -31,13 +31,28 @@
 # - The stand-in for ssh.exe is conformance\keeper\ssh-stub.cmd, copied into the run's folder so that
 #   its command line is unique to this run. It prints a line, then waits about 20 minutes, and carries
 #   its arguments on its own command line; the ping it runs is its child, which makes a tree.
-# - Nothing is ever stopped by matching a command line alone, except the run's own cleanup: it stops
-#   the processes whose command line holds this run's unique throwaway folder, which only this run
-#   and the keepers and holders it started can have. Every keeper a case starts is stopped by the PID
-#   of the process the case started, and that process's own children, never by a search for one. A
-#   holder is spared when a case kills a keeper, because a holder MUST outlive its keeper (keeper.md,
-#   "What the keeper does"). Each process is pinned by a handle and its start time checked first, so
-#   a reused PID is never stopped. taskkill /T, which follows parent PIDs alone, is never used.
+# - A case's processes are found only from its roots (#0190): a Process object the case started, with
+#   its handle taken so that its PID is pinned, or New-OwnRoot, a PID with the creation time that a
+#   record holds (a holder's record, a launch result, a stand-in's own line). Nothing is found by a
+#   search of every process's command line or image path. The run keeps every root it learns of
+#   (Get-RunRoots): every process a case starts, every holder record and launch result in a case's
+#   state folder, and every root file a case registers. The keeper starts its holders and its guard
+#   through WMI, so they are never the keeper's descendants, and are found only by their records.
+# - A case's watcher of launch results looks every 100 ms, never faster, and is stopped and joined when
+#   the case ends (Stop-RunProcesses). A root file that is missing or unreadable, or whose line names a
+#   PID that ran with another creation time, is a problem the run reports (Get-OwnRootFileProblems): a
+#   check that no process was left behind MUST fail on it, never pass blind (R12, items 2 and 4).
+# - The one read of every process is the snapshot, Get-CimInstance -ClassName Win32_Process -Property
+#   ProcessId,ParentProcessId,CreationDate, and nothing more. A root is used only when the snapshot's
+#   creation time for its PID is within 1 ms of the root's; below it, a process belongs to the tree
+#   when its parent is in the tree and it was created no earlier than that parent. A command line is
+#   read only for a process already in a root's tree, one at a time, and used only when the creation
+#   time read with it equals the snapshot's (Get-OwnCommandLine).
+# - Stop-OwnTree ends only such a tree, leaves first. It refuses a PID alone, and it never ends a root
+#   whose creation time differs from the one it was given, nor anything below it. A holder is spared
+#   when a case kills a keeper, because a holder MUST outlive its keeper (keeper.md, "What the keeper
+#   does"). Each process is pinned by a handle and its start time checked again first, so a reused PID
+#   is never stopped. taskkill /T, which follows parent PIDs alone, is never used.
 # - One case denies PROCESS_TERMINATE on a stub of its own, through the stub's DACL, so that the
 #   keeper cannot open it to stop it. Lock-Process records the stub's Process object, whose handle pins
 #   the PID, and its start time. Cleanup gives that right back, through that handle, to that stub
@@ -64,6 +79,7 @@ if (-not ('AgentspaceTest.ProcessAcl' -as [type])) {
   Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -86,16 +102,33 @@ namespace AgentspaceTest
     }
 
     // Keeps the first complete copy of every board-holder-launch.* file that appears in a folder
-    // (never a temporary file), however briefly it lives. A file is complete when it ends in a line feed.
+    // (never a temporary file). A file is complete when it ends in a line feed. It looks every
+    // IntervalMs milliseconds: 1 by default, for a watcher that lives for one pass and MUST see the
+    // launch files however briefly they live; a case's own watcher of launch results (Start-CaseRootWatch)
+    // looks every 100 ms, and never faster, since it runs for the whole case (R12, item 4).
     public sealed class FileCapture
     {
         readonly string dir;
+        readonly int intervalMs;
         Thread thread;
         volatile bool stop;
         readonly ConcurrentDictionary<string, byte[]> files = new ConcurrentDictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        public FileCapture(string dir) { this.dir = dir; }
+        public FileCapture(string dir) : this(dir, 1) { }
+        public FileCapture(string dir, int intervalMs)
+        {
+            if (intervalMs < 1) throw new ArgumentOutOfRangeException("intervalMs");
+            this.dir = dir;
+            this.intervalMs = intervalMs;
+        }
+        // The time between two looks, in milliseconds.
+        public int IntervalMs { get { return intervalMs; } }
+        // True while the watcher's thread runs: false before Start, and once Stop has joined it.
+        public bool IsAlive { get { Thread t = thread; return t != null && t.IsAlive; } }
         public void Start() { thread = new Thread(Run); thread.IsBackground = true; thread.Start(); }
-        public ConcurrentDictionary<string, byte[]> Stop() { stop = true; thread.Join(); return files; }
+        // Ends the watcher and joins its thread; a second call joins a thread that has ended, at once.
+        public ConcurrentDictionary<string, byte[]> Stop() { stop = true; Thread t = thread; if (t != null) t.Join(); return files; }
+        // The files kept so far, while the watcher runs on.
+        public KeyValuePair<string, byte[]>[] Snapshot() { return files.ToArray(); }
         void Run()
         {
             while (!stop)
@@ -122,7 +155,7 @@ namespace AgentspaceTest
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
-                Thread.Sleep(1);
+                Thread.Sleep(intervalMs);
             }
         }
     }
@@ -272,6 +305,7 @@ function New-CaseHome([hashtable]$Environment = @{}) {
   $userProfile = Join-Path $dir 'home'
   $h = [pscustomobject]@{ Root = $temp; UserProfile = $userProfile; StateDir = Join-Path $dir 'state'; SshDir = Join-Path $userProfile '.ssh' }
   New-Item -ItemType Directory -Force -Path @($h.StateDir, $h.SshDir, (Join-Path $userProfile 'AppData\Local'), (Join-Path $userProfile 'AppData\Roaming') | ForEach-Object { Assert-ConformancePath -ConformanceHome $runHome -Path $_ }) | Out-Null
+  Start-CaseRootWatch $h.StateDir
   $child = Get-ConformanceChildEnvironment -ConformanceHome $h -Override $Environment
   $tripwires = New-KeeperTripwires $h
   foreach ($variable in $tripwires.Keys) {
@@ -318,10 +352,15 @@ function Write-Record([int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [st
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')), $text + "`n")
 }
 
+# The box's holder record, as a hashtable, or $null. A record that names a PID and its creation time is
+# also kept as one of the run's roots (Register-RecordRoot), so that its holder is found and stopped
+# even after the record is gone.
 function Read-Record {
   $p = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
   if (-not (Test-Path -LiteralPath $p)) { return $null }
-  try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
+  $r = try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
+  Register-RecordRoot $r
+  $r
 }
 
 # True when the line is one the keeper writes for the start of its guard (keeper.md, "The keeper's lines
@@ -356,30 +395,348 @@ function Read-LogLines([switch]$IncludeGuard) {
 
 function Test-Alive([int]$ProcessId) { [bool](Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) }
 
-function Get-CommandLine([int]$ProcessId) {
-  $c = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
-  if ($c) { [string]$c.CommandLine } else { '' }
+# ---- A case's own processes, found from its roots (#0190; the pin T02-S01-P1) ----
+#
+# A root is a System.Diagnostics.Process the case started, with its handle taken ($null = $p.Handle) so
+# that its PID is pinned, or New-OwnRoot: a PID with the creation time that a record holds. A PID alone
+# is never a root.
+
+# A root from a PID and the creation time a record holds for it. A StartTime of Kind Unspecified is
+# read as UTC, as the records write it.
+function New-OwnRoot([Parameter(Mandatory)][int]$Id, [Parameter(Mandatory)][datetime]$StartTime) {
+  if ($StartTime.Kind -eq [DateTimeKind]::Unspecified) { $StartTime = [DateTime]::SpecifyKind($StartTime, [DateTimeKind]::Utc) }
+  [pscustomobject]@{ Id = $Id; StartTime = $StartTime.ToUniversalTime() }
 }
 
-function Get-ChildPids([int]$ProcessId) {
-  @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$ProcessId" -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.ProcessId })
+# A root's PID, its creation time in UTC, and whether the case holds a handle that pins its PID. Throws
+# for a PID alone (a number, or a string of digits), and for anything else that is not a root; the
+# message starts with the caller's name.
+function Get-RootIdentity($Root, [string]$Caller) {
+  if ($null -eq $Root) { throw "$Caller refuses a root that is null." }
+  if ($Root -is [Diagnostics.Process]) {
+    try { $start = $Root.StartTime.ToUniversalTime() } catch { throw "$Caller cannot read the start time of a Process object it was given." }
+    return [pscustomobject]@{ Id = [int]$Root.Id; StartTime = $start; Pinned = $true }
+  }
+  $code = [int][Type]::GetTypeCode($Root.GetType())
+  if (($code -ge 5 -and $code -le 15) -or ($Root -is [string] -and $Root -match '\A\s*[+-]?\d+\s*\z')) {
+    throw "$Caller refuses a PID alone: a root is a Process object the case started, or New-OwnRoot with the creation time its record holds."
+  }
+  $id = $Root.psobject.Properties['Id']
+  $start = $Root.psobject.Properties['StartTime']
+  if ($null -eq $id -or $null -eq $start -or -not ($start.Value -is [datetime]) -or $null -eq ($id.Value -as [int])) {
+    throw "$Caller refuses a root without a PID and a creation time: a root is a Process object the case started, or New-OwnRoot."
+  }
+  $t = [datetime]$start.Value
+  if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [DateTime]::SpecifyKind($t, [DateTimeKind]::Utc) }
+  $held = $Root.psobject.Properties['Process']
+  $pinned = $null -ne $held -and $held.Value -is [Diagnostics.Process] -and $held.Value.Id -eq [int]$id.Value
+  [pscustomobject]@{ Id = [int]$id.Value; StartTime = $t.ToUniversalTime(); Pinned = $pinned }
 }
 
-# Every descendant of a process the check started, found by parent PID with the creation-time check.
-function Get-DescendantPids([int]$ProcessId) {
-  $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)
-  $found = [System.Collections.Generic.List[object]]::new()
-  $root = $all | Where-Object { $_.ProcessId -eq $ProcessId } | Select-Object -First 1
-  if (-not $root) { return @() }
-  $found.Add($root)
-  for ($i = 0; $i -lt $found.Count; $i++) {
-    $up = $found[$i]
-    foreach ($c in $all) {
-      if ($c.ParentProcessId -eq $up.ProcessId -and $c.ProcessId -ne $up.ProcessId -and $c.CreationDate -ge $up.CreationDate -and
-        -not ($found | Where-Object { $_.ProcessId -eq $c.ProcessId })) { $found.Add($c) }
+# The one read of every process: its PID, its parent's PID and its creation time, and nothing else. A
+# read that fails MUST fail the case that made it, and is never read as no process (R18, item 4): its
+# error is thrown, and so is a snapshot that holds no process, since this process is always running.
+function Get-ProcessSnapshot {
+  $s = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop)
+  if ($s.Count -eq 0) { throw 'Get-ProcessSnapshot read no process, so the snapshot failed.' }
+  $s
+}
+
+# The command line of one process already found in a root's tree (a snapshot entry), read on its own,
+# and used only when the creation time read with it equals the snapshot's; '' otherwise.
+function Get-OwnCommandLine($Entry) {
+  if ($null -eq $Entry -or $null -eq $Entry.CreationDate) { return '' }
+  $id = [int]$Entry.ProcessId
+  $c = try { @(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$id" -Property ProcessId,CreationDate,CommandLine) | Select-Object -First 1 } catch { $null }
+  if ($null -eq $c -or $null -eq $c.CreationDate -or [int]$c.ProcessId -ne $id) { return '' }
+  if ($c.CreationDate.ToUniversalTime() -ne $Entry.CreationDate.ToUniversalTime()) { return '' }
+  [string]$c.CommandLine
+}
+
+# The snapshot entries of the roots' trees, roots first. A root is in its tree only when the snapshot
+# holds its PID with a creation time within 1 ms of the root's; one whose time differs is not walked, and
+# nothing below it is in the tree. A Process root that has exited is walked from its pinned PID: a
+# process whose parent's PID is that PID and that was created no earlier than it can only be its child.
+# Below a root, a process is in the tree when its parent is, and it was created no earlier than that
+# parent. -SparingHolders leaves out every holder below a root, and what is below it.
+function Get-OwnTree([object[]]$Roots, [object[]]$Snapshot, [string]$Caller, [switch]$SparingHolders) {
+  $byId = @{}
+  $kids = @{}
+  foreach ($e in @($Snapshot)) {
+    if ($null -eq $e -or $null -eq $e.CreationDate) { continue }
+    $byId[[int]$e.ProcessId] = $e
+    $pp = [int]$e.ParentProcessId
+    if (-not $kids.ContainsKey($pp)) { $kids[$pp] = [System.Collections.Generic.List[object]]::new() }
+    $kids[$pp].Add($e)
+  }
+  $tree = [System.Collections.Generic.List[object]]::new()
+  $seen = [System.Collections.Generic.HashSet[int]]::new()
+  $walk = [System.Collections.Generic.List[object]]::new()
+  foreach ($root in @($Roots)) {
+    $r = Get-RootIdentity $root $Caller
+    $live = $byId[$r.Id]
+    if ($null -ne $live) {
+      $created = $live.CreationDate.ToUniversalTime()
+      if ([Math]::Abs(($created - $r.StartTime).TotalMilliseconds) -ge 1) { continue }
+      if ($seen.Add($r.Id)) { $tree.Add($live); $walk.Add([pscustomobject]@{ Id = $r.Id; Created = $created }) }
+    } elseif ($r.Pinned) {
+      $walk.Add([pscustomobject]@{ Id = $r.Id; Created = $r.StartTime })
     }
   }
-  @($found | Select-Object -Skip 1 | ForEach-Object { [int]$_.ProcessId })
+  for ($i = 0; $i -lt $walk.Count; $i++) {
+    $up = $walk[$i]
+    if (-not $kids.ContainsKey($up.Id)) { continue }
+    foreach ($c in $kids[$up.Id]) {
+      $cid = [int]$c.ProcessId
+      if ($cid -eq $up.Id -or $seen.Contains($cid)) { continue }
+      $created = $c.CreationDate.ToUniversalTime()
+      if ($created -lt $up.Created) { continue }
+      if ($SparingHolders -and (Test-HolderLine (Get-OwnCommandLine $c))) { continue }
+      $null = $seen.Add($cid)
+      $tree.Add($c)
+      $walk.Add([pscustomobject]@{ Id = $cid; Created = $created })
+    }
+  }
+  $tree.ToArray()
+}
+
+# The command line of a root, read only when the root is alive with its creation time; '' otherwise.
+# $null gives ''.
+function Get-CommandLine($Root) {
+  if ($null -eq $Root) { return '' }
+  $r = Get-RootIdentity $Root 'Get-CommandLine'
+  $entry = @(Get-OwnTree @($Root) (Get-ProcessSnapshot) 'Get-CommandLine') | Where-Object { [int]$_.ProcessId -eq $r.Id } | Select-Object -First 1
+  Get-OwnCommandLine $entry
+}
+
+# The PIDs of every process below the roots, in their trees (Get-OwnTree), the roots themselves left out.
+function Get-DescendantPids([object[]]$Root) {
+  $ids = [System.Collections.Generic.HashSet[int]]::new()
+  foreach ($r in @($Root)) { $null = $ids.Add((Get-RootIdentity $r 'Get-DescendantPids').Id) }
+  @(Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-DescendantPids' | ForEach-Object { [int]$_.ProcessId } | Where-Object { -not $ids.Contains($_) })
+}
+
+# ---- The run's roots ----
+#
+# Every root the run learns of, kept for the whole run so that the cleanup finds every case's processes:
+# each process a case starts (Register-OwnRoot), each record in the current case's state folder that
+# names a PID and its creation time (a holder's, the box's or another host's), each launch result a
+# watcher on that folder keeps (the launcher writes the holder's PID and creation time into it, and a
+# holder that no record names is still found by it), and each line of a root file a case registers.
+$script:ownRoots = [System.Collections.Generic.List[object]]::new()
+$script:ownRootKeys = [System.Collections.Generic.HashSet[string]]::new()
+$script:recordDirs = [System.Collections.Generic.List[string]]::new()
+$script:resultCaptures = [System.Collections.Generic.List[object]]::new()
+$script:rootFiles = [System.Collections.Generic.List[string]]::new()
+
+# Keeps a root for the run. A Process object is kept with the handle it holds, so its PID stays pinned.
+function Register-OwnRoot($Root) {
+  $r = Get-RootIdentity $Root 'Register-OwnRoot'
+  if (-not $script:ownRootKeys.Add("$($r.Id)|$($r.StartTime.Ticks)|$($r.Pinned)")) { return }
+  if ($Root -is [Diagnostics.Process]) { $script:ownRoots.Add([pscustomobject]@{ Id = $r.Id; StartTime = $r.StartTime; Process = $Root }) }
+  else { $script:ownRoots.Add((New-OwnRoot -Id $r.Id -StartTime $r.StartTime)) }
+}
+
+# A time as the records write it (YYYY-MM-DDTHH:MM:SS.fffZ), as a UTC DateTime, or $null.
+function ConvertFrom-RecordTime($Text) {
+  if (-not ($Text -is [string]) -or $Text -cnotmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,7})?Z\z') { return $null }
+  $t = [DateTime]::MinValue
+  if ([DateTime]::TryParse($Text, $ci, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$t)) { $t } else { $null }
+}
+
+# The root a holder record or a launch result names (its pid and its process_started_at), or $null.
+function ConvertTo-RecordRoot($Record) {
+  if (-not ($Record -is [System.Collections.IDictionary])) { return $null }
+  $p = $Record['pid']
+  if (-not ($p -is [int] -or $p -is [long]) -or $p -le 0 -or $p -gt [int]::MaxValue) { return $null }
+  $t = ConvertFrom-RecordTime $Record['process_started_at']
+  if ($null -eq $t) { return $null }
+  New-OwnRoot -Id ([int]$p) -StartTime $t
+}
+
+function Register-RecordRoot($Record) {
+  $r = ConvertTo-RecordRoot $Record
+  if ($null -ne $r) { Register-OwnRoot $r }
+}
+
+function ConvertFrom-JsonBytes([byte[]]$Bytes) {
+  try { [Text.UTF8Encoding]::new($false).GetString($Bytes) | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
+}
+
+# A root file: one line per root, "<pid> <creation time as the records write it>", written by a
+# process the case made, for itself. Read shared. Returns Read (missing, unreadable or ok), Why (for
+# missing and unreadable) and Roots (the roots of the lines of that shape). It is unreadable when it
+# cannot be opened and read, when it holds a line of another shape, or when it holds no line.
+function Read-OwnRootFileText([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return [pscustomobject]@{ Read = 'missing'; Why = 'it does not exist'; Roots = @() } }
+  try {
+    $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try { $text = [IO.StreamReader]::new($fs, [Text.Encoding]::ASCII).ReadToEnd() } finally { $fs.Dispose() }
+  } catch { return [pscustomobject]@{ Read = 'unreadable'; Why = 'it could not be opened and read'; Roots = @() } }
+  $roots = [System.Collections.Generic.List[object]]::new()
+  $other = 0
+  foreach ($l in ($text -split "`r?`n")) {
+    if ($l -eq '') { continue }
+    $root = $null
+    if ($l -cmatch '\A(\d{1,10}) (\S+)\z') {
+      $idText = $Matches[1]
+      $t = ConvertFrom-RecordTime $Matches[2]
+      if ($null -ne $t -and [long]$idText -gt 0 -and [long]$idText -le [int]::MaxValue) { $root = New-OwnRoot -Id ([int]$idText) -StartTime $t }
+    }
+    if ($null -ne $root) { $roots.Add($root) } else { $other++ }
+  }
+  if ($other -gt 0) { return [pscustomobject]@{ Read = 'unreadable'; Why = "it holds $other line(s) that are not ""<pid> <creation time>"""; Roots = $roots.ToArray() } }
+  if ($roots.Count -eq 0) { return [pscustomobject]@{ Read = 'unreadable'; Why = 'it holds no line'; Roots = @() } }
+  [pscustomobject]@{ Read = 'ok'; Why = ''; Roots = $roots.ToArray() }
+}
+
+# The roots of a root file's lines of the right shape (Read-OwnRootFileText).
+function Read-OwnRootFile([string]$Path) { @((Read-OwnRootFileText $Path).Roots) }
+
+# Each root file a case registered (Register-OwnRootFile), by path: the name its reasons give it, the
+# outcome of its last read (Read and Why, as Read-OwnRootFileText gives them), and the check of each line
+# it held (Lines, by "<pid>|<ticks>"): matched (the PID ran with the creation time the line holds),
+# differs (the PID ran with another creation time) or not running. A line's check is made at its first
+# read, against a snapshot taken after that read, and never changed, so that a PID reused later is never
+# taken for the process the line named (R12, item 2).
+$script:rootFileChecks = @{}
+
+# Names a root file for the run to read whenever it gathers its roots, and to check at its end
+# (Get-OwnRootFileProblems). -Name is what a reason calls it, such as "G1's guard-self.log".
+function Register-OwnRootFile([string]$Path, [string]$Name = '') {
+  if ($script:rootFiles.Contains($Path)) { return }
+  $script:rootFiles.Add($Path)
+  $label = if ($Name) { $Name } else { [IO.Path]::GetFileName($Path) }
+  $script:rootFileChecks[$Path] = [pscustomobject]@{ Name = $label; Read = 'missing'; Why = 'it does not exist'; Lines = [System.Collections.Generic.Dictionary[string, string]]::new() }
+}
+
+# Reads each registered root file of $Paths, records the outcome and checks each new line (above), and
+# returns the roots the files name. One snapshot serves every new line; a snapshot that holds no process
+# (the read failed) settles no line.
+function Update-OwnRootFileChecks([string[]]$Paths) {
+  $times = $null
+  foreach ($path in @($Paths)) {
+    $st = $script:rootFileChecks[$path]
+    if ($null -eq $st) { continue }
+    $c = Read-OwnRootFileText $path
+    $st.Read = $c.Read
+    $st.Why = $c.Why
+    foreach ($r in @($c.Roots)) {
+      $key = "$($r.Id)|$($r.StartTime.Ticks)"
+      if ($st.Lines.ContainsKey($key)) { continue }
+      if ($null -eq $times) {
+        $times = @{}
+        foreach ($e in @(Get-ProcessSnapshot)) { if ($null -ne $e -and $null -ne $e.CreationDate) { $times[[int]$e.ProcessId] = $e.CreationDate.ToUniversalTime() } }
+      }
+      if ($times.Count -eq 0) { continue }
+      $t = $times[$r.Id]
+      $st.Lines[$key] = if ($null -eq $t) { 'not running' } elseif ([Math]::Abs(($t - $r.StartTime).TotalMilliseconds) -lt 1) { 'matched' } else { 'differs' }
+    }
+    $c.Roots
+  }
+}
+
+# The check of a registered root file's lines for one PID: matched when any of them matched, else
+# differs, else not running, else absent (no line names the PID, or the file is not registered).
+function Get-OwnRootFileLineCheck([string]$Path, [int]$Id) {
+  $st = $script:rootFileChecks[$Path]
+  if ($null -eq $st) { return 'absent' }
+  $found = @($st.Lines.Keys | Where-Object { $_ -cmatch "\A$Id\|" } | ForEach-Object { $st.Lines[$_] })
+  foreach ($v in 'matched', 'differs', 'not running') { if ($found -ccontains $v) { return $v } }
+  'absent'
+}
+
+# The problems of every registered root file, each one sentence that names the file and says why, after
+# one more read of each: a file that is missing or unreadable, and a line that names a PID which ran with
+# another creation time. A root file is the only way the run finds the process that wrote it, so while one
+# of these holds the run cannot say that it left no process behind (R12, item 2). No path is printed.
+function Get-OwnRootFileProblems {
+  $null = Update-OwnRootFileChecks @($script:rootFiles)
+  foreach ($path in @($script:rootFiles)) {
+    $st = $script:rootFileChecks[$path]
+    if ($st.Read -ceq 'missing') { "$($st.Name) is missing ($($st.Why)), so the process that was to record itself in it cannot be found or stopped." }
+    elseif ($st.Read -cne 'ok') { "$($st.Name) is unreadable ($($st.Why)), so the process that was to record itself in it cannot be found or stopped." }
+    $differs = @($st.Lines.Keys | Where-Object { $st.Lines[$_] -ceq 'differs' } | ForEach-Object { ($_ -split '\|')[0] })
+    if ($differs.Count -gt 0) { "$($st.Name) names PID $($differs -join ', '), which ran with a creation time other than the one recorded, so its line is not that process's and the process it recorded cannot be found." }
+  }
+}
+
+# Gathers the roots that the records, the launch results and the root files name.
+function Update-RunRoots {
+  foreach ($dir in @($script:recordDirs)) {
+    $paths = try { [IO.Directory]::GetFiles($dir, 'board-holder*.json') } catch { @() }
+    foreach ($path in $paths) {
+      if ([IO.Path]::GetFileName($path) -cnotmatch '\Aboard-holder(\..+)?\.json\z') { continue }
+      try {
+        $fs = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try { $ms = [IO.MemoryStream]::new(); $fs.CopyTo($ms); $bytes = $ms.ToArray() } finally { $fs.Dispose() }
+      } catch { continue }
+      Register-RecordRoot (ConvertFrom-JsonBytes $bytes)
+    }
+  }
+  foreach ($cap in @($script:resultCaptures)) { Register-CapturedRoots $cap.Snapshot() }
+  foreach ($r in @(Update-OwnRootFileChecks @($script:rootFiles))) { Register-OwnRoot $r }
+}
+
+function Register-CapturedRoots($Pairs) {
+  foreach ($kv in @($Pairs)) {
+    if ([string]$kv.Key -cmatch '\Aboard-holder-launch\.[0-9a-f]{32}\.result\.json\z') { Register-RecordRoot (ConvertFrom-JsonBytes $kv.Value) }
+  }
+}
+
+# The case's watcher of launch results (R12, item 4): it looks every 100 ms and never faster, and it is
+# stopped and joined when the case ends (Stop-RunProcesses, which every case's cleanup calls), or at the
+# latest when the next case's home is made. $script:caseWatches holds every watcher made for the current
+# case, running or ended, for Get-CaseRootWatches.
+$script:caseWatchIntervalMs = 100
+$script:caseWatchDir = $null
+$script:caseWatches = [System.Collections.Generic.List[object]]::new()
+
+# Starts a watcher on the case's state folder.
+function Start-CaseRootWatchThread {
+  $cap = [AgentspaceTest.FileCapture]::new($script:caseWatchDir, $script:caseWatchIntervalMs)
+  $cap.Start()
+  $script:resultCaptures.Add($cap)
+  $script:caseWatches.Add($cap)
+}
+
+# Stops every running watcher and joins its thread, then keeps the roots of the launch results it caught.
+function Stop-CaseRootWatch {
+  foreach ($cap in @($script:resultCaptures)) {
+    $caught = $cap.Stop()
+    Register-CapturedRoots ($caught.ToArray())
+  }
+  $script:resultCaptures.Clear()
+}
+
+# Starts the case's watcher again when a keeper starts after a cleanup in the middle of the case
+# (Stop-RunProcesses) stopped it; a watcher that runs is left as it is.
+function Resume-CaseRootWatch {
+  if ($null -eq $script:caseWatchDir -or $script:resultCaptures.Count -gt 0) { return }
+  Start-CaseRootWatchThread
+}
+
+# The current case's watchers, running or ended: IntervalMs and IsAlive of each.
+function Get-CaseRootWatches {
+  @($script:caseWatches | ForEach-Object { [pscustomobject]@{ IntervalMs = $_.IntervalMs; IsAlive = $_.IsAlive } })
+}
+
+# Called by New-CaseHome: gathers the last case's roots, stops its watcher if it still runs, and watches
+# the new case's state folder for launch results.
+function Start-CaseRootWatch([string]$StateDir) {
+  Update-RunRoots
+  Stop-CaseRootWatch
+  $script:recordDirs.Clear()
+  $script:recordDirs.Add($StateDir)
+  $script:caseWatchDir = $StateDir
+  $script:caseWatches.Clear()
+  Start-CaseRootWatchThread
+}
+
+# Every root the run knows of, gathered afresh.
+function Get-RunRoots {
+  Update-RunRoots
+  $script:ownRoots.ToArray()
 }
 
 # Waits until the condition holds, or the deadline passes. A process the check started, when given,
@@ -400,37 +757,30 @@ function Test-HolderLine([string]$CommandLine) {
   [bool]($CommandLine -and $CommandLine.Contains($temp) -and $CommandLine.Contains('ExitOnForwardFailure=yes'))
 }
 
-function Get-HolderProcesses {
-  @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProcessId -ne $PID -and (Test-HolderLine $_.CommandLine) })
+# The holders in the roots' trees (Get-OwnTree): each process there whose own command line, read on its
+# own (Get-OwnCommandLine), is a holder's. With no -Root, the run's roots (Get-RunRoots). Returns
+# objects with ProcessId, ParentProcessId, CreationDate and CommandLine.
+function Get-HolderProcesses([object[]]$Root) {
+  if (-not $PSBoundParameters.ContainsKey('Root')) { $Root = @(Get-RunRoots) }
+  @(foreach ($e in @(Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-HolderProcesses')) {
+      $cl = Get-OwnCommandLine $e
+      if (Test-HolderLine $cl) { [pscustomobject]@{ ProcessId = [int]$e.ProcessId; ParentProcessId = [int]$e.ParentProcessId; CreationDate = $e.CreationDate; CommandLine = $cl } }
+    })
 }
 
-# Stops processes the check started, and their descendants: each child's parent is still the process
-# above it, and it was created no earlier than that process. Every process is pinned by a handle and
-# its start time checked against the snapshot before it is stopped, so a reused PID is never stopped.
-# Leaves go first. The one process whose DACL a case locked, if it is in the tree, gets its right
-# back first, through the handle the case kept and only when its start time matches
-# (Unlock-LockedProcess); no other process's DACL is touched. -SparingHolders
-# leaves every holder, and what is below it, running: a keeper that is killed MUST leave its holder.
-function Stop-OwnTree([int[]]$ProcessIds, [switch]$SparingHolders) {
-  $all = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)
-  $tree = [System.Collections.Generic.List[object]]::new()
-  $seen = [System.Collections.Generic.HashSet[int]]::new()
-  foreach ($id in $ProcessIds) {
-    $root = $all | Where-Object { $_.ProcessId -eq $id } | Select-Object -First 1
-    if ($root -and $seen.Add([int]$root.ProcessId)) { $tree.Add($root) }
-  }
-  for ($i = 0; $i -lt $tree.Count; $i++) {
-    $up = $tree[$i]
-    foreach ($c in $all) {
-      if ($c.ParentProcessId -eq $up.ProcessId -and $c.ProcessId -ne $up.ProcessId -and $c.CreationDate -ge $up.CreationDate -and
-        -not $seen.Contains([int]$c.ProcessId)) {
-        if ($SparingHolders -and (Test-HolderLine ([string]$c.CommandLine))) { continue }
-        $null = $seen.Add([int]$c.ProcessId)
-        $tree.Add($c)
-      }
-    }
-  }
+# Stops the roots' trees (Get-OwnTree), leaves first. A root is a Process object the case started, or
+# New-OwnRoot; a PID alone is refused with a throw, before anything is stopped. A root whose creation
+# time differs from the one given by 1 ms or more is not stopped, and nothing below it is stopped
+# through it. Every process is pinned by a handle and its start time checked against the snapshot
+# again before it is stopped, so a reused PID is never stopped. The one process whose DACL a case
+# locked, if it is in the tree, gets its right back first, through the handle the case kept and only
+# when its start time matches (Unlock-LockedProcess); no other process's DACL is touched.
+# -SparingHolders leaves every holder below a root, and what is below it, running: a keeper that is
+# killed MUST leave its holder.
+function Stop-OwnTree([object[]]$Roots, [switch]$SparingHolders) {
+  foreach ($r in @($Roots)) { $null = Get-RootIdentity $r 'Stop-OwnTree' }
+  if (@($Roots).Count -eq 0) { return }
+  $tree = @(Get-OwnTree $Roots (Get-ProcessSnapshot) 'Stop-OwnTree' -SparingHolders:$SparingHolders)
   for ($i = $tree.Count - 1; $i -ge 0; $i--) {
     $m = $tree[$i]
     Unlock-LockedProcess ([int]$m.ProcessId) $m.CreationDate
@@ -442,29 +792,38 @@ function Stop-OwnTree([int[]]$ProcessIds, [switch]$SparingHolders) {
   }
 }
 
-# The run's own cleanup: every process whose command line holds this run's unique folder, and its
-# children. Only the keepers and holders this run started can have that path.
-function Get-RunProcesses {
-  @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($temp) })
+# The processes of the roots' trees that are running (Get-OwnTree), as snapshot entries; reads no
+# command line. With no -Root, the run's roots (Get-RunRoots): the run's own cleanup.
+function Get-RunProcesses([object[]]$Root) {
+  if (-not $PSBoundParameters.ContainsKey('Root')) { $Root = @(Get-RunRoots) }
+  @(Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-RunProcesses')
 }
 
+# Stops the case's watcher of launch results and joins it, then stops every tree of the run's roots, and
+# waits up to 30 seconds for them to be gone. Every case's cleanup calls it, so the watcher never outlives
+# its case (R12, item 4).
 function Stop-RunProcesses {
-  $ids = @(Get-RunProcesses | ForEach-Object { [int]$_.ProcessId })
-  if ($ids.Count -gt 0) { Stop-OwnTree $ids }
-  Wait-Until { (Get-RunProcesses).Count -eq 0 } 30 | Out-Null
+  Update-RunRoots
+  Stop-CaseRootWatch
+  $roots = @(Get-RunRoots)
+  if ($roots.Count -gt 0) { Stop-OwnTree -Roots $roots }
+  Wait-Until { (Get-RunProcesses -Root @(Get-RunRoots)).Count -eq 0 } 30 | Out-Null
 }
+
+# True when a command line is ping's: the stub's child.
+function Test-PingLine([string]$CommandLine) { $CommandLine -match '(?i)(\A|[\\"\s])ping(\.exe)?("|\s|\z)' }
 
 # A stand-in process started by the check itself: it is foreign to the keeper. Returns its PID, its
 # start time as the record writes it, its children (the ping among them) and the Process object,
-# whose handle pins the PID for as long as the object is held.
+# whose handle pins the PID for as long as the object is held. The process is one of the run's roots.
 function Start-Stub([string]$Alias) {
   $p = Start-Process -FilePath $stub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', $Alias) -PassThru -WindowStyle Hidden
   $null = $p.Handle
+  Register-OwnRoot $p
   Wait-Until {
-    @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='PING.EXE'" -ErrorAction SilentlyContinue).Count -gt 0
+    @(Get-OwnTree @($p) (Get-ProcessSnapshot) 'Start-Stub' | Where-Object { [int]$_.ProcessId -ne $p.Id -and (Test-PingLine (Get-OwnCommandLine $_)) }).Count -gt 0
   } 30 | Out-Null
-  $kids = @(Get-ChildPids $p.Id)
+  $kids = @(Get-DescendantPids -Root $p)
   [pscustomobject]@{ Pid = $p.Id; Started = (Format-Utc $p.StartTime); Children = $kids; Process = $p }
 }
 
@@ -482,8 +841,10 @@ function ConvertTo-ArgString([string[]]$Items) {
 function Start-KeeperProcess([string[]]$KeeperArgs, [string]$Tag) {
   $out = Join-Path $env:AGENTSPACE_STATE_DIR "$Tag.out"
   $err = Join-Path $env:AGENTSPACE_STATE_DIR "$Tag.err"
+  Resume-CaseRootWatch
   $p = Start-Process -FilePath $keeperCmd -ArgumentList (ConvertTo-ArgString $KeeperArgs) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
   $null = $p.Handle
+  Register-OwnRoot $p
   $p
 }
 
@@ -493,7 +854,7 @@ function Invoke-Keeper([string]$At) {
   if ($At) { $a += @('-Now', $At) }
   $p = Start-KeeperProcess $a 'keeper'
   if (-not $p.WaitForExit(180000)) {
-    Stop-OwnTree $p.Id
+    Stop-OwnTree -Roots $p
     return -999
   }
   $p.ExitCode
@@ -545,7 +906,7 @@ function Start-Watch([string[]]$Extra, [string]$Ssh, [switch]$DefaultGrace, [str
 
 # Waits for the process to end on its own; one that does not within the limit is stopped and gives -999.
 function Wait-Watch($Process, [int]$Seconds = 240) {
-  if (-not $Process.WaitForExit($Seconds * 1000)) { Stop-OwnTree $Process.Id; return -999 }
+  if (-not $Process.WaitForExit($Seconds * 1000)) { Stop-OwnTree -Roots $Process; return -999 }
   $Process.ExitCode
 }
 
@@ -560,7 +921,7 @@ function Get-GraceSeconds($Log) {
 }
 
 # Stops a keeper the check started, once the case has seen what it needs.
-function Stop-Watch($Process) { if (-not $Process.HasExited) { Stop-OwnTree $Process.Id } }
+function Stop-Watch($Process) { if (-not $Process.HasExited) { Stop-OwnTree -Roots $Process } }
 
 function Get-LogTime([string]$Line) {
   if ($Line -cmatch '\A(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) ') {
@@ -580,7 +941,7 @@ function Stop-KeeperOnly($Process) {
   try {
     $null = $Process.Handle
     if ($Process.HasExited) { return $false }
-    Stop-OwnTree $Process.Id -SparingHolders
+    Stop-OwnTree -Roots $Process -SparingHolders
     return $true
   } catch { return $false }
 }

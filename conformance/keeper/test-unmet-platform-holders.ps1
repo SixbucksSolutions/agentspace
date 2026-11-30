@@ -194,8 +194,8 @@ try {
     Add-HostCheck ($null -ne $recWin -and $recWin['lease_id'] -ceq (Get-HostLeaseId 'c2') -and $recWin['platform'] -ceq $phWin) 'board-holder.agentspace.windows-amd64.json names the windows/amd64 lease and holds platform windows/amd64' 'The record is absent, names another lease, or holds another platform.'
     Add-HostCheck (Test-RequestLog (Get-CapturedRequest $pass 0) 'board-holder-ssh.agentspace.log') 'The first start''s launch request names board-holder-ssh.agentspace.log' 'The first request names another log, or none was seen.'
     Add-HostCheck (Test-RequestLog (Get-CapturedRequest $pass 1) 'board-holder-ssh.agentspace.windows-amd64.log') 'The second start''s launch request names board-holder-ssh.agentspace.windows-amd64.log' 'The second request names another log, or none was seen.'
-    $cmdArm = if ($recArm) { Get-CommandLine ([int]$recArm['pid']) } else { '' }
-    $cmdWin = if ($recWin) { Get-CommandLine ([int]$recWin['pid']) } else { '' }
+    $cmdArm = if ($recArm) { Get-CommandLine (ConvertTo-RecordRoot $recArm) } else { '' }
+    $cmdWin = if ($recWin) { Get-CommandLine (ConvertTo-RecordRoot $recWin) } else { '' }
     Add-HostCheck ($null -ne $recArm -and $null -ne $recWin -and [int]$recArm['pid'] -ne [int]$recWin['pid'] -and (Test-Alive ([int]$recArm['pid'])) -and (Test-Alive ([int]$recWin['pid'])) -and $cmdArm.Contains((Get-HostAlias $pProject 'c1')) -and -not $cmdArm.Contains((Get-HostAlias $pProject 'c2')) -and $cmdWin.Contains((Get-HostAlias $pProject 'c2')) -and -not $cmdWin.Contains((Get-HostAlias $pProject 'c1'))) 'Two different holders run, each for its own host''s lease and never the other''s' "Linux/arm64 holder: $cmdArm; windows/amd64 holder: $cmdWin"
     Add-HostCheck ((Get-HolderProcesses).Count -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) 'Two holders only, and no box record' "Holders found: $((Get-HolderProcesses).Count)."
   } }
