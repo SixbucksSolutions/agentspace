@@ -540,8 +540,11 @@ Docs cite its cards as `#0001`.
     wait for Terry to move the stories to Completed. A release's milestone still ends only on his
     word.
 
-- **`scripts/report-milestones.ps1` does the reporting**, and the architect runs it with `-Watch`.
-  It counts lanes from the board for each milestone in `scripts/milestones.json`, and keeps its
+- **`scripts/report-milestones.ps1` does the reporting**, and the keeper runs it on the laptop with
+  `-Watch` (D126: the swimcoach CLI is the laptop's), as a background process, not a Monitor. The
+  architect edits `milestones.json` and pushes it, and the keeper pulls it so the running reporter
+  reads it. **The reporter does not survive a laptop restart**, so the keeper MUST check it is
+  running at its session's start and start it if not. It counts lanes from the board for each milestone in `scripts/milestones.json`, and keeps its
   last report times in `%USERPROFILE%\.agentspace\swimcoach-last.json`, so a restart never reports
   inside the 5-minute limit. `-DryRun` prints what would be sent.
 - **Milestones:**
