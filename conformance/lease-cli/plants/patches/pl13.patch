@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index 42e3794..7e32f3b 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -82,7 +82,7 @@ fn checked_name(project: &str, platform: &str) -> Option<String> {
+ /// <comment>`, the platform written `<os>/<arch>` for every platform, `linux/arm64` included (P1;
+ /// pin S-MARK).
+ pub fn stable_owner_mark_line(project: &str, platform: &str) -> String {
+-    format!("{MARK_PREFIX}{project} {platform}; {STABLE_ALIAS_COMMENT}")
++    format!("{MARK_PREFIX}{project} {}; {STABLE_ALIAS_COMMENT}", platform.replace('/', "-"))
+ }
+ 
+ /// The project and the platform a stable alias's owner mark names: its first line, up to the first

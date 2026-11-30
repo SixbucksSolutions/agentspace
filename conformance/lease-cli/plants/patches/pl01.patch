@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 68f0c44..67005a9 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -391,7 +391,7 @@ pub(crate) fn create_with(
+     // From v1.0-T00, still under the lock and once the record of a `ready` lease is written: the
+     // project's stable alias for the lease's platform, whose failure fails no `create`
+     // (docs/state.md, Creation, in order, and "A project's stable alias", Its writers, 1; D118).
+-    if ready && let Some(record) = next.leases.last() {
++    if false && ready && let Some(record) = next.leases.last() {
+         keep_stable(Sub::Create, Some(&ctx.ssh_dir), &next.leases, record, now);
+     }
+     drop(held);

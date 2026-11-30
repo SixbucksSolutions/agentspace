@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index 42e3794..7a83d97 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -337,10 +337,10 @@ pub fn keep_stable_alias(
+     now: i64,
+ ) -> Result<StableDone, StableWhy> {
+     let chosen = choose_stable(leases, project, platform, now);
+-    if exists_and_not_a_folder(ssh_dir) {
++    if false && exists_and_not_a_folder(ssh_dir) {
+         return Err(StableWhy::SshDirIsFile);
+     }
+-    if exists_and_not_a_folder(&alias_dir(ssh_dir)) {
++    if false && exists_and_not_a_folder(&alias_dir(ssh_dir)) {
+         return Err(StableWhy::AliasDirIsFile);
+     }
+     let Some(name) = checked_name(project, platform) else {

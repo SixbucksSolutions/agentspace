@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index 42e3794..5ef2ea2 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -154,7 +154,7 @@ pub fn choose_stable<'l, 'a>(
+             a.expires_at
+                 .cmp(&b.expires_at)
+                 .then(a.created_at.cmp(&b.created_at))
+-                .then(a.id.as_bytes().cmp(b.id.as_bytes()))
++                .then(b.id.as_bytes().cmp(a.id.as_bytes()))
+         })
+ }
+ 

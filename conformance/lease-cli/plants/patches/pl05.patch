@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index 42e3794..d14606e 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -360,7 +360,7 @@ pub fn keep_stable_alias(
+     let Some(lease) = chosen else {
+         return match at {
+             At::Missing => Ok(StableDone::Nothing),
+-            At::Mine(_) => match fs::remove_file(&path) {
++            At::Mine(_) => match Ok::<(), io::Error>(()) {
+                 Ok(()) => Ok(StableDone::Removed),
+                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(StableDone::Nothing),
+                 Err(_) => Err(StableWhy::RemoveFailed),

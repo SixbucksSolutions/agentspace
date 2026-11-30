@@ -25,6 +25,8 @@
 #   pl14-copy       the copy changes another line than the first two
 #   pl15-file-first a file where <ssh folder> or agentspace.d has to be does not fail the write at step 2 first (P12): it is
 #                   met only later, under another reason (the copy's, say), or not reported at all
+# A case MUST carry a plant's tag only when it fails on that plant, and a run of each plant MUST show every case tagged with it failing and none
+# passing (#0285). A case no plant of this table breaks says (no plant: and the rule, and why no plant breaks it).
 #
 # Where the stable alias's write can be reached with such a file (P12, "whether or not a lease was chosen"):
 # - `renew` reaches it. Its own steps use the lease folder alone, and it then writes the stable alias for the lease's platform,
@@ -342,7 +344,7 @@ try {
       if (-not (Test-SaMarkLine -Line (Split-SaBytes $c1bytes).First -Project 'stab' -Platform $arm)) { return 'The first line is not this stable alias''s owner mark.' }
       $true
     }
-    Test-Cc "$sec`: Its Host line is Host and the stable name, which is agentspace-project.<project> for linux/arm64 (plants pl06-platform, pl07-arm64-name)" {
+    Test-Cc "$sec`: Its Host line is Host and the stable name, which is agentspace-project.<project> for linux/arm64 (plant pl07-arm64-name)" {
       if ($null -eq $c1bytes) { return 'There is no stable alias file.' }
       if ((Split-SaBytes $c1bytes).Second -cne 'Host agentspace-project.stab') { return 'The second line is not Host agentspace-project.<project>.' }
       $true
@@ -356,12 +358,12 @@ try {
       $true
     }
     $g1 = if ($c1.Ok -and $null -ne $c1bytes) { (Get-CcSshG $stabPath 'agentspace-project.stab') -join "`n" } else { '' }
-    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its user (plant pl14-copy)" {
+    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its user (no plant: pl14 changes only the ProxyCommand line, and no plant of the table changes the User line)" {
       if (-not $g1) { return 'There is no stable alias to read.' }
       if ($g1 -cnotmatch "(?m)^user $([regex]::Escape([string]$c1.Doc['ssh']['user']))\s*`$") { return 'The user is not the lease''s.' }
       $true
     }
-    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its key (plant pl14-copy)" {
+    Test-Cc "$sec`: ssh reads the stable alias as the lease's host: its key (no plant: pl14 changes only the ProxyCommand line, and no plant of the table changes the IdentityFile line)" {
       if (-not $g1) { return 'There is no stable alias to read.' }
       if ($g1 -inotmatch "(?m)^identityfile .*$([regex]::Escape($c1key))\s*$") { return 'The identity file is not the lease''s key.' }
       $true
@@ -399,12 +401,15 @@ try {
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: Two leases of one project and platform have one stable alias between them: agentspace.d holds their two alias files and one stable file (plant pl06-platform)" {
+    Test-Cc "$sec`: Two leases of one project and platform have one stable alias between them: agentspace.d holds their two alias files and one stable file (plant pl07-arm64-name)" {
       if (-not ($c1.Ok -and $c2.Ok)) { return 'The leases were not made.' }
       $q = Get-SaListingProblems -Lab $lab -LeaseAliases @($c1.Alias, $c2.Alias) -StableNames @('agentspace-project.stab')
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
+    # The third lease is made in a later second than the second, which created_at, kept to the second, tells apart: made in the
+    # same second, a build that chooses by the newest created_at first would still tie and go on to expires_at (plant pl08-by-created).
+    Start-Sleep -Milliseconds 1200
     $c3 = New-SaReady $lab 'stab' $arm '30m'
     Test-Cc "$sec`: The choice is the latest expires_at, not the newest created_at: a third lease made last that expires first leaves the stable alias on the second (plant pl08-by-created)" {
       if (-not ($c2.Ok -and $c3.Ok)) { return 'The leases were not made.' }
@@ -423,8 +428,13 @@ try {
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
+    # The stable alias must be on the renewed lease before this renew, or its moving back shows nothing: a build whose renew
+    # does not rewrite it leaves it on the second lease all along (plant pl03-renew).
+    $r2before = if ($c1.Ok) { Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c1.Id } else { $null }
+    $r2pointed = ($null -ne $r2before -and $r2before.Count -eq 0)
     $r2 = if ($c1.Ok) { Invoke-SaLease $lab @('renew', $c1.Id, '--ttl', '5m') } else { $null }
     Test-Cc "$sec`: A renew to an earlier expiry moves the stable alias back to the lease that now expires last (plant pl03-renew)" {
+      if (-not $r2pointed) { return 'Setup: the stable alias did not point at the renewed lease before this renew, so its moving back shows nothing.' }
       if ($null -eq $r2 -or -not (Test-CcSuccess $r2)) { return 'The renew did not succeed.' }
       $q = Get-SaCopyProblems -Lab $lab -Project 'stab' -Platform $arm -LeaseId $c2.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -530,6 +540,8 @@ try {
     }
     Test-Cc "$sec`: The linux/arm64 stable alias of the same project is left as it was by that release (plant pl06-platform)" {
       if (-not $d1.Ok) { return 'The lease was not made.' }
+      if (-not $winThere) { return 'Setup: there was no windows/amd64 stable alias before the release, so leaving the linux/arm64 one as it was shows nothing.' }
+      if ($null -eq $drel -or -not (Test-CcSuccess $drel)) { return 'The release did not succeed.' }
       $q = Get-SaCopyProblems -Lab $lab -Project 'duo' -Platform $arm -LeaseId $d1.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
@@ -788,7 +800,7 @@ try {
     $L3 = New-SaRecord -Id (New-SaId 0x404) -Project 'exp' -CreatedAt (New-SaTime -8000) -ExpiresAt (New-SaTime 600)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($E3, $L3) -Project 'exp'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (plant pl10-expired)" {
+    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (no plant: a live lease always expires after an expired one, so a build that chooses expired leases still picks the live one here; pl10 is caught by the case above)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'exp' -Platform $arm -LeaseId $L3.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -801,13 +813,13 @@ try {
     $YA = New-SaRecord -Id (New-SaId 0x503) -Project 'other' -Platform $arm -CreatedAt (New-SaTime -400) -ExpiresAt (New-SaTime 9000)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant pl06-platform)" {
+    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (no plant: no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $arm -LeaseId $XA.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: A write for one project and platform makes no other stable alias: only agentspace-project.<project> is in agentspace.d beside the lease aliases (plant pl06-platform)" {
+    Test-Cc "$sec`: A write for one project and platform makes no other stable alias: only agentspace-project.<project> is in agentspace.d beside the lease aliases (plant pl07-arm64-name)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaListingProblems -Lab $lab2 -LeaseAliases @([string]$XA.ssh.host_alias, [string]$XW.ssh.host_alias, [string]$YA.ssh.host_alias) -StableNames @('agentspace-project.iso')
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -815,7 +827,7 @@ try {
     }
     $trigW = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso' -Platform $win
     $run = Invoke-SaTrigger $lab2 $trigW
-    Test-Cc "$sec`: The windows/amd64 stable alias is agentspace-project.<project>.windows-amd64, a copy of the windows/amd64 lease, whichever other leases expire later (plants pl06-platform, pl07-arm64-name)" {
+    Test-Cc "$sec`: The windows/amd64 stable alias is agentspace-project.<project>.windows-amd64, a copy of the windows/amd64 lease, whichever other leases expire later (plant pl06-platform)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $win -LeaseId $XW.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
