@@ -76,7 +76,7 @@ written by the laptop session that was the architect until then, which is now th
    sessions"), in this checkout, with its own worktree per story. Its brief names both cards, the
    branch per story, D31 and D63's staffing rules, the slips list on the cards, and that every
    question for Terry comes to you.
-4. **The watchdog**: `scripts/watchdog.ps1` needs PowerShell, which this host lacks. Use the app's
+4. **The watchdog**: `scripts/watchdog.ps1` needs PowerShell, which this host lacks; `scripts/watchdog.sh` is its host form. Use the app's
    turn notes from the dev lead's session, and a Monitor whose loop ends itself before 30 minutes,
    to hold AGENTS.md's 10-minute rule.
 5. **T01's stories are Python and `box/tests`**: run them on this host with `python3 -m unittest`
