@@ -20,7 +20,11 @@ of ItineraryWatch's measured turns. This file stands alone.
    - D122's backstop: `pwsh -NoProfile -File 'C:/Projects/agentspace/scripts/terry-idle.ps1'`. It
      ends itself after 28 minutes; re-arm each time.
    - The swimcoach reporter, as a background shell, not a Monitor:
-     `pwsh -NoProfile -File C:\Projects\agentspace\scripts\report-milestones.ps1 -Watch`.
+     `pwsh -NoProfile -File C:\Projects\agentspace\scripts\report-milestones.ps1 -Watch`. It MUST
+     be checked running at the session's start, since a laptop restart ends it silently.
+   - The reporter's watch, under a Monitor: `pwsh -NoProfile -File
+     'C:/Projects/agentspace/scripts/watch-reporter.ps1'`, which notifies when the reporter is not
+     running (swimcoach's reporting rules, rule 5) and ends itself after 28 minutes; re-arm each time.
    - A sampler watch, if a sampler runs (below).
 3. **Finish the architect's seat on agentspace's host**, in "The host's sign-ins", one step per
    message to Terry.
