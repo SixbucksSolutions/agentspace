@@ -5646,9 +5646,13 @@ beside ItineraryWatch's turns, with T04 not waiting.
   was renewed, ItineraryWatch renewed its architect's `l` lease, which wrote
   `agentspace-project.itinerarywatch`, and at 8:38:43pm the architect connected through it with
   `ssh -o BatchMode=yes agentspace-project.itinerarywatch`, exit 0, on the 8-vCPU host. **Not yet
-  shown live:** the alias repointing when a turn's lease comes and goes, and its removal at the
-  epic's last release, which ItineraryWatch's next turns and v0.2's end show. Late finding: 11
-  plant-tagged conformance cases pass on their own plant (#0285).
+  shown live:** the alias repointing when a turn's lease comes and goes, which ItineraryWatch's next
+  turns show. Late finding: 11 plant-tagged conformance cases pass on their own plant (#0285).
+- **Its removal shown live, 2026-11-29**: on Terry's word to spin all EC2 down for the night,
+  ItineraryWatch released its architect's `l` lease, its last ready one, and at 8:53pm
+  `agentspace-project.itinerarywatch` no longer resolved. The architect stopped the host with
+  `agentspace-operator down -Host itinerarywatch` (exit 0, 8:53:23pm), as AGENTS.md says, without
+  waiting for the guard; the box was already stopped.
 
 ## Keys
 
