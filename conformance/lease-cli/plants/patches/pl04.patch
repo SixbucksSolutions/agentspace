@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/release.rs b/crates/agentspace-cli/src/commands/release.rs
+index 47a9862..dc437fb 100644
+--- a/crates/agentspace-cli/src/commands/release.rs
++++ b/crates/agentspace-cli/src/commands/release.rs
+@@ -105,7 +105,7 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
+             keep_stable(
+                 Sub::Release,
+                 Some(&ctx.ssh_dir),
+-                &next.leases,
++                &file.leases,
+                 &next.leases[index],
+                 now,
+             );

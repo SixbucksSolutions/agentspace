@@ -1,0 +1,19 @@
+diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
+index 7755ba1..a306595 100644
+--- a/crates/agentspace-cli/src/commands/renew.rs
++++ b/crates/agentspace-cli/src/commands/renew.rs
+@@ -101,13 +101,7 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+             // platform, which a later `expires_at` can move to this lease, in the folder `release`
+             // uses (docs/state.md, Renewal, step 9; pin S-RENEW-SSH). Its failure fails no `renew`.
+             let ssh_dir = stable_ssh_dir(&paths, Sub::Renew);
+-            keep_stable(
+-                Sub::Renew,
+-                ssh_dir.as_deref(),
+-                &next.leases,
+-                &next.leases[index],
+-                now,
+-            );
++            let _ = (&ssh_dir, &next.leases, index, now);
+             drop(held);
+             Ok(doc)
+         }

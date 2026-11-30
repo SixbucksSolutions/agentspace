@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
+index 2df8ad9..f35c4fa 100644
+--- a/crates/agentspace-driver-ec2/src/pending.rs
++++ b/crates/agentspace-driver-ec2/src/pending.rs
+@@ -220,7 +220,7 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
+                         // step 2.6). A failure leaves the lease placed, and is named in the result.
+                         result.stable_alias = crate::stable::keep_stable_alias(
+                             &ctx.ssh_dir,
+-                            &file.leases,
++                            &[],
+                             project,
+                             &lease_platform,
+                             now(),

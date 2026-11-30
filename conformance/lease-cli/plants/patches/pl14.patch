@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index 42e3794..1813e76 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -303,7 +303,7 @@ fn stable_bytes(
+     out.extend_from_slice(stable_owner_mark_line(project, platform).as_bytes());
+     out.push(b'\n');
+     out.extend_from_slice(format!("Host {name}\n").as_bytes());
+-    out.extend_from_slice(tail);
++    out.extend_from_slice(String::from_utf8_lossy(tail).replace(alias, name).as_bytes());
+     Ok(out)
+ }
+ 

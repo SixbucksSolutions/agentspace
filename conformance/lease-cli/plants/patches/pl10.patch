@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index 42e3794..62319e8 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -149,7 +149,7 @@ pub fn choose_stable<'l, 'a>(
+         .iter()
+         .filter(|l| l.project == project && l.platform == platform)
+         .filter(|l| l.state == "ready" && l.ec2)
+-        .filter(|l| l.expires_at.is_some_and(|at| now < at))
++        .filter(|l| l.expires_at.is_some_and(|at| now < at || true))
+         .max_by(|a, b| {
+             a.expires_at
+                 .cmp(&b.expires_at)

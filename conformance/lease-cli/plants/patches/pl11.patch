@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/support.rs b/crates/agentspace-cli/src/commands/support.rs
+index 46e5e4d..6b00c49 100644
+--- a/crates/agentspace-cli/src/commands/support.rs
++++ b/crates/agentspace-cli/src/commands/support.rs
+@@ -491,6 +491,7 @@ pub fn keep_stable(sub: Sub, ssh_dir: Option<&Path>, leases: &[Record], lease: &
+             &lease.platform,
+             why,
+         ));
++        std::process::exit(1);
+     }
+ }
+ 
