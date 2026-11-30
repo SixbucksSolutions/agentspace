@@ -5994,7 +5994,15 @@ load-bearing.
      keeper: "I approve of starting fresh"). swimcoach's keeper said nothing of swimcoach's is
      there to keep: its repository has only `main`, everything is pushed as it is made, and no
      swimcoach agent has worked on the box since #0054. Terry's word covers agentspace's own
-     leftovers too, so the box is not started to check them, and no snapshot is taken.
+     leftovers too, so the box is not started to check them, and no snapshot is taken. **Terry
+     then said "yes nuke everything agentbox-related; I never knew what it was"** (12:56:53pm
+     Eastern by the keeper's transcript): the stack and all of it (instance, volume, the
+     `agentbox-idle-backstop` alarm, role and instance profile), the registry record and the
+     `agentspace` operator alias.
+  - **The order MUST be: the story merged and installed, then Terry's script, then the stack's
+    delete.** Today's programs read the box's record as the default host, and a record whose stack
+    does not exist fails `status -All` and the guard (D111's finding), which would stop the guard
+    from stopping hosts. So the stack MUST NOT be deleted before the record is gone.
   - Terry's own `agentspace` SSH entry, which reaches the box, is his to remove; the stable alias
     `agentspace-project.swimcoach` (D118) replaces it.
 - **Placed in v1.0 as T04, on the laptop, after T03 (Terry: "Yes, T04")**: #0306,
