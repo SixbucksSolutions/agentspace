@@ -287,6 +287,11 @@ footprint** (D127: "Yes, all three"; the data is
   widens D123's M class only. The latest generation in us-east-2 on 2026-11-30 is the 9th
   (`c9g`, `m9g`, `r9g`); no 10th was listed. The class SHOULD be the one whose vCPU-to-memory ratio
   fits the measured load best: CPU from the p95, memory from the peak (D127).
+- **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
+  around at single digit cents per hour and I'm spending $200/month on claude so I need to
+  remember my time literally is money."). Between two sizes that both fit, the one that keeps
+  agents fast SHOULD be taken over a saving of a few cents an hour, such as `c9g.large` (2 vCPUs,
+  4 GiB) over `m9g.medium` (1 vCPU, 4 GiB) for the resident architect.
 - **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
