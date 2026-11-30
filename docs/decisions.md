@@ -6013,7 +6013,7 @@ load-bearing.
   registry rule also reaches; #0297 and #0301 `blocks` it. The plan is #0053's `agentspace-plan`
   block and docs/plans/v1.0.json, and the `v1.0` milestone's cap goes from 20 to 23 hours.
 - **Moved ahead of T03 the same day, on Terry's "Yes please run as early as possible to unblock
-  swimcoach dev"** (1:15pm Eastern by the keeper's clock). #0306 touches a file of every T02 story
+  swimcoach dev"** (1:12:34pm Eastern, from the keeper's transcript). #0306 touches a file of every T02 story
   (the keeper's conformance helpers, the host registry and state.md, the operator's commands and
   operator.md, a stable alias test file), so its code MUST NOT run beside T02. So:
   - **Its dev lead starts now, for its pins alone**: the implementer reads and sends its pins, and
