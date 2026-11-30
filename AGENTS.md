@@ -590,10 +590,14 @@ Docs cite its cards as `#0001`.
   turn's length for a `T` milestone.
 - **A story waiting on Terry himself MUST be moved to Needs Terry**, so it is counted there, the
   report carries a `needs_me` line, and its clock pauses. In Progress does not reach his phone.
-- **Blocked means neither an agent nor Bot can advance the card** (Terry, 2026-11-30). A story
-  waiting on another turn or story that agents are working on stays In Progress, with its
-  dependency noted in a comment on the card, never Blocked or back in Ready For Work. Blocked is
-  also counted in none of the reporter's lanes, so a card there drops off his phone.
+- **What the waiting lanes mean** (Terry, 2026-11-30):
+  - **Needs Terry: blocked on Terry himself**, such as a review or an explicit call that is his.
+  - **Blocked: a hard stop on something external to Terry and the agents alike**, such as a
+    license or hardware. Neither an agent nor Bot can advance the card. Blocked is counted in none
+    of the reporter's lanes, so a card there drops off his phone.
+  - **A story waiting on another turn or story that agents are working on stays In Progress**,
+    with its dependency noted in a comment on the card, never Blocked, Needs Terry or back in
+    Ready For Work.
 
 ## Writing
 
