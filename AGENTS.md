@@ -16,12 +16,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   v0.12 is installed. **The architect who starts v1.0 (#0053) reads it first; it stands alone**,
   and its "Start here" and "The scope ahead: v1.0" say what comes next. v1.0's turns from T01 on
   MUST NOT be laid out until Terry says so.
-- **Where v1.0 has got to since:** D105 to D112 in [docs/decisions.md](docs/decisions.md), from
+- **Where v1.0 has got to since:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
-  host moves to us-east-2, and the four us-west-2 hosts were torn down (D107). The move runs now as
-  v1.0-T00, one story, E1.0-T00-S01 (#0279), ahead of v1.0's own layout (D111, on Terry's "Yes,
-  clear blocker 1"). **No lease MAY be asked for any project until that story is merged and
-  installed**, since a lease would make or start a host in the old region.
+  host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
+  v1.0's own layout as three stories, each merged and installed: the move (E1.0-T00-S01, #0279,
+  D111), the stable SSH alias (E1.0-T00-S02, #0284, D118) and memory in the EC2 console
+  (E1.0-T00-S03, #0287, D120, D121). ItineraryWatch's turns are measured in
+  [docs/runs/v1.0-itinerarywatch-v01-t01.md](docs/runs/v1.0-itinerarywatch-v01-t01.md).
 - **Where v0.12 began:** its design is D91 to D100 in [docs/decisions.md](docs/decisions.md),
   settled 2026-11-26, Terry having taken the architect's recommendation on Q19 to Q23 ("Take all
   five"). Its layout is D101 (Terry: "Lay out v0.12"), changed by D102 to D104 during the release;
