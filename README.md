@@ -936,7 +936,7 @@ Linux procedure:
 
 Terry's localswim board (`127.0.0.1:8811`) and the localpost queue behind its watcher
 (`127.0.0.1:53147`) run on the laptop. The two `RemoteForward` lines lend them to the box: while
-an `ssh agentspace` connection is open, both answer at the same addresses on the box's loopback,
+an `ssh agentspace-project.<project>` connection is open, both answer at the same addresses on the host's loopback,
 so agents there use the board exactly as they would on the laptop. The board stays on the laptop
 because the box is stopped most of the time, and a tunnel held open to a board on the box would
 keep it from ever stopping (Terry, 2026-11-16).
