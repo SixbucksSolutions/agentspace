@@ -610,6 +610,11 @@ deliberately red tests green.** A dev lead's brief carries these.
   plants (#0285) after the merge; the dev lead's recount and the architect's counted failures only.
   A runner MUST count a plant's verdict with `scripts\plant-verdict.ps1` ("The formatting gate and
   the plant verdict", below), never by a count of failures alone.
+- **A run that ran nothing is a failed run, never a pass** (found in v1.0-T03, 2026-12-01). A
+  runner's own driver was handed an empty file list, ran no conformance file, and exited 0; its
+  masked file held 0 PASS and 0 FAIL, and the runner went on to the plants. The dev lead found it
+  from the stderr. A driver MUST check its file list is not empty and print its count before
+  running, and a run whose masked file has neither a PASS nor a FAIL line MUST be read as failed.
 - **A plant tag MUST stay under 32 characters of letters, digits and hyphens** (found in
   v1.0-T04, 2026-12-01). The live mask turns a longer run of such characters into `<token>`, so
   `S9-skip-the-provision-lock-check` read as `<token>` in the masked output and its verdict could
