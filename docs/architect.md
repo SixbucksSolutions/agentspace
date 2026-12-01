@@ -610,6 +610,10 @@ deliberately red tests green.** A dev lead's brief carries these.
   plants (#0285) after the merge; the dev lead's recount and the architect's counted failures only.
   A runner MUST count a plant's verdict with `scripts\plant-verdict.ps1` ("The formatting gate and
   the plant verdict", below), never by a count of failures alone.
+- **A plant tag MUST stay under 32 characters of letters, digits and hyphens** (found in
+  v1.0-T04, 2026-12-01). The live mask turns a longer run of such characters into `<token>`, so
+  `S9-skip-the-provision-lock-check` read as `<token>` in the masked output and its verdict could
+  not be read; it became `S9-skip-provision-lock`.
 - **A change that adds stderr on success reaches every conformance file whose fixture seeds ready
   leases**, not only those that list the changed folder; plan the whole suite from the start, and
   diagnose from the fixture. The first diagnosis ("missing alias files") was wrong: a case had left a
