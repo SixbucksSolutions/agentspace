@@ -191,8 +191,11 @@ its subagents.
     nothing in its own: the refused runner wrote nothing there either, so the guard follows the
     shell's working folder, not its writes (corrected the same day). A runner that works only outside the worktrees (a `git archive`
     extraction) SHOULD be launched from the worktree the dev lead will stay in, and every tasking
-    tells a subagent to stop and report on an "isolated in the worktree" refusal, never to work
-    around it.
+    tells a subagent to stop and report on a refusal that says its command's working folder is in
+    a different worktree, never to work around it. A refusal inside the subagent's own worktree
+    that asks for a plainer form, even one that also says "isolated in the worktree", MAY be
+    re-sent once in that form (found in v1.0-T03, 2026-12-01: two such re-sends ran in the
+    fixer's own worktree).
   - **For follow-up work, a dev lead SHOULD launch a fresh subagent rather than resume one.**
   - **A message sent to a running subagent can turn it into a resumed one** (v0.08-T01,
     2026-11-21): if it finishes before it reads the message, the harness resumes it with the
