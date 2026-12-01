@@ -261,7 +261,7 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **A grow MUST NOT leave the root filesystem less than 60% used**, measured right after it: grow
   in steps sized to the need, never far ahead of it, since a volume never shrinks.
 - **The architect SHOULD grow it when the root filesystem passes 80% used**, by the largest step
-  the 60% floor allows, with `agentspace-operator grow -GiB <n>` (operator.md, grow). EBS
+  the 60% floor allows, with `agentspace-operator grow -Host <project> -GiB <n>` (operator.md, grow). EBS
   allows one change per volume every 6 hours, so a step MUST be planned for the next 6 hours.
 - **The first step**, the same day during v0.05-T01: 8 to 11 GiB at 2:41am Pacific, which left
   the filesystem at 9.7G, 5.9G used (62%). It had filled at 6.8G with five crates' builds (D38).
