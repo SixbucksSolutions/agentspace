@@ -24,7 +24,7 @@ fn down_asks_ec2_to_stop_the_instance_and_says_so() {
         "ec2-stop-instances",
         "{\"StoppingInstances\":[{\"CurrentState\":{\"Name\":\"stopping\"}}]}\n",
     );
-    let out = rig.run(&["down"]);
+    let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.out(),
@@ -48,7 +48,7 @@ fn down_asks_whatever_state_the_instance_is_in_without_reading_it() {
     for state in ["stopped", "running", "pending", "stopping"] {
         let rig = cached_rig();
         rig.instance(state);
-        let out = rig.run(&["down"]);
+        let out = rig.run(&["down", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
         assert_eq!(rig.keys(), ["ec2-stop-instances"], "{state}");
     }
@@ -57,7 +57,7 @@ fn down_asks_whatever_state_the_instance_is_in_without_reading_it() {
 #[test]
 fn down_without_a_registry_reads_the_stack_and_writes_the_registry() {
     let rig = Rig::standard();
-    let out = rig.run(&["down"]);
+    let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.keys(),
@@ -70,7 +70,7 @@ fn down_without_a_registry_reads_the_stack_and_writes_the_registry() {
 #[test]
 fn down_quiet_prints_nothing_but_still_stops_the_box() {
     let rig = cached_rig();
-    let out = rig.run(&["down", "-Quiet"]);
+    let out = rig.run(&["down", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(out.err(), "");
     assert_eq!(out.out(), "");
@@ -85,7 +85,7 @@ fn a_refused_stop_fails_with_the_clis_text_and_never_says_stopping() {
         "An error occurred (UnauthorizedOperation): no\n",
         254,
     );
-    let out = rig.run(&["down"]);
+    let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_fails_with(
         &out,
         "agentspace: An error occurred (UnauthorizedOperation): no",
@@ -100,7 +100,7 @@ fn a_refused_stop_fails_with_the_clis_text_and_never_says_stopping() {
     let rig = cached_rig();
     rig.fail("ec2-stop-instances", "The SSO session has EXPIRED\n", 255);
     assert_fails_with(
-        &rig.run(&["down", "-Quiet"]),
+        &rig.run(&["down", "-Host", "swimcoach", "-Quiet"]),
         SIGN_IN,
         "down -Quiet, expired",
     );
@@ -113,7 +113,7 @@ fn an_answer_of_stop_instances_that_is_not_json_does_not_fail_down() {
     for answer in ["not json at all\n", ""] {
         let rig = cached_rig();
         rig.ok("ec2-stop-instances", answer);
-        let out = rig.run(&["down"]);
+        let out = rig.run(&["down", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{answer:?}: {:?}", out.err());
         assert_eq!(out.err(), format!("Stopping {ID}.\n"), "{answer:?}");
         assert_eq!(out.out(), "", "{answer:?}");
@@ -131,7 +131,7 @@ fn status_lines(id: &str, state: &str, itype: &str, size: u32, vol: &str, ssm: &
 #[test]
 fn status_prints_five_lines_to_stderr_and_nothing_to_stdout() {
     let rig = cached_rig();
-    let out = rig.run(&["status"]);
+    let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.out(), "");
     assert_eq!(
@@ -168,7 +168,7 @@ fn status_prints_five_lines_to_stderr_and_nothing_to_stdout() {
 #[test]
 fn status_prints_whatever_quiet_says() {
     let rig = cached_rig();
-    let out = rig.run(&["status", "-Quiet"]);
+    let out = rig.run(&["status", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(
         out.err(),
@@ -193,7 +193,7 @@ fn status_reads_the_size_and_the_type_from_the_answers() {
         "ec2-describe-volumes",
         "{\"Volumes\":[{\"Size\":64,\"VolumeType\":\"io2\"}]}",
     );
-    let out = rig.run(&["status"]);
+    let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err(),
@@ -216,7 +216,7 @@ fn the_root_volume_is_the_one_at_the_root_device_name() {
             &[("/dev/sdb", other), ("/dev/sda1", VOL), ("/dev/sdc", other)],
         ),
     );
-    let out = rig.run(&["status"]);
+    let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.calls_of("ec2-describe-volumes")[0].args,
@@ -234,7 +234,7 @@ fn ssm_is_not_yet_for_a_running_box_whose_agent_is_not_online() {
     ] {
         let rig = cached_rig();
         rig.ok("ssm-describe-instance-information", &answer);
-        let out = rig.run(&["status"]);
+        let out = rig.run(&["status", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{answer}: {:?}", out.err());
         assert_eq!(
             out.err(),
@@ -255,7 +255,7 @@ fn ssm_is_a_dash_and_not_asked_in_every_other_state() {
     ] {
         let rig = cached_rig();
         rig.instance(state);
-        let out = rig.run(&["status"]);
+        let out = rig.run(&["status", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
         assert_eq!(
             out.err(),
@@ -275,7 +275,7 @@ fn status_never_starts_the_box_or_changes_anything() {
     for state in ["stopped", "stopping", "running"] {
         let rig = cached_rig();
         rig.instance(state);
-        let out = rig.run(&["status"]);
+        let out = rig.run(&["status", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0));
         for key in rig.keys() {
             assert!(
@@ -292,7 +292,7 @@ fn status_never_starts_the_box_or_changes_anything() {
 #[test]
 fn status_without_a_registry_reads_the_stack_first() {
     let rig = Rig::standard();
-    let out = rig.run(&["status"]);
+    let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys()[0], "cloudformation-describe-stacks");
     assert_eq!(rig.hosts_bytes(), Some(Rig::hosts_file_box(ID)));
@@ -337,20 +337,20 @@ fn status_names_the_member_of_an_answer_that_is_missing_or_of_another_form() {
     for (what, answer, message) in cases {
         let rig = cached_rig();
         rig.ok("ec2-describe-instances", &answer);
-        let out = rig.run(&["status"]);
+        let out = rig.run(&["status", "-Host", "swimcoach"]);
         assert_fails_with(&out, message, what);
     }
     let rig = cached_rig();
     rig.ok("ec2-describe-volumes", "{\"Volumes\":[{}]}");
     assert_fails_with(
-        &rig.run(&["status"]),
+        &rig.run(&["status", "-Host", "swimcoach"]),
         "agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[0].Size.",
         "no size",
     );
     let rig = cached_rig();
     rig.ok("ec2-describe-volumes", "{\"Volumes\":[]}");
     assert_fails_with(
-        &rig.run(&["status"]),
+        &rig.run(&["status", "-Host", "swimcoach"]),
         "agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[0].Size.",
         "no volume",
     );
@@ -365,11 +365,15 @@ fn status_failures_are_the_clis_text_or_the_sign_in_message() {
     ] {
         let rig = cached_rig();
         rig.fail(key, "Boom from the CLI\n", 255);
-        let out = rig.run(&["status"]);
+        let out = rig.run(&["status", "-Host", "swimcoach"]);
         assert_fails_with(&out, "agentspace: Boom from the CLI", key);
 
         let rig = cached_rig();
         rig.fail(key, "Unable to locate credentials.\n", 255);
-        assert_fails_with(&rig.run(&["status", "-Quiet"]), SIGN_IN, key);
+        assert_fails_with(
+            &rig.run(&["status", "-Host", "swimcoach", "-Quiet"]),
+            SIGN_IN,
+            key,
+        );
     }
 }

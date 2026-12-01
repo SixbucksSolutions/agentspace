@@ -27,7 +27,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const CREATED: &str = "2026-11-21T08:00:00Z";
-const BOX_RECORD: &str = r#"{"project":"swimcoach","stack":"agentbox","state":"ready"}"#;
+const SWIMCOACH_RECORD: &str =
+    r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#;
 const HOST_READY: &str =
     r#"{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready"}"#;
 
@@ -113,7 +114,7 @@ impl Throwaway {
     }
 
     fn write_hosts(&self, extra: &[&str]) {
-        let mut records = vec![BOX_RECORD];
+        let mut records = vec![SWIMCOACH_RECORD];
         records.extend_from_slice(extra);
         self.write(
             "hosts.json",
@@ -764,9 +765,15 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
     assert!(t.dot().join("hosts").join("agentspace").is_dir());
 
     let hosts = String::from_utf8(t.read("hosts.json").unwrap()).unwrap();
+    // The registry was missing, and a missing file reads as no records (D128): the new record is
+    // all it holds, and no record of swimcoach or of the box is made up.
     assert!(
-        hosts.starts_with(&format!("{{\"version\":0,\"hosts\":[{BOX_RECORD},")),
-        "The box's record is first: {hosts}"
+        hosts.starts_with("{\"version\":0,\"hosts\":[{\"project\":\"agentspace\","),
+        "The new record is first: {hosts}"
+    );
+    assert!(
+        !hosts.contains("swimcoach") && !hosts.contains("agentbox"),
+        "{hosts}"
     );
     assert!(
         hosts.contains(

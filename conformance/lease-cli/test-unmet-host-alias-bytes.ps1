@@ -15,10 +15,14 @@
 #     that is not the box" (HostKeyAlias agentspace-host.<project>, then UserKnownHostsFile with
 #     agentspace's known_hosts by its full path), "The host registry" and "Agentspace's host keys".
 #
-# - C3   A swimcoach lease with no hosts.json has v0.06's alias bytes, starts nothing and leaves
-#        hosts.json absent. A second case keeps the same bytes when the registry holds another ready
-#        host: the record the lease is placed on decides the form (state.md, "A lease alias for a host
-#        that is not the box").
+# - C3   A swimcoach lease with no hosts.json is unsatisfiable, with no_capacity: a missing registry
+#        reads as no records, so swimcoach has no host and no entry (D128; plant R3-missing-file-is-empty).
+#        Starting nothing and leaving hosts.json absent hold too. When the registry holds the legacy
+#        record of the box (stack agentbox, which only a registry written before v1.0-T04 holds), a
+#        swimcoach lease has v0.06's alias bytes, also beside another ready host: the record the lease is
+#        placed on decides the form (state.md, "A lease alias for a host that is not the box"). When it
+#        holds swimcoach's ordinary record, stack agentspace-host-swimcoach, the lease has the alias of a
+#        host that is not the box, with HostKeyAlias agentspace-host.swimcoach (plant R11-lease-alias-form).
 # - C4   A lease of a project whose record is ready and is not the box has the alias of state.md, "A
 #        lease alias for a host that is not the box", byte for byte, and starts nothing. The record
 #        carries no instance_id, which `create` MUST NOT need (D21). A second case writes the project
@@ -68,10 +72,11 @@ function Write-PgFile {
 
 # One record of the host registry (state.md, "The host registry"), members in the order the table gives.
 function New-PgHostRecord {
-  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$State, [string]$LastAttemptAt = '', [switch]$NoInstanceType)
+  # swimcoach's record is the legacy record of the box, stack agentbox, unless -Ordinary says it is a host like any other (D128).
+  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$State, [string]$LastAttemptAt = '', [switch]$NoInstanceType, [switch]$Ordinary)
   $r = [ordered]@{
     project = $Project
-    stack = $(if ($Project -ceq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" })
+    stack = $(if ($Project -ceq 'swimcoach' -and -not $Ordinary) { 'agentbox' } else { "agentspace-host-$Project" })
     state = $State
   }
   # A ready record carries instance_type m9g.xlarge, between instance_id and last_attempt_at, unless -NoInstanceType.
@@ -232,30 +237,28 @@ try {
     $hostsPath = Join-Path $lab.UserProfile '.agentspace\hosts.json'
     $projectsPath = Join-Path $lab.UserProfile '.agentspace\projects.json'
 
-    # ---- C3: swimcoach, no hosts.json: v0.06's bytes ---------------------------------------------------
+    # ---- C3: swimcoach, no hosts.json: no host and no entry, so no_capacity (D128) ------------------------
     Reset-PgCase $lab
     $si = New-PgStandIn $lab
-    $r = New-CcReadyLease -Lab $lab -Project 'swimcoach' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
+    $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'swimcoach') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
+    $doc = ConvertFrom-CcJson $run.Stdout
     $starts = Wait-PgNoStart $si
-    $bytes = if ($r.Ok) { Get-PgAliasBytes $lab $r.Doc } else { $null }
-    Test-Cc "C3 ($aliasBox): A create for swimcoach with no hosts.json answers ready, and the alias file is v0.06's, byte for byte: HostKeyAlias agentspace and no UserKnownHostsFile" {
-      if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
-      if ($null -eq $bytes) { return 'There is no alias file by the document''s alias.' }
-      $rest = Get-PgExpectedAliasRest $lab ([string]$r.Doc['id']) ([string]$r.Doc['ssh']['host_alias']) 'swimcoach' $true
-      $p = Get-PgAliasProblems -Bytes $bytes -Id ([string]$r.Doc['id']) -ExpectedRest $rest
-      if ($p.Count -gt 0) { return ($p -join '; ') + '.' }
-      if ($utf8.GetString($bytes) -cmatch '(?m)^\s*UserKnownHostsFile\b') { return 'The box''s alias names a UserKnownHostsFile.' }
+    Test-Cc "C3 ($wherePlaces): A create for swimcoach with no hosts.json answers unsatisfiable with the one reason no_capacity, since a missing registry reads as no records (plant R3-missing-file-is-empty)" {
+      if (-not (Test-CcSuccess $run)) { return "The create gave $(Format-CcRun $run)" }
+      if ($null -eq $doc -or $doc['state'] -cne 'unsatisfiable') { return 'The lease is not unsatisfiable.' }
+      $codes = @($doc['reasons'] | ForEach-Object { $_['code'] })
+      if ($codes.Count -ne 1 -or $codes[0] -cne 'no_capacity') { return 'The reasons are not the one no_capacity.' }
       $true
     }
-    Test-Cc "C3 ($wherePlaces): The same create starts nothing and leaves hosts.json absent, and no project list is made" {
-      if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
+    Test-Cc "C3 ($wherePlaces): The same create starts nothing, makes no alias file and leaves hosts.json absent, and no project list is made (plant R3-missing-file-is-empty)" {
+      if (-not (Test-Path -LiteralPath $lab.UserProfile)) { return 'The home is gone.' }
       if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s) within $($script:PgNegWaitMs) ms." }
       if (Test-Path -LiteralPath $hostsPath) { return 'hosts.json exists.' }
       if (Test-Path -LiteralPath $projectsPath) { return 'projects.json exists.' }
       $true
     }
 
-    # ---- C3, second case: the box's form is decided by the record the lease is placed on ---------------
+    # ---- C3, second case: the legacy record of the box gives the box's form, beside another host --------
     Reset-PgCase $lab
     Write-PgHosts $lab @((New-PgHostRecord 'swimcoach' 'ready'), (New-PgHostRecord 'agentspace' 'ready'))
     $hostsBefore = Get-PgHostsHash $lab
@@ -263,12 +266,35 @@ try {
     $r = New-CcReadyLease -Lab $lab -Project 'swimcoach' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
     $starts = Wait-PgNoStart $si
     $bytes = if ($r.Ok) { Get-PgAliasBytes $lab $r.Doc } else { $null }
-    Test-Cc "C3 ($aliasOther): With another ready host in hosts.json, a swimcoach lease still has v0.06's bytes (the record whose stack is agentbox gives the box's form), starts nothing and leaves hosts.json as it was" {
+    Test-Cc "C3 ($aliasOther): With the legacy record of the box and another ready host in hosts.json, a swimcoach lease has v0.06's bytes (the record whose stack is agentbox gives the box's form), starts nothing and leaves hosts.json as it was (plant R2b-legacy-read)" {
       if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
       if ($null -eq $bytes) { return 'There is no alias file by the document''s alias.' }
       $rest = Get-PgExpectedAliasRest $lab ([string]$r.Doc['id']) ([string]$r.Doc['ssh']['host_alias']) 'swimcoach' $true
       $p = Get-PgAliasProblems -Bytes $bytes -Id ([string]$r.Doc['id']) -ExpectedRest $rest
       if ($p.Count -gt 0) { return ($p -join '; ') + '.' }
+      if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
+      if ((Get-PgHostsHash $lab) -cne $hostsBefore) { return 'hosts.json changed.' }
+      $true
+    }
+
+    # ---- C3, third case (R11): swimcoach's ordinary record gives the alias of a host that is not the box -----
+    Reset-PgCase $lab
+    Write-PgHosts $lab @((New-PgHostRecord 'swimcoach' 'ready' -Ordinary), (New-PgHostRecord 'agentspace' 'ready'))
+    $hostsBefore = Get-PgHostsHash $lab
+    $si = New-PgStandIn $lab
+    $r = New-CcReadyLease -Lab $lab -Project 'swimcoach' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
+    $starts = Wait-PgNoStart $si
+    $bytes = if ($r.Ok) { Get-PgAliasBytes $lab $r.Doc } else { $null }
+    Test-Cc "C3 ($aliasOther): With swimcoach's ordinary record, a swimcoach lease has HostKeyAlias agentspace-host.swimcoach and then UserKnownHostsFile, byte for byte, never the box's form (plant R11-lease-alias-form)" {
+      if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
+      if ($null -eq $bytes) { return 'There is no alias file by the document''s alias.' }
+      $rest = Get-PgExpectedAliasRest $lab ([string]$r.Doc['id']) ([string]$r.Doc['ssh']['host_alias']) 'swimcoach' $false
+      $p = Get-PgAliasProblems -Bytes $bytes -Id ([string]$r.Doc['id']) -ExpectedRest $rest
+      if ($p.Count -gt 0) { return ($p -join '; ') + '.' }
+      $true
+    }
+    Test-Cc "C3 ($wherePlaces): The same create starts nothing and leaves hosts.json as it was (no plant: R11 changes the alias file's lines alone, never where a lease is placed)" {
+      if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
       if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
       if ((Get-PgHostsHash $lab) -cne $hostsBefore) { return 'hosts.json changed.' }
       $true

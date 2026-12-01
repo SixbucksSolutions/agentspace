@@ -2,7 +2,7 @@
 //! and `up` with `AGENTSPACE_NESTED` set.
 
 use super::*;
-use crate::cli::{DEFAULT_ALIAS, DEFAULT_GIB};
+use crate::cli::DEFAULT_GIB;
 use crate::testing::{FakeAws, FakeClock, FakeReach, FakeRemote, FakeSay, StandinSeam, TempHome};
 use agentspace_hosts::hosts_path;
 use agentspace_operator_api::AwsError;
@@ -58,7 +58,7 @@ fn home_with_registry(name: &str, hosts: &Hosts) -> TempHome {
 
 /// A throwaway home whose host registry holds the box's record with an instance ID.
 fn home_with_cache(name: &str) -> TempHome {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     home_with_registry(name, &hosts)
 }
@@ -66,7 +66,7 @@ fn home_with_cache(name: &str) -> TempHome {
 /// A throwaway home whose host registry holds the box's record and the `agentspace` project's host,
 /// each with an instance ID of its own.
 fn home_with_two_hosts(name: &str, state: HostState) -> TempHome {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -116,6 +116,13 @@ impl Rig {
         exit: i32,
     ) -> Self {
         let ctx = home.ctx_nested(nested);
+        // The legacy box's registry, which a registry written before v1.0-T04 holds (D128), unless
+        // the test has written its own.
+        let path = hosts_path(&ctx.home);
+        if !path.exists() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, LEGACY_REGISTRY).unwrap();
+        }
         Rig {
             say: FakeSay::new(quiet),
             aws: FakeAws::new(answers),
@@ -150,13 +157,17 @@ fn done(result: Result<Outcome, Failure>) -> Result<(), Failure> {
     result.map(|outcome| assert_eq!(outcome, Outcome::Done))
 }
 
+/// The legacy box's record alone, as a registry written before v1.0-T04 holds it (D128).
+const LEGACY_REGISTRY: &[u8] =
+    b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
+
 fn request(command: Command) -> Request {
     Request {
         command,
         gib: DEFAULT_GIB,
-        alias: DEFAULT_ALIAS.to_string(),
-        alias_given: false,
-        host: None,
+        alias: None,
+        // The box is the legacy record's host, named by -Host as every host is (D128).
+        host: Some("swimcoach".to_string()),
         all: false,
         instance_type: None,
         quiet: false,
@@ -202,8 +213,7 @@ fn up_pushes_over_the_alias_it_was_given() {
         vec![ok(instance("running")), ok(instance("running"))],
     );
     let mut req = request(Command::Up);
-    req.alias = "lease-a.b_c".to_string();
-    req.alias_given = true;
+    req.alias = Some("lease-a.b_c".to_string());
     rig.run(&req).unwrap();
     assert_eq!(rig.reach.calls(), vec![format!("push {ID} lease-a.b_c -")]);
 }
@@ -289,7 +299,7 @@ fn up_rebuilds_a_missing_cache_from_the_stack_and_writes_it() {
         rig.aws.calls()[0],
         "cloudformation describe-stacks --stack-name agentbox"
     );
-    // The first change writes the registry, holding the box's record with the ID.
+    // The change writes the registry, holding the box's record with the ID.
     let hosts = agentspace_hosts::read(&rig.ctx.home).unwrap();
     assert_eq!(hosts.hosts.len(), 1);
     assert_eq!(hosts.hosts[0].instance_id.as_deref(), Some(ID));
@@ -305,8 +315,9 @@ fn a_stack_with_no_instance_id_output_fails_and_writes_no_cache() {
         failure.message,
         "agentspace: Stack 'agentbox' has no InstanceId output."
     );
-    assert!(
-        !hosts_path(&rig.ctx.home).exists(),
+    assert_eq!(
+        std::fs::read(hosts_path(&rig.ctx.home)).unwrap(),
+        LEGACY_REGISTRY,
         "No registry is written"
     );
     assert!(rig.reach.calls().is_empty());
@@ -327,7 +338,11 @@ fn a_registry_that_is_not_valid_fails_every_host_command_with_its_name_and_no_aw
         let rig = Rig::new(&home, false, false, vec![]);
         let path = hosts_path(&rig.ctx.home);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, b"{\"version\":0,\"hosts\":[]}").unwrap();
+        std::fs::write(
+            &path,
+            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}",
+        )
+        .unwrap();
         let failure = rig.run(&request(command)).unwrap_err();
         assert!(
             failure.message.starts_with(&format!(
@@ -342,7 +357,7 @@ fn a_registry_that_is_not_valid_fails_every_host_command_with_its_name_and_no_aw
         assert!(rig.reach.calls().is_empty(), "{command:?}");
         assert_eq!(
             std::fs::read(&path).unwrap(),
-            b"{\"version\":0,\"hosts\":[]}"
+            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}"
         );
     }
 }
@@ -914,9 +929,11 @@ fn grow_does_not_read_the_instance_type() {
 fn ca_sync_and_deploy_go_to_their_libraries_and_their_failures_pass_through() {
     for (command, called) in [
         (Command::Ca, "ca"),
-        (Command::Sync, "sync box"),
-        (Command::Deploy, "deploy box -"),
-        (Command::Bootstrap, "bootstrap box"),
+        // The stand-in's own default names the key; whether the host is the box is the record's,
+        // which the real Reach's library reads (D128).
+        (Command::Sync, "sync host:swimcoach"),
+        (Command::Deploy, "deploy host:swimcoach -"),
+        (Command::Bootstrap, "bootstrap host:swimcoach"),
     ] {
         let home = TempHome::new("reach");
         let mut rig = Rig::new(&home, false, false, vec![]);
@@ -962,7 +979,7 @@ fn a_project_with_no_record_fails_every_command_but_ca_and_provision_before_anyt
 
 #[test]
 fn up_of_another_host_uses_its_stack_its_record_its_alias_and_its_stamp() {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -1028,8 +1045,7 @@ fn up_of_another_host_pushes_over_the_alias_given_and_a_nested_up_signs_and_push
         vec![ok(instance("running")), ok(instance("running"))],
     );
     let mut req = host_request(Command::Up, "agentspace");
-    req.alias = "mine".to_string();
-    req.alias_given = true;
+    req.alias = Some("mine".to_string());
     rig.run(&req).unwrap();
     assert_eq!(
         rig.reach.calls(),
@@ -1243,7 +1259,7 @@ fn sync_deploy_bootstrap_and_provision_name_their_host() {
         rig.reach.calls(),
         vec![
             "sync host:agentspace",
-            "sync box",
+            "sync host:swimcoach",
             "bootstrap host:agentspace",
             "deploy host:agentspace -",
             "deploy host:agentspace m9g.2xlarge",
@@ -1256,7 +1272,7 @@ fn sync_deploy_bootstrap_and_provision_name_their_host() {
 // ---- -All ----
 
 fn three_hosts(name: &str) -> TempHome {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -1637,7 +1653,7 @@ fn lease_lines_of_a_running_host(
     records: Vec<Value>,
     offset: fn(i64) -> i32,
 ) -> Vec<String> {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -1669,7 +1685,7 @@ fn lease_lines_of_a_running_host(
 fn status_all_prints_the_leases_line_for_every_host_and_the_guard_line_for_a_running_unexplained_one()
  {
     let now = now_unix();
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -1938,7 +1954,7 @@ fn a_host_a_live_lease_explains_a_stopped_host_and_a_pending_host_get_no_guard_l
         "shutting-down",
         "terminated",
     ] {
-        let mut hosts = Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts.hosts[0].instance_id = Some(ID.to_string());
         let home = home_with_registry("status-all-states", &hosts);
         write_leases(&home, vec![]);
@@ -1962,7 +1978,7 @@ fn a_host_a_live_lease_explains_a_stopped_host_and_a_pending_host_get_no_guard_l
 
 #[test]
 fn a_running_unexplained_host_with_no_launch_time_fails_its_part_alone() {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -2012,7 +2028,7 @@ fn a_running_unexplained_host_with_no_launch_time_fails_its_part_alone() {
 
 #[test]
 fn an_unreadable_lease_state_file_leaves_out_the_lease_lines_and_says_why_once() {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     for quiet in [false, true] {
         let home = home_with_registry("status-all-bad-leases", &hosts);
@@ -2101,7 +2117,7 @@ fn record_on(project: &str, platform: &str, state: HostState, instance_id: Optio
 /// The box, `agentspace`'s `linux/arm64` host and its `linux/amd64` host, in that order, each with
 /// an instance ID of its own.
 fn home_with_two_platforms(name: &str) -> TempHome {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -2180,7 +2196,7 @@ fn two_hosts_of_one_project_on_two_platforms_are_each_reached_by_their_own_platf
 
 #[test]
 fn up_of_a_linux_amd64_host_uses_its_stack_its_record_its_alias_and_its_stamp() {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -2275,7 +2291,7 @@ fn host_swimcoach_on_linux_arm64_is_the_box_and_on_another_platform_is_not() {
     );
     assert!(rig.reach.calls().is_empty(), "The box signs nothing");
 
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts.hosts.push(record_on(
         "swimcoach",
@@ -2375,7 +2391,7 @@ fn a_reach_with_only_the_projects_methods_keeps_them_for_linux_arm64_and_reaches
 
 /// The box and `agentspace`'s `windows/amd64` host, running.
 fn home_with_a_windows_host(name: &str) -> TempHome {
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts.hosts.push(record_on(
         "agentspace",
@@ -2603,7 +2619,7 @@ fn a_seams_failed_patch_check_ends_up_before_any_aws_call_and_nothing_is_signed_
 #[test]
 fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux_arm64() {
     let now = now_unix();
-    let mut hosts = Hosts::seed();
+    let mut hosts = legacy_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -2744,4 +2760,20 @@ fn down_all_names_each_host_by_its_host_name_and_prints_no_platform_line() {
         rig.aws.calls()[2],
         format!("ec2 stop-instances --instance-ids {AMD_ID}")
     );
+}
+
+/// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+fn legacy_hosts() -> agentspace_hosts::Hosts {
+    agentspace_hosts::Hosts {
+        hosts: vec![agentspace_hosts::Host {
+            project: "swimcoach".to_string(),
+            platform: None,
+            stack: "agentbox".to_string(),
+            state: agentspace_hosts::HostState::Ready,
+            instance_id: None,
+            instance_type: None,
+            last_attempt_at: None,
+            last_success_at: None,
+        }],
+    }
 }

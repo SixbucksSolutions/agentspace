@@ -46,7 +46,7 @@ fn strings(lines: &[&str]) -> Vec<String> {
 fn mixed(name: &str) -> World {
     let w = World::new(name);
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("alpha", Some(&id(1))),
         ready_host("beta", None),
         host("gamma", &stack_of("gamma"), "creating", None),
@@ -96,7 +96,7 @@ fn sign_in_at(step: &str) -> String {
 fn two_due(name: &str) -> World {
     let w = World::new(name);
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("alpha", Some(&id(1))),
         ready_host("zeta", Some(&id(5))),
     ]);
@@ -273,7 +273,7 @@ fn every_run_sends_every_running_host_its_horizon_again() {
 fn the_horizon_sent_is_the_later_of_the_projects_horizon_and_the_launch_time() {
     let w = World::new("horizons");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("pone", Some(&id(1))),
         ready_host("ptwo", Some(&id(2))),
         ready_host("pthree", Some(&id(3))),
@@ -366,7 +366,7 @@ fn the_grace_is_fifteen_minutes() {
 fn a_launch_time_is_read_in_utc_and_truncated_to_the_second() {
     let w = World::new("launch-forms");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("alpha", Some(&id(1))),
         ready_host("beta", Some(&id(2))),
     ]);
@@ -440,7 +440,7 @@ fn a_lines_time_is_the_clock_and_not_the_runs_time() {
 #[test]
 fn a_run_with_nothing_to_log_creates_no_log() {
     let w = World::new("no-log");
-    w.write_hosts(&[box_host(Some(&id(0)))]);
+    w.write_hosts(&[swimcoach_host(Some(&id(0)))]);
     w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
     w.aws
         .add_instance(&id(0), "running", Some(&launch("08:00:00")));
@@ -460,7 +460,7 @@ fn a_run_with_nothing_to_log_creates_no_log() {
 fn a_host_that_is_not_running_gets_nothing() {
     let w = World::new("not-running");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("pone", Some(&id(1))),
         ready_host("ptwo", Some(&id(2))),
         ready_host("pthree", Some(&id(3))),
@@ -622,7 +622,7 @@ fn the_report_counts_the_hosts() {
 #[test]
 fn an_explained_host_is_neither_logged_nor_stopped_nor_mentioned() {
     let w = World::new("explained");
-    w.write_hosts(&[box_host(Some(&id(0)))]);
+    w.write_hosts(&[swimcoach_host(Some(&id(0)))]);
     w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
     w.aws
         .add_instance(&id(0), "running", Some(&launch("08:00:00")));
@@ -651,7 +651,12 @@ fn an_explained_host_is_neither_logged_nor_stopped_nor_mentioned() {
 #[test]
 fn no_id_found_means_no_describe() {
     let w = World::new("no-ids");
-    w.write_hosts(&[host("swimcoach", "agentbox", "failed", None)]);
+    w.write_hosts(&[host(
+        "swimcoach",
+        "agentspace-host-swimcoach",
+        "failed",
+        None,
+    )]);
     w.write_leases(&[]);
     let report = w.run_ok(now());
     assert_eq!(
@@ -680,7 +685,7 @@ fn no_id_found_means_no_describe() {
 fn a_creating_record_that_holds_an_id_is_decided_like_any() {
     let w = World::new("creating-with-id");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         host("gamma", &stack_of("gamma"), "creating", Some(&id(2))),
     ]);
     w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
@@ -730,7 +735,10 @@ fn an_element_is_found_by_its_instance_id_and_one_with_none_is_ignored() {
 
 fn alpha_ending_at(name: &str, end: &str) -> World {
     let w = World::new(name);
-    w.write_hosts(&[box_host(Some(&id(0))), ready_host("alpha", Some(&id(1)))]);
+    w.write_hosts(&[
+        swimcoach_host(Some(&id(0))),
+        ready_host("alpha", Some(&id(1))),
+    ]);
     w.write_leases(&[
         lease_ready("swimcoach", &today("23:00:00")),
         lease_released("alpha", end, None),
@@ -782,7 +790,7 @@ fn a_host_is_not_due_a_second_before_its_stop_time() {
 fn the_since_is_the_later_of_the_launch_and_the_last_lease_end() {
     let w = World::new("since");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("alpha", Some(&id(1))),
         ready_host("beta", Some(&id(2))),
     ]);
@@ -815,7 +823,7 @@ fn the_since_is_the_later_of_the_launch_and_the_last_lease_end() {
 fn a_lease_is_live_until_its_expiry_and_a_pending_lease_is_live() {
     let w = World::new("liveness");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("alpha", Some(&id(1))),
         ready_host("beta", Some(&id(2))),
     ]);
@@ -847,7 +855,10 @@ fn a_lease_is_live_until_its_expiry_and_a_pending_lease_is_live() {
 #[test]
 fn only_a_live_lease_of_the_hosts_own_project_explains_it() {
     let w = World::new("scoping");
-    w.write_hosts(&[box_host(Some(&id(0))), ready_host("alpha", Some(&id(1)))]);
+    w.write_hosts(&[
+        swimcoach_host(Some(&id(0))),
+        ready_host("alpha", Some(&id(1))),
+    ]);
     w.write_leases(&[
         lease_ready("nohost", &today("23:00:00")),
         lease_ready("alphb", &today("23:00:00")),
@@ -877,7 +888,7 @@ fn only_a_live_lease_of_the_hosts_own_project_explains_it() {
 #[test]
 fn the_leases_are_read_from_the_state_folder_it_is_given() {
     let mut w = World::new("state-dir");
-    w.write_hosts(&[box_host(Some(&id(0)))]);
+    w.write_hosts(&[swimcoach_host(Some(&id(0)))]);
     // The home's own leases.json holds none.
     w.write_leases(&[]);
     w.state_dir = w.root.join("elsewhere");
@@ -1000,11 +1011,33 @@ fn a_guard_lock_that_cannot_be_taken_fails_the_run() {
 // The files it reads (operator.md, guard, steps 2 and 3).
 // ---------------------------------------------------------------------------------------------
 
-/// Step 2: a missing host registry is the box's record alone: `ready`, no ID, so the box's stack
-/// `agentbox` is read, and the file is never written.
+/// Step 2: a missing host registry reads as no records (D128), so the guard has no host: it
+/// makes no AWS call, stops nothing, and never writes the file.
 #[test]
-fn a_missing_registry_is_the_boxs_record_alone() {
+fn a_missing_registry_reads_no_hosts_and_makes_no_aws_call() {
     let w = World::new("hosts-missing");
+    w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
+    let report = w.run_ok(now());
+    assert_eq!(report.hosts, 0);
+    assert_eq!(report.running, 0);
+    assert_eq!(report.stopped, 0);
+    assert_eq!(report.failed, 0);
+    assert!(
+        w.calls().is_empty(),
+        "A missing registry makes no AWS call, describe-stacks included"
+    );
+    assert!(
+        !w.hosts_path().exists(),
+        "The guard does not write the registry"
+    );
+}
+
+/// Step 2: a registry written before v1.0-T04 holds the legacy record of the box, stack
+/// `agentbox`, with no ID, and the guard reads that stack as it reads any record's (D128).
+#[test]
+fn a_legacy_box_record_with_no_id_is_read_from_its_own_stack() {
+    let w = World::new("hosts-legacy-box");
+    w.write_hosts(&[legacy_box_host(None)]);
     w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
     w.aws.set_stack_id("agentbox", &id(0));
     w.aws
@@ -1016,9 +1049,26 @@ fn a_missing_registry_is_the_boxs_record_alone() {
     assert_eq!(stacks.len(), 1);
     assert_eq!(stacks[0].args, strings(&["--stack-name", "agentbox"]));
     assert_eq!(w.sent_ids(), vec![id(0)]);
-    assert!(
-        !w.hosts_path().exists(),
-        "The guard does not write the registry"
+}
+
+/// Step 2: swimcoach's ordinary record with no ID is read from its own stack, and no stack named
+/// `agentbox` is asked for (D128).
+#[test]
+fn swimcoachs_ordinary_record_with_no_id_is_read_from_its_own_stack() {
+    let w = World::new("hosts-swimcoach-ordinary");
+    w.write_hosts(&[swimcoach_host(None)]);
+    w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
+    w.aws.set_stack_id("agentspace-host-swimcoach", &id(0));
+    w.aws
+        .add_instance(&id(0), "running", Some(&launch("08:00:00")));
+    let report = w.run_ok(now());
+    assert_eq!(report.hosts, 1);
+    assert_eq!(report.running, 1);
+    let stacks = w.calls_of("cloudformation describe-stacks");
+    assert_eq!(stacks.len(), 1);
+    assert_eq!(
+        stacks[0].args,
+        strings(&["--stack-name", "agentspace-host-swimcoach"])
     );
 }
 
@@ -1572,7 +1622,7 @@ fn an_expired_sign_in_at_the_describe_ends_the_run() {
 fn an_expired_sign_in_at_a_stack_read_ends_the_run() {
     let w = World::new("sign-in-stack");
     w.write_hosts(&[
-        box_host(Some(&id(0))),
+        swimcoach_host(Some(&id(0))),
         ready_host("beta", None),
         ready_host("zeta", None),
     ]);
@@ -1654,9 +1704,6 @@ fn it_writes_neither_state_file_and_makes_no_other_file() {
 fn a_missing_registry_is_not_made() {
     let w = World::new("writes-nothing-missing");
     w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
-    w.aws.set_stack_id("agentbox", &id(0));
-    w.aws
-        .add_instance(&id(0), "running", Some(&launch("08:00:00")));
     w.run_ok(now());
     assert_eq!(
         w.listing(&w.agentspace()),

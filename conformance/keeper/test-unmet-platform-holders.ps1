@@ -101,7 +101,7 @@ function Get-PhHostName([string]$Project, [string]$Platform = 'linux/arm64') {
 function New-PhRecord([string]$Project, [string]$Platform = 'linux/arm64', [string]$State = 'ready', [switch]$Explicit) {
   $record = [ordered]@{ project = $Project }
   if ($Platform -cne 'linux/arm64' -or $Explicit) { $record['platform'] = $Platform }
-  $record['stack'] = if ($Platform -ceq 'linux/arm64') { if ($Project -ceq $boxProject) { 'agentbox' } else { "agentspace-host-$Project" } } else { 'agentspace-' + $Platform.Replace('/', '-') + "-host-$Project" }
+  $record['stack'] = if ($Platform -ceq 'linux/arm64') { if (Test-IsLegacyBox $Project) { 'agentbox' } else { "agentspace-host-$Project" } } else { 'agentspace-' + $Platform.Replace('/', '-') + "-host-$Project" }
   $record['state'] = $State
   $record
 }
@@ -248,8 +248,18 @@ try {
   if (Test-Selected 'H22') { Invoke-HostCase 'H22' 'keeper.md#which-host-a-lease-is-on' {
     foreach ($platform in $phWin, $phLinux) {
       Reset-PhState
+      Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Get-RegistryPath)) -Force -ErrorAction SilentlyContinue
       Write-Leases @((New-PhLease $pProject $platform 'c1' '2026-11-17T13:00:00Z'))
       $label = "A $platform lease with no registry"
+      $code = Invoke-Keeper $now
+      Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
+      $log = Read-LogLines
+      Add-HostCheck ($log.Count -eq 0) "$label`: The pass has no host, takes no turn and logs no line (D128)" "Log: $($log -join ' | ')"
+      # The legacy record of the box alone: the box takes a turn and logs its idle line, and still not the lease.
+      Reset-PhState
+      Write-Registry @((New-PhRecord $boxProject))
+      Write-Leases @((New-PhLease $pProject $platform 'c1' '2026-11-17T13:00:00Z'))
+      $label = "A $platform lease with a registry that holds the legacy box alone"
       $code = Invoke-Keeper $now
       Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
       $log = Read-LogLines

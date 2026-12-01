@@ -1,0 +1,12 @@
+diff --git a/infra/agentspace.yaml b/infra/agentspace.yaml
+index 4a96d8a..ad2662c 100644
+--- a/infra/agentspace.yaml
++++ b/infra/agentspace.yaml
+@@ -42,6 +42,7 @@ Parameters:
+       The name this host's resources carry: the alarm's name and the Name and project tags.
+       It has no default; agentspace-operator deploy passes the stack's name when it creates
+       the stack, and an update keeps the value the stack has.
++    Default: agentbox
+   CaPublicKey:
+     Type: String
+     Default: ""

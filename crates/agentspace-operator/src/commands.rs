@@ -22,7 +22,12 @@ use serde_json::Value;
 
 use crate::cache::{HostCache, read_registry};
 use crate::status::{self, LeaseView};
-use crate::{Command, DEFAULT_ALIAS, Request};
+use crate::{Command, Request};
+
+/// The alias the box's own ssh, scp and push use: the user's own `agentspace` entry, for the record
+/// whose stack is `agentbox` alone, which only a registry written before v1.0-T04 holds (D128). No
+/// other host uses it.
+const BOX_ALIAS: &str = "agentspace";
 
 /// Where `status`'s report goes: stderr, whatever `-Quiet` says (operator.md, status). The pinned
 /// [`Say`] suppresses with `-Quiet`, so the report has a channel of its own. The `Host` line that
@@ -260,16 +265,10 @@ pub(crate) fn not_built() -> Failure {
 }
 
 /// The `linux/arm64` host `key` as a bare [`Target`], which names a project alone, or `None` for a
-/// host of any other platform, which a `Target` cannot name (#183's review). The box is swimcoach's
-/// `linux/arm64` host (D91).
+/// host of any other platform, which a `Target` cannot name (#183's review). A key is never the
+/// box: whether a host is the box is its record's to say (D128).
 pub(crate) fn linux_arm64_target(key: &HostKey) -> Option<Target<'_>> {
-    if !key.is_linux_arm64() {
-        None
-    } else if key.is_box() {
-        Some(Target::Box)
-    } else {
-        Some(Target::Host(&key.project))
-    }
+    key.is_linux_arm64().then_some(Target::Host(&key.project))
 }
 
 /// A host as a command sees it: its record, and what a command takes from it (operator.md, From
@@ -280,12 +279,14 @@ pub struct HostRef {
     /// The host's key, its project and its platform (D91): every step that names the host's folder,
     /// alias, stack or record takes its name from it, never from the project alone.
     pub key: HostKey,
-    /// The record's `stack`: `agentbox` for the box.
+    /// The record's `stack`: `agentbox` for the box, a record written before v1.0-T04 (D128).
     pub stack: String,
     /// The alias the host's own ssh, scp and push use: `agentspace` for the box (the user's own
     /// entry), `agentspace-host.<host name>` for every other host: `agentspace-host.<project>` on
-    /// `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform (D91).
+    /// `linux/arm64`, swimcoach's included, and `agentspace-host.<project>.<os>-<arch>` on any other
+    /// platform (D91, D128).
     pub alias: String,
+    /// Whether the record is the box's, the one whose stack is `agentbox` (D128).
     pub is_box: bool,
     pub state: HostState,
     /// The record's `instance_id`, when it holds one.
@@ -300,7 +301,7 @@ impl HostRef {
             project: record.project.clone(),
             stack: record.stack.clone(),
             alias: if box_host {
-                DEFAULT_ALIAS.to_string()
+                BOX_ALIAS.to_string()
             } else {
                 key.operator_alias()
             },
@@ -324,8 +325,8 @@ impl HostRef {
     }
 }
 
-/// The record of the host `key` names: `-Host`'s project, or the box's without `-Host`, on the
-/// command's platform, both compared exactly (D91). A host with no record fails before any program
+/// The record of the host `key` names: `-Host`'s project on the command's platform, both compared
+/// exactly (D91, D128). A host with no record fails before any program
 /// starts or any AWS call is made (operator.md, From the command line), and a project's host on
 /// one platform never stands in for its host on another.
 fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> {
@@ -389,6 +390,21 @@ pub fn dispatch(request: &Request, parts: &Parts) -> Result<Outcome, Failure> {
     dispatch_command(request, parts).map(|()| Outcome::Done)
 }
 
+/// The host a request names. The command line gives every command that reaches here a `-Host`, or
+/// `-All`, which never asks (D128); a request built some other way without one is refused with the
+/// command line's own message, before anything is read.
+fn named_key(request: &Request) -> Result<HostKey, Failure> {
+    request.host_key().ok_or_else(|| Failure {
+        message: crate::cli::needs_host(request.command).unwrap_or_else(|| {
+            format!(
+                "agentspace: {} needs -Host <project>.",
+                request.command.name()
+            )
+        }),
+        caller: CallerFailure::Same,
+    })
+}
+
 /// Runs a parsed command that is not `guard`.
 ///
 /// `ca`, `provision` and `sync -All` read no record here: `ca` takes no host, `provision` finds its
@@ -403,15 +419,15 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
             return parts.reach.provision_keyed(
                 parts.ctx,
                 parts.ca_env,
-                &request.host_key(),
+                &named_key(request)?,
                 parts.say,
                 parts.aws,
                 parts.remote,
             );
         }
         // `retire` finds its own record, and takes its own path when there is none (operator.md,
-        // retire, step 2; D104). The command line gives it a `-Host` always, never the box's.
-        Command::Retire => return crate::retire::retire(parts, &request.host_key()),
+        // retire, step 2; D104). The command line gives it a `-Host` always.
+        Command::Retire => return crate::retire::retire(parts, &named_key(request)?),
         Command::Sync if request.all => {
             return parts.reach.sync_all(
                 parts.ctx,
@@ -429,13 +445,9 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         let hosts: Vec<HostRef> = registry.hosts.iter().map(HostRef::from_record).collect();
         return all(parts, request.command, &hosts);
     }
-    let host = resolve(&registry, &request.host_key())?;
+    let host = resolve(&registry, &named_key(request)?)?;
     match request.command {
-        Command::Up => up(
-            parts,
-            &host,
-            request.alias_given.then_some(request.alias.as_str()),
-        ),
+        Command::Up => up(parts, &host, request.alias.as_deref()),
         Command::Down => down(parts, &host),
         Command::Status => status(parts, &host),
         Command::Grow => grow(parts, &host, request.gib),

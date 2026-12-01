@@ -32,10 +32,10 @@ fn the_command_is_reached_whatever_case_it_is_typed_in() {
 
 #[test]
 fn the_command_is_reached_with_every_parameter_it_takes() {
-    assert_reaches_sync_crate(&["deploy", "-Quiet"], "deploy");
+    assert_reaches_sync_crate(&["deploy", "-Host", "swimcoach", "-Quiet"], "deploy");
     assert_reaches_sync_crate(&["-Quiet", "sync"], "sync");
-    assert_reaches_sync_crate(&["sync", "-GiB", "5"], "sync");
-    assert_reaches_sync_crate(&["bootstrap", "-Quiet"], "bootstrap");
+    assert_reaches_sync_crate(&["sync", "-Host", "swimcoach", "-GiB", "5"], "sync");
+    assert_reaches_sync_crate(&["bootstrap", "-Host", "swimcoach", "-Quiet"], "bootstrap");
     assert_reaches_sync_crate(&["provision", "-Host", "x", "-Quiet"], "provision");
     assert_reaches_sync_crate(&["-quiet", "provision", "-host", " X "], "provision");
 }
@@ -44,7 +44,7 @@ fn the_command_is_reached_with_every_parameter_it_takes() {
 fn the_failure_still_prints_under_quiet() {
     // Failures always print (Messages).
     assert_reaches_sync_crate(&["-Quiet", "deploy"], "deploy");
-    assert_reaches_sync_crate(&["sync", "-quiet"], "sync");
-    assert_reaches_sync_crate(&["bootstrap", "-quiet"], "bootstrap");
+    assert_reaches_sync_crate(&["sync", "-Host", "swimcoach", "-quiet"], "sync");
+    assert_reaches_sync_crate(&["bootstrap", "-Host", "swimcoach", "-quiet"], "bootstrap");
     assert_reaches_sync_crate(&["-Quiet", "provision", "-Host", "x"], "provision");
 }

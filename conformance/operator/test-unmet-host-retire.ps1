@@ -69,8 +69,8 @@ Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arc
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
-they use. A project has a host on each platform it uses. Without -Host, a
-command acts on the box, swimcoach's linux/arm64 host.
+they use. A project has a host on each platform it uses. Every command but
+ca and guard names its host with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -90,8 +90,8 @@ Commands:
              its laptop files
 
 Parameters:
-  -Host <project>  The project whose host to act on (default: the box);
-                   provision and retire need it, and ca and guard take none
+  -Host <project>  The project whose host to act on; every command but ca
+                   and guard needs it, or -All where -All applies
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
@@ -125,14 +125,14 @@ folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
 volume, and everything on it, is gone for good. The project's next lease on
 that platform makes a new host.
 
-  -Host <project>       The project whose host to retire; never the box.
+  -Host <project>       The project whose host to retire.
   -Platform <os/arch>   The host's platform (default: linux/arm64).
   -Confirm <host name>  The host's name, typed out: <project> on linux/arm64,
                         <project>.<os>-<arch> on any other platform.
 
-Refuses, before any AWS call, the box, a host with a live lease of its
-project on its platform, and a host that a provisioning run or a deploy is
-working on. A host with no record has nothing to retire. Run it again to
+Refuses, before any AWS call, a host with a live lease of its project on
+its platform, and a host that a provisioning run or a deploy is working
+on. A host with no record has nothing to retire. Run it again to
 finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
@@ -155,7 +155,6 @@ function Get-RtMsgLive([string]$Project, [string]$Platform, [string]$Name) { "ag
 function Get-RtMsgConfirm([string]$Arg, [string]$Name) { "agentspace: -Confirm '$Arg' is not the host's name, '$Name'; nothing was retired." }
 function Get-RtMsgNoRecord([string]$Name) { "Host '$Name' has no record; there is nothing to retire." }
 function Get-RtMsgLeft([string]$Name) { "Host '$Name' had no record; removed the laptop files it left." }
-$script:RtMsgBox = 'agentspace: The box (agentbox) cannot be retired.'
 $script:RtMsgNeedHost = 'agentspace: retire needs -Host <project>.'
 $script:RtMsgNeedConfirm = 'agentspace: retire needs -Confirm <host name>.'
 # The command line the failure messages suggest: -Platform follows -Host for a host not on linux/arm64, and only then.
@@ -692,15 +691,18 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
 
   # ============ X2: the box and the confirmation, by the command line alone ============
   $x = "${rt}: X2"
+  # D128: no host is refused as the box. swimcoach's line passes the command line, as any project's does, and the
+  # registry decides: with no record of swimcoach there is nothing to retire, exit 0.
+  $noSwimcoachRecord = { Set-HostsRecords @((New-HostRecord -Project 'bravo' -InstanceId $script:IdC)); $null }
   foreach ($l in @(
-      @('-Host swimcoach -Confirm swimcoach names the box', @('retire', '-Host', 'swimcoach', '-Confirm', 'swimcoach')),
-      @('-Platform linux/arm64 is the box too', @('retire', '-Host', 'swimcoach', '-Platform', 'linux/arm64', '-Confirm', 'swimcoach')),
-      @('the box named in other cases is the box', @('retire', '-Host', 'SwimCoach', '-Platform', 'LINUX/ARM64', '-Confirm', 'SwimCoach')),
-      @('the box check comes before the confirmation check', @('retire', '-Host', 'swimcoach', '-Confirm', 'nope'))
+      @('-Host swimcoach -Confirm swimcoach', @('retire', '-Host', 'swimcoach', '-Confirm', 'swimcoach')),
+      @('-Platform linux/arm64', @('retire', '-Host', 'swimcoach', '-Platform', 'linux/arm64', '-Confirm', 'swimcoach')),
+      @('swimcoach named in other cases', @('retire', '-Host', 'SwimCoach', '-Platform', 'LINUX/ARM64', '-Confirm', 'swimcoach'))
     )) {
-    Test-RtLine "${x}: $($l[0]): the box cannot be retired" ([string[]]$l[1]) -Stderr $script:RtMsgBox
-    Test-RtLine "${x}: $($l[0]): the box cannot be retired, with SystemRoot unset, since the check needs no system folder" ([string[]]$l[1]) -Stderr $script:RtMsgBox -Environment @{ SystemRoot = $null }
+    Test-RtLine "${x}: $($l[0]) is not refused as the box: the registry decides, and with no record there is nothing to retire (plant R6-box-refusal)" ([string[]]$l[1]) -Exit 0 -Stderr (Get-RtMsgNoRecord 'swimcoach') -Seed $noSwimcoachRecord
   }
+  Test-RtLine "${x}: swimcoach's -Confirm is checked as any project's is: -Confirm nope is refused by the confirmation check alone (plant R6-box-refusal)" @('retire', '-Host', 'swimcoach', '-Confirm', 'nope') -Stderr (Get-RtMsgConfirm 'nope' 'swimcoach')
+  Test-RtLine "${x}: swimcoach's -Confirm is refused with SystemRoot unset too, since its check needs no system folder (plant R6-box-refusal)" @('retire', '-Host', 'swimcoach', '-Confirm', 'nope') -Stderr (Get-RtMsgConfirm 'nope' 'swimcoach') -Environment @{ SystemRoot = $null }
   Test-RtLine "${x}: swimcoach's host on linux/amd64 is not the box: it is looked up, has no record and has nothing to retire" @('retire', '-Host', 'swimcoach', '-Platform', 'linux/amd64', '-Confirm', 'swimcoach.linux-amd64') -Exit 0 -Stderr (Get-RtMsgNoRecord 'swimcoach.linux-amd64')
   foreach ($l in @(
       @('another case', @('retire', '-Host', 'Agentspace', '-Confirm', 'Agentspace'), 'Agentspace', 'agentspace'),

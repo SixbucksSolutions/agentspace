@@ -1,6 +1,6 @@
 //! The stack's name as a parameter (docs/operator.md, Which host a command acts on; D44, D55;
 //! story E0.07-T02-S04): every AWS call and every message that names a stack names the one it was
-//! given, and with the box's `agentbox` each is byte for byte what it was before v0.07.
+//! given, and with swimcoach's host stack each is byte for byte what it was before v0.07.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Nothing here touches a file: the fake
 //! cache gives what a read would, and records each write.
@@ -17,7 +17,7 @@ const POLL: &str = "ssm get-command-invocation";
 
 /// A host that is not the box (D44: `agentspace-host-<project>`).
 const HOST_STACK: &str = "agentspace-host-agentspace";
-const BOX_STACK: &str = "agentbox";
+const SWIMCOACH_STACK: &str = "agentspace-host-swimcoach";
 
 fn cache_json(id: &str) -> Vec<u8> {
     format!(r#"{{"version":0,"instance_id":"{id}"}}"#).into_bytes()
@@ -35,7 +35,7 @@ fn no_output(stack: &str) -> String {
 
 #[test]
 fn the_rebuild_asks_for_the_stack_it_was_given() {
-    for stack in [HOST_STACK, BOX_STACK, "agentspace-host-other"] {
+    for stack in [HOST_STACK, SWIMCOACH_STACK, "agentspace-host-other"] {
         let sim = Sim::new(Mode::Person);
         sim.script(STACKS, vec![stack_with_id(stack, ID)]);
         assert_eq!(
@@ -53,16 +53,16 @@ fn the_rebuild_asks_for_the_stack_it_was_given() {
 }
 
 #[test]
-fn the_box_forms_ask_for_agentbox_as_before() {
+fn the_default_forms_ask_for_swimcoachs_host_stack() {
     let sim = Sim::new(Mode::Person);
-    sim.script(STACKS, vec![stack_with_id(BOX_STACK, ID)]);
+    sim.script(STACKS, vec![stack_with_id(SWIMCOACH_STACK, ID)]);
     assert_eq!(
         api::rebuild_cache(&sim.aws),
         Ok((ID.to_string(), cache_json(ID)))
     );
     assert_eq!(
         sim.calls()[0].text(),
-        "cloudformation describe-stacks --stack-name agentbox"
+        "cloudformation describe-stacks --stack-name agentspace-host-swimcoach"
     );
 }
 
@@ -80,7 +80,7 @@ fn a_stack_with_no_instance_id_output_fails_naming_the_stack_it_was_given() {
         sim.script(STACKS, vec![answer.clone()]);
         let failure = api::rebuild_cache_for(&sim.aws, HOST_STACK).unwrap_err();
         assert_eq!(failure.message, no_output(HOST_STACK), "{answer:?}");
-        assert!(!failure.message.contains(BOX_STACK), "{answer:?}");
+        assert!(!failure.message.contains(SWIMCOACH_STACK), "{answer:?}");
         assert_eq!(failure.caller, CallerFailure::CouldNotReach, "{answer:?}");
     }
 }
@@ -160,16 +160,16 @@ fn a_host_and_the_box_differ_only_in_the_stack_in_every_call_and_message() {
         let calls: Vec<String> = sim.calls().iter().map(|c| c.text()).collect();
         (calls, sim.person_lines(), sim.cache_writes())
     };
-    let (box_calls, box_lines, box_writes) = run(BOX_STACK);
+    let (box_calls, box_lines, box_writes) = run(SWIMCOACH_STACK);
     let (host_calls, host_lines, host_writes) = run(HOST_STACK);
     assert_eq!(box_lines, host_lines);
     assert_eq!(box_writes, host_writes);
     assert_eq!(box_calls.len(), host_calls.len());
     for (b, h) in box_calls.iter().zip(&host_calls) {
-        assert_eq!(&b.replace(BOX_STACK, HOST_STACK), h);
+        assert_eq!(&b.replace(SWIMCOACH_STACK, HOST_STACK), h);
     }
     // No call or line of the host's names the box's stack.
     for text in host_calls.iter().chain(&host_lines) {
-        assert!(!text.contains(BOX_STACK), "{text}");
+        assert!(!text.contains(SWIMCOACH_STACK), "{text}");
     }
 }

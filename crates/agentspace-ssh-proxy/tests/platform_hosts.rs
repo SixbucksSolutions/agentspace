@@ -281,7 +281,7 @@ fn amd_host(state: &str, id: Option<&str>) -> String {
     )
 }
 
-/// The registry: the box's record first, then these.
+/// The registry: the legacy record of the box first (D128), then these.
 fn registry(hosts: &[String]) -> String {
     let mut records = vec![box_record()];
     records.extend(hosts.iter().cloned());
@@ -555,11 +555,12 @@ fn a_lease_of_another_platform_with_no_ready_host_is_refused_with_no_tunnel() {
     }
 }
 
-/// Pin P13: the box fallback is `linux/arm64`'s alone. A `linux/arm64` lease whose project has no
-/// `ready` record on `linux/arm64` reaches the box, even when the project holds a `ready` host on
-/// another platform, which it MUST NOT reach.
+/// Pin P13 as D128 changed it: there is no box fallback on any platform. A `linux/arm64` lease whose
+/// project has no `ready` record on `linux/arm64` is refused as a lease of another platform is,
+/// even when the project holds a `ready` host on another platform, which it MUST NOT reach, and
+/// the legacy record of the box, which the registry still holds, is not reached either.
 #[test]
-fn the_box_fallback_is_linux_arm64s_alone() {
+fn there_is_no_box_fallback_on_any_platform() {
     let cases = [
         (
             "arm-no-record",
@@ -583,8 +584,9 @@ fn the_box_fallback_is_linux_arm64s_alone() {
             &reg,
             Some(lease_file(&[ready_lease(ARM_PREFIX, 2, "linux/arm64")])),
         );
+        let before = w.snapshot();
         let done = run(&w, &alias(ARM_PREFIX), false);
-        assert_reached(&w, &done, BOX_ID, name);
+        assert_refused(&w, &done, &before, &no_ready_host_line(ARM_PREFIX), name);
     }
 }
 

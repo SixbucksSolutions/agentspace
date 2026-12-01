@@ -484,13 +484,15 @@ fn a_lock_that_cannot_be_opened_is_never_taken_for_a_free_one() {
 /// that exists.
 #[test]
 fn the_try_creates_neither_the_agentspace_folder_nor_the_lock() {
-    let w = World::new();
+    // With no registry the pass holds no host and logs no line of its own (D128), so the run is the
+    // guard's `started` line alone.
+    let w = World::without_registry();
     no_leases(&w);
     w.guard.use_real_lock();
     assert!(!w.home.join(".agentspace").exists());
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0)]);
     assert!(
         !w.home.join(".agentspace").exists(),
         "The keeper made the .agentspace folder"

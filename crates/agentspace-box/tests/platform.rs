@@ -129,7 +129,7 @@ fn run_on(sim: &Sim, platform: &dyn HostPlatform) -> Result<String, Failure> {
         &sim.say,
         &*sim.clock,
         &cache(sim),
-        "agentbox",
+        "agentspace-host-swimcoach",
         platform,
     )
 }
@@ -145,7 +145,7 @@ fn both_linux_platforms_make_the_calls_and_say_the_lines_start_and_wait_does() {
         &reference.say,
         &*reference.clock,
         &cache(&reference),
-        "agentbox",
+        "agentspace-host-swimcoach",
     )
     .unwrap();
     assert_eq!(id, ID);

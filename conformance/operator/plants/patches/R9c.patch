@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-ssh-proxy/src/host.rs b/crates/agentspace-ssh-proxy/src/host.rs
+index 8448b62..6ee66d2 100644
+--- a/crates/agentspace-ssh-proxy/src/host.rs
++++ b/crates/agentspace-ssh-proxy/src/host.rs
+@@ -443,7 +443,7 @@ pub fn choose<'a>(
+         Some(Target::Host(_) | Target::Box) => host_for_keyed(hosts, key).ok_or_else(|| {
+             could_not_reach("agentspace: The host registry changed while it was read.".into())
+         }),
+-        None => Err(no_ready_host_refusal(alias)),
++        None => the_box(hosts).ok_or_else(|| no_ready_host_refusal(alias)),
+     }
+ }
+ 

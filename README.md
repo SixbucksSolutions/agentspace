@@ -27,11 +27,13 @@ installed programs ([Build](#build), [Install it](#install-it)).
 | Idle stop | On-host timer: powers off after 60 minutes with no session, no patch run and no CPU work (Terry: a lunch break shouldn't cost a reboot); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
 | Backstop | CloudWatch alarm: stops it after 24 hours averaging under 1% CPU once v0.08 is installed, 3 hours until then ([D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24)) |
 | Memory | Once E1.0-T00-S03 is installed and a host synced: the Amazon CloudWatch agent, one pinned version, sends memory to CloudWatch every 60 seconds, so the EC2 console's Monitoring tab shows it beside CPU, network and disk, which the hypervisor alone cannot see. A Linux host sends memory used, swap used and the root filesystem's use; a Windows host its committed memory in use and `C:`'s free space. About $0.30 a month per metric per host: about $0.90 for a Linux host and $0.60 for a Windows host ([D120](docs/decisions.md#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286); [Memory in the console](#memory-in-the-console)) |
-| Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as the CloudFormation stack `agentbox` |
+| Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host: `agentspace-host-<project>` on `linux/arm64`, swimcoach's included |
 
-**The AWS side keeps the project's first name, agentbox:** the stack, its resource names and its
-tags. A stack cannot be renamed without replacing the instance and its disk, so only the names
-people and agents use changed.
+**The box ends** ([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)):
+swimcoach's host becomes `agentspace-host-swimcoach`, an ordinary project host. A stack cannot be
+renamed, so the old `agentbox` stack is deleted once Terry's `scripts\retire-v10-box-record.ps1`
+has removed its record from `hosts.json` and added swimcoach's entry to `projects.json`. Until
+then, a registry that still holds the `agentbox` record keeps the box's behaviour below.
 
 ## Use it
 
@@ -44,6 +46,13 @@ the instance if it is stopped, waits until its boot-time patch run has finished,
 through Session Manager. The first connection after a stop takes under a minute, longer when a
 new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH connections can use
 the same host name.
+
+**This entry reaches the box alone, and only while `hosts.json` holds the box's `agentbox` record**
+([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)).
+Once Terry's `scripts\retire-v10-box-record.ps1` has removed that record, `agentspace-ssh-proxy.exe`
+with no argument refuses the connection, and swimcoach's host, `agentspace-host-swimcoach`, is
+reached through its stable alias, `ssh agentspace-project.swimcoach` (D118). The entry is Terry's
+to remove; agentspace never changes it.
 
 **Once v0.08 is installed, the box is guarded like every host** (D56; Terry, 2026-11-21): a
 connection through this entry holds no lease, so work done through it is done under a live
@@ -73,16 +82,19 @@ environment variable in a ProxyCommand
 A person builds and installs them as [Build](#build) and [Install it](#install-it) below say.
 
 ```bat
-agentspace-operator status
+agentspace-operator status -Host <project>
 agentspace-operator status -All
-agentspace-operator down
-agentspace-operator grow -GiB 2
-agentspace-operator sync
-agentspace-operator deploy
+agentspace-operator down -Host <project>
+agentspace-operator grow -Host <project> -GiB 2
+agentspace-operator sync -Host <project>
+agentspace-operator deploy -Host <project>
 agentspace-operator ca
 ```
 
 The commands are the operator's ([docs/operator.md, Command line](docs/operator.md#command-line)).
+Every command but `ca` and `guard` names its host with `-Host`, or every host with `-All` where
+`-All` applies; from v1.0-T04 none acts on the box by default
+([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)).
 `agentspace-operator` runs once the install folder is on the user's `PATH`, which is persistent
 configuration on Terry's laptop and so takes his yes ([Install it](#install-it), step 4). Until
 then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-operator.exe`.
@@ -643,9 +655,10 @@ Three things stop a host:
   <host name>` removes one host: its stack, and with it its instance and its root volume, then its
   record and its laptop files. **The volume, and everything on it, is gone for good**
   ([D104](docs/decisions.md#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun);
-  [operator.md, retire](docs/operator.md#retire)). It refuses the box and a host with a live lease
-  of its project on its platform. **An agent MUST NOT run it for any host but a test host without
-  Terry's yes for that host** (D104), and no agentspace program runs it.
+  [operator.md, retire](docs/operator.md#retire)). It refuses a host with a live lease of its
+  project on its platform, and from v1.0-T04 no longer refuses the box by its name (D128). **An
+  agent MUST NOT run it for any host but a test host without Terry's yes for that host** (D104),
+  and no agentspace program runs it.
 - **Each guard run sends every running host its lease horizon, or its launch time when that is
   later**, in short the latest `expires_at` among its project's live leases, which the host keeps
   until its next boot ([operator.md, guard](docs/operator.md#guard)). With the laptop off or
@@ -979,8 +992,9 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
 - **The push rides the alias the caller connected with** (card #0057). A lease alias's
   ProxyCommand runs `agentspace-ssh-proxy.exe <alias>`, which runs `up -Alias <alias>`, so the push
   uses that lease's key and certificate. Terry's `agentspace` entry has no argument and still
-  works: `agentspace-ssh-proxy.exe` runs `up` and the push goes over `agentspace`, as before. `sync` still pushes
-  over `agentspace`, as intended. The push's ssh runs with `BatchMode=yes`, so an alias that
+  works while `hosts.json` holds the box's record: `agentspace-ssh-proxy.exe` runs `up` and the
+  push goes over `agentspace`, as before, and `sync -Host swimcoach` pushes over `agentspace` for
+  the box. Every other host's push goes over its own alias, `agentspace-host.<project>` (D128). The push's ssh runs with `BatchMode=yes`, so an alias that
   resolves to an unknown host fails at once rather than waiting on a prompt.
 - **A send is recorded only once the box confirms it.** The box reads two lines, writes them to
   a temporary file, renames it over `bot.env` and sends back the file's SHA-256, which `up`

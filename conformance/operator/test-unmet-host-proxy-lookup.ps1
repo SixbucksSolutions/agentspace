@@ -5,18 +5,20 @@
 # the ProxyCommand", D49; "Which checks show it", the row for the ProxyCommand's host), run through
 # the test seam (docs/operator.md, "The test seam"). Story E0.07-T04-S02 (#0156). It shows, for each
 # kind of argument, which instance ID the stand-in `aws` is asked about and tunnelled to:
-#   - no argument: the box; `agentspace`: the box, since no lease alias is that;
+#   - no argument: the legacy record of the box (stack `agentbox`) while the registry holds it, and
+#     refused when it holds none (D128; ruling R2 of v1.0-T04); `agentspace`: refused, since no lease
+#     has that alias;
 #   - a host alias `agentspace-host.<project>`: that project's record, whatever its state (`ready`,
 #     `creating` or `failed`), `agentspace-host.swimcoach` included; a rest that is not a normalized
 #     project name, or a project with no record, fails as a failed `up` does in caller mode;
 #   - a lease alias: the record in the lease state file that is the alias's (the alias built from it, or a
 #     stored `ready` record's `ssh.host_alias`, exactly), then its project's host if that lease is
-#     `ready`; otherwise the box (a project whose host is not `ready`, a project with no record, an
-#     alias no lease has, a different case, no lease state file, a lease state file that cannot be read
-#     or is not valid for an argument that is not of lease alias form); from v0.11 the lease's expiry is
-#     checked, and a lease that has expired, and a lease-form argument while the lease state file cannot
-#     be read or is not valid, are refused with exit 1 and no tunnel (#0229, pin P21; #0237). The refusal's
-#     whole shape is test-unmet-proxy-not-ready.ps1's, and this file shows only that each is refused;
+#     `ready`; otherwise refused (a project whose host is not `ready`, a project with no record, an
+#     alias no lease has, a different case, no lease state file, and, for every argument form, a lease
+#     state file that cannot be read or is not valid: D128 ends the fall back to the box); the lease's
+#     expiry is checked, and a lease that has expired is refused too, with exit 1 and no tunnel (#0229,
+#     pin P21; #0237). The refusal's whole shape is test-unmet-proxy-not-ready.ps1's, and this file shows
+#     only that each is refused;
 #   - the ProxyCommand never writes the lease state file or takes its lock;
 #   - a host registry that is not valid fails the connection with the caller's line, for each kind of
 #     argument, and starts no tunnel.
@@ -100,23 +102,34 @@ try {
 
     # ---- Each argument and the instance it reaches ----
     $reach = @(
-      @{ N = 'no argument reaches the box (step 1)'; A = @(); Want = $HpIdBox },
-      @{ N = 'the argument agentspace matches no lease and reaches the box'; A = @('agentspace'); Want = $HpIdBox },
+      @{ N = 'no argument reaches the legacy record of the box, step 1 (plant R2b-legacy-read)'; A = @(); Want = $HpIdBox },
       @{ N = 'a host alias reaches that project''s host, agentspace-host.other'; A = @('agentspace-host.other'); Want = $HpIdOther },
       @{ N = 'a host alias reaches a host that is still creating, agentspace-host.third'; A = @('agentspace-host.third'); Want = $HpIdThird },
       @{ N = 'a host alias reaches a host that failed, agentspace-host.broken'; A = @('agentspace-host.broken'); Want = $HpIdFailed },
-      @{ N = 'agentspace-host.swimcoach reaches the box''s record'; A = @('agentspace-host.swimcoach'); Want = $HpIdBox },
-      @{ N = 'a lease alias of a ready host reaches that host'; A = @($aliasOther); Want = $HpIdOther },
-      @{ N = 'a lease alias of a host that is not ready reaches the box'; A = @($aliasThird); Want = $HpIdBox },
-      @{ N = 'a lease alias of a project with no host record reaches the box'; A = @($aliasGhost); Want = $HpIdBox },
-      @{ N = 'an alias no lease has reaches the box'; A = @('agentspace-nope-12345678'); Want = $HpIdBox },
-      @{ N = 'a lease alias in another case matches no lease (compared exactly) and reaches the box'; A = @($aliasOther.ToUpperInvariant()); Want = $HpIdBox }
+      @{ N = 'agentspace-host.swimcoach reaches swimcoach''s legacy record'; A = @('agentspace-host.swimcoach'); Want = $HpIdBox },
+      @{ N = 'a lease alias of a ready host reaches that host'; A = @($aliasOther); Want = $HpIdOther }
     )
     foreach ($c in $reach) {
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S $c.A
       $p = Get-HpReachedProblems $r $S $c.Want
       Write-HpProblems "${sec}: $($c.N)" $p
+    }
+
+    # D128 ends the fall back to the box (ruling R2 of v1.0-T04): each of these reached the box and is refused, with
+    # exit 1, no AWS call and no tunnel, and a line that says why.
+    $noLease = @('No lease has the alias', 'no connection was opened', 'agentspace lease list')
+    $refused = @(
+      @{ N = 'the argument agentspace matches no lease and is refused (plant R9b-no-lease-reaches-the-box)'; A = @('agentspace'); Words = $noLease },
+      @{ N = 'an alias no lease has is refused (plant R9b-no-lease-reaches-the-box)'; A = @('agentspace-nope-12345678'); Words = $noLease },
+      @{ N = 'a lease alias in another case matches no lease (compared exactly) and is refused (plant R9b-no-lease-reaches-the-box)'; A = @($aliasOther.ToUpperInvariant()); Words = $noLease },
+      @{ N = 'a lease alias of a host that is not ready is refused with no ready host on its platform (plant R9c-not-ready-reaches-the-box)'; A = @($aliasThird); Words = @('has no ready host on its platform', 'no connection was opened', $aliasThird) },
+      @{ N = 'a lease alias of a project with no host record is refused with no ready host on its platform (plant R9c-not-ready-reaches-the-box)'; A = @($aliasGhost); Words = @('has no ready host on its platform', 'no connection was opened', $aliasGhost) }
+    )
+    foreach ($c in $refused) {
+      Clear-HpLogs $h $S
+      $r = Invoke-HpProxy $h $S $c.A
+      Write-HpProblems "${sec}: $($c.N)" (Get-LkRefusedProblems $r $S $c.Words)
     }
 
     # From v0.11 the lease's expiry is checked: a ready lease past its expires_at is expired, and refused.
@@ -159,7 +172,7 @@ try {
       Write-HpProblems "${sec}: A lease state file that $($c.N) refuses a lease alias, whatever the file names: exit 1, the lease records could not be read, no tunnel (P21)" (Get-LkRefusedProblems $r $S @('records could not be read', 'no connection was opened'))
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S @('agentspace')
-      Write-HpProblems "${sec}: A lease state file that $($c.N) still sends an argument that is not of lease alias form, agentspace, to the box (the box's ID)" (Get-HpReachedProblems $r $S $HpIdBox)
+      Write-HpProblems "${sec}: A lease state file that $($c.N) refuses an argument that is not of lease alias form too, agentspace: the lease records could not be read, no tunnel (D128)" (Get-LkRefusedProblems $r $S @('records could not be read', 'no connection was opened'))
     }
     Remove-HpPath $h $leasesPath
     New-Item -ItemType Directory -Path (Assert-ConformancePath -ConformanceHome $h -Path $leasesPath) | Out-Null
@@ -168,13 +181,13 @@ try {
     Write-HpProblems "${sec}: A folder at the lease state file's path refuses a lease alias: exit 1, the lease records could not be read, no tunnel (P21)" (Get-LkRefusedProblems $r $S @('records could not be read', 'no connection was opened'))
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @('agentspace')
-    Write-HpProblems "${sec}: A folder at the lease state file's path still sends an argument that is not of lease alias form, agentspace, to the box" (Get-HpReachedProblems $r $S $HpIdBox)
+    Write-HpProblems "${sec}: A folder at the lease state file's path refuses an argument that is not of lease alias form too, agentspace: the lease records could not be read, no tunnel (D128)" (Get-LkRefusedProblems $r $S @('records could not be read', 'no connection was opened'))
     Remove-HpPath $h $leasesPath
 
-    # No lease state file at all reads as the box (and, with a host alias, still finds the host).
+    # No lease state file at all: no lease has the alias, so it is refused (and a host alias still finds the host).
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @($aliasOther)
-    Write-HpProblems "${sec}: No lease state file reads as the box for a lease alias (a missing file is not refused)" (Get-HpReachedProblems $r $S $HpIdBox)
+    Write-HpProblems "${sec}: No lease state file means no lease has the alias: a lease alias is refused (plant R9b-no-lease-reaches-the-box)" (Get-LkRefusedProblems $r $S $noLease)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @('agentspace-host.other')
     Write-HpProblems "${sec}: No lease state file does not stop a host alias from reaching its host" (Get-HpReachedProblems $r $S $HpIdOther)
@@ -190,9 +203,9 @@ try {
     Write-HpProblems "${sec}: With AGENTSPACE_DIAGNOSTIC set, a lease state file that is not valid is named on stderr before the refusal of a lease alias, whose line is the last (P21)" $p
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @('agentspace') -Extra @{ AGENTSPACE_DIAGNOSTIC = '1' }
-    $p = Get-HpReachedProblems $r $S $HpIdBox
+    $p = Get-LkRefusedProblems $r $S @('records could not be read', 'no connection was opened')
     if ($r.Stderr -notmatch 'leases\.json') { $p.Add('With AGENTSPACE_DIAGNOSTIC set, stderr names no line about the lease state file') }
-    Write-HpProblems "${sec}: With AGENTSPACE_DIAGNOSTIC set, a lease state file that is not valid is named on stderr, and an argument that is not of lease alias form still reaches the box" $p
+    Write-HpProblems "${sec}: With AGENTSPACE_DIAGNOSTIC set, a lease state file that is not valid is named on stderr, and an argument that is not of lease alias form is refused too (D128)" $p
     Remove-HpPath $h $leasesPath
     Set-HpLeases $h $validLeases
 
@@ -201,7 +214,8 @@ try {
     $badRegistries = @(
       @{ N = 'is not JSON'; Text = 'this is not json' },
       @{ N = 'has version 1'; Text = '{"version":1,"hosts":[' + $e + ']}' },
-      @{ N = 'holds no record whose stack is agentbox'; Text = '{"version":0,"hosts":[' + (New-HpHostRecord 'other' 'ready' $HpIdOther) + ']}' },
+      @{ N = 'holds a record whose stack is agentbox that is not swimcoach''s'; Text = '{"version":0,"hosts":[{"project":"other","stack":"agentbox","state":"ready"}]}'
+        Why = 'a record with the stack agentbox is not swimcoach''s linux/arm64 host'; Plant = 'R2c-legacy-limited' },
       @{ N = 'holds two records for one project'; Text = '{"version":0,"hosts":[' + $e + ',' + (New-HpHostRecord 'other' 'ready' $HpIdOther) + ',' + (New-HpHostRecord 'other' 'creating') + ']}' },
       @{ N = 'holds a record whose stack names another project'; Text = '{"version":0,"hosts":[' + $e + ',{"project":"other","stack":"agentspace-host-third","state":"ready"}]}' },
       @{ N = 'holds an instance ID that does not match its pattern'; Text = '{"version":0,"hosts":[' + $e.Replace($HpIdBox, 'i-XYZ') + ']}' }
@@ -212,6 +226,24 @@ try {
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S @()
       Write-HpProblems "${regSec}: A host registry that $($c.N) fails the connection with the caller's line, exit 1, no tunnel (no argument)" (Get-HpRefusedProblems $r $S)
+      if ($c.Why) {
+        # The caller's line alone does not say why: a registry read as valid can fail the connection
+        # too, later. AGENTSPACE_DIAGNOSTIC shows the registry's own refusal, which is rule 3's.
+        Clear-HpLogs $h $S
+        $r = Invoke-HpProxy $h $S @() -Extra @{ AGENTSPACE_DIAGNOSTIC = '1' }
+        $p = New-HpProblems
+        if ($r.TimedOut) { $p.Add('It timed out') }
+        else {
+          if ($r.ExitCode -ne 1) { $p.Add("Exit $($r.ExitCode), not 1") }
+          $a = Get-HpAsked $S
+          if ($a.Raw.Count -gt 0) { $p.Add('The stand-in aws was called, so the registry was read as valid') }
+          if ($a.Tunnels.Count -gt 0) { $p.Add('A tunnel was started') }
+          $lines = @($r.Stderr -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+          $want = @($lines | Where-Object { $_.StartsWith('agentspace: The host registry ', [StringComparison]::Ordinal) -and $_.EndsWith(" cannot be read: $($c.Why).", [StringComparison]::Ordinal) })
+          if ($want.Count -ne 1) { $p.Add("With AGENTSPACE_DIAGNOSTIC set, stderr does not hold the registry's refusal, '$($c.Why)', once") }
+        }
+        Write-HpProblems "${regSec}: A host registry that $($c.N) is refused as not valid, and AGENTSPACE_DIAGNOSTIC shows rule 3's reason, with no AWS call and no tunnel (no argument) (plant $($c.Plant))" $p
+      }
     }
     Remove-HpPath $h (Get-HpRegistryPath $h)
     Set-HpFile $h (Get-HpRegistryPath $h) "this is not json`n"
@@ -226,6 +258,33 @@ try {
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @()
     Write-HpProblems "${regSec}: A folder at the host registry's path fails the connection, exit 1, no tunnel" (Get-HpRefusedProblems $r $S)
+    Remove-HpPath $h (Get-HpRegistryPath $h)
+
+    # ---- A registry with no legacy record, and no registry at all: no argument reaches no host (D128) ----
+    $noArgument = @('No host or lease alias was given', 'no connection was opened')
+    Set-HpRegistry $h @((New-HpHostRecord 'other' 'ready' $HpIdOther))
+    Clear-HpLogs $h $S
+    $r = Invoke-HpProxy $h $S @()
+    Write-HpProblems "${regSec}: A valid registry with no legacy record of the box refuses no argument: no host or lease alias was given, no tunnel (plant R9a-no-argument-reaches-a-host)" (Get-LkRefusedProblems $r $S $noArgument)
+    Clear-HpLogs $h $S
+    $r = Invoke-HpProxy $h $S @('agentspace-host.other')
+    Write-HpProblems "${regSec}: A valid registry with no legacy record still finds a host by its host alias" (Get-HpReachedProblems $r $S $HpIdOther)
+    Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox).Replace('"stack":"agentbox"', '"stack":"agentspace-host-swimcoach"'))
+    Clear-HpLogs $h $S
+    $r = Invoke-HpProxy $h $S @()
+    # R4 cannot reach this case: the record's stack is written here, and the ProxyCommand never adds a
+    # record nor derives a linux/arm64 stack to check one (rule 2 reads the stack's prefix). What it
+    # holds is that no argument reaches no host but the legacy one: R9a's line.
+    Write-HpProblems "${regSec}: swimcoach's ordinary record is no box: no argument is refused, though the record is ready (plant R9a-no-argument-reaches-a-host)" (Get-LkRefusedProblems $r $S $noArgument)
+    Clear-HpLogs $h $S
+    $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')
+    Write-HpProblems "${regSec}: swimcoach's ordinary record is reached by agentspace-host.swimcoach like any host's" (Get-HpReachedProblems $r $S $HpIdBox)
+    Remove-HpPath $h (Get-HpRegistryPath $h)
+    Clear-HpLogs $h $S
+    $r = Invoke-HpProxy $h $S @()
+    $p = Get-LkRefusedProblems $r $S $noArgument
+    if (Test-Path -LiteralPath (Get-HpRegistryPath $h)) { $p.Add('hosts.json was made by the connection') }
+    Write-HpProblems "${regSec}: A missing registry reads as no records: no argument is refused, no tunnel, and no registry is made (plant R3-missing-file-is-empty)" $p
     Remove-HpPath $h (Get-HpRegistryPath $h)
     # The registry is never read as missing and never repaired.
     $p = New-HpProblems

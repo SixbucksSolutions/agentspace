@@ -27,7 +27,7 @@
 use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
-use crate::hosts::box_key;
+use crate::hosts::is_box_key;
 use crate::log::{Logger, pass_line};
 use crate::pass::{Action, PassContext, Tracking, run_pass_hosts};
 use agentspace_hosts::HostKey;
@@ -72,12 +72,15 @@ struct HostState {
 }
 
 /// The keeper's state. A host is keyed by its project and its platform (D91), the box by
-/// [`box_key`].
+/// [`crate::hosts::box_key`] while the registry holds its record (D128).
 struct State {
     hosts: HashMap<HostKey, HostState>,
-    /// The hosts of the keeper's last pass, or the box alone before its first pass (keeper.md, The
-    /// keeper's wait).
+    /// The hosts of the keeper's last pass, or none before its first pass (keeper.md, The keeper's
+    /// wait; D128).
     keeper_hosts: Vec<HostKey>,
+    /// Whether the registry of the keeper's last pass that took its turns held the box's record,
+    /// the one whose stack is `agentbox` (D128); `false` before its first.
+    has_box: bool,
     /// The monotonic time at the end of the keeper's last attempt of the guard's start, `None`
     /// before its first, so a new keeper's first iteration starts the guard (keeper.md, When the
     /// keeper starts it).
@@ -254,7 +257,7 @@ fn hold_off(
         Word::Grace => "grace",
         Word::Backoff => "backoff",
     };
-    let host = if key.is_box() {
+    let host = if is_box_key(key, state.has_box) {
         String::new()
     } else {
         format!(" host={}", key.host_name())
@@ -353,7 +356,8 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
 
     let mut state = State {
         hosts: HashMap::new(),
-        keeper_hosts: vec![box_key()],
+        keeper_hosts: Vec::new(),
+        has_box: false,
         guard_last: None,
     };
     let mut passes: u32 = 0;
@@ -410,6 +414,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                 // its turns) leaves the keeper's hosts those of the pass before it.
                 if let Some(hosts) = passed.hosts {
                     state.keeper_hosts = hosts;
+                    state.has_box = passed.has_box;
                 }
                 for turn in passed.turns {
                     let host = state.host(&turn.host);
@@ -634,7 +639,7 @@ fn look_order(state: &State) -> Vec<HostKey> {
         .collect();
     rest.sort_by_key(HostKey::host_name);
     keys.extend(rest);
-    if let Some(i) = keys.iter().position(HostKey::is_box) {
+    if let Some(i) = keys.iter().position(|k| is_box_key(k, state.has_box)) {
         let boxed = keys.remove(i);
         keys.insert(0, boxed);
     }

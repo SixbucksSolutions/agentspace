@@ -97,10 +97,11 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
     & $setupAll
     Hide-Ca
   }
-  Test-HostCase "${s}: status -All of a missing registry reports the box's record alone, reading its instance ID from the agentbox stack" @('status', '-All') @{
-    Exit = 0; Stderr = (Join-Lines @((Get-HostLine 'swimcoach' 'ready'), (Get-StatusLines $idBox).TrimEnd("`n"), $leasesMissing))
-    Calls = @((Get-CallStack 'agentbox'), (Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox))
-    Check = { param($run, $started) & $registryIs @((New-BoxRecord $script:IdBox -NoInstanceType)) 'the box''s record holding the instance ID' } } -Setup {
+  # A missing file reads as a registry with no records (D128, which ends D45's seed): -All acts on no
+  # host, prints no line and exits 0, makes no AWS call, and writes no registry.
+  Test-HostCase "${s}: status -All of a missing registry acts on no host: no host line is printed, only the lease state file's message, no AWS call is made, exit 0, and no registry is written (plant R3-missing-file-is-empty)" @('status', '-All') @{
+    Exit = 0; Stderr = (Join-Lines @($leasesMissing)); Calls = @()
+    Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written' }; $run.Stdout } } -Setup {
     Remove-HomePath $fx.HostsFile
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox) @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox)) })
   }
@@ -177,10 +178,9 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
     & $setupAll
     Hide-Ca
   }
-  Test-HostCase "${s}: down -All of a missing registry stops the box alone, reading its instance ID from the agentbox stack and writing the box's record" @('down', '-All') @{
-    Exit = 0; Stderr = (Join-Lines @((Get-HostLine 'swimcoach' 'ready'), "Stopping $idBox."))
-    Calls = @((Get-CallStack 'agentbox'), (Get-CallStop $idBox))
-    Check = { param($run, $started) & $registryIs @((New-BoxRecord $script:IdBox -NoInstanceType)) 'the box''s record holding the instance ID' } } -Setup {
+  Test-HostCase "${s}: down -All of a missing registry acts on no host: nothing is printed, no AWS call is made, exit 0, and no registry is written (plant R3-missing-file-is-empty)" @('down', '-All') @{
+    Exit = 0; Stderr = ''; Calls = @()
+    Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written' }; $run.Stdout } } -Setup {
     Remove-HomePath $fx.HostsFile
     Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox)) }
   }

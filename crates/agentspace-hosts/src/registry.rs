@@ -81,33 +81,19 @@ fn lock_waiting(home: &Path, wait: Duration) -> Result<HostsLock, HostsError> {
 /// Reads `<home>\.agentspace\hosts.json`, sharing read, write and delete, so that it never blocks a
 /// writer's rename and sees the old file or the new one. It takes no lock and writes nothing.
 ///
-/// A missing file, and a missing `.agentspace`, read as the seed: the box's record alone, **with no
-/// `instance_type`**. Only a missing file does. Something at the path that is not a file, a file
-/// that cannot be opened or read, and a file that is not valid are each an error, never a missing
-/// file (docs/state.md).
+/// A missing file, and a missing `.agentspace`, read as a registry with no records,
+/// `{"version":0,"hosts":[]}` (D128, which ends D45's seed). Only a missing file does, and reading
+/// never creates it. Something at the path that is not a file, a file that cannot be opened or
+/// read, and a file that is not valid are each an error, never a missing file (docs/state.md).
 ///
-/// **This is the read a change starts from**: a writer that finds no file starts from the seed
-/// document, makes its change and writes the whole document, and the record it writes MUST NOT
-/// hold the `m9g.xlarge` that a missing file implies on a read (docs/state.md, "The seed"; pin
-/// P31). A reader that places a lease by a host's `instance_type` calls `read_for_placing`.
+/// **This is the read a change starts from**: a writer that finds no file starts from that empty
+/// document, makes its change and writes the whole document (docs/state.md, "A missing file").
 pub fn read(home: &Path) -> Result<Hosts, HostsError> {
-    Ok(load(home)?.unwrap_or_else(Hosts::seed))
-}
-
-/// Reads the registry as a reader that places a lease reads it (docs/state.md, "The seed"; pin
-/// P2c): as `read` does, but a missing file reads as the seed's one record **holding
-/// `instance_type` `m9g.xlarge`**, D65's `m`. It takes no lock and writes nothing, and reading never
-/// creates the file. A file that exists is read as it is, so a record with no `instance_type`
-/// stays without one. The result MUST NOT be the start of a write, since the implied type is no
-/// reading of the stack and is never written (pin P31): a writer calls `read`, or one of
-/// `set_instance_type` and `set_instance`.
-pub fn read_for_placing(home: &Path) -> Result<Hosts, HostsError> {
-    Ok(load(home)?.unwrap_or_else(Hosts::implied))
+    Ok(load(home)?.unwrap_or_default())
 }
 
 /// The registry as the disk holds it: `None` when there is no file, which only a missing file
-/// gives, and no default of any kind. `read` and `read_for_placing` choose what a missing file
-/// reads as, and a writer never gets the implied type from here.
+/// gives. `read` reads that as a registry with no records.
 fn load(home: &Path) -> Result<Option<Hosts>, HostsError> {
     if folder::is_blocked(&agentspace_dir(home)) {
         return Err(HostsError::Unreadable(Failure::FolderIsAFile));
@@ -137,7 +123,7 @@ fn load(home: &Path) -> Result<Option<Hosts>, HostsError> {
 ///
 /// The writer MUST hold the lock from before it read the file until after this returns, and MUST
 /// change only the record or records its change is about (docs/state.md): a caller that found no
-/// file starts from `Hosts::seed()`, which `read` gives, and never from `Hosts::implied()`.
+/// file starts from the registry with no records, which `read` gives.
 pub fn write(home: &Path, hosts: &Hosts, _held: &HostsLock) -> Result<(), HostsError> {
     let bytes =
         serialize(hosts).map_err(|why| HostsError::Unwritable(Failure::ChangeNotValid(why)))?;
@@ -159,12 +145,10 @@ pub fn write(home: &Path, hosts: &Hosts, _held: &HostsLock) -> Result<(), HostsE
 /// does and releases the lock after the rename, so it never holds the lock across a call to AWS.
 ///
 /// `None` is step 1 of a run's deploy step and of a person's `deploy -InstanceType`: the type is
-/// removed before the stack changes. **With no file it writes the file**: a writer starts from the
-/// seed document, whose record has no `instance_type`, so removing the type that the implied record
-/// holds on a read writes the seed's record, and no `instance_type` is ever written from the
-/// implied default (pins P2c, P11 and P31). With a file whose record already holds the value,
-/// nothing is written. A project with no record fails with `Unwritable(NoSuchRecord)` and nothing
-/// is written, since no operator command adds a record; a `project` that is not normalized is
+/// removed before the stack changes. With a file whose record already holds the value, nothing is
+/// written. A project with no record, which every project is when there is no file (D128), fails
+/// with `Unwritable(NoSuchRecord)` and nothing is written, since no operator command adds a record;
+/// a `project` that is not normalized is
 /// `BadProject`; and a type that does not match the member's form is refused as every invalid
 /// change is, with nothing written.
 pub fn set_instance_type(
@@ -201,8 +185,7 @@ pub fn set_instance_type_keyed(
 ///   and the record left with no type.
 ///
 /// The rules for a missing file, a project with no record and an invalid value are
-/// `set_instance_type`'s. **It writes no `instance_type` it was not given**: with no file the
-/// seed's record is written with what the call sets, and the implied `m9g.xlarge` never.
+/// `set_instance_type`'s. It writes no `instance_type` it was not given.
 pub fn set_instance(
     home: &Path,
     project: &str,
@@ -240,9 +223,9 @@ pub fn set_instance_keyed(
 /// document as `write` does, releasing the lock after the rename, as `set_instance_type` does.
 ///
 /// It is the only call that writes the member: the writes that set `last_attempt_at` remove it in
-/// their own write (pin P24), and no other writer adds, changes or removes it. With no file it
-/// writes the file, starting from the seed document and never the implied record (pin P31). With a
-/// file whose record already holds `at`, nothing is written. A project with no record fails with
+/// their own write (pin P24), and no other writer adds, changes or removes it. With a file whose
+/// record already holds `at`, nothing is written. A project with no record, which every project is
+/// when there is no file (D128), fails with
 /// `Unwritable(NoSuchRecord)` and nothing is written; a `project` that is not normalized is
 /// `BadProject`; and an `at` that is not the contract's time form, or names no real instant, is
 /// refused as every invalid change is (`Unwritable(ChangeNotValid)`), with nothing written.
@@ -262,10 +245,10 @@ pub fn set_last_success_at_keyed(home: &Path, key: &HostKey, at: &str) -> Result
 }
 
 /// The change every setter makes: take the lock, re-read the file under it, apply `change` to the
-/// one record of the host `key`, and write. The start is the file, or with no file the seed
-/// document and never the implied record, and a missing file is always written, since the change
-/// is then a first change (docs/state.md, "The seed"). A file that exists and does not change is
-/// left alone. The record's `platform` member is kept exactly as it was read: no change touches it,
+/// one record of the host `key`, and write. The start is the file, or with no file the registry
+/// with no records, in which no key has a record, so a setter given no file writes nothing and
+/// fails with `Unwritable(NoSuchRecord)` (D128). A file that exists and does not change is left
+/// alone. The record's `platform` member is kept exactly as it was read: no change touches it,
 /// since it is half of the record's key (pin P16).
 fn change_record(
     home: &Path,
@@ -279,7 +262,7 @@ fn change_record(
     let held = lock_waiting(home, wait)?;
     let found = load(home)?;
     let file_existed = found.is_some();
-    let mut hosts = found.unwrap_or_else(Hosts::seed);
+    let mut hosts = found.unwrap_or_default();
     let before = hosts.clone();
     let record = hosts
         .hosts
@@ -304,6 +287,22 @@ mod tests {
 
     fn home() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+    fn legacy() -> Hosts {
+        Hosts {
+            hosts: vec![Host {
+                last_success_at: None,
+                platform: None,
+                project: "swimcoach".to_string(),
+                stack: "agentbox".to_string(),
+                state: HostState::Ready,
+                instance_id: None,
+                instance_type: None,
+                last_attempt_at: None,
+            }],
+        }
     }
 
     #[test]
@@ -398,7 +397,7 @@ mod tests {
     }
 
     fn added() -> Hosts {
-        let mut h = Hosts::seed();
+        let mut h = legacy();
         h.hosts.push(Host {
             last_success_at: None,
             platform: None,
@@ -420,17 +419,19 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_or_folder_reads_as_the_seed_and_nothing_is_written() {
+    fn a_missing_file_or_folder_reads_as_no_records_and_nothing_is_written() {
+        // D128: a missing file reads as `{"version":0,"hosts":[]}`, never the box.
         let t = home();
-        assert_eq!(read(t.path()).unwrap(), Hosts::seed());
+        assert_eq!(read(t.path()).unwrap(), Hosts::default());
+        assert!(read(t.path()).unwrap().hosts.is_empty());
         assert!(!agentspace_dir(t.path()).exists());
         fs::create_dir_all(agentspace_dir(t.path())).unwrap();
-        assert_eq!(read(t.path()).unwrap(), Hosts::seed());
+        assert_eq!(read(t.path()).unwrap(), Hosts::default());
         assert!(leftovers(t.path()).is_empty());
     }
 
     #[test]
-    fn the_first_change_writes_the_seed_with_it_and_a_second_read_sees_the_change() {
+    fn the_first_change_writes_the_empty_document_with_it_and_a_second_read_sees_the_change() {
         let t = home();
         let held = lock(t.path()).unwrap();
         let mut hosts = read(t.path()).unwrap();
@@ -438,8 +439,8 @@ mod tests {
         write(t.path(), &hosts, &held).unwrap();
         drop(held);
         let read_back = read(t.path()).unwrap();
-        assert_eq!(read_back, added());
-        assert_eq!(read_back.hosts[0].project, "swimcoach");
+        assert_eq!(read_back.hosts.len(), 1);
+        assert_eq!(read_back.hosts[0], added().hosts[1]);
         let mut names = leftovers(t.path());
         names.sort();
         assert_eq!(
@@ -448,7 +449,8 @@ mod tests {
             "No temporary file is left"
         );
         let bytes = fs::read(hosts_path(t.path())).unwrap();
-        assert_eq!(bytes, serialize(&added()).unwrap());
+        assert_eq!(bytes, serialize(&read_back).unwrap());
+        assert!(!String::from_utf8(bytes).unwrap().contains("agentbox"));
     }
 
     #[test]
@@ -467,10 +469,17 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_not_valid_is_an_error_never_the_seed() {
+    fn a_file_that_is_not_valid_is_an_error_never_a_missing_file() {
         let t = home();
         fs::create_dir_all(agentspace_dir(t.path())).unwrap();
+        // A file with no records is valid (D128).
         fs::write(hosts_path(t.path()), b"{\"version\":0,\"hosts\":[]}").unwrap();
+        assert_eq!(read(t.path()).unwrap(), Hosts::default());
+        fs::write(
+            hosts_path(t.path()),
+            b"{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}",
+        )
+        .unwrap();
         assert_eq!(
             read(t.path()),
             Err(HostsError::NotValid(Invalid::BoxRecord))
@@ -488,11 +497,11 @@ mod tests {
             b"\xEF\xBB\xBF{\n  \"version\": 0,\n  \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"} ]\n}\r\n",
         )
         .unwrap();
-        assert_eq!(read(t.path()).unwrap(), Hosts::seed());
+        assert_eq!(read(t.path()).unwrap(), legacy());
     }
 
     #[test]
-    fn a_folder_at_the_registry_is_not_valid_and_is_neither_seeded_nor_replaced() {
+    fn a_folder_at_the_registry_is_not_valid_and_is_neither_read_as_missing_nor_replaced() {
         let t = home();
         fs::create_dir_all(hosts_path(t.path())).unwrap();
         assert_eq!(
@@ -581,79 +590,20 @@ mod tests {
         assert_eq!(read(t.path()).unwrap(), added());
     }
 
-    // The default of a missing file (docs/state.md, "The seed"; pins P2c and P31).
-
     #[test]
-    fn a_missing_file_reads_for_placing_as_the_seed_holding_the_default_type_and_writes_nothing() {
-        let t = home();
-        let hosts = read_for_placing(t.path()).unwrap();
-        assert_eq!(hosts, Hosts::implied());
-        assert_eq!(hosts.hosts.len(), 1);
-        assert_eq!(hosts.hosts[0].project, "swimcoach");
-        assert_eq!(hosts.hosts[0].instance_type.as_deref(), Some("m9g.xlarge"));
-        assert!(
-            !agentspace_dir(t.path()).exists(),
-            "Reading creates nothing"
-        );
-        // A missing `.agentspace` made, and a missing file in it, read the same, and make no file.
-        fs::create_dir_all(agentspace_dir(t.path())).unwrap();
-        assert_eq!(read_for_placing(t.path()).unwrap(), Hosts::implied());
-        assert!(leftovers(t.path()).is_empty());
-    }
-
-    #[test]
-    fn the_read_a_change_starts_from_never_holds_the_implied_type() {
-        let t = home();
-        let hosts = read(t.path()).unwrap();
-        assert_eq!(hosts, Hosts::seed());
-        assert_eq!(hosts.hosts[0].instance_type, None);
-        // The one difference between the two reads of a missing file is that member.
-        let mut implied = read_for_placing(t.path()).unwrap();
-        implied.hosts[0].instance_type = None;
-        assert_eq!(implied, hosts);
-    }
-
-    #[test]
-    fn a_file_that_exists_reads_for_placing_as_it_is() {
+    fn a_file_that_exists_is_read_as_it_is() {
         let t = home();
         let held = lock(t.path()).unwrap();
-        write(t.path(), &Hosts::seed(), &held).unwrap();
-        // The seed's own record has no type, and a file that exists keeps it without one.
-        assert_eq!(read_for_placing(t.path()).unwrap(), Hosts::seed());
+        write(t.path(), &legacy(), &held).unwrap();
+        // The legacy record is read as written, with no type.
+        assert_eq!(read(t.path()).unwrap(), legacy());
         let mut typed = added();
         typed.hosts[1].instance_type = Some("m9g.2xlarge".to_string());
         write(t.path(), &typed, &held).unwrap();
-        assert_eq!(read_for_placing(t.path()).unwrap(), typed);
         assert_eq!(read(t.path()).unwrap(), typed);
     }
 
-    #[test]
-    fn read_for_placing_fails_as_read_does() {
-        let t = home();
-        fs::create_dir_all(agentspace_dir(t.path())).unwrap();
-        fs::write(hosts_path(t.path()), b"{\"version\":0,\"hosts\":[]}").unwrap();
-        assert_eq!(
-            read_for_placing(t.path()),
-            Err(HostsError::NotValid(Invalid::BoxRecord))
-        );
-        let t = home();
-        fs::create_dir_all(hosts_path(t.path())).unwrap();
-        assert_eq!(
-            read_for_placing(t.path()),
-            Err(HostsError::Unreadable(Failure::NotAFile))
-        );
-        let t = home();
-        fs::write(agentspace_dir(t.path()), b"x").unwrap();
-        assert_eq!(
-            read_for_placing(t.path()),
-            Err(HostsError::Unreadable(Failure::FolderIsAFile))
-        );
-    }
-
     // The setters (docs/state.md, "The instance type"; pins P11, P26, P30 and P31).
-
-    const SEED_BYTES: &[u8] =
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
 
     fn registry_of(t: &tempfile::TempDir, hosts: &Hosts) {
         let held = lock(t.path()).unwrap();
@@ -665,62 +615,36 @@ mod tests {
     }
 
     #[test]
-    fn removing_the_type_with_no_file_writes_the_seed_document_without_one() {
-        let t = home();
-        set_instance_type(t.path(), "swimcoach", None).unwrap();
-        // The file is made, though the implied record held a type and the seed's holds none.
-        assert_eq!(bytes_of(&t), SEED_BYTES);
-        assert!(
-            !String::from_utf8(bytes_of(&t))
-                .unwrap()
-                .contains("instance_type")
-        );
-        let mut names = leftovers(t.path());
-        names.sort();
-        assert_eq!(names, ["hosts.json", "hosts.lock"]);
-        // The default is read no more from it: the file now says the box has no type.
-        assert_eq!(read_for_placing(t.path()).unwrap(), Hosts::seed());
-    }
-
-    #[test]
-    fn no_setter_writes_the_default_from_a_missing_file() {
-        // The same writers, given a missing file, write the seed's record with what they were
-        // given, and `m9g.xlarge` only when they were given it.
-        let t = home();
-        set_instance(t.path(), "swimcoach", Some("i-0123456789abcdef0"), None).unwrap();
-        let text = String::from_utf8(bytes_of(&t)).unwrap();
-        assert!(text.contains("\"instance_id\":\"i-0123456789abcdef0\""));
-        assert!(!text.contains("instance_type"), "{text}");
-        assert!(!text.contains("m9g.xlarge"), "{text}");
-        let t = home();
-        set_instance(t.path(), "swimcoach", None, None).unwrap();
-        assert_eq!(bytes_of(&t), SEED_BYTES);
-        let t = home();
-        set_instance_type(t.path(), "swimcoach", Some("m9g.2xlarge")).unwrap();
-        let hosts = read(t.path()).unwrap();
-        assert_eq!(hosts.hosts[0].instance_type.as_deref(), Some("m9g.2xlarge"));
-    }
-
-    #[test]
-    fn a_change_to_another_member_with_no_file_starts_from_the_seed_and_never_the_implied_type() {
-        // The setters above overwrite `instance_type` whatever they start from, so they cannot
-        // show where a change starts. A change that leaves the member alone can: it writes the
-        // record as it started, which MUST be the seed's, with no type (pin P31).
-        let t = home();
-        change_record(t.path(), &HostKey::linux_arm64("swimcoach"), short(), |h| {
-            h.last_attempt_at = Some("2026-11-20T19:05:42Z".to_string());
-        })
-        .unwrap();
-        let text = String::from_utf8(bytes_of(&t)).unwrap();
-        assert!(text.contains("\"last_attempt_at\":\"2026-11-20T19:05:42Z\""));
-        assert!(!text.contains("instance_type"), "{text}");
-        assert!(!text.contains("m9g.xlarge"), "{text}");
-        assert_eq!(read(t.path()).unwrap().hosts[0].instance_type, None);
+    fn no_setter_writes_a_file_from_a_missing_one() {
+        // D128: with no file no project has a record, swimcoach's included, so every setter fails
+        // with no record and makes no file.
+        for project in ["swimcoach", "agentspace"] {
+            let t = home();
+            assert_eq!(
+                set_instance_type(t.path(), project, None),
+                Err(HostsError::Unwritable(Failure::NoSuchRecord))
+            );
+            assert_eq!(
+                set_instance(t.path(), project, Some("i-0123456789abcdef0"), None),
+                Err(HostsError::Unwritable(Failure::NoSuchRecord))
+            );
+            assert_eq!(
+                set_last_success_at(t.path(), project, "2026-11-24T19:07:00Z"),
+                Err(HostsError::Unwritable(Failure::NoSuchRecord))
+            );
+            assert_eq!(
+                change_record(t.path(), &HostKey::linux_arm64(project), short(), |h| {
+                    h.last_attempt_at = Some("2026-11-20T19:05:42Z".to_string());
+                }),
+                Err(HostsError::Unwritable(Failure::NoSuchRecord))
+            );
+            assert!(!hosts_path(t.path()).exists());
+        }
     }
 
     #[test]
     fn a_project_with_no_record_fails_and_writes_nothing() {
-        // With no file: the seed holds the box's record alone.
+        // With no file: no project has a record.
         let t = home();
         assert_eq!(
             set_instance_type(t.path(), "agentspace", Some("m9g.large")),
@@ -733,7 +657,7 @@ mod tests {
         assert!(!hosts_path(t.path()).exists());
         // With a file: the bytes stay as they were.
         let t = home();
-        registry_of(&t, &Hosts::seed());
+        registry_of(&t, &legacy());
         let before = bytes_of(&t);
         assert_eq!(
             set_instance_type(t.path(), "agentspace", None),
@@ -778,7 +702,7 @@ mod tests {
         set_instance_type(t.path(), "agentspace", None).unwrap();
         assert_eq!(bytes_of(&t), serialize(&two).unwrap());
         // The box's record, and its place, were never touched.
-        assert_eq!(read(t.path()).unwrap().hosts[0], Hosts::seed().hosts[0]);
+        assert_eq!(read(t.path()).unwrap().hosts[0], legacy().hosts[0]);
     }
 
     #[test]
@@ -875,12 +799,13 @@ mod tests {
     fn a_file_that_is_not_valid_is_never_written_over_by_a_setter() {
         let t = home();
         fs::create_dir_all(agentspace_dir(t.path())).unwrap();
-        fs::write(hosts_path(t.path()), b"{\"version\":0,\"hosts\":[]}").unwrap();
+        let other_box = b"{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
+        fs::write(hosts_path(t.path()), other_box).unwrap();
         assert_eq!(
-            set_instance_type(t.path(), "swimcoach", None),
+            set_instance_type(t.path(), "agentspace", None),
             Err(HostsError::NotValid(Invalid::BoxRecord))
         );
-        assert_eq!(bytes_of(&t), b"{\"version\":0,\"hosts\":[]}");
+        assert_eq!(bytes_of(&t), other_box);
         let t = home();
         fs::create_dir_all(hosts_path(t.path())).unwrap();
         assert_eq!(
@@ -905,11 +830,12 @@ mod tests {
         assert!(!hosts_path(t.path()).exists(), "Nothing was written");
         // The lock is released after the write, so the next taker gets it.
         drop(held);
-        set_instance_type(t.path(), "swimcoach", None).unwrap();
+        registry_of(&t, &legacy());
+        set_instance_type(t.path(), "swimcoach", Some("m9g.large")).unwrap();
         assert!(try_lock(t.path()).unwrap().is_some());
         // The change reads the file under the lock: a change made while it waited is kept.
         let t = home();
-        registry_of(&t, &Hosts::seed());
+        registry_of(&t, &legacy());
         let held = lock(t.path()).unwrap();
         let path = t.path().to_path_buf();
         let waiter = std::thread::spawn(move || {
@@ -991,16 +917,6 @@ mod tests {
             Some("2026-11-24T19:07:00Z")
         );
         assert_eq!(h.hosts[1].instance_type.as_deref(), Some("m9g.xlarge"));
-    }
-
-    #[test]
-    fn the_last_success_with_no_file_writes_the_seed_document_with_it_and_no_type() {
-        let t = home();
-        set_last_success_at(t.path(), "swimcoach", "2026-11-24T19:07:00Z").unwrap();
-        assert_eq!(
-            bytes_of(&t),
-            b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"last_success_at\":\"2026-11-24T19:07:00Z\"}]}\n"
-        );
     }
 
     #[test]
@@ -1112,7 +1028,7 @@ mod tests {
             set_instance_type_keyed(t.path(), &amd, None),
             Err(HostsError::Unwritable(Failure::NoSuchRecord))
         );
-        // The box is swimcoach's linux/arm64 host alone.
+        // The legacy box record is swimcoach's linux/arm64 host alone.
         assert_eq!(
             set_instance_type_keyed(t.path(), &HostKey::new("swimcoach", "windows/amd64"), None),
             Err(HostsError::Unwritable(Failure::NoSuchRecord))

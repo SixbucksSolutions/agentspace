@@ -7,10 +7,11 @@
 //! found only once the whole line is read); then the two `-Alias` checks; then the five host checks,
 //! with v0.12's checks 1a, 3a and 4a each right after the check it mirrors (D91; pin P39 and P55 of
 //! v0.12-T01), and v0.12-T06's `retire` form of check 4 and its checks 6 and 7 (D104); then `grow`'s
-//! `-GiB` check; then `retire`'s own two checks, the box and the confirmation (operator.md, retire,
-//! its command line; pins P1, P2, P3 and P21 of v0.12-T06).
+//! `-GiB` check; then `retire`'s own check, the confirmation (operator.md, retire, its command line;
+//! pins P1, P2, P3 and P21 of v0.12-T06; its check of the box ended with D128); then the last check,
+//! a command that needs `-Host`, or `-Host` or `-All`, and was given neither (D128).
 
-use agentspace_hosts::{BOX_PROJECT, HostKey, LINUX_ARM64};
+use agentspace_hosts::{HostKey, LINUX_ARM64};
 
 use crate::help_text;
 
@@ -106,16 +107,15 @@ pub struct Request {
     pub command: Command,
     /// `-GiB`, default 2. Only `grow` uses it, and for `grow` it is 1 or more.
     pub gib: i32,
-    /// `-Alias`, default `agentspace`. Only `up` uses it.
-    pub alias: String,
-    /// Whether `-Alias` was given.
-    pub alias_given: bool,
-    /// `-Host`, in its normalized form (lowercase, trimmed). `swimcoach` names the box, and is the
-    /// same as no `-Host` (P1).
+    /// `-Alias`, as given, or `None` when it was not: `up` then pushes over the host's own alias
+    /// (D128). Only `up` takes it.
+    pub alias: Option<String>,
+    /// `-Host`, in its normalized form (lowercase, trimmed). Every command but `ca` and `guard` has
+    /// it, or `-All` where `-All` applies; with neither the line is refused (D128).
     pub host: Option<String>,
     /// `-All`: every host in the host registry.
     pub all: bool,
-    /// `-InstanceType`. Only `deploy` takes it, for every host, the box included.
+    /// `-InstanceType`. Only `deploy` takes it, for every host.
     pub instance_type: Option<String>,
     pub quiet: bool,
     /// `-Platform`, normalized by the lease CLI's own parser, and one of [`PLATFORMS`];
@@ -128,13 +128,13 @@ pub struct Request {
 }
 
 impl Request {
-    /// The host the line names, as its key: `-Host`'s project, or the box's without it, on
-    /// [`Request::platform`]. `-All`, `ca` and `guard` name no one host, and ignore it.
-    pub fn host_key(&self) -> HostKey {
-        HostKey::new(
-            self.host.as_deref().unwrap_or(BOX_PROJECT),
-            self.platform.as_str(),
-        )
+    /// The host the line names, as its key: `-Host`'s project on [`Request::platform`], or `None`
+    /// without `-Host`, which only `-All`, `ca` and `guard` are given, each naming no one host
+    /// (D128).
+    pub fn host_key(&self) -> Option<HostKey> {
+        self.host
+            .as_deref()
+            .map(|project| HostKey::new(project, self.platform.as_str()))
     }
 }
 
@@ -156,8 +156,6 @@ pub enum Parsed {
 
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
-/// The default `-Alias`.
-pub const DEFAULT_ALIAS: &str = "agentspace";
 
 const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
@@ -170,7 +168,6 @@ const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>."
 const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
 const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire alone.";
 const RETIRE_NEEDS_CONFIRM: &str = "agentspace: retire needs -Confirm <host name>.";
-const BOX_NOT_RETIRED: &str = "agentspace: The box (agentbox) cannot be retired.";
 const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
 
 /// Which parameter an argument names, matched without regard to case.
@@ -440,9 +437,7 @@ pub fn parse(args: &[String]) -> Parsed {
     if alias.is_some() && command != Command::Up {
         return Parsed::Failure(ALIAS_APPLIES.to_string());
     }
-    let alias_given = alias.is_some();
-    let alias = alias.unwrap_or_else(|| DEFAULT_ALIAS.to_string());
-    if !valid_alias(&alias) {
+    if alias.as_deref().is_some_and(|a| !valid_alias(a)) {
         return Parsed::Failure(ALIAS_INVALID.to_string());
     }
 
@@ -475,8 +470,7 @@ pub fn parse(args: &[String]) -> Parsed {
     if command == Command::Provision && host.is_none() {
         return Parsed::Failure(PROVISION_NEEDS_HOST.to_string());
     }
-    // Check 4's `retire` form, from v0.12-T06 (D104; pins P1 and P21): `retire` never acts on the
-    // box by default.
+    // Check 4's `retire` form, from v0.12-T06 (D104; pins P1 and P21).
     if command == Command::Retire && host.is_none() {
         return Parsed::Failure(RETIRE_NEEDS_HOST.to_string());
     }
@@ -510,18 +504,13 @@ pub fn parse(args: &[String]) -> Parsed {
 
     let platform = platform.unwrap_or_else(|| LINUX_ARM64.to_string());
 
-    // Then `retire`'s own two checks, by the command line alone, before the home and the system
-    // folder (operator.md, retire, its command line; pins P2, P3 and P21 of v0.12-T06): the box,
-    // then the confirmation, compared byte for byte with the host's name, with no trim and no case
-    // fold.
+    // Then `retire`'s own check, by the command line alone, before the home and the system folder
+    // (operator.md, retire, its command line; pins P2, P3 and P21 of v0.12-T06; D128): the
+    // confirmation, compared byte for byte with the host's name, with no trim and no case fold.
     if command == Command::Retire
         && let (Some(project), Some(given)) = (host.as_deref(), confirm.as_deref())
     {
-        let key = HostKey::new(project, platform.as_str());
-        if key.is_box() {
-            return Parsed::Failure(BOX_NOT_RETIRED.to_string());
-        }
-        let name = key.host_name();
+        let name = HostKey::new(project, platform.as_str()).host_name();
         if given != name {
             return Parsed::Failure(format!(
                 "agentspace: -Confirm '{}' is not the host's name, '{name}'; nothing was retired.",
@@ -530,11 +519,20 @@ pub fn parse(args: &[String]) -> Parsed {
         }
     }
 
+    // The last command-line check (D128): no command acts on a host it was not given. Every
+    // command but `ca` and `guard` needs `-Host`, or `-All` where `-All` applies; `provision` and
+    // `retire` were refused above, by check 4.
+    if host.is_none()
+        && !all
+        && let Some(message) = needs_host(command)
+    {
+        return Parsed::Failure(message);
+    }
+
     Parsed::Run(Request {
         command,
         gib: gib.unwrap_or(DEFAULT_GIB),
         alias,
-        alias_given,
         host,
         all,
         instance_type,
@@ -542,6 +540,23 @@ pub fn parse(args: &[String]) -> Parsed {
         platform,
         confirm,
     })
+}
+
+/// The refusal of a command given neither `-Host` nor `-All` (D128; operator.md, Command line), or
+/// `None` for `ca` and `guard`, which take no host. `<project>` is written as it stands.
+pub fn needs_host(command: Command) -> Option<String> {
+    let all_too = matches!(command, Command::Sync | Command::Down | Command::Status);
+    match command {
+        Command::Ca | Command::Guard => None,
+        _ if all_too => Some(format!(
+            "agentspace: {} needs -Host <project> or -All.",
+            command.name()
+        )),
+        _ => Some(format!(
+            "agentspace: {} needs -Host <project>.",
+            command.name()
+        )),
+    }
 }
 
 /// `-Platform`'s value, read through the lease CLI's own parser (pin P38 of v0.12-T01) and
@@ -579,9 +594,64 @@ mod tests {
         }
     }
 
+    /// D128: no command acts on a host it was not given. The check is the last of the command
+    /// line's, so every line refused before it keeps its message.
+    #[test]
+    fn every_command_but_ca_and_guard_needs_host_or_all() {
+        for (command, message) in [
+            ("deploy", "agentspace: deploy needs -Host <project>."),
+            ("up", "agentspace: up needs -Host <project>."),
+            ("sync", "agentspace: sync needs -Host <project> or -All."),
+            ("bootstrap", "agentspace: bootstrap needs -Host <project>."),
+            ("down", "agentspace: down needs -Host <project> or -All."),
+            (
+                "status",
+                "agentspace: status needs -Host <project> or -All.",
+            ),
+            ("grow", "agentspace: grow needs -Host <project>."),
+        ] {
+            assert_eq!(fails(&[command]), message, "{command}");
+            assert_eq!(fails(&[command, "-Quiet"]), message, "{command}");
+            assert!(matches!(
+                p(&[command, "-Host", "swimcoach"]),
+                Parsed::Run(_)
+            ));
+        }
+        for command in ["sync", "down", "status"] {
+            assert!(matches!(p(&[command, "-All"]), Parsed::Run(r) if r.host.is_none() && r.all));
+        }
+        assert_eq!(
+            fails(&["provision"]),
+            "agentspace: provision needs -Host <project>."
+        );
+        assert_eq!(
+            fails(&["retire"]),
+            "agentspace: retire needs -Host <project>."
+        );
+        assert!(matches!(p(&["ca"]), Parsed::Run(r) if r.host.is_none()));
+        assert!(matches!(p(&["guard"]), Parsed::Run(r) if r.host.is_none()));
+        // The checks before it keep their messages.
+        assert_eq!(
+            fails(&["status", "-InstanceType", "m9g.xlarge"]),
+            "agentspace: -InstanceType applies to deploy alone."
+        );
+        assert_eq!(
+            fails(&["grow", "-GiB", "0"]),
+            "agentspace: -GiB MUST be 1 or more for grow, not '0'."
+        );
+        assert_eq!(
+            fails(&["up", "-Platform", "linux/amd64"]),
+            PLATFORM_NEEDS_HOST
+        );
+        assert_eq!(fails(&["status", "-Alias", "x"]), ALIAS_APPLIES);
+        assert!(matches!(p(&["status", "--help"]), Parsed::Help(_)));
+        assert_eq!(needs_host(Command::Ca), None);
+        assert_eq!(needs_host(Command::Guard), None);
+    }
+
     #[test]
     fn commands_match_whole_without_regard_to_case() {
-        assert!(matches!(p(&["STATUS"]), Parsed::Run(r) if r.command == Command::Status));
+        assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
             "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
@@ -624,7 +694,7 @@ mod tests {
             ALIAS_INVALID,
             "the value -Fx is the alias, and its leading dash is refused"
         );
-        assert!(matches!(p(&["status", "-GiB", "-1"]), Parsed::Run(r) if r.gib == -1));
+        assert!(matches!(p(&["status", "-All", "-GiB", "-1"]), Parsed::Run(r) if r.gib == -1));
     }
 
     #[test]
@@ -639,7 +709,7 @@ mod tests {
             ("-0000000000000000000000002147483648", i32::MIN),
         ] {
             assert!(
-                matches!(p(&["status", "-GiB", text]), Parsed::Run(r) if r.gib == n),
+                matches!(p(&["status", "-All", "-GiB", text]), Parsed::Run(r) if r.gib == n),
                 "{text}"
             );
         }
@@ -708,9 +778,12 @@ mod tests {
             assert_eq!(fails(&["up", "-Alias", bad]), ALIAS_INVALID, "{bad:?}");
         }
         assert!(
-            matches!(p(&["up", "-Alias", "dev.box_1-x"]), Parsed::Run(r) if r.alias == "dev.box_1-x" && r.alias_given)
+            matches!(p(&["up", "-Host", "p", "-Alias", "dev.box_1-x"]), Parsed::Run(r) if r.alias.as_deref() == Some("dev.box_1-x"))
         );
-        assert!(matches!(p(&["up"]), Parsed::Run(r) if r.alias == "agentspace" && !r.alias_given));
+        // With no -Alias, up pushes over the host's own alias (D128): nothing is defaulted here.
+        assert!(matches!(p(&["up", "-Host", "p"]), Parsed::Run(r) if r.alias.is_none()));
+        // An alias that is not valid is refused before the -Host check.
+        assert_eq!(fails(&["up", "-Alias", "a;b"]), ALIAS_INVALID);
     }
 
     #[test]
@@ -801,7 +874,10 @@ mod tests {
             "m9g.2xlarge",
         ]);
         assert_eq!(r.instance_type.as_deref(), Some("m9g.2xlarge"));
-        assert_eq!(run(&["bootstrap"]).command, Command::Bootstrap);
+        assert_eq!(
+            run(&["bootstrap", "-Host", "p"]).command,
+            Command::Bootstrap
+        );
         assert_eq!(
             run(&["provision", "-Host", "x"]).command,
             Command::Provision
@@ -809,7 +885,7 @@ mod tests {
         // `-Host swimcoach` and `-Host` with an `-Alias` are read as given.
         let r = run(&["up", "-Host", "swimcoach", "-Alias", "mine"]);
         assert_eq!(r.host.as_deref(), Some("swimcoach"));
-        assert!(r.alias_given);
+        assert_eq!(r.alias.as_deref(), Some("mine"));
     }
 
     #[test]
@@ -937,9 +1013,11 @@ mod tests {
     /// host, the box included, with `-Host swimcoach` or with no `-Host`.
     #[test]
     fn deploy_instance_type_is_accepted_for_every_host_the_box_included() {
-        let r = run(&["deploy", "-InstanceType", "m9g.xlarge"]);
-        assert_eq!(r.instance_type.as_deref(), Some("m9g.xlarge"));
-        assert_eq!(r.host, None);
+        // With no -Host, the line is refused by the last check (D128).
+        assert_eq!(
+            fails(&["deploy", "-InstanceType", "m9g.xlarge"]),
+            "agentspace: deploy needs -Host <project>."
+        );
         let r = run(&[
             "deploy",
             "-Host",
@@ -951,7 +1029,7 @@ mod tests {
         assert_eq!(r.host.as_deref(), Some("swimcoach"));
         let r = run(&["deploy", "-Host", "p", "-InstanceType", "m9g.xlarge"]);
         assert_eq!(r.instance_type.as_deref(), Some("m9g.xlarge"));
-        assert_eq!(run(&["deploy"]).instance_type, None);
+        assert_eq!(run(&["deploy", "-Host", "p"]).instance_type, None);
         // The `-Alias` checks and host check 2 still refuse a `deploy` line that holds
         // `-InstanceType`, in their order.
         assert_eq!(
@@ -1094,12 +1172,17 @@ mod tests {
                 "{text}"
             );
         }
-        assert_eq!(run(&["grow", "-GiB", "1"]).gib, 1);
-        assert_eq!(run(&["grow", "-GiB", "+7"]).gib, 7);
-        assert_eq!(run(&["grow"]).gib, DEFAULT_GIB);
+        assert_eq!(run(&["grow", "-Host", "p", "-GiB", "1"]).gib, 1);
+        assert_eq!(run(&["grow", "-Host", "p", "-GiB", "+7"]).gib, 7);
+        assert_eq!(run(&["grow", "-Host", "p"]).gib, DEFAULT_GIB);
+        // A -GiB that is valid leaves the line to the last check (D128).
+        assert_eq!(
+            fails(&["grow", "-GiB", "1"]),
+            "agentspace: grow needs -Host <project>."
+        );
         // Every other command ignores the value.
-        assert_eq!(run(&["status", "-GiB", "0"]).gib, 0);
-        assert_eq!(run(&["down", "-GiB", "-3"]).gib, -3);
+        assert_eq!(run(&["status", "-All", "-GiB", "0"]).gib, 0);
+        assert_eq!(run(&["down", "-All", "-GiB", "-3"]).gib, -3);
         // The form is checked first, and the host checks come before the value check.
         assert!(fails(&["grow", "-GiB", "abc"]).starts_with("agentspace: -GiB MUST be a whole"));
         assert_eq!(
@@ -1137,8 +1220,8 @@ mod tests {
         ] {
             let r = run(&["status", "-Host", "p", "-platform", given]);
             assert_eq!(r.platform, normalized, "{given:?}");
-            assert_eq!(r.host_key().platform, normalized, "{given:?}");
-            assert_eq!(r.host_key().project, "p");
+            assert_eq!(r.host_key().unwrap().platform, normalized, "{given:?}");
+            assert_eq!(r.host_key().unwrap().project, "p");
         }
         for command in [
             "deploy",
@@ -1155,10 +1238,13 @@ mod tests {
             let r = run(&[command, "-Host", "p"]);
             assert_eq!(r.platform, "linux/arm64", "{command}");
         }
-        // Without -Host, the box: swimcoach's linux/arm64 host.
-        let r = run(&["status"]);
+        // Without -Host, -All names no one host (D128).
+        let r = run(&["status", "-All"]);
         assert_eq!(r.platform, "linux/arm64");
-        assert!(r.host_key().is_box());
+        assert_eq!(r.host_key(), None);
+        // swimcoach's key is an ordinary one.
+        let r = run(&["status", "-Host", "swimcoach"]);
+        assert_eq!(r.host_key(), Some(HostKey::linux_arm64("swimcoach")));
         // -Platform linux/arm64 is the same as none.
         assert_eq!(
             run(&["up", "-Host", "p", "-Platform", "linux/arm64"]),

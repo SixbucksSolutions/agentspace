@@ -136,7 +136,7 @@ Invoke-HpInHome -Name "${bs}: bootstrap -Host" -Body {
 }
 
 # ---- 2. bootstrap for the box ------------------------------------------------------------------------------------
-foreach ($args1 in @(@('bootstrap'), @('bootstrap', '-Host', 'swimcoach'))) {
+foreach ($args1 in @(,@('bootstrap', '-Host', 'swimcoach'))) {
   $a1 = $args1
   Invoke-HpInHome -Name "${bs}: $($a1 -join ' ') acts on the box" -Body {
     param($h, $s)
@@ -175,7 +175,7 @@ Invoke-HpInHome -Name "${bs}: the CA is checked first for a host that is not the
   if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') 'id_ed25519')) { $p.Add('A key was made before the CA was checked') }
   Write-HpProblems "${bs}: for a host that is not the box the CA is checked before the operator's key is made, so a missing CA fails with ca's message before any ssh (step 2; How the operator reaches a host)" $p
 
-  $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap')
+  $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap', '-Host', 'swimcoach')
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
   Write-HpProblems "${bs}: the box's bootstrap makes no operator key or certificate, so it needs no CA and succeeds without one (step 2: for a host that is not the box)" $p
@@ -280,7 +280,7 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
   }
 }
 Test-SyncCalls 'sync -Host agentspace' @('sync', '-Host', 'agentspace') $alias $script:HpHostId $false
-Test-SyncCalls 'sync, for the box' @('sync') 'agentspace' $script:HpBoxId $true
+Test-SyncCalls 'sync, for the box' @('sync', '-Host', 'swimcoach') 'agentspace' $script:HpBoxId $true
 Test-SyncCalls 'sync -Host swimcoach, for the box' @('sync', '-Host', 'swimcoach') 'agentspace' $script:HpBoxId $true
 
 Exit-ConformanceRun

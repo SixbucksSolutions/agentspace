@@ -41,21 +41,21 @@ impl FileRecords {
 
 impl Records for FileRecords {
     fn read(&self, state_dir: &Path) -> Option<HolderRecord> {
-        read_file(state_dir, &box_key())
+        read_file(state_dir, &box_key(), true)
     }
 
     fn write(&self, state_dir: &Path, record: &HolderRecord) -> Result<(), String> {
-        write_file(state_dir, &box_key(), record)
+        write_file(state_dir, &box_key(), true, record)
     }
 
     fn remove(&self, state_dir: &Path) -> Result<(), String> {
-        remove_file(state_dir, &box_key())
+        remove_file(state_dir, &box_key(), true)
     }
 }
 
 /// A host's record file, read tolerantly, as the record of a host of `host`'s platform.
-pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> Option<HolderRecord> {
-    let bytes = std::fs::read(state_dir.join(holder_record_file_keyed(host))).ok()?;
+pub(crate) fn read_file(state_dir: &Path, host: &HostKey, is_box: bool) -> Option<HolderRecord> {
+    let bytes = std::fs::read(state_dir.join(holder_record_file_keyed(host, is_box))).ok()?;
     parse_holder_record_keyed(&bytes, host)
 }
 
@@ -63,16 +63,20 @@ pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> Option<HolderRecord
 pub(crate) fn write_file(
     state_dir: &Path,
     host: &HostKey,
+    is_box: bool,
     record: &HolderRecord,
 ) -> Result<(), String> {
     let bytes = serialize_holder_record_keyed(record, host).map_err(|e| e.0)?;
-    write_atomically(&state_dir.join(holder_record_file_keyed(host)), &bytes)
-        .map_err(|e| e.to_string())
+    write_atomically(
+        &state_dir.join(holder_record_file_keyed(host, is_box)),
+        &bytes,
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Removes a host's record file; one already gone is `Ok`.
-pub(crate) fn remove_file(state_dir: &Path, host: &HostKey) -> Result<(), String> {
-    match std::fs::remove_file(state_dir.join(holder_record_file_keyed(host))) {
+pub(crate) fn remove_file(state_dir: &Path, host: &HostKey, is_box: bool) -> Result<(), String> {
+    match std::fs::remove_file(state_dir.join(holder_record_file_keyed(host, is_box))) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.to_string()),
@@ -269,16 +273,16 @@ mod tests {
         let records = FileRecords::new();
         let demo = HostKey::linux_arm64("demo");
         records
-            .write_host(dir.path(), &demo, &record())
+            .write_host(dir.path(), &demo, false, &record())
             .expect("It is written");
         assert!(dir.path().join("board-holder.demo.json").is_file());
         assert!(!file(&dir).exists());
-        assert_eq!(records.read_host(dir.path(), &demo), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &box_key()), None);
+        assert_eq!(records.read_host(dir.path(), &demo, false), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &box_key(), true), None);
         assert_eq!(records.read(dir.path()), None);
-        assert_eq!(records.remove_host(dir.path(), &demo), Ok(()));
+        assert_eq!(records.remove_host(dir.path(), &demo, false), Ok(()));
         assert!(!dir.path().join("board-holder.demo.json").exists());
-        assert_eq!(records.remove_host(dir.path(), &demo), Ok(()));
+        assert_eq!(records.remove_host(dir.path(), &demo, false), Ok(()));
     }
 
     /// keeper.md, A host's key and name: two hosts of one project have two records, and a host of
@@ -292,8 +296,10 @@ mod tests {
         let win = HostKey::new("demo", "windows/amd64");
         let mut other = record();
         other.pid = 77;
-        records.write_host(dir.path(), &arm, &record()).unwrap();
-        records.write_host(dir.path(), &win, &other).unwrap();
+        records
+            .write_host(dir.path(), &arm, false, &record())
+            .unwrap();
+        records.write_host(dir.path(), &win, false, &other).unwrap();
         let arm_file = dir.path().join("board-holder.demo.json");
         let win_file = dir.path().join("board-holder.demo.windows-amd64.json");
         assert!(
@@ -306,14 +312,19 @@ mod tests {
                 .unwrap()
                 .ends_with(",\"platform\":\"windows/amd64\"}\n")
         );
-        assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &win), Some(other.clone()));
-        records.remove_host(dir.path(), &win).unwrap();
+        assert_eq!(records.read_host(dir.path(), &arm, false), Some(record()));
+        assert_eq!(
+            records.read_host(dir.path(), &win, false),
+            Some(other.clone())
+        );
+        records.remove_host(dir.path(), &win, false).unwrap();
         assert!(!win_file.exists());
-        assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &arm, false), Some(record()));
         // The box's project on another platform is another host, never the box.
         let swim_win = HostKey::new("swimcoach", "windows/amd64");
-        records.write_host(dir.path(), &swim_win, &other).unwrap();
+        records
+            .write_host(dir.path(), &swim_win, false, &other)
+            .unwrap();
         assert!(
             dir.path()
                 .join("board-holder.swimcoach.windows-amd64.json")
@@ -335,22 +346,22 @@ mod tests {
         std::fs::write(file(&dir), old).unwrap();
         std::fs::write(dir.path().join("board-holder.demo.windows-amd64.json"), old).unwrap();
         assert_eq!(
-            records.read_host(dir.path(), &HostKey::linux_arm64("demo")),
+            records.read_host(dir.path(), &HostKey::linux_arm64("demo"), false),
             Some(record())
         );
         assert_eq!(records.read(dir.path()), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &win), None);
+        assert_eq!(records.read_host(dir.path(), &win, false), None);
         let amd = old.replace("}\n", ",\"platform\":\"linux/amd64\"}\n");
         std::fs::write(
             dir.path().join("board-holder.demo.windows-amd64.json"),
             &amd,
         )
         .unwrap();
-        assert_eq!(records.read_host(dir.path(), &win), None);
+        assert_eq!(records.read_host(dir.path(), &win, false), None);
         let explicit = old.replace("}\n", ",\"platform\":\"linux/arm64\"}\n");
         std::fs::write(dir.path().join("board-holder.demo.json"), &explicit).unwrap();
         assert_eq!(
-            records.read_host(dir.path(), &HostKey::linux_arm64("demo")),
+            records.read_host(dir.path(), &HostKey::linux_arm64("demo"), false),
             Some(record())
         );
     }

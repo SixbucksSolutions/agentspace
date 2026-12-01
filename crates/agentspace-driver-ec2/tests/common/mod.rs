@@ -10,6 +10,7 @@
 use agentspace_driver_api::{Context, Driver, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_driver_ec2::Ec2Driver;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -276,6 +277,30 @@ impl Fx {
         }
     }
 
+    /// Writes the registry of swimcoach's one ordinary host, ready at the default size's type, when
+    /// the home has none: a missing `hosts.json` reads as no records (D128), so a lease of
+    /// `PROJECT` is placed only on a host the registry holds.
+    /// The same `Fx` with swimcoach's one ordinary host in its registry.
+    pub fn with_host(self) -> Fx {
+        self.ensure_a_host();
+        self
+    }
+
+    pub fn ensure_a_host(&self) {
+        let path = self.home.join(".agentspace").join("hosts.json");
+        if path.exists() {
+            return;
+        }
+        fs::create_dir_all(self.home.join(".agentspace")).unwrap();
+        fs::write(
+            path,
+            format!(
+                "{{\"version\":0,\"hosts\":[{{\"project\":\"{PROJECT}\",\"stack\":\"agentspace-host-{PROJECT}\",\"state\":\"ready\",\"instance_type\":\"m9g.xlarge\"}}]}}\n"
+            ),
+        )
+        .unwrap();
+    }
+
     pub fn place(&self, ttl: u32) -> Result<Placed, Failure> {
         self.driver().place(
             &self.ctx,
@@ -331,14 +356,15 @@ impl Fx {
     }
 
     /// Checks the throwaway root is as `before` found it, and names each file that was added,
-    /// removed or changed, never its bytes. A lock file is left out of the comparison on both
-    /// sides: a lock is a file that is made when it is first taken and never deleted
-    /// (state.md, Concurrency), so reading the registry under `hosts.lock` makes one without
-    /// writing anything.
+    /// removed or changed, never its bytes. `hosts.lock` alone is left out of the comparison on
+    /// both sides: a lock is a file that is made when it is first taken and never deleted
+    /// (state.md, Concurrency), and place reads the registry under `hosts.lock` for every project
+    /// (ruling R3 (b) of v1.0-T04), which makes that file without writing anything. Any other lock
+    /// file, `provision.lock` or `leases.lock` among them, is compared like any file.
     #[track_caller]
     pub fn assert_unchanged(&self, before: &Snapshot, why: &str) {
         let after = self.snapshot();
-        let is_lock = |name: &str| name.ends_with(".lock");
+        let is_lock = |name: &str| Path::new(name).file_name() == Some(OsStr::new("hosts.lock"));
         let mut diffs: Vec<String> = Vec::new();
         for (name, bytes) in after.iter().filter(|(n, _)| !is_lock(n)) {
             match before.get(name) {

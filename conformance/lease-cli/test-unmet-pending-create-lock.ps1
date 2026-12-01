@@ -55,7 +55,7 @@ Use-PvLab -Name "$where C22: With hosts.lock held and let go after 8 seconds, a 
   else {
     $time = [string]$rec['last_attempt_at']
     if (-not (Test-PvTimeBetween -Time $time -Before $before -After $after)) { $p.Add('last_attempt_at is not within the command''s run') }
-    $want = New-PvHostsText -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt $time))
+    $want = New-PvHostsText -NoBox -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt $time))
     foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add($x) }
   }
   foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'agentspace')) { $p.Add($x) }

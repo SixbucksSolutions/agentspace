@@ -145,8 +145,14 @@ fn a_bad_gib_value_names_the_value_as_given() {
         "1,0",
         "\u{0661}\u{0662}",
     ] {
-        assert_failure(&["grow", "-GiB", bad], &not_a_number(bad));
-        assert_failure(&["status", "-gib", bad], &not_a_number(bad));
+        assert_failure(
+            &["grow", "-Host", "swimcoach", "-GiB", bad],
+            &not_a_number(bad),
+        );
+        assert_failure(
+            &["status", "-Host", "swimcoach", "-gib", bad],
+            &not_a_number(bad),
+        );
     }
 }
 
@@ -196,7 +202,10 @@ fn gib_s_range_is_checked_for_grow_alone() {
     // D61, #0164: `grow` refuses a value of 0 or less as a usage error, before any AWS call; every
     // other command ignores the value (operator.md, Command line: `status -GiB 0` is not an error).
     for refused in ["0", "-0", "+0", "-1", "-2147483648", "000", "-007", "-100"] {
-        assert_failure(&["grow", "-GiB", refused], &gib_not_positive(refused));
+        assert_failure(
+            &["grow", "-Host", "swimcoach", "-GiB", refused],
+            &gib_not_positive(refused),
+        );
     }
     for command in ["status", "down", "sync", "up", "ca", "guard"] {
         reaches_the_stub(&format!("{command} -GiB 0"), command);
@@ -210,7 +219,10 @@ fn gib_s_range_is_checked_for_grow_alone() {
 #[test]
 fn the_argument_after_gib_is_its_value_whatever_it_looks_like() {
     // `-1` is the value, a number, so it is `grow`'s refusal and no unknown parameter.
-    assert_failure(&["grow", "-GiB", "-1"], &gib_not_positive("-1"));
+    assert_failure(
+        &["grow", "-Host", "swimcoach", "-GiB", "-1"],
+        &gib_not_positive("-1"),
+    );
     reaches_the_stub("grow -gib +1", "grow");
     // A parameter's name, a command, a flag: each is the value, and so a bad number.
     assert_line_fails("grow -GiB -Quiet", &not_a_number("-Quiet"));
@@ -306,7 +318,10 @@ fn the_two_alias_checks_run_in_their_order() {
     // The first check, "applies to up alone", wins over the second, the pattern.
     assert_line_fails("status -Alias bad!", ALIAS_APPLIES);
     assert_line_fails("grow -Alias -Fx", ALIAS_APPLIES);
-    assert_failure(&["deploy", "-Alias", ""], ALIAS_APPLIES);
+    assert_failure(
+        &["deploy", "-Host", "swimcoach", "-Alias", ""],
+        ALIAS_APPLIES,
+    );
     // Then the pattern, for up.
     assert_line_fails("up -Alias bad!", ALIAS_INVALID);
 }
@@ -383,11 +398,17 @@ fn a_control_character_in_the_argument_is_written_as_a_question_mark() {
         ("a\r\nb", "a??b"),
     ] {
         assert_failure(&[given], &unknown_command(shown)); // an unknown command
-        assert_failure(&["status", given], &unexpected(shown)); // an unexpected argument
+        assert_failure(&["status", "-Host", "swimcoach", given], &unexpected(shown)); // an unexpected argument
         let dashed = format!("-{given}");
         let dashed_shown = format!("-{shown}");
-        assert_failure(&["status", &dashed], &unknown_parameter(&dashed_shown)); // an unknown parameter
-        assert_failure(&["grow", "-GiB", given], &not_a_number(shown)); // a bad -GiB value
+        assert_failure(
+            &["status", "-Host", "swimcoach", &dashed],
+            &unknown_parameter(&dashed_shown),
+        ); // an unknown parameter
+        assert_failure(
+            &["grow", "-Host", "swimcoach", "-GiB", given],
+            &not_a_number(shown),
+        ); // a bad -GiB value
     }
 }
 
@@ -418,8 +439,14 @@ fn a_control_character_is_one_of_unicode_category_cc() {
 fn text_that_is_no_control_character_is_kept() {
     assert_failure(&["caf\u{e9}"], &unknown_command("caf\u{e9}"));
     assert_failure(&["a b"], &unknown_command("a b"));
-    assert_failure(&["grow", "-GiB", "\u{4e8c}"], &not_a_number("\u{4e8c}"));
-    assert_failure(&["status", "'quoted'"], &unexpected("'quoted'"));
+    assert_failure(
+        &["grow", "-Host", "swimcoach", "-GiB", "\u{4e8c}"],
+        &not_a_number("\u{4e8c}"),
+    );
+    assert_failure(
+        &["status", "-Host", "swimcoach", "'quoted'"],
+        &unexpected("'quoted'"),
+    );
 }
 
 #[cfg(unix)]

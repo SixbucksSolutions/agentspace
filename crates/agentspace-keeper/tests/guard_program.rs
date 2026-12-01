@@ -319,7 +319,7 @@ fn a_lock_that_cannot_be_opened_fails_the_attempt_once_per_interval() {
 /// line, and the keeper creates neither the folder nor `guard.lock`.
 #[test]
 fn the_keeper_creates_neither_the_agentspace_folder_nor_the_lock() {
-    let b = Bin::new();
+    let b = Bin::without_registry();
     assert!(!agentspace_dir(&b).exists());
     let r = keeper(&b, &["-MaxPasses", "1"]);
     assert_eq!(r.status, Some(0), "{}", r.stderr);
@@ -593,7 +593,7 @@ fn a_one_pass_run_starts_no_guard() {
     );
     settle_runs(&b.standin_dir(), 0);
     assert!(
-        !agentspace_dir(&b).exists(),
+        !agentspace_dir(&b).join("guard.lock").exists(),
         "A one-pass run never opens guard.lock"
     );
     assert!(!tripwire_hit(&b.standin_dir()), "A tripwire ran");

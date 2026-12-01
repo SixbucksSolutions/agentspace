@@ -34,7 +34,7 @@ fn assert_ended_before_the_first_pass(b: &Bin, args: &[&str]) {
 
 #[test]
 fn an_unset_userprofile_ends_the_run_before_its_first_pass() {
-    let mut b = Bin::new();
+    let mut b = Bin::without_registry();
     b.unset("USERPROFILE");
     let ssh = b.ssh.to_string_lossy().into_owned();
     assert_ended_before_the_first_pass(&b, &["-SshExe", &ssh]);
@@ -43,7 +43,7 @@ fn an_unset_userprofile_ends_the_run_before_its_first_pass() {
 
 #[test]
 fn an_empty_userprofile_ends_the_run_before_its_first_pass() {
-    let mut b = Bin::new();
+    let mut b = Bin::without_registry();
     b.set("USERPROFILE", "");
     let ssh = b.ssh.to_string_lossy().into_owned();
     assert_ended_before_the_first_pass(&b, &["-SshExe", &ssh]);
@@ -54,7 +54,7 @@ fn an_empty_userprofile_ends_the_run_before_its_first_pass() {
 fn it_ends_whether_or_not_the_state_folder_is_given() {
     for state_dir in [Some("set"), None, Some("")] {
         for unset in [true, false] {
-            let mut b = Bin::new();
+            let mut b = Bin::without_registry();
             if unset {
                 b.unset("USERPROFILE");
             } else {
@@ -77,7 +77,7 @@ fn it_ends_whether_or_not_the_state_folder_is_given() {
 
 #[test]
 fn it_ends_a_watch_before_its_first_pass_too() {
-    let mut b = Bin::new();
+    let mut b = Bin::without_registry();
     b.set("USERPROFILE", "");
     let ssh = b.ssh.to_string_lossy().into_owned();
     assert_ended_before_the_first_pass(&b, &["-Watch", "-MaxPasses", "1", "-SshExe", &ssh]);
@@ -85,7 +85,7 @@ fn it_ends_a_watch_before_its_first_pass_too() {
 
 #[test]
 fn the_lines_name_the_program_whatever_its_path_and_end_in_a_line_feed() {
-    let mut b = Bin::new();
+    let mut b = Bin::without_registry();
     b.unset("USERPROFILE");
     let r = b.run(&[]);
     // With no -SshExe the default comes from SystemRoot, which the throwaway home sets to a full
@@ -140,7 +140,12 @@ fn the_state_folder_is_the_variable_when_set_and_not_empty() {
         std::slice::from_ref(&h.state)
     );
     assert_eq!(h.log(), idle_line(NOW));
-    assert!(!h.home.join(".agentspace").exists());
+    // The home's agentspace folder holds the registry the case wrote, and nothing the keeper made.
+    let names: Vec<String> = std::fs::read_dir(h.home.join(".agentspace"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["hosts.json".to_string()]);
 }
 
 #[test]

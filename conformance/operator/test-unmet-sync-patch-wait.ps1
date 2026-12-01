@@ -287,7 +287,7 @@ if (Get-Selected 'same-question') {
   Invoke-HpInHome -Name "${uw}: the box, sync then up" -Body {
     param($h, $s)
     Initialize-WaitHome $h $s
-    $r1 = Invoke-Sync $h $s @('sync')
+    $r1 = Invoke-Sync $h $s @('sync', '-Host', 'swimcoach')
     $calls1 = @(Get-HpCalls $s)
     $q1 = Get-Question $calls1
     $send1 = @($calls1 | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][1] -ceq 'send-command' }) | Select-Object -First 1
@@ -296,7 +296,7 @@ if (Get-Selected 'same-question') {
 
     # up: a host launched 2 minutes ago, so that its start and wait asks; the host's answer is failed.
     Set-WaitScenario $h $s @((New-Dii)) @((New-Sent)) @((New-Answer 'failed')) (Get-LaunchTime 2)
-    $r2 = Invoke-HpOperator -H $h -S $s -Arguments @('up') -Extra @{ AGENTSPACE_NESTED = '1' }
+    $r2 = Invoke-HpOperator -H $h -S $s -Arguments @('up', '-Host', 'swimcoach') -Extra @{ AGENTSPACE_NESTED = '1' }
     $calls2 = @(Get-HpCalls $s)
     $q2 = Get-Question $calls2
     $send2 = @($calls2 | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][1] -ceq 'send-command' }) | Select-Object -First 1
@@ -531,7 +531,7 @@ if (Get-Selected 'failed-first') {
     Write-HpProblems "${pw}: the warning for a failed patch run is a warning, so -Quiet suppresses it, and sync goes on and exits 0 all the same (step 4; Messages)" $p
 
     Set-WaitScenario $h $s @((New-Dii)) @((New-Sent)) @((New-Answer 'failed'))
-    $r = Invoke-Sync $h $s @('sync')
+    $r = Invoke-Sync $h $s @('sync', '-Host', 'swimcoach')
     $calls = @(Get-HpCalls $s)
     $lines = Get-HpLines $r.Stderr
     $p = New-HpProblems

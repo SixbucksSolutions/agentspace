@@ -71,11 +71,11 @@ fn orchard_released(platform: &str, released_at: &str, expires_at: Option<&str>)
     on(lease_released("orchard", released_at, expires_at), platform)
 }
 
-/// The box (ID `id(0)`, explained by a live `swimcoach` lease), and these records, which the
+/// Swimcoach's host (ID `id(0)`, explained by a live `swimcoach` lease), and these records, which the
 /// caller gives IDs from `id(1)`.
 fn world(name: &str, hosts: &[Value], leases: &[Value]) -> World {
     let w = World::new(name);
-    let mut records = vec![box_host(Some(&id(0)))];
+    let mut records = vec![swimcoach_host(Some(&id(0)))];
     records.extend(hosts.iter().cloned());
     w.write_hosts(&records);
     let mut all = vec![lease_ready("swimcoach", &today("23:00:00"))];

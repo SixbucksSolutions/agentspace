@@ -142,7 +142,7 @@ try {
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $standins 'ssh-scenario.txt')), $Scenario)
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $standins 'ssh-zone.txt')), $Zone)
     }
-    function Invoke-Up([string]$Zone, [hashtable]$Extra = @{}, [string[]]$Arguments = @('up', '-Alias', $alias), [int]$Timeout = 120) {
+    function Invoke-Up([string]$Zone, [hashtable]$Extra = @{}, [string[]]$Arguments = @('up', '-Host', 'swimcoach', '-Alias', $alias), [int]$Timeout = 120) {
       $e = @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_SSH_CMD = $ssh; AGENTSPACE_SCP_CMD = $scp; AGENTSPACE_TIMEZONE = $Zone }
       foreach ($k in $Extra.Keys) { $e[$k] = $Extra[$k] }
       Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments $Arguments -Environment $e -TimeoutSeconds $Timeout

@@ -10,7 +10,7 @@ use std::fs;
 
 #[test]
 fn a_failed_cleanup_after_a_failed_place_names_each_leftover_home_relative() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::create_dir_all(fx.leases_dir()).unwrap();
     // A folder-only inheritable deny: the lease folder cannot be deleted, its files can.
     let deny = Deny::new(&fx.leases_dir(), "(CI)(DE,DC)");
@@ -41,7 +41,7 @@ fn a_failed_cleanup_after_a_failed_place_names_each_leftover_home_relative() {
 
 #[test]
 fn a_failed_cleanup_leaves_no_alias_and_still_reports_the_first_failure() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::create_dir_all(fx.leases_dir()).unwrap();
     let deny = Deny::new(&fx.leases_dir(), "(CI)(DE,DC)");
     fs::write(fx.alias_dir(), b"mine\n").unwrap();

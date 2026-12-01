@@ -67,7 +67,7 @@ pub use agentspace_operator_api::{
 pub use agentspace_sync::Target;
 pub use cache::HostCache;
 pub use cli::{
-    Command, DEFAULT_ALIAS, DEFAULT_GIB, HelpLevel, PLATFORMS, Parsed, Request, help, parse,
+    Command, DEFAULT_GIB, HelpLevel, PLATFORMS, Parsed, Request, help, needs_host, parse,
 };
 pub use commands::{HostRef, Outcome, Parts, Reach, Report, dispatch, down, grow, status, up};
 pub use guard::{GuardRun, GuardSay, guard, guard_with};
@@ -247,6 +247,13 @@ mod tests {
     fn go_isolated(line: &[&str], name: &str) -> (i32, String, String, String) {
         let home = crate::testing::TempHome::new(name);
         let userprofile = home.path().join("home");
+        // The legacy box's registry, so `-Host swimcoach` names a host (D128).
+        std::fs::create_dir_all(userprofile.join(".agentspace")).unwrap();
+        std::fs::write(
+            userprofile.join(".agentspace").join("hosts.json"),
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
+        )
+        .unwrap();
         let missing = home.path().join("no-such-program");
         let root = home.path().join("root");
         let lookup = env(&[
@@ -272,7 +279,8 @@ mod tests {
     #[test]
     fn an_aws_command_whose_seam_program_cannot_be_run_fails_and_never_falls_back() {
         for command in ["up", "down", "status", "grow"] {
-            let (code, out, err, missing) = go_isolated(&[command], "seam-aws");
+            let (code, out, err, missing) =
+                go_isolated(&[command, "-Host", "swimcoach"], "seam-aws");
             assert_eq!((code, out.as_str()), (1, ""), "{command}");
             assert_eq!(
                 err,
@@ -284,7 +292,8 @@ mod tests {
 
     #[test]
     fn a_failure_prints_even_with_quiet_and_up_writes_nothing_to_stdout() {
-        let (code, out, err, _) = go_isolated(&["up", "-Quiet"], "seam-quiet");
+        let (code, out, err, _) =
+            go_isolated(&["up", "-Host", "swimcoach", "-Quiet"], "seam-quiet");
         assert_eq!(code, 1);
         assert_eq!(out, "");
         assert_eq!(err.lines().count(), 1);
@@ -388,8 +397,11 @@ mod tests {
                 vec![c.name(), "-Host", "agentspace"]
             } else if c == Command::Retire {
                 vec![c.name(), "-Host", "agentspace", "-Confirm", "agentspace"]
-            } else {
+            } else if matches!(c, Command::Ca | Command::Guard) {
                 vec![c.name()]
+            } else {
+                // Every other command needs `-Host` too (D128).
+                vec![c.name(), "-Host", "agentspace"]
             };
             // USERPROFILE unset or empty, SystemRoot present or not: the home is checked first.
             for pairs in [

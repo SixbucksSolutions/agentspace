@@ -108,7 +108,7 @@ fn fp_of(out: &Out) -> String {
 
 #[test]
 fn the_first_run_creates_the_ca_and_prints_four_lines() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(out) = make_ca(&rig, &["ca"]) else {
         return;
@@ -139,7 +139,7 @@ fn the_first_run_creates_the_ca_and_prints_four_lines() {
 
 #[test]
 fn the_private_key_has_no_passphrase() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(out) = make_ca(&rig, &["ca"]) else {
         return;
@@ -168,7 +168,7 @@ fn the_private_key_has_no_passphrase() {
 
 #[test]
 fn a_later_run_checks_prints_the_same_lines_and_changes_nothing() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(first) = make_ca(&rig, &["ca"]) else {
         return;
@@ -204,7 +204,7 @@ fn a_later_run_checks_prints_the_same_lines_and_changes_nothing() {
 
 #[test]
 fn quiet_suppresses_all_four_lines_and_the_creating_line_but_still_creates() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(out) = make_ca(&rig, &["ca", "-Quiet"]) else {
         return;
@@ -223,7 +223,7 @@ fn quiet_suppresses_all_four_lines_and_the_creating_line_but_still_creates() {
 
 #[test]
 fn ca_starts_no_program_the_seam_names_and_writes_only_under_the_home() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let missing = rig
         .root()
         .join("no-such-program")
@@ -269,7 +269,7 @@ fn ca_starts_no_program_the_seam_names_and_writes_only_under_the_home() {
 
 #[test]
 fn a_missing_ssh_keygen_fails_first_and_creates_nothing() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let out = rig.run(&["ca"]);
     assert_fails_with(&out, &expected_for(&rig), "no ssh-keygen");
     assert_eq!(out.err().lines().count(), 1);
@@ -280,7 +280,7 @@ fn a_missing_ssh_keygen_fails_first_and_creates_nothing() {
     );
 
     // Anything at that path that is not a file counts as missing: a folder, for one.
-    let rig = Rig::new();
+    let rig = Rig::bare();
     std::fs::create_dir_all(
         rig.system_root
             .join("System32")
@@ -306,7 +306,7 @@ fn expected_for(rig: &Rig) -> String {
 #[test]
 fn ssh_keygens_check_comes_before_the_folders() {
     // A CA folder inside a git working tree AND no ssh-keygen: the missing program is reported.
-    let rig = Rig::new();
+    let rig = Rig::bare();
     std::fs::create_dir_all(rig.profile.join(".git")).unwrap();
     let out = rig.run(&["ca"]);
     assert_fails_with(&out, &expected_for(&rig), "step 1 before step 2");
@@ -317,7 +317,7 @@ fn ssh_keygens_check_comes_before_the_folders() {
 #[test]
 fn a_ca_folder_inside_a_onedrive_folder_is_refused_before_anything_is_made() {
     for variable in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
-        let rig = Rig::new();
+        let rig = Rig::bare();
         let p = paths(&rig);
         let synced = rig.profile.to_string_lossy().into_owned();
         let out = rig.op(&["ca"]).real_windows().env(variable, &synced).run();
@@ -339,7 +339,7 @@ fn a_ca_folder_inside_a_onedrive_folder_is_refused_before_anything_is_made() {
 
 #[test]
 fn the_onedrive_comparison_ignores_case_and_looks_at_whole_folders() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let upper = rig.profile.to_string_lossy().to_ascii_uppercase();
     let out = rig.op(&["ca"]).real_windows().env("OneDrive", &upper).run();
     assert_eq!(out.code, Some(1), "{:?}", out.err());
@@ -355,7 +355,7 @@ fn the_onedrive_comparison_ignores_case_and_looks_at_whole_folders() {
     // A folder whose name only starts like the home's is not the home, and an empty value is not
     // a folder at all: neither refuses.
     for kind in ["a sibling that starts alike", "an empty value"] {
-        let rig = Rig::new();
+        let rig = Rig::bare();
         let value = if kind == "an empty value" {
             String::new()
         } else {
@@ -373,7 +373,7 @@ fn a_ca_folder_inside_a_git_working_tree_is_refused() {
     // The `.git` may be a folder, or the file a git worktree has; it may be at the home, or at
     // `.agentspace`; `<folder>` is the working tree's folder.
     for (at_state_folder, as_file) in [(false, false), (false, true), (true, false), (true, true)] {
-        let rig = Rig::new();
+        let rig = Rig::bare();
         let p = paths(&rig);
         let tree = if at_state_folder {
             rig.state_dir()
@@ -405,7 +405,7 @@ fn a_ca_folder_inside_a_git_working_tree_is_refused() {
 
 #[test]
 fn a_private_key_without_its_public_key_is_a_half_made_ca_and_is_not_repaired() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     std::fs::create_dir_all(&p.folder).unwrap();
     std::fs::write(&p.key, "not a key, but a file\n").unwrap();
@@ -428,7 +428,7 @@ fn a_private_key_without_its_public_key_is_a_half_made_ca_and_is_not_repaired() 
 
 #[test]
 fn a_public_key_without_its_private_key_is_a_lost_ca_and_is_not_replaced() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     std::fs::create_dir_all(&p.folder).unwrap();
     std::fs::write(&p.public, "ssh-ed25519 AAAA somebody\n").unwrap();
@@ -452,7 +452,7 @@ fn a_public_key_without_its_private_key_is_a_lost_ca_and_is_not_replaced() {
 
 #[test]
 fn a_failure_prints_even_under_quiet() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     std::fs::create_dir_all(&p.folder).unwrap();
     std::fs::write(&p.key, "x").unwrap();
@@ -467,14 +467,14 @@ fn a_failure_prints_even_under_quiet() {
 
 #[test]
 fn a_public_key_that_is_not_the_private_keys_own_fails_and_is_not_repaired() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(first) = make_ca(&rig, &["ca"]) else {
         return;
     };
     assert_eq!(first.code, Some(0), "{:?}", first.err());
     // Another CA's public key, over this one's.
-    let other = Rig::new();
+    let other = Rig::bare();
     let q = paths(&other);
     assert_eq!(make_ca(&other, &["ca"]).unwrap().code, Some(0));
     let theirs = std::fs::read(&q.public).unwrap();
@@ -511,7 +511,7 @@ fn loosen(path: &Path) {
 
 #[test]
 fn a_private_key_that_others_can_read_fails_with_the_access_rules_message() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(first) = make_ca(&rig, &["ca"]) else {
         return;
@@ -551,7 +551,7 @@ fn a_private_key_that_others_can_read_fails_with_the_access_rules_message() {
 
 #[test]
 fn a_ca_folder_that_others_can_read_is_reported_before_the_key() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     let p = paths(&rig);
     let Some(first) = make_ca(&rig, &["ca"]) else {
         return;
@@ -574,7 +574,7 @@ fn a_ca_folder_that_others_can_read_is_reported_before_the_key() {
 
 #[test]
 fn a_files_in_the_way_of_the_ca_folder_does_not_panic_and_fails_with_an_agentspace_line() {
-    let rig = Rig::new();
+    let rig = Rig::bare();
     std::fs::create_dir_all(rig.state_dir()).unwrap();
     std::fs::write(
         rig.state_dir().join("ca"),

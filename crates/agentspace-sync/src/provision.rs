@@ -725,7 +725,11 @@ pub(crate) fn run_keyed(
         None,
     );
 
-    let is_box = key.is_box();
+    // The record says whether the host is the box: the one whose stack is `agentbox`, which only a
+    // registry written before v1.0-T04 holds (D128). Step 3 made or found it.
+    let is_box = crate::registry::read(&home).is_ok_and(|hosts| {
+        agentspace_hosts::host_for_keyed(&hosts, key).is_some_and(agentspace_hosts::is_box)
+    });
     let fail = |step: &str, f: Failure| -> Failure {
         log.failed(step, &f);
         record_failure_for(&home, key, was_ready, &log);
@@ -813,8 +817,27 @@ fn shown(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::BOX_PROJECT;
     use crate::tests::Scratch;
-    use agentspace_hosts::BOX_PROJECT;
+
+    /// Writes the legacy box's record alone into `home`, as a registry written before v1.0-T04
+    /// holds it (D128).
+    fn legacy(home: &Path) {
+        let held = agentspace_hosts::lock(home).unwrap();
+        let hosts = agentspace_hosts::Hosts {
+            hosts: vec![Host {
+                project: BOX_PROJECT.to_string(),
+                platform: None,
+                stack: "agentbox".to_string(),
+                state: HostState::Ready,
+                instance_id: None,
+                instance_type: None,
+                last_attempt_at: None,
+                last_success_at: None,
+            }],
+        };
+        agentspace_hosts::write(home, &hosts, &held).unwrap();
+    }
 
     /// Step 10's line is today's, byte for byte, on both Linux platforms, and names README's
     /// Windows procedure on `windows/amd64` (pin P14 of v0.12-T02).
@@ -837,6 +860,7 @@ mod tests {
     fn a_runs_start_on_another_platform_adds_that_hosts_own_record() {
         let dir = Scratch::new("provision-records-keyed");
         let home = dir.path().to_path_buf();
+        legacy(&home);
         assert!(!record_start(&home, "example", "2026-11-21T10:00:00Z").unwrap());
         let amd = HostKey::new("example", "linux/amd64");
         assert!(!record_start_for(&home, &amd, "2026-11-21T10:05:00Z").unwrap());
@@ -1186,6 +1210,7 @@ mod tests {
     fn the_start_and_the_outcome_are_recorded_by_the_ready_host_rule() {
         let dir = Scratch::new("provision-records");
         let home = dir.path().to_path_buf();
+        legacy(&home);
         // No record: added as creating, with the start's time.
         assert!(!record_start(&home, "example", "2026-11-21T10:00:00Z").unwrap());
         let hosts = read_hosts(&home).unwrap();
@@ -1256,6 +1281,7 @@ mod tests {
     fn every_start_removes_the_success_and_nothing_else_writes_one() {
         let dir = Scratch::new("provision-success-removed");
         let home = dir.path().to_path_buf();
+        legacy(&home);
         for (project, ready) in [("swimcoach", true), ("example", false)] {
             if project == "example" {
                 assert!(!record_start(&home, project, "2026-11-24T09:00:00Z").unwrap());
@@ -1283,6 +1309,7 @@ mod tests {
     fn a_success_is_written_alone_and_a_write_that_fails_is_one_log_line() {
         let dir = Scratch::new("provision-success-write");
         let home = dir.path().to_path_buf();
+        legacy(&home);
         assert!(!record_start(&home, "example", "2026-11-24T10:00:00Z").unwrap());
         let before = read_hosts(&home).unwrap();
         let path = home.join("log");
@@ -1379,6 +1406,7 @@ mod tests {
         let dir = Scratch::new(name);
         let ctx = crate::tests::ctx_in(dir.path());
         let home = full_home(&ctx);
+        legacy(&home);
         agentspace_hosts::set_last_success_at(&home, BOX_PROJECT, "2026-01-01T00:00:00Z").unwrap();
         assert!(
             record_start(
@@ -1461,6 +1489,7 @@ mod tests {
         let dir = Scratch::new("failed-call");
         let ctx = crate::tests::ctx_in(dir.path());
         let home = full_home(&ctx);
+        legacy(&home);
         assert!(record_start(&home, BOX_PROJECT, "2026-11-24T10:00:00Z").unwrap());
         std::fs::write(home.join(".agentspace").join("leases.json"), "{").unwrap();
         let path = dir.path().join("provision.log");

@@ -1,0 +1,13 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 3c76865..afe2cd2 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -456,7 +456,7 @@ function Invoke-Retirement {
+     if ($records.Count -eq 1) { $from = $item.Start; $to = $item.End + 1 }
+     elseif ($boxIndex -lt $records.Count - 1) { $from = $item.Start; $to = $hs.Items[$boxIndex + 1].Start }
+     else { $from = $hs.Items[$boxIndex - 1].End + 1; $to = $item.End + 1 }
+-    $plannedHostsText = $hostsText.Substring(0, $from) + $hostsText.Substring($to)
++    $plannedHostsText = '{"version":0,"hosts":[' + (@(for ($i = 0; $i -lt $records.Count; $i++) { if ($i -ne $boxIndex) { $records[$i].Text } }) -join ',') + ']}' + "`n"
+     $plannedHosts = ConvertTo-FileBytes $plannedHostsText $reg.Text.Bom
+     $keptTexts = @(for ($i = 0; $i -lt $records.Count; $i++) { if ($i -ne $boxIndex) { $records[$i].Text } })
+ 

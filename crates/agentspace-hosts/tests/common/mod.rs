@@ -5,9 +5,7 @@
 //! variants) is called from this file alone, so that one edit follows a name that differs.
 #![allow(dead_code)]
 
-use agentspace_hosts::{
-    BOX_PROJECT, BOX_STACK, Failure, Host, HostState, Hosts, HostsError, stack_name,
-};
+use agentspace_hosts::{BOX_STACK, Failure, Host, HostState, Hosts, HostsError, stack_name};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -94,17 +92,24 @@ impl Drop for TempHome {
 // Records.
 // ---------------------------------------------------------------------------------------------
 
-pub fn box_host() -> Host {
+/// The legacy record of the box: swimcoach's `linux/arm64` host with the stack `agentbox`, which
+/// only a registry written before v1.0-T04 holds (docs/state.md, rule 3; D128).
+pub fn legacy_box_host() -> Host {
     Host {
         last_success_at: None,
         platform: None,
-        project: BOX_PROJECT.to_string(),
+        project: "swimcoach".to_string(),
         stack: BOX_STACK.to_string(),
         state: HostState::Ready,
         instance_id: None,
         instance_type: None,
         last_attempt_at: None,
     }
+}
+
+/// Swimcoach's ordinary record: its stack is `agentspace-host-swimcoach`, as any host's is (D128).
+pub fn swimcoach_host() -> Host {
+    host("swimcoach", HostState::Ready)
 }
 
 pub fn host(project: &str, state: HostState) -> Host {
@@ -133,44 +138,57 @@ pub fn full_host(project: &str, state: HostState, id: &str, at: &str) -> Host {
     }
 }
 
-/// The type a missing registry implies for the box, as it is read and never as it is written
-/// (docs/state.md, The host registry, "The seed"; pins P2c and P31).
-pub const IMPLIED_BOX_TYPE: &str = "m9g.xlarge";
-
 pub fn hosts(records: Vec<Host>) -> Hosts {
     Hosts { hosts: records }
 }
 
-/// The seed document's records, as it is WRITTEN: the box's record with no `instance_type`.
-pub fn seed() -> Hosts {
-    hosts(vec![box_host()])
+/// A missing file reads as this: no records (docs/state.md, "A missing file reads as a registry with
+/// no records"; D128).
+pub fn empty() -> Hosts {
+    hosts(vec![])
 }
 
-/// What a reader that PLACES a lease reads of a MISSING file (`read_for_placing`): the seed's
-/// record with `instance_type` `m9g.xlarge` (from v0.09; docs/state.md, "The seed", pins P2c and
-/// P31). A file that exists never reads like this, and a writer never starts from it.
-pub fn seed_as_read_for_placing() -> Hosts {
-    let mut h = seed();
-    h.hosts[0].instance_type = Some(IMPLIED_BOX_TYPE.to_string());
-    h
+/// A registry that holds swimcoach's ordinary record alone, with no `instance_type`.
+pub fn swimcoach_only() -> Hosts {
+    hosts(vec![swimcoach_host()])
 }
 
-/// The box and then the given records.
-pub fn with_box(mut rest: Vec<Host>) -> Hosts {
-    let mut all = vec![box_host()];
+/// The legacy record of the box alone, as a registry written before v1.0-T04 holds it (D128).
+pub fn legacy_only() -> Hosts {
+    hosts(vec![legacy_box_host()])
+}
+
+/// Swimcoach's ordinary record and then the given records.
+pub fn with_swimcoach(mut rest: Vec<Host>) -> Hosts {
+    let mut all = vec![swimcoach_host()];
     all.append(&mut rest);
     hosts(all)
 }
 
-/// A JSON document for the registry holding the box and one more record, `record` being the
-/// text of that record.
-pub fn doc_with(record: &str) -> String {
-    format!(
-        "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}},{record}]}}"
-    )
+/// The legacy record of the box and then the given records.
+pub fn with_legacy_box(mut rest: Vec<Host>) -> Hosts {
+    let mut all = vec![legacy_box_host()];
+    all.append(&mut rest);
+    hosts(all)
 }
 
-pub const BOX_RECORD: &str =
+/// A JSON document for the registry holding swimcoach's ordinary record and one more record,
+/// `record` being the text of that record.
+pub fn doc_with(record: &str) -> String {
+    format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},{record}]}}")
+}
+
+/// A JSON document for the registry holding the legacy record of the box and one more record.
+pub fn legacy_doc_with(record: &str) -> String {
+    format!("{{\"version\":0,\"hosts\":[{LEGACY_BOX_RECORD},{record}]}}")
+}
+
+pub const SWIMCOACH_RECORD: &str =
+    "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
+
+/// The legacy record of the box (D128): the stack `agentbox`, valid as swimcoach's `linux/arm64`
+/// record alone.
+pub const LEGACY_BOX_RECORD: &str =
     "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}";
 
 // ---------------------------------------------------------------------------------------------

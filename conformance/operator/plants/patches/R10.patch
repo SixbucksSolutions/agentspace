@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/hosts.rs b/crates/agentspace-keeper/src/hosts.rs
+index 3f2c608..3efb905 100644
+--- a/crates/agentspace-keeper/src/hosts.rs
++++ b/crates/agentspace-keeper/src/hosts.rs
+@@ -59,7 +59,7 @@ pub(crate) fn has_box(registry: &Hosts) -> bool {
+ /// Whether `key` is the box in a pass whose registry does (`has_box`) or does not hold the box's
+ /// record (D128).
+ pub(crate) fn is_box_key(key: &HostKey, has_box: bool) -> bool {
+-    has_box && *key == box_key()
++    *key == box_key()
+ }
+ 
+ /// The host a ready lease of `project` on `platform` is on, or `None` when it is on no host

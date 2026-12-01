@@ -31,8 +31,9 @@ rather than restating it:
   lease's end and the horizon.
 
 **A host per project (v0.07, D43 to D55).** Each project's leases are placed on its own host. The
-box, today's one instance, is swimcoach's host and keeps every file and every byte v0.06 gave it
-(D43); every other host adds the files of [The host registry](#the-host-registry),
+box, v0.07's one instance, was swimcoach's host and keeps every file and every byte v0.06 gave it
+(D43) while a registry written before v1.0-T04 holds its record; from v1.0-T04 swimcoach's host is
+an ordinary one, `agentspace-host-swimcoach` (D128); every other host adds the files of [The host registry](#the-host-registry),
 [The project list](#the-project-list), [A host's folder](#a-hosts-folder),
 [Agentspace's host keys](#agentspaces-host-keys),
 [A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box) and
@@ -870,9 +871,10 @@ program calls them.
   ([The lease state file](#the-lease-state-file)).
 - **A project's leases** are the lease state file's records whose `project` equals the `project`
   of the host's record in [the host registry](#the-host-registry), compared exactly, as the
-  normalized strings both are stored as. The box is the record whose `stack` is `agentbox`, and its
-  `project` is `swimcoach` ([The host registry](#the-host-registry), rule 3), so the box's leases
-  are swimcoach's, from v0.12 those on `linux/arm64`, and no function takes a stack. This is not
+  normalized strings both are stored as. The box is the record whose `stack` is `agentbox`, which
+  only a registry written before v1.0-T04 holds, and its `project` is `swimcoach` ([The host
+  registry](#the-host-registry), rule 3; D128), so the box's leases are swimcoach's, from v0.12
+  those on `linux/arm64`, and no function takes a stack. This is not
   keeper.md's "which host a lease is
   on" ([keeper.md, Which host a lease is on](keeper.md#which-host-a-lease-is-on)): a lease of a
   project with no host record explains no host, the box included.
@@ -1013,9 +1015,9 @@ schema disagree, both are wrong and MUST be fixed together.
 
 **The document** is `{"version":0,"hosts":[<record>, ...]}`:
 - **`version`** is the integer `0`. A reader MUST refuse any other value as an invalid file.
-- **`hosts`** is an array of records, in the order they were added. The box's record, which the
-  seed (below) puts first, stays first. **From v0.12 this holds for a host of every platform**
-  (architect, 2026-11-26, for v0.12-T01, pin P46): a writer that adds a record appends it at the
+- **`hosts`** is an array of records, in the order they were added. The box's record, which D45's
+  seed put first until v1.0-T04 (D128), stays first while a registry holds it. **From v0.12 this
+  holds for a host of every platform** (architect, 2026-11-26, for v0.12-T01, pin P46): a writer that adds a record appends it at the
   end of the array, and no writer reorders the records. So the file's order is the order the hosts
   were created in, and a file v0.11 wrote keeps its order. A command that acts on every host, and
   every listing of hosts, follows the file's order; no rule sorts them by project or platform.
@@ -1026,7 +1028,7 @@ schema disagree, both are wrong and MUST be fixed together.
 |---|---|---|
 | `project` | Yes | The project the host serves, in the lease contract's normalized form ([lease-api.md](lease-api.md#project)): `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\n)` |
 | `platform` | No | From v0.12: the platform the host serves, the normalized platform, `<os>/<arch>` (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P1): `^[a-z0-9]+/[a-z0-9]+$(?!\n)`, with no variant, since a platform with a variant is unsupported and makes no host (pin P21), and not one whose architecture is `aarch64`, which normalizes to `arm64`. **Absent means `linux/arm64`**, which is what every record written before v0.12 is, and a writer omits it for `linux/arm64` (pin P16; [A host's platform and names](#a-hosts-platform-and-names)) |
-| `stack` | Yes | The host's CloudFormation stack (D44): `agentbox` for the box, `agentspace-host-<project>` for every other `linux/arm64` host, so at most 48 characters, 16 for the prefix and 32 for the project (D44; architect, 2026-11-20, for v0.07-T01), and from v0.12 `agentspace-<os>-<arch>-host-<project>` for a host of any other platform, at most 62 characters (D91). `^(agentbox\|agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\n)`; a record whose `platform` is present and not `linux/arm64` holds the last form alone, and every other record one of the first two, which the schema checks |
+| `stack` | Yes | The host's CloudFormation stack (D44): `agentspace-host-<project>` for a `linux/arm64` host, swimcoach's included, and `agentbox` for the box (a registry written before v1.0-T04; rule 3; D128), so at most 48 characters, 16 for the prefix and 32 for the project (D44; architect, 2026-11-20, for v0.07-T01), and from v0.12 `agentspace-<os>-<arch>-host-<project>` for a host of any other platform, at most 62 characters (D91). `^(agentbox\|agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\n)`; a record whose `platform` is present and not `linux/arm64` holds the last form alone, and every other record one of the first two, which the schema checks |
 | `state` | Yes | `creating`, `ready` or `failed` ([Its states](#its-states)) |
 | `instance_id` | No | The host's EC2 instance ID, cached from its stack's `InstanceId` output: `^i-([0-9a-f]{8}\|[0-9a-f]{17})$(?!\n)`. Absent until a writer has read it ([The instance ID](#the-instance-id)) |
 | `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
@@ -1040,10 +1042,8 @@ is a `|` in the pattern.
 - **An optional member is absent or holds a value of its form. `null` is never accepted** for one:
   a record with `"instance_id":null` is not valid, and a writer that has no value for a member
   leaves it out.
-- **A `ready` record need not carry `instance_id` or `instance_type`.** The seed document's has
-  neither, and the record a missing file implies has `instance_type` `m9g.xlarge` only as it is
-  read (the seed, below). A record written before v0.09, or written from the seed document, has no
-  `instance_type`, and is valid (D67).
+- **A `ready` record need not carry `instance_id` or `instance_type`.** A record written before
+  v0.09 has no `instance_type`, and is valid (D67).
 - **`last_attempt_at` and `last_success_at` are each kept as the string they are stored as**, as
   the lease state file's times are. **A time that matches the pattern but names no real instant**, such as
   `2026-02-30T00:00:00Z`, **makes the file not valid**, as it makes the lease state file not valid
@@ -1069,16 +1069,7 @@ still not valid when any of these holds, though the schema cannot refuse it:
    `{"project":"agentspace","platform":"linux/amd64","stack":"agentspace-windows-amd64-host-agentspace",...}`.
    The project, and the platform, inside the stack's name MUST equal the record's, exactly. A
    `linux/arm64` record's stack MAY be `agentbox` only as rule 3 says.
-3. **The file holds no record whose `stack` is `agentbox`, holds two, or holds one whose
-   `project` is not `swimcoach`, or, from v0.12, whose platform is not `linux/arm64`.** A valid
-   file holds exactly one record whose `stack` is `agentbox`, and that record's `project` is
-   `swimcoach` (architect, 2026-11-20, for v0.07-T01) and its platform `linux/arm64` (D91): the box
-   keeps every name it has, and is swimcoach's `linux/arm64` host. The box is swimcoach's host
-   (D43, D55), and the seed is its record; only `agentspace-operator retire` removes a record, and
-   it refuses the box (D104; [operator.md, retire](operator.md#retire)), so only a person's edit
-   can break this. Without the rule a missing box record would read as a swimcoach
-   with no host. A swimcoach host of another platform is a record like any other project's, with
-   its own stack (D91).
+3. **A record whose `stack` is `agentbox` is valid only as swimcoach's `linux/arm64` record**: the file is not valid when such a record's `project` is not `swimcoach`, or its platform is not `linux/arm64`, and rule 1 allows at most one. Such a record is the box's, which only a registry written before v1.0-T04 holds (D128). It is read as any other record, its stack being the `agentbox` it names, and no writer adds one, since every record a writer adds takes its stack from D91's names ([A host's platform and names](#a-hosts-platform-and-names)). A file with no such record is valid, and every registry is one once Terry's `scripts\retire-v10-box-record.ps1` has run (D128).
 
 **Its bytes:** the lease state file's, in every point ([The lease state file](#the-lease-state-file)).
 - **Written as UTF-8 without a byte order mark, as compact JSON with no whitespace outside strings,
@@ -1091,44 +1082,11 @@ still not valid when any of these holds, though the schema cannot refuse it:
 - **Checked against the schema, and against the three rules above, on every read and before every
   write.** A change that would not be valid is not written.
 
-**The seed: a missing file reads as the box's record alone** (D45, D55), a `linux/arm64` record
-with no `platform` member (D91). The seed document is:
+**A missing file reads as a registry with no records**, `{"version":0,"hosts":[]}` (D128, which ends D45's seed). Reading never creates the file. A writer that finds no file starts from that empty document, makes its change, and writes the whole document. So a laptop with no `hosts.json` reads no hosts: a lease of a listed project answers `pending` and makes its host, a lease of any other project answers `no_capacity`, every operator command given `-Host` answers that the project has no host, `-All` acts on none, the guard stops nothing and makes no AWS call, and the keeper holds no board.
 
-```
-{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}
-```
-
-**From v0.09 the record a missing file implies has `instance_type` `m9g.xlarge` too, and only
-when a missing file is read** (D66's change note; architect, 2026-11-23, for v0.09-T01, pins P2c
-and P31). The two halves, plainly:
-- **The default applies when the file is missing.** A reader that finds no file reads the seed
-  document's one record as if it held `"instance_type":"m9g.xlarge"`, and writes nothing.
-  Reading never creates the file. So a laptop with no registry places a lease of the default
-  size on the box as before v0.09.
-- **A written seed record has no type** (pin P31: pin P2c is read-only). **The first change writes
-  the seed document's record with it, as it is above, with no `instance_type`** (D45, D55): under
-  [the host registry lock](#the-host-registry-lock), a writer that finds no file starts from the
-  seed document, makes its change, and writes the whole document. So the box's record is first in
-  every file agentspace writes, and that record is like any record a program before v0.09 wrote:
-  it has no type, and meets no size ([The instance type](#the-instance-type)) until a `deploy` of
-  the box, or the deploy step of one of its provisioning runs, records the type the stack reports
-  (D67). **The bounded cost** (pin P31): on a laptop with no registry, the box's first lease after
-  another project's first write answers `pending` once, and costs one run, which records the type.
-  A writer MUST NOT write the default `m9g.xlarge` into the file: it is no reading of the stack.
-  **A change that removes the type is a change too**: a `deploy -InstanceType` of the box that
-  finds no file writes the seed document's record, with no `instance_type`, before
-  `cloudformation deploy` runs, so the implied `m9g.xlarge` is no longer read while the stack
-  changes the box's type (architect, 2026-11-23, for v0.09-T01, pin P11;
-  [The instance type](#the-instance-type)).
-- **`m9g.xlarge` is D65's `m`**, the template's default and the box's type when v0.09 was laid out
-  (D65). The box's first `deploy`, or the deploy step of its first provisioning run, writes the
-  registry with the type the stack reports (pin P2c). A file that exists keeps its records as they
-  are: a box record written before v0.09, or from the seed document, has no `instance_type`, and
-  gains one by the box's next `deploy` (D67).
-
-**Only a missing file reads as the seed. A file that is not valid is an error, never a missing
-file** (architect, 2026-11-20, for v0.07-T01). It holds state that a rebuild from the seed would
-lose, such as a host that is `creating`, so a reader MUST NOT read it as the seed:
+**Only a missing file reads as no records. A file that is not valid is an error, never a missing
+file** (architect, 2026-11-20, for v0.07-T01). It holds state that a rebuild would lose, such as a
+host that is `creating`, so a reader MUST NOT read it as a missing file:
 - **`create`** fails with `internal` and changes nothing, as for a lease state file that is not
   valid; its message is [driver.md](driver.md#where-it-places-a-lease)'s. That `internal` is
   `create`'s alone.
@@ -1199,16 +1157,16 @@ about, leaving every other record's members and values as it read them. The writ
   2026-11-28, for v0.12-T06, pin P16); then, once the stack is gone and the host's laptop files
   are removed, it removes
   the whole record, under this lock alone, changing no other record (its step 10). **It is the one
-  writer that removes a record, and it never removes the box's**, which it refuses, so a valid file
-  keeps its one `agentbox` record (rule 3).
+  program that removes a record**, the box's included (D128); Terry's
+  `scripts\retire-v10-box-record.ps1` removes the box's record once, by hand, and is no program of
+  agentspace's.
 
 **Every writer but `deploy` keeps a record's `instance_type` exactly as it read it, and `retire`
 alone of the others removes it, as above** (D71's pin
 names `deploy` alone as its writer; architect, 2026-11-23, for v0.09-T01, pin P12). The driver,
 `provision` outside its deploy step, an operator command that caches an instance ID, and the
 ProxyCommand never add, change or remove it, in a record they write `creating`, `failed` or
-`ready` alike. A record the driver or `provision` adds has none, and so does the box's record
-that a first change writes from the seed document (pin P31). **A program that cannot keep the member, because it
+`ready` alike. A record the driver or `provision` adds has none. **A program that cannot keep the member, because it
 does not know it, MUST NOT write the file** (pin P12): a program built before v0.09 refuses a file
 that holds `instance_type` as not valid, by its schema, and so never drops it, and a program built
 against this page MUST read it and write it back unchanged ([The instance type](#the-instance-type)).
@@ -1250,9 +1208,9 @@ output (D1).
   shares one host registry, because hosts are shared ([What moves which files](#what-moves-which-files)).
 - **Access rules:** inherited.
 - **No command deletes the file, and nothing in agentspace removes a record from it** in v0.07: a
-  host is kept (D25). **From v0.12-T06, `agentspace-operator retire` removes one host's record**,
-  never the box's, when it retires the host (D104); nothing else does, and nothing deletes the
-  file.
+  host is kept (D25). **From v0.12-T06, `agentspace-operator retire` removes one host's record**
+  when it retires the host (D104), the box's included from v1.0-T04 (D128); nothing else in
+  agentspace does, and nothing deletes the file.
 
 ### A host's platform and names
 
@@ -1301,7 +1259,7 @@ on](operator.md#which-host-a-command-acts-on)).
   added after it, is (pin P16):
 
   ```
-  {"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready"},{"project":"agentspace","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace","state":"creating"}]}
+  {"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready"},{"project":"agentspace","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace","state":"creating"}]}
   ```
 
   The `linux/arm64` record holds no `platform`, and its bytes are as v0.11 wrote them.
@@ -1317,7 +1275,7 @@ of these:**
 
 | Name | `linux/arm64` (unchanged) | Any other platform |
 |---|---|---|
-| The stack (D44, D91) | `agentbox` for the box, `agentspace-host-<project>` for every other host | `agentspace-<os>-<arch>-host-<project>` |
+| The stack (D44, D91) | `agentspace-host-<project>`, swimcoach's included; `agentbox` for the box, a record written before v1.0-T04 (D128) | `agentspace-<os>-<arch>-host-<project>` |
 | [A host's folder](#a-hosts-folder) (D48, D55, D91) | `%USERPROFILE%\.agentspace\hosts\<project>\` | `%USERPROFILE%\.agentspace\hosts\<project>.<os>-<arch>\` |
 | [A host's operator alias](#a-hosts-operator-alias), its file in `agentspace.d` and its `Host` name (D47, D91) | `agentspace-host.<project>`, for every host but the box, which has none | `agentspace-host.<project>.<os>-<arch>` |
 | The operator alias's owner mark | `# agentspace host <project>; <comment>` | `# agentspace host <project>.<os>-<arch>; <comment>` |
@@ -1383,15 +1341,14 @@ what each writer records.
 
 - **No writer changes a record to a state the table does not name.** In particular nothing in
   agentspace moves a record out of `ready`, and nothing removes a record but
-  `agentspace-operator retire`, which removes a record in any state, never the box's, and writes no
-  state (D104; [operator.md, retire](operator.md#retire)). **`creating` and
+  `agentspace-operator retire`, which removes a record in any state and writes no
+  state (D104, D128; [operator.md, retire](operator.md#retire)). **`creating` and
   `failed` apply only to a host that was never `ready`**, and a run on a `ready` host, and the
   driver that starts it, write only `last_attempt_at` at its start, removing `last_success_at` in
   the same write (architect, 2026-11-20, for v0.07-T01; D48; architect, 2026-11-24, for v0.10-T01,
-  pin P24). A `linux/arm64` host that is not `ready` sends its project's ready `linux/arm64` leases
-  to the box, where ssh refuses them, and from v0.12 a host of another platform that is not `ready`
-  has its project's ready leases on that platform refused, with no tunnel (architect, 2026-11-26,
-  for v0.12-T01, pin P13; [Which host a connection reaches](#which-host-a-connection-reaches)).
+  pin P24). A host that is not `ready` has its project's ready leases on its platform refused,
+  with no tunnel, on every platform (architect, 2026-11-26, for v0.12-T01, pin P13; D128;
+  [Which host a connection reaches](#which-host-a-connection-reaches)).
 - **`instance_type` is not a state, and no row of the table writes it.** A `deploy`,
   `provision`'s deploy step included, writes it whatever the record's state, and every write the
   table names keeps it as it was ([The instance type](#the-instance-type)). A run on a `ready`
@@ -1409,7 +1366,7 @@ what each writer records.
   before its end writes no `last_success_at` (D77).
 - **`failed` is never a reason to answer `unsatisfiable`** (D48): a lease of that project stays
   `pending`, and the next run MAY succeed.
-- **The only record with the stack `agentbox` that agentspace ever adds is the seed's.** Every
+- **No writer adds a record with the stack `agentbox`.** Every
   record a writer adds has the stack `agentspace-host-<project>`, with its own project, and from
   v0.12 a record of a platform other than `linux/arm64` has `agentspace-<os>-<arch>-host-<project>`
   instead, with its own project and platform (D91; rule 2).
@@ -1451,8 +1408,8 @@ driver's place learns a host's size with no AWS call (D48). The member's form is
 **Who writes it, and when** (D71's pin; D67's change note; architect, 2026-11-23, for v0.09-T01,
 pins P11, P26 and P30):
 - **Every `deploy` that names or implies a host, `provision`'s deploy step included**:
-  `deploy -Host <project>`, from v0.12 with or without `-Platform <os/arch>` (D91, D101), `deploy`
-  of the box with `-Host swimcoach` or with no `-Host`, and the deploy step of every provisioning
+  `deploy -Host <project>`, from v0.12 with or without `-Platform <os/arch>` (D91, D101), the
+  box's included while its record is there (D128), and the deploy step of every provisioning
   run, a resize included
   ([operator.md, deploy](operator.md#deploy); [operator.md, provision](operator.md#provision)).
   Nothing else changes it (architect, 2026-11-23, for v0.09-T01, pin P12), **but from v0.12-T06
@@ -1477,11 +1434,8 @@ pins P11, P26 and P30):
      whether it will then pass a type or none, holding [the lease state
      lock](#the-lease-state-lock) as well, as the next list says (pin P26). **A person's `deploy`
      that passes `InstanceType` removes it first, before `cloudformation deploy` runs** (pin P11),
-     whatever the record held, the type it passes included. **With no file, it writes the file
-     then**: the box's record that a missing file implies reads as holding `m9g.xlarge` (pin P2c),
-     so the removal writes the seed document's record, with no `instance_type`, as any first
-     change writes it (architect, 2026-11-23, for v0.09-T01, pins P2c, P11 and P31; [The
-     seed](#the-host-registry)). **A person's `deploy` that passes no
+     whatever the record held, the type it passes included. A host with no record, which every
+     host is when there is no file, fails before it (D128). **A person's `deploy` that passes no
      `InstanceType` writes nothing here**, and keeps the type until its own read-back (pin P30).
   2. **Once `cloudformation deploy` has succeeded, `deploy` removes the record's `instance_id`, and
      `instance_type` with it in the same write**, as it already removes `instance_id`
@@ -1523,7 +1477,7 @@ pins P11, P26 and P30):
 **Which type a deploy passes is operator.md's** ([operator.md, deploy](operator.md#deploy),
 [operator.md, provision](operator.md#provision)); this page says only which files it reads to find
 it:
-- **`deploy -InstanceType <type>` passes that type, for every host, the box included** (D67, D71).
+- **`deploy -InstanceType <type>` passes that type, for every host** (D67, D71).
   A `deploy` without it passes the stack's previous value, or the template's default for a host's
   stack it creates, and from v0.12 the platform's `m` type for a new host of another platform,
   `m8a.xlarge`, where `linux/arm64`'s stays `m9g.xlarge` (architect, 2026-11-26, for v0.12-T01,
@@ -1609,8 +1563,7 @@ it:
   [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types). This page owns the
   member, never the map from size to type (D67).
 - **A record with no `instance_type` meets no size** (D67, D71). No record written before v0.09
-  has one, nor does one written from the seed document, and each is valid; only the record a
-  missing file implies has `m9g.xlarge`, as it is read (pins P2c and P31, above). **A `ready` record with
+  has one, and each is valid. **A `ready` record with
   no `instance_type` answers `pending` and starts a run, whatever other leases hold the host, never
   `no_capacity`** (D66's change note; architect, 2026-11-23, for v0.09-T01, pin P2): so each
   project's first lease after v0.09's install answers `pending`, and its run records the type
@@ -1754,29 +1707,28 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
   at one reading of the clock**: a record stored `ready` is `expired` when that reading is at or
   after its `expires_at`. Then:
   - **A `ready` lease reaches its `project`'s host**, if that project's record in the host
-    registry is `ready`, **and otherwise the box**: when the project has no record, or when its
-    record is not `ready`. From v0.12 that is the record of its `project` on its `platform`, both
-    as the lease record stores them (D91), and **the fallback to the box is `linux/arm64`'s
-    alone** (architect, 2026-11-26, for v0.12-T01, pin P13): a `ready` lease of any other platform
-    whose project has no `ready` record on that platform is refused, with exit 1 and no tunnel, as
-    a lease that is not `ready` is refused (#0229).
+    registry is `ready`: the record of its `project` on its `platform`, both as the lease record
+    stores them (D91), the box's record included while a registry written before v1.0-T04 holds
+    it (D128). **There is no fallback to the box on any platform** (pin P13; D128): a `ready`
+    lease whose project has no `ready` record on its platform is refused, with exit 1 and no
+    tunnel, as a lease that is not `ready` is refused (#0229).
   - **A lease that is `released`, `expired`, `unsatisfiable` or `pending` reaches no host**: the
     ProxyCommand refuses the connection before it reads the host registry.
-  - **An alias that is no record's, or a missing lease state file, reaches the box.**
-  - **A lease state file that exists and cannot be read, or is not valid, refuses an argument of
-    lease alias form, and sends any other to the box.**
+  - **An alias that is no record's, or a missing lease state file, reaches no host**, and is
+    refused before the host registry is read (D128).
+  - **A lease state file that exists and cannot be read, or is not valid, refuses every
+    argument** but a host's operator alias, whatever its form (D128).
 
-  Until v0.11 a lease alias was matched only by a `ready` record's `ssh.host_alias`, and every
-  other case reached the box. The exact rules are
+  Until v0.11 a lease alias was matched only by a `ready` record's `ssh.host_alias`, and until
+  v1.0-T04 every other case reached the box. The exact rules are
   [operator.md, From the ProxyCommand](operator.md#from-the-proxycommand)'s.
-- **A ProxyCommand given no alias reaches the box**, as the user's own `agentspace` entry does.
-- **A fallback to the box, which only a `linux/arm64` lease can meet (pin P13), is refused by
-  ssh** for a lease whose host is not the box, because its
-  alias checks the key under `agentspace-host.<project>`, or from v0.12
-  `agentspace-host.<project>.<os>-<arch>`, in agentspace's `known_hosts`, and the box's
-  key is never there under either name
+- **A ProxyCommand given no alias reaches the box while the registry holds its record**, as the
+  user's own `agentspace` entry does, **and is refused otherwise** (D128).
+- **So a connection never reaches the wrong machine**: a lease reaches its own project's host on
+  its own platform or none, and a lease alias for a host that is not the box checks the key under
+  `agentspace-host.<project>`, or from v0.12 `agentspace-host.<project>.<os>-<arch>`, in
+  agentspace's `known_hosts`
   ([A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box)).
-  So a connection never reaches the wrong machine.
 - **The ProxyCommand and the keeper read the lease state file and the host registry without their
   locks.** Neither writes the lease state file, the keeper never writes the host registry, and the
   ProxyCommand writes it only to cache a missing `instance_id`, under its lock
@@ -1845,8 +1797,9 @@ the schema disagree, both are wrong and MUST be fixed together.
 entry takes Terry's yes, recorded as its `approved` date, and from v0.12 every platform in
 `platforms` takes its own, recorded as that approval's `approved` (D91; Q21). No agentspace
 program creates, changes or removes it, and none offers to. For v0.07 it holds `agentspace` alone
-(D54); swimcoach needs no entry, since its host is the box, and needs one, with `platforms`, only
-for a host of another platform.
+(D54). swimcoach needed no entry while its host was the box; from v1.0-T04 its host is an ordinary
+one, made from its entry like any project's, which Terry's `scripts\retire-v10-box-record.ps1`
+adds, `{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone (D128).
 - **At v0.12's install the architect adds `platforms` to `agentspace`'s entry**, listing
   `linux/arm64` on the entry's `approved`, and `linux/amd64` and `windows/amd64` on 2026-11-26, the
   day of Terry's yes (Q21, which writes it into the list at the install, when the programs that
@@ -2752,8 +2705,7 @@ own folder, and every rule of this section binds each. It holds:
   lock, removes the lock file, and then removes the folder, **only when it is empty** (architect,
   2026-11-28, for v0.12-T06, pin P17). **Any other file is a person's, and `retire` leaves it**,
   and the folder with it, with a `Left` line, not a failure (pin P20).
-  `hosts\` itself is never removed. **The box's folder, `hosts\swimcoach\`, is never removed**,
-  since `retire` refuses the box.
+  `hosts\` itself is never removed. From v1.0-T04 `retire` refuses no host by its name (D128).
 - **`AGENTSPACE_STATE_DIR` does not move it**, nor any file in it ([What moves which
   files](#what-moves-which-files)): a provisioning run started from one state folder and a command
   run from another share the host's lock and log.
@@ -3487,8 +3439,9 @@ v0.07 the stamp is kept per host (D50):** this file stays the box's, at this pat
   change-over finds no stamp and pushes once, which changes nothing on the box. A person MAY
   delete the old file once the prototype is gone. **The prototype is gone** (removed from the
   repository by E0.06-T06-S01, 2026-11-20), so a person MAY delete it now.
-- **Written by:** `up` and `sync` acting on the box (without `-Host`, with `-Host swimcoach`, or
-  `sync -All`), only after the box confirms the push, creating `%USERPROFILE%\.agentspace` if
+- **Written by:** `up` and `sync` acting on the box (with `-Host swimcoach` while a registry
+  written before v1.0-T04 holds the box's record, or `sync -All`; until v1.0-T04 also without
+  `-Host`, D128), only after the box confirms the push, creating `%USERPROFILE%\.agentspace` if
   needed. **Read by:** `up` acting on the box, to decide whether a push is due.
 - **It MUST be replaced atomically** ([Replacing a file](#replacing-a-file)), through
   `localswim-pushed.json.<hex>.tmp`. The prototype overwrites its own file in place, so a reader
@@ -3620,7 +3573,9 @@ platform** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P12
   is a project alone, or a project, `.` and a platform. The box's files keep their names,
   `board-holder.json` and `board-holder-ssh.log`, with no project in
   them, so swimcoach's side reads as v0.06 left it (D55). `board-holder.swimcoach.json` is never
-  written; a swimcoach host of another platform has its own,
+  written while a registry holds the box's record; from v1.0-T04 swimcoach's ordinary
+  `linux/arm64` host has `board-holder.swimcoach.json` and `board-holder-ssh.swimcoach.log`, as any
+  host does (D128), and a swimcoach host of another platform has its own,
   `board-holder.swimcoach.<os>-<arch>.json`.
 - **Which files a keeper pass lists, and how it reads a name, are keeper.md's**
   ([keeper.md, The hosts of a pass](keeper.md#the-hosts-of-a-pass)).
@@ -3991,13 +3946,15 @@ format. None is committed.
   - **One file serves every host in v0.07, and its form does not change, but a host is never sized
     by the box's parameters** (architect, 2026-11-20, for v0.07-T01; D55), **and from v0.09 no
     host is sized by the file at all** (D67, D71). Whose values the file supplies, and when:
-    - **Plain `deploy` of the box, and the box's provisioning run's deploy step,** pass
+    - **Plain `deploy -Host swimcoach` of the box, while a registry written before v1.0-T04 holds
+      its record (D128), and the box's provisioning run's deploy step,** pass
       `SshPublicKey` and every parameter in it but `InstanceType`, which keeps its previous value
       unless `-InstanceType` gives one (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P6;
       [operator.md, deploy](operator.md#deploy)). Before v0.09 they passed every parameter in it
-      (D39). **When the box's stack does not exist, they also pass `ImageId=<image>`, the
-      `linux/arm64` image, after the file's members**, from the platform's public parameter and
-      never from this file (dev lead, 2026-11-28, for v1.0-T00, pin L3).
+      (D39). **When the box's stack does not exist, they also pass `HostName=agentbox` and
+      `ImageId=<image>`, the `linux/arm64` image, after the file's members** (D128), the image from
+      the platform's public parameter and never from this file (dev lead, 2026-11-28, for
+      v1.0-T00, pin L3).
     - **When `deploy -Host <project>`, or `provision`'s deploy step, creates a host's stack**, the
       file supplies `SubnetId` and `VpcId` alone. Every other parameter in it, `InstanceType`
       among them, is not used for that stack; the others are the template's defaults, or the
@@ -4009,9 +3966,9 @@ format. None is committed.
     - **For a host's stack that exists**, `deploy -Host <project>` and `provision`'s deploy step
       pass every parameter's previous value, and read nothing from the file.
     - **A host's size changes only through its stack** (D39, D40, D67): through
-      `deploy -InstanceType <type>`, for every host, the box included (`-Host swimcoach`, or no
-      `-Host`), and through a provisioning run's deploy step, which passes the type its project's
-      `pending` leases need ([The instance type](#the-instance-type)). The command lines are
+      `deploy -Host <project> -InstanceType <type>`, for every host, the box included while a
+      registry written before v1.0-T04 holds its record (`-Host swimcoach`; D128), and through a
+      provisioning run's deploy step, which passes the type its project's `pending` leases need ([The instance type](#the-instance-type)). The command lines are
       [operator.md](operator.md#deploy)'s; this page says only whose values the file supplies.
   - **The file's `InstanceType` is not passed and not read** (D67, D71; pin P6). No program of
     agentspace passes it, or uses its value, for any host, so the box's next plain `deploy` cannot

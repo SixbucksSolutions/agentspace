@@ -5,13 +5,13 @@
 //! what it was before v0.12**: the functions that take a project alone call these with
 //! [`HostKey::linux_arm64`].
 
-use crate::model::{BOX_PROJECT, BOX_STACK, is_normalized_project};
+use crate::model::is_normalized_project;
 
 /// The platform of every host before v0.12, and of a registry record without `platform` (D91,
 /// D101). It never appears in a name.
 pub const LINUX_ARM64: &str = "linux/arm64";
 
-/// The prefix of every other `linux/arm64` host's stack (D44).
+/// The prefix of every `linux/arm64` host's stack (D44, D128).
 pub(crate) const STACK_PREFIX: &str = "agentspace-host-";
 
 /// The prefix of a host's operator alias and of its key's name in agentspace's `known_hosts` (D47).
@@ -53,11 +53,6 @@ impl HostKey {
         self.platform == LINUX_ARM64
     }
 
-    /// Whether the key is the box's: swimcoach's `linux/arm64` host (D43, D55, D91).
-    pub fn is_box(&self) -> bool {
-        self.project == BOX_PROJECT && self.is_linux_arm64()
-    }
-
     /// Whether a name or a path MAY be made from the key: the project is in the lease contract's
     /// normalized form, and the platform is a registry record's form, `^[a-z0-9]+/[a-z0-9]+$` with
     /// an architecture other than `aarch64` (docs/state.md, the member table's `platform`). A
@@ -76,13 +71,12 @@ impl HostKey {
         }
     }
 
-    /// The host's CloudFormation stack (D44, D91): `agentbox` for the box, swimcoach's `linux/arm64`
-    /// host; `agentspace-host-<project>` for every other `linux/arm64` host; and
-    /// `agentspace-<os>-<arch>-host-<project>` on any other platform, swimcoach's included.
+    /// The CloudFormation stack a writer gives the host `key` when it adds its record (D44, D91,
+    /// D128): `agentspace-host-<project>` for every `linux/arm64` host, swimcoach's included, and
+    /// `agentspace-<os>-<arch>-host-<project>` on any other platform. An existing record's stack is
+    /// always the record's own `stack`, which for a record written before v1.0-T04 MAY be `agentbox`.
     pub fn stack_name(&self) -> String {
-        if self.is_box() {
-            BOX_STACK.to_string()
-        } else if self.is_linux_arm64() {
+        if self.is_linux_arm64() {
             format!("{STACK_PREFIX}{}", self.project)
         } else {
             format!(
@@ -94,14 +88,13 @@ impl HostKey {
     }
 
     /// The host's operator alias, its file's name in `agentspace.d` and its `Host` name (D47,
-    /// D91): `agentspace-host.<host name>`. The box has no operator alias; for its key this gives
-    /// `agentspace-host.swimcoach`, as the project-only `host_alias` always has.
+    /// D91): `agentspace-host.<host name>`, swimcoach's `agentspace-host.swimcoach` included (D128).
     pub fn operator_alias(&self) -> String {
         format!("{ALIAS_PREFIX}{}", self.host_name())
     }
 
     /// The name of the host's key in agentspace's `known_hosts`, and so a lease alias's
-    /// `HostKeyAlias` on a host that is not the box: the same string as
+    /// `HostKeyAlias` on a host of an ordinary record: the same string as
     /// [`HostKey::operator_alias`], since D91's table gives one name for both.
     pub fn host_key_name(&self) -> String {
         self.operator_alias()
@@ -150,8 +143,8 @@ mod tests {
         assert_eq!(k.host_key_name(), "agentspace-host.agentspace");
         assert_eq!(k.folder_name(), "agentspace");
         let b = HostKey::linux_arm64("swimcoach");
-        assert!(b.is_box());
-        assert_eq!(b.stack_name(), "agentbox");
+        assert_eq!(b.stack_name(), "agentspace-host-swimcoach");
+        assert_eq!(b.operator_alias(), "agentspace-host.swimcoach");
         assert_eq!(b.folder_name(), "swimcoach");
     }
 
@@ -167,7 +160,6 @@ mod tests {
         assert_eq!(w.host_key_name(), w.operator_alias());
         assert_eq!(w.folder_name(), "agentspace.windows-amd64");
         let l = HostKey::new("swimcoach", "linux/amd64");
-        assert!(!l.is_box());
         assert_eq!(l.stack_name(), "agentspace-linux-amd64-host-swimcoach");
         assert_eq!(l.host_name(), "swimcoach.linux-amd64");
         assert_eq!(platform_in_name("linux/amd64"), "linux-amd64");

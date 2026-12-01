@@ -5,6 +5,9 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 #![allow(dead_code)]
 
+#[path = "host_given.rs"]
+mod host_given;
+
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -47,15 +50,21 @@ pub const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be giv
 pub const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
 
 /// A command line that names `command` and holds nothing else that its checks need: `provision`
-/// requires `-Host`, so it gets one (operator.md, the host checks, check 4), and `retire` requires
-/// `-Host` and `-Confirm` with the host's name (checks 4 and 7; retire, its command line).
+/// requires `-Host`, so it gets one (operator.md, the host checks, check 4), `retire` requires
+/// `-Host` and `-Confirm` with the host's name (checks 4 and 7; retire, its command line), and from
+/// D128 every command but `ca` and `guard` needs `-Host` or `-All` (the last command-line check).
 pub fn command_args(command: &str) -> Vec<&str> {
     if command.eq_ignore_ascii_case("provision") {
         vec![command, "-Host", "x"]
     } else if command.eq_ignore_ascii_case("retire") {
         vec![command, "-Host", "x", "-Confirm", "x"]
-    } else {
+    } else if ["ca", "guard"]
+        .iter()
+        .any(|c| command.eq_ignore_ascii_case(c))
+    {
         vec![command]
+    } else {
+        vec![command, "-Host", "x"]
     }
 }
 
@@ -212,7 +221,13 @@ impl Run {
 /// reaching anything real.
 pub struct Home {
     dir: tempfile::TempDir,
+    /// The host registry [`Home::with_registry`] made, when it did.
+    seed: Option<Vec<u8>>,
 }
+
+/// The legacy record of the box: stack `agentbox`, which only a registry written before v1.0-T04
+/// holds, and the one `-Host swimcoach` reaches as the box (D128).
+pub const LEGACY_BOX_REGISTRY: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
 
 const HARNESS_FOLDERS: [&str; 5] = ["profile", "home", "localappdata", "appdata", "systemroot"];
 
@@ -222,12 +237,100 @@ pub const SYSTEMROOT_UNSET: &str =
     "agentspace: SystemRoot is not set, so Windows' programs cannot be found.";
 
 impl Home {
+    /// A home with no host registry, which reads as no records (D128).
     pub fn new() -> Home {
         let dir = tempfile::tempdir().expect("a throwaway home");
         for name in HARNESS_FOLDERS {
             std::fs::create_dir(dir.path().join(name)).expect("a throwaway folder");
         }
-        Home { dir }
+        Home { dir, seed: None }
+    }
+
+    /// A home whose registry is [`LEGACY_BOX_REGISTRY`], so that `-Host swimcoach` names the box.
+    /// The registry is not counted among what a run wrote or left, and
+    /// [`Home::registry_is_as_seeded`] says it is still as it was made.
+    pub fn with_box() -> Home {
+        Home::with_registry(LEGACY_BOX_REGISTRY)
+    }
+
+    /// A home whose registry is `bytes`, treated as [`Home::with_box`]'s is.
+    pub fn with_registry(bytes: &[u8]) -> Home {
+        let mut home = Home::new();
+        let folder = home.dir.path().join("profile").join(".agentspace");
+        std::fs::create_dir(&folder).expect("the agentspace folder");
+        std::fs::write(folder.join("hosts.json"), bytes).expect("the registry");
+        home.seed = Some(bytes.to_vec());
+        home
+    }
+
+    /// A home for a command line that names a host: the legacy record of the box, and a `ready`
+    /// ordinary record of the host `-Host` (and `-Platform`) names when it is not the box's, so
+    /// that the host lookup of a command that gets past the command line finds it (D128; a project
+    /// with no record fails every command but `provision`). `provision` is given no record of its
+    /// own: its cases are about a project that has none.
+    pub fn for_line<S: AsRef<OsStr>>(args: &[S], command: &str) -> Home {
+        let words: Vec<String> = args
+            .iter()
+            .map(|a| a.as_ref().to_string_lossy().into_owned())
+            .collect();
+        let value_of = |name: &str| {
+            words
+                .iter()
+                .position(|w| w.eq_ignore_ascii_case(name))
+                .and_then(|i| words.get(i + 1))
+                .map(|v| v.trim().to_lowercase())
+        };
+        let mut records = vec![String::from(
+            "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}",
+        )];
+        let platform = value_of("-Platform").unwrap_or_else(|| "linux/arm64".to_string());
+        if let Some(project) = value_of("-Host")
+            && command != "provision"
+            && !(project == "swimcoach" && platform == "linux/arm64")
+            && project
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            && !project.is_empty()
+            && ["linux/arm64", "linux/amd64", "windows/amd64"].contains(&platform.as_str())
+        {
+            let (member, stack) = if platform == "linux/arm64" {
+                (String::new(), format!("agentspace-host-{project}"))
+            } else {
+                (
+                    format!(",\"platform\":\"{platform}\""),
+                    format!("agentspace-{}-host-{project}", platform.replace('/', "-")),
+                )
+            };
+            records.push(format!(
+                "{{\"project\":\"{project}\"{member},\"stack\":\"{stack}\",\"state\":\"ready\",\"instance_type\":\"m9g.xlarge\"}}"
+            ));
+        }
+        let text = format!("{{\"version\":0,\"hosts\":[{}]}}\n", records.join(","));
+        Home::with_registry(text.as_bytes())
+    }
+
+    /// Whether the registry is byte for byte what the home was seeded with.
+    pub fn registry_is_as_seeded(&self) -> bool {
+        let path = self.registry_path();
+        match &self.seed {
+            Some(bytes) => std::fs::read(path).ok().as_deref() == Some(bytes.as_slice()),
+            None => !path.exists(),
+        }
+    }
+
+    fn registry_path(&self) -> PathBuf {
+        self.dir
+            .path()
+            .join("profile")
+            .join(".agentspace")
+            .join("hosts.json")
+    }
+
+    /// Whether `relative`, a `/`-separated path from the home's root, is the seeded registry or the
+    /// folder that holds it.
+    fn is_seeded(&self, relative: &str) -> bool {
+        self.seed.is_some()
+            && (relative == "profile/.agentspace/hosts.json" || relative == "profile/.agentspace")
     }
 
     pub fn path(&self) -> &Path {
@@ -286,6 +389,7 @@ impl Home {
                 found.push(name);
             }
         }
+        found.retain(|p| !self.is_seeded(p));
         found.sort();
         found
     }
@@ -302,7 +406,12 @@ impl Home {
                 .next()
                 .is_some()
             {
-                found.push(format!("{name}/..."));
+                let mut inside = Vec::new();
+                walk(self.dir.path(), &entry.path(), &mut inside);
+                inside.retain(|p| !self.is_seeded(p));
+                if !inside.is_empty() {
+                    found.push(format!("{name}/..."));
+                }
             }
         }
         found.sort();
@@ -336,6 +445,16 @@ pub fn run_with_env<S: AsRef<OsStr>>(args: &[S], change: impl FnOnce(&mut Comman
     let mut c = home.command(args);
     change(&mut c);
     home.run_command(c)
+}
+
+/// `args` with `-Host swimcoach` added by [`host_given::host_given_words`]'s rule: the cases that
+/// show a line is accepted, whatever its command then does, use it.
+pub fn host_given<S: AsRef<OsStr>>(args: &[S]) -> Vec<String> {
+    host_given::host_given_words(
+        args.iter()
+            .map(|a| a.as_ref().to_string_lossy().into_owned())
+            .collect(),
+    )
 }
 
 /// Runs the program with `args` in a fresh throwaway home.
@@ -391,7 +510,9 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
         assert_reaches_retire(args);
         return;
     }
-    let home = Home::new();
+    let args = host_given(args);
+    let args = args.as_slice();
+    let home = Home::for_line(args, command);
     let r = home.run(args);
     let expected = match command {
         "ca" => format!(
@@ -426,7 +547,9 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
 /// empty folder ([`Home::command`]), so no run can find the real `go`, and none gets as far as the
 /// localswim checkout.
 pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], command: &str) {
-    let home = Home::new();
+    let args = host_given(args);
+    let args = args.as_slice();
+    let home = Home::for_line(args, command);
     let r = home.run(args);
     let profile = home.path().join("profile");
     let expected = match command {
@@ -444,10 +567,7 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
             home.missing_program().display()
         ),
         "provision" => {
-            let words: Vec<String> = args
-                .iter()
-                .map(|a| a.as_ref().to_string_lossy().into_owned())
-                .collect();
+            let words: Vec<String> = args.to_vec();
             let project = words
                 .iter()
                 .position(|w| w.eq_ignore_ascii_case("-Host"))

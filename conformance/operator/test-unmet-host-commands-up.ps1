@@ -16,7 +16,7 @@
 # Cases: `up -Host <project>` reading its host's instance ID from its record (or its stack, writing it
 # into the record), `-Alias` and `-Host` together (the push names the alias, the stamp is the host's),
 # the key, certificate and alias made first and a failure of that a push failure that warns and exits 0,
-# a nested `up` that signs and pushes nothing, `-Host swimcoach` the same as no -Host with the box's
+# a nested `up` that signs and pushes nothing, `-Host swimcoach` the legacy box, with the box's
 # stamp, and the start-and-wait step for a stopped host.
 #
 # SAFETY. The token is a made-up value; the harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA
@@ -103,7 +103,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
       if ((Get-StampOf $boxStamp) -cne (Get-WantStamp $script:IdBox)) { 'The box''s stamp was changed' }
       if ((Get-StampOf (Get-HostFiles 'agentspace').Stamp) -cne (Get-WantStamp $script:IdA)) { 'The host''s stamp is not its own' } } } -Setup {
     & $setupTwo
-    $null = Invoke-HostRun -Arguments @('up') -Environment $env1
+    $null = Invoke-HostRun -Arguments @('up', '-Host', 'swimcoach') -Environment $env1
     Clear-StandinLogs
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA) (Get-HealthyAnswers -Id $script:IdBox))
   } -Environment $env1
@@ -142,7 +142,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
     Check = { param($run, $started)
       if ((Get-StampOf $boxStamp) -cne (Get-WantStamp $script:IdBox)) { 'The box''s stamp is not the expected one' }
       foreach ($m in (Get-NothingSignedProblems)) { $m } } } -Setup $setupTwo -Environment $env1
-  Test-HostCase "${u}: up with no -Host pushes over the box's alias agentspace by default, with the box's stamp" @('up') @{
+  Test-HostCase "${u}: up -Host swimcoach of the legacy record pushes over the box's alias agentspace, with the box's stamp" @('up', '-Host', 'swimcoach') @{
     Exit = 0; Calls = (& $upCalls $idBox)
     SshCalls = @(, @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', 'agentspace', 're:.'))
     Check = { param($run, $started)

@@ -16,14 +16,15 @@
 //!    it, before anything starts.
 //! 2. Puts the Session Manager plugin's folder and the AWS CLI's folder first on `PATH`, in that
 //!    order ([`proxy_path`]).
-//! 3. Finds the host from the argument ([`host`]: no argument is the box,
-//!    `agentspace-host.<host name>` is that host, by its project and platform, a lease alias is
+//! 3. Finds the host from the argument ([`host`]: no argument is the box's record while the
+//!    registry holds one, a record written before v1.0-T04, and is refused otherwise, D128;
+//!    `agentspace-host.<host name>` is that host, by its project and platform; a lease alias is
 //!    looked up in the lease state file, read without its lock, and then the `ready` host of its
-//!    record's project on its record's platform, or the box for a `linux/arm64` lease; a lease
-//!    alias whose lease is not `ready`, or an argument of lease alias form while the lease state
-//!    file cannot be read or is not valid, is refused with exit 1 before the host registry is read,
-//!    #0229, and a `ready` lease of another platform with no `ready` host there is refused once
-//!    the registry is read, D91 and pin P13 of v0.12-T01), then picks the host's platform seam
+//!    record's project on its record's platform; an alias no lease record has, a lease alias whose
+//!    lease is not `ready`, or any argument while the lease state file cannot be read or is not
+//!    valid, is refused with exit 1 before the host registry is read, #0229 and D128, and a
+//!    `ready` lease with no `ready` host on its platform is refused once the registry is read, on
+//!    every platform, D91, pin P13 of v0.12-T01 and D128), then picks the host's platform seam
 //!    with `agentspace_platforms::for_platform` ([`platform_of`]), then runs `up`'s steps on that
 //!    host in
 //!    its own process, in caller mode (D42): the instance ID from the host's record in the host
@@ -69,7 +70,7 @@ use std::sync::{Arc, Mutex};
 
 use agentspace_box::{SystemClock, start_and_wait_on};
 use agentspace_hosts::{Host, host_for_keyed, is_box};
-use agentspace_operator::{DEFAULT_ALIAS, Parsed, Printer, context_from, diagnostic_from, parse};
+use agentspace_operator::{Parsed, Printer, context_from, diagnostic_from, parse};
 use agentspace_operator_api::{CallerFailure, Context, Failure, HostPlatform, Mode, Say};
 use agentspace_push::{Lookup, SshStderr, StderrSink, push_to_host_using};
 use agentspace_run::Runner;
@@ -173,10 +174,13 @@ pub fn second_argument_refusal() -> String {
 ///
 /// The operator's parser reads an argument after `-Alias` as the alias, except help, so an alias
 /// that starts with `-` (which `-Alias` refuses whatever follows) is checked as a stand-in that
-/// the rule refuses for another reason, and gives the same message.
+/// the rule refuses for another reason, and gives the same message. The line is given a `-Host`
+/// after the alias, which `up` needs (D128) and which no `-Alias` check reads, so only the alias
+/// decides.
 pub fn check_alias(alias: &str) -> Result<(), Failure> {
     let probe = if alias.starts_with('-') { "!" } else { alias };
-    match parse(&["up".to_string(), "-Alias".to_string(), probe.to_string()]) {
+    let line = ["up", "-Alias", probe, "-Host", "p"].map(str::to_string);
+    match parse(&line) {
         Parsed::Failure(message) => Err(Failure {
             message,
             caller: CallerFailure::Same,
@@ -321,6 +325,10 @@ pub fn push_host_name(host: &Host) -> Option<String> {
     (!is_box(host)).then(|| host.key().folder_name())
 }
 
+/// The alias the push to the box uses when the ProxyCommand was given no argument: the user's own
+/// `agentspace` entry, which reaches the box's record alone (D128).
+const BOX_ALIAS: &str = "agentspace";
+
 /// Steps 1 to 6. `Ok` is the exit code, which is the tunnel's.
 fn proxy(
     args: &[OsString],
@@ -357,7 +365,7 @@ fn proxy(
     let read_id = up(
         &ctx,
         say,
-        alias.as_deref().unwrap_or(DEFAULT_ALIAS),
+        alias.as_deref().unwrap_or(BOX_ALIAS),
         &found,
         seam,
         &env,
@@ -629,12 +637,15 @@ mod tests {
             // The refusal's one line alone: the registry, which is not valid, was never read.
             assert_eq!((code, err.as_str()), (1, refused.as_str()), "{diagnostic}");
         }
-        // The same home with no lease state file reaches the registry and fails on it, so the
-        // refusal above came before it.
+        // The same home with no lease state file is refused too, by the alias no lease has,
+        // before the registry is read (D128).
         let (code, err) = go_home("nolease", LEASE, None, false);
         assert_eq!(
             (code, err.as_str()),
-            (1, format!("{COULD_NOT_REACH}\n").as_str())
+            (
+                1,
+                format!("agentspace: No lease has the alias {LEASE}; no connection was opened. Run 'agentspace lease list' to see your leases.\n").as_str()
+            )
         );
     }
 
@@ -655,7 +666,8 @@ mod tests {
             "{err}"
         );
         assert_eq!(format!("{}\n", lines[1]), refused);
-        // An argument not of lease alias form keeps v0.07's rule, and so reaches the registry.
+        // An argument not of lease alias form is refused the same way (D128): no argument but a
+        // lease's reaches a host.
         let (code, err) = go_home(
             "brokenother",
             "conformance-proxy-alias",
@@ -664,7 +676,10 @@ mod tests {
         );
         assert_eq!(
             (code, err.as_str()),
-            (1, format!("{COULD_NOT_REACH}\n").as_str())
+            (
+                1,
+                "agentspace: The lease records could not be read; no connection was opened for conformance-proxy-alias. Run 'agentspace lease list' to see the error.\n"
+            )
         );
     }
 
@@ -743,7 +758,7 @@ mod tests {
     }
 
     fn two_platforms() -> Hosts {
-        let mut hosts = Hosts::seed();
+        let mut hosts = legacy_hosts();
         for platform in ["windows/amd64", "linux/arm64"] {
             hosts.hosts.push(agentspace_hosts::Host::new(
                 &HostKey::new("agentspace", platform),
@@ -790,7 +805,7 @@ mod tests {
     #[test]
     fn a_ready_windows_lease_with_no_ready_windows_host_is_refused_with_its_one_line() {
         let leases = [ready_on("windows/amd64", "0e1e2e3e")];
-        let mut hosts = Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts.hosts.push(agentspace_hosts::Host::new(
             &HostKey::linux_arm64("agentspace"),
             HostState::Ready,
@@ -1006,5 +1021,21 @@ mod tests {
         );
         let failure = platform_of(&other).map(|seam| seam.platform()).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
+    }
+
+    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+    fn legacy_hosts() -> agentspace_hosts::Hosts {
+        agentspace_hosts::Hosts {
+            hosts: vec![agentspace_hosts::Host {
+                project: "swimcoach".to_string(),
+                platform: None,
+                stack: "agentbox".to_string(),
+                state: agentspace_hosts::HostState::Ready,
+                instance_id: None,
+                instance_type: None,
+                last_attempt_at: None,
+                last_success_at: None,
+            }],
+        }
     }
 }

@@ -4,7 +4,8 @@
 use crate::Deps;
 use crate::args::check_ssh_exe;
 use crate::hosts::{
-    box_key, host_of, list_state_folder, read_registry, record_hosts, ssh_log_hosts, turn_order,
+    box_key, has_box, host_of, is_box_key, list_state_folder, read_registry, record_hosts,
+    ssh_log_hosts, turn_order,
 };
 use crate::log::{Logger, pass_line, pass_line_host, rotate_ssh_log};
 use agentspace_hosts::HostKey;
@@ -91,6 +92,9 @@ pub(crate) struct Passed {
     pub turns: Vec<Turn>,
     /// The hosts of the pass (keeper.md, The hosts of a pass), or `None` when it took no turn.
     pub hosts: Option<Vec<HostKey>>,
+    /// Whether the pass's registry held the box's record, the one whose stack is `agentbox`
+    /// (D128). `false` when the pass took no turn.
+    pub has_box: bool,
     pub exit_code: i32,
 }
 
@@ -188,6 +192,7 @@ fn whole(action: Action, exit_code: i32, line: &str, time: &str, log: &mut Logge
         action,
         turns: Vec::new(),
         hosts: None,
+        has_box: false,
         exit_code,
     }
 }
@@ -232,12 +237,12 @@ fn locked_pass(
     // state folder, in the ordinal order of their host names, since the registry is not read yet
     // (keeper.md, The holder's log; pin P46). A failure to rotate, to list, or to log the rotation
     // does not stop the pass.
-    if rotate_ssh_log(ctx.state_dir, &box_key()) {
+    if rotate_ssh_log(ctx.state_dir, &box_key(), true) {
         let _ = log.log(&pass_line(time, "rotated", "", "", "", None));
     }
     if let Ok(names) = list_state_folder(ctx.state_dir) {
         for host in ssh_log_hosts(&names) {
-            if rotate_ssh_log(ctx.state_dir, &host) {
+            if rotate_ssh_log(ctx.state_dir, &host, false) {
                 let _ = log.log(&pass_line_host(
                     time,
                     "rotated",
@@ -277,7 +282,7 @@ fn locked_pass(
     };
 
     // Step 5: the host registry, read without its lock, under the keeper's own USERPROFILE. A
-    // missing registry is the box alone.
+    // missing registry is no hosts (D128).
     let registry = match read_registry(ctx.profile) {
         Ok(hosts) => hosts,
         Err(why) => {
@@ -306,16 +311,17 @@ fn locked_pass(
         })
         .collect();
 
-    // Step 7: the hosts of the pass. The box always; each host a ready lease is on; each other
-    // host whose record is in the state folder; and each host a keeper tracks a holder on. The
-    // box's turn comes first, then the registry's hosts in its file order, then the others in the
-    // ordinal order of their host names (pin P46).
+    // Step 7: the hosts of the pass. The box always, while the registry holds its record (D128);
+    // each host a ready lease is on; each other host whose record is in the state folder; and each
+    // host a keeper tracks a holder on. The box's turn comes first, then the registry's hosts in
+    // its file order, then the others in the ordinal order of their host names (pin P46).
     let names = match list_state_folder(ctx.state_dir) {
         Ok(names) => names,
         Err(e) => return fail(pass_error(time, &e), log),
     };
+    let has_box = has_box(&registry);
     let mut wanted: Vec<HostKey> = ready.iter().map(|(h, _)| h.clone()).collect();
-    wanted.extend(record_hosts(&names));
+    wanted.extend(record_hosts(&names, has_box));
     wanted.extend(keeping.tracked.keys().cloned());
     let hosts = turn_order(&registry, &wanted);
 
@@ -329,7 +335,7 @@ fn locked_pass(
             .filter(|(h, _)| h == host)
             .map(|(_, l)| l)
             .collect();
-        let who = Who::of(host);
+        let who = Who::of(host, is_box_key(host, has_box));
         let tracked = keeping.tracked.get(host);
         let outcome = turn(
             ctx,
@@ -360,11 +366,14 @@ fn locked_pass(
         });
     }
 
-    let action = turns.first().map_or(Action::Failed, |t| t.action.clone());
+    // A pass with no host, such as one on a laptop with no registry and no lease, has nothing to
+    // do: it is `idle`, and logs no line (D128).
+    let action = turns.first().map_or(Action::Idle, |t| t.action.clone());
     Passed {
         action,
         turns,
         hosts: Some(hosts),
+        has_box,
         exit_code,
     }
 }
@@ -373,13 +382,17 @@ fn locked_pass(
 /// name (keeper.md, A host's key and name; pin P12).
 struct Who<'a> {
     key: &'a HostKey,
+    /// Whether the host is the box: the registry's record of its key is the one whose stack is
+    /// `agentbox` (D128).
+    is_box: bool,
     name: String,
 }
 
 impl<'a> Who<'a> {
-    fn of(key: &'a HostKey) -> Who<'a> {
+    fn of(key: &'a HostKey, is_box: bool) -> Who<'a> {
         Who {
             key,
+            is_box,
             name: key.host_name(),
         }
     }
@@ -397,7 +410,7 @@ impl<'a> Who<'a> {
         names_holder: bool,
         reason: Option<&str>,
     ) -> String {
-        let host = (!self.key.is_box() || names_holder).then_some(self.name.as_str());
+        let host = (!self.is_box || names_holder).then_some(self.name.as_str());
         pass_line_host(time, action, lease, alias, pid, host, reason)
     }
 
@@ -432,13 +445,13 @@ fn turn(
     held_off: bool,
 ) -> Outcome {
     // Step 8.1: a record that names no trusted holder is removed, and its process left alone.
-    let trusted = match deps.records.read_host(ctx.state_dir, who.key) {
+    let trusted = match deps.records.read_host(ctx.state_dir, who.key, who.is_box) {
         None => None,
         Some(record) => {
             if is_trusted(&record, ctx.ssh_exe, deps) {
                 Some(record)
             } else {
-                if let Err(e) = deps.records.remove_host(ctx.state_dir, who.key) {
+                if let Err(e) = deps.records.remove_host(ctx.state_dir, who.key, who.is_box) {
                     // An untrusted record that cannot be removed is an error the pass does not
                     // handle: it ends this host's turn with this line, and the run exits 1
                     // (keeper.md, Exit codes; The order of a pass).
@@ -591,7 +604,7 @@ fn stop(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, record: HolderRec
         // After a stop a failed removal is not reported, and the line stays as it is: the next
         // pass removes the record, which then names no running holder (keeper.md, Exit codes;
         // architect, 2026-11-19, for E0.06-T01-S06).
-        let _ = deps.records.remove_host(ctx.state_dir, who.key);
+        let _ = deps.records.remove_host(ctx.state_dir, who.key, who.is_box);
     }
     match reason {
         None => Outcome {
@@ -678,8 +691,10 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
     // 2026-11-21, for v0.07-T03): another host's start MUST name
     // `board-holder-ssh.<host name>.log` in the state folder (pin P12), and the box's MUST name
     // none, so its request is v0.06's byte for byte.
-    let host_log =
-        (!who.key.is_box()).then(|| ctx.state_dir.join(holder_ssh_log_file_keyed(who.key)));
+    let host_log = (!who.is_box).then(|| {
+        ctx.state_dir
+            .join(holder_ssh_log_file_keyed(who.key, false))
+    });
     let req = StartRequest {
         state_dir: ctx.state_dir,
         profile: ctx.profile,
@@ -696,7 +711,10 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         // for E0.06-T01-S06).
         Started::Failed(reason) => return failed(None, &reason),
     };
-    if let Err(e) = deps.records.write_host(ctx.state_dir, who.key, &holder) {
+    if let Err(e) = deps
+        .records
+        .write_host(ctx.state_dir, who.key, who.is_box, &holder)
+    {
         // An unrecorded holder could never be stopped later, so it is stopped at once. A stop
         // that found `All`, `Gone` or `TreeLeft` counts as the holder gone; after anything else
         // it runs unrecorded (architect, 2026-11-19, for E0.06-T01-S06).

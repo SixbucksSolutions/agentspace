@@ -102,7 +102,7 @@ fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog
     let value = rig.work.join("not-a-program.exe");
     std::fs::write(&value, "this is not an executable").unwrap();
     let out = rig
-        .op(&["status"])
+        .op(&["status", "-Host", "swimcoach"])
         .env("AGENTSPACE_AWS_CMD", &value)
         .default_error_mode()
         .timeout(bound)
@@ -123,7 +123,10 @@ fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog
 fn the_ssh_variable_naming_nothing_runnable_fails_grow_and_warns_in_up() {
     let rig = cached_rig();
     let value = rig.work.join("no-such-ssh.exe");
-    let out = rig.op(&["grow"]).env("AGENTSPACE_SSH_CMD", &value).run();
+    let out = rig
+        .op(&["grow", "-Host", "swimcoach"])
+        .env("AGENTSPACE_SSH_CMD", &value)
+        .run();
     assert_fails_with(
         &out,
         &format!(
@@ -138,7 +141,7 @@ fn the_ssh_variable_naming_nothing_runnable_fails_grow_and_warns_in_up() {
     let rig = cached_rig();
     rig.localswim();
     let out = rig
-        .op(&["up", "-Quiet"])
+        .op(&["up", "-Host", "swimcoach", "-Quiet"])
         .env("AGENTSPACE_SSH_CMD", &value)
         .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -163,7 +166,7 @@ fn a_variable_that_no_command_reaches_is_never_read() {
     rig.instance("stopped");
     let bad = rig.work.join("nothing-here.exe");
     let out = rig
-        .op(&["grow"])
+        .op(&["grow", "-Host", "swimcoach"])
         .env("AGENTSPACE_SSH_CMD", &bad)
         .env("AGENTSPACE_SCP_CMD", &bad)
         .run();
@@ -175,7 +178,7 @@ fn a_relative_value_is_resolved_against_the_working_folder_and_spaces_are_part_o
     // The working folder is `work`; the stand-ins are in a sibling folder whose name has a space.
     let rig = cached_rig();
     let out = rig
-        .op(&["up"])
+        .op(&["up", "-Host", "swimcoach"])
         .env("AGENTSPACE_AWS_CMD", "..\\stand ins\\aws.exe")
         .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -196,7 +199,7 @@ fn the_default_ssh_is_windows_openssh_by_full_path_and_is_not_found_on_path() {
         .join("OpenSSH")
         .join("ssh.exe");
     let out = rig
-        .op(&["grow"])
+        .op(&["grow", "-Host", "swimcoach"])
         .env_remove("AGENTSPACE_SSH_CMD")
         .env("PATH", &rig.standins)
         .run();
@@ -214,7 +217,7 @@ fn the_default_ssh_is_windows_openssh_by_full_path_and_is_not_found_on_path() {
     let rig = cached_rig();
     rig.localswim();
     let out = rig
-        .op(&["up"])
+        .op(&["up", "-Host", "swimcoach"])
         .env_remove("AGENTSPACE_SSH_CMD")
         .env("PATH", &rig.standins)
         .run();
@@ -270,7 +273,10 @@ fn every_program_gets_nested_set_and_no_posix_fd_state_variable() {
 fn a_nested_value_of_the_operators_own_is_not_what_children_get() {
     // The operator sets AGENTSPACE_NESTED to 1 for everything it starts, whatever it read.
     let rig = cached_rig();
-    let out = rig.op(&["down"]).env("AGENTSPACE_NESTED", "yes").run();
+    let out = rig
+        .op(&["down", "-Host", "swimcoach"])
+        .env("AGENTSPACE_NESTED", "yes")
+        .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.calls()[0].nested, "1");
 }
@@ -369,7 +375,7 @@ fn a_cmd_file_can_stand_in_for_the_aws_cli() {
         ],
     );
     let out = rig
-        .op(&["status"])
+        .op(&["status", "-Host", "swimcoach"])
         .real_windows()
         .env("AGENTSPACE_AWS_CMD", &cmd)
         .run();
@@ -398,7 +404,7 @@ fn a_cmd_stand_in_for_ssh_gets_the_remote_command_as_one_quoted_argument() {
         ],
     );
     let out = rig
-        .op(&["up"])
+        .op(&["up", "-Host", "swimcoach"])
         .real_windows()
         .env("AGENTSPACE_SSH_CMD", &cmd)
         .run();

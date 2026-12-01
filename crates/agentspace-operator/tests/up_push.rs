@@ -47,7 +47,7 @@ fn a_due_push_goes_over_the_alias_with_the_content_on_stdin_alone() {
     let rig = pushing_rig();
     box_confirms(&rig, Some(ZONE));
     let out = rig
-        .op(&["up"])
+        .op(&["up", "-Host", "swimcoach"])
         .env("0F1E2D3C_4B5A_6978_8796_A5B4C3D2E1F0_POSIX_FD_STATE", "1")
         .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -112,7 +112,7 @@ fn a_due_push_goes_over_the_alias_with_the_content_on_stdin_alone() {
 fn the_token_is_nowhere_but_the_pushs_stdin() {
     let rig = pushing_rig();
     box_confirms(&rig, Some(ZONE));
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(
         rig.calls_of("ssh").len(),
@@ -142,7 +142,7 @@ fn the_token_is_nowhere_but_the_pushs_stdin() {
 fn the_alias_is_the_one_given() {
     let rig = pushing_rig();
     box_confirms(&rig, Some(ZONE));
-    let out = rig.run(&["up", "-Alias", "dev-box.2_x"]);
+    let out = rig.run(&["up", "-Host", "swimcoach", "-Alias", "dev-box.2_x"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     let ssh = &ssh_calls(&rig)[0];
     assert_eq!(ssh.args[4], "dev-box.2_x");
@@ -154,7 +154,7 @@ fn a_matching_stamp_means_nothing_is_sent_and_nothing_is_printed() {
     let rig = pushing_rig();
     rig.write_stamp_for(ZONE);
     let before = rig.stamp_bytes();
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
     assert!(ssh_calls(&rig).is_empty());
@@ -197,7 +197,7 @@ fn a_push_is_due_when_the_stamp_is_missing_unreadable_or_different() {
             std::fs::create_dir_all(rig.state_dir()).unwrap();
             std::fs::write(rig.stamp_path(), b).unwrap();
         }
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{what}: {:?}", out.err());
         assert_eq!(ssh_calls(&rig).len(), 1, "{what}: a push is due");
         assert_eq!(
@@ -224,7 +224,7 @@ fn a_stamp_for_another_token_makes_a_push_due() {
         ),
     )
     .unwrap();
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(ssh_calls(&rig).len(), 1);
     assert_eq!(rig.stamp_bytes(), Some(rig.stamp_file(ZONE)));
@@ -235,7 +235,7 @@ fn the_zone_is_mapped_checked_and_sent() {
     let rig = pushing_rig();
     box_confirms(&rig, Some("Asia/Kolkata"));
     let out = rig
-        .op(&["up"])
+        .op(&["up", "-Host", "swimcoach"])
         .env("AGENTSPACE_TIMEZONE", "Asia/Calcutta")
         .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -264,7 +264,10 @@ fn a_zone_that_fails_the_check_is_not_sent_and_warns() {
     ] {
         let rig = pushing_rig();
         box_confirms(&rig, None);
-        let out = rig.op(&["up"]).env("AGENTSPACE_TIMEZONE", bad).run();
+        let out = rig
+            .op(&["up", "-Host", "swimcoach"])
+            .env("AGENTSPACE_TIMEZONE", bad)
+            .run();
         assert_eq!(out.code, Some(0), "{bad:?}: {:?}", out.err());
         assert_eq!(
             out.err_lines(),
@@ -330,7 +333,7 @@ zone {ZONE}
             ),
         };
         rig.answer("ssh", None, Some(&out_text), None, Some(code));
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{what}: a push never fails the command");
         assert_eq!(
             out.err_lines(),
@@ -359,7 +362,7 @@ fn a_banner_before_the_hash_line_and_an_upper_case_hash_are_fine() {
         Some("The host is ready.\n"),
         Some(0),
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(
         out.err_lines(),
@@ -390,7 +393,7 @@ fn a_zone_the_box_did_not_take_warns_and_records_nothing() {
             None,
             Some(0),
         );
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{zone_line:?}");
         assert_eq!(
             out.err_lines(),
@@ -411,7 +414,10 @@ fn a_zone_the_box_did_not_take_warns_and_records_nothing() {
 fn an_ssh_that_cannot_be_started_warns_like_any_other_failure() {
     let rig = pushing_rig();
     let missing = rig.root().join("no-such-ssh.exe");
-    let out = rig.op(&["up"]).env("AGENTSPACE_SSH_CMD", &missing).run();
+    let out = rig
+        .op(&["up", "-Host", "swimcoach"])
+        .env("AGENTSPACE_SSH_CMD", &missing)
+        .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     let lines = out.err_lines();
     assert_eq!(
@@ -431,7 +437,7 @@ fn a_stamp_that_cannot_be_written_warns_and_up_still_succeeds() {
     let rig = pushing_rig();
     box_confirms(&rig, Some(ZONE));
     std::fs::create_dir_all(rig.stamp_path()).unwrap();
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err_lines().last().map(String::as_str),
@@ -450,7 +456,7 @@ fn quiet_hides_every_push_message_and_warning() {
         } else {
             rig.answer("ssh", None, None, None, Some(255));
         }
-        let out = rig.run(&["up", "-Quiet"]);
+        let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
         assert_eq!(out.code, Some(0), "confirmed {confirmed}");
         assert_eq!(out.err(), "", "confirmed {confirmed}");
         assert_eq!(ssh_calls(&rig).len(), 1, "-Quiet still pushes");
@@ -458,7 +464,7 @@ fn quiet_hides_every_push_message_and_warning() {
     let rig = pushing_rig();
     box_confirms(&rig, None);
     let out = rig
-        .op(&["up", "-Quiet"])
+        .op(&["up", "-Host", "swimcoach", "-Quiet"])
         .env("AGENTSPACE_TIMEZONE", "not a zone")
         .run();
     assert_eq!(out.err(), "", "the no-zone warning is quiet too");
@@ -471,7 +477,10 @@ fn a_nested_up_does_not_push_and_does_not_read_the_receipt_for_a_message() {
     for value in ["1", "yes", "0"] {
         let rig = pushing_rig();
         box_confirms(&rig, Some(ZONE));
-        let out = rig.op(&["up"]).env("AGENTSPACE_NESTED", value).run();
+        let out = rig
+            .op(&["up", "-Host", "swimcoach"])
+            .env("AGENTSPACE_NESTED", value)
+            .run();
         assert_eq!(out.code, Some(0), "{value}: {:?}", out.err());
         assert_eq!(
             out.err(),
@@ -495,7 +504,10 @@ fn a_nested_up_is_not_told_of_a_bad_credential() {
     // The push never starts, so a credential that could not be read is not reported either.
     let rig = pushing_rig();
     std::fs::write(rig.credential_dir().join("bot.json"), "garbage").unwrap();
-    let out = rig.op(&["up"]).env("AGENTSPACE_NESTED", "1").run();
+    let out = rig
+        .op(&["up", "-Host", "swimcoach"])
+        .env("AGENTSPACE_NESTED", "1")
+        .run();
     assert_eq!(out.code, Some(0));
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
 }
@@ -504,7 +516,10 @@ fn a_nested_up_is_not_told_of_a_bad_credential() {
 fn an_empty_agentspace_nested_does_not_count_as_set() {
     let rig = pushing_rig();
     box_confirms(&rig, Some(ZONE));
-    let out = rig.op(&["up"]).env("AGENTSPACE_NESTED", "").run();
+    let out = rig
+        .op(&["up", "-Host", "swimcoach"])
+        .env("AGENTSPACE_NESTED", "")
+        .run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         ssh_calls(&rig).len(),
@@ -519,7 +534,7 @@ fn an_empty_agentspace_nested_does_not_count_as_set() {
 fn no_receipt_means_no_push_and_no_message() {
     let rig = Rig::standard();
     rig.write_box_id(ID);
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
     assert!(ssh_calls(&rig).is_empty());
@@ -528,7 +543,7 @@ fn no_receipt_means_no_push_and_no_message() {
     for how in ["unset", "empty", "blank"] {
         let rig = pushing_rig();
         box_confirms(&rig, Some(ZONE));
-        let op = rig.op(&["up"]);
+        let op = rig.op(&["up", "-Host", "swimcoach"]);
         let out = match how {
             "unset" => op.env_remove("LOCALAPPDATA").run(),
             "empty" => op.env("LOCALAPPDATA", "").run(),
@@ -598,7 +613,7 @@ fn a_receipt_or_credential_that_cannot_be_read_warns_and_sends_nothing() {
         let rig = pushing_rig();
         box_confirms(&rig, Some(ZONE));
         breaker(&rig);
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{what}: {:?}", out.err());
         assert_eq!(
             out.err_lines(),
@@ -616,7 +631,7 @@ fn the_credential_is_read_even_when_the_stamp_says_nothing_is_due() {
     let rig = pushing_rig();
     rig.write_stamp_for(ZONE);
     std::fs::write(rig.credential_dir().join("bot.json"), "garbage").unwrap();
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(
         out.err_lines().last().map(String::as_str),
@@ -628,7 +643,7 @@ fn the_credential_is_read_even_when_the_stamp_says_nothing_is_due() {
 fn quiet_hides_the_could_not_read_warning() {
     let rig = pushing_rig();
     std::fs::write(rig.credential_dir().join("bot.json"), "garbage").unwrap();
-    let out = rig.run(&["up", "-Quiet"]);
+    let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(out.err(), "");
 }
@@ -648,7 +663,7 @@ fn nothing_up_starts_writes_to_stdout() {
         Some(0),
     );
     box_confirms(&rig, Some(ZONE));
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.out(),
@@ -662,7 +677,7 @@ fn no_program_up_starts_gets_the_operators_stdin_but_the_push_gets_its_own() {
     let rig = pushing_rig();
     rig.instance("stopped");
     box_confirms(&rig, Some(ZONE));
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     for c in rig.calls() {
         if c.role == "ssh" {
@@ -690,7 +705,7 @@ fn up_does_not_wait_for_its_stdin() {
     let rig = pushing_rig();
     rig.instance("stopped");
     box_confirms(&rig, Some(ZONE));
-    let out = rig.op(&["up"]).hold_stdin().run();
+    let out = rig.op(&["up", "-Host", "swimcoach"]).hold_stdin().run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.calls_of("ssh").len(), 1);
 }

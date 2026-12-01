@@ -329,7 +329,7 @@ fn the_io_errors_own_text_never_reaches_the_message() {
 // -- The rebuild ------------------------------------------------------------------------------------
 
 fn stack(outputs: Value) -> Result<Value, AwsError> {
-    Ok(json!({"Stacks":[{"StackName":"agentbox","Outputs":outputs}]}))
+    Ok(json!({"Stacks":[{"StackName":"agentspace-host-swimcoach","Outputs":outputs}]}))
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn the_rebuild_asks_for_the_stack_and_reads_the_answer_as_json() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].text(),
-        "cloudformation describe-stacks --stack-name agentbox"
+        "cloudformation describe-stacks --stack-name agentspace-host-swimcoach"
     );
     assert_eq!(calls[0].output, Output::Json);
 }
@@ -390,7 +390,7 @@ fn the_rebuild_reads_only_the_first_stack() {
     let failure = api::rebuild_cache(&sim.aws).unwrap_err();
     assert_eq!(
         failure.message,
-        "agentspace: Stack 'agentbox' has no InstanceId output."
+        "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output."
     );
 }
 
@@ -423,7 +423,8 @@ fn a_stack_with_no_instance_id_output_fails_and_gives_no_cache() {
             // An `Err` carries no bytes: nothing is written.
             let failure = api::rebuild_cache(&sim.aws).unwrap_err();
             assert_eq!(
-                failure.message, "agentspace: Stack 'agentbox' has no InstanceId output.",
+                failure.message,
+                "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.",
                 "{name}"
             );
             assert_eq!(failure.caller, CallerFailure::CouldNotReach, "{name}");
@@ -437,12 +438,14 @@ fn a_stack_with_no_outputs_member_at_all_has_no_instance_id_output() {
     let sim = Sim::new(Mode::Person);
     sim.script(
         STACKS,
-        vec![Ok(json!({"Stacks":[{"StackName":"agentbox"}]}))],
+        vec![Ok(
+            json!({"Stacks":[{"StackName":"agentspace-host-swimcoach"}]}),
+        )],
     );
     let failure = api::rebuild_cache(&sim.aws).unwrap_err();
     assert_eq!(
         failure.message,
-        "agentspace: Stack 'agentbox' has no InstanceId output."
+        "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output."
     );
 }
 
@@ -457,14 +460,15 @@ fn an_answer_with_no_stack_fails_without_a_cache_and_without_backend_words_for_a
         Ok(Value::Null),
         Ok(json!({"Stacks":{}})),
         Ok(json!({"Stacks":[null]})),
-        Ok(json!({"Stacks":[{"StackName":"agentbox","Outputs":{}}]})),
-        Ok(json!({"Stacks":[{"StackName":"agentbox","Outputs":"InstanceId"}]})),
+        Ok(json!({"Stacks":[{"StackName":"agentspace-host-swimcoach","Outputs":{}}]})),
+        Ok(json!({"Stacks":[{"StackName":"agentspace-host-swimcoach","Outputs":"InstanceId"}]})),
     ] {
         let sim = Sim::new(Mode::Person);
         sim.script(STACKS, vec![answer.clone()]);
         let failure = api::rebuild_cache(&sim.aws).unwrap_err();
         assert_eq!(
-            failure.message, "agentspace: Stack 'agentbox' has no InstanceId output.",
+            failure.message,
+            "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.",
             "{answer:?}"
         );
         assert_eq!(failure.caller, CallerFailure::CouldNotReach, "{answer:?}");
@@ -494,7 +498,8 @@ fn an_output_element_with_no_value_gives_no_cache() {
         sim.script(STACKS, vec![stack(json!([element.clone()]))]);
         let failure = api::rebuild_cache(&sim.aws).unwrap_err();
         assert_eq!(
-            failure.message, "agentspace: Stack 'agentbox' has no InstanceId output.",
+            failure.message,
+            "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.",
             "{element}"
         );
         assert_eq!(failure.caller, CallerFailure::CouldNotReach, "{element}");
@@ -521,7 +526,7 @@ fn every_id_the_rebuild_gives_reads_back_from_its_cache() {
 fn a_failed_describe_stacks_fails_with_the_aws_failure_and_gives_no_cache() {
     for error in [
         AwsError::SignIn,
-        AwsError::Failed("Stack with id agentbox does not exist".to_string()),
+        AwsError::Failed("Stack with id agentspace-host-swimcoach does not exist".to_string()),
         AwsError::CannotRun(
             "agentspace: AGENTSPACE_AWS_CMD names x, which cannot be run.".to_string(),
         ),

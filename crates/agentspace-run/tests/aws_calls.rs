@@ -71,7 +71,7 @@ fn pass_through_call_has_region_but_no_output_flag() {
     rig.env.set("AGENTSPACE_AWS_CMD", s.value());
     let own = [
         "--stack-name",
-        "agentbox",
+        "agentspace-host-swimcoach",
         "--capabilities",
         "CAPABILITY_IAM",
     ];
@@ -90,7 +90,7 @@ fn pass_through_call_has_region_but_no_output_flag() {
             "--region",
             "us-east-2",
             "--stack-name",
-            "agentbox",
+            "agentspace-host-swimcoach",
             "--capabilities",
             "CAPABILITY_IAM"
         ]

@@ -245,7 +245,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-hosts.ps1' -Push -Body {
   )
   foreach ($c in $invalid) {
     $c1 = $c
-    foreach ($cmd in @(@('status', '-Host', 'agentspace'), @('down', '-Host', 'agentspace', '-Platform', 'linux/amd64'), @('status'))) {
+    foreach ($cmd in @(@('status', '-Host', 'agentspace'), @('down', '-Host', 'agentspace', '-Platform', 'linux/amd64'), @('status', '-Host', 'swimcoach'))) {
       $cmd1 = $cmd
       Invoke-PfCase "${s}: W8: two records of one project and platform ($($c1.N)) make the registry not valid: $($cmd1 -join ' ') fails with the registry's message naming the file, before any call, and writes nothing" {
         param($p)

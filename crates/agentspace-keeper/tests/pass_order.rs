@@ -294,8 +294,8 @@ fn a_member_named_twice_or_a_time_that_names_no_instant_makes_the_file_not_valid
     let h = Harness::new();
     let mut text = String::from_utf8(file_bytes(vec![ready(ID_A, LATER)])).unwrap();
     text = text.replacen(
-        "\"project\":\"demo\"",
-        "\"project\":\"demo\",\"project\":\"demo\"",
+        "\"project\":\"swimcoach\"",
+        "\"project\":\"swimcoach\",\"project\":\"swimcoach\"",
         1,
     );
     h.write_leases_raw(text.as_bytes());

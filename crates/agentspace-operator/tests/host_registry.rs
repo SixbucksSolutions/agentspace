@@ -61,9 +61,12 @@ fn assert_unreadable(rig: &Rig, out: &Out, what: &str) {
 // ---- A missing registry ----
 
 #[test]
-fn a_missing_registry_reads_as_the_box_and_the_first_change_writes_it_with_the_instance_id() {
+fn the_legacy_record_without_an_id_is_read_as_the_box_and_the_first_change_writes_its_instance_id()
+{
+    // The rig's registry holds the legacy record of the box (stack `agentbox`), which only a
+    // registry written before v1.0-T04 holds.
     let rig = Rig::standard();
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.keys().first().map(String::as_str),
@@ -90,8 +93,8 @@ fn a_missing_registry_reads_as_the_box_and_the_first_change_writes_it_with_the_i
 }
 
 #[test]
-fn a_missing_registry_is_read_as_the_box_for_every_command_and_written_by_none_that_changes_nothing()
- {
+fn the_legacy_record_is_read_as_the_box_for_every_command_and_written_by_none_that_changes_nothing()
+{
     for command in AWS_COMMANDS {
         let rig = standard_for(command);
         let out = rig.run(&[command]);
@@ -112,6 +115,26 @@ fn a_missing_registry_is_read_as_the_box_for_every_command_and_written_by_none_t
             Some(Rig::hosts_file_box(ID)),
             "{command} -Host swimcoach"
         );
+    }
+}
+
+/// A missing file reads as a registry with no records (D128, which ends D45's seed): no project has
+/// a host, swimcoach included. Every command that acts on a host is refused with the no-host message
+/// before any program starts or any AWS call is made, and no registry is made.
+#[test]
+fn r3_a_missing_registry_reads_as_no_records_and_no_command_makes_one() {
+    for command in AWS_COMMANDS {
+        let rig = standard_for(command);
+        rig.remove_hosts();
+        let out = rig.run(&[command, "-Host", "swimcoach"]);
+        assert_fails_with(
+            &out,
+            "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.",
+            command,
+        );
+        assert!(rig.calls().is_empty(), "{command}: no AWS call");
+        assert_eq!(rig.hosts_bytes(), None, "{command}: no registry is made");
+        assert!(rig.tmp_files().is_empty(), "{command}");
     }
 }
 
@@ -182,11 +205,7 @@ fn unusable_registries() -> Vec<(&'static str, Vec<u8>)> {
             "hosts that is not an array",
             raw("{\"version\":0,\"hosts\":7}"),
         ),
-        ("no box record", doc(&[])),
-        (
-            "no box record but another host",
-            doc(&[host_rec("agentspace", "ready", None)]),
-        ),
+        // A registry with no record of the box is valid (rule 3; D128), so it is not among these.
         ("two box records", doc(&[box_rec(None), box_rec(None)])),
         (
             "the box's stack under another project",
@@ -372,6 +391,7 @@ fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
 fn something_at_the_registrys_path_that_is_not_a_file_is_not_a_missing_file() {
     for command in AWS_COMMANDS {
         let rig = standard_for(command);
+        rig.remove_hosts();
         std::fs::create_dir_all(rig.hosts_path()).expect("a folder at the registry's path");
         let out = rig.run(&[command]);
         assert_unreadable(&rig, &out, command);
@@ -397,6 +417,7 @@ fn a_stack_with_no_instance_id_output_fails_and_writes_no_registry() {
     for answer in answers {
         for command in AWS_COMMANDS {
             let rig = standard_for(command);
+            let before = rig.hosts_bytes();
             rig.ok("cloudformation-describe-stacks", answer);
             let out = rig.run(&[command]);
             assert_fails_with(
@@ -409,7 +430,11 @@ fn a_stack_with_no_instance_id_output_fails_and_writes_no_registry() {
                 ["cloudformation-describe-stacks"],
                 "{command}: nothing runs after the failure"
             );
-            assert_eq!(rig.hosts_bytes(), None, "{command}: no registry is written");
+            assert_eq!(
+                rig.hosts_bytes(),
+                before,
+                "{command}: the registry is as it was"
+            );
         }
     }
 }
@@ -451,7 +476,7 @@ fn a_record_without_an_instance_id_gets_only_that_member_and_every_other_record_
         ready.clone(),
         other.to_string(),
     ]);
-    let out = rig.run(&["down"]);
+    let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.keys(),

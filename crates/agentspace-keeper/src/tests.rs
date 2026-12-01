@@ -307,9 +307,11 @@ impl Write for Out {
 // ---------------------------------------------------------------------------------------------
 // The lease state file.
 
+/// A lease of swimcoach, whose host in a [`Place`] is the box: the legacy record, which a registry
+/// written before v1.0-T04 holds (D128).
 fn lease(id: &str, state: &str, expires_at: Option<&str>, alias: &str) -> String {
     let mut s = format!(
-        r#"{{"id":"{id}","project":"demo","state":"{state}","platform":"linux/arm64","profile":"default","size":"small","ttl_seconds":3600,"created_at":"2026-11-18T04:00:00Z""#
+        r#"{{"id":"{id}","project":"swimcoach","state":"{state}","platform":"linux/arm64","profile":"default","size":"small","ttl_seconds":3600,"created_at":"2026-11-18T04:00:00Z""#
     );
     if let Some(t) = expires_at {
         s.push_str(&format!(r#","expires_at":"{t}""#));
@@ -349,6 +351,10 @@ impl Place {
         let ssh = t.path().join("ssh.exe");
         std::fs::write(&ssh, b"stand-in").unwrap();
         let own = t.path().join("agentspace-keeper.exe");
+        // The legacy box's registry, so the box's turn is taken (D128).
+        let dir = profile.join(".agentspace");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("hosts.json"), LEGACY_REGISTRY).unwrap();
         Place {
             _t: t,
             state,
@@ -1244,6 +1250,7 @@ fn an_unset_or_empty_userprofile_ends_the_run_before_its_first_pass() {
 fn the_state_folder_is_userprofiles_agentspace_and_is_created() {
     let t = TempDir::new();
     let home = t.path().join("home");
+    legacy_home(&home);
     let w = World::new();
     let f = front(
         &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
@@ -1268,6 +1275,7 @@ fn agentspace_state_dir_moves_the_state_folder_and_a_relative_value_is_made_full
     let relative = PathBuf::from("rel-state");
     let state = t.path().join("rel-state");
     std::fs::create_dir_all(&state).unwrap();
+    legacy_home(&home);
     write_leases(
         &state,
         &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
@@ -1284,7 +1292,39 @@ fn agentspace_state_dir_moves_the_state_folder_and_a_relative_value_is_made_full
     assert_eq!(req.0, state);
     assert_eq!(req.1, home);
     assert_eq!(req.2, ssh);
-    assert!(!home.join(".agentspace").exists());
+    // The home's `.agentspace` holds the registry alone: nothing of the state folder's.
+    let mut names: Vec<String> = std::fs::read_dir(home.join(".agentspace"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["hosts.json"]);
+}
+
+/// D128: a laptop with no `hosts.json` has no host, so a pass takes no turn, logs no line and
+/// exits 0: the keeper holds no board.
+#[test]
+fn a_missing_registry_is_no_hosts_and_the_pass_logs_nothing() {
+    let t = TempDir::new();
+    let home = t.path().join("home");
+    let w = World::new();
+    let f = front(
+        &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
+        &[("USERPROFILE", &home)],
+        &w,
+        t.path(),
+    );
+    assert_eq!(f.code, 0);
+    assert_eq!(f.stderr, "");
+    assert_eq!(f.stdout, "");
+    assert!(!w.calls().iter().any(|c| c.starts_with("start")));
+}
+
+/// Writes the legacy box's registry into `home`, so a pass takes the box's turn (D128).
+fn legacy_home(home: &Path) {
+    let dir = home.join(".agentspace");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("hosts.json"), LEGACY_REGISTRY).unwrap();
 }
 
 #[test]
@@ -1347,6 +1387,7 @@ fn the_default_ssh_comes_from_systemroot() {
 fn watch_takes_the_keeper_lock_once_and_ends_at_max_passes() {
     let t = TempDir::new();
     let home = t.path().join("home");
+    legacy_home(&home);
     let w = World::new();
     let f = front(
         &["-Watch", "-SshExe", r"C:\x\ssh.exe", "-MaxPasses", "1"],
@@ -1380,6 +1421,7 @@ fn watch_takes_the_keeper_lock_once_and_ends_at_max_passes() {
 fn a_one_pass_run_never_starts_the_guard() {
     let t = TempDir::new();
     let home = t.path().join("home");
+    legacy_home(&home);
     let w = World::new();
     let f = front(
         &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
@@ -1396,6 +1438,10 @@ fn a_one_pass_run_never_starts_the_guard() {
 // A turn per host (keeper.md, The hosts of a pass; D50). The fake records serve the box; another
 // host's record is its real file in the throwaway state folder, through `Records`' defaults.
 
+/// The legacy box's record alone, as a registry written before v1.0-T04 holds it (D128).
+const LEGACY_REGISTRY: &str =
+    r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#;
+
 const ALPHA_REGISTRY: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#;
 
 fn write_registry(place: &Place, doc: &str) {
@@ -1406,8 +1452,10 @@ fn write_registry(place: &Place, doc: &str) {
 
 /// A ready lease of `project`.
 fn project_lease(id: &str, project: &str, alias: &str) -> String {
-    lease(id, "ready", Some("2026-11-18T06:00:00Z"), alias)
-        .replace(r#""project":"demo""#, &format!(r#""project":"{project}""#))
+    lease(id, "ready", Some("2026-11-18T06:00:00Z"), alias).replace(
+        r#""project":"swimcoach""#,
+        &format!(r#""project":"{project}""#),
+    )
 }
 
 #[test]
@@ -1447,7 +1495,9 @@ fn a_pass_starts_a_holder_on_each_host_the_boxs_first_each_in_its_own_record() {
 }
 
 #[test]
-fn a_lease_whose_host_is_not_ready_is_on_the_box() {
+fn a_lease_whose_host_is_not_ready_is_on_no_host() {
+    // D128: a lease whose project has no ready host is on no host, on every platform; the box is
+    // the legacy record's host alone.
     let (w, p) = (World::new(), Place::new());
     write_registry(
         &p,
@@ -1455,8 +1505,8 @@ fn a_lease_whose_host_is_not_ready_is_on_the_box() {
     );
     write_leases(&p.state, &[project_lease(ID_B, "alpha", ALIAS_B)]);
     let r = pass(&w, &p);
-    assert_eq!(r.action, Action::Started(holder(4242, ID_A, ALIAS_A)));
-    assert!(w.called(&format!("start {ID_B}")));
+    assert_eq!(r.action, Action::Idle);
+    assert!(!w.called(&format!("start {ID_B}")));
     assert_eq!(p.log().lines().count(), 1);
     assert!(!p.state.join("board-holder.alpha.json").exists());
 }

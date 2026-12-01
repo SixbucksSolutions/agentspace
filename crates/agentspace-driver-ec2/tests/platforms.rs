@@ -313,7 +313,7 @@ fn a_ready_linux_arm64_host_does_not_meet_a_lease_on_another_platform() {
 
 #[test]
 fn a_new_platforms_record_is_appended_after_the_others_and_nothing_before_it_changes() {
-    // M6, pin P46: the registry's bytes are the box's record, the arm64 record as it was, then the
+    // M6, pin P46: the registry's bytes are the arm64 record as it was, then the
     // new record with `platform`, the stack of D91's table, `creating` and `last_attempt_at`.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, WIN])]);
@@ -532,7 +532,8 @@ fn a_project_list_that_cannot_be_read_fails_only_a_lease_on_a_platform_with_no_h
 #[test]
 fn swimcoach_on_another_platform_is_no_capacity_with_v0_07s_message_and_no_registry() {
     // M14: with no hosts.json and no projects.json, linux/amd64 for swimcoach is no_capacity with
-    // v0.07's message; hosts.json stays absent; the default platform is `ready`.
+    // v0.07's message; hosts.json stays absent. The default platform is no_capacity too, since a
+    // missing registry reads as no records (D128).
     let (fx, detach) = world();
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, "swimcoach", ID, AMD, "m");

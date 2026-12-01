@@ -1380,7 +1380,7 @@ fn status_makes_no_new_call_and_reads_no_launch_time_without_all() {
     let rig = Rig::standard();
     rig.write_box_id(ID);
     write_leases(&rig, &[]);
-    let out = rig.run(&["status"]);
+    let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.keys(),

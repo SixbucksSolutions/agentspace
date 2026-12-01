@@ -57,7 +57,7 @@ pub(crate) fn cannot_read(home: &Path, error: &HostsError) -> Failure {
     ))
 }
 
-/// Reads the registry without a lock. A missing file reads as the box's record alone.
+/// Reads the registry without a lock. A missing file reads as no records (D128).
 pub(crate) fn read(home: &Path) -> Result<Hosts, Failure> {
     agentspace_hosts::read(home).map_err(|e| cannot_read(home, &e))
 }
@@ -103,9 +103,10 @@ pub(crate) fn host_flags(key: &HostKey) -> String {
     }
 }
 
-/// The record `target` names. The box is the record whose stack is `agentbox`, and `-Host` for the
-/// box's own project is the box (operator.md, From the command line). A project with no record
-/// fails with the "has no host" message.
+/// The record `target` names. The box is the record whose stack is `agentbox`, which only a registry
+/// written before v1.0-T04 holds (D128); a project's record is its own, swimcoach's included, and
+/// is the box when its stack is `agentbox`. A project with no record fails with the "has no host"
+/// message.
 pub(crate) fn find(hosts: &Hosts, target: Target<'_>) -> Result<Host, Failure> {
     match target {
         Target::Box => hosts
@@ -120,10 +121,9 @@ pub(crate) fn find(hosts: &Hosts, target: Target<'_>) -> Result<Host, Failure> {
     }
 }
 
-/// The record of the host `key` (D91): a `linux/arm64` key's is [`find`]'s for its target, so the
-/// box's key finds the box's record; any other key's is the record whose project and platform are
-/// the key's, and none is the "has no host" message for that host. A record of the project on
-/// another platform never stands in.
+/// The record of the host `key` (D91): the record whose project and platform are the key's, and
+/// none is the "has no host" message for that host. A record of the project on another platform
+/// never stands in, and the key never says whether the record is the box's (D128).
 pub(crate) fn find_keyed(hosts: &Hosts, key: &HostKey) -> Result<Host, Failure> {
     match crate::linux_arm64_target(key) {
         Some(target) => find(hosts, target),
@@ -141,8 +141,8 @@ pub(crate) fn set_instance_id(home: &Path, project: &str, id: Option<&str>) -> R
 }
 
 /// Sets the host `key`'s record's `instance_id` to `id`, or removes it for `None`, under
-/// `hosts.lock`, and changes nothing else in it. A file that is missing starts from the box's
-/// record, which a first change writes with the change.
+/// `hosts.lock`, and changes nothing else in it. A file that is missing holds no record, so the
+/// host has none (D128).
 pub(crate) fn set_instance_id_keyed(
     home: &Path,
     key: &HostKey,
@@ -174,7 +174,7 @@ pub(crate) fn set_instance_type(
 
 /// Removes the host `key`'s record's `instance_type`, or sets it, under `hosts.lock`, changing
 /// nothing else in the record (docs/state.md, The instance type; pins P11, P26 and P30). A missing
-/// file starts from the seed document and is written, never from the implied record (pin P31).
+/// file holds no record, so the host has none and nothing is written (D128).
 pub(crate) fn set_instance_type_keyed(
     home: &Path,
     key: &HostKey,
@@ -294,7 +294,7 @@ mod tests {
     use agentspace_hosts::HostState;
 
     fn seeded(dir: &Path) -> Hosts {
-        let mut hosts = Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts.hosts.push(Host {
             last_success_at: None,
             platform: None,
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn the_box_and_a_host_are_found_and_an_unknown_project_is_refused() {
-        let hosts = Hosts::seed();
+        let hosts = legacy_hosts();
         assert_eq!(find(&hosts, Target::Box).unwrap().project, "swimcoach");
         assert!(is_box_record(
             &find(&hosts, Target::Host("swimcoach")).unwrap()
@@ -342,16 +342,19 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_registry_starts_from_the_box_and_the_first_change_writes_it() {
+    fn a_missing_registry_holds_no_record_and_a_change_writes_nothing() {
+        // D128: no seed; swimcoach has no record in a missing registry.
         let dir = Scratch::new("registry-seed");
         let ctx = ctx_in(dir.path());
         let home = crate::files::Places::new(&ctx).home().to_path_buf();
         assert!(!hosts_path(&home).exists());
-        set_instance_id(&home, "swimcoach", Some("i-1234567890abcdef0")).unwrap();
+        let failure = set_instance_id(&home, "swimcoach", Some("i-1234567890abcdef0")).unwrap_err();
         assert_eq!(
-            read(&home).unwrap().hosts[0].instance_id.as_deref(),
-            Some("i-1234567890abcdef0")
+            failure.message,
+            "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one."
         );
+        assert!(!hosts_path(&home).exists());
+        assert_eq!(read(&home).unwrap(), Hosts::default());
     }
 
     #[test]
@@ -393,5 +396,21 @@ mod tests {
             RegistryCache::new(&home, &known).read(),
             CacheRead::Bytes(cache_bytes("i-1234567890abcdef0"))
         );
+    }
+
+    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+    fn legacy_hosts() -> agentspace_hosts::Hosts {
+        agentspace_hosts::Hosts {
+            hosts: vec![agentspace_hosts::Host {
+                project: "swimcoach".to_string(),
+                platform: None,
+                stack: "agentbox".to_string(),
+                state: agentspace_hosts::HostState::Ready,
+                instance_id: None,
+                instance_type: None,
+                last_attempt_at: None,
+                last_success_at: None,
+            }],
+        }
     }
 }

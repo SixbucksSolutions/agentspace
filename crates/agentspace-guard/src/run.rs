@@ -528,15 +528,6 @@ mod tests {
     }
 
     #[test]
-    fn the_box_is_the_registry_seed_project() {
-        // The seed's one record is the box's, which the guard guards like any host.
-        assert_eq!(
-            Hosts::seed().hosts[0].project,
-            agentspace_hosts::BOX_PROJECT
-        );
-    }
-
-    #[test]
     fn a_reason_for_the_hosts_file_holds_no_line_break() {
         assert!(!hosts_reason(&HostsError::Busy).contains('\n'));
     }
@@ -632,14 +623,19 @@ mod flow_tests {
     }
 
     impl World {
-        /// A throwaway home whose lease state file holds no lease, with the registry missing: the
-        /// box's record alone.
+        /// A throwaway home whose lease state file holds no lease, with the legacy box's record
+        /// alone in the registry: the box, a registry written before v1.0-T04 (D128).
         fn new() -> World {
             let home = tempfile::tempdir().unwrap();
             std::fs::create_dir_all(home.path().join(".agentspace")).unwrap();
             std::fs::write(
                 home.path().join(".agentspace").join("leases.json"),
                 "{\"version\":0,\"leases\":[]}\n",
+            )
+            .unwrap();
+            std::fs::write(
+                home.path().join(".agentspace").join("hosts.json"),
+                "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
             )
             .unwrap();
             let ctx = Context {
@@ -1045,6 +1041,21 @@ mod flow_tests {
         assert!(w.log()[0].ends_with(
             "Z host=swimcoach failed step=instance reason=Unexpected answer from ec2 describe-instances: no Reservations[].Instances[].LaunchTime."
         ));
+    }
+
+    /// D128: a missing registry is no hosts, so the run makes no AWS call, stops nothing and
+    /// reports none.
+    #[test]
+    fn a_missing_registry_is_no_hosts_and_no_aws_call() {
+        let w = World::new();
+        std::fs::remove_file(w.state_dir().join("hosts.json")).unwrap();
+        let aws = aws(running(NOW - 3600), ok);
+        let say = FakeSay::default();
+        let report = w.run(&say, &aws).unwrap();
+        assert_eq!((report.hosts, report.running, report.failed), (0, 0, 0));
+        assert!(operations(&aws).is_empty());
+        assert!(w.log().is_empty());
+        assert!(!w.state_dir().join("hosts.json").exists());
     }
 
     #[test]

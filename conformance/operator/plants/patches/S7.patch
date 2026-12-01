@@ -1,0 +1,13 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 3c76865..2ff505f 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -398,7 +398,7 @@ function Write-Refusal([string]$Why) {
+ # Checks 1 to 4, made before the lock and again once it is held. Returns the reason, or ''.
+ function Test-Files {
+   if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'hosts.json is missing or is not a file' }
+-  if (-not (Test-Path -LiteralPath $projectsFile -PathType Leaf)) { return 'projects.json is missing or is not a file' }
++  if (-not (Test-Path -LiteralPath $projectsFile -PathType Leaf)) { [IO.File]::WriteAllText($projectsFile, '{"version":0,"projects":[]}' + "`n") }
+   if (Test-Path -LiteralPath $hostsCopy) { return 'hosts.json.before-box already exists' }
+   if (Test-Path -LiteralPath $projectsCopy) { return 'projects.json.before-box already exists' }
+   ''

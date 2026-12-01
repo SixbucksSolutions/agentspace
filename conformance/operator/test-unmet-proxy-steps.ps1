@@ -40,6 +40,8 @@ $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#the-proxycommand'
 $seamSec = 'operator.md#the-test-seam'
 $fakeId = 'i-' + ('0' * 17)
+# D128 ends the fall back to the box for an argument no lease has: the steps are shown with no argument, which reaches
+# the legacy record of the box that the home's registry holds.
 $alias = 'conformance-proxy-alias'
 $sessionFolder = 'C:\Program Files\Amazon\SessionManagerPlugin\bin'
 $awsFolder = 'C:\Program Files\Amazon\AWSCLIV2'
@@ -104,7 +106,7 @@ try {
     }
 
     # ---- The success path, with an alias ----
-    $r = Invoke-Proxy $awsOk @($alias) 'ssh-bytes-from-client'
+    $r = Invoke-Proxy $awsOk @() 'ssh-bytes-from-client'
     $full = @(Get-Lines (Join-Path $standins 'aws-ok-full.log'))
     if ($full.Count -eq 0) {
       Write-ConformanceResult -Name $nameA -Status FAIL -Reason 'seam not met (AGENTSPACE_AWS_CMD was not used)'
@@ -172,7 +174,7 @@ try {
 
       # ---- A failed up: exit 1, no tunnel ----
       Remove-StandInLogs $h $standins
-      $r = Invoke-Proxy $awsFail @($alias)
+      $r = Invoke-Proxy $awsFail @()
       $failCalls = @(Get-Lines (Join-Path $standins 'aws-fail-full.log'))
       $p = Get-Problems $r 1
       if ($failCalls.Count -eq 0) { $p.Add('The failing stand-in was never called, so up did not run') }
@@ -185,7 +187,7 @@ try {
         'echo %*>>"%~dp0aws-signin-full.log"',
         'echo Unable to locate credentials. You can configure credentials by running "aws login". 1>&2',
         'exit /b 255')
-      $r = Invoke-Proxy $awsSignIn @($alias)
+      $r = Invoke-Proxy $awsSignIn @()
       $signLines = @($r.Stderr -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
       $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
       $p = Get-Problems $r 1

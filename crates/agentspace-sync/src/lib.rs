@@ -13,11 +13,12 @@
 //!   commands for a host named by its [`HostKey`] (D91, D101; the dev lead's pin P2 for
 //!   E0.12-T03-S03), on every supported platform, each step a platform supplies taken from the
 //!   platform seam through `agentspace_platforms::for_platform` (operator.md, The platform seam).
-//!   A `linux/arm64` key is today's command, the box's key [`Target::Box`] and any other
-//!   project's `Target::Host`, byte for byte. Each has a hidden `<name>_using` twin over `Seams`.
+//!   A `linux/arm64` key is today's command for `Target::Host(<project>)`, byte for byte; whether
+//!   the host is the box is its record's to say, never the key's (D128). Each has a hidden `<name>_using` twin over `Seams`.
 //!   The functions that take a [`Target`] or a project keep their signatures, and mean
 //!   `linux/arm64`.
-//! - `sync_using` and `deploy_using`, the same over `Seams`, and `Seams::real_except_go`, which
+//! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams` (until v1.0-T04
+//!   also `sync_using` and `deploy_using` for the box, removed by D128), and `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
 //!   folder of the test's: hidden from the docs, for tests alone, since `go`, the localswim
 //!   checkout, the clock, the CA check and the push have no variable in the test seam
@@ -57,8 +58,8 @@
 //!   passes through (`sync -All`'s `Host` lines and its failed hosts' messages, and the passed-through
 //!   output of the programs it starts), and never panics on bad input.
 //! - **A test MUST NOT reach the real `go` or `C:\Projects\localswim`** (operator.md, The test
-//!   seam, "Not covered"): a test that could reach step 7 MUST go through `sync_using` or
-//!   `deploy_using` with a `go` finder and a localswim folder of its own, and a test MUST NOT call
+//!   seam, "Not covered"): a test that could reach step 7 MUST go through `sync_target_using` or
+//!   `deploy_target_sized_using` with a `go` finder and a localswim folder of its own, and a test MUST NOT call
 //!   [`sync`] or [`deploy`] in a process whose `PATH` could hold a `go`.
 
 #![forbid(unsafe_code)]
@@ -246,7 +247,8 @@ pub fn sync_all_using(
     syncing::sync_all(ctx, ca_env, say, aws, remote, seams)
 }
 
-/// [`sync`] for `target` over [`Seams`]. [`Target::Box`] behaves as [`sync_using`].
+/// [`sync`] for `target` over [`Seams`]. [`Target::Box`] is the box's record, which only a registry
+/// written before v1.0-T04 holds (D128).
 #[doc(hidden)]
 pub fn sync_target_using(
     ctx: &Context,
@@ -298,7 +300,8 @@ pub fn deploy_with_instance_type(
     })
 }
 
-/// [`deploy`] for `target` over [`Seams`]. [`Target::Box`] behaves as [`deploy_using`].
+/// [`deploy`] for `target` over [`Seams`]. [`Target::Box`] is the box's record, as for
+/// [`sync_target_using`].
 #[doc(hidden)]
 pub fn deploy_target_using(
     ctx: &Context,
@@ -437,22 +440,22 @@ pub(crate) fn seam_for(platform: &str) -> Result<&'static dyn HostPlatform, Fail
     })
 }
 
-/// The [`Target`] of a `linux/arm64` key: the box's key is [`Target::Box`], and any other
-/// project's is `Target::Host(<project>)`. `None` for a key on any other platform.
+/// The [`Target`] of a `linux/arm64` key, `Target::Host(<project>)`, swimcoach's included, or
+/// `None` for a key on any other platform. Whether the host is the box is its record's to say,
+/// never the key's (D128): [`registry::find_keyed`] finds the record, and the box is the one whose
+/// stack is `agentbox`.
 pub(crate) fn linux_arm64_target(key: &HostKey) -> Option<Target<'_>> {
-    if key.is_box() {
-        Some(Target::Box)
-    } else if key.is_linux_arm64() {
-        Some(Target::Host(&key.project))
-    } else {
-        None
-    }
+    key.is_linux_arm64().then_some(Target::Host(&key.project))
 }
 
-/// The `linux/arm64` key a [`Target`] names: the box is swimcoach's.
+/// The project of the box's record: rule 3 makes the one record whose stack is `agentbox`
+/// swimcoach's `linux/arm64` record, which only a registry written before v1.0-T04 holds (D128).
+pub(crate) const BOX_PROJECT: &str = "swimcoach";
+
+/// The `linux/arm64` key a [`Target`] names: the box's record is swimcoach's (rule 3).
 pub(crate) fn key_of(target: Target<'_>) -> HostKey {
     match target {
-        Target::Box => HostKey::linux_arm64(agentspace_hosts::BOX_PROJECT),
+        Target::Box => HostKey::linux_arm64(BOX_PROJECT),
         Target::Host(project) => HostKey::linux_arm64(project),
     }
 }
@@ -523,8 +526,8 @@ pub fn deploy_keyed_using(
     // The host is looked up first (a registry that is not valid, or a host with no record, is
     // refused before anything), then its `provision.lock` is tried without waiting and held for the
     // whole life of this `deploy`, its `sync` step included (operator.md, deploy; D67's change
-    // note; pin P34). `-Host swimcoach` is the box in every respect (operator.md, From the command
-    // line), so the box's lock is `hosts\swimcoach\provision.lock` either way.
+    // note; pin P34). The record says whether the host is the box (D128); the box's lock is
+    // `hosts\swimcoach\provision.lock`, as swimcoach's ordinary host's is.
     let home = deploy::full_home(ctx);
     let hosts = deploy::read_hosts(&home)?;
     let record = registry::find_keyed(&hosts, key)?;
@@ -635,19 +638,6 @@ fn text(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// [`sync`] over [`Seams`] for the box, over the `agentspace` alias, as in v0.06.
-#[doc(hidden)]
-pub fn sync_using(
-    ctx: &Context,
-    ca_env: &CaEnv,
-    say: &dyn Say,
-    aws: &dyn Aws,
-    remote: &dyn Remote,
-    seams: &Seams,
-) -> Result<(), Failure> {
-    sync_target_using(ctx, ca_env, Target::Box, say, aws, remote, seams)
-}
-
 /// Reads `%USERPROFILE%\.ssh\id_ed25519.pub`, trimmed (operator.md, deploy, step 1). A missing
 /// file fails with `agentspace: <path> does not exist.`, one that cannot be opened or is not UTF-8
 /// with `agentspace: Cannot read <path>.`, and an empty one with `agentspace: <path> is empty.`
@@ -676,21 +666,6 @@ fn read_public_key(places: &Places) -> Result<String, Failure> {
         )));
     }
     Ok(key.to_string())
-}
-
-/// [`deploy`] over [`Seams`], for the box: its steps 1 to 5 as before v0.07, but for the template's
-/// folder and the instance ID and type kept in the box's record (operator.md, deploy), then
-/// `sync`, all under the box's `provision.lock` (pin P34).
-#[doc(hidden)]
-pub fn deploy_using(
-    ctx: &Context,
-    ca_env: &CaEnv,
-    say: &dyn Say,
-    aws: &dyn Aws,
-    remote: &dyn Remote,
-    seams: &Seams,
-) -> Result<(), Failure> {
-    deploy_target_sized_using(ctx, ca_env, Target::Box, None, say, aws, remote, seams)
 }
 
 #[cfg(test)]
@@ -802,9 +777,10 @@ mod keyed_tests {
 
     #[test]
     fn a_linux_arm64_key_names_todays_target() {
+        // A key is never the box: its record says so (D128).
         assert_eq!(
             linux_arm64_target(&HostKey::linux_arm64("swimcoach")),
-            Some(Target::Box)
+            Some(Target::Host("swimcoach"))
         );
         assert_eq!(
             linux_arm64_target(&HostKey::linux_arm64("demo")),
@@ -822,15 +798,15 @@ mod keyed_tests {
     }
 
     /// Each `_keyed` twin of a `linux/arm64` key does what today's function does for its target,
-    /// and the box's key and another project's do different things, so the comparison tells them
-    /// apart.
+    /// and two projects' keys do different things, so the comparison tells them apart. swimcoach's
+    /// key is an ordinary one (D128).
     #[test]
     fn a_linux_arm64_key_runs_todays_command_for_its_target() {
         let scratch = Scratch::new("keyed-today");
         let dir = scratch.path().join("home-run");
         let ca = CaEnv::default();
         let keys = [
-            (HostKey::linux_arm64("swimcoach"), Target::Box),
+            (HostKey::linux_arm64("swimcoach"), Target::Host("swimcoach")),
             (HostKey::linux_arm64("demo"), Target::Host("demo")),
         ];
         for (key, target) in &keys {

@@ -360,29 +360,29 @@ function Assert-ConformancePath {
 }
 
 # Seeds the home's host registry (docs/state.md, "The host registry") so that a lease CLI case that
-# places a lease for a project gets `ready` as before D54. Under D54 a home with no projects.json
-# answers `unsatisfiable` with `no_capacity` for a supported create of any project but swimcoach, whose
-# host is the box (a missing hosts.json reads as the box's record alone), so a case that expects
-# `ready` for project P needs a host record for P in state `ready`. Place reads a ready record's
-# `project`, `stack`, `state` and, from v0.09, `instance_type`, and makes no AWS call, so the record
-# carries no instance_id.
+# places a lease for a project gets `ready` as before D54. A home with no projects.json answers
+# `unsatisfiable` with `no_capacity` for a supported create of every project, swimcoach included
+# (a missing hosts.json reads as a registry with no records, D128), so a case that expects `ready`
+# for project P needs a host record for P in state `ready`. Place reads a ready record's `project`,
+# `stack`, `state` and, from v0.09, `instance_type`, and makes no AWS call, so the record carries no
+# instance_id.
 # It never touches projects.json: a seeded record is not a project list entry.
 #
 # - Each name is normalized as the contract normalizes a project (trimmed, lower case) and MUST match
 #   the contract's pattern, or this throws, since it is the check's mistake and not the program's.
-# - The box, `swimcoach`, is skipped: its record is the seed, and a case about swimcoach's v0.06 bytes
-#   (C3) needs hosts.json absent, which this keeps. A project that already has a record keeps it as
-#   it is, whatever its state, so a case that seeded a `creating` record of its own is never undone.
+# - Swimcoach is a project like any other (D128): its record is `agentspace-host-swimcoach`, and a
+#   case about the legacy record of the box, stack `agentbox`, writes that record itself. A project
+#   that already has a record keeps it as it is, whatever its state, so a case that seeded a
+#   `creating` record of its own is never undone.
 # - When nothing is added the file is not written. When it is, the whole document is written as
-#   state.md says (compact JSON, UTF-8 with no byte order mark, one LF), the box's record first, and
-#   checked against schemas/state/hosts.state.schema.json before it is written. An existing file that
-#   is not valid is never repaired: this throws.
+#   state.md says (compact JSON, UTF-8 with no byte order mark, one LF), and checked against
+#   schemas/state/hosts.state.schema.json before it is written. An existing file that is not valid is
+#   never repaired: this throws.
 # - The write is checked at the call (Assert-ConformancePath). The path is %USERPROFILE%\.agentspace\
 #   hosts.json of the HOME, which AGENTSPACE_STATE_DIR does not move.
 # - Each record it adds carries `"instance_type": "m9g.xlarge"` (state.md, "The instance type"), as a v0.09
 #   deploy writes it, between instance_id and last_attempt_at; -NoInstanceType leaves it out, for a case
-#   about a record with no type. A box record this makes, when hosts.json is missing, carries it too, and
-#   -NoInstanceType leaves it out of that one as well; a record read back is kept as it is.
+#   about a record with no type; a record read back is kept as it is.
 # Returns the names it added, as an array (empty when none).
 function Add-ConformanceReadyHost {
   param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Project, [switch]$NoInstanceType)
@@ -399,11 +399,6 @@ function Add-ConformanceReadyHost {
       foreach ($m in 'project', 'stack', 'state', 'instance_id', 'instance_type', 'last_attempt_at') { if ($r.ContainsKey($m)) { $rec[$m] = $r[$m] } }
       $records.Add($rec)
     }
-  } else {
-    # The box's record gets the type too (pin P3): a typeless ready record answers pending (driver.md, row 2).
-    $box = [ordered]@{ project = 'swimcoach'; stack = 'agentbox'; state = 'ready' }
-    if (-not $NoInstanceType) { $box['instance_type'] = 'm9g.xlarge' }
-    $records.Add($box)
   }
   $added = [System.Collections.Generic.List[string]]::new()
   foreach ($name in $Project) {
@@ -423,8 +418,8 @@ function Add-ConformanceReadyHost {
   return , @($added)
 }
 
-# Removes the home's host registry, so that it reads as the box's record alone again (docs/state.md,
-# "The host registry": a missing hosts.json). For a check that needs a ready host only while it makes
+# Removes the home's host registry, so that it reads as a registry with no records again (docs/state.md,
+# "The host registry": a missing hosts.json, D128). For a check that needs a ready host only while it makes
 # its ready leases, and then needs the registry as an unseeded home has it: a `get` of a `pending` lease
 # whose project has a ready host starts a provisioning run (D48), which such a check is not about. It
 # deletes hosts.json and nothing else, checked at the call, and never hosts.lock.

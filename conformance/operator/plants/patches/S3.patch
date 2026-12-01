@@ -1,0 +1,13 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 3c76865..5dea321 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -446,7 +446,7 @@ function Invoke-Retirement {
+     $entries = @($list.Entries)
+     $present = @($entries | Where-Object { $_.Name -ceq $boxProject })
+     if ($present.Count -eq 1 -and -not $present[0].Arm) { Write-Refusal 'projects.json has a swimcoach entry that does not approve linux/arm64'; return }
+-    $adding = $present.Count -eq 0
++    $adding = $false
+ 
+     # The planned hosts.json: the record's own text spliced out, every other byte kept.
+     $hostsText = $reg.Text.Text

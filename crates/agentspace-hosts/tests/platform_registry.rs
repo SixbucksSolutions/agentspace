@@ -109,7 +109,7 @@ fn assert_read_refused(label: &str, text: &str) {
 
 fn assert_write_refused(label: &str, h: &Hosts) {
     let t = TempHome::new();
-    t.put_hosts(format!("{}\n", doc_of(&[BOX])));
+    t.put_hosts(format!("{}\n", doc_of(&[SWIMCOACH])));
     let before = t.hosts_bytes();
     match write_new(&t, h) {
         Ok(()) => panic!("{label}: a change that is not valid was written"),
@@ -136,10 +136,10 @@ struct Rec {
     stack: &'static str,
 }
 
-const BOX: Rec = Rec {
+const SWIMCOACH: Rec = Rec {
     project: "swimcoach",
     platform: None,
-    stack: "agentbox",
+    stack: "agentspace-host-swimcoach",
 };
 const ARM64_HOST: Rec = Rec {
     project: "agentspace",
@@ -199,7 +199,7 @@ fn hosts_of(records: &[Rec]) -> Hosts {
 
 #[test]
 fn a_record_without_platform_reads_as_linux_arm64() {
-    let h = read_text(&doc_of(&[BOX, ARM64_HOST])).unwrap();
+    let h = read_text(&doc_of(&[SWIMCOACH, ARM64_HOST])).unwrap();
     for r in &h.hosts {
         assert_eq!(r.platform, None, "{}", r.project);
         assert_eq!(r.platform(), "linux/arm64", "{}", r.project);
@@ -208,10 +208,10 @@ fn a_record_without_platform_reads_as_linux_arm64() {
 
 #[test]
 fn a_record_with_platform_reads_it() {
-    let h = read_text(&doc_of(&[BOX, WINDOWS_HOST])).unwrap();
+    let h = read_text(&doc_of(&[SWIMCOACH, WINDOWS_HOST])).unwrap();
     assert_eq!(h.hosts[1].platform.as_deref(), Some("windows/amd64"));
     assert_eq!(h.hosts[1].platform(), "windows/amd64");
-    let h = read_text(&doc_of(&[BOX, LINUX_AMD64_HOST])).unwrap();
+    let h = read_text(&doc_of(&[SWIMCOACH, LINUX_AMD64_HOST])).unwrap();
     assert_eq!(h.hosts[1].platform.as_deref(), Some("linux/amd64"));
     assert_eq!(h.hosts[1].platform(), "linux/amd64");
 }
@@ -220,17 +220,17 @@ fn a_record_with_platform_reads_it() {
 fn an_explicit_linux_arm64_is_read_as_written_and_means_linux_arm64() {
     // state.md: a record that holds "platform":"linux/arm64" is valid, and is kept as it is.
     let explicit = rec("agentspace", Some(ARM64), ARM64_STACK);
-    let h = read_text(&doc_of(&[BOX, explicit])).unwrap();
+    let h = read_text(&doc_of(&[SWIMCOACH, explicit])).unwrap();
     assert_eq!(h.hosts[1].platform.as_deref(), Some("linux/arm64"));
     assert_eq!(h.hosts[1].platform(), "linux/arm64");
 }
 
 #[test]
-fn the_missing_file_reads_as_the_box_with_no_platform() {
+fn the_missing_file_reads_as_no_records_so_no_platform_is_read_from_it() {
+    // R3 (D128): there is no box record to carry a platform of its own.
     let t = TempHome::new();
     let h = read(t.path()).unwrap();
-    assert_eq!(h.hosts[0].platform, None);
-    assert_eq!(h.hosts[0].platform(), "linux/arm64");
+    assert!(h.hosts.is_empty());
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn the_explicit_arm64_sample_reads_the_member() {
 
 #[test]
 fn a_reader_does_not_depend_on_member_order_for_the_platform() {
-    let doc = "{\"hosts\":[{\"state\":\"creating\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"platform\":\"windows/amd64\",\"project\":\"agentspace\"},{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}],\"version\":0}";
+    let doc = "{\"hosts\":[{\"state\":\"creating\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"platform\":\"windows/amd64\",\"project\":\"agentspace\"},{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}],\"version\":0}";
     let h = read_text(doc).unwrap();
     assert_eq!(h.hosts[0].platform.as_deref(), Some("windows/amd64"));
     assert_eq!(h.hosts[0].project, "agentspace");
@@ -274,7 +274,7 @@ fn a_reader_does_not_depend_on_member_order_for_the_platform() {
 
 #[test]
 fn two_records_of_one_project_on_different_platforms_are_valid() {
-    let all = [BOX, ARM64_HOST, LINUX_AMD64_HOST, WINDOWS_HOST];
+    let all = [SWIMCOACH, ARM64_HOST, LINUX_AMD64_HOST, WINDOWS_HOST];
     let h = read_text(&doc_of(&all)).expect("Three hosts of one project are three hosts");
     assert_eq!(h.hosts.len(), 4);
     // And a change that holds them is written.
@@ -284,7 +284,7 @@ fn two_records_of_one_project_on_different_platforms_are_valid() {
 #[test]
 fn an_explicit_arm64_and_another_platform_of_one_project_are_two_hosts_and_valid() {
     let all = [
-        BOX,
+        SWIMCOACH,
         rec("agentspace", Some(ARM64), ARM64_STACK),
         WINDOWS_HOST,
     ];
@@ -296,7 +296,7 @@ fn an_explicit_arm64_and_another_platform_of_one_project_are_two_hosts_and_valid
 fn a_swimcoach_host_of_another_platform_is_a_record_like_any_other() {
     // state.md rule 3: only swimcoach's linux/arm64 host is the box.
     let all = [
-        BOX,
+        SWIMCOACH,
         rec(
             "swimcoach",
             Some(WINDOWS),
@@ -308,8 +308,8 @@ fn a_swimcoach_host_of_another_platform_is_a_record_like_any_other() {
 }
 
 #[test]
-fn the_box_may_hold_an_explicit_linux_arm64() {
-    // Rule 3: the box's platform is linux/arm64, which an explicit member says too.
+fn the_legacy_box_may_hold_an_explicit_linux_arm64() {
+    // Rule 3: the legacy record's platform is linux/arm64, which an explicit member says too.
     let boxed = [rec("swimcoach", Some(ARM64), "agentbox")];
     let h = read_text(&doc_of(&boxed)).expect("An explicit linux/arm64 box is the box");
     assert_eq!(h.hosts[0].platform.as_deref(), Some("linux/arm64"));
@@ -325,24 +325,24 @@ fn a_record_of_a_platform_agentspace_does_not_support_is_valid_when_its_form_and
         Some("linux/riscv64"),
         "agentspace-linux-riscv64-host-agentspace",
     );
-    let h = read_text(&doc_of(&[BOX, odd])).expect("Valid by its form and its stack");
+    let h = read_text(&doc_of(&[SWIMCOACH, odd])).expect("Valid by its form and its stack");
     assert_eq!(h.hosts[1].platform(), "linux/riscv64");
-    write_new(&TempHome::new(), &hosts_of(&[BOX, odd])).unwrap();
+    write_new(&TempHome::new(), &hosts_of(&[SWIMCOACH, odd])).unwrap();
 }
 
 // --- What a writer writes ---------------------------------------------------------------------
 
 #[test]
 fn a_record_with_a_platform_is_written_after_its_project_and_before_its_stack() {
-    let h = hosts_of(&[BOX, ARM64_HOST, WINDOWS_HOST]);
+    let h = hosts_of(&[SWIMCOACH, ARM64_HOST, WINDOWS_HOST]);
     // state.md's example, byte for byte.
-    let want = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\"}]}\n";
+    let want = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\"}]}\n";
     assert_eq!(written_text(&h), want);
 }
 
 #[test]
 fn a_record_without_a_platform_is_written_without_the_member() {
-    let text = written_text(&hosts_of(&[BOX, ARM64_HOST]));
+    let text = written_text(&hosts_of(&[SWIMCOACH, ARM64_HOST]));
     assert!(!text.contains("platform"), "{text}");
 }
 
@@ -350,10 +350,10 @@ fn a_record_without_a_platform_is_written_without_the_member() {
 fn a_written_linux_arm64_member_is_kept_exactly() {
     // state.md: no writer drops a person's "platform":"linux/arm64".
     let explicit = rec("agentspace", Some(ARM64), ARM64_STACK);
-    let text = written_text(&hosts_of(&[BOX, explicit]));
+    let text = written_text(&hosts_of(&[SWIMCOACH, explicit]));
     assert_eq!(
         text,
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/arm64\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}]}\n"
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/arm64\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}]}\n"
     );
 }
 
@@ -390,7 +390,7 @@ fn a_rewrite_of_the_platforms_sample_keeps_every_record_and_its_platform_and_ord
 fn a_record_added_for_another_platform_goes_at_the_end_and_no_record_moves() {
     // state.md: "a writer that adds a record appends it at the end of the array" (pin P46).
     let t = TempHome::new();
-    t.put_hosts(format!("{}\n", doc_of(&[BOX, ARM64_HOST])));
+    t.put_hosts(format!("{}\n", doc_of(&[SWIMCOACH, ARM64_HOST])));
     let mut h = read(t.path()).unwrap();
     h.hosts.push(host_of(&WINDOWS_HOST));
     write_new(&t, &h).unwrap();
@@ -401,7 +401,7 @@ fn a_record_added_for_another_platform_goes_at_the_end_and_no_record_moves() {
     assert_eq!(back.hosts[2].platform(), "windows/amd64");
     assert_eq!(
         String::from_utf8(t.hosts_bytes()).unwrap(),
-        format!("{}\n", doc_of(&[BOX, ARM64_HOST, WINDOWS_HOST]))
+        format!("{}\n", doc_of(&[SWIMCOACH, ARM64_HOST, WINDOWS_HOST]))
     );
 }
 
@@ -413,7 +413,7 @@ fn every_member_of_a_platform_record_is_written_in_the_tables_order() {
     r.instance_type = Some("m8a.xlarge".to_string());
     r.last_attempt_at = Some("2026-11-27T18:00:00Z".to_string());
     r.last_success_at = Some("2026-11-27T18:09:30Z".to_string());
-    let text = written_text(&with_box(vec![r]));
+    let text = written_text(&with_swimcoach(vec![r]));
     assert!(
         text.contains(
             "{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"m8a.xlarge\",\"last_attempt_at\":\"2026-11-27T18:00:00Z\",\"last_success_at\":\"2026-11-27T18:09:30Z\"}"
@@ -427,7 +427,7 @@ fn what_is_written_for_each_valid_case_is_the_cases_bytes_and_reads_back_the_sam
     let cases: Vec<(&str, Vec<Rec>)> = vec![
         (
             "three platforms",
-            vec![BOX, ARM64_HOST, LINUX_AMD64_HOST, WINDOWS_HOST],
+            vec![SWIMCOACH, ARM64_HOST, LINUX_AMD64_HOST, WINDOWS_HOST],
         ),
         (
             "explicit arm64 box",
@@ -436,7 +436,7 @@ fn what_is_written_for_each_valid_case_is_the_cases_bytes_and_reads_back_the_sam
         (
             "unsupported platform",
             vec![
-                BOX,
+                SWIMCOACH,
                 rec(
                     "agentspace",
                     Some("linux/riscv64"),
@@ -490,8 +490,8 @@ fn the_v0_11_samples_read_with_no_platform_on_any_record() {
             include_str!("../../../schemas/state/samples/hosts.state.creating-and-failed.json"),
         ),
         (
-            "seed",
-            include_str!("../../../schemas/state/samples/hosts.state.seed.json"),
+            "legacy-box",
+            include_str!("../../../schemas/state/samples/hosts.state.legacy-box.json"),
         ),
         (
             "instance-type",
@@ -518,36 +518,44 @@ fn refused_cases() -> Vec<(&'static str, Vec<Rec>)> {
         // Rule 1: two records share a project and a platform.
         (
             "two records of one project on windows/amd64",
-            vec![BOX, WINDOWS_HOST, WINDOWS_HOST],
+            vec![SWIMCOACH, WINDOWS_HOST, WINDOWS_HOST],
         ),
         (
             "two records of one project on linux/amd64",
-            vec![BOX, LINUX_AMD64_HOST, LINUX_AMD64_HOST],
+            vec![SWIMCOACH, LINUX_AMD64_HOST, LINUX_AMD64_HOST],
         ),
         (
             "two records of one project, none with a platform",
-            vec![BOX, ARM64_HOST, ARM64_HOST],
+            vec![SWIMCOACH, ARM64_HOST, ARM64_HOST],
         ),
         (
             "two records of one project, both holding linux/arm64",
             vec![
-                BOX,
+                SWIMCOACH,
                 rec("agentspace", Some(ARM64), ARM64_STACK),
                 rec("agentspace", Some(ARM64), ARM64_STACK),
             ],
         ),
         (
             "one record with and one without linux/arm64",
-            vec![BOX, ARM64_HOST, rec("agentspace", Some(ARM64), ARM64_STACK)],
+            vec![
+                SWIMCOACH,
+                ARM64_HOST,
+                rec("agentspace", Some(ARM64), ARM64_STACK),
+            ],
         ),
         (
             "one record holding linux/arm64 and then one without",
-            vec![BOX, rec("agentspace", Some(ARM64), ARM64_STACK), ARM64_HOST],
+            vec![
+                SWIMCOACH,
+                rec("agentspace", Some(ARM64), ARM64_STACK),
+                ARM64_HOST,
+            ],
         ),
         (
             "two records of one unsupported platform",
             vec![
-                BOX,
+                SWIMCOACH,
                 rec(
                     "agentspace",
                     Some("linux/riscv64"),
@@ -563,24 +571,36 @@ fn refused_cases() -> Vec<(&'static str, Vec<Rec>)> {
         // Rule 2: a stack that is not D91's name for the record's own project and platform.
         (
             "an arm64 record with another project's stack",
-            vec![BOX, rec("agentspace", None, "agentspace-host-swimcoach")],
+            vec![
+                SWIMCOACH,
+                rec("agentspace", None, "agentspace-host-swimcoach"),
+            ],
         ),
         (
             "an explicit arm64 record with another project's stack",
-            vec![BOX, rec("agentspace", Some(ARM64), "agentspace-host-other")],
+            vec![
+                SWIMCOACH,
+                rec("agentspace", Some(ARM64), "agentspace-host-other"),
+            ],
         ),
         (
             "a windows record with a linux platform in its stack",
-            vec![BOX, rec("agentspace", Some(WINDOWS), LINUX_AMD64_STACK)],
+            vec![
+                SWIMCOACH,
+                rec("agentspace", Some(WINDOWS), LINUX_AMD64_STACK),
+            ],
         ),
         (
             "a linux/amd64 record with a windows platform in its stack",
-            vec![BOX, rec("agentspace", Some(LINUX_AMD64), WINDOWS_STACK)],
+            vec![
+                SWIMCOACH,
+                rec("agentspace", Some(LINUX_AMD64), WINDOWS_STACK),
+            ],
         ),
         (
             "a windows record with another project's stack",
             vec![
-                BOX,
+                SWIMCOACH,
                 rec(
                     "agentspace",
                     Some(WINDOWS),
@@ -590,21 +610,23 @@ fn refused_cases() -> Vec<(&'static str, Vec<Rec>)> {
         ),
         (
             "a windows/arm64 record with a windows/amd64 stack",
-            vec![BOX, rec("agentspace", Some("windows/arm64"), WINDOWS_STACK)],
+            vec![
+                SWIMCOACH,
+                rec("agentspace", Some("windows/arm64"), WINDOWS_STACK),
+            ],
         ),
         (
             "a linux/amd64 record with an arm64-form stack",
-            vec![BOX, rec("agentspace", Some(LINUX_AMD64), ARM64_STACK)],
+            vec![SWIMCOACH, rec("agentspace", Some(LINUX_AMD64), ARM64_STACK)],
         ),
         (
             "an arm64 record with another platform's form of stack",
-            vec![BOX, rec("agentspace", None, LINUX_AMD64_STACK)],
+            vec![SWIMCOACH, rec("agentspace", None, LINUX_AMD64_STACK)],
         ),
-        // Rule 3: the box.
-        ("no box record", vec![ARM64_HOST]),
+        // Rule 3: the legacy record of the box (D128): a registry with none is valid.
         (
             "two box records",
-            vec![BOX, rec("swimcoach", None, "agentbox")],
+            vec![SWIMCOACH, rec("swimcoach", None, "agentbox")],
         ),
         (
             "a box record of another project",
@@ -620,7 +642,7 @@ fn refused_cases() -> Vec<(&'static str, Vec<Rec>)> {
         ),
         (
             "a box record on windows/amd64 beside the box",
-            vec![BOX, rec("swimcoach", Some(WINDOWS), "agentbox")],
+            vec![SWIMCOACH, rec("swimcoach", Some(WINDOWS), "agentbox")],
         ),
     ]
 }
@@ -667,7 +689,7 @@ fn a_platform_that_is_not_in_the_normalized_form_is_refused_on_write() {
             stack: LINUX_AMD64_STACK.to_string(),
             ..host("agentspace", HostState::Ready)
         };
-        assert_write_refused(&format!("platform {platform:?}"), &with_box(vec![r]));
+        assert_write_refused(&format!("platform {platform:?}"), &with_swimcoach(vec![r]));
     }
 }
 
@@ -675,7 +697,7 @@ fn a_platform_that_is_not_in_the_normalized_form_is_refused_on_write() {
 fn a_platform_with_a_line_feed_at_its_end_is_refused_on_read() {
     assert_read_refused(
         "platform ending in a line feed",
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/amd64\\n\",\"stack\":\"agentspace-linux-amd64-host-agentspace\",\"state\":\"creating\"}]}",
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/amd64\\n\",\"stack\":\"agentspace-linux-amd64-host-agentspace\",\"state\":\"creating\"}]}",
     );
 }
 
@@ -683,7 +705,7 @@ fn a_platform_with_a_line_feed_at_its_end_is_refused_on_read() {
 fn a_platform_named_twice_in_a_record_is_refused_on_read() {
     assert_read_refused(
         "platform twice",
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/amd64\",\"platform\":\"linux/amd64\",\"stack\":\"agentspace-linux-amd64-host-agentspace\",\"state\":\"creating\"}]}",
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/amd64\",\"platform\":\"linux/amd64\",\"stack\":\"agentspace-linux-amd64-host-agentspace\",\"state\":\"creating\"}]}",
     );
 }
 
@@ -693,21 +715,21 @@ fn a_platform_named_twice_in_a_record_is_refused_on_read() {
 #[test]
 #[should_panic(expected = "not valid was read")]
 fn the_read_checker_fails_on_a_valid_file() {
-    assert_read_refused("planted", &doc_of(&[BOX, WINDOWS_HOST]));
+    assert_read_refused("planted", &doc_of(&[SWIMCOACH, WINDOWS_HOST]));
 }
 
 #[test]
 #[should_panic(expected = "not valid was written")]
 fn the_write_checker_fails_on_a_valid_change() {
-    assert_write_refused("planted", &hosts_of(&[BOX, WINDOWS_HOST]));
+    assert_write_refused("planted", &hosts_of(&[SWIMCOACH, WINDOWS_HOST]));
 }
 
 #[test]
 fn a_refused_change_with_a_platform_leaves_no_temporary_file() {
     let t = TempHome::new();
-    t.put_hosts(format!("{}\n", doc_of(&[BOX])));
+    t.put_hosts(format!("{}\n", doc_of(&[SWIMCOACH])));
     let before = TempHome::names_in(&t.state());
-    let bad = hosts_of(&[BOX, WINDOWS_HOST, WINDOWS_HOST]);
+    let bad = hosts_of(&[SWIMCOACH, WINDOWS_HOST, WINDOWS_HOST]);
     assert!(write_new(&t, &bad).is_err());
     let after = TempHome::names_in(&t.state());
     let extra: Vec<&String> = after

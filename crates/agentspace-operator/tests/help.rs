@@ -34,11 +34,11 @@ fn the_extractor_finds_every_level_in_the_doc() {
     assert!(help_text("top").contains("-InstanceType <type>"));
     assert!(help_text("bootstrap").starts_with("Usage: agentspace-operator bootstrap "));
     assert!(help_text("provision").starts_with("Usage: agentspace-operator provision -Host "));
-    // v0.09's deploy and top-level help: `-InstanceType` is for every host, the box included.
+    // v0.09's deploy and top-level help: `-InstanceType` is for every host. From D128 the box is no
+    // host with a name of its own in the help, which says "the host".
     assert!(
-        help_text("deploy").contains(
-            "-InstanceType <type>  The instance type to give the host, the box included,"
-        )
+        help_text("deploy")
+            .contains("-InstanceType <type>  The instance type to give the host, such as")
     );
     assert!(help_text("top").contains("For deploy: the instance type to give the host\n"));
 }
@@ -64,7 +64,7 @@ fn each_commands_help_by_either_spelling() {
 fn help_and_commands_are_matched_without_regard_to_case() {
     for spelling in ["-H", "--HELP", "--Help", "-h"] {
         assert_help(&[spelling], "top");
-        assert_help(&["status", spelling], "status");
+        assert_help(&["status", "-Host", "swimcoach", spelling], "status");
     }
     for command in [
         "UP",

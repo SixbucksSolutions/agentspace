@@ -360,7 +360,7 @@ mod reasons {
 
     /// A home with a CA and the operator installed, and a fake start that records each start.
     fn world() -> (Fx, std::sync::Arc<FakeDetach>) {
-        let mut fx = Fx::with_ca();
+        let mut fx = Fx::with_ca().with_host();
         fx.install_operator();
         let detach = FakeDetach::new();
         (fx, detach)

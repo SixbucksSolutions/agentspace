@@ -210,11 +210,11 @@ mod tests {
         assert!(text.contains("  HasCaPublicKey: !Not [!Equals [!Ref CaPublicKey, \"\"]]\n"));
     }
 
-    /// `HostOs` and `RootVolumeGiB` default to what `agentbox` has, `linux` and `8` (D44, D94; pin
-    /// P15), and `ImageId` has no default, since `deploy` passes the platform's image whenever it
-    /// creates a stack, the box's included (D111).
+    /// `HostOs` and `RootVolumeGiB` default to `linux` and `8` (D44, D94; pin P15), and neither
+    /// `ImageId` nor `HostName` has a default, since `deploy` passes the platform's image and the
+    /// stack's name whenever it creates a stack (D111, D128).
     #[test]
-    fn the_new_parameters_default_to_agentboxs_values() {
+    fn the_new_parameters_default_and_neither_image_nor_host_name_has_one() {
         let text = template();
         assert!(text.contains(
             "  HostOs:\n    Type: String\n    Default: linux\n    AllowedValues: [linux, windows]\n"
@@ -227,7 +227,14 @@ mod tests {
         let image = &image[..image.find("\n  SubnetId:\n").unwrap()];
         assert!(!image.contains("Default"), "{image}");
         assert!(text.contains("  InstanceType:\n    Type: String\n    Default: m9g.xlarge\n"));
-        assert!(text.contains("  HostName:\n    Type: String\n    Default: agentbox\n"));
+        assert!(text.contains("  HostName:\n    Type: String\n    Description: >-\n"));
+        let host_name = &text[text.find("  HostName:\n").unwrap()..];
+        let host_name = &host_name[..host_name.find("\n  CaPublicKey:\n").unwrap()];
+        assert!(!host_name.contains("Default"), "{host_name}");
+        assert!(
+            !text.contains("agentbox"),
+            "No name of the box is left in the template"
+        );
         assert!(!text.contains('\r') && !text.contains('\t'));
     }
 

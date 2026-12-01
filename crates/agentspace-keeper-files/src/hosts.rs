@@ -9,9 +9,11 @@
 //! - **The `_keyed` functions** name a host by its `agentspace_hosts::HostKey`, its project and
 //!   its platform (D91, D101), and from v0.12 by its host name: `<project>` on `linux/arm64`, and
 //!   `<project>.<os>-<arch>` on any other platform (state.md, A host's platform and names;
-//!   keeper.md, A host's key and name; architect, 2026-11-26, for v0.12-T01, pin P12). The box,
-//!   swimcoach's `linux/arm64` host, keeps v0.06's names, so every `linux/arm64` name is byte for
-//!   byte what the project-only function gives.
+//!   keeper.md, A host's key and name; architect, 2026-11-26, for v0.12-T01, pin P12), and by a
+//!   flag, `is_box`, that the caller sets for the box alone: the host of the registry's record whose
+//!   stack is `agentbox`, which only a registry written before v1.0-T04 holds (D128). The box keeps
+//!   v0.06's names, and every other `linux/arm64` name, swimcoach's ordinary host's included, is
+//!   byte for byte what the project-only function gives for its project.
 
 use crate::HOLDER_RECORD_FILE;
 use agentspace_hosts::HostKey;
@@ -34,7 +36,8 @@ const PLATFORM_PARTS: [(&str, &str); 2] = [
 /// other platform part, `linux-arm64` among them, names no host, and neither does an unsupported
 /// platform (pin P21). The name is taken as given: a caller lowercases it first where a name is
 /// compared without regard to case. The box's project alone gives the box's key, which a caller
-/// that finds it in a file's name MUST ignore, since the box's files carry no host name.
+/// that finds it in a file's name MUST ignore while the registry holds the box's record, since the
+/// box's files carry no host name (D128).
 pub fn host_of_host_name(name: &str) -> Option<HostKey> {
     match name.split_once('.') {
         None => is_project_name(name).then(|| HostKey::linux_arm64(name)),
@@ -50,12 +53,13 @@ pub fn host_of_host_name(name: &str) -> Option<HostKey> {
     }
 }
 
-/// The holder record's file name for the host `host`: `board-holder.json` for the box,
-/// `board-holder.<host name>.json` for every other host, so `board-holder.<project>.json` for a
-/// `linux/arm64` host and `board-holder.<project>.<os>-<arch>.json` for a host of another platform
-/// (state.md, Another host's holder; pin P12).
-pub fn holder_record_file_keyed(host: &HostKey) -> String {
-    if host.is_box() {
+/// The holder record's file name for the host `host`: `board-holder.json` for the box, which the
+/// caller says with `is_box` (D128), `board-holder.<host name>.json` for every other host, so
+/// `board-holder.<project>.json` for a `linux/arm64` host and
+/// `board-holder.<project>.<os>-<arch>.json` for a host of another platform (state.md, Another
+/// host's holder; pin P12).
+pub fn holder_record_file_keyed(host: &HostKey, is_box: bool) -> String {
+    if is_box {
         HOLDER_RECORD_FILE.to_string()
     } else {
         format!("board-holder.{}.json", host.host_name())
@@ -64,14 +68,14 @@ pub fn holder_record_file_keyed(host: &HostKey) -> String {
 
 /// The holder record's temporary file for the host `host` and one write's `<hex>`: its record's
 /// name, then `.<hex>.tmp`.
-pub fn holder_record_tmp_file_keyed(host: &HostKey, hex: &str) -> String {
-    format!("{}.{hex}.tmp", holder_record_file_keyed(host))
+pub fn holder_record_tmp_file_keyed(host: &HostKey, is_box: bool, hex: &str) -> String {
+    format!("{}.{hex}.tmp", holder_record_file_keyed(host, is_box))
 }
 
-/// The holder's log for the host `host`: `board-holder-ssh.log` for the box,
-/// `board-holder-ssh.<host name>.log` for every other host (pin P12).
-pub fn holder_ssh_log_file_keyed(host: &HostKey) -> String {
-    if host.is_box() {
+/// The holder's log for the host `host`: `board-holder-ssh.log` for the box, which the caller says
+/// with `is_box` (D128), `board-holder-ssh.<host name>.log` for every other host (pin P12).
+pub fn holder_ssh_log_file_keyed(host: &HostKey, is_box: bool) -> String {
+    if is_box {
         BOX_SSH_LOG.to_string()
     } else {
         format!("board-holder-ssh.{}.log", host.host_name())
@@ -79,8 +83,8 @@ pub fn holder_ssh_log_file_keyed(host: &HostKey) -> String {
 }
 
 /// The holder's log rotation for the host `host`: the log's name and `.1`.
-pub fn holder_ssh_log_rotated_file_keyed(host: &HostKey) -> String {
-    format!("{}.1", holder_ssh_log_file_keyed(host))
+pub fn holder_ssh_log_rotated_file_keyed(host: &HostKey, is_box: bool) -> String {
+    format!("{}.1", holder_ssh_log_file_keyed(host, is_box))
 }
 
 /// The host of a file named `<prefix><host name><suffix>`, the name compared without regard to
@@ -97,17 +101,17 @@ fn host_of_file(name: &str, prefix: &str, suffix: &str) -> Option<HostKey> {
 /// (keeper.md, The hosts of a pass, item 3; architect, 2026-11-26, for v0.12-T01, pins P12 and
 /// P21). The name is compared without regard to case, and `<host name>` is taken in lowercase and
 /// read by [`host_of_host_name`]. So `board-holder.foo.linux-arm64.json` is no record. The box's
-/// own `board-holder.json` holds no host name and so is `None`. **A caller MUST ignore a file that
-/// gives the box's key**, `board-holder.<box's project>.json`: that file is not a record, and the
-/// keeper never reads, writes or removes it. A file of the box's project on another platform is
-/// a record like any other host's.
+/// own `board-holder.json` holds no host name and so is `None`. **While the registry holds the
+/// box's record, a caller MUST ignore a file that gives the box's key**,
+/// `board-holder.swimcoach.json`: that file is not a record then, and the keeper never reads,
+/// writes or removes it. With no such record, it is swimcoach's ordinary host's record (D128).
 pub fn host_of_holder_record_file(name: &str) -> Option<HostKey> {
     host_of_file(name, "board-holder.", ".json")
 }
 
 /// The host of a file named `board-holder-ssh.<host name>.log`, or `None` for any other name,
 /// matched as [`host_of_holder_record_file`] matches a record's name (keeper.md, The holder's
-/// log). A caller MUST ignore a file that gives the box's key, as for a record.
+/// log).
 pub fn host_of_holder_ssh_log_file(name: &str) -> Option<HostKey> {
     host_of_file(name, "board-holder-ssh.", ".log")
 }
@@ -250,48 +254,68 @@ mod tests {
 
     /// state.md, A host's platform and names: every `linux/arm64` name is the project-only
     /// function's, the box's included, and another platform's carries its host name (pin P12).
+    /// The box is the host the caller flags as the legacy record's (D128).
     #[test]
     fn a_keyed_hosts_files_carry_its_host_name() {
         let boxed = HostKey::linux_arm64("swimcoach");
-        assert_eq!(holder_record_file_keyed(&boxed), holder_record_file(None));
-        assert_eq!(holder_ssh_log_file_keyed(&boxed), holder_ssh_log_file(None));
         assert_eq!(
-            holder_ssh_log_rotated_file_keyed(&boxed),
+            holder_record_file_keyed(&boxed, true),
+            holder_record_file(None)
+        );
+        assert_eq!(
+            holder_ssh_log_file_keyed(&boxed, true),
+            holder_ssh_log_file(None)
+        );
+        assert_eq!(
+            holder_ssh_log_rotated_file_keyed(&boxed, true),
             "board-holder-ssh.log.1"
         );
         assert_eq!(
-            holder_record_tmp_file_keyed(&boxed, "ab"),
+            holder_record_tmp_file_keyed(&boxed, true, "ab"),
             "board-holder.json.ab.tmp"
+        );
+        // swimcoach's ordinary host is named by its project, as any host is (D128).
+        assert_eq!(
+            holder_record_file_keyed(&boxed, false),
+            "board-holder.swimcoach.json"
+        );
+        assert_eq!(
+            holder_ssh_log_file_keyed(&boxed, false),
+            "board-holder-ssh.swimcoach.log"
+        );
+        assert_eq!(
+            holder_record_tmp_file_keyed(&boxed, false, "ab"),
+            "board-holder.swimcoach.json.ab.tmp"
         );
         let arm = HostKey::linux_arm64("demo");
         assert_eq!(
-            holder_record_file_keyed(&arm),
+            holder_record_file_keyed(&arm, false),
             holder_record_file(Some("demo"))
         );
         assert_eq!(
-            holder_ssh_log_file_keyed(&arm),
+            holder_ssh_log_file_keyed(&arm, false),
             holder_ssh_log_file(Some("demo"))
         );
         let win = HostKey::new("demo", "windows/amd64");
         assert_eq!(
-            holder_record_file_keyed(&win),
+            holder_record_file_keyed(&win, false),
             "board-holder.demo.windows-amd64.json"
         );
         assert_eq!(
-            holder_record_tmp_file_keyed(&win, "ab"),
+            holder_record_tmp_file_keyed(&win, false, "ab"),
             "board-holder.demo.windows-amd64.json.ab.tmp"
         );
         assert_eq!(
-            holder_ssh_log_file_keyed(&win),
+            holder_ssh_log_file_keyed(&win, false),
             "board-holder-ssh.demo.windows-amd64.log"
         );
         assert_eq!(
-            holder_ssh_log_rotated_file_keyed(&win),
+            holder_ssh_log_rotated_file_keyed(&win, false),
             "board-holder-ssh.demo.windows-amd64.log.1"
         );
-        // The box's project on another platform is another host, with names of its own.
+        // swimcoach on another platform is another host, with names of its own.
         assert_eq!(
-            holder_record_file_keyed(&HostKey::new("swimcoach", "linux/amd64")),
+            holder_record_file_keyed(&HostKey::new("swimcoach", "linux/amd64"), false),
             "board-holder.swimcoach.linux-amd64.json"
         );
     }

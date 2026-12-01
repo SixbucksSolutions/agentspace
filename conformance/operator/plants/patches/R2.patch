@@ -1,0 +1,20 @@
+diff --git a/crates/agentspace-hosts/src/model.rs b/crates/agentspace-hosts/src/model.rs
+index 4d51429..6822bc0 100644
+--- a/crates/agentspace-hosts/src/model.rs
++++ b/crates/agentspace-hosts/src/model.rs
+@@ -257,11 +257,10 @@ fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
+             return Err(Invalid::StackOfAnotherProject);
+         }
+     }
+-    if hosts
+-        .iter()
+-        .any(|h| h.stack == BOX_STACK && (h.project != BOX_PROJECT || h.platform() != LINUX_ARM64))
+-    {
+-        return Err(Invalid::BoxRecord);
++    let mut boxes = hosts.iter().filter(|h| h.stack == BOX_STACK);
++    match (boxes.next(), boxes.next()) {
++        (Some(b), None) if b.project == BOX_PROJECT && b.platform() == LINUX_ARM64 => {}
++        _ => return Err(Invalid::BoxRecord),
+     }
+     if hosts.iter().any(|h| {
+         [&h.last_attempt_at, &h.last_success_at]

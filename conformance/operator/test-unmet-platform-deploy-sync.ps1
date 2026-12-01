@@ -169,7 +169,7 @@ foreach ($flags in @(@(), @('-Platform', 'linux/arm64'))) {
     @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage"))), (Get-StackCall $armStack))
   } -LastLine "agentspace: Stack '$armStack' has no InstanceId output."
 }
-Test-DeployCase -Name "${dp}: W9: deploy -Host <project> -InstanceType <type> for a linux/arm64 host that has no stack passes InstanceType=<type> last, after ImageId=<image>" `
+Test-DeployCase -Name "${dp}: W9: deploy -Host <project> -InstanceType <type> for a linux/arm64 host that has no stack passes InstanceType=<type> last, after HostName=<stack> and ImageId=<image> (no plant: R8 plants the box's create alone, and a host's create is host_stack_keyed's, which no plant edits)" `
   -Records @($armRecord) -Aws $armCreate -Arguments @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') -Want {
   param($h)
   @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage", 'InstanceType=m9g.2xlarge'))), (Get-StackCall $armStack))
@@ -195,37 +195,38 @@ foreach ($c in @(
 
 # The box (dev lead, 2026-11-28, for v1.0-T00, pin L3): its deploy makes the existence check first, as a host's does.
 # Creating agentbox reads linux/arm64's public parameter once and passes SshPublicKey, the file's members but InstanceType in
-# the file's order, ImageId=<image>, and InstanceType last only with -InstanceType, and no HostName and no CaPublicKey;
+# the file's order, HostName=agentbox, ImageId=<image>, and InstanceType last only with -InstanceType, and no CaPublicKey (D128:
+# a create names the stack's own name, which agentbox keeps for the legacy box);
 # updating it reads no parameter and passes no ImageId.
 $boxCreate = @{ 'cloudformation describe-stacks' = @((New-HpNoStack 'agentbox'), (New-HpStack 'agentbox' 'CREATE_COMPLETE' '')); 'ssm get-parameter' = @($imageAnswer) }
 $boxFileMembers = @('SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', 'RootVolumeGiB=64')
-Test-DeployCase -Name "${dp}: W9: the box's deploy with no stack asks describe-stacks of agentbox first, reads linux/arm64's public parameter once, then creates agentbox with SshPublicKey, the file's members but InstanceType in the file's order, and ImageId=<image> last, and no HostName and no CaPublicKey" `
-  -Records @() -Aws $boxCreate -Arguments @('deploy') -Want {
+Test-DeployCase -Name "${dp}: W9: the box's deploy with no stack asks describe-stacks of agentbox first, reads linux/arm64's public parameter once, then creates agentbox with SshPublicKey, the file's members but InstanceType in the file's order, HostName=agentbox, and ImageId=<image> last, and no CaPublicKey (plant R8-hostname-on-create)" `
+  -Records @() -Aws $boxCreate -Arguments @('deploy', '-Host', 'swimcoach') -Want {
   param($h)
-  @((Get-StackCall 'agentbox'), (Get-ParameterCall $armParameter), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @("ImageId=$script:PfImage"))), (Get-StackCall 'agentbox'))
+  @((Get-StackCall 'agentbox'), (Get-ParameterCall $armParameter), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @('HostName=agentbox', "ImageId=$script:PfImage"))), (Get-StackCall 'agentbox'))
 } -LastLine "agentspace: Stack 'agentbox' has no InstanceId output."
-Test-DeployCase -Name "${dp}: W9: the box's deploy -InstanceType <type> with no stack passes InstanceType=<type> last, after ImageId=<image>" `
-  -Records @() -Aws $boxCreate -Arguments @('deploy', '-InstanceType', 'm9g.2xlarge') -Want {
+Test-DeployCase -Name "${dp}: W9: the box's deploy -InstanceType <type> with no stack passes InstanceType=<type> last, after HostName=agentbox and ImageId=<image> (plant R8-hostname-on-create)" `
+  -Records @() -Aws $boxCreate -Arguments @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.2xlarge') -Want {
   param($h)
-  @((Get-StackCall 'agentbox'), (Get-ParameterCall $armParameter), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @("ImageId=$script:PfImage", 'InstanceType=m9g.2xlarge'))), (Get-StackCall 'agentbox'))
+  @((Get-StackCall 'agentbox'), (Get-ParameterCall $armParameter), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @('HostName=agentbox', "ImageId=$script:PfImage", 'InstanceType=m9g.2xlarge'))), (Get-StackCall 'agentbox'))
 } -LastLine "agentspace: Stack 'agentbox' has no InstanceId output."
 Test-DeployCase -Name "${dp}: W9: the box's deploy with a stack that exists makes no ssm get-parameter and passes no ImageId: cloudformation deploy with SshPublicKey and the file's members but InstanceType, and no HostName and no CaPublicKey" `
-  -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'CREATE_COMPLETE' '')) } -Arguments @('deploy') -Want {
+  -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'CREATE_COMPLETE' '')) } -Arguments @('deploy', '-Host', 'swimcoach') -Want {
   param($h)
   @((Get-StackCall 'agentbox'), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers)), (Get-StackCall 'agentbox'))
 } -LastLine "agentspace: Stack 'agentbox' has no InstanceId output."
 Test-DeployCase -Name "${dp}: W9: the box's deploy -InstanceType <type> with a stack that exists passes InstanceType=<type> last and no ImageId, and makes no ssm get-parameter" `
-  -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'UPDATE_COMPLETE' '')) } -Arguments @('deploy', '-InstanceType', 'm9g.2xlarge') -Want {
+  -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'UPDATE_COMPLETE' '')) } -Arguments @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.2xlarge') -Want {
   param($h)
   @((Get-StackCall 'agentbox'), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @('InstanceType=m9g.2xlarge'))), (Get-StackCall 'agentbox'))
 } -LastLine "agentspace: Stack 'agentbox' has no InstanceId output."
-Test-DeployCase -Name "${dp}: W9: the box's deploy -Host swimcoach is the box's: the same existence check, image read and creation parameters" `
+Test-DeployCase -Name "${dp}: W9: the box's deploy -Host swimcoach is the box's: the same existence check, image read and creation parameters, with HostName=agentbox (plant R8-hostname-on-create)" `
   -Records @() -Aws $boxCreate -Arguments @('deploy', '-Host', 'swimcoach') -Want {
   param($h)
-  @((Get-StackCall 'agentbox'), (Get-ParameterCall $armParameter), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @("ImageId=$script:PfImage"))), (Get-StackCall 'agentbox'))
+  @((Get-StackCall 'agentbox'), (Get-ParameterCall $armParameter), (Get-DeployLine 'agentbox' (@("SshPublicKey=$($script:HpKeyLine)") + $boxFileMembers + @('HostName=agentbox', "ImageId=$script:PfImage"))), (Get-StackCall 'agentbox'))
 } -LastLine "agentspace: Stack 'agentbox' has no InstanceId output."
 Test-DeployCase -Name "${dp}: W9: the box's deploy for a stack in ROLLBACK_COMPLETE fails with the delete message that names agentbox and ends provision -Host swimcoach' again., before any ssm get-parameter or cloudformation deploy" `
-  -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'ROLLBACK_COMPLETE' '')) } -Arguments @('deploy') -Want {
+  -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'ROLLBACK_COMPLETE' '')) } -Arguments @('deploy', '-Host', 'swimcoach') -Want {
   param($h)
   @((Get-StackCall 'agentbox'))
 } -LastLine "agentspace: Stack 'agentbox' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name agentbox', then run 'agentspace-operator provision -Host swimcoach' again." -RegistryUnchanged
@@ -255,9 +256,9 @@ function Test-ImageIdFile {
   }
 }
 Test-ImageIdFile -Name "${dp}: W9: a stack parameters file that names ImageId is refused for the box, whose stack exists, with the exact reason, after its existence check and with no other AWS call" `
-  -Arguments @('deploy') -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'CREATE_COMPLETE' '')) } -Stack 'agentbox'
+  -Arguments @('deploy', '-Host', 'swimcoach') -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'CREATE_COMPLETE' '')) } -Stack 'agentbox'
 Test-ImageIdFile -Name "${dp}: W9: a stack parameters file that names ImageId is refused for the box, whose stack does not exist, with the exact reason, and no ssm get-parameter is made" `
-  -Arguments @('deploy') -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpNoStack 'agentbox')); 'ssm get-parameter' = @($imageAnswer) } -Stack 'agentbox'
+  -Arguments @('deploy', '-Host', 'swimcoach') -Records @() -Aws @{ 'cloudformation describe-stacks' = @((New-HpNoStack 'agentbox')); 'ssm get-parameter' = @($imageAnswer) } -Stack 'agentbox'
 Test-ImageIdFile -Name "${dp}: W9: a stack parameters file that names ImageId is refused for a linux/arm64 host that has no stack, with the exact reason, and no ssm get-parameter is made" `
   -Arguments @('deploy', '-Host', 'agentspace') -Records @($armRecord) -Aws @{ 'cloudformation describe-stacks' = @((New-HpNoStack $armStack)); 'ssm get-parameter' = @($imageAnswer) } -Stack $armStack
 
@@ -308,7 +309,7 @@ Test-SyncBuild -Name "${sy}: W10: sync -Host <project> for a linux/arm64 host bu
   -Platform 'linux/arm64' -HostArguments @('-Host', 'agentspace') -Alias 'agentspace-host.agentspace' -Record $armReady
 Test-SyncBuild -Name "${sy}: W10: sync -Host <project> -Platform linux/arm64 builds exactly as before v0.12: the same as no -Platform" `
   -Platform 'linux/arm64' -HostArguments @('-Host', 'agentspace', '-Platform', 'linux/arm64') -Alias 'agentspace-host.agentspace' -Record $armReady
-Test-SyncBuild -Name "${sy}: W10: the box's sync builds exactly as before v0.12: the linux/arm64 line, GOARCH=arm64 and localswim-linux-arm64" `
-  -Platform 'linux/arm64' -HostArguments @() -Alias 'agentspace' -Record ''
+Test-SyncBuild -Name "${sy}: W10: the legacy box's sync builds exactly as before v0.12: the linux/arm64 line, GOARCH=arm64 and localswim-linux-arm64" `
+  -Platform 'linux/arm64' -HostArguments @('-Host', 'swimcoach') -Alias 'agentspace' -Record ''
 
 Exit-ConformanceRun

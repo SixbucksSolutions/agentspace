@@ -35,7 +35,7 @@ fn cached_rig() -> Rig {
 #[test]
 fn an_old_running_box_is_asked_its_state_twice_and_then_it_is_ready() {
     let rig = cached_rig();
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "stderr {:?}", out.err());
     assert_eq!(out.out(), "", "up writes nothing to stdout");
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
@@ -57,7 +57,7 @@ fn the_second_describe_is_for_the_launch_time_and_runs_only_for_a_running_box() 
     for state in ["stopped", "pending"] {
         let rig = cached_rig();
         rig.instance(state);
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
         let describes = rig.calls_of("ec2-describe-instances").len();
         assert_eq!(describes, 1, "{state}: one describe-instances only");
@@ -68,7 +68,7 @@ fn the_second_describe_is_for_the_launch_time_and_runs_only_for_a_running_box() 
 fn a_record_that_holds_an_id_is_trusted_over_the_stack() {
     let rig = cached_rig();
     rig.write_box_id(OTHER_ID);
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {OTHER_ID}\n"));
     assert!(
@@ -90,7 +90,7 @@ fn a_record_that_holds_an_id_is_trusted_over_the_stack() {
 fn a_stopped_box_is_started_and_then_waited_for() {
     let rig = cached_rig();
     rig.instance("stopped");
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.out(), "");
     assert_eq!(out.err(), format!("Starting {ID}...\nReady: {ID}\n"));
@@ -116,7 +116,7 @@ fn a_stopped_box_is_started_and_then_waited_for() {
 fn the_patch_question_goes_through_run_command_with_its_comment() {
     let rig = cached_rig();
     rig.instance("stopped");
-    assert_eq!(rig.run(&["up"]).code, Some(0));
+    assert_eq!(rig.run(&["up", "-Host", "swimcoach"]).code, Some(0));
     let send = &rig.calls_of("ssm-send-command")[0];
     let head = aws_args(
         "ssm",
@@ -156,7 +156,7 @@ fn the_patch_question_goes_through_run_command_with_its_comment() {
 fn a_pending_box_is_not_started_and_is_waited_for() {
     let rig = cached_rig();
     rig.instance("pending");
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
     assert!(!rig.keys().contains(&"ec2-start-instances".to_string()));
@@ -177,7 +177,7 @@ fn a_stopping_box_is_waited_on_without_checking_the_waits_exit_code_and_then_sta
         Some("WAIT-NOISE-FROM-THE-CLI\n"),
         Some(255),
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(
         out.code,
         Some(0),
@@ -225,7 +225,7 @@ fn when_the_wait_gave_up_the_start_request_is_the_check() {
         "An error occurred (IncorrectInstanceState): cannot start\n",
         254,
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
         &out,
         "agentspace: An error occurred (IncorrectInstanceState): cannot start",
@@ -238,7 +238,7 @@ fn any_other_state_fails_with_its_name() {
     for state in ["shutting-down", "terminated"] {
         let rig = cached_rig();
         rig.instance(state);
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_fails_with(
             &out,
             &format!("agentspace: Instance {ID} is {state}."),
@@ -257,7 +257,7 @@ fn a_failure_ends_the_command_at_once() {
     let rig = cached_rig();
     rig.instance("stopped");
     rig.fail("ec2-start-instances", "Something broke\n", 1);
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(&out, "agentspace: Something broke", "a failed start");
     assert_eq!(
         rig.keys(),
@@ -278,7 +278,7 @@ fn an_answer_of_start_instances_that_is_not_json_does_not_fail_up() {
         let rig = cached_rig();
         rig.instance("stopped");
         rig.ok("ec2-start-instances", answer);
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{answer:?}: {:?}", out.err());
         assert_eq!(
             out.err(),
@@ -298,7 +298,7 @@ fn a_running_box_launched_within_20_minutes_is_waited_for() {
             "ec2-describe-instances",
             &full_instance("running", &iso_ago(seconds_ago)),
         );
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{seconds_ago}: {:?}", out.err());
         assert_eq!(out.err(), format!("Ready: {ID}\n"), "{seconds_ago}");
         assert_eq!(
@@ -324,7 +324,7 @@ fn a_running_box_launched_20_minutes_ago_or_more_is_not_waited_for() {
     ] {
         let rig = cached_rig();
         rig.ok("ec2-describe-instances", &full_instance("running", &launch));
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{launch}: {:?}", out.err());
         assert_eq!(
             rig.keys(),
@@ -349,7 +349,7 @@ fn an_answer_other_than_pending_is_ready() {
         let rig = cached_rig();
         rig.instance("pending");
         rig.ok("ssm-get-command-invocation", stdout_content);
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{stdout_content}: {:?}", out.err());
         assert_eq!(out.err(), format!("Ready: {ID}\n"), "{stdout_content}");
         assert_eq!(
@@ -387,7 +387,7 @@ fn an_invocation_that_is_not_readable_yet_or_not_ended_is_polled_again_each_seco
         6,
         &invocation_json("Success", "patched"),
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
     assert_eq!(rig.calls_of("ssm-get-command-invocation").len(), 6);
@@ -437,7 +437,7 @@ fn each_phase_of_the_wait_is_shown_once() {
         3,
         &invocation_json("Success", "patched"),
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err_lines(),
@@ -466,7 +466,7 @@ fn a_session_manager_agent_that_is_not_online_is_not_asked_the_patch_question() 
         1,
         &ssm_json("ConnectionLost"),
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     let keys = rig.keys();
     let first_send = keys
@@ -493,7 +493,7 @@ fn up_reads_only_the_members_it_needs_from_describe_instances() {
         "ec2-describe-instances",
         &instance_json("running", Some(&old_launch()), None, None, &[]),
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
 }
@@ -505,7 +505,7 @@ fn a_member_that_up_reads_and_is_missing_fails_with_its_path() {
         "ec2-describe-instances",
         "{\"Reservations\":[{\"Instances\":[{}]}]}",
     );
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
         &out,
         "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].State.Name.",
@@ -523,7 +523,7 @@ fn a_member_that_up_reads_and_is_missing_fails_with_its_path() {
                 &[],
             ),
         );
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_fails_with(
             &out,
             "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].LaunchTime.",
@@ -541,7 +541,7 @@ fn a_member_that_up_reads_and_is_missing_fails_with_its_path() {
 fn an_answer_that_is_not_json_fails_with_the_calls_name() {
     let rig = cached_rig();
     rig.ok("ec2-describe-instances", "this is not json\n");
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
         &out,
         "agentspace: Unexpected answer from ec2 describe-instances: not JSON.",
@@ -549,7 +549,7 @@ fn an_answer_that_is_not_json_fails_with_the_calls_name() {
     );
     let rig = Rig::standard();
     rig.ok("cloudformation-describe-stacks", "<html/>");
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
         &out,
         "agentspace: Unexpected answer from cloudformation describe-stacks: not JSON.",
@@ -582,7 +582,7 @@ fn an_expired_sign_in_gets_agentspaces_own_message_at_every_call_up_makes() {
             }
             rig.instance(state);
             rig.fail(key, form, 255);
-            let out = rig.run(&["up"]);
+            let out = rig.run(&["up", "-Host", "swimcoach"]);
             assert_fails_with(&out, SIGN_IN, &format!("{key} with {form:?}"));
         }
     }
@@ -602,7 +602,7 @@ fn any_other_failure_gives_the_cli_text_trimmed() {
             "\n  An error occurred (Throttling): slow down  \r\n\n",
             254,
         );
-        let out = rig.run(&["up"]);
+        let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_fails_with(
             &out,
             "agentspace: An error occurred (Throttling): slow down",
@@ -622,14 +622,14 @@ fn the_error_text_is_stderr_then_stdout_then_the_exit_code() {
         Some(2),
     );
     assert_fails_with(
-        &rig.run(&["up"]),
+        &rig.run(&["up", "-Host", "swimcoach"]),
         "agentspace: from stdout",
         "stderr blank, stdout text",
     );
     let rig = cached_rig();
     rig.answer("ec2-describe-instances", None, None, None, Some(3));
     assert_fails_with(
-        &rig.run(&["up"]),
+        &rig.run(&["up", "-Host", "swimcoach"]),
         "agentspace: The AWS CLI failed with exit code 3.",
         "both empty",
     );
@@ -641,7 +641,11 @@ fn the_error_text_is_stderr_then_stdout_then_the_exit_code() {
         Some("on stderr\n"),
         Some(2),
     );
-    assert_fails_with(&rig.run(&["up"]), "agentspace: on stderr", "stderr wins");
+    assert_fails_with(
+        &rig.run(&["up", "-Host", "swimcoach"]),
+        "agentspace: on stderr",
+        "stderr wins",
+    );
 }
 
 // ---- -Quiet ----
@@ -650,7 +654,7 @@ fn the_error_text_is_stderr_then_stdout_then_the_exit_code() {
 fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
     let rig = cached_rig();
     rig.instance("stopped");
-    let out = rig.run(&["up", "-Quiet"]);
+    let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), "", "no Starting, no Ready");
     assert_eq!(out.out(), "");
@@ -671,7 +675,7 @@ fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
 
     let rig = cached_rig();
     rig.instance("terminated");
-    let out = rig.run(&["up", "-Quiet"]);
+    let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
     assert_fails_with(
         &out,
         &format!("agentspace: Instance {ID} is terminated."),
@@ -689,7 +693,7 @@ fn quiet_hides_each_wait_message_too() {
         1,
         &ssm_json("ConnectionLost"),
     );
-    let out = rig.op(&["up", "-Quiet"]).run();
+    let out = rig.op(&["up", "-Host", "swimcoach", "-Quiet"]).run();
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), "");
 }

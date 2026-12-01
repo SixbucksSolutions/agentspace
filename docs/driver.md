@@ -869,8 +869,8 @@ check belongs to the driver is [Q7](#open-questions)'s.
 ## The EC2 driver
 
 **The one driver v0 has: it places each project's leases on that project's host, an EC2 instance**
-(D25, D43). Until v0.07 (#0047) every lease went to the one shared box; from v0.07 the box is
-swimcoach's host, and each other project gets a host of its own at its first lease, made by a
+(D25, D43). Until v0.07 (#0047) every lease went to the one shared box; from v0.07 the box was
+swimcoach's host, until v1.0-T04 made swimcoach's host an ordinary one (D128), and each other project gets a host of its own at its first lease, made by a
 provisioning run the driver starts (D48). **From v0.12 (#0051) a host is keyed by its project and
 its platform** (D91): a project MAY hold one host for each platform the driver supports, each made
 by its first lease on that platform and kept, and every lease lands on its own project's host for
@@ -1138,25 +1138,13 @@ host, and is not the lease's, whatever its state: a `ready` `linux/arm64` host d
 `linux/amd64` lease (D91). **From here on, "the project's host", "the project's record" and "the
 project's leases" mean the lease's project's on the lease's platform**, unless a sentence names
 another platform: a lease of the project counts only when its record's `platform` equals the
-lease's (D91). A missing
-`hosts.json` reads as state.md's seed, one record, the box's: project `swimcoach`, stack
-`agentbox`, state `ready` (D45), with no `platform`, so `linux/arm64`'s. A laptop with no
-`hosts.json` therefore has no host of `swimcoach` on any other platform, and a `swimcoach` lease on
-`linux/amd64` or `windows/amd64` is placed by the rows below for a project with no record.
-**From v0.09 that implied record has `instance_type`
-`m9g.xlarge`, D65's `m`, the template's default and the box's type before v0.09, only when a
-missing `hosts.json` is read** ([state.md, The host registry](state.md#the-host-registry); D66;
-architect, 2026-11-23, for v0.09-T01, pin P2c). So a laptop with no `hosts.json` places every
-lease of `swimcoach` by [On a `ready` host](#on-a-ready-host), as for any `ready` record at
-`m9g.xlarge`: a default lease is `ready`, as before v0.09, unless a lease of the project is
-`pending`. **The seed record a write puts on disk has no `instance_type`** ([state.md](state.md#the-host-registry)), like any
-record a program before v0.09 wrote (architect, 2026-11-23, for v0.09-T01, pin P31): the type is
-implied only on a read of a missing file, and is never written from one. So once a write has
-made the registry from a missing file, for example the first `create` of a listed project with no
-record ([Starting a provisioning run](#starting-a-provisioning-run), step 4), the box's record has
-no type until the box's first deploy or run writes the type it reads back (D67), and a lease of
-`swimcoach` in between answers `pending` by row 2 of [On a `ready` host](#on-a-ready-host), at the
-cost of one run (pin P31). The box is the record whose stack is `agentbox`. The project list is
+lease's (D91). **A missing `hosts.json` reads as a registry with no records** (D128, which ends
+D45's seed; [state.md, The host registry](state.md#the-host-registry)): every project, swimcoach's
+included, has no record, so a lease of a project the list approves for its platform answers
+`pending` and makes its host, and a lease of any other project answers `no_capacity`, swimcoach's
+included until Terry's `scripts\retire-v10-box-record.ps1` adds its entry. Nothing is implied of
+a missing file: no record and no type. The box is the record whose stack is `agentbox`, which only
+a registry written before v1.0-T04 holds (D128); it is placed by as any `ready` record is. The project list is
 [state.md, The project list](state.md#the-project-list), and a missing `projects.json` lists
 nothing (D54).
 
@@ -1215,25 +1203,23 @@ sections that follow, means that the list approves the lease's platform for the 
   taken as state.md says, for as long as the decision and any write of it take, and released before
   any run is started. It follows the lease state lock's rules, a lock held for longer being waited
   for up to 30 seconds, and place takes it while it holds the lease state lock, as the lock order
-  allows ([Lock order](#lock-order)). **When `hosts.json` is missing, an answer that writes
-  nothing to the registry, `ready` or row 5's refusal by the box's implied record, MAY be made
-  without `hosts.lock`**, as before v0.09; every answer that writes the registry, a `pending` one
-  included, takes it, and writes the seed record with no `instance_type` (architect, 2026-11-23,
-  for v0.09-T03, pin P42; pins P2c and P31). An answer for a `ready` record needs only the record's
+  allows ([Lock order](#lock-order)). Every answer takes it, a missing `hosts.json` included
+  (D128), and the write of a `pending` answer starts from the read that decided it, under the same
+  hold (pins P31 and P38). An answer for a `ready` record needs only the record's
   `state`, from v0.09 its `instance_type`, and from v0.12 its platform: place MUST NOT read, check
   for or depend on the record's `instance_id` ([How it is reached](#how-it-is-reached)).
 - **The project list is read only for a project that has no record in the host registry on the
   lease's platform** (pin P14.3, architect, 2026-11-20, for v0.07-T01; D91). A project that has a
   record on that platform is placed by it whatever the list holds, so a project list that is
   missing, unreadable or not valid never fails a lease of a project that has a host on the lease's
-  platform, swimcoach's `linux/arm64` leases among them (D43). It is read for a lease on a platform
+  platform, the box's `linux/arm64` leases among them while its record is there (D43, D128). It is read for a lease on a platform
   where the project has no host, even when the project has a host on another platform, so such a
   list fails that lease as below.
 - **A host registry that cannot be read, or does not validate against its schema, fails the
   place** with `internal`, writing nothing, **and so does a lock on the registry that cannot be
   had within its 30 seconds, and a project list, when it is read, that cannot be read or does not
   validate.** For the host registry this is pin P9 (architect, 2026-11-20, for v0.07-T01): only a
-  missing `hosts.json` reads as the box's record alone, and one that exists and is not valid, by
+  missing `hosts.json` reads as no records (D128), and one that exists and is not valid, by
   its bytes, its JSON, its schema or a project listed twice, from v0.12 two records with one
   project and one platform, one of them with an explicit `"linux/arm64"` and the other with none
   among them (D91; architect, 2026-11-26, for v0.12-T01, pin P16; state.md owns the rule), is
@@ -1540,11 +1526,7 @@ write leaves the registry as it was.
      ([state.md, The host registry](state.md#the-host-registry)). **The new record is appended at
      the end of `hosts.json`, and the write never reorders the file** (architect, 2026-11-26, for
      v0.12-T01, pin P46), so the file's order is the order in which its hosts were made.
-     With no `hosts.json`, the file it writes holds the box's record as well, as state.md says of
-     the registry's first change (pin P9, architect, 2026-11-20, for v0.07-T01). **The box's record
-     it writes is the seed's, with no `instance_type`**, whatever place read for it, since the
-     `m9g.xlarge` of a missing file is implied on a read and never written (architect, 2026-11-23,
-     for v0.09-T01, pin P31).
+     With no `hosts.json`, the file it writes holds the new record alone (D128).
    - **When a run is due:** it sets the record's `last_attempt_at` to now and, only when the record
      is new or in state `creating` or `failed`, its `state` to `creating`, in the same write. **The
      same write removes the record's `last_success_at`** when it holds one (architect, 2026-11-24,
@@ -1557,10 +1539,9 @@ write leaves the registry as it was.
 
 - **A record in state `ready` never has its `state` changed by the driver** (architect, 2026-11-20,
   for v0.07-T01; D48). Starting a run for it writes only its `last_attempt_at`, removing its
-  `last_success_at` in the same write (step 4), and a start that fails leaves it `ready`. A `linux/arm64` host that is not `ready` sends its project's `ready` leases to the box,
-  where ssh's strict key check refuses them ([How it is reached](#how-it-is-reached)), and from
-  v0.12 a host of any other platform that is not `ready` leaves its project's leases there on no
-  host, which the ProxyCommand refuses (architect, 2026-11-26, for v0.12-T01, pin P13). So a
+  `last_success_at` in the same write (step 4), and a start that fails leaves it `ready`. A host
+  that is not `ready` leaves its project's leases on its platform on no host, which the
+  ProxyCommand refuses, on every platform (architect, 2026-11-26, for v0.12-T01, pin P13; D128). So a
   `ready` host taken out of `ready` would cut every lease of its project on its platform.
   `creating` and `failed` apply only to a host that was never `ready`.
 - **So a run is started for a host at most once in any 5 minutes, unless the last run succeeded**
@@ -1718,7 +1699,7 @@ host that is not `ready`, by a later `create` or `get` of the project, and for a
 later `get` of a lease that is still `pending`. A caller that gives up releases the lease, and the
 host is kept (D25). **The driver never removes a host or its record**: from v0.12-T06 only a
 person's `agentspace-operator retire`, or the architect's with Terry's yes for that host, removes
-one, never the box (D104; [operator.md, retire](operator.md#retire)).
+one, the box's included from v1.0-T04 (D104, D128; [operator.md, retire](operator.md#retire)).
 
 **A run that placed everything records its success, and the next start is then at once** (D77;
 architect, 2026-11-24, for v0.10-T01, pins P22 and P23):
@@ -2621,8 +2602,7 @@ which every `deploy` that names or implies a host writes, `provision`'s deploy s
 D71); place and `place_pending` only read it. **Its writes of the host registry keep every record's
 `instance_type` exactly as they read it from the file, and a record it adds has none** (architect,
 2026-11-23, for v0.09-T01, pin P12; [state.md, The host registry](state.md#the-host-registry)).
-**An implied record's type is never written:** with no `hosts.json`, the box's record it writes is
-the seed's, with no `instance_type` (pin P31). From v0.09, place's start of a resizing run for a
+From v0.09, place's start of a resizing run for a
 `ready` record writes that record's `last_attempt_at` alone, as `check_pending`'s start does.
 **From v0.12 a record it adds for a host off `linux/arm64` carries `platform`, and its writes keep
 every record's `platform`, or its absence, exactly as they read it** (D91, D101; architect,
@@ -2667,16 +2647,15 @@ a provisioning run, detached, and never wait for it
 **Which host a connection reaches is the ProxyCommand's to find, from the lease itself: from v0.12
 the host of the lease record's `project` on its `platform`, by the lookup
 [operator.md, The ProxyCommand](operator.md#the-proxycommand) owns** (D49, D55, D91; pin P7,
-architect, 2026-11-20, for v0.07-T01; architect, 2026-11-26, for v0.12-T01, pin P8). **Its fall
-back to the box, for a lease whose host is not `ready`, is `linux/arm64`'s alone**: a lease of
-any other platform with no `ready` host is refused, with exit 1 and no tunnel, as #0229's refusal
-is (architect, 2026-11-26, for v0.12-T01, pin P13). **From v0.11 it
-refuses, before it reads the host registry, a lease alias whose record is not `ready`, and an
-argument of lease alias form while the lease state file cannot be read or is not valid**
+architect, 2026-11-20, for v0.07-T01; architect, 2026-11-26, for v0.12-T01, pin P8). **It has no
+fall back to the box** (D128): a lease with no `ready` host on its platform is refused, with exit 1
+and no tunnel, as #0229's refusal is (architect, 2026-11-26, for v0.12-T01, pin P13). **From v0.11 it
+refuses, before it reads the host registry, a lease alias whose record is not `ready`, and from
+v1.0-T04 an alias no lease record has and any argument while the lease state file cannot be read
+or is not valid**
 ([operator.md, A lease that is not ready (#0229)](operator.md#a-lease-that-is-not-ready-0229);
-architect, 2026-11-25, for v0.11-T01, pins P21 and P22). The alias line does not change for that. A lease alias for a host
-that is not the box checks the host's key under that host's own name, so a fall back to the box
-fails ssh's strict key check rather than reaching the wrong machine
+architect, 2026-11-25, for v0.11-T01, pins P21 and P22; D128). The alias line does not change for that. A lease alias for a host
+that is not the box checks the host's key under that host's own name
 ([state.md, A lease alias for a host that is not the box](state.md#a-lease-alias-for-a-host-that-is-not-the-box)).
 
 **The default transport reads a host's instance ID when a connection is made, and place never
@@ -2708,14 +2687,16 @@ checkout are there.
 ### What is true of today's box
 
 **These are properties of this driver and its hosts, never of the contract (D4):**
-- **The box is swimcoach's host** (D43): the `agentbox` stack's instance, with its disk, sign-ins,
-  checkout and host key as they were, and the record whose stack is `agentbox` in the host registry.
-  Every other project's host is a stack of its own, `agentspace-host-<project>`, from the same
+- **The box ends** (D128): it is the `agentbox` stack's instance, and the record whose stack is
+  `agentbox`, which only a registry written before v1.0-T04 holds, until Terry's
+  `scripts\retire-v10-box-record.ps1` removes the record and the stack is deleted. swimcoach's
+  host is then an ordinary one, `agentspace-host-swimcoach`. Every project's host is a stack of
+  its own, `agentspace-host-<project>`, from the same
   template (D44), made for a project on the project list at its first lease (D48, D54). For v0.07
   the list holds `agentspace` alone. **From v0.12 a project's host on another platform is a stack
   of its own too, `agentspace-<os>-<arch>-host-<project>`, from the same template with the
   platform's image** (D91, D94), made at the project's first lease on that platform when the list
-  approves it; every `linux/arm64` host keeps every name it had, the box among them.
+  approves it; every `linux/arm64` host keeps every name it had.
 - **Every `linux/arm64` and `linux/amd64` host runs Linux as Ubuntu,** with `sshd` trusting the CA,
   `systemd`, and a login user named `ubuntu` with a home and `sudo`, and gets its software from
   `box/system` and the bootstrap (D46, D94). **A `windows/amd64` host runs Windows Server with
@@ -2748,9 +2729,8 @@ checkout are there.
   hosts were `m9g.xlarge`, sized by hand (D39); from v0.09 a lease's size resizes its project's host
   through a provisioning run, while no live `ready` lease holds it
   ([A resizing run](#a-resizing-run)), the box included (D67). The box is not resized in v0.09's
-  live checks (D70). With no `hosts.json`, the box's record reads as having `instance_type`
-  `m9g.xlarge`, and a registry written from a missing file holds the box's record with no type
-  (pins P2c and P31, [Where it places a lease](#where-it-places-a-lease)). From v0.12 a host off
+  live checks (D70). With no `hosts.json`, no record is read, and none is implied (D128;
+  [Where it places a lease](#where-it-places-a-lease)). From v0.12 a host off
   `linux/arm64` takes its type from its own platform's column, the `m8a` ladder (D94), and a new
   one's default type is `m8a.xlarge`, its column's `m` (architect, 2026-11-26, for v0.12-T01, pin
   P41).
@@ -2766,14 +2746,15 @@ detached start sets, and its start time, and makes no host. **A check whose `cre
 start a run MUST set `AGENTSPACE_PROVISION_CMD` to such a stand-in** (pin P12, architect,
 2026-11-20, for v0.07-T01), so that no check ever starts a real provisioning run. In a throwaway
 home with no `projects.json`, a supported `create` for any project but `swimcoach` now answers
-`unsatisfiable` with `no_capacity`, so an existing lease CLI case that uses another project changes
+`unsatisfiable` with `no_capacity`, and from v1.0-T04 one for `swimcoach` too, unless the case's
+`hosts.json` holds a record of it (D128), so an existing lease CLI case that uses another project changes
 with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 
 | Case | What it shows | Where the rule is |
 |---|---|---|
 | C1 | A supported `create` for a project with no record and not on the list answers `unsatisfiable` with exactly one reason, `no_capacity`, whose message quotes the project; the record carries `driver`; no lease folder or alias file is made; the host registry is not written; the stand-in is not started | [Where it places a lease](#where-it-places-a-lease) |
 | C2 | An unsupported `create` for such a project lists its `unsupported_*` reasons and no `no_capacity`, and writes no host registry | [Where it places a lease](#where-it-places-a-lease) |
-| C3 | A `create` for `swimcoach` with no `hosts.json` answers `ready` with v0.06's alias bytes, starts nothing, and leaves `hosts.json` absent | [Where it places a lease](#where-it-places-a-lease) |
+| C3 | A `create` for `swimcoach` with no `hosts.json` answers `unsatisfiable` with the one reason `no_capacity`, since a missing registry holds no record and no entry names `swimcoach` (D128), starts nothing, makes no alias file, and leaves `hosts.json` absent; until v1.0-T04 it answered `ready` with v0.06's alias bytes. With the box's record `ready` beside another `ready` host, a `swimcoach` lease has v0.06's alias bytes; with swimcoach's ordinary record, `agentspace-host-swimcoach`, it has the alias of a host that is not the box | [Where it places a lease](#where-it-places-a-lease) |
 | C4 | A `create` for a project whose record is `ready` and not the box answers `ready`, with the alias of [state.md, A lease alias for a host that is not the box](state.md#a-lease-alias-for-a-host-that-is-not-the-box), and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C5 | A `create` for a listed project with no record answers `pending`, exit 0, a document that validates, with no `expires_at`, `ssh` or `reasons`; makes no lease folder or alias file; adds the record `creating` with `last_attempt_at` within the command's run, beside the box's record; and starts the stand-in once, with exactly `provision -Host <project>` | [Starting a provisioning run](#starting-a-provisioning-run) |
 | C6 | The `create` does not wait for the run: a stand-in that runs for a minute is still running after the `create` has exited, and goes on to finish | [Starting a provisioning run](#starting-a-provisioning-run), the detached start |
@@ -2791,7 +2772,7 @@ with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 | C18 | A `.cmd` stand-in is started through `cmd.exe /d /c`, and receives the same three arguments | [Starting a provisioning run](#starting-a-provisioning-run), the program |
 | C19 | A record in state `ready` never has its `state` changed by the driver: a `get` that starts the stand-in for it, and a `get` whose `AGENTSPACE_PROVISION_CMD` names no file, each leave its `state` `ready` and its `instance_id` as they were, the first changing only `last_attempt_at` and the second nothing | [Starting a provisioning run](#starting-a-provisioning-run), steps 3 and 4 |
 | C20 | A `create` for a project whose record is `ready`, while another lease of the project is `pending`, answers `ready` and starts nothing, whatever the record's `last_attempt_at` | [Starting a provisioning run](#starting-a-provisioning-run), from place |
-| C21 | With a `projects.json` that does not validate, a `create` for a project that has a record succeeds as it would with a valid one: `swimcoach` with no `hosts.json` answers `ready`, and a project whose record is `creating` answers `pending` | [Where it places a lease](#where-it-places-a-lease) |
+| C21 | With a `projects.json` that does not validate, a `create` for a project that has a record succeeds as it would with a valid one: `swimcoach` with the box's record answers `ready` (until v1.0-T04, with no `hosts.json`; D128), and a project whose record is `creating` answers `pending` | [Where it places a lease](#where-it-places-a-lease) |
 | C22 | With `hosts.lock` held by the check: a `create` for a listed project with no record, whose hold is let go after under 30 seconds, succeeds as C5 says once it is let go; one whose hold lasts past 30 seconds fails with `internal`, records no lease, leaves the host registry as it was and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C23 | A `create` for a listed project with no record, while the check holds the project's `provision.lock`, answers `pending`, adds the record `creating` with no `last_attempt_at`, and starts nothing | [Starting a provisioning run](#starting-a-provisioning-run), steps 2 and 4 |
 | C24 | A `create` for a project whose record is `creating` or `failed`, and that is not on the project list (none, or one that does not list it), answers `pending` and starts the stand-in once: the record wins over the list | [Where it places a lease](#where-it-places-a-lease) |
@@ -2913,8 +2894,8 @@ past or to come), into `leases.json`, as C26 writes its records.
 | Z12 | The box: with `hosts.json` holding the box's record `ready` at `<t:m>`, a `create` for `swimcoach` with the default size and no other lease answers `ready` with v0.06's alias bytes, and starts nothing; with `--size l` it answers `pending` and starts the stand-in once, with exactly `provision -Host swimcoach` | [On a `ready` host](#on-a-ready-host); [What is true of today's box](#what-is-true-of-todays-box) |
 | Z13 | A live `ready` lease recorded under another `AGENTSPACE_STATE_DIR` does not hold the host: with one in a second state folder, and none in the case's own, a `create --size xl` in the case's own state folder, for a record `ready` at `<t:m>`, answers `pending` | [On a `ready` host](#on-a-ready-host), the state folder |
 | Z14 | While the project has a `pending` lease of the EC2 driver at a size in `SIZES`, every new lease of it is `pending` (pin P2): with a record `ready` at `<t:m>`, a stored `pending` lease of the project at `l`, and with and without a live `ready` lease of the project, `create` with the default size and `create --size s` each answer `pending`, never `ready` or `unsatisfiable`, and leave the `pending` record as it was. The stand-in is started once when the record's `last_attempt_at` is absent or 5 minutes or more before now, and not at all when it is under 5 minutes before now (architect, 2026-11-23, for v0.09-T01, pin P27). A stored `pending` record of the project with a size outside `SIZES`, or with another `driver`, does not hold the project's leases: with it alone, `create` with the default size answers `ready` (pin P20) | [On a `ready` host](#on-a-ready-host), row 1 |
-| Z15 | With no `hosts.json`, the box's implied record has `instance_type` `m9g.xlarge` (pin P2c): a `create` for `swimcoach` with the default size answers `ready` with v0.06's alias bytes, starts nothing and leaves `hosts.json` absent; a `create --size l` for it answers `pending` and starts the stand-in once, with exactly `provision -Host swimcoach` | [Where it places a lease](#where-it-places-a-lease) |
-| Z16 | The implied type is never written (architect, 2026-11-23, for v0.09-T01, pin P31): with no `hosts.json` and a `projects.json` listing `<project>`, a `create` for `<project>` with the default size answers `pending`, starts the stand-in once, with exactly `provision -Host <project>`, as C5, and leaves a `hosts.json` that validates, whose first record is the box's, project `swimcoach`, stack `agentbox` and state `ready`, with no `instance_type`, beside `<project>`'s new `creating` record. Then a `create` for `swimcoach` with the default size and no other lease of it answers `pending` by row 2, never `ready`, makes no lease folder or alias file, starts the stand-in once more, with exactly `provision -Host swimcoach`, and leaves the box's record `ready` with no `instance_type` | [Where it places a lease](#where-it-places-a-lease); [Starting a provisioning run](#starting-a-provisioning-run), step 4; [On a `ready` host](#on-a-ready-host), row 2 |
+| Z15 | With no `hosts.json`, no record is implied (D128, which ends pin P2c's implied `instance_type` `m9g.xlarge` for the box): a `create` for `swimcoach` with no `projects.json` answers `unsatisfiable` with `no_capacity`, with the default size and with `--size l`, starts nothing and leaves `hosts.json` absent. Until v1.0-T04 the default size answered `ready` with v0.06's alias bytes, and `--size l` `pending` with one start of `provision -Host swimcoach` | [Where it places a lease](#where-it-places-a-lease) |
+| Z16 | No type is written that a stack did not report (architect, 2026-11-23, for v0.09-T01, pin P31): with no `hosts.json` and a `projects.json` listing `<project>`, a `create` for `<project>` with the default size answers `pending`, starts the stand-in once, with exactly `provision -Host <project>`, as C5, and leaves a `hosts.json` that validates and holds `<project>`'s new `creating` record alone, with no `instance_type` (D128). Until v1.0-T04 the file's first record was the seed's box record, `ready` with no `instance_type`, on which a later `create` for `swimcoach` answered `pending` by row 2 | [Where it places a lease](#where-it-places-a-lease); [Starting a provisioning run](#starting-a-provisioning-run), step 4; [On a `ready` host](#on-a-ready-host), row 2 |
 
 **Cases of earlier releases that change with v0.09** (architect, 2026-11-23, for v0.09-T01, pin
 P3). Each seeds a `ready` record with no `instance_type`, which row 2 answers `pending` on T03's
@@ -2926,7 +2907,8 @@ build, or depends on a rule that row 1 changes:
   project is `pending`. Row 1 answers it `pending` whatever the record's `instance_type`, so C20
   changes by the rule, not only by its seeding, and its new form is Z14's.
 - **C3's first case and C21's `swimcoach` case** have no `hosts.json`, so with pin P2c they are
-  unchanged. Every other case of C1 to C32 either writes no `ready` record, or reaches one only
+  unchanged. From v1.0-T04 both change: C3's first case answers `no_capacity`, and C21's
+  `swimcoach` case plants the box's record in its `hosts.json` (D128). Every other case of C1 to C32 either writes no `ready` record, or reaches one only
   through `get`, `list` or `release`, which v0.09 does not change, or expects an answer that comes
   before the record's type is read (`no_capacity` for a project with no record, `internal` for a
   registry that does not validate).
@@ -3063,7 +3045,7 @@ lease record it needs, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording 
 | M11 | `get` of a stored `pending` `windows/amd64` lease whose host's record is `ready` at `<u:m>`, with `last_attempt_at` absent, starts the stand-in once, with five arguments, the fifth `windows/amd64`, the platform stored at place; sets that record's `last_attempt_at` and no other record's; and leaves the lease state file byte for byte as it was (architect, 2026-11-26, for v0.12-T01, pin P32) | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
 | M12 | The registry by project and platform: a `hosts.json` holding two records of one project on one platform, among them one with `"platform":"linux/arm64"` beside one with no `platform`, fails a supported `create` of that project with `internal`, records nothing and starts nothing (architect, 2026-11-26, for v0.12-T01, pin P16); one holding the project's records on `linux/arm64` and on `linux/amd64` is valid, and a `create` on each platform is placed by its own record | [Where it places a lease](#where-it-places-a-lease) |
 | M13 | A project list that cannot be read, with a host on one platform: for a project whose `linux/arm64` record is `ready` at `<t:m>`, with a `projects.json` that does not validate, a `create` with the default platform answers `ready`, while `create --platform linux/amd64` fails with `internal`, records no lease and leaves the registry as it was | [Where it places a lease](#where-it-places-a-lease) |
-| M14 | With no `hosts.json` and no `projects.json`, `create --platform linux/amd64` for `swimcoach` answers `unsatisfiable` with v0.07's `no_capacity` message for `swimcoach`, byte for byte, since no entry names it (architect, 2026-11-26, for v0.12-T01, pin P3), and leaves `hosts.json` absent, while a `create` for `swimcoach` with the default platform answers `ready` with v0.06's alias bytes, as Z15 | [Where it places a lease](#where-it-places-a-lease) |
+| M14 | With no `hosts.json` and no `projects.json`, `create --platform linux/amd64` for `swimcoach` answers `unsatisfiable` with v0.07's `no_capacity` message for `swimcoach`, byte for byte, since no entry names it (architect, 2026-11-26, for v0.12-T01, pin P3), and leaves `hosts.json` absent, while a `create` for `swimcoach` with the default platform and the box's record in `hosts.json` answers `ready` with v0.06's alias bytes, and leaves `hosts.json` as it was (until v1.0-T04, with no `hosts.json`, as Z15 was; D128) | [Where it places a lease](#where-it-places-a-lease) |
 | M15 | A `windows/amd64` lease made `ready` by M1's seeding: `renew` answers with a new `expires_at` and `ssh.user` still `agent`; `release` succeeds with exit 0 and its usual document, removes the alias file and the lease folder, and appends one `release.log` line, with a `hosts.json` that the check made not valid after the `create`, since neither reads it (D95; architect, 2026-11-26, for v0.12-T01, pins P19 and P25) | [Renew and release](#renew-and-release) |
 
 **Cases of earlier releases that change with v0.12:**

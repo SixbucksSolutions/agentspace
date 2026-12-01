@@ -320,11 +320,11 @@ function New-CaseHome([hashtable]$Environment = @{}) {
 $now = '2026-11-17T12:00:00Z'
 $created = '2026-11-17T08:00:00Z'
 function Get-TestId([string]$Letter) { "0000000$Letter-0000-4000-8000-000000000000" }
-function Get-TestAlias([string]$Letter) { "agentspace-test-bh-0000000$Letter" }
+function Get-TestAlias([string]$Letter) { "agentspace-swimcoach-0000000$Letter" }
 
 function New-ReadyRecord([string]$Letter, [string]$Expires) {
   [ordered]@{
-    id = Get-TestId $Letter; project = 'test-bh'; state = 'ready'; platform = 'linux/arm64'; profile = 'agent-linux'
+    id = Get-TestId $Letter; project = 'swimcoach'; state = 'ready'; platform = 'linux/arm64'; profile = 'agent-linux'
     size = 'm'; ttl_seconds = 28800; created_at = $created; expires_at = $Expires
     ssh = [ordered]@{ host_alias = Get-TestAlias $Letter; user = 'ubuntu' }
   }
@@ -332,7 +332,7 @@ function New-ReadyRecord([string]$Letter, [string]$Expires) {
 
 function New-ReleasedRecord([string]$Letter, [string]$Expires) {
   $r = [ordered]@{
-    id = Get-TestId $Letter; project = 'test-bh'; state = 'released'; platform = 'linux/arm64'; profile = 'agent-linux'
+    id = Get-TestId $Letter; project = 'swimcoach'; state = 'released'; platform = 'linux/arm64'; profile = 'agent-linux'
     size = 'm'; ttl_seconds = 28800; created_at = $created
   }
   if ($Expires) { $r['expires_at'] = $Expires }
@@ -976,12 +976,14 @@ function Find-LaunchSet([string[]]$Names) {
 }
 
 # The registry modes (keeper.md, "Conformance cases for a host per project", H1). Every v0.06 case of
-# the keeper runs twice: with no registry (-Registry None), and with a registry that holds the box's
-# record alone, written by the case into <USERPROFILE>\.agentspace\hosts.json of its throwaway home
-# (-Registry Box). -Registry Both, the default of each keeper file, runs the file once for each mode
-# as two child processes and ends each result line with " [H1 registry=<mode>]", after the name (and
-# after the reason of a FAIL or SKIPPED line), so that a name still starts with the spec section it
-# enforces (conformance.md, the result-name rule).
+# the keeper runs with a registry that holds the legacy record of the box alone (stack agentbox, which
+# only a registry written before v1.0-T04 holds, D128), written by the case into
+# <USERPROFILE>\.agentspace\hosts.json of its throwaway home (-Registry Box). A missing registry reads as
+# no records from v1.0-T04, so the keeper holds nothing and a v0.06 case has nothing to show with none
+# (-Registry None, which writes no registry, is left for a case that shows exactly that). -Registry Both,
+# the default of each keeper file, is -Registry Box run as a child process, and ends each result line
+# with " [H1 registry=Box]", after the name (and after the reason of a FAIL or SKIPPED line), so that a
+# name still starts with the spec section it enforces (conformance.md, the result-name rule).
 $script:registryMode = 'None'
 $script:boxRegistryJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}'
 
@@ -991,7 +993,7 @@ $script:boxRegistryJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":
 function Initialize-KeeperRegistryMode([string]$Registry, [string]$File, [hashtable]$Bound) {
   if ($Registry -ne 'Both') { $script:registryMode = $Registry; return }
   $pass = 0; $fail = 0; $skip = 0; $code = 0
-  foreach ($mode in 'None', 'Box') {
+  foreach ($mode in 'Box') {
     $childArgs = @('-NoProfile', '-File', $File, '-Registry', $mode)
     foreach ($k in $Bound.Keys) {
       if ($k -eq 'Registry') { continue }

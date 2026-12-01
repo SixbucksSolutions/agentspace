@@ -56,7 +56,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   function Test-Usage([string]$Name, [AllowEmptyString()][string[]]$Arguments, [string]$Message, [scriptblock]$Setup = {}, [hashtable]$Environment = @{}) {
     Test-HostCase $Name $Arguments @{ Exit = 1; Stderr = "$Message`n"; Calls = @() } -Setup $Setup -Environment $Environment
   }
-  # The registry of the cases that look a host up: the box and one more host, so a project the cases
+  # The registry of the cases that look a host up: the legacy record of the box (stack agentbox) and one more host, so a project the cases
   # name is found or is not, never read as missing.
   $twoHosts = { Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA)) }
   $invalidRegistry = { Set-HostsFile ([Text.Encoding]::UTF8.GetBytes('not json {')) }
@@ -293,14 +293,14 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
         $p
       } } -Setup $twoHosts
   }
-  Test-HostCase "${r}: with no host registry at all, a project that is not the box has no record, and no registry is created by the refusal" @('status', '-Host', 'agentspace') @{
+  Test-HostCase "${r}: with no host registry at all, a project has no record (a missing registry reads as no records, D128), and no registry is created by the refusal" @('status', '-Host', 'agentspace') @{
     Exit = 1; Stderr = ((& $noHost 'agentspace') + "`n"); Calls = @()
     Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written by a refusal' } } } -Setup {
     Remove-HomePath $fx.HostsFile
   }
   Test-HostCase "${r}: the refusal names the project as normalized, whatever case it was given" @('down', '-Host', 'NoBody') @{
     Exit = 1; Stderr = ((& $noHost 'nobody') + "`n"); Calls = @() } -Setup $twoHosts
-  Test-HostCase "${r}: the box's project has a record in a valid registry, so -Host swimcoach is never refused (down)" @('down', '-Host', 'swimcoach') @{
+  Test-HostCase "${r}: swimcoach has a record in a valid registry, the legacy one with stack agentbox, so -Host swimcoach is not refused (down)" @('down', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = "Stopping $script:IdBox.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdBox") } -Setup $twoHosts
   Test-HostCase "${r}: a record is acted on whatever its state: a creating host's down" @('down', '-Host', 'agentspace') @{
     Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup {
@@ -327,15 +327,15 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   # The help cases compare stdout through their own check: the first line of the block the spec names.
   # (test-unmet-usage-help.ps1 compares every block byte for byte.)
   foreach ($case in @(
-      @('where a value is expected: status -Host --help names status', @('status', '-Host', '--help'), 'Usage: agentspace-operator status [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]'),
-      @('where a value is expected: -Host -h up names up', @('-Host', '-h', 'up'), 'Usage: agentspace-operator up [-Host <project>] [-Platform <os/arch>] [-Alias <alias>] [-Quiet]'),
+      @('where a value is expected: status -Host --help names status', @('status', '-Host', '--help'), 'Usage: agentspace-operator status (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]'),
+      @('where a value is expected: -Host -h up names up', @('-Host', '-h', 'up'), 'Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]'),
       @('a value never names a command: -Host up -h prints the top level''s help', @('-Host', 'up', '-h'), 'Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]'),
       @('a value never names a command: -InstanceType deploy -h prints the top level''s help', @('-InstanceType', 'deploy', '-h'), 'Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]'),
-      @('where a value is expected: deploy -Host x -InstanceType -h names deploy', @('deploy', '-Host', 'x', '-InstanceType', '-h'), 'Usage: agentspace-operator deploy [-Host <project>] [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]'),
-      @('help hides a bad -Host: sync -Host bad! --help', @('sync', '-Host', 'bad!', '--help'), 'Usage: agentspace-operator sync [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]'),
+      @('where a value is expected: deploy -Host x -InstanceType -h names deploy', @('deploy', '-Host', 'x', '-InstanceType', '-h'), 'Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]'),
+      @('help hides a bad -Host: sync -Host bad! --help', @('sync', '-Host', 'bad!', '--help'), 'Usage: agentspace-operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]'),
       @('help hides the host checks: ca -Host x --help', @('ca', '-Host', 'x', '--help'), 'Usage: agentspace-operator ca [-Quiet]'),
-      @('help hides -All with -Host: down -Host x -All -h', @('down', '-Host', 'x', '-All', '-h'), 'Usage: agentspace-operator down [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]'),
-      @('help hides a project with no record: grow -Host nobody -h', @('grow', '-Host', 'nobody', '-h'), 'Usage: agentspace-operator grow [-Host <project>] [-Platform <os/arch>] [-GiB <n>] [-Quiet]')
+      @('help hides -All with -Host: down -Host x -All -h', @('down', '-Host', 'x', '-All', '-h'), 'Usage: agentspace-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]'),
+      @('help hides a project with no record: grow -Host nobody -h', @('grow', '-Host', 'nobody', '-h'), 'Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]')
     )) {
     $first = $case[2]
     Test-HostCase "${hp}: $($case[0])" ([string[]]$case[1]) @{

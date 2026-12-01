@@ -82,7 +82,14 @@ fn every_other_parameters_type_and_default_is_what_it_was() {
     ] {
         let now = parameter(&t, name);
         let before = parameter(&b, name);
-        for key in ["Type", "Default", "AllowedPattern"] {
+        // HostName has had no default since D128 (R7): a deploy that creates a stack passes the
+        // stack's own name, and a stack keeps its names, so an update changes nothing.
+        let keys: &[&str] = if name == "HostName" {
+            &["Type", "AllowedPattern"]
+        } else {
+            &["Type", "Default", "AllowedPattern"]
+        };
+        for key in keys {
             assert_eq!(
                 member(&now, key),
                 member(&before, key),
@@ -90,6 +97,28 @@ fn every_other_parameters_type_and_default_is_what_it_was() {
             );
         }
     }
+}
+
+/// R7 (D128): `HostName` has no default, so a create that passes none fails, and the baseline's
+/// default, `agentbox`, is gone from it. The block is the one the pins give, byte for byte.
+#[test]
+fn host_name_has_no_default_and_its_block_is_the_one_the_pins_give() {
+    let (t, b) = (template(), baseline());
+    assert_eq!(
+        member(&parameter(&b, "HostName"), "Default").as_deref(),
+        Some("agentbox"),
+        "The baseline's HostName had the default, so the check below can find one"
+    );
+    assert_eq!(member(&parameter(&t, "HostName"), "Default"), None);
+    assert!(
+        !t.contains("Default: agentbox"),
+        "No default of agentbox is left in the template"
+    );
+    let block = "  HostName:\n    Type: String\n    Description: >-\n      The name this host's resources carry: the alarm's name and the Name and project tags.\n      It has no default; agentspace-operator deploy passes the stack's name when it creates\n      the stack, and an update keeps the value the stack has.\n";
+    assert!(
+        t.replace("\r\n", "\n").contains(block),
+        "The HostName parameter is not the block of the pins"
+    );
 }
 
 /// `ImageId` keeps its type and loses its default, an image of the old region (D111): `deploy`
@@ -176,10 +205,16 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     // checks.
     let t = template();
     let mut now = t.lines();
-    let removed = "    Default: ami-0f53b75f24b254b9d";
+    // And for `HostName`'s default, which D128 removes (`host_name_has_no_default_and_its_block_is_the_one_the_pins_give`).
+    let removed = [
+        "    Default: ami-0f53b75f24b254b9d",
+        "    Default: agentbox",
+    ];
     let kept = kept_baseline_lines(&baseline());
-    assert_eq!(kept.iter().filter(|l| *l == removed).count(), 1);
-    for line in kept.into_iter().filter(|l| l != removed) {
+    for line in removed {
+        assert_eq!(kept.iter().filter(|l| *l == line).count(), 1, "{line}");
+    }
+    for line in kept.into_iter().filter(|l| !removed.contains(&l.as_str())) {
         assert!(
             now.any(|l| l == line),
             "A line of the baseline template is gone or moved, so agentbox's change set may not be empty: {line:?}"

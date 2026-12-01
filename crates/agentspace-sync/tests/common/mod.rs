@@ -827,14 +827,23 @@ impl Rig {
         self.go.then(|| self.exe("go"))
     }
 
-    /// `sync` as the operator runs it, but for `go` and the localswim folder, which are the
-    /// rig's: the crate's hidden `sync_using`, with its own clock, CA check and push.
+    /// `sync` as the operator runs it for the legacy record of the box, but for `go` and the
+    /// localswim folder, which are the rig's: the crate's `sync_target_using` with `Target::Box`,
+    /// with its own clock, CA check and push. There is no sync with no target (D128).
     pub fn do_sync(&self, say: &RecSay) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
         let find_go = || self.found_go();
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
-            agentspace_sync::sync_using(&ctx, &ca_env(), say, &run, &run, seams)
+            agentspace_sync::sync_target_using(
+                &ctx,
+                &ca_env(),
+                agentspace_hosts::Target::Box,
+                say,
+                &run,
+                &run,
+                seams,
+            )
         })
     }
 
@@ -844,7 +853,16 @@ impl Rig {
         let run = agentspace_run::Runner::new(ctx.clone());
         let find_go = || self.found_go();
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
-            agentspace_sync::deploy_using(&ctx, &ca_env(), say, &run, &run, seams)
+            agentspace_sync::deploy_target_sized_using(
+                &ctx,
+                &ca_env(),
+                agentspace_hosts::Target::Box,
+                None,
+                say,
+                &run,
+                &run,
+                seams,
+            )
         })
     }
 

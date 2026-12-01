@@ -90,6 +90,13 @@ fn not_a_program(home: &Home, relative: &str) -> PathBuf {
 /// running and was launched long ago, so that nothing waits, and its tunnel call leaves a marker
 /// file and exits 0 (operator.md, Calls by command).
 fn aws_stand_in(home: &Home) -> PathBuf {
+    // A ProxyCommand with no argument reaches the legacy record of the box alone (D128): its stack is
+    // `agentbox`, which only a registry written before v1.0-T04 holds, and the record has no
+    // instance ID, so the stand-in's stack answers it.
+    home.file(
+        ".agentspace/hosts.json",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+    );
     home.file(
         "bin/stack.json",
         br#"{"Stacks":[{"StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"i-0123456789abcdef0"}]}]}"#,

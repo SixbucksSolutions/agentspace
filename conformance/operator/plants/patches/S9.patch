@@ -1,0 +1,13 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 3c76865..fd24306 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -426,7 +426,7 @@ function Invoke-Retirement {
+     if ($why -ne '') { Write-Refusal $why; return }
+ 
+     # Check 6: swimcoach's provision.lock, tried once, with no sharing; a missing one is not held, and is not made.
+-    if (Test-Path -LiteralPath $provisionLock) {
++    if ($false -and (Test-Path -LiteralPath $provisionLock)) {
+       try { $provision = [IO.File]::Open($provisionLock, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+       catch { Write-Refusal 'swimcoach''s provision.lock is held by another process, or could not be opened'; return }
+     }
