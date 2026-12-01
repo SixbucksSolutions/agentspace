@@ -1990,8 +1990,9 @@ time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and e
   none when they hold no input line. An existing folder with no input line in the window is no
   input, not an error (pin P1).
 - **The laptop's transcripts cannot be read** when `<home>\.claude\projects` does not exist, when
-  it or a folder under it cannot be listed, when an entry under it is a link or has a type that
-  cannot be read, or when a file in the window cannot be opened or read;
+  it or a folder under it cannot be listed, when it is a link or an entry under it is one, when an
+  entry under it has a type that cannot be read, or when a file in the window cannot be opened or
+  read;
   the check then fails at step 4 with `step=laptop` and starts no program
   ([A check](#a-check); [Its log](#its-log)). So a keeper in a throwaway home with no such folder,
   which every keeper case before #0297 is, acts on nothing and starts nothing (pin P9).
@@ -2317,7 +2318,7 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `turns` | A copy is not valid ([state.md](state.md#the-milestones-copies)) | `The milestones copy <name> is not valid.` |
 | `laptop` | `<home>\.claude\projects` does not exist | `The folder does not exist.` |
 | `laptop` | It, or a folder under it, cannot be listed, or an entry under it has a type that cannot be read | `The transcripts could not be listed: Windows error <n>.` |
-| `laptop` | An entry under it, at any depth, is a link: a symbolic link or a junction, to a folder or a file (R8 of v1.0-T03) | `A link was found.` |
+| `laptop` | It is a link, or an entry under it, at any depth, is one: a symbolic link or a junction, to a folder or a file (R8 and R9 of v1.0-T03) | `A link was found.` |
 | `laptop` | A transcript in the window cannot be opened or read | `A transcript could not be read: Windows error <n>.` |
 | `status`, `host`, `release`, `down` | The program's seam names no existing file | `The program that <variable> names does not exist.`, `<variable>` being `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` or `AGENTSPACE_IDLE_SSH_CMD` |
 | `status`, `host`, `down` | No seam, and no operator beside the keeper | `The operator program is not installed beside this program.` |
