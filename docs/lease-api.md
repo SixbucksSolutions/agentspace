@@ -2232,8 +2232,8 @@ Options:
   --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16
                         vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
-                        subagents. Picks the smallest size that holds its busiest turn.
-                        Not with --size.
+                        subagents. Picks the smallest size that holds its busiest turn,
+                        and at least m from 3 agents. Not with --size.
   --board <id>          Read the plan from an epic on this localswim board, by its UUID.
                         Needs --epic. Only reads the board. Not with --plan or --size.
   --epic <ticket>       The epic's ticket number, as in 52. Its description holds the
@@ -2271,7 +2271,7 @@ the `--board`, `--epic` and `--turn` rows, which were new; the `--ttl` row's fir
 `In v2 only`, which began `In v1 only` and was otherwise as in v0.10; and the last line, which read
 `So does a plan whose busiest turn no size holds.` Every other byte of this help was as in v0.10.
 **The `--plan` row is one of those bytes**, so its `Picks the smallest size that holds its busiest
-turn.` says what happens without `--turn`; with `--turn`, the lease is sized for the turn it
+turn.` (until v1.0, which adds the floor) says what happens without `--turn`; with `--turn`, the lease is sized for the turn it
 names, as the `--turn` row says ([Plan](#plan), [Turn](#turn)).
 
 **Three parts of this help changed in v0.12** (#0051; D93; architect, 2026-11-26, for v0.12-T01,
@@ -2281,10 +2281,14 @@ one line and is now two; and the line that began `In v2 only`, which read
 `In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.` and is now two lines,
 naming each supported platform with its profile. Every other byte of this help is as in v0.11.
 
-**Two parts of this help changed in v1.0** (#0053, #0301; D131; architect, 2026-12-01, for
-v1.0-T03, ruling R3), and it stays contract v2's: the `--size` row, which read
+**Three parts of this help changed in v1.0** (#0053, #0301; D131; architect, 2026-12-01, for
+v1.0-T03, rulings R3 and R7), and it stays contract v2's: the `--size` row, which read
 `Default m. One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,` and
-`with 4 GiB of memory for each.`, a figure `xs` does not meet; and the line that begins
+`with 4 GiB of memory for each.`, a figure `xs` does not meet; the `--plan` row, whose second and
+third lines read `subagents. Picks the smallest size that holds its busiest turn.` and
+`Not with --size.` and are now `subagents. Picks the smallest size that holds its busiest turn,` and
+`and at least m from 3 agents. Not with --size.`, since D131's floor gives a plan of 3 or more
+agents at least `m` (R7); and the line that begins
 `In v2 only`, whose second line read
 `windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.` and which is now three
 lines, naming the platforms that take `xs`. Every other byte of this help is as in v0.12.

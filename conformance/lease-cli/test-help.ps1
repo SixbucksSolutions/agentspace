@@ -91,9 +91,12 @@ try {
   # D131's two parts of create's help, written out from lease-api.md's help block for lease create and the architect's ruling
   # R3, byte for byte, one check for each: the --size row, which names xs and says it is for linux only, and the closing
   # paragraph's first three lines, which say on which platforms xs can be met. The --size row's old words, "with 4 GiB of
-  # memory for each", are false for xs, and the old closing lines and row are kept here as history, to be absent.
+  # memory for each", are false for xs, and the old closing lines and row are kept here as history, to be absent. The
+  # --plan row of the architect's ruling R7 is the third part: its old second line, "subagents. Picks the smallest size
+  # that holds its busiest turn.", is false from D131's floor of m for 3 or more agents, and is kept here as history too.
   $d131Parts = [ordered]@{
     'the --size row, which names xs and says it is for linux only' = @('  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16', '                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.')
+    'the --plan row of ruling R7, which says a plan of 3 or more agents gets at least m' = @('  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and', '                        subagents. Picks the smallest size that holds its busiest turn,', '                        and at least m from 3 agents. Not with --size.')
     'the closing paragraph, which says xs is met on linux/arm64 and linux/amd64' = @('In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,', 'windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs', 'on linux/arm64 and linux/amd64.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
   }
   foreach ($key in $d131Parts.Keys) {
@@ -101,10 +104,10 @@ try {
     $want = ($part -join "`n") + "`n"
     $p = [System.Collections.Generic.List[string]]::new()
     if (-not ([string]$r.Stdout).Contains($want)) { $p.Add("The help lacks this part, byte for byte: $(ConvertTo-ConformanceMasked ($part[0]))") }
-    Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds D131's $key, written out byte for byte (plant p13-help-no-xs)" -Problems $p
+    Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds D131's $key, written out byte for byte$(if ($key -match 'R7') { ' (no plant: p13 puts back the --size row and the closing paragraph, never the --plan row, so p13 leaves this check passing)' } else { ' (plant p13-help-no-xs)' })" -Problems $p
   }
   $p = [System.Collections.Generic.List[string]]::new()
-  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.') {
+  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.', "                        subagents. Picks the smallest size that holds its busiest turn.`n") {
     if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds a line that an earlier release replaced: $old") }
   }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v0.12 wrote (plant p13-help-no-xs)" -Problems $p

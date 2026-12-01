@@ -4026,7 +4026,7 @@ block for `lease create`, and driver.md's [What it supports](driver.md#what-it-s
 | `conformance/lease-cli/test-plan-turn-ttl.ps1` | `--turn` and the TTL at D131's sizes: the main plan's 3-, 4- and 9-agent turns are `m` (the ready cases move to the project whose host is at `m`), the plan's `xl` turn is 29 agents (it was 17), and every result carries the tag of its count | `p1`, `p2`, `p4`, `p15` |
 | `conformance/lease-cli/test-board-plan.ps1` | A board lease and the same plan through `--plan` give the same size: the 12-agent plan is `m`, the 3-agent turn `m`, the 2-agent turn `s`, a plan `plan_too_large` with size `xl`, each size now asserted for both leases | `p1`, `p3`, `p4`, `p15` |
 | `conformance/lease-cli/test-plan-errors.ps1` | `plan_too_large` at the cap of 32 (32 fit, 33 do not), each such case tagged; the case of five turns of 21 agents is five turns of 29, since 21 is `l` now and the case asserts `xl` | `p2`, `p4` |
-| `conformance/lease-cli/test-help.ps1` | The help blocks of the doc against the program's, the two v0.12 parts still byte for byte, and D131's two parts, the `--size` row and the closing paragraph, byte for byte, one check each, with the old size lines asserted gone (the `$old` list is kept as history) | `p13` |
+| `conformance/lease-cli/test-help.ps1` | The help blocks of the doc against the program's, the two v0.12 parts still byte for byte, and D131's three parts, the `--size` row and the closing paragraph (`p13`) and the `--plan` row of ruling R7 (no plant: `p13` leaves that row as it is), byte for byte, one check each, with the old size lines and the `--plan` row's old second line asserted gone (the `$old` list is kept as history) | `p13` |
 | `conformance/lease-cli/test-unmet-sizes-place.ps1` | Z1 for `xs` on `c9g.large`; Z2's message and `xs --platform windows/arm64`; Z3 with `xs` placed at once on a held host at `s`, `m` and `l`; Z4x, a `c9g.large` host with a live `xs` lease refusing `s` and `m` | `p6`, `p8`, `p10`, `p11`, `p12`, `p14` |
 | `conformance/lease-cli/test-unmet-sizes-pending.ps1` | Z5 for a `c9g.large` host asked for `s` and an `s` host asked for `xs`; Z8 for `xs` on three types the map does not hold for `linux/arm64`, `c8a.large` among them; Z14 for a stored pending `xs` lease | `p10`, `p11`, `p12` |
 | `conformance/lease-cli/test-unmet-lease-platform-create.ps1` | LP1 for `xs` on `linux/amd64` (`c8a.large`), with the tags of the `s` cases of `linux/amd64` and `windows/amd64` | `p7`, `p9`, `p11`, `p12` |
@@ -4079,7 +4079,7 @@ counts are read case-sensitively from the gate's masked files.
 | File | Results | Exit |
 |---|---|---|
 | `test-board-plan.ps1` | 245 PASS, 0 FAIL, 0 SKIPPED | 0 |
-| `test-help.ps1` | 34 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-help.ps1` | 35 PASS, 0 FAIL, 0 SKIPPED | 0 |
 | `test-plan-errors.ps1` | 301 PASS, 0 FAIL, 0 SKIPPED | 0 |
 | `test-plan-sized-for.ps1` | 50 PASS, 0 FAIL, 0 SKIPPED | 0 |
 | `test-plan-sizes.ps1` | 40 PASS, 0 FAIL, 0 SKIPPED | 0 |

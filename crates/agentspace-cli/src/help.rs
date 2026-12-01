@@ -65,8 +65,8 @@ Options:
   --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16
                         vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
-                        subagents. Picks the smallest size that holds its busiest turn.
-                        Not with --size.
+                        subagents. Picks the smallest size that holds its busiest turn,
+                        and at least m from 3 agents. Not with --size.
   --board <id>          Read the plan from an epic on this localswim board, by its UUID.
                         Needs --epic. Only reads the board. Not with --plan or --size.
   --epic <ticket>       The epic's ticket number, as in 52. Its description holds the
