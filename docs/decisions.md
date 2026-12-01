@@ -6119,6 +6119,34 @@ load-bearing.
 - **The keeper's version, #0290 (T03), MUST take the threshold from the running turns' caps**
   rather than a fixed 2 hours.
 
+### D130. The keeper runs D122's backstop itself, as a bounded check between passes
+
+**Decided, architect, 2026-12-01, for v1.0-T03-S01 (#0297)**, on its spec writer's pins P0 to P11.
+It changes D56's and keeper.md's "the keeper never talks to AWS or a host" for this check alone,
+and carries D122 and D129 into the product. RFC 2119 keywords; the capitals are load-bearing.
+- **Where it runs (P0, option A):** a module of the keeper, `idle.rs`, run synchronously at the
+  guard's due points between passes, never inside a pass and never in a one-pass run. For this
+  check alone the keeper starts the operator, the lease CLI and ssh and reads their answers; it
+  still makes no AWS call or connection of its own. Every child is bounded and killed with its
+  tree. A gate keeps the slow reads to the last minutes before the deadline.
+- **Terry's input (P1):** a complete transcript line holding the exact bytes of the human-origin
+  mark, timed by its latest `timestamp`, read the same way on the laptop and on each running
+  Linux host (P2, through `status -Host` and the operator alias). A running host on another
+  platform reads as unreadable, so the check acts on nothing while one runs; a Windows remote is
+  carded for later.
+- **The deadline (P4):** `max(L + T, latest start + cap_hours of the running turns)`, with L the
+  latest input anywhere, T the setting (`-IdleSeconds`, 2 hours by default) and a running turn
+  any `vX.Y-Tnn` milestone inside its wall-clock window, read from copies of each project's
+  milestone file in the keeper's state folder. A release milestone never counts. A copy that
+  exists but cannot be read acts on nothing.
+- **A check (P6):** it warns once at the deadline less 15 minutes, and acts only once a warning
+  is at least that old with no newer input. It releases every live lease before `down -All`, and
+  any failed step logs its reason and acts on nothing that check. Its lines go to a new
+  `idle.log` in the keeper's state folder (P3), never guard.log, and carry no lease ID, alias or
+  path. The product pushes nothing; the keeper session relays the warning to Terry.
+- **`scripts\terry-idle.ps1` is retired at #0297's install**, once the installed keeper's first
+  idle line is seen (P10).
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
