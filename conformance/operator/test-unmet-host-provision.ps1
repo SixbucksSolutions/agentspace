@@ -186,7 +186,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     if ($begun.Count -eq 1 -and $begun[0].Rest -ne '') { $p.Add('The run begun line holds more than <time> run begun') }
     if (@($log.Lines | Where-Object { $_.Outcome -eq 'done' -and $_.Step -ne 'place' -and $_.Rest -ne '' }).Count -gt 0) { $p.Add('A done line holds text after its outcome, which only place done placed=<n> does') }
   }
-  Write-HpProblems "${sec}: the log holds one line per step in order, run begun, deploy, start, sync, bootstrap, record, place done placed=0, run done, each <time> <step> <outcome> in UTC, UTF-8 with no byte order mark and one LF each (its log)" $p
+  Write-HpProblems "${sec}: the log holds one line per step in order, run begun, deploy, start, sync, bootstrap, resync, record, place done placed=0, run done, each <time> <step> <outcome> in UTC, UTF-8 with no byte order mark and one LF each (its log)" $p
 
   $p = New-HpProblems
   if ($lines.Count -eq 0 -or $lines[0] -cne 'Provisioning the host of ''agentspace''...') { $p.Add('The first line of stderr is not Provisioning the host of ''agentspace''...') }

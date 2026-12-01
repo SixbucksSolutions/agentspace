@@ -506,8 +506,8 @@ function Test-SzPlace($C) {
 
     if ($C.Full) {
       $p = New-HpProblems
-      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { $dsc }) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap')
-      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, sync, the start again and bootstrap ($($calls.Count) calls)") }
+      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { $dsc }) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap') + @($dsc, $dsc) + $syncCalls
+      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, sync, the start again, bootstrap, then the start again and sync again, the resync ($($calls.Count) calls)") }
       foreach ($call in $calls) {
         $sn = Get-HpSnapshotText $s $call['n']
         $rc = if ($sn) { Get-HpRecordFromText $sn 'agentspace' } else { $null }
@@ -517,7 +517,7 @@ function Test-SzPlace($C) {
       if ($dc) { $rd = Get-HpRecordFromText (Get-HpSnapshotText $s $dc['n']) 'agentspace'; if ($null -eq $rd -or $rd.ContainsKey('instance_type')) { $p.Add('The record held a type while the stack''s type was changing') } }
       $lastLine = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
       if ($lastLine -like 'Sign in on this host*') { $p.Add('The sign-in line was printed for a host that was already ready') }
-      Write-HpProblems "resize: a resize on a ready host runs every step (deploy, start, sync, bootstrap, record, place), its record ready at every call, with no type while the stack's changes" $p
+      Write-HpProblems "resize: a resize on a ready host runs every step (deploy, start, sync, bootstrap, resync, record, place), its record ready at every call, with no type while the stack's changes" $p
     }
   }
 }
