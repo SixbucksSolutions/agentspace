@@ -636,7 +636,7 @@ requirement.**
   `agentspace: Unexpected answer from <service> <operation>: not JSON.`**, the form of FB-08's
   message.
 - **Inside the ProxyCommand the sign-in message MUST print exactly as above**, so that
-  `ssh agentspace`, `ssh <lease alias>` and the Claude desktop app show it, not a raw error, before
+  `ssh <lease alias>`, `ssh agentspace-project.<project>` and the Claude desktop app show it, not a raw error, before
   ssh's own `Connection closed by UNKNOWN port 65535`. **Every other AWS failure there prints the
   caller's message in place of the CLI's text**, which only `AGENTSPACE_DIAGNOSTIC` lets through
   ([What a caller sees](#what-a-caller-sees-d1-card-0087)). The rule above, `agentspace: ` and the
@@ -1159,7 +1159,7 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
 | `<checkout>\infra\local.parameters`, `KEY=VALUE` lines | `deploy` | `%USERPROFILE%\.agentspace\stack-parameters.json`, JSON written by a person (D40) |
 | `<checkout>\.build\localswim-linux-arm64` | `sync` | `%USERPROFILE%\.agentspace\operator\<hex>\localswim-<os>-<arch>`, in its own folder ([below](#the-operators-folder-one-per-command)), one build per platform present among the hosts the command syncs, so `localswim-linux-arm64` for a `linux/arm64` host as before v0.12 (architect, 2026-11-26, for v0.12-T01, pin P40) |
 | `<checkout>\.instance-id` | Every command but `ca`; the ProxyCommand | `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40) in v0.06; from v0.07, a member of each host's record in `%USERPROFILE%\.agentspace\hosts.json` (D45) |
-| A person's run of the checkout's `box\bootstrap.sh` over `ssh agentspace` | No operator command | Carried inside the operator program, built from the repository's `box\bootstrap.sh`, and sent to the host on an ssh's stdin by `bootstrap` (D46); it is never written to a file on the laptop |
+| A person's run of the checkout's `box\bootstrap.sh` over `ssh agentspace-project.<project>` | No operator command | Carried inside the operator program, built from the repository's `box\bootstrap.sh`, and sent to the host on an ssh's stdin by `bootstrap` (D46); it is never written to a file on the laptop |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256`, not in the checkout | `up`, `sync` | `%USERPROFILE%\.agentspace\localswim-pushed.json` (D40) |
 | `<checkout>`, the folder the CA MUST NOT be inside | `ca`, step 2 | Any git working tree: `ca` fails when the CA's folder, or any folder above it, holds an entry named `.git`, a folder or the file a git worktree has (D37). `<folder>` in that step's message is the working tree's folder. So a home folder that is itself a git working tree, as a repository of the user's own settings files makes it, refuses every CA under it |
 | `<checkout>\scripts\ssh-proxy.cmd`, beside the CLI's code | The lease CLI's default ProxyCommand line | `agentspace-ssh-proxy.exe`, beside `agentspace.exe` (D8) |
@@ -1433,7 +1433,7 @@ names](#a-hosts-platform-and-its-names)).
 | Its push stamp | `%USERPROFILE%\.agentspace\localswim-pushed.json`, unchanged (D55) | `%USERPROFILE%\.agentspace\hosts\<project>\localswim-pushed.json` (D50, D55) |
 | The parameters `deploy` passes | Updating the stack: `SshPublicKey` and every member of `stack-parameters.json` but `InstanceType`, and no `HostName`, no `CaPublicKey` and no `ImageId`, so its change set is empty (D39, D44; P5, architect, 2026-11-20, for v0.07-T01); `InstanceType` at its previous value, or `InstanceType=<type>` when `-InstanceType` is given (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P6). Creating it, from v1.0-T00 (dev lead, 2026-11-28, pin L3): the same parameters, then `HostName=<the box's stack>` and `ImageId=<image>` after the file's members, since the template's `HostName` has no default (D128), and `InstanceType=<type>` last only when `-InstanceType` is given | Creating the stack: `SubnetId` and `VpcId` from `stack-parameters.json`, `SshPublicKey`, `HostName=<stack>` and `CaPublicKey=<the CA's public key>`, then `ImageId=<image>` (pin L2), every other parameter at the template's default, but `InstanceType` when `-InstanceType` is given. Updating it: every parameter's previous value, but `InstanceType` when `-InstanceType` is given (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy)) |
 | What `deploy` records | The stack's `InstanceType` parameter, read back after the deploy, as the box's record's `instance_type` (D67, D71) | The same, in that host's record |
-| The `journalctl` hint in start-and-wait's deadline message | `ssh agentspace` | `ssh agentspace-host.<project>` |
+| The `journalctl` hint in start-and-wait's deadline message | None from v1.0-T05: the box's was `ssh` over its `agentspace` entry (D128) | `ssh agentspace-host.<project>` |
 
 **For a host that is not on `linux/arm64`, the right-hand column holds with that platform's names**
 (D91): its record is the one whose `project` and `platform` are the command's; its stack
@@ -3120,14 +3120,14 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
 
 | # | When | Program and arguments | The remote step MUST, on the box |
 |---|---|---|---|
-| 1 | Always | `ssh -o ClearAllForwardings=yes agentspace <remote command>` | Remove `<staging>` and everything in it. A folder that is not there is not an error. Exit 0 only when it is gone |
+| 1 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Remove `<staging>` and everything in it. A folder that is not there is not an error. Exit 0 only when it is gone |
 | 2 | Always | `scp -o ClearAllForwardings=yes -q -r <checkout>\box\system agentspace:<staging>` | Nothing: a copy |
 | 3 | Always | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.agentspace\ca\agentspace_ca.pub agentspace:<staging>/agentspace_ca.pub` | Nothing: a copy |
-| 4 | Always | `ssh -o ClearAllForwardings=yes agentspace <remote command>` | As root, never prompting: run the staged install, which MUST NOT need an execute bit, since a copy from Windows carries none (on today's box, the staged `install.sh` run by bash); then, only if it exited 0, remove `<staging>`. Exit with the install's status, or the removal's. The install finds its files beside itself, whatever the remote working folder |
-| 5 | `CLAUDE.md` exists | `ssh -o ClearAllForwardings=yes agentspace <remote command>` | As the login user, make sure the login user's `~/.claude` folder exists, creating its parents. A folder already there is not an error, and its mode is left as it is. A new folder gets the login user's default mode (its umask); no mode is required |
-| 6 | `CLAUDE.md` exists | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.claude\CLAUDE.md agentspace:.claude/CLAUDE.md` | Nothing: a copy, relative to the login user's home |
-| 7 | The CLI was built | `scp -o ClearAllForwardings=yes -q <checkout>\.build\localswim-linux-arm64 agentspace:/tmp/localswim` | Nothing: a copy to today's box's staging path |
-| 8 | The CLI was built | `ssh -o ClearAllForwardings=yes agentspace <remote command>` | As root, never prompting: install the staged binary at `/usr/local/lib/localswim/localswim`, owned by root, mode 0755, creating its folders, each owned by root and readable and searchable by every user (0755); then, only if that succeeded, remove the staged copy. Exit non-zero if either failed |
+| 4 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: run the staged install, which MUST NOT need an execute bit, since a copy from Windows carries none (on today's box, the staged `install.sh` run by bash); then, only if it exited 0, remove `<staging>`. Exit with the install's status, or the removal's. The install finds its files beside itself, whatever the remote working folder |
+| 5 | `CLAUDE.md` exists | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As the login user, make sure the login user's `~/.claude` folder exists, creating its parents. A folder already there is not an error, and its mode is left as it is. A new folder gets the login user's default mode (its umask); no mode is required |
+| 6 | `CLAUDE.md` exists | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.claude\CLAUDE.md <alias>:.claude/CLAUDE.md` | Nothing: a copy, relative to the login user's home |
+| 7 | The CLI was built | `scp -o ClearAllForwardings=yes -q <checkout>\.build\localswim-linux-arm64 <alias>:/tmp/localswim` | Nothing: a copy to today's box's staging path |
+| 8 | The CLI was built | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: install the staged binary at `/usr/local/lib/localswim/localswim`, owned by root, mode 0755, creating its folders, each owned by root and readable and searchable by every user (0755); then, only if that succeeded, remove the staged copy. Exit non-zero if either failed |
 | 9 | Always | The push's ssh ([What the laptop sends](#what-the-laptop-sends)) | [What the box does](#what-the-box-does) |
 
 - **`<remote command>` is one argument, the last**, quoted as [What the laptop
@@ -4350,7 +4350,7 @@ every command ([Command line](#command-line)).
    waits 10 seconds, and starts one ssh (B-23, A-30):
 
    ```
-   ssh -o ClearAllForwardings=yes agentspace <remote command>
+   ssh -o ClearAllForwardings=yes <alias> <remote command>
    ```
 
    with `agentspace` the host's alias, as in [sync's calls](#sync), and
@@ -5261,7 +5261,7 @@ its launch time (D61's change, #0163).
 
 ## The ProxyCommand
 
-**The ProxyCommand is what makes `ssh agentspace`, `ssh <lease alias>` and
+**The ProxyCommand is what makes `ssh <lease alias>`, `ssh agentspace-project.<project>` and
 `ssh agentspace-host.<project>` start a host and reach it with no inbound port.** ssh runs it in
 place of a TCP connection, and talks SSH over its stdin and stdout. D9 makes this path the EC2
 driver's. **Which host it reaches is decided by its argument**, as [From the
@@ -6650,7 +6650,7 @@ only when it is missing, so that a second run is safe:
 
 Rust is installed and not promised: the `agent-linux` profile's promise does not change
 ([lease-api.md, Profiles](lease-api.md#profiles); D46). Until v0.07 a person ran the script once
-per instance over `ssh agentspace`, and no operator command ran it. The patch run's tools step
+per instance over the box's `agentspace` entry, and no operator command ran it. The patch run's tools step
 reports, and continues, when the toolchain is missing. **What the script runs to install each is
 its own** (D28); the template story of v0.07 (E0.07-T01-S05) adds Rust and gcc to it.
 
