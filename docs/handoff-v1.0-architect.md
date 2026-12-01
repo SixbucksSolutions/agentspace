@@ -51,7 +51,11 @@ runs; Blocked, Needs Terry and In Progress; Bot can move a card out of Backlog; 
 follows a subagent's shell folder; times only from a command; a turn's dev lead may use its whole
 budget (D129).
 
-**T04 at the close:** see the line below, written when the shutdown came.
+**T04 at the close:** #0306 merged as PR #216 (f2744fb) at 4:26am on 2026-12-01, after Terry let it
+run past its cap ("give it until 6am"); it is in Ready For Review. Its record is
+docs/runs/v1.0-t04.md. So step 2 above starts with the keeper's install of `main` at f2744fb or
+later. #0308 (T05) carries three items found during T04: README's `ssh agentspace` examples,
+the "without a host" test names, and the keeper's leftover board-holder.json with no registry.
 
 ## Start here
 
