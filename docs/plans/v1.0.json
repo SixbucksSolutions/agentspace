@@ -36,7 +36,7 @@
   {"name":"gate writer","model":"Sonnet","effort":"high"},
   {"name":"runner","model":"Sonnet","effort":"medium","after":["tagger","gate writer"]},
   {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]}]},
-{"name":"T03","budget_minutes":210,"stories":[
+{"name":"T03","budget_minutes":360,"stories":[
  {"name":"E1.0-T03-S01","subagents":[
   {"name":"spec writer","model":"Opus","effort":"high"},
   {"name":"implementer","model":"Opus","effort":"high","after":["spec writer"]},
@@ -49,7 +49,7 @@
   {"name":"conformance writer","model":"Sonnet","effort":"high","after":["design writer"]},
   {"name":"runner","model":"Sonnet","effort":"medium","after":["implementer","conformance writer"]},
   {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]}]},
-{"name":"T04","budget_minutes":180,"stories":[
+{"name":"T04","budget_minutes":690,"stories":[
  {"name":"E1.0-T04-S01","subagents":[
   {"name":"implementer","model":"Opus","effort":"high"},
   {"name":"conformance writer","model":"Sonnet","effort":"high","after":["implementer"]},
