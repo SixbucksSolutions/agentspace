@@ -1077,19 +1077,19 @@ fn plan_a() -> Value {
     ]})
 }
 
-/// Each turn of `plan_a`: its name, the size its agents get, its agents at once and its TTL in
-/// seconds, as lease-api.md's TTL table gives them (ceil(budget * 3 / 2) minutes, or 8 hours).
+/// Each turn of `plan_a`: its name, the size its agents get (D131), its agents at once and its TTL
+/// in seconds, as lease-api.md's TTL table gives them (ceil(budget * 3 / 2) minutes, or 8 hours).
 const TURNS_A: [(&str, &str, u64, u64); 6] = [
     ("T01", "m", 5, 16_200),
-    ("T02", "l", 10, 4_080),
+    ("T02", "m", 10, 4_080),
     ("T03", "s", 2, 28_800),
-    ("T04", "s", 3, 120),
+    ("T04", "m", 3, 120),
     ("T05", "s", 2, 86_400),
     ("T06", "s", 2, 300),
 ];
 
 /// The busiest turn of `plan_a`.
-const BUSIEST_A: (&str, &str, u64, u64) = ("T02", "l", 10, 4_080);
+const BUSIEST_A: (&str, &str, u64, u64) = ("T02", "m", 10, 4_080);
 
 fn compact(plan: &Value) -> String {
     serde_json::to_string(plan).expect("A plan can be written")
@@ -1671,7 +1671,7 @@ fn a_too_large_turn_is_plan_too_large_with_the_message_of_how_it_was_asked_for()
     ] {
         let doc = ran.lease_doc();
         assert_eq!(doc["state"], "ready", "{src}");
-        assert_eq!(doc["size"], "s", "{src}");
+        assert_eq!(doc["size"], "m", "{src}");
         assert_eq!(
             doc["sized_for"],
             json!({"plan": "big", "turn": "T1", "agents": 3}),
@@ -1680,7 +1680,7 @@ fn a_too_large_turn_is_plan_too_large_with_the_message_of_how_it_was_asked_for()
         assert_eq!(doc["ttl_seconds"], 28_800, "{src}");
     }
     assert!(
-        rig.place_calls().iter().all(|c| placed(c).0 == "s"),
+        rig.place_calls().iter().all(|c| placed(c).0 == "m"),
         "No driver is asked to place a plan_too_large lease"
     );
 }
@@ -5329,7 +5329,7 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
             .script_place(Ok(agentspace_driver_api::Placed::Unsatisfiable {
                 reasons: vec![fake_driver::reason(
                     "unsupported_size",
-                    "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.",
+                    "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
                 )],
             }));
         lab.run(&["lease", "create", "--project", "swim", "--size", "xxl"])

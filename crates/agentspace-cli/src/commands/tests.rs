@@ -277,7 +277,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         "unsatisfiable" => {
             r.reasons = Some(vec![agentspace_state::Reason {
                 code: "unsupported_size".to_owned(),
-                message: "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."
+                message: "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
                     .to_owned(),
             }]);
         }
@@ -631,7 +631,7 @@ fn create_records_an_unsatisfiable_lease_with_its_reasons() {
     fake.placed = Placed::Unsatisfiable {
         reasons: vec![Reason {
             code: "unsupported_size",
-            message: "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.".to_owned(),
+            message: "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.".to_owned(),
         }],
     };
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];

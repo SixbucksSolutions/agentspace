@@ -20,7 +20,8 @@ use crate::{LeaseError, ParsedCommand, Sub};
 const BOARD: &str = "0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f";
 
 /// Three turns: `T01` of 3 agents and 180 minutes, `T02`, the busiest, of 6 agents and 45 minutes,
-/// and `T03` of 2 agents and no budget.
+/// and `T03` of 2 agents and no budget. Their sizes are `m`, `m` and `s` (D131: 3 or more get at
+/// least `m`).
 const PLAN_3: &str = r#"{"name":"v9.99","turns":[
   {"name":"T01","budget_minutes":180,"stories":[{"name":"S01","subagents":[
     {"name":"a","model":"Opus","effort":"high"},{"name":"b","model":"Opus","effort":"high"}]}]},
@@ -233,7 +234,7 @@ fn a_lease_with_no_plan_records_neither_plan_nor_plan_source() {
 fn the_ttl_is_the_lease_turns_budget_and_half_again_or_the_default_without_one() {
     for (turn, size, ttl) in [
         (None, "m", 4080),
-        (Some("T01"), "s", 16200),
+        (Some("T01"), "m", 16200),
         (Some("T02"), "m", 4080),
         (Some("T03"), "s", 28800),
     ] {
@@ -283,7 +284,7 @@ fn turn_on_a_plan_file_sizes_for_that_turn_and_gives_its_ttl() {
         &fake(&log),
         &unused,
     ));
-    assert_eq!(d["size"], "s");
+    assert_eq!(d["size"], "m");
     assert_eq!(d["ttl_seconds"], 16200);
     assert_eq!(
         d["sized_for"],

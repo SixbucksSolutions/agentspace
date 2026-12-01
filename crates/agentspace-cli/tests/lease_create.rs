@@ -199,6 +199,56 @@ fn create_prints_what_the_driver_answers_and_not_what_it_computes() {
 }
 
 #[test]
+fn create_size_xs_asks_the_driver_for_xs_and_records_it() {
+    // D131: xs is additive to contract v2 (`size` is a pattern), so the CLI passes it through as any
+    // other well-formed size; the driver alone says whether it can be met.
+    let (mut lab, h) = Lab::with_fake();
+    lab.script_ids(&[ID1]);
+    let doc = lab
+        .run(&["lease", "create", "--project", "swim", "--size", "XS"])
+        .lease_doc();
+    assert_eq!(
+        h.calls(),
+        [place_call(
+            ID1,
+            "swim",
+            "linux/arm64",
+            "agent-linux",
+            "xs",
+            28800
+        )]
+    );
+    assert_eq!(doc["size"], "xs");
+    assert_eq!(lab.records()[0]["size"], "xs");
+}
+
+#[test]
+fn create_size_xs_on_windows_amd64_records_the_drivers_unsupported_size() {
+    let (mut lab, h) = Lab::with_fake();
+    lab.script_ids(&[ID1]);
+    let message = "Size 'xs' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.";
+    h.script_place(Ok(Placed::Unsatisfiable {
+        reasons: vec![reason("unsupported_size", message)],
+    }));
+    let doc = lab
+        .run(&[
+            "lease",
+            "create",
+            "--project",
+            "swim",
+            "--platform",
+            "windows/amd64",
+            "--size",
+            "xs",
+        ])
+        .lease_doc();
+    assert_eq!(
+        doc["reasons"],
+        json!([{"code": "unsupported_size", "message": message}])
+    );
+}
+
+#[test]
 fn create_records_a_pending_lease() {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
@@ -230,7 +280,7 @@ fn create_records_an_unsatisfiable_lease_with_exit_0() {
         ),
         reason(
             "unsupported_size",
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.",
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
         ),
     ];
     h.script_place(Ok(Placed::Unsatisfiable { reasons }));
@@ -250,7 +300,7 @@ fn create_records_an_unsatisfiable_lease_with_exit_0() {
         "profile": "agent-linux", "size": "xxl", "ttl_seconds": 28800, "created_at": fmt_time(NOW),
         "reasons": [
             {"code": "unsupported_platform", "message": "Platform 'windows/arm64' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."},
-            {"code": "unsupported_size", "message": "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."},
+            {"code": "unsupported_size", "message": "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."},
         ],
     });
     assert_eq!(doc, want);

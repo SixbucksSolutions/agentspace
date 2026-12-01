@@ -1437,6 +1437,72 @@ mod tests {
         );
     }
 
+    // ---- v1.0: xs, a resident lease's size (D131) --------------------------------------------
+
+    #[test]
+    fn xs_on_a_c9g_large_host_is_ready_at_once() {
+        // Row 3: exactly, whatever holds the host.
+        assert_eq!(decide("xs", Some("c9g.large"), &[]), OnReady::Ready);
+    }
+
+    #[test]
+    fn xs_on_a_held_s_or_larger_host_is_placed_at_once() {
+        // Row 4: a resize between classes is a resize like any other (D66, D68), so a larger M type
+        // meets xs, and a host another live lease holds takes it at once.
+        for have in ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"] {
+            assert_eq!(
+                decide("xs", Some(have), &[holding("p")]),
+                OnReady::Ready,
+                "{have}"
+            );
+        }
+    }
+
+    #[test]
+    fn xs_on_an_s_or_larger_host_nothing_holds_is_pending_for_a_resize_down() {
+        // Row 6: larger, and nothing holds the host.
+        assert_eq!(decide("xs", Some("m9g.large"), &[]), OnReady::Pending);
+    }
+
+    #[test]
+    fn xs_on_a_host_of_a_type_outside_the_map_is_pending() {
+        // Row 2: a T class type, an older generation, or another column's type.
+        for have in ["t4g.medium", "c8g.large", "c8a.large"] {
+            assert_eq!(
+                decide("xs", Some(have), &[holding("p")]),
+                OnReady::Pending,
+                "{have}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_c9g_large_host_another_lease_holds_refuses_s() {
+        // Row 5: a c9g.large host does not meet s.
+        assert_eq!(
+            decide("s", Some("c9g.large"), &[holding("p")]),
+            OnReady::Refused
+        );
+    }
+
+    #[test]
+    fn a_c9g_large_host_nothing_holds_is_pending_for_s_and_resizes_to_m9g_large() {
+        // Row 6, then the run's target: the largest pending size's type.
+        assert_eq!(decide("s", Some("c9g.large"), &[]), OnReady::Pending);
+        let pending = [waiting("p", "s")];
+        assert_eq!(
+            resize_target_keyed(&pending, &HostKey::linux_arm64("p")),
+            Some("m9g.large")
+        );
+    }
+
+    #[test]
+    fn a_pending_xs_lease_holds_every_new_lease_pending() {
+        // Row 1 counts an xs lease a run would place, as any other size.
+        let leases = [holding("p"), waiting("p", "xs")];
+        assert_eq!(decide("m", Some("m9g.xlarge"), &leases), OnReady::Pending);
+    }
+
     /// Makes the CA in the fixture's throwaway home with the operator's own `ca`, run in process,
     /// as the integration tests do: the context names the throwaway home and a made-up user and
     /// computer, and nothing of the real profile.

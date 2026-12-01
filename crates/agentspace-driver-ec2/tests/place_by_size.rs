@@ -22,9 +22,16 @@ use std::time::{Duration, Instant};
 
 const PROJECT: &str = "agentspace";
 
-/// D65's four sizes, smallest first, and each one's type (driver.md, Sizes and instance types).
-const SIZES: [&str; 4] = ["s", "m", "l", "xl"];
-const TYPES: [&str; 4] = ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"];
+/// D65's four sizes and D131's xs, smallest first, and each one's `linux/arm64` type (driver.md,
+/// Sizes and instance types). A resize between classes, c9g to m9g, is a resize like any other.
+const SIZES: [&str; 5] = ["xs", "s", "m", "l", "xl"];
+const TYPES: [&str; 5] = [
+    "c9g.large",
+    "m9g.large",
+    "m9g.xlarge",
+    "m9g.2xlarge",
+    "m9g.4xlarge",
+];
 
 /// A home with a CA and the operator program installed, and a fake start that looks at the home
 /// when it is made.
@@ -288,7 +295,7 @@ fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live
             }
         }
     }
-    assert_eq!(n, 32);
+    assert_eq!(n, 50);
 }
 
 #[test]
@@ -937,7 +944,7 @@ fn an_unsupported_size_is_answered_without_reading_the_registry_or_the_lease_sta
             assert_eq!(reasons[0].code, "unsupported_size");
             assert_eq!(
                 reasons[0].message,
-                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
             );
         }
         other => panic!("Expected unsatisfiable: {other:?}"),

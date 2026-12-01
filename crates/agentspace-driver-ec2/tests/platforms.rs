@@ -121,7 +121,7 @@ fn an_unsupported_platform_with_an_unsupported_profile_and_size_lists_all_three_
     );
     assert_eq!(
         reasons[2].message,
-        "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."
+        "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
     );
 }
 
@@ -180,10 +180,25 @@ fn the_size_is_judged_on_its_own_on_every_platform() {
         let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, platform, "xxl"));
         assert_eq!(codes(&reasons), ["unsupported_size"], "{platform}");
         assert_eq!(
-            reasons[0].message, "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.",
+            reasons[0].message,
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
             "{platform}"
         );
     }
+}
+
+#[test]
+fn xs_on_windows_amd64_is_unsupported_size_alone() {
+    // D131: windows/amd64 takes no xs; its own profile, so the size is the one reason.
+    let (fx, detach) = world();
+    let d = fx.driver_with(&detach);
+    let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, WIN, "xs"));
+    assert_eq!(codes(&reasons), ["unsupported_size"]);
+    assert_eq!(
+        reasons[0].message,
+        "Size 'xs' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+    );
+    assert_eq!(detach.count(), 0);
 }
 
 #[test]
@@ -649,16 +664,32 @@ fn the_m8a_column_places_by_the_hosts_type_on_both_amd64_platforms() {
 fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     // The map, shown through place: on the host `ready` at the type of size S, a default lease of
     // size S is `ready` at once (row 3), on each of the three columns.
-    let columns: [(&str, [&str; 4]); 3] = [
+    // From v1.0, xs on the two Linux columns too (D131); windows/amd64 has no xs.
+    let columns: [(&str, &[(&str, &str)]); 3] = [
         (
             ARM,
-            ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"],
+            &[
+                ("xs", "c9g.large"),
+                ("s", "m9g.large"),
+                ("m", "m9g.xlarge"),
+                ("l", "m9g.2xlarge"),
+                ("xl", "m9g.4xlarge"),
+            ],
         ),
-        (AMD, [U_S, U_M, U_L, U_XL]),
-        (WIN, [U_S, U_M, U_L, U_XL]),
+        (
+            AMD,
+            &[
+                ("xs", "c8a.large"),
+                ("s", U_S),
+                ("m", U_M),
+                ("l", U_L),
+                ("xl", U_XL),
+            ],
+        ),
+        (WIN, &[("s", U_S), ("m", U_M), ("l", U_L), ("xl", U_XL)]),
     ];
-    for (platform, types) in columns {
-        for (size, instance_type) in ["s", "m", "l", "xl"].into_iter().zip(types) {
+    for (platform, pairs) in columns {
+        for &(size, instance_type) in pairs {
             let (fx, detach) = world();
             fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
             fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(instance_type)]);
@@ -679,6 +710,92 @@ fn the_arm64_type_does_not_serve_an_amd64_size_and_the_amd64_type_does_not_serve
     let got = fx.place_default_on(&d, PROJECT, ID, ARM, "m");
     assert!(matches!(got, Ok(Placed::Pending)), "{got:?}");
     assert_eq!(detach.only().args, run_args(PROJECT, ARM));
+}
+
+// ---- xs, a resident lease's size (D131) ------------------------------------------------------------------------
+
+#[test]
+fn xs_is_ready_at_once_on_a_c9g_large_host() {
+    let (fx, detach) = world();
+    fx.write_project_entries(&[PE::approving(PROJECT, &[ARM])]);
+    fx.write_hosts(&[H::ready(PROJECT).typed("c9g.large")]);
+    let d = fx.driver_with(&detach);
+    let got = fx.place_default_on(&d, PROJECT, ID, ARM, "xs");
+    assert_ready_on(&fx, got, ID, ARM);
+    assert_eq!(detach.count(), 0);
+}
+
+#[test]
+fn xs_is_ready_at_once_on_a_c8a_large_host() {
+    let (fx, detach) = world();
+    fx.write_project_entries(&[PE::approving(PROJECT, &[AMD])]);
+    fx.write_hosts(&[H::ready(PROJECT).on(AMD).typed("c8a.large")]);
+    let d = fx.driver_with(&detach);
+    let got = fx.place_default_on(&d, PROJECT, ID, AMD, "xs");
+    assert_ready_on(&fx, got, ID, AMD);
+    assert_eq!(detach.count(), 0);
+}
+
+#[test]
+fn xs_is_pending_with_a_run_on_a_host_of_a_type_outside_the_map() {
+    // Row 2: T class, an older generation and the other column's xs type all meet no size.
+    for (platform, ty) in [
+        (ARM, "t4g.medium"),
+        (ARM, "c8g.large"),
+        (ARM, "c8a.large"),
+        (AMD, "t3a.medium"),
+        (AMD, "c9g.large"),
+    ] {
+        let (fx, detach) = world();
+        fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD])]);
+        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(ty)]);
+        let d = fx.driver_with(&detach);
+        let got = fx.place_default_on(&d, PROJECT, ID, platform, "xs");
+        assert!(
+            matches!(got, Ok(Placed::Pending)),
+            "{platform} {ty}: {got:?}"
+        );
+        assert_eq!(detach.only().args, run_args(PROJECT, platform), "{ty}");
+    }
+}
+
+#[test]
+fn xs_is_placed_at_once_on_a_held_s_or_larger_host() {
+    // Row 4: a resize between classes is a resize like any other (D66, D68).
+    let (fx, detach) = world();
+    fx.write_project_entries(&[PE::approving(PROJECT, &[AMD])]);
+    fx.write_hosts(&[H::ready(PROJECT).on(AMD).typed(U_M)]);
+    fx.write_leases(&[L::ready(&id_n(7), PROJECT).on(AMD)]);
+    let d = fx.driver_with(&detach);
+    let got = fx.place_default_on(&d, PROJECT, ID, AMD, "xs");
+    assert_ready_on(&fx, got, ID, AMD);
+    assert_eq!(detach.count(), 0);
+}
+
+#[test]
+fn s_on_a_c8a_large_host_nothing_holds_is_pending_with_a_run() {
+    // Row 6: a c8a.large host does not meet s, and resizes for it.
+    let (fx, detach) = world();
+    fx.write_project_entries(&[PE::approving(PROJECT, &[AMD])]);
+    fx.write_hosts(&[H::ready(PROJECT).on(AMD).typed("c8a.large")]);
+    let d = fx.driver_with(&detach);
+    let got = fx.place_default_on(&d, PROJECT, ID, AMD, "s");
+    assert!(matches!(got, Ok(Placed::Pending)), "{got:?}");
+    assert_eq!(detach.only().args, run_args(PROJECT, AMD));
+}
+
+#[test]
+fn s_on_a_held_c9g_large_host_is_no_capacity() {
+    // Row 5: smaller, and another live ready lease holds the host.
+    let (fx, detach) = world();
+    fx.write_project_entries(&[PE::approving(PROJECT, &[ARM])]);
+    fx.write_hosts(&[H::ready(PROJECT).typed("c9g.large")]);
+    fx.write_leases(&[L::ready(&id_n(7), PROJECT)]);
+    let d = fx.driver_with(&detach);
+    let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, ARM, "s"));
+    assert_eq!(codes(&reasons), ["no_capacity"]);
+    assert_eq!(reasons[0].message, no_capacity_at_size(PROJECT, "s"));
+    assert_eq!(detach.count(), 0);
 }
 
 // ---- A resize counts the project's leases on one platform alone ------------------------------------------------

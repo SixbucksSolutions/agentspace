@@ -10,6 +10,6 @@
   "reasons": [
     { "code": "unsupported_platform", "message": "Platform 'windows/arm64' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64." },
     { "code": "unsupported_profile", "message": "Profile 'agent-linux@2' is not supported on platform 'windows/arm64'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only." },
-    { "code": "unsupported_size", "message": "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl." }
+    { "code": "unsupported_size", "message": "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64." }
   ]
 }

@@ -139,7 +139,7 @@ impl Rec {
         r.size = "xxl".to_string();
         r.reasons = vec![(
             "unsupported_size".to_string(),
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.".to_string(),
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.".to_string(),
         )];
         r
     }

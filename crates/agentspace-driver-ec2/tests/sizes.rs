@@ -1,7 +1,7 @@
-//! The EC2 driver's four sizes, the map from a size to an instance type, `meets`, `resize_target`
+//! The EC2 driver's five sizes, the map from a size to an instance type, `meets`, `resize_target`
 //! and the `unsupported_size` reason (docs/driver.md, "Sizes and instance types", "What it
-//! supports" and "The driver's name"; docs/lease-api.md, "Size"; docs/decisions.md, D65 and D71;
-//! E0.09-T02-S02, #0201).
+//! supports" and "The driver's name"; docs/lease-api.md, "Size"; docs/decisions.md, D65, D71 and
+//! D131; E0.09-T02-S02, #0201; E1.0-T03-S02, #0301).
 //!
 //! RFC 2119 keywords in these comments, and the capitals are load-bearing. The map's tests touch no
 //! file. The reasons' tests place through the `Driver` trait over a throwaway home and a fake
@@ -14,8 +14,14 @@ use agentspace_state::Record;
 /// The driver's name, which the CLI stores with every lease it places (driver.md, The driver's name).
 const DRIVER: &str = "ec2";
 
-/// The four types, smallest first, as driver.md's table gives them.
-const TYPES: [&str; 4] = ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"];
+/// The five `linux/arm64` types, smallest first, as driver.md's table gives them (D131).
+const TYPES: [&str; 5] = [
+    "c9g.large",
+    "m9g.large",
+    "m9g.xlarge",
+    "m9g.2xlarge",
+    "m9g.4xlarge",
+];
 
 fn record(state: &str, project: &str, driver: Option<&str>, size: &str) -> Record {
     Record {
@@ -53,17 +59,18 @@ fn the_name_these_tests_select_by_is_the_drivers_own() {
 // ---- SIZES ---------------------------------------------------------------------------------------
 
 #[test]
-fn sizes_is_s_m_l_and_xl_in_that_order() {
-    // driver.md, Sizes and instance types: `SIZES` is `["s", "m", "l", "xl"]`, smallest first.
-    assert_eq!(SIZES, ["s", "m", "l", "xl"]);
-    assert_eq!(SIZES.len(), 4);
+fn sizes_is_xs_s_m_l_and_xl_in_that_order() {
+    // D131: `SIZES` is `["xs", "s", "m", "l", "xl"]`, smallest first, xs first.
+    assert_eq!(SIZES, ["xs", "s", "m", "l", "xl"]);
+    assert_eq!(SIZES.len(), 5);
 }
 
 // ---- instance_type_for ---------------------------------------------------------------------------
 
 #[test]
 fn each_size_has_its_type() {
-    // driver.md's table, and D65.
+    // driver.md's table, D65 and D131.
+    assert_eq!(instance_type_for("xs"), Some("c9g.large"));
     assert_eq!(instance_type_for("s"), Some("m9g.large"));
     assert_eq!(instance_type_for("m"), Some("m9g.xlarge"));
     assert_eq!(instance_type_for("l"), Some("m9g.2xlarge"));
@@ -98,7 +105,9 @@ fn a_size_outside_sizes_has_no_type() {
         "",
         " ",
         "xl\n",
-        "xs",
+        "XS",
+        " xs",
+        "xxs",
         "2xl",
         "m9g.xlarge",
     ] {
@@ -111,21 +120,33 @@ fn a_size_outside_sizes_has_no_type() {
 #[test]
 fn meets_for_every_type_and_size_is_the_truth_table() {
     // driver.md: true when the type is one the map holds, the size is in SIZES, and the type's size
-    // is at or after that size's place. Each row is one type, over the sizes s, m, l, xl.
-    let table: [(&str, [bool; 4]); 4] = [
-        ("m9g.large", [true, false, false, false]),
-        ("m9g.xlarge", [true, true, false, false]),
-        ("m9g.2xlarge", [true, true, true, false]),
-        ("m9g.4xlarge", [true, true, true, true]),
+    // is at or after that size's place. Each row is one type, over the sizes xs, s, m, l, xl.
+    let table: [(&str, [bool; 5]); 5] = [
+        ("c9g.large", [true, false, false, false, false]),
+        ("m9g.large", [true, true, false, false, false]),
+        ("m9g.xlarge", [true, true, true, false, false]),
+        ("m9g.2xlarge", [true, true, true, true, false]),
+        ("m9g.4xlarge", [true, true, true, true, true]),
     ];
     let mut cases = 0;
     for (ty, row) in table {
-        for (size, want) in ["s", "m", "l", "xl"].into_iter().zip(row) {
+        for (size, want) in ["xs", "s", "m", "l", "xl"].into_iter().zip(row) {
             assert_eq!(meets(ty, size), want, "meets({ty:?}, {size:?})");
             cases += 1;
         }
     }
-    assert_eq!(cases, 16);
+    assert_eq!(cases, 25);
+}
+
+#[test]
+fn a_c9g_large_host_does_not_meet_s() {
+    // D131: a resize between classes is a resize like any other, so s needs m9g.large.
+    assert!(!meets("c9g.large", "s"));
+}
+
+#[test]
+fn an_s_host_meets_xs() {
+    assert!(meets("m9g.large", "xs"));
 }
 
 #[test]
@@ -355,7 +376,9 @@ mod reasons {
     /// The message of `unsupported_size` for `size`, byte for byte (driver.md, What it supports;
     /// lease-api.md, Fields).
     fn message(size: &str) -> String {
-        format!("Size '{size}' is not supported; v0 supports sizes s, m, l and xl.")
+        format!(
+            "Size '{size}' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+        )
     }
 
     /// A home with a CA and the operator installed, and a fake start that records each start.
@@ -387,7 +410,37 @@ mod reasons {
     }
 
     #[test]
-    fn s_m_l_and_xl_are_each_supported_so_none_gives_unsupported_size() {
+    fn xs_on_windows_amd64_gives_unsupported_size_with_the_one_message() {
+        // D131: windows/amd64 takes no xs, and answers before it reads any file.
+        let (fx, detach) = world();
+        let reasons = unsatisfiable(
+            &fx,
+            &detach,
+            "swimcoach",
+            "windows/amd64",
+            "agent-windows",
+            "xs",
+        );
+        assert_eq!(
+            reasons,
+            [(
+                "unsupported_size".to_string(),
+                "Size 'xs' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.".to_string()
+            )]
+        );
+        assert_eq!(detach.count(), 0);
+    }
+
+    #[test]
+    fn xs_on_linux_amd64_is_supported_so_it_gives_no_unsupported_size() {
+        let (fx, detach) = world();
+        let reasons = unsatisfiable(&fx, &detach, "unlisted", "linux/amd64", "agent-linux", "xs");
+        let codes: Vec<&str> = reasons.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(codes, ["no_capacity"]);
+    }
+
+    #[test]
+    fn xs_s_m_l_and_xl_are_each_supported_so_none_gives_unsupported_size() {
         // A project that is not listed has no host: the one reason is `no_capacity`, which reads no
         // file and starts nothing, and `unsupported_size` is in no answer.
         let (fx, detach) = world();
@@ -402,7 +455,7 @@ mod reasons {
 
     #[test]
     fn xxl_gives_unsupported_size_with_the_specs_message_byte_for_byte() {
-        // driver.md: "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."
+        // driver.md: "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
         let (fx, detach) = world();
         let reasons = unsatisfiable(
             &fx,
@@ -416,7 +469,7 @@ mod reasons {
             reasons,
             [(
                 "unsupported_size".to_string(),
-                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.".to_string()
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.".to_string()
             )]
         );
         assert_eq!(message("xxl").as_bytes(), reasons[0].1.as_bytes());

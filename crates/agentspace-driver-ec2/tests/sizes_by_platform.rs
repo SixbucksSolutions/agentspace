@@ -12,15 +12,31 @@ use agentspace_driver_ec2::{
 use agentspace_hosts::HostKey;
 use agentspace_state::Record;
 
+/// The types for `s`, `m`, `l` and `xl`, in that order.
 const M9G: [&str; 4] = ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"];
 const M8A: [&str; 4] = ["m8a.large", "m8a.xlarge", "m8a.2xlarge", "m8a.4xlarge"];
 
-/// Each platform the table has a column for, with its column.
-const COLUMNS: [(&str, [&str; 4]); 3] = [
-    ("linux/arm64", M9G),
-    ("linux/amd64", M8A),
-    ("windows/amd64", M8A),
+/// The sizes `s` to `xl`, the places 1 to 4 of `SIZES` (D131: `xs` is place 0).
+const S_TO_XL: [&str; 4] = ["s", "m", "l", "xl"];
+
+/// Each platform the table has a column for, with its type for `xs`, none on `windows/amd64`
+/// (D131), and its types for `s` to `xl`.
+const COLUMNS: [(&str, Option<&str>, [&str; 4]); 3] = [
+    ("linux/arm64", Some("c9g.large"), M9G),
+    ("linux/amd64", Some("c8a.large"), M8A),
+    ("windows/amd64", None, M8A),
 ];
+
+/// A platform's whole column, in `SIZES`'s order: its `xs` type, then `s` to `xl`.
+fn whole(xs: Option<&'static str>, types: [&'static str; 4]) -> [Option<&'static str>; 5] {
+    [
+        xs,
+        Some(types[0]),
+        Some(types[1]),
+        Some(types[2]),
+        Some(types[3]),
+    ]
+}
 
 fn record(state: &str, project: &str, platform: &str, driver: Option<&str>, size: &str) -> Record {
     Record {
@@ -51,18 +67,55 @@ fn pending_on(project: &str, platform: &str, size: &str) -> Record {
 
 #[test]
 fn instance_type_on_gives_each_platforms_column() {
-    for (platform, types) in COLUMNS {
-        for (size, want) in SIZES.into_iter().zip(types) {
-            assert_eq!(
-                instance_type_on(platform, size),
-                Some(want),
-                "{platform} {size}"
-            );
+    assert_eq!(SIZES, ["xs", "s", "m", "l", "xl"]);
+    for (platform, xs, types) in COLUMNS {
+        for (size, want) in SIZES.into_iter().zip(whole(xs, types)) {
+            assert_eq!(instance_type_on(platform, size), want, "{platform} {size}");
         }
     }
     // The spec's own example.
     assert_eq!(instance_type_on("windows/amd64", "l"), Some("m8a.2xlarge"));
     assert_eq!(instance_type_on("linux/amd64", "s"), Some("m8a.large"));
+}
+
+#[test]
+fn xs_is_c9g_large_on_linux_arm64() {
+    assert_eq!(instance_type_on("linux/arm64", "xs"), Some("c9g.large"));
+}
+
+#[test]
+fn xs_is_c8a_large_on_linux_amd64() {
+    assert_eq!(instance_type_on("linux/amd64", "xs"), Some("c8a.large"));
+}
+
+#[test]
+fn xs_has_no_type_on_windows_amd64() {
+    assert_eq!(instance_type_on("windows/amd64", "xs"), None);
+}
+
+#[test]
+fn a_c8a_large_host_meets_xs_and_not_s() {
+    assert!(meets_on("linux/amd64", "c8a.large", "xs"));
+    assert!(!meets_on("linux/amd64", "c8a.large", "s"));
+}
+
+#[test]
+fn no_windows_type_meets_xs() {
+    for ty in M8A.into_iter().chain(["c8a.large"]) {
+        assert!(!meets_on("windows/amd64", ty, "xs"), "{ty}");
+    }
+}
+
+#[test]
+fn a_pending_xs_lease_sets_its_hosts_xs_type_and_none_on_windows() {
+    for (platform, xs, _) in COLUMNS {
+        let one = [pending_on("p", platform, "xs")];
+        assert_eq!(
+            resize_target_keyed(&one, &HostKey::new("p", platform)),
+            xs,
+            "{platform}"
+        );
+    }
 }
 
 #[test]
@@ -86,8 +139,8 @@ fn instance_type_on_gives_none_for_a_platform_with_no_column() {
 
 #[test]
 fn instance_type_on_gives_none_for_a_size_outside_sizes_on_every_column() {
-    for size in ["xxl", "XL", " m", "m ", "", "2xl"] {
-        for (platform, _) in COLUMNS {
+    for size in ["xxl", "XL", " m", "m ", "", "2xl", "XS", "xxs"] {
+        for (platform, _, _) in COLUMNS {
             assert_eq!(
                 instance_type_on(platform, size),
                 None,
@@ -108,7 +161,11 @@ fn the_first_four_judgments_mean_linux_arm64() {
             "{size:?}"
         );
     }
-    for ty in M9G.into_iter().chain(M8A).chain(["m9g.8xlarge", ""]) {
+    for ty in M9G
+        .into_iter()
+        .chain(M8A)
+        .chain(["c9g.large", "c8a.large", "m9g.8xlarge", ""])
+    {
         for size in SIZES.into_iter().chain(["xxl"]) {
             assert_eq!(
                 meets(ty, size),
@@ -123,20 +180,24 @@ fn the_first_four_judgments_mean_linux_arm64() {
 
 #[test]
 fn meets_on_is_each_columns_truth_table() {
+    // A type meets a size when its place is at or after the size's, and the column has a type for
+    // the size: on windows/amd64, no type meets xs (D131).
     let mut cases = 0;
-    for (platform, types) in COLUMNS {
-        for (place, ty) in types.into_iter().enumerate() {
+    for (platform, xs, types) in COLUMNS {
+        let column = whole(xs, types);
+        for (place, ty) in column.iter().enumerate() {
+            let Some(ty) = ty else { continue };
             for (want_place, size) in SIZES.into_iter().enumerate() {
                 assert_eq!(
                     meets_on(platform, ty, size),
-                    place >= want_place,
+                    column[want_place].is_some() && place >= want_place,
                     "meets_on({platform:?}, {ty:?}, {size:?})"
                 );
                 cases += 1;
             }
         }
     }
-    assert_eq!(cases, 48);
+    assert_eq!(cases, 70);
 }
 
 #[test]
@@ -185,7 +246,7 @@ fn meets_on_is_false_for_a_platform_with_no_column() {
 
 #[test]
 fn meets_on_is_false_for_a_missing_type_a_type_in_another_case_and_a_size_outside_sizes() {
-    for (platform, types) in COLUMNS {
+    for (platform, _, types) in COLUMNS {
         for size in SIZES {
             assert!(!meets_on(platform, "", size), "{platform} empty type");
             assert!(
@@ -205,10 +266,10 @@ fn meets_on_is_false_for_a_missing_type_a_type_in_another_case_and_a_size_outsid
 
 #[test]
 fn resize_target_gives_the_largest_pending_size_in_the_hosts_column() {
-    for (platform, types) in COLUMNS {
+    for (platform, _, types) in COLUMNS {
         let key = HostKey::new("swimcoach", platform);
         assert_eq!(resize_target_keyed(&[], &key), None, "{platform}");
-        for (size, want) in SIZES.into_iter().zip(types) {
+        for (size, want) in S_TO_XL.into_iter().zip(types) {
             let one = [pending_on("swimcoach", platform, size)];
             assert_eq!(
                 resize_target_keyed(&one, &key),

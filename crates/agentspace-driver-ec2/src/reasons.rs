@@ -10,12 +10,15 @@
 //! - **On a supported platform, a profile other than that platform's own MUST be
 //!   `unsupported_profile`; on a platform that is not supported, the profile MUST be
 //!   `unsupported_profile` only when no supported platform supports it** (D93; pin P2).
+//! - **On a supported platform, a size its column has no type for MUST be `unsupported_size`**, so
+//!   `xs` on `windows/amd64` is (D131); **on a platform that is not supported, the size MUST be
+//!   `unsupported_size` only when no supported platform takes it**, as for the profile.
 //! - **A reason's message MUST quote the value that cannot be met, MUST name no backend, and MUST
 //!   be driver.md's byte for byte.**
 
 use agentspace_driver_api::Reason;
 
-use crate::sizes::SIZES;
+use crate::sizes::instance_type_on;
 use crate::text::quote;
 
 /// One supported platform: its normalized name, its one profile, which has no version, and the
@@ -88,16 +91,31 @@ pub fn reasons(platform: &str, profile: &str, size: &str) -> Vec<Reason> {
             ),
         });
     }
-    if !SIZES.contains(&size) {
+    // A size is met on a supported platform when that platform's column has a type for it, so `xs`
+    // on `windows/amd64` is `unsupported_size` (D131). On a platform that is not supported, as for
+    // the profile, the size is `unsupported_size` only when no supported platform takes it.
+    let size_unmet = match on {
+        Some(p) => instance_type_on(p.name, size).is_none(),
+        None => !PLATFORMS
+            .iter()
+            .any(|p| instance_type_on(p.name, size).is_some()),
+    };
+    if size_unmet {
         out.push(Reason {
             code: "unsupported_size",
-            message: format!(
-                "Size '{}' is not supported; v0 supports sizes s, m, l and xl.",
-                quote(size)
-            ),
+            message: unsupported_size(size),
         });
     }
     out
+}
+
+/// `unsupported_size`'s message for `size`, one form for every size that cannot be met, `xs` on
+/// `windows/amd64` among them (driver.md, What it supports; lease-api.md, Fields; D131).
+fn unsupported_size(size: &str) -> String {
+    format!(
+        "Size '{}' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+        quote(size)
+    )
 }
 
 #[cfg(test)]
@@ -108,8 +126,12 @@ mod tests {
         r.iter().map(|r| r.code).collect()
     }
 
+    /// `unsupported_size`'s message, written out here rather than taken from the code.
+    const XS_ON_LINUX: &str =
+        "v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.";
+
     #[test]
-    fn each_platform_with_its_own_profile_has_no_reason_at_any_size() {
+    fn each_platform_with_its_own_profile_has_no_reason_at_s_m_l_or_xl() {
         for (platform, profile) in [
             ("linux/arm64", "agent-linux"),
             ("linux/amd64", "agent-linux"),
@@ -121,6 +143,49 @@ mod tests {
                     "{platform} {profile} {size}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn xs_on_each_linux_platform_has_no_reason() {
+        for platform in ["linux/arm64", "linux/amd64"] {
+            assert!(
+                reasons(platform, "agent-linux", "xs").is_empty(),
+                "{platform}"
+            );
+        }
+    }
+
+    #[test]
+    fn xs_on_windows_amd64_is_unsupported_size_with_its_message_byte_for_byte() {
+        // D131: windows/amd64 takes no xs; the message is the one every unsupported size gives.
+        let r = reasons("windows/amd64", "agent-windows", "xs");
+        assert_eq!(codes(&r), ["unsupported_size"]);
+        assert_eq!(
+            r[0].message,
+            "Size 'xs' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+        );
+    }
+
+    #[test]
+    fn xs_on_an_unsupported_platform_lists_the_platform_alone() {
+        // As for the profile: a size some supported platform takes is no reason of its own there.
+        assert_eq!(
+            codes(&reasons("windows/arm64", "agent-windows", "xs")),
+            ["unsupported_platform"]
+        );
+    }
+
+    #[test]
+    fn every_unsupported_size_gives_the_one_message() {
+        for size in ["xxl", "XS", "x", ""] {
+            let r = reasons("linux/arm64", "agent-linux", size);
+            assert_eq!(codes(&r), ["unsupported_size"], "{size:?}");
+            assert_eq!(
+                r[0].message,
+                format!("Size '{size}' is not supported; {XS_ON_LINUX}"),
+                "{size:?}"
+            );
         }
     }
 
@@ -222,7 +287,7 @@ mod tests {
         );
         assert_eq!(
             r[2].message,
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
         );
         // The profile's message names the request's platform when it is supported too.
         let r = reasons("windows/amd64", "agent-linux", "m");
@@ -237,7 +302,7 @@ mod tests {
         let r = reasons("linux/arm64", "agent-linux", "a\nb");
         assert_eq!(
             r[0].message,
-            "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l and xl."
+            "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
         );
         let r = reasons("a\u{1}b", "agent-linux", "m");
         assert_eq!(
