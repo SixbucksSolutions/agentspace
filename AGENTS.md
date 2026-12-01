@@ -340,6 +340,18 @@ footprint** (D127: "Yes, all three"; the data is
   `agentspace-operator status -All` that it is `stopped`. It MUST NOT wait for the idle stop (D11)
   or the guard (D56). v0.05-T01's box was stopped at its close, 3:00am Pacific.
 
+## Models by role
+
+**Terry, 2026-12-01: "I've flipped all agentspace keepers to sonnet/medium. Architects and dev
+leads stay opus/high."** It applies to every agentspace project and is in Terry's global
+`CLAUDE.md`.
+- **The keeper MUST run at Sonnet/medium; the architect and every dev lead MUST run at Opus/high.**
+- **A session the keeper starts inherits the keeper's model and effort, and `start_session` ignores
+  a higher one.** So once a dev lead the keeper put up is running, the keeper MUST raise it to
+  Opus/high (`set_session_model`, `set_session_effort`) and confirm both with `get_session`; if the
+  app refuses, the keeper MUST ask Terry to set it before the dev lead builds. v1.0-T03's dev lead,
+  started before the change, already runs at Opus/high.
+
 ## Naming sessions
 
 **Terry, 2026-11-30, by a screenshot of his sidebar: a session is named for its role, with where
