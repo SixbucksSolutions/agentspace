@@ -155,6 +155,10 @@ sessions will pass 80%.
 - **A PowerShell variable's name is case-insensitive**: `$b` in a loop overwrites `$B`. Found
   today, when a loop's `$b` replaced the board ID and every relationship create failed.
 - **Times to Terry: `h:mm` plus `am` or `pm`, the laptop's zone read from the clock.**
+- **A process MUST be matched by its full path before it is stopped, never by a script's name.**
+  Each project runs its own `report-milestones.ps1` and `watch.ps1` on the laptop. On 2026-11-30
+  at 9:17pm, ItineraryWatch's keeper swept for "report-milestones" and stopped agentspace's
+  reporter. `watch-reporter.ps1` caught it within a minute, and it was restarted.
 - **Humor in conversation only.**
 
 ## What happened today, in brief
