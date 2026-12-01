@@ -6147,6 +6147,36 @@ and carries D122 and D129 into the product. RFC 2119 keywords; the capitals are 
 - **`scripts\terry-idle.ps1` is retired at #0297's install**, once the installed keeper's first
   idle line is seen (P10).
 
+### D131. Plans sized by the measured fit F1, sizes keep their floors (option a), and a resident size xs
+
+**Decided, architect, 2026-12-01, for v1.0-T03-S02 (#0301)**, on its design writer's pins P1 to
+P9, Terry having left the (a)/(b) call to the architect ("I'll take recommendation on sizing a or
+b, you can make that call"). It replaces D73's footprint and D127's per-agent figure, and amends
+driver.md's `SIZES` signature (D71, D101). RFC 2119 keywords; the capitals are load-bearing.
+- **The fit (F1)**, on all 18 ItineraryWatch turns measured to date: a turn of n agents at once
+  needs 0.25 + 0.25n vCPUs and 4.0 + 1.0n GiB, with at least 10% headroom over every turn's
+  memory peak (the worst, v0.2-T02, at 1.14). **Memory does not grow with agents**: peaks sit near
+  7 GiB from 4 to 8 agents, one Rust build's working set, so the base holds one build plus the OS
+  and the resident architect (settling D116: the resident architect is counted by the base).
+  D127's 1.25 GiB an agent would have undersized v0.2-T02. Its figures are in
+  [runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md).
+- **A plan of 3 or more agents at once MUST get at least `m`** (AGENTS.md: cents SHOULD NOT
+  outweigh speed). Four measured build turns of 3 or 4 agents ran 1 to 4.5 minutes slower on 2
+  vCPUs; `m` costs about 4 cents more for such a turn. It is a floor in the sizer, not a change to
+  F1's ladder.
+- **The ladder**: `s` up to 2 agents (with the floor), `m` up to 12, `l` up to 28, `xl` up to 32.
+  **32 stays the explicit cap** of one turn (D75, D81), though `xl` would hold 60 by F1.
+- **Option (a): every size keeps its floor**, mapped to the cheapest latest-generation C, M or R
+  type that meets both; T class never. For `s` to `xl` that is still M class on every platform,
+  at today's prices. Option (b), floors re-cut to R class or vCPUs and memory asked apart, would
+  save up to a third on some turns but is contract v3 (D93) and puts build turns on fewer CPUs; at
+  most (a) overpays by about 1.5 times, never a whole size.
+- **`xs`, 2 vCPUs and 4 GiB, a resident lease's size**: `c9g.large` on `linux/arm64` ($0.0866 an
+  hour) and `c8a.large` on `linux/amd64` ($0.10777), by the keeper's Pricing API read of
+  2026-12-01. It answers `unsupported_size` on `windows/amd64`, whose server needs about 2 GiB of
+  its own. A plan is never sized `xs`. It is additive to contract v2 (`size` is a pattern).
+  `SIZES` becomes `[&str; 5]`, `xs` first.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
