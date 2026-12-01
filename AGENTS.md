@@ -289,6 +289,11 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   `status -Host` first) at 8:51pm Eastern: 32G, 20G used (61%), the largest step the 60% floor
   allowed. Auto mode refused the grow until Terry's yes, so an agent MUST bring Terry a grow it
   cannot run, never work around the refusal.
+- **swimcoach's new host, on Terry's word** (2026-12-01, "Yes, 20 GiB"): its first provisioning
+  failed at the toolchain bootstrap, 8 GiB full at 93% with the D127 swap file on it (#0303). The
+  keeper grew it 8 to 20 GiB (`grow -Host swimcoach -GiB 12`, checked against `status -Host`
+  first) at 11:35am Eastern: 19G, 6.3G used (34%), below the floor on his word. Until #0303 is
+  fixed, a new host MUST be grown before its bootstrap can finish.
 
 ## Sizing a host before it runs agents
 
