@@ -1,0 +1,2420 @@
+//! The idle backstop's check, against a fake runner and a fake clock (D130; #0297's pins P1 to P8),
+//! and the real runner's bound, kill and batch form on Windows.
+//!
+//! RFC 2119 keywords in these comments; the capitals are load-bearing. Every file is in a
+//! throwaway folder under the test's temp folder, and the environment is the test's own map: no
+//! test reads the real home, transcripts, leases or hosts. Fixtures name made-up values. One
+//! outcome per test.
+
+use crate::idle::{
+    self, DOWN_BOUND, IdleOptions, IdleRun, IdleRunError, IdleRunner, IdleSetup, IdleState,
+    RELEASE_BOUND, SSH_BOUND, STATUS_ALL_BOUND, STATUS_HOST_BOUND,
+};
+use crate::{Deps, Env, GuardLockTry, GuardStarter, Records, run};
+use agentspace_keeper_api::{
+    Clock, HolderRecord, Locks, Matcher, Processes, Query, StartRequest, Started, Starter, Stopped,
+    Taken,
+};
+use std::cell::{Cell, RefCell};
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
+
+// ---------------------------------------------------------------------------------------------
+// Fixtures.
+
+/// 2026-12-01T12:00:00Z, the check's time unless a test moves it.
+const NOW: &str = "2026-12-01T12:00:00Z";
+const LEASE_READY: &str = "5c1e0a77-1111-4222-8333-444455556666";
+const LEASE_PENDING: &str = "5c1e0a78-1111-4222-8333-444455556666";
+const LEASE_RELEASED: &str = "5c1e0a79-1111-4222-8333-444455556666";
+const ALIAS_READY: &str = "agentspace-demo-5c1e0a77";
+
+const HUMAN: &str = r#""origin":{"kind":"human"}"#;
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 3_600_000;
+
+fn now_ms() -> i64 {
+    agentspace_state::parse_time(NOW).unwrap() * 1000
+}
+
+/// A time `ms` milliseconds from the Unix epoch, as a transcript writes one.
+fn stamp(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let text = agentspace_state::format_time(secs);
+    format!("{}.{:03}Z", &text[..19], ms.rem_euclid(1000))
+}
+
+/// One complete human line, timed `ms`.
+fn human_line(ms: i64) -> String {
+    format!(
+        r#"{{"type":"user","timestamp":"{}",{HUMAN},"message":"hi"}}"#,
+        stamp(ms)
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// The fakes.
+
+struct FakeClock {
+    ms: Cell<i64>,
+    mono: Cell<Duration>,
+    sleeps: RefCell<Vec<Duration>>,
+}
+
+impl FakeClock {
+    fn new() -> FakeClock {
+        FakeClock {
+            ms: Cell::new(now_ms()),
+            mono: Cell::new(Duration::from_secs(1000)),
+            sleeps: RefCell::new(Vec::new()),
+        }
+    }
+    fn advance(&self, ms: i64) {
+        self.ms.set(self.ms.get() + ms);
+        self.mono
+            .set(self.mono.get() + Duration::from_millis(ms as u64));
+    }
+}
+
+impl Clock for FakeClock {
+    fn utc_now_ms(&self) -> i64 {
+        self.ms.get()
+    }
+    fn monotonic(&self) -> Duration {
+        self.mono.get()
+    }
+    fn sleep(&self, d: Duration) {
+        self.sleeps.borrow_mut().push(d);
+        self.advance(d.as_millis() as i64);
+    }
+}
+
+type Answer = Result<IdleRun, IdleRunError>;
+
+fn exit(code: i32) -> Answer {
+    Ok(IdleRun {
+        exit: code,
+        ..IdleRun::default()
+    })
+}
+
+fn stdout(code: i32, text: &str) -> Answer {
+    Ok(IdleRun {
+        exit: code,
+        stdout: text.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    })
+}
+
+fn stderr(code: i32, text: &str) -> Answer {
+    Ok(IdleRun {
+        exit: code,
+        stdout: Vec::new(),
+        stderr: text.as_bytes().to_vec(),
+    })
+}
+
+/// One run the fake was asked for.
+#[derive(Debug, Clone, PartialEq)]
+struct Call {
+    program: PathBuf,
+    args: Vec<String>,
+    cwd: PathBuf,
+    bound: Duration,
+}
+
+impl Call {
+    /// The call's own arguments, after a batch's `/d /c <path>`.
+    fn own(&self) -> Vec<String> {
+        if self.args.first().map(String::as_str) == Some("/d") {
+            self.args[3..].to_vec()
+        } else {
+            self.args.clone()
+        }
+    }
+    fn kind(&self) -> &'static str {
+        let own = self.own();
+        let first = own.first().map_or("", String::as_str);
+        let second = own.get(1).map_or("", String::as_str);
+        match (first, second) {
+            ("status", "-All") => "status-all",
+            ("status", "-Host") => "status-host",
+            ("lease", "release") => "release",
+            ("down", _) => "down",
+            ("-o", _) => "ssh",
+            _ => "other",
+        }
+    }
+}
+
+/// The scripted programs: what each kind of call answers, and every call made.
+struct Script {
+    status_all: RefCell<Answer>,
+    status_host: RefCell<Answer>,
+    ssh: RefCell<Answer>,
+    /// The releases' answers in order; exit 0 when the list runs out.
+    releases: RefCell<Vec<Answer>>,
+    down: RefCell<Answer>,
+    /// `status -All` panics.
+    panics: Cell<bool>,
+    calls: RefCell<Vec<Call>>,
+}
+
+impl Script {
+    fn new() -> Script {
+        Script {
+            status_all: RefCell::new(stderr(0, "")),
+            status_host: RefCell::new(exit(0)),
+            ssh: RefCell::new(stdout(0, "read-ok\n")),
+            releases: RefCell::new(Vec::new()),
+            down: RefCell::new(exit(0)),
+            panics: Cell::new(false),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+    fn calls(&self) -> Vec<Call> {
+        self.calls.borrow().clone()
+    }
+    fn kinds(&self) -> Vec<&'static str> {
+        self.calls().iter().map(Call::kind).collect()
+    }
+    fn of(&self, kind: &str) -> Vec<Call> {
+        self.calls()
+            .into_iter()
+            .filter(|c| c.kind() == kind)
+            .collect()
+    }
+}
+
+/// Every other part a keeper needs; none of it is reached by a check, and a pass with no host
+/// registry takes no turn.
+struct World {
+    clock: FakeClock,
+    script: Script,
+}
+
+impl IdleRunner for World {
+    fn run(&self, program: &Path, args: &[String], cwd: &Path, bound: Duration) -> Answer {
+        let call = Call {
+            program: program.to_path_buf(),
+            args: args.to_vec(),
+            cwd: cwd.to_path_buf(),
+            bound,
+        };
+        let kind = call.kind();
+        self.script.calls.borrow_mut().push(call);
+        let s = &self.script;
+        match kind {
+            "status-all" => {
+                if s.panics.get() {
+                    panic!("Boom in status -All.");
+                }
+                s.status_all.borrow().clone()
+            }
+            "status-host" => s.status_host.borrow().clone(),
+            "ssh" => s.ssh.borrow().clone(),
+            "release" => {
+                let mut r = s.releases.borrow_mut();
+                if r.is_empty() { exit(0) } else { r.remove(0) }
+            }
+            "down" => s.down.borrow().clone(),
+            _ => exit(99),
+        }
+    }
+}
+
+impl Processes for World {
+    fn query(&self, _: u32) -> Query {
+        Query::Gone
+    }
+    fn stop(&self, _: &HolderRecord, _: &Path, _: &dyn Matcher) -> Stopped {
+        Stopped::Gone
+    }
+}
+
+impl Matcher for World {
+    fn holder_command(&self, _: &Path, _: &str) -> String {
+        String::new()
+    }
+    fn is_holder(&self, _: &str, _: &Path, _: &str) -> bool {
+        false
+    }
+    fn self_check(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl Starter for World {
+    fn start(&self, _: &StartRequest, _: &dyn Matcher) -> Started {
+        Started::Failed("Not started.".to_string())
+    }
+}
+
+impl Locks for World {
+    fn pass(&self, _: &Path) -> Taken {
+        Taken::Held(Box::new(()))
+    }
+    fn keeper(&self, _: &Path) -> Taken {
+        Taken::Held(Box::new(()))
+    }
+}
+
+impl Records for World {
+    fn read(&self, _: &Path) -> Option<HolderRecord> {
+        None
+    }
+    fn write(&self, _: &Path, _: &HolderRecord) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove(&self, _: &Path) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The guard's lock is always held, so a keeper here starts no guard and logs nothing for one.
+impl GuardStarter for World {
+    fn try_lock(&self, _: &Path) -> GuardLockTry {
+        GuardLockTry::Held
+    }
+    fn start(
+        &self,
+        _: &Path,
+        _: &[&str],
+        _: &Path,
+        _: &[(&str, &OsStr)],
+    ) -> Result<Option<u32>, String> {
+        Err("Not started.".to_string())
+    }
+}
+
+impl World {
+    fn new() -> World {
+        World {
+            clock: FakeClock::new(),
+            script: Script::new(),
+        }
+    }
+    fn deps(&self) -> Deps<'_> {
+        Deps {
+            processes: self,
+            matcher: self,
+            starter: self,
+            locks: self,
+            clock: &self.clock,
+            records: self,
+            guard: self,
+            idle: self,
+        }
+    }
+}
+
+/// A throwaway place: a home, a state folder, the keeper's own folder with the operator and the
+/// lease CLI beside it, and an ssh at `-SshExe`. None of the files is a program; nothing runs them.
+struct Place {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+    home: PathBuf,
+    state: PathBuf,
+    own_exe: PathBuf,
+    ssh: PathBuf,
+    vars: Vec<(String, OsString)>,
+}
+
+fn place() -> Place {
+    let tmp = tempfile::Builder::new()
+        .prefix("agentspace-keeper-unit-idle-")
+        .tempdir()
+        .expect("A throwaway folder can be made");
+    // Not canonicalized: a `\\?\` path is one cmd.exe cannot run a batch from.
+    let root = tmp.path().to_path_buf();
+    let home = root.join("home");
+    let state = root.join("state");
+    let bin = root.join("bin");
+    for d in [&home, &state, &bin] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(bin.join("agentspace-operator.exe"), b"stand-in").unwrap();
+    std::fs::write(bin.join("agentspace.exe"), b"stand-in").unwrap();
+    let ssh = root.join("ssh.exe");
+    std::fs::write(&ssh, b"stand-in").unwrap();
+    Place {
+        _tmp: tmp,
+        own_exe: bin.join("agentspace-keeper.exe"),
+        root,
+        home,
+        state,
+        ssh,
+        vars: Vec::new(),
+    }
+}
+
+impl Place {
+    fn var(&mut self, name: &str, value: impl Into<OsString>) {
+        self.vars.push((name.to_string(), value.into()));
+    }
+
+    fn setup(&self) -> IdleSetup {
+        let vars = self.vars.clone();
+        let var = move |name: &str| -> Option<OsString> {
+            vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+        };
+        IdleSetup::new(
+            &var,
+            &self.root,
+            &self.own_exe,
+            &self.home,
+            &self.state,
+            &self.ssh,
+        )
+    }
+
+    /// `leases.json` with a ready lease (expiring in a day), a pending one and a released one, in
+    /// that order.
+    fn leases(&self) {
+        self.leases_of(&[
+            (LEASE_READY, "ready"),
+            (LEASE_PENDING, "pending"),
+            (LEASE_RELEASED, "released"),
+        ]);
+    }
+
+    fn leases_of(&self, leases: &[(&str, &str)]) {
+        let list: Vec<serde_json::Value> = leases
+            .iter()
+            .map(|(id, state)| {
+                let mut l = serde_json::json!({
+                    "id": id, "project": "demo", "state": state, "platform": "linux/arm64",
+                    "profile": "agent-linux", "size": "m", "ttl_seconds": 86400,
+                    "created_at": "2026-12-01T08:00:00Z", "driver": "ec2"
+                });
+                if *state == "ready" {
+                    l["expires_at"] = "2026-12-02T12:00:00Z".into();
+                    l["ssh"] = serde_json::json!({"host_alias": ALIAS_READY, "user": "ubuntu"});
+                }
+                if *state == "released" {
+                    l["expires_at"] = "2026-12-02T12:00:00Z".into();
+                    l["released_at"] = "2026-12-01T09:00:00Z".into();
+                }
+                l
+            })
+            .collect();
+        let doc = serde_json::json!({"version": 0, "leases": list});
+        std::fs::write(self.state.join("leases.json"), doc.to_string()).unwrap();
+    }
+
+    /// A transcript under `<home>\.claude\projects\p\`, its last write at `modified_ms`.
+    fn transcript(&self, name: &str, text: &str, modified_ms: i64) -> PathBuf {
+        let folder = self.home.join(".claude").join("projects").join("p");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        let when = UNIX_EPOCH + Duration::from_millis(modified_ms as u64);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+        path
+    }
+
+    /// A transcript whose one human line is `ago` milliseconds before the check's time.
+    fn input_ago(&self, ago: i64) {
+        let t = now_ms() - ago;
+        self.transcript("s.jsonl", &format!("{}\n", human_line(t)), t);
+    }
+
+    /// `<state>\milestones\<name>`, holding `text`.
+    fn milestones(&self, name: &str, text: &str) {
+        let folder = self.state.join("milestones");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+
+    /// One milestone file with these `(name, start, cap_hours)`.
+    fn turns(&self, list: &[(&str, i64, f64)]) {
+        let ms: Vec<serde_json::Value> = list
+            .iter()
+            .map(|(n, start, cap)| {
+                serde_json::json!({"name": n, "start": stamp(*start), "cap_hours": cap, "tickets": [1]})
+            })
+            .collect();
+        self.milestones(
+            "demo.json",
+            &serde_json::json!({ "milestones": ms }).to_string(),
+        );
+    }
+
+    /// `idle.log`'s lines, each without its time.
+    fn lines(&self) -> Vec<String> {
+        self.log()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect()
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.state.join("idle.log")).unwrap_or_default()
+    }
+}
+
+fn options() -> IdleOptions {
+    IdleOptions {
+        threshold_secs: 7200,
+        warn_secs: 900,
+        interval_secs: 300,
+    }
+}
+
+/// One check.
+fn check(p: &Place, w: &World, state: &mut IdleState) {
+    let setup = p.setup();
+    idle::check(&setup, &w.deps(), options(), state);
+}
+
+/// One check from a fresh state.
+fn check_once(p: &Place, w: &World) {
+    check(p, w, &mut IdleState::default());
+}
+
+/// A place with the three leases and Terry's last input two and a half hours ago: idle past T,
+/// and still inside the transcripts' window 20 minutes later.
+fn idle_place() -> Place {
+    let p = place();
+    p.leases();
+    p.input_ago(150 * MINUTE);
+    p
+}
+
+/// `status -All`'s report of one running `linux/arm64` host `p`.
+const ONE_HOST: &str = "Host      p (agentspace-host-p), ready\nInstance  i-0\nState     running\nType      m9g.large\nLeases    1 live\n";
+
+/// Warns at the first check, then acts at a second check `W` later.
+fn warn_then_act(p: &Place, w: &World) {
+    let mut state = IdleState::default();
+    check(p, w, &mut state);
+    w.clock.advance(900_000);
+    check(p, w, &mut state);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 1: the lease state.
+
+#[test]
+fn a_lease_state_that_is_not_valid_fails_step_leases() {
+    let p = place();
+    std::fs::write(p.state.join("leases.json"), b"{not json").unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=leases reason=Lease state could not be read: the state file is not valid"
+        ]
+    );
+}
+
+#[test]
+fn a_lease_state_that_is_not_valid_starts_no_program() {
+    let p = place();
+    std::fs::write(p.state.join("leases.json"), b"{not json").unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 2: the turns.
+
+#[test]
+fn a_turns_file_that_is_not_json_fails_step_turns() {
+    let p = idle_place();
+    p.milestones("demo.json", "not json");
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=turns reason=The milestones copy demo.json is not valid."]
+    );
+}
+
+#[test]
+fn a_turns_file_with_no_milestones_array_fails_step_turns() {
+    let p = idle_place();
+    p.milestones("demo.json", r#"{"milestones": {}}"#);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=turns reason=The milestones copy demo.json is not valid."]
+    );
+}
+
+#[test]
+fn a_turn_without_a_z_start_fails_step_turns() {
+    let p = idle_place();
+    p.milestones(
+        "demo.json",
+        r#"{"milestones": [{"name": "v1.0-T03", "start": "2026-12-01T11:00:00", "cap_hours": 3}]}"#,
+    );
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=turns reason=The milestones copy demo.json is not valid."]
+    );
+}
+
+#[test]
+fn a_turn_whose_cap_is_not_positive_fails_step_turns() {
+    let p = idle_place();
+    p.milestones(
+        "demo.json",
+        r#"{"milestones": [{"name": "v1.0-T03", "start": "2026-12-01T11:00:00Z", "cap_hours": 0}]}"#,
+    );
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=turns reason=The milestones copy demo.json is not valid."]
+    );
+}
+
+#[test]
+fn a_bad_release_milestone_is_not_read() {
+    // Only a turn-shaped entry's start and cap are read (pin P4).
+    let p = idle_place();
+    p.milestones(
+        "demo.json",
+        r#"{"milestones": [{"name": "v1.0", "start": "soon", "cap_hours": "many"}]}"#,
+    );
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(p.lines()[0].starts_with("idle warning "), "{:?}", p.lines());
+}
+
+#[test]
+fn a_turns_file_that_is_not_json_starts_no_program() {
+    let p = idle_place();
+    p.milestones("demo.json", "not json");
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+/// Case I21: no turns folder, so the 2 hours apply.
+#[test]
+fn no_turns_folder_leaves_the_two_hours() {
+    let p = idle_place();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 3: the live leases.
+
+/// Case I15: no live lease, input old: no line.
+#[test]
+fn no_live_lease_writes_no_line() {
+    let p = place();
+    p.leases_of(&[(LEASE_RELEASED, "released")]);
+    p.input_ago(3 * HOUR);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I15: no live lease, input old: no program.
+#[test]
+fn no_live_lease_starts_no_program() {
+    let p = place();
+    p.leases_of(&[(LEASE_RELEASED, "released")]);
+    p.input_ago(3 * HOUR);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+#[test]
+fn a_missing_lease_state_is_no_live_lease() {
+    let p = place();
+    p.input_ago(3 * HOUR);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+#[test]
+fn a_ready_lease_past_its_expiry_is_not_live() {
+    let p = place();
+    let doc = serde_json::json!({"version": 0, "leases": [{
+        "id": LEASE_READY, "project": "demo", "state": "ready", "platform": "linux/arm64",
+        "profile": "agent-linux", "size": "m", "ttl_seconds": 3600,
+        "created_at": "2026-12-01T08:00:00Z", "driver": "ec2",
+        "expires_at": "2026-12-01T11:00:00Z",
+        "ssh": {"host_alias": ALIAS_READY, "user": "ubuntu"}
+    }]});
+    std::fs::write(p.state.join("leases.json"), doc.to_string()).unwrap();
+    p.input_ago(3 * HOUR);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 4: the laptop's transcripts (P1).
+
+/// Case I12: no `.claude\projects` folder.
+#[test]
+fn no_transcripts_folder_fails_step_laptop() {
+    let p = place();
+    p.leases();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=The folder does not exist."]
+    );
+}
+
+/// Case I12: and no program is started.
+#[test]
+fn no_transcripts_folder_starts_no_program() {
+    let p = place();
+    p.leases();
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+/// Case I11: a transcript in the window held open sharing nothing.
+#[cfg(windows)]
+#[test]
+fn a_transcript_held_open_sharing_nothing_fails_step_laptop() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let p = idle_place();
+    let path = p
+        .home
+        .join(".claude")
+        .join("projects")
+        .join("p")
+        .join("s.jsonl");
+    let _held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=A transcript could not be read: Windows error 32."]
+    );
+}
+
+/// A transcript held open sharing nothing, but last written before the window, is not read.
+#[cfg(windows)]
+#[test]
+fn a_held_transcript_outside_the_window_is_not_read() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let p = idle_place();
+    let old = p.transcript("old.jsonl", "x\n", now_ms() - 4 * HOUR);
+    let _held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&old)
+        .unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(p.lines()[0].starts_with("idle warning "), "{:?}", p.lines());
+}
+
+/// Case I6: newer lines that are not human, an older human line: only the mark counts.
+#[test]
+fn only_a_line_with_the_mark_is_input() {
+    let p = place();
+    p.leases();
+    let old = now_ms() - 150 * MINUTE;
+    let recent = now_ms() - 5 * MINUTE;
+    let text = format!(
+        "{}\n{{\"timestamp\":\"{}\",\"origin\":{{\"kind\":\"peer\"}}}}\n{{\"timestamp\":\"{}\"}}\n",
+        human_line(old),
+        stamp(recent),
+        stamp(recent)
+    );
+    p.transcript("s.jsonl", &text, recent);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// P1: the mark's quotes escaped inside a JSON string never match.
+#[test]
+fn an_escaped_mark_is_not_input() {
+    let p = place();
+    p.leases();
+    let recent = now_ms() - 5 * MINUTE;
+    let text = format!(
+        "{{\"timestamp\":\"{}\",\"text\":\"\\\"origin\\\":{{\\\"kind\\\":\\\"human\\\"}}\"}}\n",
+        stamp(recent)
+    );
+    p.transcript("s.jsonl", &text, recent);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=none acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// Case I22: an unterminated last line holding a newer mark is a write in flight.
+#[test]
+fn an_unterminated_last_line_is_not_read() {
+    let p = place();
+    p.leases();
+    let old = now_ms() - 150 * MINUTE;
+    let recent = now_ms() - 5 * MINUTE;
+    let text = format!("{}\n{}", human_line(old), human_line(recent));
+    p.transcript("s.jsonl", &text, recent);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// P1: a line is timed by its latest timestamp.
+#[test]
+fn a_line_is_timed_by_its_latest_timestamp() {
+    let line = format!(
+        r#"{{"timestamp":"2026-12-01T09:00:00.000Z",{HUMAN},"x":{{"timestamp":"2026-12-01T09:30:00.250Z"}}}}"#
+    );
+    assert_eq!(
+        idle::latest_timestamp(line.as_bytes()),
+        idle::parse_ms("2026-12-01T09:30:00.250Z")
+    );
+}
+
+/// P1: a file last written before the window is not read.
+#[test]
+fn a_transcript_older_than_the_window_is_not_read() {
+    let p = place();
+    p.leases();
+    let t = now_ms() - 30 * MINUTE;
+    // Its line is recent, but the file's last write is 3 hours and a minute ago: outside 2 hours
+    // plus 1.
+    p.transcript(
+        "s.jsonl",
+        &format!("{}\n", human_line(t)),
+        now_ms() - 3 * HOUR - MINUTE,
+    );
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=none acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// P1: transcripts are read at any depth under `projects`.
+#[test]
+fn a_transcript_in_a_deeper_folder_is_read() {
+    let p = place();
+    p.leases();
+    let t = now_ms() - 150 * MINUTE;
+    let folder = p.home.join(".claude").join("projects").join("a").join("b");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("deep.jsonl"), format!("{}\n", human_line(t))).unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// P1: a folder with no human line in the window is no input, not a failure.
+#[test]
+fn an_empty_projects_folder_is_no_input() {
+    let p = place();
+    p.leases();
+    std::fs::create_dir_all(p.home.join(".claude").join("projects")).unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=none acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 5: the gate.
+
+/// Case I1: input 30 minutes ago and a ready lease: no line.
+#[test]
+fn recent_input_writes_no_line() {
+    let p = place();
+    p.leases();
+    p.input_ago(30 * MINUTE);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I1: and no program is started.
+#[test]
+fn recent_input_starts_no_program() {
+    let p = place();
+    p.leases();
+    p.input_ago(30 * MINUTE);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+/// The gate opens at `L + T - W - I`: input 1 hour 40 minutes ago reads the hosts.
+#[test]
+fn input_near_the_warning_reads_the_hosts() {
+    let p = place();
+    p.leases();
+    p.input_ago(100 * MINUTE);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["status-all"]);
+}
+
+/// The gate holds just before `L + T - W - I`.
+#[test]
+fn input_just_short_of_the_gate_reads_nothing() {
+    let p = place();
+    p.leases();
+    p.input_ago(100 * MINUTE - 1000);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+/// A running turn whose end is far off holds the gate whatever the laptop's input.
+#[test]
+fn a_far_turn_end_reads_nothing() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T03", now_ms() - HOUR, 3.5)]);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 6: status -All.
+
+/// Case I10: status -All exits 1.
+#[test]
+fn status_all_exiting_1_fails_step_status() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(1, "Something failed.\n");
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=status reason=status -All exited 1."]
+    );
+}
+
+/// Case I10: and nothing is released or stopped.
+#[test]
+fn status_all_exiting_1_releases_nothing() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(1, "");
+    warn_then_act(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["status-all", "status-all"]);
+}
+
+/// An expired sign-in is a status failure like any other exit.
+#[test]
+fn an_expired_sign_in_fails_step_status() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        1,
+        "agentspace-operator: The AWS sign-in has expired. Run aws login --remote.\n",
+    );
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=status reason=status -All exited 1."]
+    );
+}
+
+#[test]
+fn status_all_past_its_bound_fails_step_status() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = Err(IdleRunError::PastBound);
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=status reason=status -All did not end within 120 seconds."]
+    );
+}
+
+#[test]
+fn status_all_that_cannot_start_fails_step_status() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() =
+        Err(IdleRunError::CannotStart("Windows error 2.".to_string()));
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=status reason=status -All could not be started: Windows error 2."]
+    );
+}
+
+#[test]
+fn no_operator_beside_the_keeper_fails_step_status() {
+    let p = idle_place();
+    std::fs::remove_file(p.root.join("bin").join("agentspace-operator.exe")).unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=status reason=The operator program is not installed beside this program."
+        ]
+    );
+}
+
+#[test]
+fn status_all_is_the_operator_beside_the_keeper() {
+    let p = idle_place();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        w.script.calls()[0].program,
+        p.root.join("bin").join("agentspace-operator.exe")
+    );
+}
+
+#[test]
+fn status_all_has_exactly_its_two_arguments() {
+    let p = idle_place();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(w.script.calls()[0].args, vec!["status", "-All"]);
+}
+
+#[test]
+fn the_operator_seam_wins_over_the_operator_beside_the_keeper() {
+    let mut p = idle_place();
+    let named = p.home.join("operator-stand-in.exe");
+    std::fs::write(&named, b"stand-in").unwrap();
+    p.var(idle::IDLE_OPERATOR_CMD, named.clone());
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(w.script.calls()[0].program, named);
+}
+
+#[test]
+fn an_operator_seam_naming_nothing_fails_step_status() {
+    let mut p = idle_place();
+    p.var(idle::IDLE_OPERATOR_CMD, p.home.join("missing.exe"));
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=status reason=The program that AGENTSPACE_IDLE_OPERATOR_CMD names does not exist."
+        ]
+    );
+}
+
+/// P7: a `.cmd` runs through `%SystemRoot%\System32\cmd.exe /d /c`, as the guard's does.
+#[test]
+fn a_batch_operator_runs_through_cmd_exe() {
+    let mut p = idle_place();
+    let batch = p.home.join("operator stand-in.cmd");
+    std::fs::write(&batch, b"@exit /b 0\r\n").unwrap();
+    p.var(idle::IDLE_OPERATOR_CMD, batch.clone());
+    p.var("SystemRoot", r"C:\Windows\");
+    let w = World::new();
+    check_once(&p, &w);
+    let call = &w.script.calls()[0];
+    assert_eq!(
+        (call.program.clone(), call.args.clone()),
+        (
+            PathBuf::from(r"C:\Windows\System32\cmd.exe"),
+            vec![
+                "/d".to_string(),
+                "/c".to_string(),
+                batch.to_string_lossy().into_owned(),
+                "status".to_string(),
+                "-All".to_string()
+            ]
+        )
+    );
+}
+
+#[test]
+fn a_batch_with_no_system_root_fails_its_step() {
+    let mut p = idle_place();
+    let batch = p.home.join("stand-in.cmd");
+    std::fs::write(&batch, b"@exit /b 0\r\n").unwrap();
+    p.var(idle::IDLE_OPERATOR_CMD, batch);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=status reason=Windows' command interpreter cannot be found, because SystemRoot is not set."
+        ]
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 7: the running hosts (P2).
+
+/// Case I7: status -Host runs before ssh.
+#[test]
+fn status_host_runs_before_the_ssh_read() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    check_once(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["status-all", "status-host", "ssh"]);
+}
+
+/// Case I7: status -Host's exact arguments.
+#[test]
+fn status_host_names_the_host_and_is_quiet() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    check_once(&p, &w);
+    assert_eq!(
+        w.script.of("status-host")[0].args,
+        vec!["status", "-Host", "p", "-Quiet"]
+    );
+}
+
+/// Case I7: ssh's exact flags and alias, and the remote of P2 for a window of 3 hours.
+#[test]
+fn the_ssh_read_has_its_exact_flags_alias_and_remote() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    check_once(&p, &w);
+    let remote = concat!(
+        "find ~/.claude/projects -name '*.jsonl' -mmin -180 -print0 2>/dev/null | xargs -0 -r ",
+        r#"grep -h -F '"origin":{"kind":"human"}' | grep -o '"timestamp":"[^"]*Z"' | sort | tail -1; echo read-ok"#
+    );
+    assert_eq!(
+        w.script.of("ssh")[0].args,
+        vec![
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ClearAllForwardings=yes",
+            "-o",
+            "ConnectTimeout=30",
+            "agentspace-host.p",
+            remote
+        ]
+    );
+}
+
+#[test]
+fn the_ssh_read_is_minus_ssh_exe_without_its_seam() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    check_once(&p, &w);
+    assert_eq!(w.script.of("ssh")[0].program, p.ssh);
+}
+
+#[test]
+fn the_ssh_seam_wins_over_minus_ssh_exe() {
+    let mut p = idle_place();
+    let named = p.home.join("ssh-stand-in.exe");
+    std::fs::write(&named, b"stand-in").unwrap();
+    p.var(idle::IDLE_SSH_CMD, named.clone());
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    check_once(&p, &w);
+    assert_eq!(w.script.of("ssh")[0].program, named);
+}
+
+/// Case I7: a host's recent input keeps the work going: no warning.
+#[test]
+fn a_hosts_recent_input_holds_the_warning() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.ssh.borrow_mut() = stdout(
+        0,
+        &format!(
+            "\"timestamp\":\"{}\"\nread-ok\n",
+            stamp(now_ms() - 10 * MINUTE)
+        ),
+    );
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I8: ssh exits 255.
+#[test]
+fn ssh_exiting_255_fails_step_host() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.ssh.borrow_mut() = exit(255);
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=host host=p reason=ssh exited 255."]
+    );
+}
+
+/// Case I8: and nothing is released or stopped.
+#[test]
+fn ssh_exiting_255_releases_nothing() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.ssh.borrow_mut() = exit(255);
+    warn_then_act(&p, &w);
+    assert!(w.script.of("release").is_empty() && w.script.of("down").is_empty());
+}
+
+#[test]
+fn status_host_exiting_1_fails_step_host_before_ssh() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.status_host.borrow_mut() = exit(1);
+    check_once(&p, &w);
+    assert_eq!(
+        (p.lines(), w.script.of("ssh").len()),
+        (
+            vec!["idle failed step=host host=p reason=status -Host exited 1.".to_string()],
+            0
+        )
+    );
+}
+
+#[test]
+fn ssh_past_its_bound_fails_step_host() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.ssh.borrow_mut() = Err(IdleRunError::PastBound);
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=host host=p reason=ssh did not end within 90 seconds."]
+    );
+}
+
+#[test]
+fn ssh_with_no_read_ok_line_fails_step_host() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.ssh.borrow_mut() = stdout(0, "");
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=host host=p reason=The read gave no read-ok line."]
+    );
+}
+
+#[test]
+fn ssh_printing_another_line_fails_step_host() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    *w.script.ssh.borrow_mut() = stdout(0, "Welcome!\nread-ok\n");
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=host host=p reason=The read gave a line that is not a time."]
+    );
+}
+
+/// P2: nothing before `read-ok` is readable, and is no input.
+#[test]
+fn ssh_with_read_ok_alone_is_no_input() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// Case I26 (R2): a running host off linux/arm64 is unreadable.
+#[test]
+fn a_running_windows_host_fails_step_host() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      p.windows-amd64 (agentspace-windows-amd64-host-p), ready\nPlatform  windows/amd64\nInstance  i-0\nState     running\n",
+    );
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=host host=p.windows-amd64 reason=The host is not linux/arm64."]
+    );
+}
+
+/// Case I26: and no ssh is started to it.
+#[test]
+fn a_running_windows_host_gets_no_ssh() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      p.windows-amd64 (agentspace-windows-amd64-host-p), ready\nPlatform  windows/amd64\nInstance  i-0\nState     running\n",
+    );
+    check_once(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["status-all"]);
+}
+
+/// A stopped host is not read.
+#[test]
+fn a_stopped_host_is_not_read() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      p (agentspace-host-p), ready\nInstance  i-0\nState     stopped\n",
+    );
+    check_once(&p, &w);
+    assert_eq!(w.script.kinds(), vec!["status-all"]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Steps 8 to 10: the deadline, the warning and the act.
+
+/// Case I3: input inside the warning window: one warning with `acts=`.
+#[test]
+fn input_inside_the_warning_window_warns_once() {
+    let p = place();
+    p.leases();
+    p.input_ago(110 * MINUTE);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T10:10:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// Short of `D - W`, the gate is open but no warning is written.
+#[test]
+fn input_short_of_the_warning_window_writes_no_line() {
+    let p = place();
+    p.leases();
+    p.input_ago(100 * MINUTE);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I3: and nothing is released or stopped.
+#[test]
+fn a_warning_releases_nothing() {
+    let p = place();
+    p.leases();
+    p.input_ago(110 * MINUTE);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.of("release").is_empty() && w.script.of("down").is_empty());
+}
+
+/// Case I5: idle past T at the first check: a warning first, and no release that check.
+#[test]
+fn idle_past_t_at_the_first_check_only_warns() {
+    let p = idle_place();
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// One warning for one deadline: a second check soon after writes none.
+#[test]
+fn a_second_check_before_w_writes_no_second_warning() {
+    let p = idle_place();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(300_000);
+    check(&p, &w, &mut state);
+    assert_eq!(p.lines().len(), 1);
+}
+
+/// A warning whose line could not be written is no warning: the act never comes before a warning
+/// Terry could see (the implementer's reading; keeper.md's spec writer reads it the other way).
+#[test]
+fn a_dropped_warning_does_not_lead_to_an_act() {
+    let p = idle_place();
+    std::fs::create_dir_all(p.state.join("idle.log")).unwrap();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// OQ4: act no sooner than W after the warning.
+#[test]
+fn a_check_short_of_w_after_the_warning_does_not_act() {
+    let p = idle_place();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(899_000);
+    check(&p, &w, &mut state);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// Case I2: the ready and pending leases are released, in file order, and not the released one.
+#[test]
+fn the_act_releases_the_live_leases_in_file_order() {
+    let p = idle_place();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    let ids: Vec<String> = w
+        .script
+        .of("release")
+        .iter()
+        .map(|c| c.args[2].clone())
+        .collect();
+    assert_eq!(ids, vec![LEASE_READY, LEASE_PENDING]);
+}
+
+/// Case I2: `lease release <id>` exactly, through the lease CLI beside the keeper.
+#[test]
+fn a_release_is_the_lease_cli_with_its_three_arguments() {
+    let p = idle_place();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    let c = &w.script.of("release")[0];
+    assert_eq!(
+        (c.program.clone(), c.args.clone()),
+        (
+            p.root.join("bin").join("agentspace.exe"),
+            vec![
+                "lease".to_string(),
+                "release".to_string(),
+                LEASE_READY.to_string()
+            ]
+        )
+    );
+}
+
+/// Case I2: `down -All -Quiet` once, after the last release.
+#[test]
+fn down_all_comes_once_after_the_last_release() {
+    let p = idle_place();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert_eq!(
+        w.script.kinds(),
+        vec!["status-all", "status-all", "release", "release", "down"]
+    );
+}
+
+#[test]
+fn down_all_is_quiet() {
+    let p = idle_place();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert_eq!(w.script.of("down")[0].args, vec!["down", "-All", "-Quiet"]);
+}
+
+/// Case I2: the warning, then the acted line.
+#[test]
+fn the_act_writes_its_line_after_the_warning() {
+    let p = idle_place();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.log(),
+        "2026-12-01T12:00:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z\n\
+         2026-12-01T12:15:00Z idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0\n"
+    );
+}
+
+/// Case I13: the first release exits 1: no further release.
+#[test]
+fn a_failed_release_stops_the_releases() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(1)];
+    warn_then_act(&p, &w);
+    assert_eq!(w.script.of("release").len(), 1);
+}
+
+/// Case I13: and no down.
+#[test]
+fn a_failed_release_leaves_the_hosts_running() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(1)];
+    warn_then_act(&p, &w);
+    assert!(w.script.of("down").is_empty());
+}
+
+/// Case I13: its line.
+#[test]
+fn a_failed_release_fails_step_release() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(1)];
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.lines()[1],
+        "idle failed step=release reason=lease release exited 1."
+    );
+}
+
+/// A failed release is retried at the next check.
+#[test]
+fn the_next_check_retries_a_failed_release() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(1)];
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(900_000);
+    check(&p, &w, &mut state);
+    w.clock.advance(300_000);
+    check(&p, &w, &mut state);
+    assert_eq!(w.script.of("release").len(), 3);
+}
+
+#[test]
+fn a_release_past_its_bound_fails_step_release() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![Err(IdleRunError::PastBound)];
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.lines()[1],
+        "idle failed step=release reason=lease release did not end within 120 seconds."
+    );
+}
+
+/// Case I14: a release exiting 3 counts as released.
+#[test]
+fn a_release_exiting_3_counts_as_released() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(3)];
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.lines()[1],
+        "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0"
+    );
+}
+
+/// Case I14: and down runs.
+#[test]
+fn a_release_exiting_3_still_stops_the_hosts() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(3)];
+    warn_then_act(&p, &w);
+    assert_eq!(w.script.of("down").len(), 1);
+}
+
+#[test]
+fn a_failed_down_fails_step_down() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.down.borrow_mut() = exit(1);
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.lines()[1..].to_vec(),
+        vec!["idle failed step=down reason=down -All exited 1."]
+    );
+}
+
+#[test]
+fn a_down_past_its_bound_fails_step_down() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.down.borrow_mut() = Err(IdleRunError::PastBound);
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.lines()[1..].to_vec(),
+        vec!["idle failed step=down reason=down -All did not end within 120 seconds."]
+    );
+}
+
+/// A failed down leaves the warning, so the next check acts again on what is still live.
+#[test]
+fn a_failed_down_leaves_the_warning() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.down.borrow_mut() = exit(1);
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(900_000);
+    check(&p, &w, &mut state);
+    w.clock.advance(300_000);
+    check(&p, &w, &mut state);
+    assert_eq!(w.script.of("down").len(), 2);
+}
+
+/// After a whole act the keeper forgets its warning: a lease still live at the next check gets a
+/// warning of its own before any release.
+#[test]
+fn after_an_act_the_warning_is_forgotten() {
+    let p = idle_place();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(900_000);
+    check(&p, &w, &mut state);
+    w.clock.advance(300_000);
+    check(&p, &w, &mut state);
+    assert_eq!(
+        (p.lines()[2].clone(), w.script.of("release").len()),
+        (
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z".to_string(),
+            2
+        )
+    );
+}
+
+/// A element of a milestones copy that is not an object with a string name makes it not valid.
+#[test]
+fn a_milestone_without_a_name_fails_step_turns() {
+    let p = idle_place();
+    p.milestones(
+        "demo.json",
+        r#"{"milestones": [{"start": "2026-12-01T11:00:00Z"}]}"#,
+    );
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=turns reason=The milestones copy demo.json is not valid."]
+    );
+}
+
+/// A milestones copy that is not an object is not valid.
+#[test]
+fn a_milestones_copy_that_is_an_array_fails_step_turns() {
+    let p = idle_place();
+    p.milestones("demo.json", r#"[{"milestones": []}]"#);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=turns reason=The milestones copy demo.json is not valid."]
+    );
+}
+
+/// One leading byte order mark is allowed in a copy.
+#[test]
+fn a_milestones_copy_with_a_byte_order_mark_is_read() {
+    let p = idle_place();
+    p.milestones(
+        "demo.json",
+        &format!(
+            "\u{feff}{}",
+            serde_json::json!({"milestones": [{"name": "v1.0-T01", "start": stamp(now_ms() - HOUR), "cap_hours": 3.5}]})
+        ),
+    );
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Every program runs in the home folder.
+#[test]
+fn a_program_runs_in_the_home_folder() {
+    let p = idle_place();
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(w.script.calls()[0].cwd, p.home);
+}
+
+/// A projects path that is a file cannot be listed.
+#[test]
+fn a_file_at_the_projects_path_fails_step_laptop() {
+    let p = place();
+    p.leases();
+    std::fs::create_dir_all(p.home.join(".claude")).unwrap();
+    std::fs::write(p.home.join(".claude").join("projects"), b"x").unwrap();
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(
+        p.lines()[0].starts_with(
+            "idle failed step=laptop reason=The transcripts could not be listed: Windows error "
+        ),
+        "{:?}",
+        p.lines()
+    );
+}
+
+/// A host's input is truncated to the second, as the laptop's is.
+#[test]
+fn a_remote_time_is_truncated_to_the_second() {
+    assert_eq!(
+        idle::parse_remote(b"\"timestamp\":\"2026-12-01T09:00:00.999Z\"\nread-ok\n"),
+        Ok(idle::parse_ms("2026-12-01T09:00:00Z"))
+    );
+}
+
+/// The remote's `read-ok` MUST be its last line.
+#[test]
+fn a_remote_answer_with_read_ok_not_last_is_unreadable() {
+    assert_eq!(
+        idle::parse_remote(b"read-ok\n\"timestamp\":\"2026-12-01T09:00:00Z\"\n"),
+        Err("The read gave no read-ok line.".to_string())
+    );
+}
+
+/// The remote gives at most one time line.
+#[test]
+fn a_remote_answer_with_two_times_is_unreadable() {
+    assert_eq!(
+        idle::parse_remote(
+            b"\"timestamp\":\"2026-12-01T09:00:00Z\"\n\"timestamp\":\"2026-12-01T09:00:01Z\"\nread-ok\n"
+        ),
+        Err("The read gave a line that is not a time.".to_string())
+    );
+}
+
+#[test]
+fn no_lease_cli_beside_the_keeper_fails_step_release() {
+    let p = idle_place();
+    std::fs::remove_file(p.root.join("bin").join("agentspace.exe")).unwrap();
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert_eq!(
+        p.lines()[1],
+        "idle failed step=release reason=The lease program is not installed beside this program."
+    );
+}
+
+/// A newer input moves the deadline and re-arms the warning: the act waits for a new one.
+#[test]
+fn a_newer_input_rearms_the_warning() {
+    let p = idle_place();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(900_000);
+    // Terry typed 2 hours 10 minutes before this second check: still past T.
+    let t = w.clock.utc_now_ms() - 130 * MINUTE;
+    p.transcript("s2.jsonl", &format!("{}\n", human_line(t)), t);
+    check(&p, &w, &mut state);
+    assert_eq!((p.lines().len(), w.script.of("release").len()), (2, 0));
+}
+
+/// Case I16: a running turn's later end holds the act.
+#[test]
+fn a_running_turn_holds_the_warning() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T01", now_ms() - HOUR, 3.5)]);
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I17: a turn whose cap is spent no longer counts.
+#[test]
+fn a_spent_turn_does_not_count() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T01", now_ms() - 4 * HOUR, 3.5)]);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// Case I18: a release milestone never counts.
+#[test]
+fn a_release_milestone_is_not_a_turn() {
+    let p = idle_place();
+    p.turns(&[("v1.0", now_ms() - HOUR, 40.0)]);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// Case I19: two turns, the later end decides.
+#[test]
+fn the_later_turn_end_wins() {
+    let p = idle_place();
+    p.turns(&[
+        ("v1.0-T01", now_ms() - 3 * HOUR, 3.0 + 10.0 / 60.0),
+        ("v1.0-T02", now_ms() - HOUR, 3.5),
+    ]);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I19's control: the earlier turn alone, ending in 10 minutes, warns.
+#[test]
+fn the_earlier_turn_alone_warns_at_its_end() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T01", now_ms() - 3 * HOUR, 3.0 + 10.0 / 60.0)]);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// P4's formula: `L + T` when it is later than the latest turn end.
+#[test]
+fn the_deadline_is_l_plus_t_when_later() {
+    assert_eq!(idle::deadline(Some(1_000), 500, Some(1_200)), 1_500);
+}
+
+/// P4's formula: the latest turn end when it is later than `L + T`.
+#[test]
+fn the_deadline_is_the_turn_end_when_later() {
+    assert_eq!(idle::deadline(Some(1_000), 500, Some(1_800)), 1_800);
+}
+
+/// P4's formula: no input anywhere, no turn: the window has passed.
+#[test]
+fn with_no_input_and_no_turn_the_deadline_has_passed() {
+    assert_eq!(idle::deadline(None, 500, None), i64::MIN);
+}
+
+/// P4's formula: no input anywhere, a running turn: its end.
+#[test]
+fn with_no_input_the_deadline_is_the_turn_end() {
+    assert_eq!(idle::deadline(None, 500, Some(1_800)), 1_800);
+}
+
+/// A turn's end in 10 minutes warns now; 15 minutes later the turn has ended, the deadline is
+/// sooner, and the warning already written covers it: the act comes then.
+#[test]
+fn the_act_comes_once_the_turn_end_has_passed() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T01", now_ms() - 3 * HOUR, 3.0 + 10.0 / 60.0)]);
+    let w = World::new();
+    warn_then_act(&p, &w);
+    assert_eq!(w.script.of("release").len(), 2);
+}
+
+/// D129: a running turn's cap widens the transcripts' window to the cap plus an hour.
+#[test]
+fn a_running_turns_cap_widens_the_window() {
+    let p = place();
+    p.leases();
+    // A turn of 5 hours, 4 hours 50 minutes in; input 5 hours 30 minutes ago, file written then.
+    p.turns(&[("v1.0-T04", now_ms() - 290 * MINUTE, 5.0)]);
+    let t = now_ms() - 330 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), t);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T06:30:00Z acts=2026-12-01T12:15:00Z"]
+    );
+}
+
+/// Case I25: no line holds a lease ID, an alias or a path.
+#[test]
+fn no_line_holds_a_lease_id_an_alias_or_a_path() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.releases.borrow_mut() = vec![exit(3)];
+    warn_then_act(&p, &w);
+    let log = p.log();
+    let root = p.root.to_string_lossy().into_owned();
+    let found: Vec<&str> = [LEASE_READY, LEASE_PENDING, ALIAS_READY, &root, "\\"]
+        .into_iter()
+        .filter(|s| log.contains(s))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Case I25: every line matches one of P3's forms.
+#[test]
+fn every_line_has_one_of_the_pinned_forms() {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.down.borrow_mut() = exit(1);
+    warn_then_act(&p, &w);
+    let time = |s: &str| idle::parse_ms(s).is_some() && s.len() == 20;
+    let ok = p.log().lines().all(|l| {
+        let parts: Vec<&str> = l.split(' ').collect();
+        time(parts[0])
+            && parts[1] == "idle"
+            && match parts[2] {
+                "warning" => {
+                    parts.len() == 5
+                        && parts[3].strip_prefix("last=").is_some_and(time)
+                        && parts[4].strip_prefix("acts=").is_some_and(time)
+                }
+                "acted" => {
+                    parts.len() == 7
+                        && parts[3].strip_prefix("last=").is_some_and(time)
+                        && parts[4].strip_prefix("released=").is_some()
+                        && parts[5].strip_prefix("of=").is_some()
+                        && parts[6].strip_prefix("down=").is_some()
+                }
+                "failed" => {
+                    parts[3].starts_with("step=") && parts.iter().any(|x| x.starts_with("reason="))
+                }
+                _ => false,
+            }
+    });
+    assert!(ok, "{}", p.log());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Each call's bound (P2, P7).
+
+fn bound_of(kind: &str) -> Duration {
+    let p = idle_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, ONE_HOST);
+    warn_then_act(&p, &w);
+    w.script.of(kind)[0].bound
+}
+
+#[test]
+fn status_all_is_bounded_at_120_seconds() {
+    assert_eq!(
+        (bound_of("status-all"), STATUS_ALL_BOUND),
+        (Duration::from_secs(120), Duration::from_secs(120))
+    );
+}
+
+#[test]
+fn status_host_is_bounded_at_60_seconds() {
+    assert_eq!(
+        (bound_of("status-host"), STATUS_HOST_BOUND),
+        (Duration::from_secs(60), Duration::from_secs(60))
+    );
+}
+
+#[test]
+fn the_ssh_read_is_bounded_at_90_seconds() {
+    assert_eq!(
+        (bound_of("ssh"), SSH_BOUND),
+        (Duration::from_secs(90), Duration::from_secs(90))
+    );
+}
+
+#[test]
+fn a_release_is_bounded_at_120_seconds() {
+    assert_eq!(
+        (bound_of("release"), RELEASE_BOUND),
+        (Duration::from_secs(120), Duration::from_secs(120))
+    );
+}
+
+#[test]
+fn down_all_is_bounded_at_120_seconds() {
+    assert_eq!(
+        (bound_of("down"), DOWN_BOUND),
+        (Duration::from_secs(120), Duration::from_secs(120))
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The parsers.
+
+#[test]
+fn a_time_takes_a_fraction_of_one_to_nine_digits() {
+    assert_eq!(
+        [
+            "2026-12-01T09:00:00Z",
+            "2026-12-01T09:00:00.5Z",
+            "2026-12-01T09:00:00.123456789Z"
+        ]
+        .map(idle::parse_ms),
+        [
+            Some(1_796_115_600_000),
+            Some(1_796_115_600_500),
+            Some(1_796_115_600_123)
+        ]
+    );
+}
+
+#[test]
+fn a_time_without_its_z_or_with_an_empty_fraction_is_not_one() {
+    assert_eq!(
+        [
+            "2026-12-01T09:00:00",
+            "2026-12-01T09:00:00.Z",
+            "2026-12-01T09:00:00.1234567890Z",
+            "2026-02-30T09:00:00Z"
+        ]
+        .map(idle::parse_ms),
+        [None, None, None, None]
+    );
+}
+
+#[test]
+fn a_turn_name_is_v_release_t_number() {
+    assert_eq!(
+        [
+            "v1.0-T03",
+            "v12.34-T1",
+            "v1.0",
+            "V1.0-T03",
+            "v1.0-t03",
+            "v1-T03",
+            "v1.0-T03x",
+            "v1.0-T"
+        ]
+        .map(idle::is_turn_name),
+        [true, true, false, false, false, false, false, false]
+    );
+}
+
+#[test]
+fn status_all_gives_each_host_its_platform_and_state() {
+    let report = "Host      a (agentspace-host-a), ready\nInstance  i-1\nState     running\nLeases    1 live\nHost      a.linux-amd64 (x), ready\nPlatform  linux/amd64\nState     stopped\nHost      b (agentspace-host-b), creating\nInstance  none recorded\n";
+    assert_eq!(
+        idle::parse_status_all(report.as_bytes()),
+        vec![
+            idle::ReportedHost {
+                name: "a".into(),
+                platform: None,
+                running: true
+            },
+            idle::ReportedHost {
+                name: "a.linux-amd64".into(),
+                platform: Some("linux/amd64".into()),
+                running: false
+            },
+            idle::ReportedHost {
+                name: "b".into(),
+                platform: None,
+                running: false
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_state_line_with_more_after_running_is_not_running() {
+    let report = "Host      a (agentspace-host-a), ready\nState     running (since 1h)\n";
+    assert!(!idle::parse_status_all(report.as_bytes())[0].running);
+}
+
+#[test]
+fn a_remote_answer_gives_its_latest_timestamp() {
+    assert_eq!(
+        idle::parse_remote(b"\"timestamp\":\"2026-12-01T09:00:00.000Z\"\r\nread-ok\r\n"),
+        Ok(idle::parse_ms("2026-12-01T09:00:00Z"))
+    );
+}
+
+#[test]
+fn cmd_quoting_doubles_quotes_and_wraps_the_whole() {
+    let args = [r"C:\a b\s.cmd".to_string(), r#"x"y|z"#.to_string()];
+    assert_eq!(
+        idle::cmd_line(&args),
+        Some(r#"""C:\a b\s.cmd" "x""y|z"""#.to_string())
+    );
+}
+
+#[test]
+fn cmd_quoting_refuses_a_percent_sign() {
+    assert_eq!(idle::cmd_line(&["%PATH%".to_string()]), None);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The cadence in a keeper (P8), and a panic in the check.
+
+/// A keeper's run in `p`, with `extra` arguments; gives its exit code.
+fn keeper(p: &Place, w: &World, extra: &[&str]) -> i32 {
+    let home = p.home.clone().into_os_string();
+    let state = p.state.clone().into_os_string();
+    let guard = p.home.join("guard-stand-in.exe");
+    std::fs::write(&guard, b"stand-in").unwrap();
+    let guard = guard.into_os_string();
+    let vars = p.vars.clone();
+    let var = move |name: &str| -> Option<OsString> {
+        match name {
+            "USERPROFILE" => Some(home.clone()),
+            "AGENTSPACE_STATE_DIR" => Some(state.clone()),
+            "AGENTSPACE_GUARD_CMD" => Some(guard.clone()),
+            _ => vars.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()),
+        }
+    };
+    let env = Env {
+        var: &var,
+        cwd: &p.root,
+        own_exe: &p.own_exe,
+    };
+    let mut args: Vec<String> = vec!["-SshExe".into(), p.ssh.to_string_lossy().into_owned()];
+    args.extend(extra.iter().map(|s| s.to_string()));
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    run(&args, &env, &w.deps(), &mut out, &mut err)
+}
+
+/// A place where every check writes one line: live leases and no transcripts folder.
+fn line_per_check() -> Place {
+    let p = place();
+    p.leases();
+    p
+}
+
+/// Case I23: a one-pass run makes no check.
+#[test]
+fn a_one_pass_run_makes_no_check() {
+    let p = idle_place();
+    let w = World::new();
+    keeper(&p, &w, &["-Now", NOW]);
+    assert!(!p.state.join("idle.log").exists());
+}
+
+/// Case I23: and starts no program.
+#[test]
+fn a_one_pass_run_starts_no_program() {
+    let p = idle_place();
+    let w = World::new();
+    keeper(&p, &w, &["-Now", NOW]);
+    assert!(w.script.calls().is_empty());
+}
+
+/// P8: a keeper's first iteration makes a check.
+#[test]
+fn a_keepers_first_iteration_checks() {
+    let p = line_per_check();
+    let w = World::new();
+    keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=The folder does not exist."]
+    );
+}
+
+/// P8: the next check is due `-IdleIntervalSeconds` after the last, just before a pass.
+#[test]
+fn checks_come_every_idle_interval_before_a_pass() {
+    let p = line_per_check();
+    let w = World::new();
+    keeper(
+        &p,
+        &w,
+        &[
+            "-Watch",
+            "-MaxPasses",
+            "4",
+            "-IntervalSeconds",
+            "1",
+            "-IdleIntervalSeconds",
+            "2",
+        ],
+    );
+    assert_eq!(p.lines().len(), 2);
+}
+
+/// P8: a check due in a wait is made there, once.
+#[test]
+fn a_check_due_in_a_wait_is_made_there() {
+    let p = line_per_check();
+    let w = World::new();
+    keeper(
+        &p,
+        &w,
+        &[
+            "-Watch",
+            "-MaxPasses",
+            "2",
+            "-IntervalSeconds",
+            "10",
+            "-IdleIntervalSeconds",
+            "3",
+        ],
+    );
+    assert_eq!(p.lines().len(), 3);
+}
+
+/// P8: the wait then runs on to the end it had.
+#[test]
+fn a_wait_with_a_check_keeps_its_end() {
+    let p = line_per_check();
+    let w = World::new();
+    keeper(
+        &p,
+        &w,
+        &[
+            "-Watch",
+            "-MaxPasses",
+            "2",
+            "-IntervalSeconds",
+            "10",
+            "-IdleIntervalSeconds",
+            "3",
+        ],
+    );
+    assert_eq!(
+        w.clock.sleeps.borrow().clone(),
+        vec![Duration::from_secs(3), Duration::from_secs(7)]
+    );
+}
+
+/// P8: a check changes no exit code.
+#[test]
+fn a_failing_check_changes_no_exit_code() {
+    let p = line_per_check();
+    let w = World::new();
+    assert_eq!(keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]), 0);
+}
+
+/// P8: a panic in the check is caught and logged as step `check`.
+#[test]
+fn a_panic_in_the_check_is_logged_as_step_check() {
+    let p = idle_place();
+    let w = World::new();
+    w.script.panics.set(true);
+    keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=check reason=The check stopped on an error: Boom in status -All."]
+    );
+}
+
+/// P8: and the keeper goes on.
+#[test]
+fn a_panic_in_the_check_ends_nothing() {
+    let p = idle_place();
+    let w = World::new();
+    w.script.panics.set(true);
+    assert_eq!(keeper(&p, &w, &["-Watch", "-MaxPasses", "2"]), 0);
+}
+
+/// P3: the check's lines never reach `board-holder.log`.
+#[test]
+fn the_checks_lines_stay_out_of_the_keepers_log() {
+    let p = line_per_check();
+    let w = World::new();
+    keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]);
+    let log = std::fs::read_to_string(p.state.join("board-holder.log")).unwrap_or_default();
+    assert!(!log.contains("idle "), "{log}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The real runner, on Windows: its bound, its kill, its batch form.
+
+#[cfg(windows)]
+mod real {
+    use super::*;
+    use crate::idle::ProcessIdleRunner;
+    use agentspace_keeper_win::WinProcesses;
+
+    fn cmd_exe() -> PathBuf {
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot is set on Windows");
+        PathBuf::from(root).join("System32").join("cmd.exe")
+    }
+
+    /// `cmd.exe /d /c <batch> <args>`, as the check hands a batch to the runner.
+    fn batch_args(batch: &Path, args: &[&str]) -> Vec<String> {
+        let mut all = vec![
+            "/d".to_string(),
+            "/c".to_string(),
+            batch.to_string_lossy().into_owned(),
+        ];
+        all.extend(args.iter().map(|a| (*a).to_string()));
+        all
+    }
+
+    /// A batch whose tree outlives a kill of its root alone: it starts a second cmd, which
+    /// writes `late.txt` in `dir` after about 5 seconds.
+    fn slow_tree(dir: &Path) -> PathBuf {
+        let batch = dir.join("slow.cmd");
+        std::fs::write(
+            &batch,
+            format!(
+                "@echo off\r\ncd /d \"{}\"\r\ncmd /d /c \"ping -n 6 127.0.0.1 >nul & echo late>late.txt\"\r\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        batch
+    }
+
+    #[test]
+    fn a_child_past_its_bound_is_past_bound() {
+        let p = place();
+        let batch = slow_tree(&p.root);
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let got = runner.run(
+            &cmd_exe(),
+            &batch_args(&batch, &[]),
+            &p.root,
+            Duration::from_secs(1),
+        );
+        assert_eq!(got, Err(IdleRunError::PastBound));
+    }
+
+    /// The bound's kill takes the child's whole tree: the second cmd never writes its file.
+    #[test]
+    fn the_bound_kills_the_childs_tree() {
+        let p = place();
+        let batch = slow_tree(&p.root);
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let _ = runner.run(
+            &cmd_exe(),
+            &batch_args(&batch, &[]),
+            &p.root,
+            Duration::from_secs(1),
+        );
+        std::thread::sleep(Duration::from_secs(8));
+        assert!(!p.root.join("late.txt").exists());
+    }
+
+    /// A `Processes` that finds nothing, so only the root is killed.
+    struct Blind;
+
+    impl Processes for Blind {
+        fn query(&self, _: u32) -> Query {
+            Query::Gone
+        }
+        fn stop(&self, _: &HolderRecord, _: &Path, _: &dyn Matcher) -> Stopped {
+            Stopped::Gone
+        }
+    }
+
+    /// The control: killing the root alone leaves the second cmd, which writes its file, so the
+    /// test above can fail.
+    #[test]
+    fn killing_the_root_alone_leaves_the_tree() {
+        let p = place();
+        let batch = slow_tree(&p.root);
+        let runner = ProcessIdleRunner::new(&Blind);
+        let _ = runner.run(
+            &cmd_exe(),
+            &batch_args(&batch, &[]),
+            &p.root,
+            Duration::from_secs(1),
+        );
+        let until = std::time::Instant::now() + Duration::from_secs(15);
+        while !p.root.join("late.txt").exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(p.root.join("late.txt").exists());
+    }
+
+    /// A batch gets each argument whole, with its quotes doubled, and no `|` in one is cmd's.
+    #[test]
+    fn a_batch_gets_its_arguments_quoted_for_cmd() {
+        let p = place();
+        let batch = p.root.join("echo args.cmd");
+        std::fs::write(&batch, b"@echo %*\r\n").unwrap();
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let got = runner
+            .run(
+                &cmd_exe(),
+                &batch_args(&batch, &["-o", r#"a|findstr "x" & echo y"#]),
+                &p.root,
+                Duration::from_secs(30),
+            )
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&got.stdout),
+            "\"-o\" \"a|findstr \"\"x\"\" & echo y\"\r\n"
+        );
+    }
+
+    #[test]
+    fn a_batchs_exit_code_comes_back() {
+        let p = place();
+        let batch = p.root.join("three.cmd");
+        std::fs::write(&batch, b"@exit /b 3\r\n").unwrap();
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let got = runner
+            .run(
+                &cmd_exe(),
+                &batch_args(&batch, &[]),
+                &p.root,
+                Duration::from_secs(30),
+            )
+            .unwrap();
+        assert_eq!(got.exit, 3);
+    }
+
+    #[test]
+    fn a_child_writing_to_stderr_comes_back_on_stderr() {
+        let p = place();
+        let batch = p.root.join("err.cmd");
+        std::fs::write(&batch, b"@echo State     running 1>&2\r\n").unwrap();
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let got = runner
+            .run(
+                &cmd_exe(),
+                &batch_args(&batch, &[]),
+                &p.root,
+                Duration::from_secs(30),
+            )
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&got.stderr),
+            "State     running \r\n"
+        );
+    }
+
+    #[test]
+    fn a_program_that_does_not_exist_cannot_start() {
+        let p = place();
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let got = runner.run(
+            &p.root.join("missing.exe"),
+            &[],
+            &p.root,
+            Duration::from_secs(5),
+        );
+        assert_eq!(
+            got,
+            Err(IdleRunError::CannotStart("Windows error 2.".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_batch_argument_with_a_percent_sign_is_refused() {
+        let p = place();
+        let batch = p.root.join("echo.cmd");
+        std::fs::write(&batch, b"@echo %*\r\n").unwrap();
+        let procs = WinProcesses::new();
+        let runner = ProcessIdleRunner::new(&procs);
+        let got = runner.run(
+            &cmd_exe(),
+            &batch_args(&batch, &["%PATH%"]),
+            &p.root,
+            Duration::from_secs(5),
+        );
+        assert!(matches!(got, Err(IdleRunError::CannotStart(_))));
+    }
+}

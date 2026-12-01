@@ -4,6 +4,7 @@
 use crate::Deps;
 use crate::args::{PROGRAM, USAGE, parse_args};
 use crate::guard::GuardSetup;
+use crate::idle::IdleSetup;
 use crate::pass::{PassContext, run_pass};
 use crate::watch::{Keeping, watch};
 use std::ffi::OsString;
@@ -96,6 +97,16 @@ pub fn run(
             &profile,
             &deps.guard.variable_names(),
         );
+        // The idle check's programs and folders, resolved once for the keeper's life; each
+        // program's file is looked for at each use (D130; #0297's pin P7).
+        let idle = IdleSetup::new(
+            env.var,
+            env.cwd,
+            env.own_exe,
+            &profile,
+            &state_dir,
+            &options.ssh_exe,
+        );
         let keeping = Keeping {
             state_dir: &state_dir,
             profile: &profile,
@@ -103,6 +114,7 @@ pub fn run(
             own_exe: env.own_exe,
             options: watch_options,
             guard,
+            idle,
         };
         return watch(&keeping, deps, stdout);
     }

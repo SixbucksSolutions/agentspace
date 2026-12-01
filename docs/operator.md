@@ -1102,9 +1102,16 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
 **Every program finds another agentspace program in the folder its own executable runs from, by
 the file name in [the table](#the-programs), and never through `PATH`, the working folder, an
 environment variable or a checkout.** This is D8's rule for the ProxyCommand, applied to every
-program (D37). **The exceptions are the program the EC2 driver starts for a provisioning run, and the program the
+program (D37). **The exceptions are the program the EC2 driver starts for a provisioning run, the program the
 keeper starts for a guard run, which `AGENTSPACE_GUARD_CMD` names when it is set** (D63;
-[keeper.md, Starting the guard](keeper.md#starting-the-guard)). For the first
+[keeper.md, Starting the guard](keeper.md#starting-the-guard)), **and, from #0297, the programs
+the keeper starts for the idle backstop's check, which `AGENTSPACE_IDLE_OPERATOR_CMD`,
+`AGENTSPACE_IDLE_LEASE_CMD` and `AGENTSPACE_IDLE_SSH_CMD` name when each is set and not empty**
+(D130, pin P7; [keeper.md, Its programs](keeper.md#its-programs)). Those three are the keeper's
+own variables, like `AGENTSPACE_GUARD_CMD`: read by no other program as a program to start, a
+relative value made full against the keeper's working folder, and never
+`AGENTSPACE_OPERATOR_CMD`, which names the operator under test. The backstop's ssh is not a
+sibling: without its seam it is the keeper's `-SshExe`, as a holder's is. For the first
 (P12, architect, 2026-11-20, for v0.07-T01; D55): when `AGENTSPACE_PROVISION_CMD` is set and not
 empty, the lease CLI starts the program it names in place of `agentspace-operator.exe` beside it, a
 relative value made full against the lease CLI's working folder before the detached start. It is
@@ -1122,6 +1129,9 @@ like `AGENTSPACE_PROXY_COMMAND`, and not a conformance naming variable, so
 | `agentspace-ssh-proxy.exe` | `agentspace-operator.exe`, when it runs `up` as a separate program. It MAY instead run `up` in its own process, with the same result | [The ProxyCommand](#the-proxycommand), step 3 |
 | `agentspace-keeper.exe` | Its own file, when the holder's launcher is the keeper's own program again | [keeper.md, Starting a holder](keeper.md#starting-a-holder) |
 | `agentspace-keeper.exe` | `agentspace-operator.exe`, or the program `AGENTSPACE_GUARD_CMD` names, the keeper's own variable (D63) | Starting a guard run, `guard`, detached ([keeper.md, Starting the guard](keeper.md#starting-the-guard)) |
+| `agentspace-keeper.exe`, in the idle backstop's check | `agentspace-operator.exe`, or the program `AGENTSPACE_IDLE_OPERATOR_CMD` names, the keeper's own variable (D130, pin P7) | Running `status -All`, `status -Host <project> -Quiet` and `down -All -Quiet`, each synchronously, bounded and read by the keeper ([keeper.md, Its programs](keeper.md#its-programs)) |
+| `agentspace-keeper.exe`, in the idle backstop's check | `agentspace.exe`, or the program `AGENTSPACE_IDLE_LEASE_CMD` names, the keeper's own variable (D130, pin P7) | Running `lease release <id>` for each live lease, synchronously and bounded ([keeper.md, Its programs](keeper.md#its-programs)) |
+| `agentspace-keeper.exe`, in the idle backstop's check | No sibling: the keeper's `-SshExe`, or the program `AGENTSPACE_IDLE_SSH_CMD` names, the keeper's own variable (D130, pin P7) | Reading a running `linux/arm64` host's transcripts through its operator alias, `agentspace-host.<project>`, synchronously and bounded ([keeper.md, A running host's input](keeper.md#a-running-hosts-input)) |
 | `agentspace-keeper-task.exe` | `agentspace-keeper.exe` | Running the keeper ([keeper.md](keeper.md#the-tasks-launcher)) |
 | `agentspace-keeper-install.exe` | `agentspace-keeper.exe` and `agentspace-keeper-task.exe` | Checking both exist, and naming the launcher in the task by full path ([keeper.md](keeper.md#the-installer)) |
 

@@ -160,7 +160,28 @@ impl World {
             clock: self,
             records: self,
             guard: self,
+            idle: self,
         }
+    }
+}
+
+/// The idle check's programs: it records each run and starts nothing.
+impl crate::IdleRunner for World {
+    fn run(
+        &self,
+        program: &Path,
+        args: &[String],
+        _: &Path,
+        _: Duration,
+    ) -> Result<crate::IdleRun, crate::IdleRunError> {
+        self.call(format!(
+            "idle run {} {}",
+            program
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            args.join(" ")
+        ));
+        Err(crate::IdleRunError::CannotStart("Not started.".to_string()))
     }
 }
 

@@ -470,6 +470,25 @@ impl agentspace_keeper::Records for FakeStore {
     }
 }
 
+/// The idle check's programs (`Deps::idle`, D130) in every world of these tests: it starts
+/// nothing. No world here has a transcripts folder in its throwaway home, so a check ends at its
+/// step 4, before it would start a program (#0297's pin P9: every existing keeper case stays inert).
+pub struct NoIdleRun;
+
+impl agentspace_keeper::IdleRunner for NoIdleRun {
+    fn run(
+        &self,
+        _: &Path,
+        _: &[String],
+        _: &Path,
+        _: Duration,
+    ) -> Result<agentspace_keeper::IdleRun, agentspace_keeper::IdleRunError> {
+        Err(agentspace_keeper::IdleRunError::CannotStart(
+            "Not started.".to_string(),
+        ))
+    }
+}
+
 /// What a run in process gave back.
 pub struct Ran {
     pub exit: i32,
@@ -502,6 +521,7 @@ pub fn keeper_run(
         cwd,
         own_exe,
     };
+    let idle = NoIdleRun;
     let deps = agentspace_keeper::Deps {
         processes,
         matcher,
@@ -510,6 +530,7 @@ pub fn keeper_run(
         clock,
         records,
         guard,
+        idle: &idle,
     };
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();

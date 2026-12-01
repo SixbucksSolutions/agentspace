@@ -30,6 +30,16 @@ pub struct WatchOptions {
     /// `-GuardIntervalSeconds`, hidden, 300 by default: the least time between two attempts of the
     /// guard's start (keeper.md, When the keeper starts it; D63).
     pub guard_interval_seconds: u32,
+    /// `-IdleSeconds`, 7200 by default: the idle backstop's threshold T, which running turns'
+    /// caps extend (D122, D129, D130; #0297's pin P5). It is in keeper.md's argument table and
+    /// out of the usage lines.
+    pub idle_seconds: u32,
+    /// `-IdleIntervalSeconds`, hidden, 300 by default: the least time from the end of one idle
+    /// check to the next (pin P8).
+    pub idle_interval_seconds: u32,
+    /// `-IdleWarnSeconds`, hidden, 900 by default: how long before the deadline the check warns,
+    /// and the least time from its warning to its act (D122's 15 minutes; pins P5 and P6).
+    pub idle_warn_seconds: u32,
 }
 
 impl Default for WatchOptions {
@@ -42,6 +52,9 @@ impl Default for WatchOptions {
             release_grace_seconds: 95,
             fast_failure_seconds: 60,
             guard_interval_seconds: 300,
+            idle_seconds: 7200,
+            idle_interval_seconds: 300,
+            idle_warn_seconds: 900,
         }
     }
 }
@@ -71,9 +84,12 @@ enum Name {
     ReleaseGraceSeconds,
     FastFailureSeconds,
     GuardIntervalSeconds,
+    IdleSeconds,
+    IdleIntervalSeconds,
+    IdleWarnSeconds,
 }
 
-const NAMES: [Name; 10] = [
+const NAMES: [Name; 13] = [
     Name::SshExe,
     Name::Now,
     Name::Watch,
@@ -84,6 +100,9 @@ const NAMES: [Name; 10] = [
     Name::ReleaseGraceSeconds,
     Name::FastFailureSeconds,
     Name::GuardIntervalSeconds,
+    Name::IdleSeconds,
+    Name::IdleIntervalSeconds,
+    Name::IdleWarnSeconds,
 ];
 
 impl Name {
@@ -100,6 +119,9 @@ impl Name {
             Name::ReleaseGraceSeconds => "ReleaseGraceSeconds",
             Name::FastFailureSeconds => "FastFailureSeconds",
             Name::GuardIntervalSeconds => "GuardIntervalSeconds",
+            Name::IdleSeconds => "IdleSeconds",
+            Name::IdleIntervalSeconds => "IdleIntervalSeconds",
+            Name::IdleWarnSeconds => "IdleWarnSeconds",
         }
     }
 
@@ -249,6 +271,9 @@ pub fn parse_args(
         release_grace_seconds: pick(Name::ReleaseGraceSeconds, defaults.release_grace_seconds),
         fast_failure_seconds: pick(Name::FastFailureSeconds, defaults.fast_failure_seconds),
         guard_interval_seconds: pick(Name::GuardIntervalSeconds, defaults.guard_interval_seconds),
+        idle_seconds: pick(Name::IdleSeconds, defaults.idle_seconds),
+        idle_interval_seconds: pick(Name::IdleIntervalSeconds, defaults.idle_interval_seconds),
+        idle_warn_seconds: pick(Name::IdleWarnSeconds, defaults.idle_warn_seconds),
     };
     if options.backoff_max_seconds < options.backoff_base_seconds {
         return Err("-BackoffMaxSeconds is less than -BackoffBaseSeconds.".to_string());
@@ -357,6 +382,9 @@ mod tests {
                 release_grace_seconds: 5,
                 fast_failure_seconds: 2,
                 guard_interval_seconds: 3,
+                idle_seconds: 7200,
+                idle_interval_seconds: 300,
+                idle_warn_seconds: 900,
             })
         );
     }
@@ -531,5 +559,125 @@ mod tests {
             err(&["-GuardIntervalSeconds", "5", "-GuardIntervalSeconds", "6"]),
             "-GuardIntervalSeconds is given twice."
         );
+    }
+
+    /// #0297's pin P5: the idle backstop's three numbers default to 7200, 300 and 900.
+    #[test]
+    fn the_idle_numbers_default_to_two_hours_five_minutes_and_fifteen() {
+        let o = parse(&["-Watch"]).unwrap().watch.unwrap();
+        assert_eq!(
+            (o.idle_seconds, o.idle_interval_seconds, o.idle_warn_seconds),
+            (7200, 300, 900)
+        );
+    }
+
+    /// Pin P5: each takes a whole number from 1 to 86400 with `-Watch`.
+    #[test]
+    fn the_idle_numbers_take_their_values_with_watch() {
+        let o = parse(&[
+            "-Watch",
+            "-IdleSeconds",
+            "86400",
+            "-idleintervalseconds",
+            "2",
+            "-IDLEWARNSECONDS",
+            "1",
+        ])
+        .unwrap()
+        .watch
+        .unwrap();
+        assert_eq!(
+            (o.idle_seconds, o.idle_interval_seconds, o.idle_warn_seconds),
+            (86400, 2, 1)
+        );
+    }
+
+    /// Pin P5 and conformance case I24: `-IdleSeconds` without `-Watch` is check 2's first message.
+    #[test]
+    fn idle_seconds_without_watch_is_for_watch() {
+        assert_eq!(err(&["-IdleSeconds", "5"]), "-IdleSeconds is for -Watch.");
+    }
+
+    /// Case I24: `-Watch -IdleSeconds 0` is check 2's second message.
+    #[test]
+    fn idle_seconds_zero_is_not_a_whole_number_from_1_to_86400() {
+        assert_eq!(
+            err(&["-Watch", "-IdleSeconds", "0"]),
+            "-IdleSeconds '0' is not a whole number from 1 to 86400."
+        );
+    }
+
+    /// Pin P5: the hidden interval is for `-Watch` too.
+    #[test]
+    fn the_idle_interval_is_for_watch() {
+        assert_eq!(
+            err(&["-IdleIntervalSeconds", "5"]),
+            "-IdleIntervalSeconds is for -Watch."
+        );
+    }
+
+    /// Pin P5: the hidden warning time is for `-Watch` too.
+    #[test]
+    fn the_idle_warning_time_is_for_watch() {
+        assert_eq!(
+            err(&["-IdleWarnSeconds", "5"]),
+            "-IdleWarnSeconds is for -Watch."
+        );
+    }
+
+    /// Pin P5: the hidden warning time is a whole number from 1 to 86400.
+    #[test]
+    fn the_idle_warning_time_is_at_most_86400() {
+        assert_eq!(
+            err(&["-Watch", "-IdleWarnSeconds", "86401"]),
+            "-IdleWarnSeconds '86401' is not a whole number from 1 to 86400."
+        );
+    }
+
+    /// Pin P5: check 2 takes `-GuardIntervalSeconds` before every idle number.
+    #[test]
+    fn the_guard_interval_is_checked_before_the_idle_numbers() {
+        assert_eq!(
+            err(&[
+                "-Watch",
+                "-IdleWarnSeconds",
+                "0",
+                "-IdleSeconds",
+                "0",
+                "-GuardIntervalSeconds",
+                "0"
+            ]),
+            "-GuardIntervalSeconds '0' is not a whole number from 1 to 86400."
+        );
+    }
+
+    /// Pin P5: `-IdleIntervalSeconds` comes before `-IdleWarnSeconds`.
+    #[test]
+    fn the_idle_interval_is_checked_before_the_warning_time() {
+        assert_eq!(
+            err(&[
+                "-Watch",
+                "-IdleWarnSeconds",
+                "0",
+                "-IdleIntervalSeconds",
+                "0"
+            ]),
+            "-IdleIntervalSeconds '0' is not a whole number from 1 to 86400."
+        );
+    }
+
+    /// Pin P5: `-IdleSeconds` comes before `-IdleWarnSeconds`, without `-Watch` too.
+    #[test]
+    fn idle_seconds_is_checked_before_the_warning_time() {
+        assert_eq!(
+            err(&["-IdleWarnSeconds", "5", "-IdleSeconds", "5"]),
+            "-IdleSeconds is for -Watch."
+        );
+    }
+
+    /// Pin P5: the usage lines are pinned byte for byte, so the idle numbers are not in them.
+    #[test]
+    fn the_usage_lines_hold_no_idle_number() {
+        assert!(!USAGE.contains("Idle"));
     }
 }

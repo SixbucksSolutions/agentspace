@@ -27,14 +27,16 @@ agentspace-launch = { path = "../agentspace-launch" }
 # The guard's detached start, as the lease CLI starts a provisioning run (keeper.md, Starting the
 # guard; D56, D63).
 agentspace-detach = { path = "../agentspace-detach" }
+# The idle check's milestone files, read as JSON (D130; #0297's pin P4). The version the tests
+# already used, so Cargo.lock is unchanged.
+serde_json = "=1.0.154"
 
 # The real `Processes` and `Locks` exist on Windows only (keeper.md, Where it runs).
 [target.'cfg(windows)'.dependencies]
 agentspace-keeper-win = { path = "../agentspace-keeper-win" }
 
-# The test author owns [dev-dependencies]. Both versions are already in Cargo.lock.
+# The test author owns [dev-dependencies]. Its version is already in Cargo.lock; the tests' JSON
+# fixtures use the normal dependency serde_json.
 [dev-dependencies]
 # Throwaway folders; the version agentspace-state's tests use.
 tempfile = { version = "=3.23.0", default-features = false }
-# Lease state fixtures, built as JSON.
-serde_json = "=1.0.154"

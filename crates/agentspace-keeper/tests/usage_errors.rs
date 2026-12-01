@@ -210,7 +210,7 @@ fn a_value_is_skipped_and_never_read_as_a_name() {
 
 // ---- Check 2: the numbers ----
 
-const WATCH_ONLY: [&str; 7] = [
+const WATCH_ONLY: [&str; 10] = [
     "-IntervalSeconds",
     "-MaxPasses",
     "-BackoffBaseSeconds",
@@ -218,6 +218,10 @@ const WATCH_ONLY: [&str; 7] = [
     "-ReleaseGraceSeconds",
     "-FastFailureSeconds",
     "-GuardIntervalSeconds",
+    // The idle backstop's three (D130; #0297's pin P5).
+    "-IdleSeconds",
+    "-IdleIntervalSeconds",
+    "-IdleWarnSeconds",
 ];
 
 #[test]

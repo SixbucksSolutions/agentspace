@@ -246,6 +246,20 @@ impl GuardStarter for W {
     }
 }
 
+/// The idle check's programs: it starts nothing. Every run here has no transcripts folder, so a
+/// check ends at its step 4 before it would start one.
+impl crate::IdleRunner for W {
+    fn run(
+        &self,
+        _: &Path,
+        _: &[String],
+        _: &Path,
+        _: Duration,
+    ) -> Result<crate::IdleRun, crate::IdleRunError> {
+        Err(crate::IdleRunError::CannotStart("Not started.".to_string()))
+    }
+}
+
 impl Records for W {
     fn read(&self, _: &Path) -> Option<HolderRecord> {
         let n = self.0.reads.get() + 1;
@@ -366,6 +380,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         clock: &*world.clock,
         records: &w,
         guard: &w,
+        idle: &w,
     };
     let mut args: Vec<String> = vec!["-Watch".into(), "-SshExe".into()];
     args.push(ssh.to_string_lossy().into_owned());
@@ -453,7 +468,17 @@ fn a_start_that_keeps_failing_waits_30_60_120_240_300_300() {
     *w.fail_starts.borrow_mut() = (1..=20).collect();
     // The guard's start is made once, before the first pass, so no attempt falls in a wait and
     // splits its sleep; `a_start_due_in_a_wait_leaves_the_wait_its_end` shows one that does.
-    let ran = watch(&w, &["-MaxPasses", "7", "-GuardIntervalSeconds", "86400"]);
+    let ran = watch(
+        &w,
+        &[
+            "-MaxPasses",
+            "7",
+            "-GuardIntervalSeconds",
+            "86400",
+            "-IdleIntervalSeconds",
+            "86400",
+        ],
+    );
     assert_eq!(ran.sleeps, vec![30, 60, 120, 240, 300, 300]);
     let backoffs = ran
         .lines
@@ -574,6 +599,8 @@ fn every_wait_is_at_least_the_interval_and_the_last_pass_is_not_waited_after() {
             "-IntervalSeconds",
             "200",
             "-GuardIntervalSeconds",
+            "86400",
+            "-IdleIntervalSeconds",
             "86400",
         ],
     );
