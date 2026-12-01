@@ -283,6 +283,12 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   cleaning pass freed nothing. The keeper grew it 8 to 20 GiB (`grow -Host agentspace -GiB 12`,
   checked against `status -Host` first) at 9:58am Eastern: 19G, 4.7G used (26%). Below the floor
   on his word, sized like the box's 20 GiB for seven crates' builds.
+- **ItineraryWatch's host, during its v0.5-T03, on Terry's word** (2026-11-30, "Yes, grow it"):
+  two stories' Rust build caches (9.2 GiB) took the filesystem from 38% to 87% in about 15
+  minutes. The keeper grew it 28 to 34 GiB (`grow -Host itinerarywatch -GiB 6`, checked against
+  `status -Host` first) at 8:51pm Eastern: 32G, 20G used (61%), the largest step the 60% floor
+  allowed. Auto mode refused the grow until Terry's yes, so an agent MUST bring Terry a grow it
+  cannot run, never work around the refusal.
 
 ## Sizing a host before it runs agents
 
