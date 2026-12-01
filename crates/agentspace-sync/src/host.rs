@@ -237,7 +237,7 @@ mod tests {
         let clock = SystemClock::new();
         let find_go = || None;
         let ca_check = |_: &Context, _: &CaEnv| Ok(String::new());
-        let push = |_: &Context, _: &dyn Say, _: &str, _: &str, _: Option<&str>| {};
+        let push = |_: &Context, _: &dyn Say, _: &str, _: &str, _: &str| {};
         run(&Seams {
             clock: &clock,
             ca_check: &ca_check,

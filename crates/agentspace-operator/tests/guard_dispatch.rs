@@ -138,7 +138,7 @@ impl Reach for Standin {
         self.outcome.clone()
     }
 
-    fn push(&self, _: &Context, _: &dyn Say, _: &str, _: &str, _: Option<&str>) {
+    fn push(&self, _: &Context, _: &dyn Say, _: &str, _: &str, _: &str) {
         panic!("guard pushed a token");
     }
     fn ca(&self, _: &Context, _: &CaEnv, _: &dyn Say) -> Result<(), Failure> {

@@ -115,7 +115,7 @@ fn the_profile_is_userprofile_even_when_the_state_folder_is_elsewhere() {
     let other = h.tmp.path().join("elsewhere-home");
     std::fs::create_dir_all(&other).unwrap();
     // The registry is the profile's, so the box's record is in the other one (D128).
-    write_legacy_registry(&other);
+    write_swimcoach_registry(&other);
     h.vars
         .insert("USERPROFILE".into(), other.to_string_lossy().into_owned());
     h.start_echo(4242);

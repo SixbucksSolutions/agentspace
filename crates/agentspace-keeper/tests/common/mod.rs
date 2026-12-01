@@ -66,7 +66,7 @@ pub const ID_B: &str = "9b1d0c77-2222-4333-9444-555566667777";
 pub const ID_C: &str = "0a0a0a0a-3333-4444-a555-666677778888";
 pub const ID_D: &str = "0a0a0a0b-3333-4444-a555-666677778888";
 
-/// The alias a lease of project `swimcoach`, the box's project, has.
+/// The alias a lease of project `swimcoach` has.
 pub fn alias_of(id: &str) -> String {
     format!("agentspace-swimcoach-{}", &id[..8])
 }
@@ -141,10 +141,11 @@ pub fn holder_for(pid: u32, id: &str) -> HolderRecord {
 
 /// One log line as the keeper writes it, LF included.
 ///
-/// A line that names a holder carries ` host=swimcoach` after `pid`, the box's project, and before
-/// `reason` (keeper.md, Log lines: A pass's line; E0.07-T03-S05): `started`, `kept`, `stopped`
-/// and `lost`, and a `failed` that names a lease, which is a start or a stop. Every other line of
-/// the box reads exactly as v0.06's: `idle`, `rotated`, `skipped`, and a `failed` with `lease=-`.
+/// A line of swimcoach's host's turn carries ` host=swimcoach` after `pid` and before `reason`
+/// (keeper.md, Log lines: A pass's line; D128): `started`, `kept`, `stopped`, `lost`, `idle` and
+/// `rotated`, and a `failed` that names a lease, which is a start or a stop. A line of the pass
+/// itself carries none: `skipped`, and a `failed` with `lease=-`; [`turn_failed_line`] is a
+/// turn's `failed` with `lease=-`.
 pub fn line(
     time: &str,
     action: &str,
@@ -153,8 +154,10 @@ pub fn line(
     pid: &str,
     reason: Option<&str>,
 ) -> String {
-    let names_a_holder = matches!(action, "started" | "kept" | "stopped" | "lost")
-        || (action == "failed" && lease != "-");
+    let names_a_holder = matches!(
+        action,
+        "started" | "kept" | "stopped" | "lost" | "idle" | "rotated"
+    ) || (action == "failed" && lease != "-");
     let host = if names_a_holder {
         " host=swimcoach"
     } else {
@@ -457,18 +460,55 @@ pub struct Fakes {
 // The adapters: the only code that names the crate's own API
 // ---------------------------------------------------------------------------------------------
 
+/// swimcoach's host's record is the fake's, in memory; every other host's is its real file, through
+/// the trait's own defaults.
 impl agentspace_keeper::Records for FakeStore {
-    fn read(&self, state_dir: &Path) -> Option<HolderRecord> {
+    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
+        if *host != swim_key() {
+            return agentspace_keeper::FileRecords::new().read_host(state_dir, host);
+        }
         self.read_record(state_dir)
     }
-    fn write(&self, state_dir: &Path, record: &HolderRecord) -> Result<(), String> {
-        self.write_record(state_dir, record)
+    fn write_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+        record: &HolderRecord,
+    ) -> Result<(), String> {
+        if *host != swim_key() {
+            return agentspace_keeper::FileRecords::new().write_host(state_dir, host, record);
+        }
+        let written = self.write_record(state_dir, record);
+        mirror_record(state_dir, self.record.borrow().is_some());
+        written
     }
-    fn remove(&self, state_dir: &Path) -> Result<(), String> {
+    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+        if *host != swim_key() {
+            return agentspace_keeper::FileRecords::new().remove_host(state_dir, host);
+        }
         self.remove_record(state_dir);
+        mirror_record(state_dir, false);
         Ok(())
     }
 }
+
+/// swimcoach's `linux/arm64` host, whose holder record the fake keeps in memory (D128).
+pub fn swim_key() -> agentspace_hosts::HostKey {
+    agentspace_hosts::HostKey::linux_arm64("swimcoach")
+}
+
+/// The fake's record shows in the state folder as an empty `board-holder.swimcoach.json`, so a pass
+/// that lists the folder finds swimcoach's host as it finds a real record (keeper.md, The hosts of
+/// a pass, item 3). Its bytes are never read: the fake answers every read.
+pub fn mirror_record(state_dir: &Path, present: bool) {
+    let path = state_dir.join("board-holder.swimcoach.json");
+    if present {
+        let _ = std::fs::write(path, b"");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 
 /// The idle check's programs (`Deps::idle`, D130) in every world of these tests: it starts
 /// nothing. No world here has a transcripts folder in its throwaway home, so a check ends at its
@@ -575,13 +615,12 @@ pub fn execute_in_process(
 // ---------------------------------------------------------------------------------------------
 
 /// A missing registry reads as no records, so no host and no holder (D128): a home that runs holders
-/// holds the legacy record of the box (stack `agentbox`, which only a registry written before
-/// v1.0-T04 holds), the host those cases' holders are on.
-pub fn write_legacy_registry(home: &Path) {
+/// holds swimcoach's record, `ready`, the host those cases' holders are on.
+pub fn write_swimcoach_registry(home: &Path) {
     std::fs::create_dir_all(home.join(".agentspace")).unwrap();
     std::fs::write(
         home.join(".agentspace").join("hosts.json"),
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
     )
     .unwrap();
 }
@@ -599,7 +638,7 @@ pub struct Harness {
 }
 
 impl Harness {
-    /// A pass world whose home holds the legacy record of the box, so its leases are on the box.
+    /// A pass world whose home holds swimcoach's record, so its leases are on swimcoach's host.
     pub fn new() -> Harness {
         Harness::build(true)
     }
@@ -609,7 +648,7 @@ impl Harness {
         Harness::build(false)
     }
 
-    fn build(with_box: bool) -> Harness {
+    fn build(with_registry: bool) -> Harness {
         let tmp = tempfile::Builder::new()
             .prefix("agentspace-keeper-test-")
             .tempdir()
@@ -623,8 +662,8 @@ impl Harness {
         let state = root.join("state");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&state).unwrap();
-        if with_box {
-            write_legacy_registry(&home);
+        if with_registry {
+            write_swimcoach_registry(&home);
         }
         let ssh = root.join("ssh-stub");
         std::fs::write(&ssh, b"stub").unwrap();
@@ -721,6 +760,10 @@ impl Harness {
     }
 
     pub fn run(&self, args: &[&str]) -> Ran {
+        // The fake's record shows in the state folder before the pass lists it.
+        if self.state.is_dir() {
+            mirror_record(&self.state, self.fakes.store.record.borrow().is_some());
+        }
         let os: Vec<OsString> = args.iter().map(OsString::from).collect();
         execute_in_process(&os, &self.vars, self.tmp.path(), &self.own_exe, &self.fakes)
     }
@@ -894,11 +937,11 @@ pub struct Bin {
 }
 
 impl Bin {
-    /// A home that holds the legacy record of the box (stack `agentbox`), so that a pass takes the
-    /// box's turn and logs its line (a pass with no host takes no turn and logs none, D128).
+    /// A home that holds swimcoach's record, so that a swimcoach lease is on its host (a pass with
+    /// no host takes no turn and logs none, D128).
     pub fn new() -> Bin {
         let b = Bin::bare();
-        write_legacy_registry(&b.home);
+        write_swimcoach_registry(&b.home);
         b
     }
 

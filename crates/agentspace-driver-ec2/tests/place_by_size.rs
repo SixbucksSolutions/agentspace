@@ -58,9 +58,6 @@ struct Run {
     ssh_before: Vec<String>,
     snapshot_before: Snapshot,
     host_before: Option<agentspace_hosts::Host>,
-    /// The registry held the legacy record of the box, stack `agentbox` (D128), so a ready answer
-    /// has the box's alias form.
-    legacy_box: bool,
     t0: i64,
     t1: i64,
 }
@@ -75,9 +72,6 @@ fn attempt(fx: &Fx, n: u32, project: &str, size: &str) -> Run {
     let ssh_before = fx.ssh_names();
     let snapshot_before = fx.snapshot();
     let host_before = hosts_before.as_ref().and_then(|_| fx.host(project));
-    let legacy_box = hosts_before
-        .as_ref()
-        .is_some_and(|b| String::from_utf8_lossy(b).contains("\"stack\":\"agentbox\""));
     let t0 = now();
     let got = fx.place_sized(&d, project, &id, size);
     let t1 = now();
@@ -92,7 +86,6 @@ fn attempt(fx: &Fx, n: u32, project: &str, size: &str) -> Run {
         ssh_before,
         snapshot_before,
         host_before,
-        legacy_box,
         t0,
         t1,
     }
@@ -135,7 +128,7 @@ impl Run {
             ["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"],
             "{why}"
         );
-        assert_alias_bytes(fx, &self.id, &self.project, !self.legacy_box);
+        assert_alias_bytes(fx, &self.id, &self.project);
     }
 
     /// The lease is `pending`, one run was started as driver.md says, and the registry was written
@@ -731,18 +724,6 @@ fn a_swimcoach_record_at_m9g_xlarge_is_an_ordinary_host_that_meets_m_and_below()
 }
 
 #[test]
-fn a_legacy_box_record_at_m9g_xlarge_meets_m_and_below_with_the_boxs_alias_form() {
-    // A registry written before v1.0-T04 holds the legacy record (D128).
-    let (fx, _) = world_for("swimcoach");
-    fx.write_hosts(&[H::legacy_box()]);
-    fx.write_leases(&[]);
-    attempt(&fx, 1, "swimcoach", "m").assert_ready(&fx, "default size, the legacy record");
-    fx.write_leases(&[L::ready(&id_n(5001), "swimcoach")]);
-    attempt(&fx, 2, "swimcoach", "s").assert_ready(&fx, "s on the box with another lease");
-    attempt(&fx, 3, "swimcoach", "xl").assert_no_capacity(&fx, "xl on the box with another lease");
-}
-
-#[test]
 fn with_a_swimcoach_record_and_no_other_lease_a_size_other_than_m_is_pending_and_starts_a_run() {
     for (i, size) in ["s", "l", "xl"].iter().enumerate() {
         let (fx, _) = world_for("swimcoach");
@@ -793,7 +774,7 @@ fn a_write_from_a_missing_registry_holds_the_new_record_alone_and_swimcoach_gets
     assert_eq!(detach.count(), 1);
     let on_disk = String::from_utf8(fx.hosts_bytes().expect("The registry was written")).unwrap();
     assert!(
-        !on_disk.contains("agentbox") && !on_disk.contains("swimcoach"),
+        !on_disk.contains("swimcoach"),
         "The registry holds the new record alone: {on_disk}"
     );
     assert!(fx.host("swimcoach").is_none());

@@ -1,9 +1,8 @@
 //! Which host serves a project (docs/state.md, The host registry and Which host a connection
 //! reaches; D55, D128): `host_for` and `target_for`.
 //!
-//! There is no fallback to the box (D128): a project with no record, or with a record that is not
-//! `ready`, has no target. Only a legacy record of the box (stack `agentbox`), which a registry
-//! written before v1.0-T04 holds, is the target `Target::Box`.
+//! There is no fallback to another host (D128): a project with no record, or with a record that is
+//! not `ready`, has no target.
 
 mod common;
 
@@ -40,8 +39,6 @@ fn host_for_finds_swimcoach_by_its_project_like_any_other() {
     let h = swimcoach_only();
     let b = host_for(&h, "swimcoach").unwrap();
     assert_eq!(b.stack, "agentspace-host-swimcoach");
-    let legacy = legacy_only();
-    assert_eq!(host_for(&legacy, "swimcoach").unwrap().stack, "agentbox");
 }
 
 #[test]
@@ -132,16 +129,6 @@ fn swimcoachs_ordinary_record_is_a_host_and_never_the_box() {
 }
 
 #[test]
-fn a_ready_legacy_box_record_is_the_box_and_a_legacy_one_not_ready_is_nothing() {
-    assert_eq!(target_for(&legacy_only(), "swimcoach"), Some(Target::Box));
-    let mut creating = legacy_box_host();
-    creating.state = HostState::Creating;
-    assert_eq!(target_for(&hosts(vec![creating]), "swimcoach"), None);
-    // The legacy record is no fallback for any other project.
-    assert_eq!(target_for(&legacy_only(), "agentspace"), None);
-}
-
-#[test]
 fn the_target_follows_each_projects_own_record() {
     let h = with_swimcoach(vec![
         host("a", HostState::Ready),
@@ -198,10 +185,4 @@ fn the_target_of_a_registry_read_from_the_disk_follows_the_file() {
     let h = read(t.path()).unwrap();
     assert_eq!(target_for(&h, "agentspace"), None);
     assert_eq!(target_for(&h, "example-two"), None);
-    // A registry written before v1.0-T04 still reads, and its box record is the box.
-    t.put_hosts(include_str!(
-        "../../../schemas/state/samples/hosts.state.legacy-box.json"
-    ));
-    let h = read(t.path()).unwrap();
-    assert_eq!(target_for(&h, "swimcoach"), Some(Target::Box));
 }

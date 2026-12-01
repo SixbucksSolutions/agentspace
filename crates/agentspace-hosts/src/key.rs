@@ -73,8 +73,8 @@ impl HostKey {
 
     /// The CloudFormation stack a writer gives the host `key` when it adds its record (D44, D91,
     /// D128): `agentspace-host-<project>` for every `linux/arm64` host, swimcoach's included, and
-    /// `agentspace-<os>-<arch>-host-<project>` on any other platform. An existing record's stack is
-    /// always the record's own `stack`, which for a record written before v1.0-T04 MAY be `agentbox`.
+    /// `agentspace-<os>-<arch>-host-<project>` on any other platform. A record's stack is always
+    /// this name for its own key (docs/state.md, rule 2).
     pub fn stack_name(&self) -> String {
         if self.is_linux_arm64() {
             format!("{STACK_PREFIX}{}", self.project)

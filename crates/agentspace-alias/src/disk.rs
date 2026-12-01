@@ -830,8 +830,8 @@ mod tests {
             user: "ubuntu",
             key_path: "C:/Users/x y/%%/id",
             cert_path: "C:/Users/x y/%%/id-cert.pub",
-            host_key_alias: "agentspace",
-            known_hosts: None,
+            host_key_alias: "agentspace-host.p",
+            known_hosts: "C:/Users/x y/%%/known_hosts",
             proxy_command: "\"C:\\a b\\p.exe\" agentspace-p-3f2a9c1e",
         })
         .unwrap();
@@ -860,7 +860,7 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(text.contains("\nuser ubuntu\n"), "{text}");
-        assert!(text.contains("\nhostkeyalias agentspace\n"), "{text}");
+        assert!(text.contains("\nhostkeyalias agentspace-host.p\n"), "{text}");
         assert!(
             text.contains("\nidentityfile C:/Users/x y/%%/id\n"),
             "{text}"

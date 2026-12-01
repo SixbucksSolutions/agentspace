@@ -104,7 +104,7 @@ fn assert_placed(fx: &Fx, before: &L, t0: i64, t1: i64) {
         fx.lease_files(&before.id),
         ["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"]
     );
-    assert_alias_bytes(fx, &before.id, &before.project, true);
+    assert_alias_bytes(fx, &before.id, &before.project);
 }
 
 /// A lease answered `unsatisfiable`: its state and one reason are all that changed.
@@ -520,43 +520,3 @@ fn with_no_registry_swimcoachs_pending_leases_are_left_alone_and_nothing_is_writ
     );
 }
 
-#[test]
-fn a_legacy_box_record_meets_m_and_below_and_is_never_written() {
-    // A registry written before v1.0-T04 holds the legacy record at m9g.xlarge (D128).
-    let mut fx = Fx::with_ca();
-    fx.state_elsewhere();
-    fx.write_hosts(&[H::legacy_box()]);
-    let hosts_before = fx.hosts_bytes();
-    let a = L::pending(A, "swimcoach").size("m");
-    let b = L::pending(B, "swimcoach").size("l");
-    let c = L::pending(C, "swimcoach").size("s");
-    fx.write_leases(&[a.clone(), b.clone(), c.clone()]);
-    let got = place_pending(&fx.ctx, "swimcoach").expect("The call succeeds");
-    assert_eq!(got.placed, 2, "The leases for m and s are met");
-    assert_eq!(got.unplaced.len(), 1);
-    assert!(
-        matches!(&got.unplaced[0], Unplaced::Refused { lease_id } if lease_id == B),
-        "The one for l is refused, since the two placed now hold the host: {:?}",
-        got.unplaced
-    );
-    assert_eq!(
-        fx.hosts_bytes(),
-        hosts_before,
-        "The registry is not written"
-    );
-    assert_eq!(fx.lease_value(A)["state"], "ready");
-    assert_eq!(fx.lease_value(C)["state"], "ready");
-    assert_refused(&fx, &b);
-
-    // With nothing else, the lease for l is left pending.
-    let mut fx = Fx::with_ca();
-    fx.state_elsewhere();
-    fx.write_hosts(&[H::legacy_box()]);
-    let hosts_before = fx.hosts_bytes();
-    fx.write_leases(std::slice::from_ref(&b));
-    let got = place_pending(&fx.ctx, "swimcoach").expect("The call succeeds");
-    assert_eq!(got.placed, 0);
-    assert!(matches!(&got.unplaced[..], [Unplaced::Left { lease_id }] if lease_id == B));
-    assert_left(&fx, &b);
-    assert_eq!(fx.hosts_bytes(), hosts_before);
-}

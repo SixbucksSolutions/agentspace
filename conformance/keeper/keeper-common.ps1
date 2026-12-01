@@ -349,14 +349,14 @@ function Format-Utc([DateTime]$Time) { $Time.ToUniversalTime().ToString("yyyy-MM
 
 function Write-Record([int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias) {
   $text = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias } | ConvertTo-Json -Compress
-  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')), $text + "`n")
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json')), $text + "`n")
 }
 
-# The box's holder record, as a hashtable, or $null. A record that names a PID and its creation time is
+# swimcoach's host's holder record (D128), as a hashtable, or $null. A record that names a PID and its creation time is
 # also kept as one of the run's roots (Register-RecordRoot), so that its holder is found and stopped
 # even after the record is gone.
 function Read-Record {
-  $p = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+  $p = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
   if (-not (Test-Path -LiteralPath $p)) { return $null }
   $r = try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
   Register-RecordRoot $r
@@ -976,8 +976,7 @@ function Find-LaunchSet([string[]]$Names) {
 }
 
 # The registry modes (keeper.md, "Conformance cases for a host per project", H1). Every v0.06 case of
-# the keeper runs with a registry that holds the legacy record of the box alone (stack agentbox, which
-# only a registry written before v1.0-T04 holds, D128), written by the case into
+# the keeper runs with a registry that holds swimcoach's record alone (D128), written by the case into
 # <USERPROFILE>\.agentspace\hosts.json of its throwaway home (-Registry Box). A missing registry reads as
 # no records from v1.0-T04, so the keeper holds nothing and a v0.06 case has nothing to show with none
 # (-Registry None, which writes no registry, is left for a case that shows exactly that). -Registry Both,
@@ -985,7 +984,7 @@ function Find-LaunchSet([string[]]$Names) {
 # with " [H1 registry=Box]", after the name (and after the reason of a FAIL or SKIPPED line), so that a
 # name still starts with the spec section it enforces (conformance.md, the result-name rule).
 $script:registryMode = 'None'
-$script:boxRegistryJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}'
+$script:boxRegistryJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}'
 
 # Called by each keeper file right after it dot-sources this one, with the file's own -Registry, its
 # $PSCommandPath and its $PSBoundParameters. For None or Box it sets the mode and returns; for Both it

@@ -330,7 +330,7 @@ fn host_record(project: &str, stack: &str, id: &str) -> String {
 
 /// The host registry: the box's record, and with `host` the project's ready host.
 fn registry(host: bool) -> String {
-    let mut records = vec![host_record("swimcoach", "agentbox", BOX_ID)];
+    let mut records = vec![host_record("swimcoach", "agentspace-host-swimcoach", BOX_ID)];
     if host {
         records.push(host_record(PROJECT, "agentspace-host-orchard", HOST_ID));
     }

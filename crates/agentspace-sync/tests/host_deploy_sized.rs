@@ -169,7 +169,7 @@ fn accepted_for_the_box(target: Target<'static>) {
 
 #[test]
 fn the_instance_type_without_a_host_is_accepted_for_the_box() {
-    accepted_for_the_box(Target::Box);
+    accepted_for_the_box(Target::Host("swimcoach"));
 }
 
 #[test]

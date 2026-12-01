@@ -690,7 +690,7 @@ fn box_with_a_type_case(target: Target<'static>) {
 
 #[test]
 fn the_boxs_deploy_with_an_instance_type_and_no_host_passes_it() {
-    box_with_a_type_case(Target::Box);
+    box_with_a_type_case(Target::Host("swimcoach"));
 }
 
 #[test]
@@ -709,7 +709,7 @@ fn a_legacy_record_with_no_type_is_written_back_with_none_before_the_boxs_deploy
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Box, Some(AFTER)),
+            rig.do_deploy_sized(&say, Target::Host("swimcoach"), Some(AFTER)),
             "deploy -InstanceType for the box",
         );
         let log = rig.log();
@@ -906,7 +906,7 @@ fn a_hosts_deploy_with_an_instance_type_is_refused_before_it_removes_the_type() 
 #[test]
 fn the_boxs_deploy_is_refused_while_a_run_holds_swimcoachs_provision_lock() {
     let rig = box_rig();
-    rig.run(|rig| refused_while_held(rig, "swimcoach", Target::Box, None));
+    rig.run(|rig| refused_while_held(rig, "swimcoach", Target::Host("swimcoach"), None));
 }
 
 #[test]

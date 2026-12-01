@@ -96,12 +96,12 @@ function Get-PhHostName([string]$Project, [string]$Platform = 'linux/arm64') {
 }
 
 # A record of the host registry (state.md, "The host registry"): platform after project and before stack, for a host
-# that is not linux/arm64 or when -Explicit asks for it; the box's stack is agentbox, a linux/arm64 host's
-# agentspace-host-<project>, any other's agentspace-<os>-<arch>-host-<project>.
+# that is not linux/arm64 or when -Explicit asks for it; a linux/arm64 host's stack is agentspace-host-<project>,
+# swimcoach's included (D128), any other's agentspace-<os>-<arch>-host-<project>.
 function New-PhRecord([string]$Project, [string]$Platform = 'linux/arm64', [string]$State = 'ready', [switch]$Explicit) {
   $record = [ordered]@{ project = $Project }
   if ($Platform -cne 'linux/arm64' -or $Explicit) { $record['platform'] = $Platform }
-  $record['stack'] = if ($Platform -ceq 'linux/arm64') { if (Test-IsLegacyBox $Project) { 'agentbox' } else { "agentspace-host-$Project" } } else { 'agentspace-' + $Platform.Replace('/', '-') + "-host-$Project" }
+  $record['stack'] = if ($Platform -ceq 'linux/arm64') { "agentspace-host-$Project" } else { 'agentspace-' + $Platform.Replace('/', '-') + "-host-$Project" }
   $record['state'] = $State
   $record
 }
@@ -255,15 +255,15 @@ try {
       Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
       $log = Read-LogLines
       Add-HostCheck ($log.Count -eq 0) "$label`: The pass has no host, takes no turn and logs no line (D128)" "Log: $($log -join ' | ')"
-      # The legacy record of the box alone: the box takes a turn and logs its idle line, and still not the lease.
+      # swimcoach's record alone: no host takes a turn, and the lease of another project is on no host (D128).
       Reset-PhState
       Write-Registry @((New-PhRecord $boxProject))
       Write-Leases @((New-PhLease $pProject $platform 'c1' '2026-11-17T13:00:00Z'))
-      $label = "A $platform lease with a registry that holds the legacy box alone"
+      $label = "A $platform lease with a registry that holds swimcoach's host alone"
       $code = Invoke-Keeper $now
       Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
       $log = Read-LogLines
-      Add-HostCheck ($log.Count -eq 1 -and (Test-IdleLine $log[0])) "$label`: The pass logs only the box's idle lease=- alias=- pid=-" "Log: $($log -join ' | ')"
+      Add-HostCheck ($log.Count -eq 0) "$label`: The pass takes no turn and logs no line (D128)" "Log: $($log -join ' | ')"
       Add-HostCheck ((Get-HolderProcesses).Count -eq 0 -and @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder.*\.json\z' }).Count -eq 0) "$label`: No holder is started and no holder record appears, the box's and agentspace.$($platform.Replace('/', '-'))'s included" "State folder: $((Get-StateNames) -join ', '). Holders found: $((Get-HolderProcesses).Count)."
     }
   } }

@@ -61,44 +61,6 @@ fn assert_lookup_failure(fx: &Fx, got: Result<Placed, agentspace_driver_api::Fai
 // ---- A project whose host is ready ----------------------------------------------------------------
 
 #[test]
-fn a_legacy_box_lease_is_placed_with_the_boxs_alias_bytes_and_starts_nothing() {
-    // A registry written before v1.0-T04 holds the legacy record, stack `agentbox`, and keeps the
-    // box's form (D128; plant R11 of the plant table covers the other side).
-    let (fx, detach) = world("swimcoach");
-    fx.write_hosts(&[H::legacy_box()]);
-    let before = fx.hosts_bytes();
-    let d = fx.driver_with(&detach);
-    let got = fx.place_for(&d, "swimcoach");
-    match got {
-        Ok(Placed::Ready {
-            host_alias,
-            user,
-            expires_at,
-        }) => {
-            assert_eq!(host_alias, ALIAS);
-            assert_eq!(user, "ubuntu");
-            assert!(expires_at > now());
-        }
-        other => panic!("Expected ready: {other:?}"),
-    }
-    assert_alias_bytes(&fx, ID, "swimcoach", false);
-    assert_eq!(
-        Fx::names(&fx.lease_dir(ID)),
-        ["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"]
-    );
-    assert_eq!(detach.count(), 0, "A ready host starts nothing");
-    assert_eq!(
-        fx.hosts_bytes(),
-        before,
-        "The legacy record is not written by a place"
-    );
-    assert!(
-        !agentspace_hosts::host_dir(&fx.home, "swimcoach").exists(),
-        "No host folder is made for a ready host"
-    );
-}
-
-#[test]
 fn a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing() {
     // R11: swimcoach's ordinary record, stack agentspace-host-swimcoach, gets the lease alias of
     // any host: its own HostKeyAlias and known_hosts lines, never the box's form (D128).
@@ -115,7 +77,7 @@ fn a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing(
         }
         other => panic!("Expected ready: {other:?}"),
     }
-    assert_alias_bytes(&fx, ID, "swimcoach", true);
+    assert_alias_bytes(&fx, ID, "swimcoach");
     assert_eq!(detach.count(), 0, "A ready host starts nothing");
     assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
 }
@@ -142,34 +104,6 @@ fn swimcoach_with_no_registry_and_no_listing_is_no_capacity_and_writes_nothing()
 }
 
 #[test]
-fn a_legacy_box_lease_with_a_transport_override_keeps_the_box_form() {
-    let (mut fx, detach) = world("swimcoach");
-    fx.write_hosts(&[H::legacy_box()]);
-    fx.ctx.proxy_override = Some("my-transport --stdio %n".to_string());
-    let d = fx.driver_with(&detach);
-    fx.place_for(&d, "swimcoach").expect("Ready");
-    assert_alias_bytes(&fx, ID, "swimcoach", false);
-}
-
-#[test]
-fn a_legacy_box_lease_is_placed_the_same_beside_other_hosts_records_and_leaves_them_alone() {
-    let (fx, detach) = world("swimcoach");
-    // The legacy record holds the default size's type, as one does that a deploy or a run has
-    // recorded since v0.09: a record with no type meets no size, and place would answer pending
-    // (D67; the P3 ruling keeps this test's meaning).
-    fx.write_hosts(&[H::legacy_box(), H::creating(PROJECT).attempted_ago(30)]);
-    let before = fx.hosts_bytes();
-    let d = fx.driver_with(&detach);
-    assert!(matches!(
-        fx.place_for(&d, "swimcoach"),
-        Ok(Placed::Ready { .. })
-    ));
-    assert_alias_bytes(&fx, ID, "swimcoach", false);
-    assert_eq!(detach.count(), 0);
-    assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
-}
-
-#[test]
 fn a_ready_host_that_is_not_the_box_gets_its_own_key_lines_and_starts_nothing() {
     let (fx, detach) = world(PROJECT);
     // No instance_id: place MUST NOT read, check for or depend on it.
@@ -185,7 +119,7 @@ fn a_ready_host_that_is_not_the_box_gets_its_own_key_lines_and_starts_nothing() 
         }
         other => panic!("Expected ready: {other:?}"),
     }
-    assert_alias_bytes(&fx, ID, PROJECT, true);
+    assert_alias_bytes(&fx, ID, PROJECT);
     assert_eq!(detach.count(), 0);
     assert_eq!(
         fx.hosts_bytes(),
@@ -201,7 +135,7 @@ fn a_ready_host_with_a_transport_override_has_both_the_override_and_the_host_key
     fx.write_hosts(&[H::ready(PROJECT).instance(INSTANCE)]);
     let d = fx.driver_with(&detach);
     fx.place_for(&d, PROJECT).expect("Ready");
-    assert_alias_bytes(&fx, ID, PROJECT, true);
+    assert_alias_bytes(&fx, ID, PROJECT);
 }
 
 #[test]
@@ -786,7 +720,7 @@ fn a_start_that_fails_changes_nothing_more_and_the_place_still_answers_pending()
 fn a_registry_that_is_not_valid_fails_the_place_for_every_project_and_is_never_repaired() {
     let bad: [&[u8]; 4] = [
         b"{",
-        b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
         b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
         b"{\"version\":1,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
     ];

@@ -218,16 +218,6 @@ fn refused(req: &PlaceRequest) -> Placed {
     }
 }
 
-/// Which host key lines a lease on `host` carries in its alias (D47, D91): the box's, or the host's
-/// own key name, `name`, which is `HostKey::host_key_name` of the lease's host.
-pub(crate) fn host_lines<'a>(host: &Host, name: &'a str) -> HostLines<'a> {
-    if hosts::is_box(host) {
-        HostLines::Box
-    } else {
-        HostLines::Other(name)
-    }
-}
-
 /// The `no_capacity` answer for a project with no host on the lease's platform that the project
 /// list does not approve for it (driver.md, "Where it places a lease"; D54, D91; pin P3): v0.07's
 /// message when no entry names the project, on any platform, and v0.12's, naming the platform,
@@ -269,7 +259,7 @@ pub fn place(ctx: &Context, req: &PlaceRequest, detach: &SharedDetach) -> Result
             match decide_on_ready(ctx, req, host, &key)? {
                 OnReady::Ready => {
                     // A `ready` answer writes nothing to the registry.
-                    let lines = host_lines(host, &key_name);
+                    let lines = HostLines(&key_name);
                     drop(held);
                     return ops::issue_ready(ctx, req, lines);
                 }
@@ -713,7 +703,7 @@ mod tests {
             self.write(
                 "hosts.json",
                 &format!(
-                    r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentbox","state":"ready"}},{record}]}}"#
+                    r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}},{record}]}}"#
                 ),
             );
         }
@@ -823,9 +813,9 @@ mod tests {
             "The lease's host could not be looked up: agentspace's project list is not valid. Nothing was recorded."
         );
         assert_eq!(f.registry(), None);
-        // A project with a record never reads the list: swimcoach's legacy box record goes on to
-        // issue, which fails here only for want of a CA (D128).
-        f.write("hosts.json", LEGACY);
+        // A project with a record never reads the list: swimcoach's ready record goes on to issue,
+        // which fails here only for want of a CA (D128).
+        f.write("hosts.json", SWIMCOACH_READY);
         let e = f.place("swimcoach").unwrap_err();
         assert!(e.message.starts_with("agentspace's certificate authority"));
     }
@@ -1625,7 +1615,6 @@ mod tests {
         assert_eq!(f.place_size("other", "m").unwrap(), Placed::Pending);
         let bytes = String::from_utf8(f.registry().unwrap()).unwrap();
         assert!(!bytes.contains("instance_type"), "{bytes}");
-        assert!(!bytes.contains("agentbox"), "{bytes}");
         let all = hosts::read(&f.ctx.home).unwrap();
         assert_eq!(all.hosts.len(), 1);
         assert_eq!(all.hosts[0].project, "other");
@@ -1704,30 +1693,8 @@ mod tests {
         assert_eq!(f.starts()[0].args, ["provision", "-Host", "swimcoach"]);
     }
 
-    /// The legacy box record, a registry written before v1.0-T04, still places swimcoach's lease
-    /// by D66's table, and its lease alias keeps the box's lines (D128, A').
-    #[test]
-    fn a_box_lease_on_the_legacy_record_held_is_pending_and_starts_a_run() {
-        let f = fx_ca();
-        f.write("hosts.json", LEGACY);
-        f.leases(&[live(waiting("swimcoach", "l"))]);
-        assert_eq!(f.place_size("swimcoach", "m").unwrap(), Placed::Pending);
-        let host = f.host("swimcoach").unwrap();
-        assert_eq!(host.stack, "agentbox");
-        assert_eq!(host.state, HostState::Ready);
-        assert!(host.last_attempt_at.is_some());
-        assert_eq!(f.starts().len(), 1);
-        assert_eq!(f.starts()[0].args, ["provision", "-Host", "swimcoach"]);
-        let record = f.host("swimcoach").unwrap();
-        assert_eq!(
-            host_lines(&record, "agentspace-host.swimcoach"),
-            HostLines::Box
-        );
-    }
-
-    /// The legacy box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    const LEGACY: &str =
-        r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#;
+    /// swimcoach's record alone, `ready`.
+    const SWIMCOACH_READY: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#;
 
     // ---- v0.12: a host per project and platform (D91, D93, D94, D95) -------------------------
 
@@ -1775,7 +1742,7 @@ mod tests {
             place(&self.ctx, &r, &self.detach)
         }
         fn hosts_with(&self, records: &[&str]) {
-            let mut all = vec![r#"{"project":"swimcoach","stack":"agentbox","state":"ready"}"#];
+            let mut all = vec![r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#];
             all.extend_from_slice(records);
             self.write(
                 "hosts.json",

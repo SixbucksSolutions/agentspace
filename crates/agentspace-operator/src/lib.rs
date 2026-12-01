@@ -247,11 +247,11 @@ mod tests {
     fn go_isolated(line: &[&str], name: &str) -> (i32, String, String, String) {
         let home = crate::testing::TempHome::new(name);
         let userprofile = home.path().join("home");
-        // The legacy box's registry, so `-Host swimcoach` names a host (D128).
+        // swimcoach's registry, so `-Host swimcoach` names a host (D128).
         std::fs::create_dir_all(userprofile.join(".agentspace")).unwrap();
         std::fs::write(
             userprofile.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#,
         )
         .unwrap();
         let missing = home.path().join("no-such-program");

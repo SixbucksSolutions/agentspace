@@ -6,7 +6,7 @@
 //!
 //! **The keeper keeps a state for each host, and one host's state never changes another's**: the
 //! holder it tracks there, whether that holder is proven, the host's count of fast failures, and
-//! the host's hold-off (keeper.md, Watching). With only the box there is one host's state, and the
+//! the host's hold-off (keeper.md, Watching). With one host there is one host's state, and the
 //! loop is v0.06's step for step.
 //!
 //! **A keeper starts the guard** (keeper.md, Starting the guard; D56, D63): at its first iteration
@@ -34,7 +34,6 @@
 use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
-use crate::hosts::is_box_key;
 use crate::idle::{self, IdleOptions, IdleSetup, IdleState, Step};
 use crate::log::{Logger, pass_line};
 use crate::pass::{Action, PassContext, Tracking, run_pass_hosts};
@@ -81,16 +80,12 @@ struct HostState {
     hold_until: Option<Duration>,
 }
 
-/// The keeper's state. A host is keyed by its project and its platform (D91), the box by
-/// [`crate::hosts::box_key`] while the registry holds its record (D128).
+/// The keeper's state. A host is keyed by its project and its platform (D91).
 struct State {
     hosts: HashMap<HostKey, HostState>,
     /// The hosts of the keeper's last pass, or none before its first pass (keeper.md, The keeper's
     /// wait; D128).
     keeper_hosts: Vec<HostKey>,
-    /// Whether the registry of the keeper's last pass that took its turns held the box's record,
-    /// the one whose stack is `agentbox` (D128); `false` before its first.
-    has_box: bool,
     /// The monotonic time at the end of the keeper's last attempt of the guard's start, `None`
     /// before its first, so a new keeper's first iteration starts the guard (keeper.md, When the
     /// keeper starts it).
@@ -257,7 +252,7 @@ fn ended_wait(options: &WatchOptions, unproven: bool, failures: u32) -> Wait {
 }
 
 /// Sets a host's hold-off and logs its line: `grace seconds=<n>` or `backoff seconds=<n>`, with
-/// ` host=<host name>` for a host that is not the box (keeper.md, A keeper's own lines). The hold-off
+/// ` host=<host name>` (keeper.md, A keeper's own lines). The hold-off
 /// replaces any running there, and is counted from when its line has been written, so the line's
 /// `<n>` is the whole seconds it has left then. A line that cannot be logged changes nothing; a
 /// panic while it is logged is the wait's error (keeper.md, Reasons), and the hold-off is set all
@@ -274,11 +269,7 @@ fn hold_off(
         Word::Grace => "grace",
         Word::Backoff => "backoff",
     };
-    let host = if is_box_key(key, state.has_box) {
-        String::new()
-    } else {
-        format!(" host={}", key.host_name())
-    };
+    let host = format!(" host={}", key.host_name());
     let logged = guarded(|| {
         let line = own_line(deps, &format!("{word} seconds={}{host}", w.seconds));
         log_own(deps, state_dir, stdout, &line);
@@ -374,7 +365,6 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
     let mut state = State {
         hosts: HashMap::new(),
         keeper_hosts: Vec::new(),
-        has_box: false,
         guard_last: None,
         idle_last: None,
         idle: IdleState::default(),
@@ -437,7 +427,6 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                 // its turns) leaves the keeper's hosts those of the pass before it.
                 if let Some(hosts) = passed.hosts {
                     state.keeper_hosts = hosts;
-                    state.has_box = passed.has_box;
                 }
                 for turn in passed.turns {
                     let host = state.host(&turn.host);
@@ -473,7 +462,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
 
 /// The wait after a look that set a hold-off (keeper.md, The keeper's wait): until the first of
 /// the keeper's hosts is due, which is at once while any of them has no hold-off running. With
-/// only the box, it waits out the box's hold-off, as v0.06's wait after the look did.
+/// one host, it waits out that host's hold-off, as v0.06's wait after the look did.
 fn wait_after_look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut State) {
     let Some(start) = now(deps, keeping.state_dir, stdout) else {
         return;
@@ -492,8 +481,8 @@ fn wait_after_look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state
 
 /// The wait after a pass (keeper.md, The keeper's wait): until the first of the keeper's hosts is
 /// due, a host with no hold-off running being due `-IntervalSeconds` after the wait began, and
-/// never shorter than `-IntervalSeconds`. With only the box, it is v0.06's: the box's hold-off
-/// when the pass set one, else `-IntervalSeconds`.
+/// never shorter than `-IntervalSeconds`. With one host, it is v0.06's: that host's hold-off when
+/// the pass set one, else `-IntervalSeconds`.
 fn wait_after_pass(
     keeping: &Keeping,
     deps: &Deps,
@@ -731,8 +720,8 @@ enum Seen {
     Ended,
 }
 
-/// The hosts a look walks, each that the keeper tracks a holder on: the box first, then the others
-/// in the order their turns took in the keeper's last pass, which is `hosts.json`'s file order
+/// The hosts a look walks, each that the keeper tracks a holder on, in the order their turns took
+/// in the keeper's last pass, which is `hosts.json`'s file order
 /// (keeper.md, Watching, step 1; architect, 2026-11-26, for v0.12-T01, pin P46). The look reads no
 /// file for that order. A holder is tracked only through a turn, so every tracked host was in the
 /// last pass; were one not, it would come last, in the ordinal order of its host name.
@@ -752,10 +741,6 @@ fn look_order(state: &State) -> Vec<HostKey> {
         .collect();
     rest.sort_by_key(HostKey::host_name);
     keys.extend(rest);
-    if let Some(i) = keys.iter().position(|k| is_box_key(k, state.has_box)) {
-        let boxed = keys.remove(i);
-        keys.insert(0, boxed);
-    }
     keys
 }
 

@@ -8,7 +8,7 @@
 //! host's key, a registry record without `platform` being `linux/arm64`'s.
 //!
 //! The host comes from the ProxyCommand's one argument, in this order:
-//! 1. **No argument: the box.**
+//! 1. **No argument: refused** ([`NO_ALIAS_REFUSAL`]; D128).
 //! 2. **`agentspace-host.<host name>`: that host**, whatever its state. The host name is
 //!    `<project>`, the project's `linux/arm64` host, or `<project>.<os>-<arch>`, its host on that
 //!    platform, the name part being `linux-amd64` or `windows-amd64` exactly (pins P1 and P12 of
@@ -19,12 +19,11 @@
 //!    `ssh.host_alias` (pins P21 and P22). Their states are decided at one reading of the clock, a
 //!    stored `ready` record at or after its `expires_at` being `expired`. The first `ready` one is
 //!    the alias's lease; when none is `ready`, the connection is refused, naming the last one's
-//!    state, **before the host registry is read** ([`choose`] comes after). No record, or no file,
-//!    is the box. A file that cannot be read or is not valid refuses an argument of lease alias
-//!    form ([`is_lease_alias_form`]), and sends any other argument to the box. A `ready` lease's
-//!    host, its record's `project` on its record's `platform`, is then looked up in the registry:
-//!    a `ready` host that is not the box is that host. Otherwise a `linux/arm64` lease reaches the
-//!    box, and a lease of any other platform is refused, with no tunnel (pin P13 of v0.12-T01).
+//!    state, **before the host registry is read** ([`choose`] comes after). No record, no file, or
+//!    a file that cannot be read or is not valid, refuses the argument (#0229; D128). A `ready`
+//!    lease's host, its record's `project` on its record's `platform`, is then looked up in the
+//!    registry: a `ready` host is that host. Otherwise the lease is refused, with no tunnel, on
+//!    every platform (pin P13 of v0.12-T01; D128).
 //!
 //! The ProxyCommand never writes the lease state file and never takes its lock.
 
@@ -34,8 +33,8 @@ use std::time::{Duration, Instant};
 
 use agentspace_box::{CacheRead, InstanceIdCache, cache_bytes, parse_cache};
 use agentspace_hosts::{
-    Host, HostKey, Hosts, HostsError, Target, host_for_keyed, hosts_path, is_box,
-    is_normalized_project, target_for_keyed,
+    Host, HostKey, Hosts, HostsError, Target, host_for_keyed, hosts_path, is_normalized_project,
+    target_for_keyed,
 };
 use agentspace_operator_api::{CallerFailure, Failure, Say};
 use agentspace_state::{Record, StateFile, StoreError, parse_time};
@@ -87,14 +86,7 @@ pub fn state_dir(override_dir: Option<std::ffi::OsString>, home: &Path) -> PathB
     }
 }
 
-/// The box's record: the one whose stack is `agentbox`, which only a registry written before
-/// v1.0-T04 holds (D128). A valid registry holds at most one.
-fn the_box(hosts: &Hosts) -> Option<&Host> {
-    hosts.hosts.iter().find(|h| is_box(h))
-}
-
-/// The refusal of no argument when the registry holds no box record (operator.md, From the
-/// ProxyCommand; D128).
+/// The refusal of no argument (operator.md, From the ProxyCommand; D128).
 pub const NO_ALIAS_REFUSAL: &str =
     "agentspace: No host or lease alias was given; no connection was opened.";
 
@@ -417,18 +409,17 @@ pub fn host_alias_key(rest: &str) -> Option<HostKey> {
 /// argument, and `lease` is what [`lease_key`] found for it before the registry was read: the
 /// lease's host key, its record's project and platform.
 ///
-/// No argument reaches the box's record while the registry holds one, and is refused
-/// ([`NO_ALIAS_REFUSAL`]) otherwise (D128). A `ready` lease whose host record is `ready` reaches
-/// that host, the box's record included; and a lease with no `ready` record on its platform is
-/// refused ([`no_ready_host_refusal`]) on every platform, before anything is started (pin P13 of
-/// v0.12-T01; D128).
+/// No argument is refused ([`NO_ALIAS_REFUSAL`]; D128). A `ready` lease whose host record is
+/// `ready` reaches that host; and a lease with no `ready` record on its platform is refused
+/// ([`no_ready_host_refusal`]) on every platform, before anything is started (pin P13 of v0.12-T01;
+/// D128).
 pub fn choose<'a>(
     alias: Option<&str>,
     hosts: &'a Hosts,
     lease: Option<&HostKey>,
 ) -> Result<&'a Host, Failure> {
     let Some(alias) = alias else {
-        return the_box(hosts).ok_or_else(|| refusal(NO_ALIAS_REFUSAL.to_string()));
+        return Err(refusal(NO_ALIAS_REFUSAL.to_string()));
     };
     if let Some(rest) = alias.strip_prefix(HOST_ALIAS_PREFIX) {
         let record = host_alias_key(rest).and_then(|key| host_for_keyed(hosts, &key));
@@ -440,7 +431,7 @@ pub fn choose<'a>(
         return Err(no_lease_refusal(alias));
     };
     match target_for_keyed(hosts, key) {
-        Some(Target::Host(_) | Target::Box) => host_for_keyed(hosts, key).ok_or_else(|| {
+        Some(Target::Host(_)) => host_for_keyed(hosts, key).ok_or_else(|| {
             could_not_reach("agentspace: The host registry changed while it was read.".into())
         }),
         None => Err(no_ready_host_refusal(alias)),
@@ -584,7 +575,7 @@ mod tests {
     }
 
     fn registry(extra: &[Host]) -> Hosts {
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         hosts.hosts.extend(extra.iter().cloned());
         hosts
     }
@@ -733,19 +724,24 @@ mod tests {
     const LEASE_A: &str = "agentspace-agentspace-3a9c5e21";
 
     #[test]
-    fn no_argument_is_the_box_and_reads_no_lease_file() {
+    fn no_argument_is_refused_and_reads_no_lease_file() {
         let dir = Dir::new("noarg");
         std::fs::write(dir.0.join(LEASE_FILE), b"not json").unwrap();
         let (printer, cap) = say(true);
-        let hosts = registry(&[host("agentspace", HostState::Ready)]);
         let clock = FakeClock::before_expiry();
-        assert_eq!(
-            project_of(pick(None, &hosts, &dir.0, &printer, &clock)),
-            "swimcoach"
-        );
+        // D128: no argument reaches nothing, whatever the registry holds, and is refused.
+        for hosts in [
+            registry(&[host("agentspace", HostState::Ready)]),
+            Hosts {
+                hosts: vec![host("agentspace", HostState::Ready)],
+            },
+        ] {
+            let failure = pick(None, &hosts, &dir.0, &printer, &clock).unwrap_err();
+            assert_eq!(failure.message, NO_ALIAS_REFUSAL);
+            assert_eq!(failure.caller, CallerFailure::Same);
+        }
         assert_eq!(cap.text(), "");
         assert_eq!(clock.nows.get(), 0);
-        // D128: with no box record, no argument reaches nothing, and is refused.
         let ordinary = Hosts {
             hosts: vec![host("agentspace", HostState::Ready)],
         };
@@ -779,8 +775,8 @@ mod tests {
     }
 
     #[test]
-    fn the_box_has_a_host_alias_too() {
-        let dir = Dir::new("boxalias");
+    fn swimcoach_has_a_host_alias_like_any_host() {
+        let dir = Dir::new("swimalias");
         let (printer, _) = say(false);
         let hosts = registry(&[]);
         let clock = FakeClock::before_expiry();
@@ -792,7 +788,7 @@ mod tests {
             &clock,
         )
         .unwrap();
-        assert!(is_box(chosen));
+        assert_eq!(chosen.stack, "agentspace-host-swimcoach");
     }
 
     #[test]
@@ -926,7 +922,7 @@ mod tests {
         let (printer, _) = say(false);
         // Before the fixture's expires_at, so both leases are `ready`.
         let clock = FakeClock::before_expiry();
-        // D128: P56's refusal on every platform, the ready legacy record excepted.
+        // D128: P56's refusal on every platform.
         for state in [HostState::Creating, HostState::Failed] {
             let hosts = registry(&[host("agentspace", state)]);
             assert_eq!(
@@ -1554,11 +1550,11 @@ mod tests {
     }
 
     #[test]
-    fn a_write_for_the_legacy_box_writes_its_record_alone() {
+    fn a_write_for_swimcoach_writes_its_record_alone() {
         let home = Dir::new("cachebox");
         {
             let held = agentspace_hosts::lock(&home.0).unwrap();
-            agentspace_hosts::write(&home.0, &legacy_hosts(), &held).unwrap();
+            agentspace_hosts::write(&home.0, &swimcoach_hosts(), &held).unwrap();
         }
         let cache = cache_for(&home.0, "swimcoach");
         cache.write(&cache_bytes(ID_A)).unwrap();
@@ -1708,7 +1704,7 @@ mod tests {
                 assert_eq!(cap.text(), "");
             }
         }
-        // D128: there is no fallback to the box on any platform: such a lease of `linux/arm64`
+        // D128: there is no fallback to another host on any platform: such a lease of `linux/arm64`
         // with no `ready` host there is refused, though a `ready` host of its project's is on
         // another platform.
         write_leases(
@@ -1758,12 +1754,12 @@ mod tests {
     }
 
     /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    fn legacy_hosts() -> agentspace_hosts::Hosts {
+    fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         agentspace_hosts::Hosts {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
-                stack: "agentbox".to_string(),
+                stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,
                 instance_id: None,
                 instance_type: None,

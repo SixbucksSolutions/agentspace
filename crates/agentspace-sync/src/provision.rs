@@ -745,11 +745,6 @@ pub(crate) fn run_keyed(
         None,
     );
 
-    // The record says whether the host is the box: the one whose stack is `agentbox`, which only a
-    // registry written before v1.0-T04 holds (D128). Step 3 made or found it.
-    let is_box = crate::registry::read(&home).is_ok_and(|hosts| {
-        agentspace_hosts::host_for_keyed(&hosts, key).is_some_and(agentspace_hosts::is_box)
-    });
     let fail = |step: &str, f: Failure| -> Failure {
         log.failed(step, &f);
         record_failure_for(&home, key, was_ready, &log);
@@ -761,11 +756,7 @@ pub(crate) fn run_keyed(
     // pin P26). A step 4 that failed before it found a type logs no `type` field (pin P24).
     let found = find_type_for(ctx, env, &home, key).map_err(|f| fail("deploy", f))?;
     let type_field = found.map(|t| format!("type={}", log_field(t)));
-    let deployed = if is_box {
-        deploy::box_stack(ctx, found, say, aws, seams)
-    } else {
-        deploy::host_stack_keyed(ctx, ca_env, key, platform, found, say, aws, seams)
-    };
+    let deployed = deploy::host_stack_keyed(ctx, ca_env, key, platform, found, say, aws, seams);
     let instance_id = deployed.inspect_err(|f| {
         log.line_with("deploy", "failed", type_field.as_deref(), Some(&f.message));
         record_failure_for(&home, key, was_ready, &log);
@@ -773,16 +764,9 @@ pub(crate) fn run_keyed(
     log.line_with("deploy", "done", type_field.as_deref(), None);
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
-    // its own alias, never the box's (operator.md, From the command line, "What a command takes
-    // from its host").
+    // its own alias (operator.md, From the command line, "What a command takes from its host").
     agentspace_box::start_and_wait_for_on(aws, say, seams.clock, &instance_id, platform)
-        .map_err(|f| {
-            if is_box {
-                f
-            } else {
-                crate::syncing::hint_for(&key.operator_alias(), platform, f)
-            }
-        })
+        .map_err(|f| crate::syncing::hint_for(&key.operator_alias(), platform, f))
         .map_err(|f| fail("start", f))?;
     log.line("start", "done", None);
 
@@ -818,10 +802,10 @@ pub(crate) fn run_keyed(
     // Step 9, and the run's success when it succeeded.
     place_and_record_for(ctx, env, &home, key, say, &log);
 
-    // Step 10: the sign-in line, only for a host that was not ready, and never for the box. From
-    // v0.08 a host runs only while its project holds a live lease (D56), so the sign-ins are made
-    // under one (pin P20). A Windows host's names its own procedure (pin P14 of v0.12-T02).
-    if !was_ready && !is_box {
+    // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
+    // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
+    // Windows host's names its own procedure (pin P14 of v0.12-T02).
+    if !was_ready {
         say.progress(sign_in_line(&key.platform), None);
     }
     log.line("run", "done", None);
@@ -847,18 +831,19 @@ fn shown(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BOX_PROJECT;
     use crate::tests::Scratch;
 
-    /// Writes the legacy box's record alone into `home`, as a registry written before v1.0-T04
-    /// holds it (D128).
+    /// swimcoach's project, whose ready record [`legacy`] writes.
+    const BOX_PROJECT: &str = "swimcoach";
+
+    /// Writes swimcoach's record alone into `home`, `ready` (D128).
     fn legacy(home: &Path) {
         let held = agentspace_hosts::lock(home).unwrap();
         let hosts = agentspace_hosts::Hosts {
             hosts: vec![Host {
                 project: BOX_PROJECT.to_string(),
                 platform: None,
-                stack: "agentbox".to_string(),
+                stack: "agentspace-host-swimcoach".to_string(),
                 state: HostState::Ready,
                 instance_id: None,
                 instance_type: None,

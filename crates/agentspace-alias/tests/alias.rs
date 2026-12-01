@@ -13,8 +13,8 @@ fn sample<'a>(proxy: &'a str, key: &'a str, cert: &'a str) -> AliasFile<'a> {
         user: "ubuntu",
         key_path: key,
         cert_path: cert,
-        host_key_alias: "agentspace",
-        known_hosts: None,
+        host_key_alias: "agentspace-host.swimcoach",
+        known_hosts: "C:/Users/someone/.agentspace/known_hosts",
         proxy_command: proxy,
     }
 }
@@ -175,7 +175,8 @@ Host agentspace-swimcoach-3f2a9c1e
   IdentityFile \"C:/Users/someone/.agentspace/leases/3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90/id_ed25519\"
   CertificateFile \"C:/Users/someone/.agentspace/leases/3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90/id_ed25519-cert.pub\"
   IdentitiesOnly yes
-  HostKeyAlias agentspace
+  HostKeyAlias agentspace-host.swimcoach
+  UserKnownHostsFile \"C:/Users/someone/.agentspace/known_hosts\"
   StrictHostKeyChecking yes
   ProxyCommand \"C:\\agentspace\\agentspace-ssh-proxy.exe\" agentspace-swimcoach-3f2a9c1e
   ServerAliveInterval 30
@@ -207,7 +208,7 @@ fn alias_file_lines_after_second_are_indented_two_spaces() {
     let bytes = alias_file_bytes(&sample("p", "/k", "/c")).unwrap();
     let text = String::from_utf8(bytes).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 13);
+    assert_eq!(lines.len(), 14);
     assert!(lines[0].starts_with("# agentspace lease "));
     assert!(lines[1].starts_with("Host "));
     for l in &lines[2..] {
@@ -789,6 +790,11 @@ fn state_md_block_is_what_the_test_transcribes() {
         .replace(
             "<certificate path>",
             &format!("C:/Users/someone/.agentspace/leases/{ID}/id_ed25519-cert.pub"),
+        )
+        .replace("<host name>", "swimcoach")
+        .replace(
+            "<known_hosts path>",
+            "C:/Users/someone/.agentspace/known_hosts",
         )
         .replace(
             "<proxy command>",

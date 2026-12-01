@@ -260,24 +260,60 @@ impl crate::IdleRunner for W {
     }
 }
 
+/// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for W {
-    fn read(&self, _: &Path) -> Option<HolderRecord> {
+    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
+        if *host != swim_key() {
+            return crate::records::read_file(state_dir, host);
+        }
         let n = self.0.reads.get() + 1;
         self.0.reads.set(n);
         if self.0.vanish_from_read.get().is_some_and(|v| n >= v) {
             *self.0.record.borrow_mut() = None;
+            mirror_record(state_dir, false);
         }
         self.0.record.borrow().clone()
     }
-    fn write(&self, _: &Path, record: &HolderRecord) -> Result<(), String> {
+    fn write_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+        record: &HolderRecord,
+    ) -> Result<(), String> {
+        if *host != swim_key() {
+            return crate::records::write_file(state_dir, host, record);
+        }
         *self.0.record.borrow_mut() = Some(record.clone());
+        mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove(&self, _: &Path) -> Result<(), String> {
+    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+        if *host != swim_key() {
+            return crate::records::remove_file(state_dir, host);
+        }
         *self.0.record.borrow_mut() = None;
+        mirror_record(state_dir, false);
         Ok(())
     }
 }
+
+/// swimcoach's `linux/arm64` host, whose holder record this fake keeps in memory (D128).
+fn swim_key() -> agentspace_hosts::HostKey {
+    agentspace_hosts::HostKey::linux_arm64("swimcoach")
+}
+
+/// The fake's record shows in the state folder as an empty `board-holder.swimcoach.json`, so a pass
+/// that lists the folder finds swimcoach's host as it finds a real record (keeper.md, The hosts of
+/// a pass, item 3). Its bytes are never read: the fake answers every read.
+fn mirror_record(state_dir: &Path, present: bool) {
+    let path = state_dir.join("board-holder.swimcoach.json");
+    if present {
+        let _ = std::fs::write(path, b"");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 
 struct Ran {
     code: i32,
@@ -332,19 +368,21 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         std::fs::create_dir_all(home.join(".agentspace")).unwrap();
         std::fs::write(
             home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#,
         )
         .unwrap();
     } else {
-        // The legacy box's record alone, so the swimcoach lease is on the box (D128).
+        // swimcoach's record alone, so the swimcoach lease is on its host (D128).
         std::fs::create_dir_all(home.join(".agentspace")).unwrap();
         std::fs::write(
             home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#,
         )
         .unwrap();
     }
     std::fs::write(state.join("leases.json"), leases.to_string()).unwrap();
+    // The fake's record shows in the state folder before the first pass lists it.
+    mirror_record(&state, world.record.borrow().is_some());
 
     // Every run of the keeper names a stand-in guard in its throwaway home (AGENTS.md;
     // conformance.md, The harness); the fake guard starts nothing all the same.

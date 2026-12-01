@@ -55,7 +55,7 @@ pub(crate) fn registry_failure(home: &Path, error: HostsError) -> Failure {
     })
 }
 
-/// Reads the registry, without its lock. A missing file reads as the box's record alone; a file
+/// Reads the registry, without its lock. A missing file reads as no records (D128); a file
 /// that cannot be read or is not valid fails the command, and is never repaired.
 pub(crate) fn read_registry(home: &Path) -> Result<Hosts, Failure> {
     agentspace_hosts::read(home).map_err(|e| registry_failure(home, e))
@@ -156,7 +156,7 @@ mod tests {
     }
 
     fn two() -> Hosts {
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         hosts.hosts.push(Host {
             last_success_at: None,
             platform: None,
@@ -192,7 +192,7 @@ mod tests {
         assert_eq!(
             HostCache::new(&h, "swimcoach").read(),
             CacheRead::Missing,
-            "The box's record is untouched"
+            "swimcoach's record is untouched"
         );
     }
 
@@ -216,14 +216,14 @@ mod tests {
         std::fs::create_dir_all(h.join(".agentspace")).unwrap();
         std::fs::write(
             hosts_path(&h),
-            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}",
+            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}",
         )
         .unwrap();
         let failure = read_registry(&h).unwrap_err();
         assert_eq!(
             failure.message,
             format!(
-                "agentspace: The host registry {} cannot be read: a record with the stack agentbox is not swimcoach's linux/arm64 host.",
+                "agentspace: The host registry {} cannot be read: a stack names a project or a platform other than its record's.",
                 hosts_path(&h).display()
             )
         );
@@ -258,13 +258,13 @@ mod tests {
         assert!(!hosts_path(&h).exists());
     }
 
-    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    fn legacy_hosts() -> agentspace_hosts::Hosts {
+    /// swimcoach's record alone.
+    fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         agentspace_hosts::Hosts {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
-                stack: "agentbox".to_string(),
+                stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,
                 instance_id: None,
                 instance_type: None,

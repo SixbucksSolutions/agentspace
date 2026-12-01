@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the agent toolchain for the ubuntu user. Safe to run again.
-# Run from the laptop:  ssh agentspace 'bash -s' < box/bootstrap.sh
+# Run from the laptop:  ssh agentspace-project.<project> 'bash -s' < box/bootstrap.sh
 # From v0.07 the operator's `agentspace-operator bootstrap` runs it (D46).
 set -euo pipefail
 

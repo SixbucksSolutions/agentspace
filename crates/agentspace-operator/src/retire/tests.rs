@@ -1743,7 +1743,7 @@ fn legacy_hosts() -> agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {
             project: "swimcoach".to_string(),
             platform: None,
-            stack: "agentbox".to_string(),
+            stack: "agentspace-host-swimcoach".to_string(),
             state: agentspace_hosts::HostState::Ready,
             instance_id: None,
             instance_type: None,

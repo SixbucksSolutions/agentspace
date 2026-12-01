@@ -19,7 +19,7 @@
 //!
 //! The entry points:
 //! - [`start_and_wait`]: `up`'s steps 1 and 2. Reads the instance ID (from the cache, or rebuilt
-//!   from the host's `stack`, a parameter: `agentbox` for the box), starts the box and waits for it, ending with `Ready: <id>`. Returns the ID.
+//!   from the host's `stack`, a parameter), starts the box and waits for it, ending with `Ready: <id>`. Returns the ID.
 //! - [`start_and_wait_on`]: [`start_and_wait`] on a host's platform, whose patch check and its
 //!   messages are the platform's (operator.md, The platform seam). [`start_and_wait`] is it on
 //!   `linux/arm64`.
@@ -85,7 +85,7 @@ use agentspace_operator_api::{Aws, Failure, HostPlatform, Say};
 use agentspace_operator_api::Mode;
 
 /// `up`'s steps 1 and 2 (operator.md, up): reads the instance ID from the cache, or from the
-/// output of `stack`, the host's stack (`agentbox` for the box), when the cache counts as missing,
+/// output of `stack`, the host's stack, when the cache counts as missing,
 /// writing the cache then; then starts the box
 /// and waits for it, ending with `Ready: <id>` (the caller's `The host is ready.` in caller mode).
 ///
@@ -205,7 +205,7 @@ mod tests {
             fails: true,
         };
         let failure =
-            start_and_wait_on(&aws, &say, &clock, &cache, "agentbox", &failing).unwrap_err();
+            start_and_wait_on(&aws, &say, &clock, &cache, "agentspace-host-swimcoach", &failing).unwrap_err();
         assert_eq!(failure.message, fake::FAILED);
         assert_eq!(cache.0.get(), 0);
         assert!(aws.0.borrow().is_empty());
@@ -216,7 +216,7 @@ mod tests {
             &say,
             &clock,
             &cache,
-            "agentbox",
+            "agentspace-host-swimcoach",
             &TestPlatform::powershell(),
         )
         .unwrap_err();

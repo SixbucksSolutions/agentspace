@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use agentspace_box::{Clock, InstanceIdCache};
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{Host as Record, HostKey, HostState, Hosts, Target, host_for_keyed, is_box};
+use agentspace_hosts::{Host as Record, HostKey, HostState, Hosts, Target, host_for_keyed};
 use agentspace_operator_api::{
     Aws, Call, CallerFailure, Context, Failure, HostPlatform, Output, Remote, SIGN_IN_MESSAGE, Say,
 };
@@ -23,11 +23,6 @@ use serde_json::Value;
 use crate::cache::{HostCache, read_registry};
 use crate::status::{self, LeaseView};
 use crate::{Command, Request};
-
-/// The alias the box's own ssh, scp and push use: the user's own `agentspace` entry, for the record
-/// whose stack is `agentbox` alone, which only a registry written before v1.0-T04 holds (D128). No
-/// other host uses it.
-const BOX_ALIAS: &str = "agentspace";
 
 /// Where `status`'s report goes: stderr, whatever `-Quiet` says (operator.md, status). The pinned
 /// [`Say`] suppresses with `-Quiet`, so the report has a channel of its own. The `Host` line that
@@ -42,21 +37,13 @@ pub trait Report {
 
 /// What a command reaches beyond the AWS CLI, ssh and scp.
 pub trait Reach {
-    /// `up`'s token push, unforced, over `alias`, with the stamp of `host`: `None` for the box and
-    /// `Some(project)` for another host. It never fails a command (operator.md, What the laptop
-    /// checks).
-    fn push(
-        &self,
-        ctx: &Context,
-        say: &dyn Say,
-        instance_id: &str,
-        alias: &str,
-        host: Option<&str>,
-    );
+    /// `up`'s token push, unforced, over `alias`, with the stamp of `host`, the host's folder name
+    /// (D50, D91, D128). It never fails a command (operator.md, What the laptop checks).
+    fn push(&self, ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, host: &str);
     /// `ca`.
     fn ca(&self, ctx: &Context, env: &CaEnv, say: &dyn Say) -> Result<(), Failure>;
-    /// The operator's key, a fresh one-hour certificate and the alias for the host of `project`,
-    /// which is not the box: the four steps of operator.md, How the operator reaches a host.
+    /// The operator's key, a fresh one-hour certificate and the alias for the host of `project`: the
+    /// four steps of operator.md, How the operator reaches a host.
     fn access(&self, ctx: &Context, env: &CaEnv, project: &str) -> Result<(), Failure>;
     /// `sync`, which signs for a host itself, between its steps 1 and 2.
     fn sync(
@@ -265,8 +252,7 @@ pub(crate) fn not_built() -> Failure {
 }
 
 /// The `linux/arm64` host `key` as a bare [`Target`], which names a project alone, or `None` for a
-/// host of any other platform, which a `Target` cannot name (#183's review). A key is never the
-/// box: whether a host is the box is its record's to say (D128).
+/// host of any other platform, which a `Target` cannot name (#183's review).
 pub(crate) fn linux_arm64_target(key: &HostKey) -> Option<Target<'_>> {
     key.is_linux_arm64().then_some(Target::Host(&key.project))
 }
@@ -279,15 +265,12 @@ pub struct HostRef {
     /// The host's key, its project and its platform (D91): every step that names the host's folder,
     /// alias, stack or record takes its name from it, never from the project alone.
     pub key: HostKey,
-    /// The record's `stack`: `agentbox` for the box, a record written before v1.0-T04 (D128).
+    /// The record's `stack`.
     pub stack: String,
-    /// The alias the host's own ssh, scp and push use: `agentspace` for the box (the user's own
-    /// entry), `agentspace-host.<host name>` for every other host: `agentspace-host.<project>` on
-    /// `linux/arm64`, swimcoach's included, and `agentspace-host.<project>.<os>-<arch>` on any other
-    /// platform (D91, D128).
+    /// The alias the host's own ssh, scp and push use, `agentspace-host.<host name>`:
+    /// `agentspace-host.<project>` on `linux/arm64`, swimcoach's included, and
+    /// `agentspace-host.<project>.<os>-<arch>` on any other platform (D91, D128).
     pub alias: String,
-    /// Whether the record is the box's, the one whose stack is `agentbox` (D128).
-    pub is_box: bool,
     pub state: HostState,
     /// The record's `instance_id`, when it holds one.
     pub instance_id: Option<String>,
@@ -295,18 +278,12 @@ pub struct HostRef {
 
 impl HostRef {
     fn from_record(record: &Record) -> HostRef {
-        let box_host = is_box(record);
         let key = record.key();
         HostRef {
             project: record.project.clone(),
             stack: record.stack.clone(),
-            alias: if box_host {
-                BOX_ALIAS.to_string()
-            } else {
-                key.operator_alias()
-            },
+            alias: key.operator_alias(),
             key,
-            is_box: box_host,
             state: record.state,
             instance_id: record.instance_id.clone(),
         }
@@ -318,10 +295,10 @@ impl HostRef {
         self.key.host_name()
     }
 
-    /// The host as the token push names it for its stamp: `None` for the box, else the host's
-    /// folder's name, which is its project on `linux/arm64`.
-    fn stamp_host(&self) -> Option<String> {
-        (!self.is_box).then(|| self.key.folder_name())
+    /// The host as the token push names it for its stamp: the host's folder's name, which is its
+    /// project on `linux/arm64`.
+    fn stamp_host(&self) -> String {
+        self.key.folder_name()
     }
 }
 
@@ -561,18 +538,16 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
     Ok(())
 }
 
-/// The deadline message's `ssh agentspace` is the box's alias; for another host it is the host's,
-/// `agentspace-host.<host name>`, whatever log command the host's seam names after it
-/// (operator.md, Starting the box and waiting for it, "At the deadline"; D91). The command after
-/// the alias is the seam's patch messages row, `journalctl -u agentspace-patch` on both Linux
+/// The deadline message names the host's own alias, `agentspace-host.<host name>`, in place of
+/// `agentspace-box`'s placeholder `agentspace`, whatever log command the host's seam names after it
+/// (operator.md, Starting a host and waiting for it, "At the deadline"; D91, D128). The command
+/// after the alias is the seam's patch messages row, `journalctl -u agentspace-patch` on both Linux
 /// platforms and another on `windows/amd64`, so the match MUST NOT name it.
 fn for_host(mut failure: Failure, host: &HostRef) -> Failure {
-    if !host.is_box {
-        failure.message = failure.message.replace(
-            "; check: ssh agentspace ",
-            &format!("; check: ssh {} ", host.alias),
-        );
-    }
+    failure.message = failure.message.replace(
+        "; check: ssh agentspace ",
+        &format!("; check: ssh {} ", host.alias),
+    );
     failure
 }
 
@@ -588,8 +563,8 @@ fn cause(message: &str) -> &str {
 /// unless this is a nested `up` (`AGENTSPACE_NESTED` was set as the program started). The push
 /// never fails the command.
 ///
-/// **A person's `up` of a host that is not the box, not nested, first makes the operator's key,
-/// certificate and alias for it**, whether or not the push is due. A failure there is a push
+/// **A person's `up` of a host, not nested, first makes the operator's key, certificate and alias
+/// for it**, whether or not the push is due. A failure there is a push
 /// failure: it names its cause, skips the push and fails nothing.
 pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Failure> {
     let cache = HostCache::keyed(&parts.ctx.home, &host.key);
@@ -597,9 +572,7 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
     if parts.ctx.nested {
         return Ok(());
     }
-    if !host.is_box
-        && let Err(failure) = parts.reach.access_keyed(parts.ctx, parts.ca_env, &host.key)
-    {
+    if let Err(failure) = parts.reach.access_keyed(parts.ctx, parts.ca_env, &host.key) {
         parts.say.warning(&format!(
             "agentspace: Could not send the localswim token, because {}; the board will not work on the host this session.",
             cause(&failure.message)
@@ -611,7 +584,7 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
         parts.say,
         &id,
         alias.unwrap_or(&host.alias),
-        host.stamp_host().as_deref(),
+        &host.stamp_host(),
     );
     Ok(())
 }
@@ -635,18 +608,14 @@ fn instance_id(parts: &Parts, host: &HostRef) -> Result<String, Failure> {
     agentspace_box::instance_id(parts.aws, &cache as &dyn InstanceIdCache, &host.stack)
 }
 
-/// The host's key, certificate and alias, for a host that is not the box, by its key. The box has
-/// none: it is reached through the user's own entry and key.
+/// The host's key, certificate and alias, by its key.
 fn sign(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
-    if host.is_box {
-        return Ok(());
-    }
     parts.reach.access_keyed(parts.ctx, parts.ca_env, &host.key)
 }
 
 /// `Platform  <platform>`, for a host off `linux/arm64`, the label padded to 10 characters: part of
 /// `status`'s report, so it prints whatever `-Quiet` says, and needs no AWS call. A `linux/arm64`
-/// host, the box included, gets none, so its report is byte for byte as v0.11's (D91; pin P57 of
+/// host gets none, so its report is byte for byte as v0.11's (D91; pin P57 of
 /// v0.12-T01).
 fn report_platform(parts: &Parts, host: &HostRef) {
     if !host.key.is_linux_arm64() {
@@ -656,8 +625,8 @@ fn report_platform(parts: &Parts, host: &HostRef) {
     }
 }
 
-/// `down` (operator.md, down): stops the host, then, for a host that is not the box, writes its
-/// alias and signs a fresh one-hour certificate for it. A failure there fails `down`, and the stop
+/// `down` (operator.md, down): stops the host, then writes its alias and signs a fresh one-hour
+/// certificate for it. A failure there fails `down`, and the stop
 /// already requested stands.
 pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     stop(parts, host)?;

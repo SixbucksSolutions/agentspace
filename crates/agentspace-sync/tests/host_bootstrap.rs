@@ -132,7 +132,7 @@ fn bootstrap_of_the_box_goes_over_agentspace_and_writes_no_key_certificate_or_al
     rig.capture_ssh_stdin();
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(rig.do_bootstrap(&say, Target::Box), "bootstrap");
+        rig.succeeded(rig.do_bootstrap(&say, Target::Host("swimcoach")), "bootstrap");
         let log = rig.log();
         let cmd = remote_command(rig, &log, "agentspace");
         rig.check(

@@ -635,7 +635,7 @@ mod flow_tests {
             .unwrap();
             std::fs::write(
                 home.path().join(".agentspace").join("hosts.json"),
-                "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+                "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
             )
             .unwrap();
             let ctx = Context {
@@ -1122,7 +1122,7 @@ mod flow_tests {
     /// order.
     fn four_hosts() -> Vec<Value> {
         vec![
-            record("swimcoach", None, "agentbox", BOX_ID),
+            record("swimcoach", None, "agentspace-host-swimcoach", BOX_ID),
             record("agentspace", None, "agentspace-host-agentspace", ARM_ID),
             record(
                 "agentspace",
@@ -1645,7 +1645,7 @@ mod flow_tests {
         const ODD_ID: &str = "i-0123456789abcdef7";
         const ODD_HOST: &str = "agentspace.windows-arm64";
         let records = vec![
-            record("swimcoach", None, "agentbox", BOX_ID),
+            record("swimcoach", None, "agentspace-host-swimcoach", BOX_ID),
             record(
                 "agentspace",
                 Some("windows/arm64"),

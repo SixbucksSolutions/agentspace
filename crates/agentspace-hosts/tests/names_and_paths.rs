@@ -4,18 +4,11 @@
 mod common;
 
 use agentspace_hosts::{
-    BOX_STACK, Host, HostState, host_alias, host_cert_path, host_dir, host_key_path, host_log_path,
-    host_run_lock_path, host_stamp_path, hosts_lock_path, hosts_path, is_box, known_hosts_path,
-    projects_path, stack_name,
+    host_alias, host_cert_path, host_dir, host_key_path, host_log_path, host_run_lock_path,
+    host_stamp_path, hosts_lock_path, hosts_path, known_hosts_path, projects_path, stack_name,
 };
 use common::*;
 use std::path::Path;
-
-#[test]
-fn the_legacy_box_stack_is_agentbox() {
-    // D128: only a registry written before v1.0-T04 holds a record with it.
-    assert_eq!(BOX_STACK, "agentbox");
-}
 
 #[test]
 fn a_hosts_stack_is_agentspace_host_and_its_project() {
@@ -27,7 +20,6 @@ fn a_hosts_stack_is_agentspace_host_and_its_project() {
 fn swimcoachs_project_gets_the_ordinary_stack() {
     // R4 (D128): every project's stack is agentspace-host-<project>, swimcoach's included.
     assert_eq!(stack_name("swimcoach"), "agentspace-host-swimcoach");
-    assert_ne!(stack_name("swimcoach"), BOX_STACK);
     assert_eq!(host_alias("swimcoach"), "agentspace-host.swimcoach");
 }
 
@@ -42,35 +34,6 @@ fn the_longest_stack_name_is_forty_eight_characters() {
 fn a_hosts_operator_alias_is_agentspace_host_dot_project() {
     assert_eq!(host_alias("agentspace"), "agentspace-host.agentspace");
     assert_eq!(host_alias("example-two"), "agentspace-host.example-two");
-}
-
-#[test]
-fn the_legacy_box_record_is_the_box_and_swimcoachs_ordinary_record_is_not() {
-    assert!(is_box(&legacy_box_host()));
-    assert!(!is_box(&swimcoach_host()));
-}
-
-#[test]
-fn a_record_with_another_stack_is_not_the_box() {
-    assert!(!is_box(&host("agentspace", HostState::Ready)));
-    assert!(!is_box(&host("agentspace", HostState::Creating)));
-    assert!(!is_box(&host("agentspace", HostState::Failed)));
-}
-
-#[test]
-fn the_legacy_box_is_found_by_its_stack_whatever_its_state() {
-    for state in [HostState::Creating, HostState::Ready, HostState::Failed] {
-        let h = Host {
-            state,
-            ..legacy_box_host()
-        };
-        assert!(is_box(&h));
-        let ordinary = Host {
-            state,
-            ..swimcoach_host()
-        };
-        assert!(!is_box(&ordinary));
-    }
 }
 
 #[test]

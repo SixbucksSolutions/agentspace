@@ -49,12 +49,6 @@ const INVALID_SAMPLES: &[(&str, &str)] = &[
         include_str!("../../../schemas/state/samples/invalid/hosts.state.platform-uppercase.json"),
     ),
     (
-        "platform-windows-agentbox",
-        include_str!(
-            "../../../schemas/state/samples/invalid/hosts.state.platform-windows-agentbox.json"
-        ),
-    ),
-    (
         "platform-with-variant",
         include_str!(
             "../../../schemas/state/samples/invalid/hosts.state.platform-with-variant.json"
@@ -294,7 +288,7 @@ fn an_explicit_arm64_and_another_platform_of_one_project_are_two_hosts_and_valid
 
 #[test]
 fn a_swimcoach_host_of_another_platform_is_a_record_like_any_other() {
-    // state.md rule 3: only swimcoach's linux/arm64 host is the box.
+    // D128: every swimcoach host is a record like any other project's.
     let all = [
         SWIMCOACH,
         rec(
@@ -305,15 +299,6 @@ fn a_swimcoach_host_of_another_platform_is_a_record_like_any_other() {
     ];
     assert!(read_text(&doc_of(&all)).is_ok());
     write_new(&TempHome::new(), &hosts_of(&all)).unwrap();
-}
-
-#[test]
-fn the_legacy_box_may_hold_an_explicit_linux_arm64() {
-    // Rule 3: the legacy record's platform is linux/arm64, which an explicit member says too.
-    let boxed = [rec("swimcoach", Some(ARM64), "agentbox")];
-    let h = read_text(&doc_of(&boxed)).expect("An explicit linux/arm64 box is the box");
-    assert_eq!(h.hosts[0].platform.as_deref(), Some("linux/arm64"));
-    write_new(&TempHome::new(), &hosts_of(&boxed)).unwrap();
 }
 
 #[test]
@@ -430,8 +415,8 @@ fn what_is_written_for_each_valid_case_is_the_cases_bytes_and_reads_back_the_sam
             vec![SWIMCOACH, ARM64_HOST, LINUX_AMD64_HOST, WINDOWS_HOST],
         ),
         (
-            "explicit arm64 box",
-            vec![rec("swimcoach", Some(ARM64), "agentbox")],
+            "explicit arm64 swimcoach",
+            vec![rec("swimcoach", Some(ARM64), "agentspace-host-swimcoach")],
         ),
         (
             "unsupported platform",
@@ -456,7 +441,7 @@ fn what_is_written_for_each_valid_case_is_the_cases_bytes_and_reads_back_the_sam
 // --- Files as v0.11 wrote them ----------------------------------------------------------------
 
 /// A registry as v0.11 wrote it: every member but `platform`, in the table's order.
-const V0_11_FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\",\"last_success_at\":\"2026-11-24T18:41:07Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
+const V0_11_FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\",\"last_success_at\":\"2026-11-24T18:41:07Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
 
 #[test]
 fn a_file_v0_11_wrote_reads_with_no_platform_on_any_record() {
@@ -488,10 +473,6 @@ fn the_v0_11_samples_read_with_no_platform_on_any_record() {
         (
             "creating-and-failed",
             include_str!("../../../schemas/state/samples/hosts.state.creating-and-failed.json"),
-        ),
-        (
-            "legacy-box",
-            include_str!("../../../schemas/state/samples/hosts.state.legacy-box.json"),
         ),
         (
             "instance-type",
@@ -623,26 +604,26 @@ fn refused_cases() -> Vec<(&'static str, Vec<Rec>)> {
             "an arm64 record with another platform's form of stack",
             vec![SWIMCOACH, rec("agentspace", None, LINUX_AMD64_STACK)],
         ),
-        // Rule 3: the legacy record of the box (D128): a registry with none is valid.
+        // A stack of neither of D91's forms (D128): the schema allows no other.
         (
-            "two box records",
-            vec![SWIMCOACH, rec("swimcoach", None, "agentbox")],
+            "a second swimcoach record with a bare stack",
+            vec![SWIMCOACH, rec("swimcoach", None, "swimcoach")],
         ),
         (
-            "a box record of another project",
-            vec![rec("agentspace", None, "agentbox")],
+            "a bare stack of another project",
+            vec![rec("agentspace", None, "agentspace")],
         ),
         (
-            "a box record on windows/amd64",
-            vec![rec("swimcoach", Some(WINDOWS), "agentbox")],
+            "a bare stack on windows/amd64",
+            vec![rec("swimcoach", Some(WINDOWS), "swimcoach")],
         ),
         (
-            "a box record on linux/amd64 beside none other",
-            vec![rec("swimcoach", Some(LINUX_AMD64), "agentbox")],
+            "a bare stack on linux/amd64 beside none other",
+            vec![rec("swimcoach", Some(LINUX_AMD64), "swimcoach")],
         ),
         (
-            "a box record on windows/amd64 beside the box",
-            vec![SWIMCOACH, rec("swimcoach", Some(WINDOWS), "agentbox")],
+            "a bare stack on windows/amd64 beside swimcoach's",
+            vec![SWIMCOACH, rec("swimcoach", Some(WINDOWS), "swimcoach")],
         ),
     ]
 }

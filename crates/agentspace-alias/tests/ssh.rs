@@ -86,8 +86,8 @@ fn write_world(s: &Scratch, proxy: &str) -> World {
         user: "ubuntu",
         key_path: &key,
         cert_path: &cert,
-        host_key_alias: "agentspace",
-        known_hosts: None,
+        host_key_alias: "agentspace-host.swimcoach",
+        known_hosts: "C:/h/.agentspace/known_hosts",
         proxy_command: proxy,
     })
     .unwrap();

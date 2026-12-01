@@ -5,7 +5,7 @@
 //! variants) is called from this file alone, so that one edit follows a name that differs.
 #![allow(dead_code)]
 
-use agentspace_hosts::{BOX_STACK, Failure, Host, HostState, Hosts, HostsError, stack_name};
+use agentspace_hosts::{Failure, Host, HostState, Hosts, HostsError, stack_name};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -92,21 +92,6 @@ impl Drop for TempHome {
 // Records.
 // ---------------------------------------------------------------------------------------------
 
-/// The legacy record of the box: swimcoach's `linux/arm64` host with the stack `agentbox`, which
-/// only a registry written before v1.0-T04 holds (docs/state.md, rule 3; D128).
-pub fn legacy_box_host() -> Host {
-    Host {
-        last_success_at: None,
-        platform: None,
-        project: "swimcoach".to_string(),
-        stack: BOX_STACK.to_string(),
-        state: HostState::Ready,
-        instance_id: None,
-        instance_type: None,
-        last_attempt_at: None,
-    }
-}
-
 /// Swimcoach's ordinary record: its stack is `agentspace-host-swimcoach`, as any host's is (D128).
 pub fn swimcoach_host() -> Host {
     host("swimcoach", HostState::Ready)
@@ -153,21 +138,9 @@ pub fn swimcoach_only() -> Hosts {
     hosts(vec![swimcoach_host()])
 }
 
-/// The legacy record of the box alone, as a registry written before v1.0-T04 holds it (D128).
-pub fn legacy_only() -> Hosts {
-    hosts(vec![legacy_box_host()])
-}
-
 /// Swimcoach's ordinary record and then the given records.
 pub fn with_swimcoach(mut rest: Vec<Host>) -> Hosts {
     let mut all = vec![swimcoach_host()];
-    all.append(&mut rest);
-    hosts(all)
-}
-
-/// The legacy record of the box and then the given records.
-pub fn with_legacy_box(mut rest: Vec<Host>) -> Hosts {
-    let mut all = vec![legacy_box_host()];
     all.append(&mut rest);
     hosts(all)
 }
@@ -178,18 +151,8 @@ pub fn doc_with(record: &str) -> String {
     format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},{record}]}}")
 }
 
-/// A JSON document for the registry holding the legacy record of the box and one more record.
-pub fn legacy_doc_with(record: &str) -> String {
-    format!("{{\"version\":0,\"hosts\":[{LEGACY_BOX_RECORD},{record}]}}")
-}
-
 pub const SWIMCOACH_RECORD: &str =
     "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
-
-/// The legacy record of the box (D128): the stack `agentbox`, valid as swimcoach's `linux/arm64`
-/// record alone.
-pub const LEGACY_BOX_RECORD: &str =
-    "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}";
 
 // ---------------------------------------------------------------------------------------------
 // The errors.

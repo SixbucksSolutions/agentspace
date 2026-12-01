@@ -97,11 +97,9 @@ pub(crate) fn run_key(
     )
     .map_err(|failure| plan.hint(failure))?;
 
-    // Step 2: for a host that is not the box, the CA check, then its key, certificate and alias.
-    if !plan.is_box {
-        (seams.ca_check)(ctx, ca_env)?;
-        host::prepare_keyed(ctx, &places, &plan.key, platform, seams)?;
-    }
+    // Step 2: the CA check, then the host's key, certificate and alias.
+    (seams.ca_check)(ctx, ca_env)?;
+    host::prepare_keyed(ctx, &places, &plan.key, platform, seams)?;
 
     // Step 3: the platform's delivery. On Linux, the ssh with the script on its stdin (the pinned
     // `Remote` has no stdin, so it is started here); on Windows, the script written into the

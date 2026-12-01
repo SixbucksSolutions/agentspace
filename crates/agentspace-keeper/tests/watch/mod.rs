@@ -165,7 +165,7 @@ impl World {
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&state).unwrap();
         if with_box {
-            common::write_legacy_registry(&home);
+            common::write_swimcoach_registry(&home);
         }
         let ssh = root.join("ssh-stub");
         std::fs::write(&ssh, b"stub").unwrap();
@@ -537,6 +537,10 @@ impl World {
         let locks = Lock(self.clone());
         let clock = Clk(self.clone());
         let records = Store(self.clone());
+        // The fake's record shows in the state folder before the first pass lists it.
+        if self.state.is_dir() {
+            common::mirror_record(&self.state, self.record.borrow().is_some());
+        }
         let vars = self.vars.borrow().clone();
         self.guard.set_names(vars.keys());
         let ran = common::keeper_run(
@@ -711,25 +715,46 @@ impl Clock for Clk {
     }
 }
 
+/// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl agentspace_keeper::Records for Store {
-    fn read(&self, _state_dir: &Path) -> Option<HolderRecord> {
+    fn read_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Option<HolderRecord> {
+        if *host != common::swim_key() {
+            return agentspace_keeper::FileRecords::new().read_host(state_dir, host);
+        }
         self.0.note("store:read");
         self.0.record.borrow().clone()
     }
-    fn write(&self, _state_dir: &Path, record: &HolderRecord) -> Result<(), String> {
+    fn write_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+        record: &HolderRecord,
+    ) -> Result<(), String> {
+        if *host != common::swim_key() {
+            return agentspace_keeper::FileRecords::new().write_host(state_dir, host, record);
+        }
         self.0.note("store:write");
         if let Some(e) = self.0.write_error.borrow().clone() {
             return Err(e);
         }
         *self.0.record.borrow_mut() = Some(record.clone());
+        common::mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove(&self, _state_dir: &Path) -> Result<(), String> {
+    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+        if *host != common::swim_key() {
+            return agentspace_keeper::FileRecords::new().remove_host(state_dir, host);
+        }
         self.0.note("store:remove");
         if let Some(e) = self.0.remove_error.borrow().clone() {
             return Err(e);
         }
         *self.0.record.borrow_mut() = None;
+        common::mirror_record(state_dir, false);
         Ok(())
     }
 }

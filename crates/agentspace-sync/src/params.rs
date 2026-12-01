@@ -39,7 +39,7 @@ const MAX_NAME: usize = 255;
 const DEPLOYS_OWN_PARAMETER: &str = "SshPublicKey";
 /// The stack parameters `deploy` sets itself, which the file MUST NOT name either (operator.md,
 /// deploy, step 2): `HostName`, the stack's own name, which `deploy` passes whenever it creates a
-/// stack, the legacy `agentbox` stack's included, since the template gives it no default (D128);
+/// stack, since the template gives it no default (D128);
 /// `CaPublicKey`; and from v0.12 `HostOs`, which `deploy` passes when it creates a
 /// `windows/amd64` stack (operator.md, The template's Windows first boot; N2; pin P15 of
 /// v0.12-T02).

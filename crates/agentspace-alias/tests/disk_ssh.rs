@@ -112,7 +112,11 @@ fn openssh_reads_the_written_alias_for_a_home_with_a_space_and_a_percent() {
         [lease_file_text(&home_s, ID, "id_ed25519-cert.pub")],
         "{out}"
     );
-    assert_eq!(values(&out, "hostkeyalias"), ["agentspace"], "{out}");
+    assert_eq!(
+        values(&out, "hostkeyalias"),
+        ["agentspace-host.swimcoach"],
+        "{out}"
+    );
     // The ProxyCommand is the quoted program, backslashes kept, each `%` doubled, then the alias
     // written literally (never `%n`).
     assert!(proxy.contains('%') && !proxy.contains("%%"));
@@ -190,7 +194,7 @@ fn openssh_reads_another_hosts_lease_alias_with_its_host_key_and_known_hosts() {
         key_path: &key,
         cert_path: &cert,
         host_key_alias: "agentspace-host.examplehost",
-        known_hosts: Some(&known),
+        known_hosts: &known,
         proxy_command: proxy,
     })
     .unwrap();

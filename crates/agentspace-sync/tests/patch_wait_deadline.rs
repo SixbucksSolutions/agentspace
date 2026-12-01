@@ -63,7 +63,7 @@ fn a_run_that_never_finishes_fails_at_30_minutes_with_its_message_and_runs_no_ro
         let say = rig.say();
         let clock = FakeClock::new();
         let f = rig.failure(
-            rig.do_sync_clocked(&say, Target::Box, &clock),
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
             "A patch run that never finishes MUST fail sync",
         );
         rig.same(
@@ -166,7 +166,7 @@ fn the_deadline_is_tested_after_a_check_that_was_not_ready_and_a_last_answer_sti
         let say = rig.say();
         let clock = FakeClock::new();
         rig.succeeded(
-            rig.do_sync_clocked(&say, Target::Box, &clock),
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
             "A check at the deadline that finds `patched` MUST end the wait well",
         );
         rig.check(

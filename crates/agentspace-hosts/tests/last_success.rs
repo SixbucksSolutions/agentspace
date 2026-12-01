@@ -29,8 +29,8 @@ const SAMPLE_OFFSET: &str = include_str!(
 const SAMPLE_NULL: &str =
     include_str!("../../../schemas/state/samples/invalid/hosts.state.null-last-success.json");
 
-/// Four records of every shape the setter MUST leave alone, in the member table's order: the box
-/// with a success; a ready host whose success is at its attempt's second; a creating host with an
+/// Four records of every shape the setter MUST leave alone, in the member table's order:
+/// swimcoach's with a success; a ready host whose success is at its attempt's second; a creating host with an
 /// attempt and no success; a failed host with a type, an attempt and no success.
 const FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\",\"last_success_at\":\"2026-11-24T18:41:07Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
 
@@ -94,7 +94,7 @@ fn assert_refused(label: &str, bytes: impl AsRef<[u8]>) {
     );
 }
 
-/// A document of the box's record and one more, whose `last_success_at` member is `member`: the
+/// A document of swimcoach's record and one more, whose `last_success_at` member is `member`: the
 /// JSON text of its value, such as `"2026-11-24T18:41:07Z"` with its quotes, or `4`.
 fn doc_with_success(member: &str) -> String {
     doc_with(&format!(
@@ -117,7 +117,7 @@ fn a_record_with_a_last_success_reads_it_as_the_string_stored() {
         h.hosts[1].last_success_at.as_deref(),
         Some("2026-11-24T18:41:07Z")
     );
-    // The box's record in the same file has no member and reads without one.
+    // swimcoach's record in the same file has no member and reads without one.
     assert_eq!(h.hosts[0].last_success_at, None);
 }
 
@@ -463,18 +463,6 @@ fn it_writes_a_loosely_written_file_back_compact_with_the_one_change() {
     );
 }
 
-#[test]
-fn it_writes_a_legacy_box_records_success_and_keeps_its_stack() {
-    // R2b: the record a registry written before v1.0-T04 holds is changed as any record is.
-    let t = TempHome::new();
-    t.put_hosts("{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n");
-    set_success(t.path(), "swimcoach", "2026-11-24T19:30:00Z").unwrap();
-    assert_eq!(
-        file_text(&t),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"last_success_at\":\"2026-11-24T19:30:00Z\"}]}\n"
-    );
-}
-
 // --- The setter: a time that is not valid is refused ------------------------------------------
 
 #[test]
@@ -582,7 +570,7 @@ fn it_refuses_a_file_that_is_not_valid_and_repairs_nothing() {
             "\"last_success_at\":\"2026-11-24T18:41:07Z\"",
             "\"last_success_at\":null",
         ),
-        "{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}".to_string(),
+        "{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"other\",\"state\":\"ready\"}]}".to_string(),
     ] {
         let t = TempHome::new();
         t.put_hosts(&bytes);

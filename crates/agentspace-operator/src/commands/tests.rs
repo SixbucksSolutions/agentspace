@@ -1454,7 +1454,7 @@ impl Reach for Zoned {
     fn clock_time(&self, unix: i64) -> String {
         agentspace_zone::clock_time_at(unix, (self.offset)(unix))
     }
-    fn push(&self, ctx: &Context, say: &dyn Say, id: &str, alias: &str, host: Option<&str>) {
+    fn push(&self, ctx: &Context, say: &dyn Say, id: &str, alias: &str, host: &str) {
         self.inner.push(ctx, say, id, alias, host);
     }
     fn ca(&self, ctx: &Context, env: &CaEnv, say: &dyn Say) -> Result<(), Failure> {

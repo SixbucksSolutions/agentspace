@@ -3,14 +3,14 @@
 
 mod common;
 
-use agentspace_hosts::{BOX_STACK, Host, HostState, Hosts, read};
+use agentspace_hosts::{HostState, Hosts, read};
 use common::*;
 
 const SAMPLE_FULL: &str = include_str!("../../../schemas/state/samples/hosts.state.full.json");
 const SAMPLE_CREATING_AND_FAILED: &str =
     include_str!("../../../schemas/state/samples/hosts.state.creating-and-failed.json");
-const SAMPLE_LEGACY: &str =
-    include_str!("../../../schemas/state/samples/hosts.state.legacy-box.json");
+/// swimcoach's record alone, as a file holds it.
+const ONE_RECORD: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n";
 
 const INVALID_SAMPLES: &[(&str, &str)] = &[
     (
@@ -134,21 +134,6 @@ fn an_existing_agentspace_folder_without_the_file_reads_no_records_too() {
     assert!(!t.hosts_json().exists(), "Reading never creates the file");
 }
 
-#[test]
-fn the_legacy_box_sample_still_reads_as_the_boxs_record_alone() {
-    // R2b: a registry written before v1.0-T04 holds swimcoach's `linux/arm64` record with the stack
-    // `agentbox`, and it is read as any record is, its stack being the one it names (D128).
-    let h = read_text(SAMPLE_LEGACY).unwrap();
-    assert_eq!(h, legacy_only());
-    assert_eq!(h.hosts.len(), 1);
-    assert_eq!(h.hosts[0].project, "swimcoach");
-    assert_eq!(h.hosts[0].stack, BOX_STACK);
-    assert_eq!(h.hosts[0].stack, "agentbox");
-    assert_eq!(h.hosts[0].state, HostState::Ready);
-    assert!(is_box(&h.hosts[0]));
-    assert_eq!(h.hosts[0].instance_type, None);
-}
-
 // --- Every form of a record -------------------------------------------------------------------
 
 #[test]
@@ -221,18 +206,14 @@ fn both_optional_members_present_are_read() {
 }
 
 #[test]
-fn the_legacy_box_record_may_carry_an_instance_id_and_a_time() {
-    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-1234567890abcdef0\",\"last_attempt_at\":\"2026-11-20T18:30:00Z\"}]}";
+fn swimcoachs_record_may_carry_an_instance_id_and_a_time() {
+    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-1234567890abcdef0\",\"last_attempt_at\":\"2026-11-20T18:30:00Z\"}]}";
     let h = read_text(doc).unwrap();
-    assert!(is_box(&h.hosts[0]));
+    assert_eq!(h.hosts[0].stack, "agentspace-host-swimcoach");
     assert_eq!(
         h.hosts[0].instance_id.as_deref(),
         Some("i-1234567890abcdef0")
     );
-}
-
-fn is_box(h: &Host) -> bool {
-    agentspace_hosts::is_box(h)
 }
 
 #[test]
@@ -338,22 +319,22 @@ fn an_unnormalized_project_name_is_refused() {
 #[test]
 fn a_leading_byte_order_mark_is_accepted() {
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
-    bytes.extend_from_slice(SAMPLE_LEGACY.as_bytes());
+    bytes.extend_from_slice(ONE_RECORD.as_bytes());
     assert_eq!(
         read_text(std::str::from_utf8(&bytes).unwrap()).unwrap(),
-        legacy_only()
+        swimcoach_only()
     );
 }
 
 #[test]
 fn any_amount_of_json_whitespace_is_accepted() {
-    let doc = " \r\n\t{ \"version\" :\t0 ,\r\n \"hosts\" : [ \r\n {\"project\": \"swimcoach\" , \"stack\":\"agentbox\",\n\"state\" : \"ready\"} ] }\r\n\r\n ";
-    assert_eq!(read_text(doc).unwrap(), legacy_only());
+    let doc = " \r\n\t{ \"version\" :\t0 ,\r\n \"hosts\" : [ \r\n {\"project\": \"swimcoach\" , \"stack\":\"agentspace-host-swimcoach\",\n\"state\" : \"ready\"} ] }\r\n\r\n ";
+    assert_eq!(read_text(doc).unwrap(), swimcoach_only());
 }
 
 #[test]
 fn a_file_with_no_trailing_line_feed_is_accepted() {
-    assert_eq!(read_text(SAMPLE_LEGACY.trim_end()).unwrap(), legacy_only());
+    assert_eq!(read_text(ONE_RECORD.trim_end()).unwrap(), swimcoach_only());
 }
 
 #[test]
@@ -388,13 +369,13 @@ fn an_empty_file_is_not_valid() {
 fn text_that_is_not_json_is_not_valid() {
     assert_refused("words", "this is not json");
     assert_refused("cut off", "{\"version\":0,\"hosts\":[");
-    assert_refused("two documents", format!("{SAMPLE_LEGACY}{SAMPLE_LEGACY}"));
-    assert_refused("trailing words", format!("{SAMPLE_LEGACY}x"));
+    assert_refused("two documents", format!("{ONE_RECORD}{ONE_RECORD}"));
+    assert_refused("trailing words", format!("{ONE_RECORD}x"));
 }
 
 #[test]
 fn bytes_that_are_not_utf_8_are_not_valid() {
-    let mut bytes = SAMPLE_LEGACY.as_bytes().to_vec();
+    let mut bytes = ONE_RECORD.as_bytes().to_vec();
     // Put an invalid byte inside a string: 0xFF never occurs in UTF-8.
     let at = bytes.iter().position(|b| *b == b'w').unwrap();
     bytes[at] = 0xFF;
@@ -633,49 +614,40 @@ fn a_stack_that_is_a_prefix_or_extension_of_the_projects_is_not_valid() {
 }
 
 #[test]
-fn a_non_box_project_on_the_agentbox_stack_is_not_valid() {
-    // R2c: a record with the stack agentbox is valid only as swimcoach's `linux/arm64` record.
-    let doc = doc_with("{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}");
-    assert_refused("an agentbox record of another project", doc);
-    let doc =
-        legacy_doc_with("{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}");
-    assert_refused("a second agentbox record, of another project", doc);
+fn a_stack_of_no_d91_form_is_not_valid() {
+    // D128: the schema allows `agentspace-host-<project>` and `agentspace-<os>-<arch>-host-<project>`
+    // alone, so a record of any other stack is not valid, swimcoach's included.
+    let doc = doc_with("{\"project\":\"agentspace\",\"stack\":\"agentspace\",\"state\":\"ready\"}");
+    assert_refused("a bare stack of another project", doc);
+    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"swimcoach\",\"state\":\"ready\"}]}";
+    assert_refused("a bare stack of swimcoach", doc);
+    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"swimcoach\",\"state\":\"ready\"}]}";
+    assert_refused("a bare stack on another platform", doc);
 }
 
 #[test]
-fn swimcoach_on_a_host_stack_is_valid_and_is_no_box_record() {
+fn swimcoach_on_a_host_stack_is_valid() {
     // R2: swimcoach's ordinary record is a record like any other (D128).
     let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}";
     let h = read_text(doc).unwrap();
     assert_eq!(h, swimcoach_only());
-    assert!(!is_box(&h.hosts[0]));
 }
 
 #[test]
-fn a_file_with_no_box_record_is_valid() {
-    // R2: D128 ends the rule that a file holds exactly one agentbox record.
+fn a_file_with_no_swimcoach_record_is_valid() {
+    // R2: D128 ends the rule that a file holds exactly one record of swimcoach.
     assert_eq!(read_text("{\"version\":0,\"hosts\":[]}").unwrap(), empty());
     let h = read_text(
         "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}]}",
     )
     .unwrap();
     assert_eq!(h.hosts.len(), 1);
-    assert!(!is_box(&h.hosts[0]));
 }
 
 #[test]
-fn the_only_agentbox_record_must_be_swimcoachs_linux_arm64() {
-    // R2c.
-    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
-    assert_refused("agentbox for another project", doc);
-    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
-    assert_refused("agentbox for another platform", doc);
-}
-
-#[test]
-fn two_agentbox_records_are_two_records_of_one_key_and_are_not_valid() {
-    let doc = format!("{{\"version\":0,\"hosts\":[{LEGACY_BOX_RECORD},{LEGACY_BOX_RECORD}]}}");
-    assert_refused("the legacy box twice", doc);
+fn two_swimcoach_records_are_two_records_of_one_key_and_are_not_valid() {
+    let doc = format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},{SWIMCOACH_RECORD}]}}");
+    assert_refused("swimcoach's record twice", doc);
 }
 
 // --- Something at the path that is not a file -------------------------------------------------
@@ -733,11 +705,11 @@ fn reading_takes_no_lock_so_it_works_while_the_lock_is_held() {
 
 #[test]
 fn a_record_is_a_plain_value_that_compares_by_content() {
-    let a: Hosts = legacy_only();
-    let b = read_text(SAMPLE_LEGACY).unwrap();
+    let a: Hosts = swimcoach_only();
+    let b = read_text(ONE_RECORD).unwrap();
     assert_eq!(a, b);
     assert_ne!(
         a,
-        with_legacy_box(vec![host("agentspace", HostState::Creating)])
+        with_swimcoach(vec![host("agentspace", HostState::Creating)])
     );
 }

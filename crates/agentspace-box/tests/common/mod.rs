@@ -710,7 +710,7 @@ pub fn backend_text(line: &str) -> Vec<String> {
         "aws",
         "ssm",
         "cloudformation",
-        "agentbox",
+        "agentspace-host-swimcoach",
         "ubuntu",
         "dist-upgrade",
         "apt",

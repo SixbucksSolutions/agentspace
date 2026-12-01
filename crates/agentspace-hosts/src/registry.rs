@@ -289,14 +289,14 @@ mod tests {
         tempfile::tempdir().unwrap()
     }
 
-    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    fn legacy() -> Hosts {
+    /// swimcoach's record alone.
+    fn one() -> Hosts {
         Hosts {
             hosts: vec![Host {
                 last_success_at: None,
                 platform: None,
                 project: "swimcoach".to_string(),
-                stack: "agentbox".to_string(),
+                stack: "agentspace-host-swimcoach".to_string(),
                 state: HostState::Ready,
                 instance_id: None,
                 instance_type: None,
@@ -397,7 +397,7 @@ mod tests {
     }
 
     fn added() -> Hosts {
-        let mut h = legacy();
+        let mut h = one();
         h.hosts.push(Host {
             last_success_at: None,
             platform: None,
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_or_folder_reads_as_no_records_and_nothing_is_written() {
-        // D128: a missing file reads as `{"version":0,"hosts":[]}`, never the box.
+        // D128: a missing file reads as `{"version":0,"hosts":[]}`, with no record.
         let t = home();
         assert_eq!(read(t.path()).unwrap(), Hosts::default());
         assert!(read(t.path()).unwrap().hosts.is_empty());
@@ -450,7 +450,7 @@ mod tests {
         );
         let bytes = fs::read(hosts_path(t.path())).unwrap();
         assert_eq!(bytes, serialize(&read_back).unwrap());
-        assert!(!String::from_utf8(bytes).unwrap().contains("agentbox"));
+        assert!(!String::from_utf8(bytes).unwrap().contains("swimcoach"));
     }
 
     #[test]
@@ -477,12 +477,12 @@ mod tests {
         assert_eq!(read(t.path()).unwrap(), Hosts::default());
         fs::write(
             hosts_path(t.path()),
-            b"{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}",
+            b"{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}",
         )
         .unwrap();
         assert_eq!(
             read(t.path()),
-            Err(HostsError::NotValid(Invalid::BoxRecord))
+            Err(HostsError::NotValid(Invalid::StackOfAnotherProject))
         );
         fs::write(hosts_path(t.path()), b"\xFF").unwrap();
         assert_eq!(read(t.path()), Err(HostsError::NotValid(Invalid::NotUtf8)));
@@ -494,10 +494,10 @@ mod tests {
         fs::create_dir_all(agentspace_dir(t.path())).unwrap();
         fs::write(
             hosts_path(t.path()),
-            b"\xEF\xBB\xBF{\n  \"version\": 0,\n  \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"} ]\n}\r\n",
+            b"\xEF\xBB\xBF{\n  \"version\": 0,\n  \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"} ]\n}\r\n",
         )
         .unwrap();
-        assert_eq!(read(t.path()).unwrap(), legacy());
+        assert_eq!(read(t.path()).unwrap(), one());
     }
 
     #[test]
@@ -594,9 +594,9 @@ mod tests {
     fn a_file_that_exists_is_read_as_it_is() {
         let t = home();
         let held = lock(t.path()).unwrap();
-        write(t.path(), &legacy(), &held).unwrap();
-        // The legacy record is read as written, with no type.
-        assert_eq!(read(t.path()).unwrap(), legacy());
+        write(t.path(), &one(), &held).unwrap();
+        // The record is read as written, with no type.
+        assert_eq!(read(t.path()).unwrap(), one());
         let mut typed = added();
         typed.hosts[1].instance_type = Some("m9g.2xlarge".to_string());
         write(t.path(), &typed, &held).unwrap();
@@ -657,7 +657,7 @@ mod tests {
         assert!(!hosts_path(t.path()).exists());
         // With a file: the bytes stay as they were.
         let t = home();
-        registry_of(&t, &legacy());
+        registry_of(&t, &one());
         let before = bytes_of(&t);
         assert_eq!(
             set_instance_type(t.path(), "agentspace", None),
@@ -701,8 +701,8 @@ mod tests {
         // The type removed again gives the file as it was.
         set_instance_type(t.path(), "agentspace", None).unwrap();
         assert_eq!(bytes_of(&t), serialize(&two).unwrap());
-        // The box's record, and its place, were never touched.
-        assert_eq!(read(t.path()).unwrap().hosts[0], legacy().hosts[0]);
+        // swimcoach's record, and its place, were never touched.
+        assert_eq!(read(t.path()).unwrap().hosts[0], one().hosts[0]);
     }
 
     #[test]
@@ -710,7 +710,7 @@ mod tests {
         let t = home();
         fs::create_dir_all(agentspace_dir(t.path())).unwrap();
         // Hand-formatted, which a rewrite would make compact.
-        let spaced = b"{ \"version\": 0,\n  \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"} ] }\n";
+        let spaced = b"{ \"version\": 0,\n  \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"} ] }\n";
         fs::write(hosts_path(t.path()), spaced).unwrap();
         set_instance_type(t.path(), "swimcoach", None).unwrap();
         set_instance(t.path(), "swimcoach", None, None).unwrap();
@@ -751,7 +751,7 @@ mod tests {
         expected.hosts[1].instance_id = Some("i-0bbbbbbbbbbbbbbbb".to_string());
         expected.hosts[1].instance_type = None;
         assert_eq!(read(t.path()).unwrap(), expected);
-        // The box's record kept its own, throughout.
+        // swimcoach's record kept its own, throughout.
         assert_eq!(
             read(t.path()).unwrap().hosts[0].instance_type.as_deref(),
             Some("m9g.xlarge")
@@ -799,13 +799,13 @@ mod tests {
     fn a_file_that_is_not_valid_is_never_written_over_by_a_setter() {
         let t = home();
         fs::create_dir_all(agentspace_dir(t.path())).unwrap();
-        let other_box = b"{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
-        fs::write(hosts_path(t.path()), other_box).unwrap();
+        let other_stack = b"{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}";
+        fs::write(hosts_path(t.path()), other_stack).unwrap();
         assert_eq!(
             set_instance_type(t.path(), "agentspace", None),
-            Err(HostsError::NotValid(Invalid::BoxRecord))
+            Err(HostsError::NotValid(Invalid::StackOfAnotherProject))
         );
-        assert_eq!(bytes_of(&t), other_box);
+        assert_eq!(bytes_of(&t), other_stack);
         let t = home();
         fs::create_dir_all(hosts_path(t.path())).unwrap();
         assert_eq!(
@@ -830,12 +830,12 @@ mod tests {
         assert!(!hosts_path(t.path()).exists(), "Nothing was written");
         // The lock is released after the write, so the next taker gets it.
         drop(held);
-        registry_of(&t, &legacy());
+        registry_of(&t, &one());
         set_instance_type(t.path(), "swimcoach", Some("m9g.large")).unwrap();
         assert!(try_lock(t.path()).unwrap().is_some());
         // The change reads the file under the lock: a change made while it waited is kept.
         let t = home();
-        registry_of(&t, &legacy());
+        registry_of(&t, &one());
         let held = lock(t.path()).unwrap();
         let path = t.path().to_path_buf();
         let waiter = std::thread::spawn(move || {
@@ -868,7 +868,7 @@ mod tests {
         assert!(!hosts_path(t.path()).exists());
     }
 
-    const WITH_RECORD: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"}]}\n";
+    const WITH_RECORD: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"}]}\n";
 
     #[test]
     fn the_last_success_is_set_on_one_record_after_the_attempt_and_nothing_else_changes() {
@@ -975,7 +975,7 @@ mod tests {
 
     // The keyed setters (docs/state.md, "A host's platform and names"; D91, pin P16).
 
-    const TWO_PLATFORMS: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/arm64\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\"}]}\n";
+    const TWO_PLATFORMS: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"linux/arm64\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\"}]}\n";
 
     #[test]
     fn a_keyed_setter_changes_its_platforms_record_alone_and_keeps_every_platform_as_read() {
@@ -1028,7 +1028,7 @@ mod tests {
             set_instance_type_keyed(t.path(), &amd, None),
             Err(HostsError::Unwritable(Failure::NoSuchRecord))
         );
-        // The legacy box record is swimcoach's linux/arm64 host alone.
+        // swimcoach's record is its linux/arm64 host alone.
         assert_eq!(
             set_instance_type_keyed(t.path(), &HostKey::new("swimcoach", "windows/amd64"), None),
             Err(HostsError::Unwritable(Failure::NoSuchRecord))

@@ -285,28 +285,63 @@ impl Starter for World {
     }
 }
 
+/// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for World {
-    fn read(&self, _: &Path) -> Option<HolderRecord> {
+    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
+        if *host != swim_key() {
+            return crate::records::read_file(state_dir, host);
+        }
         self.call("read record");
         self.record.borrow().clone()
     }
-    fn write(&self, _: &Path, record: &HolderRecord) -> Result<(), String> {
+    fn write_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+        record: &HolderRecord,
+    ) -> Result<(), String> {
+        if *host != swim_key() {
+            return crate::records::write_file(state_dir, host, record);
+        }
         self.call(format!("write record {}", record.pid));
         if let Some(e) = self.write_fails.borrow().clone() {
             return Err(e);
         }
         *self.record.borrow_mut() = Some(record.clone());
+        mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove(&self, _: &Path) -> Result<(), String> {
+    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+        if *host != swim_key() {
+            return crate::records::remove_file(state_dir, host);
+        }
         self.call("remove record");
         if let Some(e) = self.remove_fails.borrow().clone() {
             return Err(e);
         }
         *self.record.borrow_mut() = None;
+        mirror_record(state_dir, false);
         Ok(())
     }
 }
+
+/// swimcoach's `linux/arm64` host, whose holder record this fake keeps in memory (D128).
+fn swim_key() -> agentspace_hosts::HostKey {
+    agentspace_hosts::HostKey::linux_arm64("swimcoach")
+}
+
+/// The fake's record shows in the state folder as an empty `board-holder.swimcoach.json`, so a pass
+/// that lists the folder finds swimcoach's host as it finds a real record (keeper.md, The hosts of
+/// a pass, item 3). Its bytes are never read: the fake answers every read.
+fn mirror_record(state_dir: &Path, present: bool) {
+    let path = state_dir.join("board-holder.swimcoach.json");
+    if present {
+        let _ = std::fs::write(path, b"");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 
 /// Stdout, which notes each write in the calls so its order against the lock shows.
 struct Out {
@@ -328,8 +363,7 @@ impl Write for Out {
 // ---------------------------------------------------------------------------------------------
 // The lease state file.
 
-/// A lease of swimcoach, whose host in a [`Place`] is the box: the legacy record, which a registry
-/// written before v1.0-T04 holds (D128).
+/// A lease of swimcoach, whose host in a [`Place`] is swimcoach's own (D128).
 fn lease(id: &str, state: &str, expires_at: Option<&str>, alias: &str) -> String {
     let mut s = format!(
         r#"{{"id":"{id}","project":"swimcoach","state":"{state}","platform":"linux/arm64","profile":"default","size":"small","ttl_seconds":3600,"created_at":"2026-11-18T04:00:00Z""#
@@ -372,10 +406,10 @@ impl Place {
         let ssh = t.path().join("ssh.exe");
         std::fs::write(&ssh, b"stand-in").unwrap();
         let own = t.path().join("agentspace-keeper.exe");
-        // The legacy box's registry, so the box's turn is taken (D128).
+        // swimcoach's host, `ready`, so a swimcoach lease is on it (D128).
         let dir = profile.join(".agentspace");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("hosts.json"), LEGACY_REGISTRY).unwrap();
+        std::fs::write(dir.join("hosts.json"), SWIMCOACH_REGISTRY).unwrap();
         Place {
             _t: t,
             state,
@@ -402,13 +436,16 @@ fn pass_with(
     now: Option<i64>,
     tracked: Option<&HolderRecord>,
 ) -> Ran {
+    // The fake's record shows in the state folder before the pass lists it.
+    mirror_record(&place.state, world.record.borrow().is_some());
+    let swim = swim_key();
     let ctx = PassContext {
         state_dir: &place.state,
         profile: &place.profile,
         ssh_exe: &place.ssh,
         own_exe: &place.own,
         now,
-        tracked,
+        tracked: tracked.map(|t| (&swim, t)),
     };
     let mut out = Out {
         bytes: Vec::new(),
@@ -426,20 +463,14 @@ fn pass(world: &World, place: &Place) -> Ran {
     pass_with(world, place, Some(NOW), None)
 }
 
-/// ` host=swimcoach` on the box's lines that name a holder, and nothing on its others
-/// (keeper.md, A pass's line).
-fn box_host(lease: &str) -> &'static str {
-    if lease == "-" { "" } else { " host=swimcoach" }
-}
-
+/// A line of swimcoach's host's turn, which carries ` host=swimcoach` (keeper.md, A pass's line;
+/// D128).
 fn line(action: &str, lease: &str, alias: &str, pid: &str) -> String {
-    let host = box_host(lease);
-    format!("{NOW_TEXT} {action} lease={lease} alias={alias} pid={pid}{host}\n")
+    format!("{NOW_TEXT} {action} lease={lease} alias={alias} pid={pid} host=swimcoach\n")
 }
 
 fn failed(lease: &str, alias: &str, pid: &str, reason: &str) -> String {
-    let host = box_host(lease);
-    format!("{NOW_TEXT} failed lease={lease} alias={alias} pid={pid}{host} reason={reason}\n")
+    format!("{NOW_TEXT} failed lease={lease} alias={alias} pid={pid} host=swimcoach reason={reason}\n")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1271,7 +1302,7 @@ fn an_unset_or_empty_userprofile_ends_the_run_before_its_first_pass() {
 fn the_state_folder_is_userprofiles_agentspace_and_is_created() {
     let t = TempDir::new();
     let home = t.path().join("home");
-    legacy_home(&home);
+    swimcoach_home(&home);
     let w = World::new();
     let f = front(
         &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
@@ -1296,7 +1327,7 @@ fn agentspace_state_dir_moves_the_state_folder_and_a_relative_value_is_made_full
     let relative = PathBuf::from("rel-state");
     let state = t.path().join("rel-state");
     std::fs::create_dir_all(&state).unwrap();
-    legacy_home(&home);
+    swimcoach_home(&home);
     write_leases(
         &state,
         &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
@@ -1341,11 +1372,11 @@ fn a_missing_registry_is_no_hosts_and_the_pass_logs_nothing() {
     assert!(!w.calls().iter().any(|c| c.starts_with("start")));
 }
 
-/// Writes the legacy box's registry into `home`, so a pass takes the box's turn (D128).
-fn legacy_home(home: &Path) {
+/// Writes swimcoach's registry into `home`, so a swimcoach lease is on its host (D128).
+fn swimcoach_home(home: &Path) {
     let dir = home.join(".agentspace");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("hosts.json"), LEGACY_REGISTRY).unwrap();
+    std::fs::write(dir.join("hosts.json"), SWIMCOACH_REGISTRY).unwrap();
 }
 
 #[test]
@@ -1408,7 +1439,7 @@ fn the_default_ssh_comes_from_systemroot() {
 fn watch_takes_the_keeper_lock_once_and_ends_at_max_passes() {
     let t = TempDir::new();
     let home = t.path().join("home");
-    legacy_home(&home);
+    swimcoach_home(&home);
     let w = World::new();
     let f = front(
         &["-Watch", "-SshExe", r"C:\x\ssh.exe", "-MaxPasses", "1"],
@@ -1442,7 +1473,7 @@ fn watch_takes_the_keeper_lock_once_and_ends_at_max_passes() {
 fn a_one_pass_run_never_starts_the_guard() {
     let t = TempDir::new();
     let home = t.path().join("home");
-    legacy_home(&home);
+    swimcoach_home(&home);
     let w = World::new();
     let f = front(
         &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
@@ -1459,11 +1490,10 @@ fn a_one_pass_run_never_starts_the_guard() {
 // A turn per host (keeper.md, The hosts of a pass; D50). The fake records serve the box; another
 // host's record is its real file in the throwaway state folder, through `Records`' defaults.
 
-/// The legacy box's record alone, as a registry written before v1.0-T04 holds it (D128).
-const LEGACY_REGISTRY: &str =
-    r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#;
+/// swimcoach's record alone, `ready`.
+const SWIMCOACH_REGISTRY: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#;
 
-const ALPHA_REGISTRY: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#;
+const ALPHA_REGISTRY: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#;
 
 fn write_registry(place: &Place, doc: &str) {
     let dir = place.profile.join(".agentspace");
@@ -1647,7 +1677,7 @@ fn the_box_failing_its_turn_does_not_stop_another_hosts_turn() {
 // The hosts of a pass; D91; E0.12-T03-S05).
 
 /// The box, alpha's `linux/arm64` host and alpha's `windows/amd64` host, all `ready`.
-const ALPHA_TWO_PLATFORMS: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"},{"project":"alpha","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-alpha","state":"ready"}]}"#;
+const ALPHA_TWO_PLATFORMS: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"},{"project":"alpha","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-alpha","state":"ready"}]}"#;
 
 /// A ready lease of `project` on `platform`.
 fn platform_lease(id: &str, project: &str, platform: &str, alias: &str) -> String {
@@ -1779,7 +1809,7 @@ fn the_turns_follow_the_registrys_file_order() {
     let (w, p) = (World::new(), Place::new());
     write_registry(
         &p,
-        r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"q","platform":"linux/amd64","stack":"agentspace-linux-amd64-host-q","state":"ready"},{"project":"p","stack":"agentspace-host-p","state":"ready"}]}"#,
+        r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"q","platform":"linux/amd64","stack":"agentspace-linux-amd64-host-q","state":"ready"},{"project":"p","stack":"agentspace-host-p","state":"ready"}]}"#,
     );
     write_leases(
         &p.state,

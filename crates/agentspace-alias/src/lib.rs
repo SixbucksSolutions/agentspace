@@ -115,10 +115,9 @@ pub fn known_hosts_text(home_full: &str) -> String {
 /// `lease_file_text` gives a path, already in the file's form. `proxy_command` is the raw command,
 /// which `alias_file_bytes` escapes.
 ///
-/// A lease on the box passes `host_key_alias` as `agentspace` and `known_hosts` as `None`, and its
-/// bytes are v0.06's. A lease on another host passes `agentspace-host.<project>` and the path of
-/// agentspace's `known_hosts`, as [`known_hosts_text`] gives it, which adds the
-/// `UserKnownHostsFile` line (docs/state.md, "A lease alias for a host that is not the box"). From
+/// A lease passes `agentspace-host.<project>` and the path of agentspace's `known_hosts`, as
+/// [`known_hosts_text`] gives it, which is the `UserKnownHostsFile` line (docs/state.md, "A lease
+/// alias for a host"; D128). From
 /// v0.12 a lease on a host of another platform passes `agentspace-host.<project>.<os>-<arch>`, the
 /// host's key's name by its host name (D91; pin P7 of v0.12-T01), and its `user` as the lease's
 /// `ssh.user`, `agent` on `windows/amd64` (D95).
@@ -132,7 +131,7 @@ pub struct AliasFile<'a> {
     pub key_path: &'a str,
     pub cert_path: &'a str,
     pub host_key_alias: &'a str,
-    pub known_hosts: Option<&'a str>,
+    pub known_hosts: &'a str,
     pub proxy_command: &'a str,
 }
 
@@ -214,7 +213,7 @@ pub fn alias_file_bytes(f: &AliasFile) -> Result<Vec<u8>, AliasError> {
     {
         return Err(err("a value in the alias file holds a line break"));
     }
-    if f.known_hosts.is_some_and(has_line_break) {
+    if has_line_break(f.known_hosts) {
         return Err(err("a path in the alias file holds a line break"));
     }
     if !is_valid_alias(f.alias) {
@@ -225,12 +224,8 @@ pub fn alias_file_bytes(f: &AliasFile) -> Result<Vec<u8>, AliasError> {
         return Err(err("the host key alias is not a valid name"));
     }
     let proxy = f.proxy_command.replace('%', "%%");
-    // The `UserKnownHostsFile` line follows `HostKeyAlias` and is there only for another host's
-    // lease (state.md, "A lease alias for a host that is not the box").
-    let known_hosts = f
-        .known_hosts
-        .map(|path| format!("\x20 UserKnownHostsFile \"{path}\"\n"))
-        .unwrap_or_default();
+    // The `UserKnownHostsFile` line follows `HostKeyAlias` (state.md, "A lease alias for a host").
+    let known_hosts = format!("\x20 UserKnownHostsFile \"{}\"\n", f.known_hosts);
     let text = format!(
         "# agentspace lease {id}; {comment}\n\
          Host {alias}\n\
@@ -499,7 +494,7 @@ pub fn include_plan(config: &[u8]) -> IncludePlan {
 mod tests {
     use super::*;
 
-    fn lease<'a>(host_key_alias: &'a str, known_hosts: Option<&'a str>) -> AliasFile<'a> {
+    fn lease<'a>(host_key_alias: &'a str, known_hosts: &'a str) -> AliasFile<'a> {
         AliasFile {
             id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
             comment: "test",
@@ -525,14 +520,8 @@ mod tests {
     }
 
     #[test]
-    fn the_boxs_lease_alias_is_v006s_bytes_and_another_hosts_adds_one_line() {
-        let box_bytes = alias_file_bytes(&lease("agentspace", None)).unwrap();
-        let text = String::from_utf8(box_bytes).unwrap();
-        assert!(text.contains("\n  HostKeyAlias agentspace\n  StrictHostKeyChecking yes\n"));
-        assert!(!text.contains("UserKnownHostsFile"));
-        assert_eq!(text.lines().count(), 13);
-        let other =
-            alias_file_bytes(&lease("agentspace-host.proj", Some("C:/h/known_hosts"))).unwrap();
+    fn a_lease_alias_names_its_hosts_key_and_agentspaces_known_hosts() {
+        let other = alias_file_bytes(&lease("agentspace-host.proj", "C:/h/known_hosts")).unwrap();
         let other = String::from_utf8(other).unwrap();
         assert!(other.contains(
             "\n  HostKeyAlias agentspace-host.proj\n  UserKnownHostsFile \"C:/h/known_hosts\"\n  StrictHostKeyChecking yes\n"
@@ -542,8 +531,8 @@ mod tests {
 
     #[test]
     fn a_line_break_in_the_new_lease_values_is_refused() {
-        assert!(alias_file_bytes(&lease("a\nb", None)).is_err());
-        assert!(alias_file_bytes(&lease("a", Some("C:/h\r/k"))).is_err());
+        assert!(alias_file_bytes(&lease("a\nb", "C:/h/k")).is_err());
+        assert!(alias_file_bytes(&lease("a", "C:/h\r/k")).is_err());
     }
 
     #[test]
@@ -679,11 +668,11 @@ mod tests {
         assert_eq!(host_user("proj.windows-amd64"), "agent");
     }
 
-    /// docs/state.md, "A lease alias for a host that is not the box": a lease on a host of another
+    /// docs/state.md, "A lease alias for a host": a lease on a host of another
     /// platform names that host's key by its host name, and its own alias keeps its form (pin P7).
     #[test]
     fn a_lease_on_another_platforms_host_names_its_key_by_the_host_name() {
-        let mut f = lease("agentspace-host.p.windows-amd64", Some("C:/h/known_hosts"));
+        let mut f = lease("agentspace-host.p.windows-amd64", "C:/h/known_hosts");
         f.user = "agent";
         let text = String::from_utf8(alias_file_bytes(&f).unwrap()).unwrap();
         assert!(text.contains(
@@ -695,9 +684,12 @@ mod tests {
     #[test]
     fn a_lease_alias_refuses_a_host_key_alias_that_is_not_a_valid_alias() {
         for bad in ["", "a b", "-x", "a/b", "a\"b", "a%b", "a\\b"] {
-            assert!(alias_file_bytes(&lease(bad, None)).is_err(), "{bad:?}");
+            assert!(
+                alias_file_bytes(&lease(bad, "C:/h/known_hosts")).is_err(),
+                "{bad:?}"
+            );
         }
-        assert!(alias_file_bytes(&lease("agentspace-host.p-1", None)).is_ok());
+        assert!(alias_file_bytes(&lease("agentspace-host.p-1", "C:/h/known_hosts")).is_ok());
     }
 
     #[test]
@@ -722,7 +714,7 @@ mod tests {
 
     #[test]
     fn the_two_owner_marks_never_match_each_other() {
-        let lease_bytes = alias_file_bytes(&lease("agentspace", None)).unwrap();
+        let lease_bytes = alias_file_bytes(&lease("agentspace-host.p", "C:/h/known_hosts")).unwrap();
         let host_bytes = host_alias_file_bytes(&host()).unwrap();
         assert_eq!(
             owner_mark(&lease_bytes).as_deref(),

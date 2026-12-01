@@ -1032,27 +1032,7 @@ fn a_missing_registry_reads_no_hosts_and_makes_no_aws_call() {
     );
 }
 
-/// Step 2: a registry written before v1.0-T04 holds the legacy record of the box, stack
-/// `agentbox`, with no ID, and the guard reads that stack as it reads any record's (D128).
-#[test]
-fn a_legacy_box_record_with_no_id_is_read_from_its_own_stack() {
-    let w = World::new("hosts-legacy-box");
-    w.write_hosts(&[legacy_box_host(None)]);
-    w.write_leases(&[lease_ready("swimcoach", &today("23:00:00"))]);
-    w.aws.set_stack_id("agentbox", &id(0));
-    w.aws
-        .add_instance(&id(0), "running", Some(&launch("08:00:00")));
-    let report = w.run_ok(now());
-    assert_eq!(report.hosts, 1);
-    assert_eq!(report.running, 1);
-    let stacks = w.calls_of("cloudformation describe-stacks");
-    assert_eq!(stacks.len(), 1);
-    assert_eq!(stacks[0].args, strings(&["--stack-name", "agentbox"]));
-    assert_eq!(w.sent_ids(), vec![id(0)]);
-}
-
-/// Step 2: swimcoach's ordinary record with no ID is read from its own stack, and no stack named
-/// `agentbox` is asked for (D128).
+/// Step 2: swimcoach's record with no ID is read from its own stack, as any host's is (D128).
 #[test]
 fn swimcoachs_ordinary_record_with_no_id_is_read_from_its_own_stack() {
     let w = World::new("hosts-swimcoach-ordinary");

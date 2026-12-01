@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/hosts.state.schema.json",
   "title": "Host registry (laptop, internal)",
-  "description": "%USERPROFILE%\\.agentspace\\hosts.json (D45, D55, D67, D77, D91): the host registry, one record per host, saying which host serves which project on which platform, and from v0.09 the instance type its stack was last deployed with, and from v0.10 when its last provisioning run that succeeded ended. From v0.12 a host is keyed by its project and its platform (D91): a record's platform member names the platform, and a record without it is linux/arm64's. Internal: it is laptop state, never output, and no lease command prints anything from it. A missing file reads as a registry with no records, {\"version\":0,\"hosts\":[]} (D128, which ends D45's seed). Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two records share a project and a platform, a record without platform counting as linux/arm64, is not valid, though this schema cannot refuse it, since JSON Schema cannot compare two items' members; docs/state.md says how a reader treats one. A record whose stack is agentbox, which only a registry written before v1.0-T04 holds and no writer adds, is valid only as swimcoach's linux/arm64 record (docs/state.md, \"The host registry\", rule 3; D128), which no schema can check; a file with no such record is valid. A program before v0.12 refuses a record holding platform, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. See docs/state.md, \"The host registry\".",
+  "description": "%USERPROFILE%\\.agentspace\\hosts.json (D45, D55, D67, D77, D91): the host registry, one record per host, saying which host serves which project on which platform, and from v0.09 the instance type its stack was last deployed with, and from v0.10 when its last provisioning run that succeeded ended. From v0.12 a host is keyed by its project and its platform (D91): a record's platform member names the platform, and a record without it is linux/arm64's. Internal: it is laptop state, never output, and no lease command prints anything from it. A missing file reads as a registry with no records, {\"version\":0,\"hosts\":[]} (D128, which ends D45's seed). Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two records share a project and a platform, a record without platform counting as linux/arm64, is not valid, though this schema cannot refuse it, since JSON Schema cannot compare two items' members; docs/state.md says how a reader treats one. Every record's stack is D91's name for its own project and platform (docs/state.md, \"The host registry\", rule 2); this schema checks its form, and D128 ended the one other stack a record could have. A program before v0.12 refuses a record holding platform, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. See docs/state.md, \"The host registry\".",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "hosts"],
@@ -27,13 +27,13 @@
           "$ref": "#/$defs/project"
         },
         "platform": {
-          "description": "From v0.12 (D91, D101): the platform the host serves, the normalized platform (architect, 2026-11-26, for v0.12-T01, pin P1). Absent means linux/arm64, which is what every record before v0.12 is; a writer omits it for linux/arm64 and writes it for every other platform, and a reader takes an explicit linux/arm64 as equal to absent, so two records of one project, one with linux/arm64 and one without, make the file not valid (pin P16). Written after project. With it absent or linux/arm64 the stack is agentspace-host-<project>, or agentbox for a record written before v1.0-T04 (rule 3; D128); with any other platform it is agentspace-<os>-<arch>-host-<project> (D91's table), which this schema checks by its form, never that its <os>-<arch> is this platform with its / written as -.",
+          "description": "From v0.12 (D91, D101): the platform the host serves, the normalized platform (architect, 2026-11-26, for v0.12-T01, pin P1). Absent means linux/arm64, which is what every record before v0.12 is; a writer omits it for linux/arm64 and writes it for every other platform, and a reader takes an explicit linux/arm64 as equal to absent, so two records of one project, one with linux/arm64 and one without, make the file not valid (pin P16). Written after project. With it absent or linux/arm64 the stack is agentspace-host-<project>; with any other platform it is agentspace-<os>-<arch>-host-<project> (D91's table), which this schema checks by its form, never that its <os>-<arch> is this platform with its / written as -.",
           "$ref": "#/$defs/platform"
         },
         "stack": {
-          "description": "The host's CloudFormation stack: agentspace-host-<project> on linux/arm64, or agentbox for the box's record, which only a registry written before v1.0-T04 holds and no writer adds (rule 3; D128), and agentspace-<os>-<arch>-host-<project> on any other platform (D44, D91). This schema cannot check that <project> is the record's own project.",
+          "description": "The host's CloudFormation stack: agentspace-host-<project> on linux/arm64, swimcoach's included (D128), and agentspace-<os>-<arch>-host-<project> on any other platform (D44, D91). This schema cannot check that <project> is the record's own project.",
           "type": "string",
-          "pattern": "^(agentbox|agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\\n)"
+          "pattern": "^(agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\\n)"
         },
         "state": {
           "description": "creating while a provisioning run is under way or has died, ready once the host is made and set up, failed when a run's step failed.",
@@ -64,7 +64,7 @@
       "then": {
         "properties": {
           "stack": {
-            "description": "A host of any platform but linux/arm64 has a stack of D91's other form, never agentbox and never one that begins agentspace-host-, which is linux/arm64's.",
+            "description": "A host of any platform but linux/arm64 has a stack of D91's other form, never one that begins agentspace-host-, which is linux/arm64's.",
             "pattern": "^agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)",
             "not": { "pattern": "^agentspace-host-[a-z0-9-]*$(?!\\n)" }
           }
@@ -73,8 +73,8 @@
       "else": {
         "properties": {
           "stack": {
-            "description": "A linux/arm64 host keeps the names it had before v0.12 (D91): agentspace-host-<project>, or agentbox for a record written before v1.0-T04 (rule 3; D128).",
-            "pattern": "^(agentbox|agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\\n)"
+            "description": "A linux/arm64 host keeps the name it had before v0.12 (D91): agentspace-host-<project>, swimcoach's included (D128).",
+            "pattern": "^agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
           }
         }
       }

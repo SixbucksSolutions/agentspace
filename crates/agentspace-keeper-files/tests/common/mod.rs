@@ -147,24 +147,13 @@ pub fn host_of_log_file(name: &str) -> Option<agentspace_hosts::HostKey> {
     kf::host_of_holder_ssh_log_file(name)
 }
 
-/// A host's record file, its temporary file for `hex`, its log and the log's rotation, for a host
-/// that is not the box.
+/// A host's record file, its temporary file for `hex`, its log and the log's rotation.
 pub fn host_files(host: &agentspace_hosts::HostKey) -> [String; 4] {
-    files_of(host, false)
-}
-
-/// The same for the box: the host of the registry's record whose stack is `agentbox`, which only a
-/// registry written before v1.0-T04 holds (D128).
-pub fn box_files(host: &agentspace_hosts::HostKey) -> [String; 4] {
-    files_of(host, true)
-}
-
-fn files_of(host: &agentspace_hosts::HostKey, is_box: bool) -> [String; 4] {
     [
-        kf::holder_record_file_keyed(host, is_box),
-        kf::holder_record_tmp_file_keyed(host, is_box, "ab12"),
-        kf::holder_ssh_log_file_keyed(host, is_box),
-        kf::holder_ssh_log_rotated_file_keyed(host, is_box),
+        kf::holder_record_file_keyed(host),
+        kf::holder_record_tmp_file_keyed(host, "ab12"),
+        kf::holder_ssh_log_file_keyed(host),
+        kf::holder_ssh_log_rotated_file_keyed(host),
     ]
 }
 

@@ -1,4 +1,4 @@
-//! The box through the new entries: `Target::Box` makes the calls v0.06's `sync` and `deploy` made,
+//! The box through the new entries: `Target::Host("swimcoach")` makes the calls v0.06's `sync` and `deploy` made,
 //! writes no key, certificate or alias, and keeps the box's push stamp where it was; and
 //! `provision` for the box's project goes through the box's own `deploy`, `sync` and `bootstrap`
 //! (docs/operator.md, Which host a command acts on, "Without -Host"; From the command line; deploy;
@@ -32,7 +32,7 @@ fn the_box_through_sync_target_makes_the_calls_of_v0_06() {
     rig.run(|rig| {
         let fp = fingerprint(rig);
         let say = rig.say();
-        rig.succeeded(rig.do_sync_target(&say, Target::Box), "sync");
+        rig.succeeded(rig.do_sync_target(&say, Target::Host("swimcoach")), "sync");
         let log = rig.log();
         let built = built(rig);
         rig.same_list(
@@ -62,7 +62,7 @@ fn the_box_keeps_its_push_stamp_and_a_host_gets_none_of_the_boxs() {
     rig.enable_push();
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(rig.do_sync_target(&say, Target::Box), "sync");
+        rig.succeeded(rig.do_sync_target(&say, Target::Host("swimcoach")), "sync");
         let log = rig.log();
         let last = log.remote_calls().into_iter().last().unwrap();
         rig.check(
@@ -88,7 +88,7 @@ fn the_box_through_deploy_target_passes_every_member_and_neither_host_name_nor_c
     rig.run(|rig| {
         let fp = fingerprint(rig);
         let say = rig.say();
-        rig.succeeded(rig.do_deploy_target(&say, Target::Box), "deploy");
+        rig.succeeded(rig.do_deploy_target(&say, Target::Host("swimcoach")), "deploy");
         let log = rig.log();
         let aws = log.calls("aws");
         // The existence check (D111), the deploy, the read of the stack's output, sync's two
@@ -186,7 +186,7 @@ fn box_refuses_case(member: &'static str) {
             path.display()
         );
         let say = rig.say();
-        let f = rig.failure(rig.do_deploy_target(&say, Target::Box), "deploy");
+        let f = rig.failure(rig.do_deploy_target(&say, Target::Host("swimcoach")), "deploy");
         let reason = f.message.strip_prefix(&prefix);
         rig.check(
             matches!(reason, Some(r) if r.contains(member) && r.ends_with('.') && !r.contains('\n')),

@@ -62,30 +62,15 @@ try {
   if (Test-Selected 'H2') { Invoke-HostCase 'H2' 'keeper.md#hosts' {
     Write-Leases @((New-HostLease $pProject 'c1' '2026-11-17T13:00:00Z'), (New-HostLease $boxProject 'b1' '2026-11-17T13:00:00Z'))
     $r = Invoke-CapturedPass $now 0
-    Add-HostCheck ($r.Code -eq 0) 'With no registry the pass exits 0 (no plant: R3 makes the missing file a ready legacy box, and a pass over it exits 0 too; the next two checks hold R3)' "The exit code was $($r.Code)."
+    Add-HostCheck ($r.Code -eq 0) 'With no registry the pass exits 0 (no plant: a missing file is no records, and a pass over it exits 0; the next two checks hold R3)' "The exit code was $($r.Code)."
     Add-HostCheck (@($r.Tokens).Count -eq 0) 'With no registry no holder is started, for a lease of agentspace or of swimcoach (plant R3-missing-file-is-empty)' "Starts seen: $(@($r.Tokens).Count)."
     Add-HostCheck ((Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder(\.[a-z0-9.-]+)?\.json\z' }).Count -eq 0) 'No board-holder record of any host is written (plant R3-missing-file-is-empty)' "Found: $((Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder(\.[a-z0-9.-]+)?\.json\z' }) -join ', ')"
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-RegistryPath))) 'The pass makes no registry' 'A hosts.json was made.'
   } }
 
-  # H2b. The legacy record of the box (stack agentbox, which only a registry written before v1.0-T04
-  # holds): a ready lease of swimcoach has the box's holder, board-holder.json.
-  if (Test-Selected 'H2b') { Invoke-HostCase 'H2b' 'keeper.md#hosts' {
-    Write-Registry @((New-HostRecord $boxProject))
-    Write-Leases @((New-HostLease $boxProject 'c1' '2026-11-17T13:00:00Z'))
-    $r = Invoke-CapturedPass $now 1
-    Add-HostCheck ($r.Code -eq 0) 'With the legacy record the pass exits 0' "The exit code was $($r.Code)."
-    Add-HostCheck $r.Complete 'One start is made, and its launch files are seen' "Starts seen: $(@($r.Tokens).Count) in $($r.Attempts) passes."
-    $rec = Read-HostRecord $boxProject
-    Add-HostCheck ($null -ne $rec -and $rec['lease_id'] -ceq (Get-HostLeaseId 'c1') -and (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) 'board-holder.json is written, naming the lease (plant R2b-legacy-read)' 'The box record is absent or names another lease.'
-    Add-HostCheck ((Get-OtherRecordNames).Count -eq 0) 'No board-holder.<project>.json appears' "Found: $((Get-OtherRecordNames) -join ', ')"
-    Add-HostCheck (Test-RequestLog (Get-CapturedRequest $r 0) 'board-holder-ssh.log') 'The launch request''s log is board-holder-ssh.log' 'The request names another log, or none was seen.'
-  } }
-
   # H2c. R10 (D128): swimcoach's ordinary record is a host like any other, so its holder's record is
   # board-holder.swimcoach.json, its log board-holder-ssh.swimcoach.log, and its started line ends in host=swimcoach.
   if (Test-Selected 'H2c') { Invoke-HostCase 'H2c' 'keeper.md#hosts' {
-    $script:SwimcoachOrdinary = $true
     Write-Registry @((New-HostRecord $boxProject))
     Write-Leases @((New-HostLease $boxProject 'c1' '2026-11-17T13:00:00Z'))
     $r = Invoke-CapturedPass $now 1
@@ -102,22 +87,20 @@ try {
 
   # H2d. The same pass with no lease: the idle line of an ordinary host names its project, as any host's does.
   if (Test-Selected 'H2d') { Invoke-HostCase 'H2d' 'keeper.md#hosts' {
-    $script:SwimcoachOrdinary = $true
     Write-Registry @((New-HostRecord $boxProject), (New-HostRecord $pProject))
     Write-Leases @((New-HostLease $pProject 'c1' '2026-11-17T13:00:00Z'))
     $r = Invoke-CapturedPass $now 1
     $log = Read-LogLines
     Add-HostCheck ($r.Code -eq 0 -and $r.Complete) 'One start is made, for agentspace alone' "The exit code was $($r.Code); starts seen: $(@($r.Tokens).Count)."
     Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ $boxProject }).Count -le 1) 'No idle line of the box without a host field is logged for an ordinary swimcoach (no plant: swimcoach has no lease and no holder record here, so it takes no turn and logs no line, with R10 or without it; H2f holds R10)' "Log: $($log -join ' | ')"
-    Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ }).Count -eq 0) 'No idle line has no host field, since no host is the box (no plant: with no legacy record no pass gives the box a turn, so R10 adds no idle line here)' "Log: $($log -join ' | ')"
+    Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ }).Count -eq 0) 'No idle line has no host field, since no host is the box (no plant: no pass gives a host with nothing to do a turn, so no idle line is logged here)' "Log: $($log -join ' | ')"
   } }
 
-  # H2f. R10 (D128): with no legacy record, a holder recorded for swimcoach's ordinary host is that host's,
+  # H2f. R10 (D128): a holder recorded for swimcoach's host is that host's,
   # as any host's is (keeper.md, The hosts of a pass, item 3): board-holder.swimcoach.json gives swimcoach
   # a turn, which stops the holder, since no lease is ready, and logs it with host=swimcoach. A keeper that
   # took swimcoach's key for the box would leave the file out of the pass, and its holder running.
   if (Test-Selected 'H2f') { Invoke-HostCase 'H2f' 'keeper.md#the-hosts-of-a-pass' {
-    $script:SwimcoachOrdinary = $true
     Write-Registry @((New-HostRecord $boxProject))
     Write-Leases @()
     $hb = Start-HostHolder $boxProject 'b1'
@@ -127,6 +110,38 @@ try {
     Add-HostCheck (@($log | Where-Object { Test-HostLine $_ 'stopped' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$hb.Pid) $boxProject }).Count -eq 1) 'swimcoach''s turn logs one stopped line naming the lease, host=swimcoach (plant R10-keeper-names)' "Log: $($log -join ' | ')"
     Add-HostCheck (Wait-Until { -not (Test-Alive $hb.Pid) } 30) 'The holder recorded in board-holder.swimcoach.json is stopped (plant R10-keeper-names)' 'The stub is still running.'
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-HostRecordPath $boxProject))) 'board-holder.swimcoach.json is removed (plant R10-keeper-names)' 'The record is still there.'
+  } }
+
+  # H30 (D128; the architect's ruling (c) on #0308): a leftover v0.06 board-holder.json is ignored. A pass with
+  # one planted in the state folder logs what the same pass without it logs, writes the same record, and
+  # leaves the planted file's bytes as they were: no code names that file to read, write or remove it.
+  if (Test-Selected 'H30') { Invoke-HostCase 'H30' 'keeper.md#hosts' {
+    $runs = @()
+    foreach ($planted in @($false, $true)) {
+      $null = New-CaseHome
+      New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:USERPROFILE '.agentspace')) | Out-Null
+      Write-Registry @((New-HostRecord $boxProject))
+      Write-Leases @((New-HostLease $boxProject 'c1' '2026-11-17T13:00:00Z'))
+      $leftover = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+      $plantBytes = $null
+      if ($planted) {
+        $hb = Start-Stub (Get-HostAlias $boxProject 'b1')
+        $text = [ordered]@{ pid = $hb.Pid; process_started_at = $hb.Started; lease_id = (Get-HostLeaseId 'b1'); alias = (Get-HostAlias $boxProject 'b1') } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $leftover), $text + "`n")
+        $plantBytes = [IO.File]::ReadAllBytes($leftover)
+      }
+      $r = Invoke-CapturedPass $now 1
+      $rec = Read-HostRecord $boxProject
+      $lines = @(Read-LogLines | ForEach-Object { ($_ -replace ' pid=\d+', ' pid=<pid>') })
+      $after = if (Test-Path -LiteralPath $leftover) { [IO.File]::ReadAllBytes($leftover) } else { $null }
+      $runs += [pscustomobject]@{ Code = $r.Code; Complete = $r.Complete; Lines = $lines; Lease = $(if ($rec) { $rec['lease_id'] } else { $null }); Before = $plantBytes; After = $after }
+      Stop-RunProcesses
+    }
+    $without = $runs[0]; $with = $runs[1]
+    Add-HostCheck ($with.Code -eq 0 -and $with.Code -eq $without.Code -and $with.Complete) 'With a leftover board-holder.json the pass exits 0 and starts its holder, as it does without one' "Exit codes: without $($without.Code), with $($with.Code)."
+    Add-HostCheck (($with.Lines -join "`n") -ceq ($without.Lines -join "`n")) 'The pass logs the same lines with a leftover board-holder.json as without one' "Without: $($without.Lines -join ' | '); with: $($with.Lines -join ' | ')"
+    Add-HostCheck ($with.Lease -ceq (Get-HostLeaseId 'c1') -and $with.Lease -ceq $without.Lease) 'board-holder.swimcoach.json names the ready lease in both passes' 'The record is absent or names another lease.'
+    Add-HostCheck ($null -ne $with.After -and [Convert]::ToBase64String($with.After) -ceq [Convert]::ToBase64String($with.Before)) 'The leftover board-holder.json is left with its bytes equal before and after the pass' 'The file was removed or changed.'
   } }
 
   # H2e. The first lines of the old H2 stay for the project that has a host of its own: the holder is its own.
@@ -248,37 +263,6 @@ try {
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-HostRecordPath $qProject))) 'board-holder.zeta.json is removed' 'The record is still there.'
   } }
 
-  # H8. A board-holder.swimcoach.json is never a record: never read, removed or stopped.
-  if (Test-Selected 'H8') { Invoke-HostCase 'H8' 'keeper.md#the-hosts-of-a-pass' {
-    $fileName = 'board-holder.swimcoach.json'
-    $stray = Get-HostRecordPath $boxProject $fileName
-    # While the registry holds the legacy record of the box, the box's record is board-holder.json and this file is no record.
-    Write-Registry @((New-HostRecord $boxProject))
-    # Part A: a ready box lease and no board-holder.json. A keeper that read the stray file as the box's record would keep its holder, and start none.
-    Write-Leases @((New-HostLease $boxProject 'b1' '2026-11-17T13:00:00Z'))
-    $h = Start-Stub (Get-HostAlias $boxProject 'b1')
-    Write-HostRecord $boxProject $h.Pid $h.Started (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') $fileName
-    $before = [IO.File]::ReadAllText($stray)
-    $code = Invoke-Keeper $now
-    Add-HostCheck ($code -eq 0) 'With a ready lease: The pass exits 0' "The exit code was $code."
-    $recB = Read-HostRecord $boxProject
-    $log = Read-LogLines
-    $st = @(Select-ActionLines $log 'started')
-    Add-HostCheck ($log.Count -eq 1 -and $st.Count -eq 1 -and $null -ne $recB -and [int]$recB['pid'] -ne $h.Pid -and (Test-HostLine $st[0] 'started' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$recB['pid']) $boxProject)) 'With a ready lease: The box''s turn uses board-holder.json alone, so it starts its own holder' "Log: $($log -join ' | ')"
-    Add-HostCheck ((Test-TreeAlive $h) -and (Test-Path -LiteralPath $stray) -and [IO.File]::ReadAllText($stray) -ceq $before) 'With a ready lease: The stray file is not removed or changed, and its process is left running' 'The stray file or its process was touched.'
-    # Part B: no ready lease. A keeper that read the stray file would stop the holder it names.
-    Reset-HostsState
-    Write-Leases @((New-HostLease $boxProject 'b1' '2026-11-17T13:00:00Z' -Released))
-    $h = Start-Stub (Get-HostAlias $boxProject 'b1')
-    Write-HostRecord $boxProject $h.Pid $h.Started (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') $fileName
-    $before = [IO.File]::ReadAllText($stray)
-    $code = Invoke-Keeper $now
-    Add-HostCheck ($code -eq 0) 'With no ready lease: The pass exits 0' "The exit code was $code."
-    $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 1 -and (Test-IdleLine $log[0])) 'With no ready lease: One idle line is logged, with no host and no stopped line' "Log: $($log -join ' | ')"
-    Add-HostCheck ((Test-TreeAlive $h) -and (Test-Path -LiteralPath $stray) -and [IO.File]::ReadAllText($stray) -ceq $before) 'With no ready lease: The stray file is not removed or changed, and its process is left running' 'The stray file or its process was touched.'
-  } }
-
   # H12 and the card's two reasons. A registry that cannot be read fails the pass; both holders and both records stay as they are.
   if (Test-Selected 'H12') { Invoke-HostCase 'H12' 'keeper.md#hosts' {
     Write-Leases @((New-HostLease $boxProject 'b1' '2026-11-17T13:00:00Z'), (New-HostLease $pProject 'c1' '2026-11-17T13:00:00Z'))
@@ -292,13 +276,12 @@ try {
     $variants = @(
       @{ Name = 'a file that is not JSON'; Error = $invalid; Make = { Write-RegistryText '{ this is not json' } },
       @{ Name = 'a file that is not UTF-8'; Error = $invalid; Make = { [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $runHome -Path (Get-RegistryPath)), [byte[]](0x7B, 0xFF, 0xFE, 0x7D)) } },
-      @{ Name = 'a file that fails its schema (a record with no state)'; Error = $invalid; Make = { Write-RegistryText ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox"}]}' + "`n") } },
-      @{ Name = 'a file that fails its schema (version 1)'; Error = $invalid; Make = { Write-RegistryText ('{"version":1,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}' + "`n") } },
-      @{ Name = 'a file in which a member is named twice'; Error = $invalid; Make = { Write-RegistryText ('{"version":0,"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}' + "`n") } },
+      @{ Name = 'a file that fails its schema (a record with no state)'; Error = $invalid; Make = { Write-RegistryText ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach"}]}' + "`n") } },
+      @{ Name = 'a file that fails its schema (version 1)'; Error = $invalid; Make = { Write-RegistryText ('{"version":1,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}' + "`n") } },
+      @{ Name = 'a file in which a member is named twice'; Error = $invalid; Make = { Write-RegistryText ('{"version":0,"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}' + "`n") } },
       @{ Name = 'a file in which two records share a project'; Error = $invalid; Make = { Write-Registry @($good.Box, $good.P, $good.P) } },
-      @{ Name = 'a file whose agentbox record is on another platform'; Error = $invalid; Make = { Write-RegistryText ('{"version":0,"hosts":[{"project":"swimcoach","platform":"windows/amd64","stack":"agentbox","state":"ready"}]}' + "`n") } },
-      @{ Name = 'a file with two agentbox records'; Error = $invalid; Make = { Write-Registry @($good.Box, [ordered]@{ project = 'other'; stack = 'agentbox'; state = 'ready' }) } },
-      @{ Name = 'a file whose agentbox record''s project is not swimcoach'; Error = $invalid; Make = { Write-Registry @([ordered]@{ project = 'other'; stack = 'agentbox'; state = 'ready' }, $good.P) } },
+      @{ Name = 'a file whose stack has no form of D91''s, on another platform'; Error = $invalid; Make = { Write-RegistryText ('{"version":0,"hosts":[{"project":"swimcoach","platform":"windows/amd64","stack":"swimcoach","state":"ready"}]}' + "`n") } },
+      @{ Name = 'a file whose stack has no form of D91''s'; Error = $invalid; Make = { Write-Registry @([ordered]@{ project = 'other'; stack = 'other'; state = 'ready' }, $good.P) } },
       @{ Name = 'a file whose stack names another project'; Error = $invalid; Make = { Write-Registry @($good.Box, [ordered]@{ project = $pProject; stack = 'agentspace-host-swimcoach'; state = 'ready' }) } },
       @{ Name = 'a folder in its place'; Error = $null; Make = {
           Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Get-RegistryPath)) -Force -ErrorAction SilentlyContinue

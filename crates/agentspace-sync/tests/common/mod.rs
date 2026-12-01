@@ -828,7 +828,7 @@ impl Rig {
     }
 
     /// `sync` as the operator runs it for the legacy record of the box, but for `go` and the
-    /// localswim folder, which are the rig's: the crate's `sync_target_using` with `Target::Box`,
+    /// localswim folder, which are the rig's: the crate's `sync_target_using` with `Target::Host("swimcoach")`,
     /// with its own clock, CA check and push. There is no sync with no target (D128).
     pub fn do_sync(&self, say: &RecSay) -> Result<(), Failure> {
         let ctx = self.ctx();
@@ -838,7 +838,7 @@ impl Rig {
             agentspace_sync::sync_target_using(
                 &ctx,
                 &ca_env(),
-                agentspace_hosts::Target::Box,
+                agentspace_hosts::Target::Host("swimcoach"),
                 say,
                 &run,
                 &run,
@@ -856,7 +856,7 @@ impl Rig {
             agentspace_sync::deploy_target_sized_using(
                 &ctx,
                 &ca_env(),
-                agentspace_hosts::Target::Box,
+                agentspace_hosts::Target::Host("swimcoach"),
                 None,
                 say,
                 &run,
@@ -896,7 +896,7 @@ impl Rig {
         self.refuse_unless_no_go_can_be_found();
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
-        agentspace_sync::sync(&ctx, &ca_env(), Target::Box, say, &run, &run)
+        agentspace_sync::sync(&ctx, &ca_env(), Target::Host("swimcoach"), say, &run, &run)
     }
 
     /// The pinned `deploy` itself, where no `go` can be found.
@@ -904,7 +904,7 @@ impl Rig {
         self.refuse_unless_no_go_can_be_found();
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
-        agentspace_sync::deploy(&ctx, &ca_env(), Target::Box, say, &run, &run)
+        agentspace_sync::deploy(&ctx, &ca_env(), Target::Host("swimcoach"), say, &run, &run)
     }
 
     // ---- Reading what happened
