@@ -113,6 +113,18 @@ sessions will pass 80%.
 - **Its architect's lease is long-lived** (its D63), so the guard never stops its host; Terry tells
   its keeper when his work sessions start and end (D122).
 
+## 2026-12-01, done in the morning
+
+- **D128's live order is done** (Eastern): AWS renewed by Terry (`sts` passing at 10:39:58am);
+  main with T04 (#0306, f2744fb) installed at 10:40am, the keeper restarted on it; Terry ran
+  `scripts\retire-v10-box-record.ps1` (3 host records to 2, swimcoach approved for linux/arm64);
+  the `agentbox` stack deleted by `cloudformation DeleteStack` (5 resources: instance, security
+  group, alarm, role, instance profile; the instance terminated, no unattached volume or agentbox
+  alarm left); the box's leftover laptop files removed (`board-holder-ssh.log`,
+  `localswim-pushed.json`, `localswim-pushed.sha256` and its `.e303-aside`; `board-holder.json` was
+  already gone). swimcoach's keeper was told its host can be made.
+- **The resident lease is `s` from today (D127)**: agentspace's host started at `m9g.large`.
+
 ## The morning of 2026-12-01: start here
 
 - **State at shutdown, 4:27am Eastern:** every host stopped (`status -All`), no live lease, and every
