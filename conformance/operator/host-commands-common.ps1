@@ -279,7 +279,7 @@ function Get-Sha256Hex([string]$Text) {
 # One record as text, its members in the order of the schema's table.
 function New-HostRecord {
   param([Parameter(Mandatory)][string]$Project, [string]$State = 'ready', [string]$InstanceId = '', [string]$LastAttempt = '', [string]$Stack = '', [string]$InstanceType = 'm9g.xlarge', [switch]$NoInstanceType, [switch]$Typed)
-  if (-not $Stack) { $Stack = if ($Project -eq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" } }
+  if (-not $Stack) { $Stack = "agentspace-host-$Project" }
   $t = '{"project":"' + $Project + '","stack":"' + $Stack + '","state":"' + $State + '"'
   if ($InstanceId) { $t += ',"instance_id":"' + $InstanceId + '"' }
   if (($State -ceq 'ready' -or $Typed) -and -not $NoInstanceType) { $t += ',"instance_type":"' + $InstanceType + '"' }
@@ -387,7 +387,7 @@ function New-VolumesDoc([string]$Id = $script:IdBox, [long]$Size = 20) {
 function New-SsmDoc([string]$Id = $script:IdBox, [string]$Ping = 'Online') {
   ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ InstanceInformationList = @([ordered]@{ InstanceId = $Id; PingStatus = $Ping }) })
 }
-function New-StackDoc([string]$StackName = 'agentbox', [string]$Id = '', [string]$Status = 'CREATE_COMPLETE', [string]$InstanceType = 'm9g.xlarge') {
+function New-StackDoc([string]$StackName = 'agentspace-host-swimcoach', [string]$Id = '', [string]$Status = 'CREATE_COMPLETE', [string]$InstanceType = 'm9g.xlarge') {
   $stack = [ordered]@{ StackName = $StackName; StackStatus = $Status }
   if ($Id) { $stack.Outputs = @([ordered]@{ OutputKey = 'InstanceId'; OutputValue = $Id }) } else { $stack.Outputs = @() }
   # The stack's InstanceType parameter, which every deploy reads back (docs/operator.md, deploy; pin P22).

@@ -35,9 +35,9 @@ function Get-PfPart([string]$Platform) { $Platform.Replace('/', '-') }
 function Get-PfHostName([string]$Project, [string]$Platform = 'linux/arm64') {
   if ($Platform -ceq 'linux/arm64') { $Project } else { $Project + '.' + (Get-PfPart $Platform) }
 }
-# A host's stack. The box is swimcoach's linux/arm64 host alone.
+# A host's stack, D91's name for its key; swimcoach's is like any other project's (D128).
 function Get-PfStack([string]$Project, [string]$Platform = 'linux/arm64') {
-  if ($Platform -ceq 'linux/arm64') { if ($Project -ceq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" } }
+  if ($Platform -ceq 'linux/arm64') { "agentspace-host-$Project" }
   else { 'agentspace-' + (Get-PfPart $Platform) + "-host-$Project" }
 }
 # A host's operator alias and host-key name (never the box's, which has the user's own entry).
