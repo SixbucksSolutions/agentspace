@@ -555,7 +555,9 @@ Docs cite its cards as `#0001`.
   requirements the story meets, and `mm` numbers the stories within that turn, restarting at 01,
   such as `E0.02-T03-S01`. v0.02's T1 and T2 stories keep their earlier `0.02.Tm.n` names. An epic goes to In Progress as soon as work
   starts on any of its stories, and follows its last story to Ready For Review as soon as that
-  story arrives there (Terry, 2026-11-17). The architect moves it both times. Its description
+  story arrives there (Terry, 2026-11-17), if and only if every one of its stories is then in
+  Ready For Review or Completed (Terry, 2026-12-01). The architect moves it both times, and the
+  move to Ready For Review ends the release's milestone (Status on Terry's phone, below). Its description
   carries the execution plan by turn (decision D14). Only Terry moves a card to Completed.
 - **A story reaches Ready For Review only once its pull request is merged** (Terry, 2026-11-18,
   after approving a story whose PR was still open). **Every story of a turn MUST be moved to In
@@ -622,9 +624,13 @@ Docs cite its cards as `#0001`.
   that document's "Releases and turns in an agentspace project", swimcoach commit 4b04619, adopted
   here as written):
   - **A release `vX.YY` is a milestone from when its epic card enters In Progress on Terry's
-    approval until it leaves In Progress on his word**, such as his acceptance of its demo, never
-    by itself when its last turn merges. Stories laid out but not yet approved are a proposal, and
-    start no milestone.
+    approval until it leaves In Progress**: on his word, such as his acceptance of its demo, or
+    when the architect moves it to Ready For Review, which it MAY do if and only if every one of
+    the epic's stories is in Ready For Review or already Completed by Terry (Terry, 2026-12-01:
+    "Epics are fine for bot to move if and only if all its stories are in RFR"; swimcoach card
+    #0067, that document's rule 1 at swimcoach commit add4d64). The architect SHOULD comment why
+    on the epic. It never leaves by itself when its last turn merges. Stories laid out but not yet
+    approved are a proposal, and start no milestone.
   - **The architect MUST tell the keeper with `SendMessage` about every change to
     `milestones.json`**; the keeper pulls it, keeps the reporter running, and sends `stop`.
   - **The reporter MUST NOT stop silently**: its exit MUST reach the keeper as a notification, and
@@ -635,8 +641,8 @@ Docs cite its cards as `#0001`.
     adds it once the turn's dev lead is confirmed running, never before (Terry, 2026-11-30), and
     removes it and sends `stop` when it archives
     that dev lead, which is once every pull request of the turn is merged to `main`. It does not
-    wait for Terry to move the stories to Completed. A release's milestone still ends only on his
-    word.
+    wait for Terry to move the stories to Completed. A release's milestone ends only on his
+    word or the architect's move of its epic under the rule above.
 
 - **`scripts/report-milestones.ps1` does the reporting**, and the keeper runs it on the laptop with
   `-Watch` (D126: the swimcoach CLI is the laptop's), as a background process, not a Monitor. The
