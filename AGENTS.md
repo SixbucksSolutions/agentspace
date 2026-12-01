@@ -211,6 +211,12 @@ its subagents.
   - **A subagent's tasking MUST say to finish in one run:** run long commands in the foreground
     and wait for them, and never end the run waiting on background work or a note file. With two
     stories in a turn, the dev lead is often in the other story's worktree when a wake comes.
+    - **A foreground command is cut off at the shell's limit** (2 minutes by default, 10 at most;
+      found in v1.0-T03, 2026-12-01, when two runners ended their runs waiting on their own gate
+      runs). A tasking SHOULD give long runs the 10-minute limit. A run longer than that goes to the
+      background, and the subagent waits for its notification. The dev lead MUST then stay in the
+      worktree the subagent was launched from until it reports, since its wake follows the dev
+      lead's current worktree.
   - **A subagent that ends its run anyway is finished.** Its follow-up goes to a fresh subagent
     launched from its story's worktree.
 
