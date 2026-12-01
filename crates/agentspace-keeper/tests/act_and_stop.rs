@@ -399,13 +399,18 @@ fn a_removed_record_means_the_next_pass_finds_no_holder() {
         h.write_leases(vec![released(ID_A, LATER)]);
         h.set_stop(result.clone());
         h.pass(NOW);
+        let after_stop = h.log();
+        h.clear_events();
         h.pass("2026-11-19T12:00:30Z");
         assert_eq!(h.stops(), 1, "{result:?}");
+        // With its record gone and no ready lease, swimcoach's host is in no pass: the next pass
+        // reads no record, looks at no process and logs no line (D128).
+        let e = h.events();
         assert!(
-            h.log().ends_with(&idle_line("2026-11-19T12:00:30Z")),
-            "{}",
-            h.log()
+            !has(&e, "store:read") && !has_prefix(&e, "query:"),
+            "{result:?}: {e:?}"
         );
+        assert_eq!(h.log(), after_stop, "{result:?}");
     }
 }
 
@@ -464,12 +469,14 @@ fn a_stop_is_only_asked_of_a_trusted_holder() {
 // ---- Rows 4 and 5: idle and start, once the holder rows are out of the way ----
 
 #[test]
-fn with_no_trusted_holder_and_no_ready_lease_the_pass_is_idle_and_changes_nothing() {
+fn with_no_record_and_no_ready_lease_the_pass_takes_no_turn_and_changes_nothing() {
+    // No record, no ready lease and no tracked holder: swimcoach's host is not in the pass, which
+    // takes no turn and logs no line (keeper.md, The hosts of a pass; D128).
     let h = Harness::new();
     h.write_leases(vec![pending(ID_A), released(ID_B, LATER)]);
     let ran = h.pass(NOW);
     assert_eq!(ran.exit, 0);
-    assert_eq!(h.log(), "2026-11-19T12:00:00Z idle lease=- alias=- pid=-\n");
+    assert_eq!(h.log(), "");
     let e = h.events();
     assert!(!has(&e, "store:write") && !has(&e, "store:remove"), "{e:?}");
     assert!(

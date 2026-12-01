@@ -474,7 +474,7 @@ fn a_proven_holder_that_dies_is_followed_by_the_grace_and_a_start() {
             kept(101),
             kept(101),
             kept(101),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             started(102),
             kept(102),
             kept(102),
@@ -498,11 +498,11 @@ fn a_holder_that_keeps_dying_unproven_waits_95_95_120_240_300() {
     assert_eq!(
         waits,
         vec![
-            "grace seconds=95",
-            "grace seconds=95",
-            "backoff seconds=120",
-            "backoff seconds=240",
-            "backoff seconds=300"
+            "grace seconds=95 host=swimcoach",
+            "grace seconds=95 host=swimcoach",
+            "backoff seconds=120 host=swimcoach",
+            "backoff seconds=240 host=swimcoach",
+            "backoff seconds=300 host=swimcoach"
         ]
     );
 }
@@ -548,8 +548,8 @@ fn a_holder_that_is_proven_resets_the_count() {
         .skip_while(|l| !l.contains("pid=102"))
         .filter(|l| l.starts_with("grace") || l.starts_with("backoff"))
         .collect();
-    assert_eq!(after_proven[0], "grace seconds=95");
-    assert_eq!(after_proven[1], "grace seconds=95");
+    assert_eq!(after_proven[0], "grace seconds=95 host=swimcoach");
+    assert_eq!(after_proven[1], "grace seconds=95 host=swimcoach");
 }
 
 #[test]
@@ -564,7 +564,7 @@ fn a_holder_that_ends_between_the_look_and_the_pass_is_lost() {
         vec![
             started(101),
             lost(101),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             started(102),
         ]
     );
@@ -592,7 +592,7 @@ fn a_trusted_holder_the_keeper_did_not_start_is_adopted_with_no_grace_later_than
         vec![
             kept(55),
             kept(55),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             // The record still names the dead holder: untrusted, removed; no tracked holder, so
             // the pass starts one.
             started(101),
@@ -654,7 +654,7 @@ fn every_wait_is_at_least_the_interval_and_the_last_pass_is_not_waited_after() {
 
 /// One host's failures back off on that host alone (keeper.md, Fast failures and backoff; D50):
 /// alpha's backoff grows with alpha's count, carries `host=alpha`, and holds off only alpha's
-/// starts, while the box's holder is kept in a pass every interval.
+/// starts, while swimcoach's holder is kept in a pass every interval.
 #[test]
 fn one_hosts_backoff_holds_off_only_that_host() {
     let w = World::new();
@@ -680,7 +680,7 @@ fn one_hosts_backoff_holds_off_only_that_host() {
             alpha_failed,
         ]
     );
-    // The box has no hold-off, so every wait is the interval.
+    // swimcoach's host has no hold-off, so every wait is the interval.
     assert_eq!(ran.sleeps, vec![30, 30, 30]);
 }
 
@@ -809,7 +809,7 @@ fn a_start_due_in_a_grace_is_made_there_and_the_grace_is_unchanged() {
             kept(101),
             kept(101),
             kept(101),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             guard_started(2),
             started(102),
         ]

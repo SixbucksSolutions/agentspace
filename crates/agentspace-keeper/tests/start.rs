@@ -114,7 +114,7 @@ fn the_profile_is_userprofile_even_when_the_state_folder_is_elsewhere() {
     let mut h = ready_a();
     let other = h.tmp.path().join("elsewhere-home");
     std::fs::create_dir_all(&other).unwrap();
-    // The registry is the profile's, so the box's record is in the other one (D128).
+    // The registry is the profile's, so swimcoach's record is in the other one (D128).
     write_swimcoach_registry(&other);
     h.vars
         .insert("USERPROFILE".into(), other.to_string_lossy().into_owned());
@@ -141,8 +141,7 @@ fn a_start_that_takes_long_still_logs_the_pass_time() {
 #[test]
 fn a_failed_start_logs_failed_with_the_chosen_lease_and_no_pid_and_exits_0() {
     let h = ready_a();
-    let reason =
-        "The holder could not be started: The holder exited at once; see board-holder-ssh.log.";
+    let reason = "The holder could not be started: The holder exited at once; see board-holder-ssh.swimcoach.log.";
     h.set_start(Started::Failed(reason.into()));
     let before = h.log_bytes();
     let ran = h.pass(NOW);
@@ -348,8 +347,10 @@ fn an_ssh_exe_that_is_a_folder_is_not_a_file_either() {
 #[test]
 fn an_ssh_exe_that_does_not_exist_matters_only_when_a_start_is_decided() {
     // Whether -SshExe exists is the pass's concern, and fails a start; it is no usage error, and
-    // an idle pass never looks at it.
+    // an idle pass never looks at it. swimcoach's host is in the pass by a record that names no
+    // trusted holder (D128).
     let h = Harness::new();
+    h.stale(9, ID_A);
     let p = missing_ssh(&h).to_string_lossy().into_owned();
     let ran = h.run(&["-SshExe", &p, "-Now", NOW]);
     assert_eq!(ran.exit, 0);

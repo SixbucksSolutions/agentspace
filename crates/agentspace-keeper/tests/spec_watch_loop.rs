@@ -31,16 +31,28 @@ fn idle_world() -> std::rc::Rc<World> {
     w
 }
 
+/// A world whose every pass keeps a holder on swimcoach's host, adopted through the ready lease, so
+/// each pass logs a line (D128: a pass with no host logs none).
+fn kept_world() -> std::rc::Rc<World> {
+    let w = World::new();
+    w.adopt(100, ID_A, None);
+    w
+}
+
 // ---------------------------------------------------------------------------------------------
 // The keeper lock
 // ---------------------------------------------------------------------------------------------
 
 #[test]
 fn the_keeper_lock_is_taken_once_before_the_first_pass_and_held_to_the_end() {
-    let w = idle_world();
+    let w = kept_world();
     let ran = w.run(&["-MaxPasses", "3"]);
     assert_eq!(ran.exit, 0);
-    assert_lines(&w, &ran, vec![idle(0), idle(30), idle(60)]);
+    assert_lines(
+        &w,
+        &ran,
+        vec![kept(0, ID_A, 100), kept(30, ID_A, 100), kept(60, ID_A, 100)],
+    );
     let names = w.names();
     assert_eq!(
         w.count("lock:keeper"),
@@ -170,7 +182,7 @@ fn a_skipped_pass_leaves_the_tracked_holder_as_it_was() {
 
 #[test]
 fn a_pass_lock_error_fails_the_pass_and_the_keeper_goes_on() {
-    let w = idle_world();
+    let w = kept_world();
     w.pass_modes.borrow_mut().push_back(PassMode::Skipped);
     w.pass_modes
         .borrow_mut()
@@ -186,7 +198,7 @@ fn a_pass_lock_error_fails_the_pass_and_the_keeper_goes_on() {
         vec![
             skipped(0),
             failed(40, "The pass stopped on an error: Access is denied."),
-            idle(80),
+            kept(80, ID_A, 100),
         ],
     );
     assert_eq!(w.sleeps_secs(), vec![40, 40]);
@@ -240,14 +252,19 @@ fn a_matcher_that_fails_its_self_check_fails_each_pass_and_the_keeper_goes_on() 
 }
 
 #[test]
-fn a_record_that_cannot_be_removed_fails_the_pass_and_the_keeper_goes_on() {
+fn a_record_that_cannot_be_removed_fails_its_hosts_turn_and_the_keeper_goes_on() {
     let w = World::new();
     w.adopt(100, ID_A, Some(secs(0)));
     *w.remove_error.borrow_mut() = Some("boom".to_string());
     let ran = w.run(&["-IntervalSeconds", "40", "-MaxPasses", "2"]);
     assert_eq!(ran.exit, 0);
     let reason = "The pass stopped on an error: The record could not be removed: boom";
-    assert_lines(&w, &ran, vec![failed(0, reason), failed(40, reason)]);
+    // The error ends swimcoach's host's turn, and its line carries the host (D128).
+    assert_lines(
+        &w,
+        &ran,
+        vec![failed_turn(0, reason), failed_turn(40, reason)],
+    );
     assert_eq!(w.sleeps_secs(), vec![40]);
     assert_eq!(w.count_prefix("start:"), 0);
 }
@@ -332,7 +349,7 @@ fn a_step_of_the_utc_clock_forward_proves_no_holder() {
                 "kept lease={ID_A} alias={} pid=100 host=swimcoach",
                 common::alias_of(ID_A)
             ),
-            "backoff seconds=40".to_string(),
+            "backoff seconds=40 host=swimcoach".to_string(),
             format!(
                 "started lease={ID_A} alias={} pid=200 host=swimcoach",
                 common::alias_of(ID_A)
@@ -360,7 +377,7 @@ fn a_step_of_the_utc_clock_back_does_not_keep_a_holder_from_being_proven() {
             format!("kept lease={ID_A} alias={alias} pid=100 host=swimcoach"),
             format!("kept lease={ID_A} alias={alias} pid=100 host=swimcoach"),
             format!("kept lease={ID_A} alias={alias} pid=100 host=swimcoach"),
-            "grace seconds=10".to_string(),
+            "grace seconds=10 host=swimcoach".to_string(),
             format!("started lease={ID_A} alias={alias} pid=200 host=swimcoach"),
         ]
     );

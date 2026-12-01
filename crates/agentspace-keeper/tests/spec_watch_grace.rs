@@ -167,9 +167,10 @@ fn an_unproven_holder_lost_each_time_waits_95_95_then_a_backoff_of_120() {
 }
 
 /// `lost` is logged whether or not a lease is ready: here the lease has just expired, and the
-/// pass logs `lost`, not `idle`.
+/// pass logs `lost`, not `idle`. The pass after the grace finds no record, no ready lease and no
+/// tracked holder, so swimcoach's host is not in it and it logs no line (D128).
 #[test]
-fn lost_is_logged_when_no_lease_is_ready_and_then_idle_follows_the_grace() {
+fn lost_is_logged_when_no_lease_is_ready_and_the_pass_after_the_grace_logs_nothing() {
     let w = World::new();
     w.set_leases(vec![ready(ID_A, "2026-11-19T12:00:30Z")]);
     w.adopt(100, ID_A, None);
@@ -179,13 +180,10 @@ fn lost_is_logged_when_no_lease_is_ready_and_then_idle_follows_the_grace() {
     assert_lines(
         &w,
         &ran,
-        vec![
-            kept(0, ID_A, 100),
-            lost(30, ID_A, 100),
-            grace(30, 95),
-            idle(125),
-        ],
+        vec![kept(0, ID_A, 100), lost(30, ID_A, 100), grace(30, 95)],
     );
+    assert_eq!(w.count("lock:pass"), 3, "The pass after the grace ran");
+    assert_eq!(w.sleeps_secs(), vec![30, 95]);
 }
 
 /// The record naming a process that is not trusted is lost too, and the process is left running.

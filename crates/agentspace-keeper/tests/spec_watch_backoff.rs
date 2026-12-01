@@ -124,7 +124,8 @@ fn a_holder_that_keeps_dying_unproven_waits_95_95_120_240_300() {
     // Each wait is logged, then waited in full.
     for s in w.sleeps().iter().filter(|s| s.secs > 30) {
         assert!(
-            s.last_line.ends_with(&format!(" seconds={}", s.secs)),
+            s.last_line
+                .ends_with(&format!(" seconds={} host=swimcoach", s.secs)),
             "The wait of {} seconds was not logged with its seconds: {}",
             s.secs,
             s.last_line
@@ -295,9 +296,10 @@ fn a_start_that_succeeds_does_not_reset_the_count() {
     assert_eq!(w.sleeps_secs(), vec![30, 60, 30, 120]);
 }
 
-/// An idle pass does not reset the count.
+/// A pass with no ready lease, in which swimcoach's host takes no turn and logs no line (D128),
+/// does not reset the count.
 #[test]
-fn an_idle_pass_does_not_reset_the_count() {
+fn a_pass_with_no_ready_lease_does_not_reset_the_count() {
     let w = world_with_failing_starts(3);
     w.on("lock:pass", 2, |w| w.set_leases(vec![]));
     w.on("lock:pass", 3, |w| w.set_leases(vec![ready(ID_A, FAR)]));
@@ -309,7 +311,6 @@ fn an_idle_pass_does_not_reset_the_count() {
         vec![
             failed_start(0, ID_A, EXITED_AT_ONCE),
             backoff(0, 30),
-            idle(30),
             failed_start(60, ID_A, EXITED_AT_ONCE),
             backoff(60, 60),
             failed_start(120, ID_A, EXITED_AT_ONCE),
@@ -318,7 +319,7 @@ fn an_idle_pass_does_not_reset_the_count() {
     assert_eq!(w.sleeps_secs(), vec![30, 30, 60]);
 }
 
-/// A skipped pass, like an idle one, changes nothing: the count stays and no wait is logged for it.
+/// A skipped pass, like one with no ready lease, changes nothing: the count stays and no wait is logged for it.
 #[test]
 fn a_skipped_pass_does_not_reset_the_count() {
     let w = world_with_failing_starts(3);

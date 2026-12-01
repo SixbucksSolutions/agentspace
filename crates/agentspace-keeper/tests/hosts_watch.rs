@@ -17,17 +17,17 @@ mod hosts_world;
 use hosts_world::*;
 
 fn sw(n: u32) -> Lease {
-    Lease::new(BOX, n, FAR)
+    Lease::new(SWIM, n, FAR)
 }
 
 fn lease(project: &str, n: u32) -> Lease {
     Lease::new(project, n, FAR)
 }
 
-/// H9. `alpha`'s holder exits at once on every start while the box's stays alive: `alpha`'s
+/// H9. `alpha`'s holder exits at once on every start while swimcoach's stays alive: `alpha`'s
 /// `failed ... host=alpha` lines come with `backoff seconds=<n> host=alpha` hold-offs growing per
-/// `alpha`'s count, while the box's holder is kept in a pass every interval. No box line waits on
-/// `alpha`'s backoff.
+/// `alpha`'s count, while swimcoach's holder is kept in a pass every interval. No swimcoach line
+/// waits on `alpha`'s backoff.
 #[test]
 fn one_hosts_failures_back_off_alone_while_the_others_holder_is_kept() {
     let w = World::new();
@@ -35,7 +35,7 @@ fn one_hosts_failures_back_off_alone_while_the_others_holder_is_kept() {
     let (s, a) = (sw(1), lease("alpha", 2));
     w.set_leases(&[s.clone(), a.clone()]);
     w.plan_always(&s, World::hold(100, None));
-    let why = exited_at_once(Some("alpha"));
+    let why = exited_at_once("alpha");
     w.plan_always(&a, World::fail(&why));
     let ran = w.watch(&["-MaxPasses", "5"]);
     assert_eq!(ran.exit, 0);
@@ -43,22 +43,22 @@ fn one_hosts_failures_back_off_alone_while_the_others_holder_is_kept() {
         &w,
         &ran,
         vec![
-            // t0: the box starts; alpha's first start fails: count 1, backoff 30.
-            started(0, BOX, &s, 100),
+            // t0: swimcoach's holder starts; alpha's first start fails: count 1, backoff 30.
+            started(0, SWIM, &s, 100),
             failed_start(0, "alpha", &a, &why),
-            backoff(0, 30, Some("alpha")),
+            backoff(0, 30, "alpha"),
             // t30: alpha's backoff has run; it fails again: count 2, backoff 60.
-            kept(30, BOX, &s, 100),
+            kept(30, SWIM, &s, 100),
             failed_start(30, "alpha", &a, &why),
-            backoff(30, 60, Some("alpha")),
-            // t60: alpha is in its backoff, so it has no line; the box is kept on time.
-            kept(60, BOX, &s, 100),
+            backoff(30, 60, "alpha"),
+            // t60: alpha is in its backoff, so it has no line; swimcoach's is kept on time.
+            kept(60, SWIM, &s, 100),
             // t90: count 3, backoff 120.
-            kept(90, BOX, &s, 100),
+            kept(90, SWIM, &s, 100),
             failed_start(90, "alpha", &a, &why),
-            backoff(90, 120, Some("alpha")),
+            backoff(90, 120, "alpha"),
             // t120: still in alpha's backoff.
-            kept(120, BOX, &s, 100),
+            kept(120, SWIM, &s, 100),
         ],
     );
     // alpha's backoff never lengthens a wait: passes come every interval.
@@ -68,16 +68,16 @@ fn one_hosts_failures_back_off_alone_while_the_others_holder_is_kept() {
     assert!(w.is_alive(100));
 }
 
-/// The same the other way round: the box's holder exits at once on every start while `alpha`'s
-/// stays alive. The box's lines carry no `host=` on its `backoff` lines (v0.06's), and `alpha` is
-/// kept in a pass every interval.
+/// The same the other way round: swimcoach's holder, the registry's first host, exits at once on
+/// every start while `alpha`'s stays alive. swimcoach's `backoff` lines carry its `host=` (D128),
+/// and `alpha` is kept in a pass every interval.
 #[test]
-fn the_boxs_failures_back_off_alone_while_another_hosts_holder_is_kept() {
+fn the_first_hosts_failures_back_off_alone_while_another_hosts_holder_is_kept() {
     let w = World::new();
     w.registry(&["alpha"]);
     let (s, a) = (sw(1), lease("alpha", 2));
     w.set_leases(&[s.clone(), a.clone()]);
-    let why = exited_at_once(None);
+    let why = exited_at_once(SWIM);
     w.plan_always(&s, World::fail(&why));
     w.plan_always(&a, World::hold(200, None));
     let ran = w.watch(&["-MaxPasses", "5"]);
@@ -86,16 +86,16 @@ fn the_boxs_failures_back_off_alone_while_another_hosts_holder_is_kept() {
         &w,
         &ran,
         vec![
-            failed_start(0, BOX, &s, &why),
+            failed_start(0, SWIM, &s, &why),
             started(0, "alpha", &a, 200),
-            backoff(0, 30, None),
-            failed_start(30, BOX, &s, &why),
+            backoff(0, 30, SWIM),
+            failed_start(30, SWIM, &s, &why),
             kept(30, "alpha", &a, 200),
-            backoff(30, 60, None),
+            backoff(30, 60, SWIM),
             kept(60, "alpha", &a, 200),
-            failed_start(90, BOX, &s, &why),
+            failed_start(90, SWIM, &s, &why),
             kept(90, "alpha", &a, 200),
-            backoff(90, 120, None),
+            backoff(90, 120, SWIM),
             kept(120, "alpha", &a, 200),
         ],
     );
@@ -103,21 +103,23 @@ fn the_boxs_failures_back_off_alone_while_another_hosts_holder_is_kept() {
 }
 
 /// A host's count of fast failures is its own. `alpha` fails from the first pass, so its count is
-/// 2 and then 3 while the box has no lease; when the box's lease becomes ready at t60 its first
-/// failed start is count 1, a backoff of 30, not 120, and its next start, at t90, goes through
-/// while `alpha` fails a third time and backs off 120.
+/// 2 and then 3 while swimcoach has no lease and so no turn (D128); when swimcoach's lease becomes
+/// ready, at the third pass, its first failed start is count 1, a backoff of 30, not 120, in the
+/// same pass as `alpha`'s third failure and its backoff of 120, and its next start goes through
+/// while `alpha` is still in its backoff. With `alpha` the keeper's only host, the wait after its
+/// second failure is its 60-second backoff (keeper.md, The keeper's wait).
 #[test]
 fn a_hosts_count_of_fast_failures_is_its_own() {
     let w = World::new();
     w.registry(&["alpha"]);
     let (s, a) = (sw(1), lease("alpha", 2));
     w.set_leases(std::slice::from_ref(&a));
-    let alpha_why = exited_at_once(Some("alpha"));
-    let box_why = exited_at_once(None);
+    let alpha_why = exited_at_once("alpha");
+    let swim_why = exited_at_once(SWIM);
     w.plan_always(&a, World::fail(&alpha_why));
-    w.plan(&s, World::fail(&box_why));
+    w.plan(&s, World::fail(&swim_why));
     w.plan(&s, World::hold(100, None));
-    // The box's lease appears just as the third pass begins (the lease state is read after the
+    // swimcoach's lease appears just as the third pass begins (the lease state is read after the
     // pass lock is taken).
     let leases = [s.clone(), a.clone()];
     w.on("lock:pass", 3, move |w| w.set_leases(&leases));
@@ -127,26 +129,26 @@ fn a_hosts_count_of_fast_failures_is_its_own() {
         &w,
         &ran,
         vec![
-            idle(0, None),
             failed_start(0, "alpha", &a, &alpha_why),
-            backoff(0, 30, Some("alpha")),
-            idle(30, None),
+            backoff(0, 30, "alpha"),
             failed_start(30, "alpha", &a, &alpha_why),
-            backoff(30, 60, Some("alpha")),
-            // t60: the box's first failure, its own count of 1. alpha is in its backoff.
-            failed_start(60, BOX, &s, &box_why),
-            backoff(60, 30, None),
-            // t90: both hold-offs have ended; the box starts, alpha fails a third time.
-            started(90, BOX, &s, 100),
+            backoff(30, 60, "alpha"),
+            // t90: swimcoach's first failure, its own count of 1; alpha's backoff has ended, and
+            // it fails a third time: count 3, backoff 120.
+            failed_start(90, SWIM, &s, &swim_why),
             failed_start(90, "alpha", &a, &alpha_why),
-            backoff(90, 120, Some("alpha")),
-            kept(120, BOX, &s, 100),
+            backoff(90, 30, SWIM),
+            backoff(90, 120, "alpha"),
+            // t120: swimcoach's backoff has ended and it starts; alpha is in its backoff.
+            started(120, SWIM, &s, 100),
+            kept(150, SWIM, &s, 100),
         ],
     );
+    assert_eq!(w.sleeps_secs(), vec![30, 60, 30, 30]);
 }
 
-/// H10. `alpha`'s holder is stopped, its lease expiring, while the box's lease stays ready:
-/// `grace seconds=95 host=alpha`, passes go on every interval with the box's `kept`, and a new
+/// H10. `alpha`'s holder is stopped, its lease expiring, while swimcoach's lease stays ready:
+/// `grace seconds=95 host=alpha`, passes go on every interval with swimcoach's `kept`, and a new
 /// `alpha` lease that becomes ready meanwhile gets no start until the grace has run, then a start
 /// at the first pass after it.
 #[test]
@@ -169,22 +171,22 @@ fn one_hosts_release_grace_never_delays_the_others_and_its_next_start_waits_for_
         &w,
         &ran,
         vec![
-            started(0, BOX, &s, 100),
+            started(0, SWIM, &s, 100),
             started(0, "alpha", &a1, 200),
-            kept(30, BOX, &s, 100),
+            kept(30, SWIM, &s, 100),
             kept(30, "alpha", &a1, 200),
-            kept(60, BOX, &s, 100),
+            kept(60, SWIM, &s, 100),
             kept(60, "alpha", &a1, 200),
             // t90: the pass time equals alpha's expiry, so the lease is not ready: stop, grace.
-            kept(90, BOX, &s, 100),
+            kept(90, SWIM, &s, 100),
             stopped(90, "alpha", &a1, 200),
-            grace(90, 95, Some("alpha")),
+            grace(90, 95, "alpha"),
             // t120, t150, t180: the second lease is ready, but alpha's grace runs to t185.
-            kept(120, BOX, &s, 100),
-            kept(150, BOX, &s, 100),
-            kept(180, BOX, &s, 100),
+            kept(120, SWIM, &s, 100),
+            kept(150, SWIM, &s, 100),
+            kept(180, SWIM, &s, 100),
             // t210: the first pass after the grace starts alpha's holder.
-            kept(210, BOX, &s, 100),
+            kept(210, SWIM, &s, 100),
             started(210, "alpha", &a2, 201),
         ],
     );
@@ -193,8 +195,8 @@ fn one_hosts_release_grace_never_delays_the_others_and_its_next_start_waits_for_
 }
 
 /// A look that finds one host's holder gone sets that host's hold-off alone: the line comes at the
-/// look, before the pass; the box's holder is kept in the same pass, and the pass is not delayed,
-/// since the box is due. The grace is counted from the look, 95 seconds, and the first pass after
+/// look, before the pass; swimcoach's holder is kept in the same pass, and the pass is not delayed,
+/// since swimcoach's host is due. The grace is counted from the look, 95 seconds, and the first pass after
 /// it starts alpha's next holder.
 #[test]
 fn a_look_that_finds_one_hosts_holder_gone_sets_that_hosts_grace_alone() {
@@ -212,25 +214,25 @@ fn a_look_that_finds_one_hosts_holder_gone_sets_that_hosts_grace_alone() {
         &w,
         &ran,
         vec![
-            started(0, BOX, &s, 100),
+            started(0, SWIM, &s, 100),
             started(0, "alpha", &a, 200),
-            kept(30, BOX, &s, 100),
+            kept(30, SWIM, &s, 100),
             kept(30, "alpha", &a, 200),
             // t60: the look finds alpha's holder gone; its grace runs 95 seconds from here.
-            grace(60, 95, Some("alpha")),
-            kept(60, BOX, &s, 100),
-            kept(90, BOX, &s, 100),
-            kept(120, BOX, &s, 100),
-            kept(150, BOX, &s, 100),
+            grace(60, 95, "alpha"),
+            kept(60, SWIM, &s, 100),
+            kept(90, SWIM, &s, 100),
+            kept(120, SWIM, &s, 100),
+            kept(150, SWIM, &s, 100),
             // t180: the first pass at or after t155.
-            kept(180, BOX, &s, 100),
+            kept(180, SWIM, &s, 100),
             started(180, "alpha", &a, 201),
         ],
     );
 }
 
 /// H11. A keeper tracking holders on two hosts; `alpha`'s record is removed between the look and
-/// its pass, as #0068's check does: `lost ... host=alpha` and its grace, with the box's holder
+/// its pass, as #0068's check does: `lost ... host=alpha` and its grace, with swimcoach's holder
 /// kept in the same pass. The process the record named is left alone, and the first pass after
 /// the grace starts the next holder.
 #[test]
@@ -244,7 +246,7 @@ fn a_tracked_holder_whose_record_went_is_lost_on_its_host_alone() {
     w.plan(&a, World::hold(201, None));
     // Between the second pass's look and its trust check, alpha's record is removed.
     w.on("lock:pass", 2, |w| {
-        std::fs::remove_file(w.record_path(Some("alpha"))).expect("alpha's record is there");
+        std::fs::remove_file(w.record_path("alpha")).expect("alpha's record is there");
     });
     let ran = w.watch(&["-MaxPasses", "6"]);
     assert_eq!(ran.exit, 0);
@@ -252,16 +254,16 @@ fn a_tracked_holder_whose_record_went_is_lost_on_its_host_alone() {
         &w,
         &ran,
         vec![
-            started(0, BOX, &s, 100),
+            started(0, SWIM, &s, 100),
             started(0, "alpha", &a, 200),
-            kept(30, BOX, &s, 100),
+            kept(30, SWIM, &s, 100),
             lost(30, "alpha", &a, 200),
-            grace(30, 95, Some("alpha")),
-            kept(60, BOX, &s, 100),
-            kept(90, BOX, &s, 100),
-            kept(120, BOX, &s, 100),
+            grace(30, 95, "alpha"),
+            kept(60, SWIM, &s, 100),
+            kept(90, SWIM, &s, 100),
+            kept(120, SWIM, &s, 100),
             // t150: the first pass at or after t125, the end of the grace counted from the pass.
-            kept(150, BOX, &s, 100),
+            kept(150, SWIM, &s, 100),
             started(150, "alpha", &a, 201),
         ],
     );
@@ -274,38 +276,38 @@ fn a_tracked_holder_whose_record_went_is_lost_on_its_host_alone() {
 
 // ---- Adoption by a keeper (H15) ----
 
-/// H15, in a keeper. v0.06's box holder is running and recorded, with the registry that holds the
-/// box's legacy record: the first pass logs `kept ... host=swimcoach` and adopts it with no start,
-/// the record untouched. An adopted
-/// holder is proven, so when it ends the look sets the grace, 95 seconds, and the wait after the
+/// H15's shape, in a keeper. A holder the keeper did not start is running and recorded in
+/// `board-holder.swimcoach.json`, with swimcoach's host the registry's only one: the first pass logs
+/// `kept ... host=swimcoach` and adopts it with no start, the record untouched. An adopted holder is
+/// proven, so when it ends the look sets the grace, 95 seconds, and the wait after the
 /// look waits it out before the pass that starts the next holder.
 #[test]
-fn a_keeper_started_over_v006s_box_holder_adopts_it_and_the_grace_follows_its_end() {
+fn a_keeper_adopts_a_holder_it_did_not_start_and_the_grace_follows_its_end() {
     let w = World::new();
     w.registry(&[]);
     let s = sw(1);
     w.set_leases(std::slice::from_ref(&s));
-    // The holder v0.06 started dies at t70.
-    w.adopt(None, 100, &s, Some(secs(70)));
+    // The holder the keeper did not start dies at t70.
+    w.adopt(SWIM, 100, &s, Some(secs(70)));
     w.plan(&s, World::hold(101, None));
-    let bytes = w.record_bytes(None).unwrap();
+    let bytes = w.record_bytes(SWIM).unwrap();
     let ran = w.watch(&["-MaxPasses", "4"]);
     assert_eq!(ran.exit, 0);
     assert_lines(
         &w,
         &ran,
         vec![
-            kept(0, BOX, &s, 100),
-            kept(30, BOX, &s, 100),
-            kept(60, BOX, &s, 100),
-            // t90: the look finds it gone. Only the box is a host, so the keeper waits the grace.
-            grace(90, 95, None),
-            started(185, BOX, &s, 101),
+            kept(0, SWIM, &s, 100),
+            kept(30, SWIM, &s, 100),
+            kept(60, SWIM, &s, 100),
+            // t90: the look finds it gone. swimcoach's is the keeper's only host, so it waits the grace.
+            grace(90, 95, SWIM),
+            started(185, SWIM, &s, 101),
         ],
     );
     assert_eq!(w.sleeps_secs(), vec![30, 30, 30, 95]);
     assert_ne!(
-        w.record_bytes(None),
+        w.record_bytes(SWIM),
         Some(bytes),
         "The new holder is recorded"
     );
@@ -319,40 +321,37 @@ fn a_keeper_never_rewrites_a_record_it_keeps() {
     w.registry(&["alpha"]);
     let (s, a) = (sw(1), lease("alpha", 2));
     w.set_leases(&[s.clone(), a.clone()]);
-    w.adopt(None, 100, &s, None);
-    w.adopt(Some("alpha"), 200, &a, None);
-    let before = (w.record_bytes(None), w.record_bytes(Some("alpha")));
+    w.adopt(SWIM, 100, &s, None);
+    w.adopt("alpha", 200, &a, None);
+    let before = (w.record_bytes(SWIM), w.record_bytes("alpha"));
     let ran = w.watch(&["-MaxPasses", "3"]);
     assert_eq!(ran.exit, 0);
     assert_lines(
         &w,
         &ran,
         vec![
-            kept(0, BOX, &s, 100),
+            kept(0, SWIM, &s, 100),
             kept(0, "alpha", &a, 200),
-            kept(30, BOX, &s, 100),
+            kept(30, SWIM, &s, 100),
             kept(30, "alpha", &a, 200),
-            kept(60, BOX, &s, 100),
+            kept(60, SWIM, &s, 100),
             kept(60, "alpha", &a, 200),
         ],
     );
-    assert_eq!(
-        (w.record_bytes(None), w.record_bytes(Some("alpha"))),
-        before
-    );
+    assert_eq!((w.record_bytes(SWIM), w.record_bytes("alpha")), before);
     assert_eq!(w.count_prefix("start:"), 0);
 }
 
 /// A keeper started over both hosts' holders adopts each independently: when `alpha`'s ends, only
-/// `alpha` gets the grace, and the box is kept in every pass meanwhile.
+/// `alpha` gets the grace, and swimcoach's holder is kept in every pass meanwhile.
 #[test]
 fn a_keeper_adopts_each_hosts_holder_and_the_graces_are_per_host() {
     let w = World::new();
     w.registry(&["alpha"]);
     let (s, a) = (sw(1), lease("alpha", 2));
     w.set_leases(&[s.clone(), a.clone()]);
-    w.adopt(None, 100, &s, None);
-    w.adopt(Some("alpha"), 200, &a, Some(secs(70)));
+    w.adopt(SWIM, 100, &s, None);
+    w.adopt("alpha", 200, &a, Some(secs(70)));
     w.plan(&a, World::hold(201, None));
     let ran = w.watch(&["-MaxPasses", "8"]);
     assert_eq!(ran.exit, 0);
@@ -360,20 +359,20 @@ fn a_keeper_adopts_each_hosts_holder_and_the_graces_are_per_host() {
         &w,
         &ran,
         vec![
-            kept(0, BOX, &s, 100),
+            kept(0, SWIM, &s, 100),
             kept(0, "alpha", &a, 200),
-            kept(30, BOX, &s, 100),
+            kept(30, SWIM, &s, 100),
             kept(30, "alpha", &a, 200),
-            kept(60, BOX, &s, 100),
+            kept(60, SWIM, &s, 100),
             kept(60, "alpha", &a, 200),
             // t90: the look finds alpha's adopted holder gone; the grace is alpha's alone.
-            grace(90, 95, Some("alpha")),
-            kept(90, BOX, &s, 100),
-            kept(120, BOX, &s, 100),
-            kept(150, BOX, &s, 100),
-            kept(180, BOX, &s, 100),
+            grace(90, 95, "alpha"),
+            kept(90, SWIM, &s, 100),
+            kept(120, SWIM, &s, 100),
+            kept(150, SWIM, &s, 100),
+            kept(180, SWIM, &s, 100),
             // t210: the first pass at or after t185.
-            kept(210, BOX, &s, 100),
+            kept(210, SWIM, &s, 100),
             started(210, "alpha", &a, 201),
         ],
     );
@@ -390,14 +389,14 @@ fn a_pass_takes_the_one_pass_lock_for_all_its_hosts() {
     w.registry(&["alpha"]);
     let (s, a) = (sw(1), lease("alpha", 2));
     w.set_leases(&[s.clone(), a.clone()]);
-    w.adopt(None, 100, &s, None);
-    w.adopt(Some("alpha"), 200, &a, None);
+    w.adopt(SWIM, 100, &s, None);
+    w.adopt("alpha", 200, &a, None);
     let ran = w.watch(&["-MaxPasses", "3"]);
     assert_eq!(ran.exit, 0);
     assert_eq!(w.count("lock:pass"), 3);
     assert_eq!(w.count("release:pass"), 3);
     assert_eq!(w.count("lock:keeper"), 1);
-    // Each pass holds the lock across both hosts' queries: the box's and alpha's.
+    // Each pass holds the lock across both hosts' queries: swimcoach's and alpha's.
     let names = w.names();
     let first_lock = names.iter().position(|n| n == "lock:pass").unwrap();
     let first_release = names.iter().position(|n| n == "release:pass").unwrap();

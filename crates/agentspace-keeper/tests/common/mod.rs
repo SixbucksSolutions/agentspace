@@ -171,7 +171,7 @@ pub fn line(
     }
 }
 
-/// The `idle` line.
+/// swimcoach's host's `idle` line.
 pub fn idle_line(time: &str) -> String {
     line(time, "idle", "-", "-", "-", None)
 }
@@ -179,6 +179,12 @@ pub fn idle_line(time: &str) -> String {
 /// The `failed` line of a pass's own error.
 pub fn failed_line(time: &str, reason: &str) -> String {
     line(time, "failed", "-", "-", "-", Some(reason))
+}
+
+/// The `failed` line of an error that ends swimcoach's host's turn, such as a record that cannot be
+/// removed: `lease=-`, with the host's `host=` field (keeper.md, A pass's line; D128).
+pub fn turn_failed_line(time: &str, reason: &str) -> String {
+    format!("{time} failed lease=- alias=- pid=- host=swimcoach reason={reason}\n")
 }
 
 /// Milliseconds since the Unix epoch of a UTC time (proleptic Gregorian, civil-from-days).
@@ -809,12 +815,20 @@ impl Harness {
         String::from_utf8(self.log_bytes()).expect("The log is UTF-8")
     }
 
+    /// swimcoach's host's holder log, `board-holder-ssh.swimcoach.log` (D128).
     pub fn ssh_log_path(&self) -> PathBuf {
-        self.state.join("board-holder-ssh.log")
+        self.state.join("board-holder-ssh.swimcoach.log")
     }
 
     pub fn ssh_log_1_path(&self) -> PathBuf {
-        self.state.join("board-holder-ssh.log.1")
+        self.state.join("board-holder-ssh.swimcoach.log.1")
+    }
+
+    /// A record on swimcoach's host whose process is gone, so it names no trusted holder: a pass
+    /// gives swimcoach's host a turn, removes the record and, with no ready lease, logs
+    /// `idle ... host=swimcoach` (keeper.md, The hosts of a pass, item 3; D128).
+    pub fn stale(&self, pid: u32, id: &str) {
+        self.record_with_query(&holder_for(pid, id), Query::Gone);
     }
 
     /// Records `rec` as the holder record, and makes its process a trusted one: running, started
@@ -1082,5 +1096,21 @@ impl Bin {
 
     pub fn log_exists(&self) -> bool {
         self.state.join("board-holder.log").exists()
+    }
+
+    /// Writes swimcoach's host's record, `board-holder.swimcoach.json`, naming a holder no process
+    /// is: a PID no process has, created in 2000. The pass gives swimcoach's host a turn, finds the
+    /// record names no trusted holder, removes it and, with no ready lease, logs
+    /// `idle ... host=swimcoach` (keeper.md, The hosts of a pass, item 3; D128).
+    pub fn stale_record(&self) {
+        std::fs::create_dir_all(&self.state).unwrap();
+        std::fs::write(
+            self.state.join("board-holder.swimcoach.json"),
+            format!(
+                "{{\"pid\":3999999996,\"process_started_at\":\"2000-01-01T00:00:00.000Z\",\"lease_id\":\"{ID_A}\",\"alias\":\"{}\"}}\n",
+                alias_of(ID_A)
+            ),
+        )
+        .unwrap();
     }
 }

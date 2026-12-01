@@ -52,24 +52,25 @@ fn win(n: u32, expires: &str) -> Lease {
     Lease::on(WIN, "alpha", n, expires)
 }
 
-fn record_text_of(w: &World, host: Option<&str>) -> String {
+fn record_text_of(w: &World, host: &str) -> String {
     String::from_utf8(
         w.record_bytes(host)
-            .unwrap_or_else(|| panic!("There is no record for {host:?}")),
+            .unwrap_or_else(|| panic!("There is no record for {host}")),
     )
     .expect("A record is UTF-8")
 }
 
-fn record_json(w: &World, host: Option<&str>) -> Value {
+fn record_json(w: &World, host: &str) -> Value {
     serde_json::from_str(&record_text_of(w, host)).expect("A record is JSON")
 }
 
 // ---- Two hosts of one project, each with its own holder (H19) ----
 
-/// H19. A registry with the box and `alpha`'s `linux/arm64` and `windows/amd64` hosts, all
-/// `ready`, and a ready `alpha` lease on each platform: one pass starts two holders, one through
-/// each lease and never one through both, `host=alpha` and `host=alpha.windows-amd64`, after the
-/// box's turn, whatever order the lease file lists the leases in.
+/// H19. A registry with swimcoach's host and `alpha`'s `linux/arm64` and `windows/amd64` hosts,
+/// all `ready`, and a ready `alpha` lease on each platform: one pass starts two holders, one
+/// through each lease and never one through both, `host=alpha` and `host=alpha.windows-amd64`,
+/// whatever order the lease file lists the leases in. swimcoach's host, with nothing to do, has no
+/// turn (D128).
 #[test]
 fn one_pass_starts_a_holder_on_each_of_a_projects_two_hosts() {
     let w = World::new();
@@ -83,11 +84,7 @@ fn one_pass_starts_a_holder_on_each_of_a_projects_two_hosts() {
     assert_lines(
         &w,
         &ran,
-        vec![
-            idle(0, None),
-            started(0, "alpha", &a, 200),
-            started(0, WIN_HOST, &x, 300),
-        ],
+        vec![started(0, "alpha", &a, 200), started(0, WIN_HOST, &x, 300)],
     );
     assert_eq!(w.started_leases(), vec![a.id.clone(), x.id.clone()]);
 }
@@ -111,10 +108,10 @@ fn each_of_the_two_holders_has_its_own_record_file_and_its_own_log() {
             "board-holder.alpha.windows-amd64.json".to_string()
         ]
     );
-    assert_eq!(record_json(&w, Some("alpha"))["pid"], 200);
-    assert_eq!(record_json(&w, Some("alpha"))["lease_id"], a.id.as_str());
-    assert_eq!(record_json(&w, Some(WIN_HOST))["pid"], 300);
-    assert_eq!(record_json(&w, Some(WIN_HOST))["lease_id"], x.id.as_str());
+    assert_eq!(record_json(&w, "alpha")["pid"], 200);
+    assert_eq!(record_json(&w, "alpha")["lease_id"], a.id.as_str());
+    assert_eq!(record_json(&w, WIN_HOST)["pid"], 300);
+    assert_eq!(record_json(&w, WIN_HOST)["lease_id"], x.id.as_str());
     let logs: Vec<String> = w
         .starts()
         .iter()
@@ -156,7 +153,6 @@ fn a_project_with_three_hosts_gets_three_holders() {
         &w,
         &ran,
         vec![
-            idle(0, None),
             started(0, "alpha", &a, 200),
             started(0, LIN_HOST, &l, 300),
             started(0, WIN_HOST, &x, 400),
@@ -164,37 +160,37 @@ fn a_project_with_three_hosts_gets_three_holders() {
     );
 }
 
-/// state.md, The holder record: a writer omits `platform` for a `linux/arm64` host, the box's
+/// state.md, The holder record: a writer omits `platform` for a `linux/arm64` host, swimcoach's
 /// included, and writes it, last, for a host of any other platform. So a `linux/arm64` record
 /// keeps the bytes it had before v0.12.
 #[test]
 fn only_a_host_that_is_not_linux_arm64_has_a_platform_in_its_record() {
     let w = World::new();
     w.registry_hosts(&[("alpha", ARM, "ready"), ("alpha", WIN, "ready")]);
-    let (s, a, x) = (Lease::new(BOX, 1, FAR), arm(2, FAR), win(3, FAR));
+    let (s, a, x) = (Lease::new(SWIM, 1, FAR), arm(2, FAR), win(3, FAR));
     w.set_leases(&[s.clone(), a.clone(), x.clone()]);
     w.plan(&s, World::hold(100, None));
     w.plan(&a, World::hold(200, None));
     w.plan(&x, World::hold(300, None));
     assert_eq!(w.pass().exit, 0);
 
-    let box_text = record_text_of(&w, None);
+    let swim_text = record_text_of(&w, SWIM);
     assert!(
-        box_text.starts_with("{\"pid\":100,\"process_started_at\":\""),
-        "{box_text}"
+        swim_text.starts_with("{\"pid\":100,\"process_started_at\":\""),
+        "{swim_text}"
     );
     assert!(
-        box_text.ends_with(&format!("\"alias\":\"{}\"}}\n", s.alias())),
-        "The box's record is v0.11's: {box_text}"
+        swim_text.ends_with(&format!("\"alias\":\"{}\"}}\n", s.alias())),
+        "swimcoach's record is v0.11's: {swim_text}"
     );
-    let arm_text = record_text_of(&w, Some("alpha"));
+    let arm_text = record_text_of(&w, "alpha");
     assert!(
         arm_text.ends_with(&format!("\"alias\":\"{}\"}}\n", a.alias())),
         "A linux/arm64 host's record is v0.11's: {arm_text}"
     );
-    assert!(!box_text.contains("platform") && !arm_text.contains("platform"));
+    assert!(!swim_text.contains("platform") && !arm_text.contains("platform"));
 
-    let win_text = record_text_of(&w, Some(WIN_HOST));
+    let win_text = record_text_of(&w, WIN_HOST);
     assert!(
         win_text.starts_with("{\"pid\":300,\"process_started_at\":\""),
         "{win_text}"
@@ -234,7 +230,6 @@ fn each_host_holds_through_the_lease_of_its_own_platform_that_expires_last() {
         &w,
         &ran,
         vec![
-            idle(0, None),
             started(0, "alpha", &a_later, 200),
             started(0, WIN_HOST, &x_far, 300),
         ],
@@ -263,7 +258,6 @@ fn ties_go_to_the_lowest_lease_id_of_the_hosts_own_platform() {
         &w,
         &ran,
         vec![
-            idle(0, None),
             started(0, "alpha", &a7, 200),
             started(0, WIN_HOST, &x3, 300),
         ],
@@ -280,18 +274,14 @@ fn a_later_lease_of_another_platform_neither_moves_nor_extends_a_running_holder(
     w.registry_hosts(&[("alpha", ARM, "ready"), ("alpha", WIN, "ready")]);
     let (a, x) = (arm(1, SOON), win(2, FAR));
     w.set_leases(&[a.clone(), x.clone()]);
-    w.adopt(Some("alpha"), 100, &a, None);
+    w.adopt("alpha", 100, &a, None);
     w.plan(&x, World::hold(300, None));
     let ran = w.pass();
     assert_eq!(ran.exit, 0);
     assert_lines(
         &w,
         &ran,
-        vec![
-            idle(0, None),
-            kept(0, "alpha", &a, 100),
-            started(0, WIN_HOST, &x, 300),
-        ],
+        vec![kept(0, "alpha", &a, 100), started(0, WIN_HOST, &x, 300)],
     );
     assert!(w.stopped_pids().is_empty());
     assert_eq!(w.started_leases(), vec![x.id.clone()]);
@@ -317,9 +307,9 @@ fn a_lease_ending_on_one_platform_ends_only_that_hosts_holder() {
             records.push(x_ending);
         }
         w.set_lease_records(records);
-        w.adopt(Some("alpha"), 100, &a, None);
+        w.adopt("alpha", 100, &a, None);
         w.adopt_text(
-            Some(WIN_HOST),
+            WIN_HOST,
             300,
             &x,
             None,
@@ -330,11 +320,7 @@ fn a_lease_ending_on_one_platform_ends_only_that_hosts_holder() {
         assert_lines(
             &w,
             &ran,
-            vec![
-                idle(0, None),
-                kept(0, "alpha", &a, 100),
-                stopped(0, WIN_HOST, &x, 300),
-            ],
+            vec![kept(0, "alpha", &a, 100), stopped(0, WIN_HOST, &x, 300)],
         );
         assert_eq!(w.stopped_pids(), vec![300], "{form}");
         assert!(w.is_alive(100), "{form}: The linux/arm64 holder runs");
@@ -355,9 +341,9 @@ fn a_lease_ending_on_the_arm_host_leaves_the_other_platforms_holder_running() {
     w.registry_hosts(&[("alpha", ARM, "ready"), ("alpha", WIN, "ready")]);
     let (a, x) = (arm(1, FAR), win(2, FAR));
     w.set_lease_records(vec![a.released_json(), x.json()]);
-    w.adopt(Some("alpha"), 100, &a, None);
+    w.adopt("alpha", 100, &a, None);
     w.adopt_text(
-        Some(WIN_HOST),
+        WIN_HOST,
         300,
         &x,
         None,
@@ -368,11 +354,7 @@ fn a_lease_ending_on_the_arm_host_leaves_the_other_platforms_holder_running() {
     assert_lines(
         &w,
         &ran,
-        vec![
-            idle(0, None),
-            stopped(0, "alpha", &a, 100),
-            kept(0, WIN_HOST, &x, 300),
-        ],
+        vec![stopped(0, "alpha", &a, 100), kept(0, WIN_HOST, &x, 300)],
     );
     assert_eq!(w.stopped_pids(), vec![100]);
     assert!(w.is_alive(300));
@@ -391,9 +373,9 @@ fn a_stop_on_one_platforms_host_starts_that_hosts_next_lease_in_the_next_pass() 
     w.registry_hosts(&[("alpha", ARM, "ready"), ("alpha", WIN, "ready")]);
     let (a, x1, x2) = (arm(1, FAR), win(2, FAR), win(3, FAR));
     w.set_lease_records(vec![a.json(), x1.released_json(), x2.json()]);
-    w.adopt(Some("alpha"), 100, &a, None);
+    w.adopt("alpha", 100, &a, None);
     w.adopt_text(
-        Some(WIN_HOST),
+        WIN_HOST,
         300,
         &x1,
         None,
@@ -405,18 +387,13 @@ fn a_stop_on_one_platforms_host_starts_that_hosts_next_lease_in_the_next_pass() 
     assert_lines(
         &w,
         &ran,
-        vec![
-            idle(0, None),
-            kept(0, "alpha", &a, 100),
-            stopped(0, WIN_HOST, &x1, 300),
-        ],
+        vec![kept(0, "alpha", &a, 100), stopped(0, WIN_HOST, &x1, 300)],
     );
     assert_eq!(w.count_prefix("start:"), 0);
     let ran = w.pass();
     assert_eq!(ran.exit, 0);
     assert!(w.log().ends_with(&format!(
-        "{}{}{}",
-        idle(0, None),
+        "{}{}",
         kept(0, "alpha", &a, 100),
         started(0, WIN_HOST, &x2, 301)
     )));
@@ -425,9 +402,9 @@ fn a_stop_on_one_platforms_host_starts_that_hosts_next_lease_in_the_next_pass() 
 
 // ---- A lease is on its own platform's host, or on no host (H21, H22) ----
 
-/// H21. A registry with the box and `alpha`'s `linux/arm64` host `ready`, and a record of `alpha`'s
-/// `windows/amd64` host that is `creating`; a ready `alpha` lease for each platform, the
-/// `windows/amd64` one expiring later. The `windows/amd64` lease is not on the box: the
+/// H21. A registry with swimcoach's host and `alpha`'s `linux/arm64` host `ready`, and a record of
+/// `alpha`'s `windows/amd64` host that is `creating`; a ready `alpha` lease for each platform, the
+/// `windows/amd64` one expiring later. The `windows/amd64` lease is on no host: the
 /// `linux/arm64` host's holder goes through the `linux/arm64` lease alone, and no line, record or
 /// log of `alpha.windows-amd64` appears.
 #[test]
@@ -440,7 +417,7 @@ fn a_lease_whose_platforms_host_is_not_ready_is_on_no_host() {
         w.plan(&a, World::hold(200, None));
         let ran = w.pass();
         assert_eq!(ran.exit, 0, "{state}");
-        assert_lines(&w, &ran, vec![idle(0, None), started(0, "alpha", &a, 200)]);
+        assert_lines(&w, &ran, vec![started(0, "alpha", &a, 200)]);
         assert_eq!(w.started_leases(), vec![a.id.clone()], "{state}");
         assert_eq!(
             w.record_names(),
@@ -459,12 +436,12 @@ fn a_lease_whose_platforms_host_is_not_ready_is_on_no_host() {
 }
 
 /// H22. A ready lease of `alpha`, on `windows/amd64` and on `linux/amd64`, with no registry and with
-/// a registry that holds the box alone: the lease is on no host. No holder is started, and no
-/// `board-holder.alpha.windows-amd64.json` appears. It is never the box's, since the box is a
-/// `linux/arm64` host. A pass with the box's record logs the box's `idle`, and a pass with no
-/// registry has no host, takes no turn and logs no line (D128).
+/// a registry that holds swimcoach's `linux/arm64` host alone: the lease is on no host, never
+/// another project's or another platform's. No holder is started, and no
+/// `board-holder.alpha.windows-amd64.json` appears. Either way no host is in the pass, so it takes
+/// no turn and logs no line (D128).
 #[test]
-fn with_no_host_of_its_platform_a_lease_is_on_no_host_and_never_the_boxs() {
+fn with_no_host_of_its_platform_a_lease_is_on_no_host_and_never_another_hosts() {
     for registry in [false, true] {
         for platform in [WIN, LIN] {
             let w = World::new();
@@ -475,12 +452,8 @@ fn with_no_host_of_its_platform_a_lease_is_on_no_host_and_never_the_boxs() {
             w.set_leases(std::slice::from_ref(&x));
             let ran = w.pass();
             assert_eq!(ran.exit, 0, "{platform}, registry {registry}");
-            let lines = if registry {
-                vec![idle(0, None)]
-            } else {
-                vec![]
-            };
-            assert_lines(&w, &ran, lines);
+            assert_lines(&w, &ran, vec![]);
+            assert_eq!(w.count("lock:pass"), 1, "{platform}: The pass ran");
             assert_eq!(w.count_prefix("start:"), 0, "{platform}");
             assert!(w.record_names().is_empty(), "{platform}");
         }
@@ -489,7 +462,7 @@ fn with_no_host_of_its_platform_a_lease_is_on_no_host_and_never_the_boxs() {
 
 /// A lease of `alpha` on a platform whose only `ready` host is another project's is on no host:
 /// the registry keys a host by project and platform, so `beta`'s `windows/amd64` host is not
-/// `alpha`'s, and `alpha`'s `windows/amd64` lease is not on it, nor on the box.
+/// `alpha`'s, and `alpha`'s `windows/amd64` lease is not on it, nor on swimcoach's host.
 #[test]
 fn another_projects_host_on_the_same_platform_is_not_a_leases_host() {
     let w = World::new();
@@ -498,28 +471,28 @@ fn another_projects_host_on_the_same_platform_is_not_a_leases_host() {
     w.set_leases(std::slice::from_ref(&x));
     let ran = w.pass();
     assert_eq!(ran.exit, 0);
-    assert_lines(&w, &ran, vec![idle(0, None)]);
+    assert_lines(&w, &ran, vec![]);
     assert_eq!(w.count_prefix("start:"), 0);
     assert!(w.record_names().is_empty());
 }
 
-// ---- The box's project on another platform is another host (H26) ----
+// ---- One project on two platforms is two hosts (H26) ----
 
-/// H26. `swimcoach` has a `windows/amd64` host `ready` beside the box. A running stub is the box's
-/// holder through a `swimcoach` `linux/arm64` lease, in `board-holder.json`, and another is the
-/// `windows/amd64` host's, through a `swimcoach` `windows/amd64` lease, in
-/// `board-holder.swimcoach.windows-amd64.json`. The box's turn uses `board-holder.json` alone, the
-/// other host's turn uses its own file, and neither is read as the other's.
+/// H26. `swimcoach` has a `windows/amd64` host `ready` beside its `linux/arm64` host. A running
+/// stub is the `linux/arm64` host's holder through a `swimcoach` `linux/arm64` lease, in
+/// `board-holder.swimcoach.json`, and another is the `windows/amd64` host's, through a `swimcoach`
+/// `windows/amd64` lease, in `board-holder.swimcoach.windows-amd64.json`. Each host's turn uses its
+/// own file alone, and neither is read as the other's.
 #[test]
-fn the_boxs_project_on_another_platform_is_another_host_with_its_own_record() {
+fn one_projects_host_on_another_platform_is_another_host_with_its_own_record() {
     let w = World::new();
-    w.registry_hosts(&[(BOX, WIN, "ready")]);
-    let s = Lease::on(ARM, BOX, 1, FAR);
-    let sx = Lease::on(WIN, BOX, 2, FAR);
+    w.registry_hosts(&[(SWIM, WIN, "ready")]);
+    let s = Lease::on(ARM, SWIM, 1, FAR);
+    let sx = Lease::on(WIN, SWIM, 2, FAR);
     w.set_leases(&[sx.clone(), s.clone()]);
-    w.adopt(None, 100, &s, None);
+    w.adopt(SWIM, 100, &s, None);
     w.adopt_text(
-        Some("swimcoach.windows-amd64"),
+        "swimcoach.windows-amd64",
         200,
         &sx,
         None,
@@ -531,7 +504,7 @@ fn the_boxs_project_on_another_platform_is_another_host_with_its_own_record() {
         &w,
         &ran,
         vec![
-            kept(0, BOX, &s, 100),
+            kept(0, SWIM, &s, 100),
             kept(0, "swimcoach.windows-amd64", &sx, 200),
         ],
     );
@@ -540,7 +513,7 @@ fn the_boxs_project_on_another_platform_is_another_host_with_its_own_record() {
     assert_eq!(
         w.record_names(),
         vec![
-            "board-holder.json".to_string(),
+            "board-holder.swimcoach.json".to_string(),
             "board-holder.swimcoach.windows-amd64.json".to_string()
         ]
     );
@@ -548,7 +521,7 @@ fn the_boxs_project_on_another_platform_is_another_host_with_its_own_record() {
 
 // ---- The turns follow the registry's file order (H20) ----
 
-/// H20. A registry holding, after the box's record and in this file order, `beta`'s `linux/amd64`
+/// H20. A registry holding, after swimcoach's record and in this file order, `beta`'s `linux/amd64`
 /// host, `alpha`'s `linux/arm64` host, `beta`'s `linux/arm64` host and `alpha`'s `linux/amd64`
 /// host, all `ready`, with `alpha` before `beta` in ordinal order, and a ready lease on each: the
 /// turns follow the registry's file order and no sorted order (pin P46).
@@ -574,7 +547,6 @@ fn the_turns_follow_the_registrys_file_order_and_no_sorted_order() {
         &w,
         &ran,
         vec![
-            idle(0, None),
             started(0, "beta.linux-amd64", &b_lin, 9001),
             started(0, "alpha", &a_arm, 9002),
             started(0, "beta", &b_arm, 9003),
@@ -602,7 +574,7 @@ fn a_file_whose_name_is_no_hosts_record_is_left_alone() {
         let x = win(1, FAR);
         w.set_leases(&[]);
         w.adopt_text(
-            Some(host),
+            host,
             500,
             &x,
             None,
@@ -610,13 +582,10 @@ fn a_file_whose_name_is_no_hosts_record_is_left_alone() {
         );
         let ran = w.pass();
         assert_eq!(ran.exit, 0, "{host}");
-        assert_lines(&w, &ran, vec![idle(0, None)]);
+        assert_lines(&w, &ran, vec![]);
         assert!(w.is_alive(500), "{host}: The stub is left running");
         assert!(w.stopped_pids().is_empty(), "{host}");
-        assert!(
-            w.record_path(Some(host)).is_file(),
-            "{host}: The file is left"
-        );
+        assert!(w.record_path(host).is_file(), "{host}: The file is left");
     }
 }
 
@@ -641,17 +610,17 @@ fn a_record_whose_platform_is_not_its_files_platform_is_no_record() {
             Some(p) => World::record_text_with_platform(500, &x, p),
             None => World::record_text(500, &x),
         };
-        w.adopt_text(Some(WIN_HOST), 500, &x, None, &text);
+        w.adopt_text(WIN_HOST, 500, &x, None, &text);
         w.plan(&x, World::hold(300, None));
         let ran = w.pass();
         assert_eq!(ran.exit, 0, "{member:?}");
-        assert_lines(&w, &ran, vec![idle(0, None), started(0, WIN_HOST, &x, 300)]);
+        assert_lines(&w, &ran, vec![started(0, WIN_HOST, &x, 300)]);
         assert!(
             w.is_alive(500),
             "{member:?}: The stub of the record that is no record is left running"
         );
         assert!(w.stopped_pids().is_empty(), "{member:?}");
-        let rec = record_json(&w, Some(WIN_HOST));
+        let rec = record_json(&w, WIN_HOST);
         assert_eq!(
             rec["pid"], 300,
             "{member:?}: The record is the new holder's"
@@ -671,7 +640,7 @@ fn a_linux_arm64_hosts_record_that_names_another_platform_is_no_record() {
         let a = arm(1, FAR);
         w.set_leases(std::slice::from_ref(&a));
         w.adopt_text(
-            Some("alpha"),
+            "alpha",
             500,
             &a,
             None,
@@ -680,10 +649,10 @@ fn a_linux_arm64_hosts_record_that_names_another_platform_is_no_record() {
         w.plan(&a, World::hold(200, None));
         let ran = w.pass();
         assert_eq!(ran.exit, 0, "{member}");
-        assert_lines(&w, &ran, vec![idle(0, None), started(0, "alpha", &a, 200)]);
+        assert_lines(&w, &ran, vec![started(0, "alpha", &a, 200)]);
         assert!(w.is_alive(500), "{member}");
         assert!(w.stopped_pids().is_empty(), "{member}");
-        let text = record_text_of(&w, Some("alpha"));
+        let text = record_text_of(&w, "alpha");
         assert!(
             !text.contains("platform"),
             "{member}: The new record is v0.11's: {text}"
@@ -691,47 +660,24 @@ fn a_linux_arm64_hosts_record_that_names_another_platform_is_no_record() {
     }
 }
 
-/// The box's own `board-holder.json` is a `linux/arm64` host's file too: a `platform` in it that
-/// is not `linux/arm64` makes it no record.
-#[test]
-fn the_boxs_record_that_names_another_platform_is_no_record() {
-    let w = World::new();
-    w.registry(&[]);
-    let s = Lease::new(BOX, 1, FAR);
-    w.set_leases(std::slice::from_ref(&s));
-    w.adopt_text(
-        None,
-        500,
-        &s,
-        None,
-        &World::record_text_with_platform(500, &s, WIN),
-    );
-    w.plan(&s, World::hold(100, None));
-    let ran = w.pass();
-    assert_eq!(ran.exit, 0);
-    assert_lines(&w, &ran, vec![started(0, BOX, &s, 100)]);
-    assert!(w.is_alive(500));
-    assert!(w.stopped_pids().is_empty());
-}
-
 /// state.md, The holder record: an explicit `"platform":"linux/arm64"` is read as equal to an
-/// absent one, so it is valid in the file of a `linux/arm64` host, the box's included, and its
+/// absent one, so it is valid in the file of a `linux/arm64` host, swimcoach's included, and its
 /// holder is kept (pin P16). This guards against reading too strictly; it holds before v0.12 too.
 #[test]
 fn an_explicit_linux_arm64_platform_is_the_same_as_none() {
     let w = World::new();
     w.registry_hosts(&[("alpha", ARM, "ready")]);
-    let (s, a) = (Lease::new(BOX, 1, FAR), arm(2, FAR));
+    let (s, a) = (Lease::new(SWIM, 1, FAR), arm(2, FAR));
     w.set_leases(&[s.clone(), a.clone()]);
     w.adopt_text(
-        None,
+        SWIM,
         100,
         &s,
         None,
         &World::record_text_with_platform(100, &s, ARM),
     );
     w.adopt_text(
-        Some("alpha"),
+        "alpha",
         200,
         &a,
         None,
@@ -742,7 +688,7 @@ fn an_explicit_linux_arm64_platform_is_the_same_as_none() {
     assert_lines(
         &w,
         &ran,
-        vec![kept(0, BOX, &s, 100), kept(0, "alpha", &a, 200)],
+        vec![kept(0, SWIM, &s, 100), kept(0, "alpha", &a, 200)],
     );
     assert_eq!(w.count_prefix("start:"), 0);
 }
@@ -750,17 +696,17 @@ fn an_explicit_linux_arm64_platform_is_the_same_as_none() {
 // ---- A record written before v0.12 is linux/arm64's ----
 
 /// A record written before v0.12 has no `platform`, and is `linux/arm64`'s: with a registry that
-/// holds `alpha`'s `windows/amd64` host beside its `linux/arm64` one, the box's and `alpha`'s
+/// holds `alpha`'s `windows/amd64` host beside its `linux/arm64` one, swimcoach's and `alpha`'s
 /// v0.11 records are read as their `linux/arm64` hosts' and kept, and the `windows/amd64` host,
 /// which has no record, gets its own holder rather than any of them.
 #[test]
 fn a_record_written_before_v012_is_read_as_linux_arm64s_and_kept() {
     let w = World::new();
     w.registry_hosts(&[("alpha", ARM, "ready"), ("alpha", WIN, "ready")]);
-    let (s, a, x) = (Lease::new(BOX, 1, FAR), arm(2, FAR), win(3, FAR));
+    let (s, a, x) = (Lease::new(SWIM, 1, FAR), arm(2, FAR), win(3, FAR));
     w.set_leases(&[x.clone(), a.clone(), s.clone()]);
-    w.adopt_text(None, 100, &s, None, &World::record_text(100, &s));
-    w.adopt_text(Some("alpha"), 200, &a, None, &World::record_text(200, &a));
+    w.adopt_text(SWIM, 100, &s, None, &World::record_text(100, &s));
+    w.adopt_text("alpha", 200, &a, None, &World::record_text(200, &a));
     w.plan(&x, World::hold(300, None));
     let ran = w.pass();
     assert_eq!(ran.exit, 0);
@@ -768,7 +714,7 @@ fn a_record_written_before_v012_is_read_as_linux_arm64s_and_kept() {
         &w,
         &ran,
         vec![
-            kept(0, BOX, &s, 100),
+            kept(0, SWIM, &s, 100),
             kept(0, "alpha", &a, 200),
             started(0, WIN_HOST, &x, 300),
         ],
@@ -776,10 +722,7 @@ fn a_record_written_before_v012_is_read_as_linux_arm64s_and_kept() {
     assert!(w.stopped_pids().is_empty());
     assert_eq!(w.started_leases(), vec![x.id.clone()]);
     // v0.11's bytes are left as they were: a keeper never rewrites a record it keeps.
-    assert_eq!(
-        record_text_of(&w, Some("alpha")),
-        World::record_text(200, &a)
-    );
+    assert_eq!(record_text_of(&w, "alpha"), World::record_text(200, &a));
 }
 
 /// A record written before v0.12 is `linux/arm64`'s and never another platform's: the same
@@ -793,18 +736,14 @@ fn a_record_written_before_v012_is_not_the_other_platforms_hosts_holder() {
     let (a, x) = (arm(1, FAR), win(2, FAR));
     // The linux/arm64 lease has ended; the windows/amd64 one is ready.
     w.set_lease_records(vec![a.released_json(), x.json()]);
-    w.adopt_text(Some("alpha"), 200, &a, None, &World::record_text(200, &a));
+    w.adopt_text("alpha", 200, &a, None, &World::record_text(200, &a));
     w.plan(&x, World::hold(300, None));
     let ran = w.pass();
     assert_eq!(ran.exit, 0);
     assert_lines(
         &w,
         &ran,
-        vec![
-            idle(0, None),
-            stopped(0, "alpha", &a, 200),
-            started(0, WIN_HOST, &x, 300),
-        ],
+        vec![stopped(0, "alpha", &a, 200), started(0, WIN_HOST, &x, 300)],
     );
     assert_eq!(w.stopped_pids(), vec![200]);
 }
@@ -839,10 +778,10 @@ fn each_hosts_holder_log_is_rotated_by_its_host_name_in_ordinal_order() {
         &w,
         &ran,
         vec![
-            rotated(0, Some("alpha")),
-            rotated(0, Some(WIN_HOST)),
-            rotated(0, Some("beta.linux-amd64")),
-            rotated(0, Some("swimcoach.windows-amd64")),
+            rotated(0, "alpha"),
+            rotated(0, WIN_HOST),
+            rotated(0, "beta.linux-amd64"),
+            rotated(0, "swimcoach.windows-amd64"),
         ],
     );
     for log in [
@@ -884,7 +823,7 @@ fn one_platforms_failures_back_off_alone_while_the_other_platforms_holder_is_kep
     let (a, x) = (arm(1, FAR), win(2, FAR));
     w.set_leases(&[a.clone(), x.clone()]);
     w.plan_always(&a, World::hold(200, None));
-    let why = exited_at_once(Some(WIN_HOST));
+    let why = exited_at_once(WIN_HOST);
     w.plan_always(&x, World::fail(&why));
     let ran = w.watch(&["-MaxPasses", "5"]);
     assert_eq!(ran.exit, 0);
@@ -893,25 +832,20 @@ fn one_platforms_failures_back_off_alone_while_the_other_platforms_holder_is_kep
         &ran,
         vec![
             // t0: alpha's start holds; the windows host's first start fails: count 1, backoff 30.
-            idle(0, None),
             started(0, "alpha", &a, 200),
             failed_start(0, WIN_HOST, &x, &why),
-            backoff(0, 30, Some(WIN_HOST)),
+            backoff(0, 30, WIN_HOST),
             // t30: the backoff has run; it fails again: count 2, backoff 60.
-            idle(30, None),
             kept(30, "alpha", &a, 200),
             failed_start(30, WIN_HOST, &x, &why),
-            backoff(30, 60, Some(WIN_HOST)),
+            backoff(30, 60, WIN_HOST),
             // t60: the windows host is in its backoff, so it has no line; the other is kept.
-            idle(60, None),
             kept(60, "alpha", &a, 200),
             // t90: count 3, backoff 120.
-            idle(90, None),
             kept(90, "alpha", &a, 200),
             failed_start(90, WIN_HOST, &x, &why),
-            backoff(90, 120, Some(WIN_HOST)),
+            backoff(90, 120, WIN_HOST),
             // t120: still in the windows host's backoff.
-            idle(120, None),
             kept(120, "alpha", &a, 200),
         ],
     );
@@ -941,16 +875,17 @@ fn a_look_walks_the_tracked_hosts_in_the_registrys_file_order() {
         &w,
         &ran,
         vec![
-            idle(0, None),
             started(0, "beta.linux-amd64", &b, 300),
             started(0, "alpha", &a, 200),
-            idle(30, None),
             kept(30, "beta.linux-amd64", &b, 300),
             kept(30, "alpha", &a, 200),
             // t60: the look finds both gone, and walks them in the registry's file order.
-            grace(60, 95, Some("beta.linux-amd64")),
-            grace(60, 95, Some("alpha")),
-            idle(60, None),
+            grace(60, 95, "beta.linux-amd64"),
+            grace(60, 95, "alpha"),
+            // Both hosts are in their graces, and neither is due before t155 (keeper.md, The
+            // keeper's wait); the pass then starts each host's next holder, in the same order.
+            started(155, "beta.linux-amd64", &b, 9001),
+            started(155, "alpha", &a, 9002),
         ],
     );
 }
@@ -981,29 +916,21 @@ fn a_keeper_stops_one_platforms_holder_with_its_own_grace_and_keeps_the_other() 
         &w,
         &ran,
         vec![
-            idle(0, None),
             started(0, "alpha", &a, 200),
             started(0, WIN_HOST, &x1, 300),
-            idle(30, None),
             kept(30, "alpha", &a, 200),
             kept(30, WIN_HOST, &x1, 300),
-            idle(60, None),
             kept(60, "alpha", &a, 200),
             kept(60, WIN_HOST, &x1, 300),
             // t90: the pass time equals the windows lease's expiry, so it is not ready: stop, grace.
-            idle(90, None),
             kept(90, "alpha", &a, 200),
             stopped(90, WIN_HOST, &x1, 300),
-            grace(90, 95, Some(WIN_HOST)),
+            grace(90, 95, WIN_HOST),
             // t120, t150, t180: the second lease is ready, but the windows host's grace runs to t185.
-            idle(120, None),
             kept(120, "alpha", &a, 200),
-            idle(150, None),
             kept(150, "alpha", &a, 200),
-            idle(180, None),
             kept(180, "alpha", &a, 200),
             // t210: the first pass after the grace starts the windows host's holder.
-            idle(210, None),
             kept(210, "alpha", &a, 200),
             started(210, WIN_HOST, &x2, 301),
         ],

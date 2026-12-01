@@ -151,6 +151,13 @@ impl World {
         *self.record.borrow_mut() = Some(r);
     }
 
+    /// A record on swimcoach's host whose process is gone, so it names no trusted holder: a pass
+    /// gives swimcoach's host a turn, removes the record and, with no ready lease, logs `idle
+    /// host=swimcoach` (keeper.md, The hosts of a pass, item 3; D128).
+    fn stale(&self) {
+        *self.record.borrow_mut() = Some(holder(10, ID_A, ALIAS_A));
+    }
+
     fn deps(&self) -> Deps<'_> {
         Deps {
             processes: self,
@@ -476,6 +483,13 @@ fn line(action: &str, lease: &str, alias: &str, pid: &str) -> String {
     format!("{NOW_TEXT} {action} lease={lease} alias={alias} pid={pid} host=swimcoach\n")
 }
 
+/// A line of the pass itself: `failed` with `lease=-`, which carries no `host=` (keeper.md, A
+/// pass's line).
+fn pass_failed(reason: &str) -> String {
+    format!("{NOW_TEXT} failed lease=- alias=- pid=- reason={reason}\n")
+}
+
+/// A `failed` line of swimcoach's host's turn, which carries `host=swimcoach` (D128).
 fn failed(lease: &str, alias: &str, pid: &str, reason: &str) -> String {
     format!(
         "{NOW_TEXT} failed lease={lease} alias={alias} pid={pid} host=swimcoach reason={reason}\n"
@@ -510,12 +524,7 @@ fn a_lock_error_fails_the_pass_with_exit_1() {
     assert_eq!(r.action, Action::Failed);
     assert_eq!(
         p.log(),
-        failed(
-            "-",
-            "-",
-            "-",
-            "The pass stopped on an error: the lock file is a folder"
-        )
+        pass_failed("The pass stopped on an error: the lock file is a folder")
     );
     assert!(!w.called("self_check"));
 }
@@ -533,10 +542,7 @@ fn a_matcher_that_fails_its_cases_trusts_nothing_and_exits_1() {
     assert_eq!(r.exit_code, 1);
     assert_eq!(
         p.log(),
-        failed(
-            "-",
-            "-",
-            "-",
+        pass_failed(
             "The pass stopped on an error: The holder command matcher failed its own checks: case 1; case 2"
         )
     );
@@ -547,6 +553,7 @@ fn a_matcher_that_fails_its_cases_trusts_nothing_and_exits_1() {
 #[test]
 fn the_pass_time_is_fixed_before_the_lock_and_truncated_to_the_second() {
     let (w, p) = (World::new(), Place::new());
+    w.stale();
     let r = pass_with(&w, &p, None, None);
     assert_eq!(r.action, Action::Idle);
     // The clock read NOW plus 999 ms, once, before the lock.
@@ -558,14 +565,19 @@ fn the_pass_time_is_fixed_before_the_lock_and_truncated_to_the_second() {
 #[test]
 fn now_is_the_pass_time_and_no_clock_is_read() {
     let (w, p) = (World::new(), Place::new());
+    w.stale();
     pass_with(&w, &p, Some(NOW + 3600), None);
-    assert_eq!(p.log(), "2026-11-18T06:07:00Z idle lease=- alias=- pid=-\n");
+    assert_eq!(
+        p.log(),
+        "2026-11-18T06:07:00Z idle lease=- alias=- pid=- host=swimcoach\n"
+    );
     assert!(!w.called("now"));
 }
 
 #[test]
 fn the_action_line_is_logged_before_the_lock_is_released() {
     let (w, p) = (World::new(), Place::new());
+    w.stale();
     pass(&w, &p);
     let calls = w.calls();
     let unlock = calls.iter().position(|c| c == "unlock").unwrap();
@@ -576,6 +588,7 @@ fn the_action_line_is_logged_before_the_lock_is_released() {
 #[test]
 fn every_line_goes_to_the_log_and_stdout_alike_and_the_log_is_appended() {
     let (w, p) = (World::new(), Place::new());
+    w.stale();
     std::fs::write(p.state.join("board-holder.log"), "earlier\n").unwrap();
     let r = pass(&w, &p);
     assert_eq!(p.log(), format!("earlier\n{}", line("idle", "-", "-", "-")));
@@ -617,12 +630,7 @@ fn an_unreadable_state_file_fails_the_pass_and_leaves_the_record() {
     assert_eq!((r.action, r.exit_code), (Action::Failed, 1));
     assert_eq!(
         p.log(),
-        failed(
-            "-",
-            "-",
-            "-",
-            "Lease state could not be read: the state file is not valid"
-        )
+        pass_failed("Lease state could not be read: the state file is not valid")
     );
     assert!(w.record.borrow().is_some());
     assert!(!w.called("read record"));
@@ -643,12 +651,7 @@ fn a_state_file_with_two_records_under_one_id_is_not_valid() {
     assert_eq!(r.exit_code, 1);
     assert_eq!(
         p.log(),
-        failed(
-            "-",
-            "-",
-            "-",
-            "Lease state could not be read: the state file is not valid"
-        )
+        pass_failed("Lease state could not be read: the state file is not valid")
     );
     assert!(!w.called(&format!("start {ID_A}")));
 }
@@ -668,8 +671,9 @@ fn a_folder_at_the_state_files_path_cannot_be_read() {
 #[test]
 fn a_holders_log_over_1_mib_is_rotated_before_the_lease_state_is_read() {
     let (w, p) = (World::new(), Place::new());
-    let ssh_log = p.state.join("board-holder-ssh.log");
-    let old = p.state.join("board-holder-ssh.log.1");
+    // swimcoach's host's log; v0.06's `board-holder-ssh.log` is no host's (D128).
+    let ssh_log = p.state.join("board-holder-ssh.swimcoach.log");
+    let old = p.state.join("board-holder-ssh.swimcoach.log.1");
     std::fs::write(&ssh_log, vec![b'x'; 1_048_577]).unwrap();
     std::fs::write(&old, b"older").unwrap();
     // An unreadable state file shows the rotation came first.
@@ -680,12 +684,7 @@ fn a_holders_log_over_1_mib_is_rotated_before_the_lease_state_is_read() {
     let want = format!(
         "{}{}",
         line("rotated", "-", "-", "-"),
-        failed(
-            "-",
-            "-",
-            "-",
-            "Lease state could not be read: the state file is not valid"
-        )
+        pass_failed("Lease state could not be read: the state file is not valid")
     );
     assert_eq!(p.log(), want);
     assert_eq!(r.stdout, want);
@@ -694,11 +693,12 @@ fn a_holders_log_over_1_mib_is_rotated_before_the_lease_state_is_read() {
 #[test]
 fn a_holders_log_of_exactly_1_mib_is_not_rotated() {
     let (w, p) = (World::new(), Place::new());
-    let ssh_log = p.state.join("board-holder-ssh.log");
+    w.stale();
+    let ssh_log = p.state.join("board-holder-ssh.swimcoach.log");
     std::fs::write(&ssh_log, vec![b'x'; 1_048_576]).unwrap();
     pass(&w, &p);
     assert!(ssh_log.exists());
-    assert!(!p.state.join("board-holder-ssh.log.1").exists());
+    assert!(!p.state.join("board-holder-ssh.swimcoach.log.1").exists());
     assert_eq!(p.log(), line("idle", "-", "-", "-"));
 }
 
@@ -706,7 +706,7 @@ fn a_holders_log_of_exactly_1_mib_is_not_rotated() {
 fn a_skipped_pass_does_not_rotate() {
     let (w, p) = (World::new(), Place::new());
     w.lock.set(LockMode::Skipped);
-    let ssh_log = p.state.join("board-holder-ssh.log");
+    let ssh_log = p.state.join("board-holder-ssh.swimcoach.log");
     std::fs::write(&ssh_log, vec![b'x'; 1_048_577]).unwrap();
     pass(&w, &p);
     assert!(ssh_log.exists());
@@ -737,6 +737,7 @@ fn only_a_stored_ready_lease_is_ready() {
             lease(ID_B, "pending", None, ALIAS_B),
         ],
     );
+    w.stale();
     assert_eq!(pass(&w, &p).action, Action::Idle);
     assert_eq!(p.log(), line("idle", "-", "-", "-"));
 }
@@ -961,6 +962,8 @@ fn a_keeper_that_tracks_a_holder_and_finds_none_trusted_logs_lost_and_starts_not
 #[test]
 fn no_holder_and_no_ready_lease_is_idle() {
     let (w, p) = (World::new(), Place::new());
+    // swimcoach's host is in the pass by its record, which names no trusted holder (D128).
+    w.stale();
     let r = pass(&w, &p);
     assert_eq!((r.action, r.exit_code), (Action::Idle, 0));
     assert_eq!(p.log(), line("idle", "-", "-", "-"));
@@ -1127,7 +1130,7 @@ fn a_failed_start_logs_the_starters_whole_reason() {
     let (w, p) = (World::new(), Place::new());
     ready_a(&p);
     *w.start.borrow_mut() = Started::Failed(
-        "The holder could not be started: The holder exited at once; see board-holder-ssh.log."
+        "The holder could not be started: The holder exited at once; see board-holder-ssh.swimcoach.log."
             .into(),
     );
     let r = pass(&w, &p);
@@ -1138,7 +1141,7 @@ fn a_failed_start_logs_the_starters_whole_reason() {
             ID_A,
             ALIAS_A,
             "-",
-            "The holder could not be started: The holder exited at once; see board-holder-ssh.log."
+            "The holder could not be started: The holder exited at once; see board-holder-ssh.swimcoach.log."
         )
     );
     assert!(w.record.borrow().is_none());
@@ -1313,6 +1316,7 @@ fn the_state_folder_is_userprofiles_agentspace_and_is_created() {
     let home = t.path().join("home");
     swimcoach_home(&home);
     let w = World::new();
+    stale_in(&w, &home.join(".agentspace"));
     let f = front(
         &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
         &[("USERPROFILE", &home)],
@@ -1379,6 +1383,13 @@ fn a_missing_registry_is_no_hosts_and_the_pass_logs_nothing() {
     assert_eq!(f.stderr, "");
     assert_eq!(f.stdout, "");
     assert!(!w.calls().iter().any(|c| c.starts_with("start")));
+}
+
+/// A [`World::stale`] record on swimcoach's host, shown in `state_dir` as the pass lists it.
+fn stale_in(w: &World, state_dir: &Path) {
+    w.stale();
+    std::fs::create_dir_all(state_dir).unwrap();
+    mirror_record(state_dir, true);
 }
 
 /// Writes swimcoach's registry into `home`, so a swimcoach lease is on its host (D128).
@@ -1450,6 +1461,7 @@ fn watch_takes_the_keeper_lock_once_and_ends_at_max_passes() {
     let home = t.path().join("home");
     swimcoach_home(&home);
     let w = World::new();
+    stale_in(&w, &home.join(".agentspace"));
     let f = front(
         &["-Watch", "-SshExe", r"C:\x\ssh.exe", "-MaxPasses", "1"],
         &[("USERPROFILE", &home)],
@@ -1465,7 +1477,7 @@ fn watch_takes_the_keeper_lock_once_and_ends_at_max_passes() {
         "{}",
         lines[0]
     );
-    assert!(lines[1].ends_with(" idle lease=- alias=- pid=-"));
+    assert!(lines[1].ends_with(" idle lease=- alias=- pid=- host=swimcoach"));
     let calls = w.calls();
     assert_eq!(calls.iter().filter(|c| *c == "keeper lock").count(), 1);
     assert_eq!(calls.first().map(String::as_str), Some("keeper lock"));
@@ -1484,6 +1496,7 @@ fn a_one_pass_run_never_starts_the_guard() {
     let home = t.path().join("home");
     swimcoach_home(&home);
     let w = World::new();
+    stale_in(&w, &home.join(".agentspace"));
     let f = front(
         &["-SshExe", r"C:\x\ssh.exe", "-Now", NOW_TEXT],
         &[("USERPROFILE", &home)],
@@ -1491,13 +1504,14 @@ fn a_one_pass_run_never_starts_the_guard() {
         t.path(),
     );
     assert_eq!(f.code, 0);
-    assert_eq!(f.stdout, format!("{NOW_TEXT} idle lease=- alias=- pid=-\n"));
+    assert_eq!(f.stdout, line("idle", "-", "-", "-"));
     assert!(!w.calls().iter().any(|c| c.starts_with("guard")));
 }
 
 // ---------------------------------------------------------------------------------------------
-// A turn per host (keeper.md, The hosts of a pass; D50). The fake records serve the box; another
-// host's record is its real file in the throwaway state folder, through `Records`' defaults.
+// A turn per host (keeper.md, The hosts of a pass; D50). The fake records serve swimcoach's host;
+// another host's record is its real file in the throwaway state folder, through `Records`'
+// defaults.
 
 /// swimcoach's record alone, `ready`.
 const SWIMCOACH_REGISTRY: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#;
@@ -1519,7 +1533,7 @@ fn project_lease(id: &str, project: &str, alias: &str) -> String {
 }
 
 #[test]
-fn a_pass_starts_a_holder_on_each_host_the_boxs_first_each_in_its_own_record() {
+fn a_pass_starts_a_holder_on_each_host_in_the_registrys_order_each_in_its_own_record() {
     let (w, p) = (World::new(), Place::new());
     write_registry(&p, ALPHA_REGISTRY);
     write_leases(
@@ -1548,16 +1562,19 @@ fn a_pass_starts_a_holder_on_each_host_the_boxs_first_each_in_its_own_record() {
     assert!(lines[1].ends_with(" host=alpha"));
     assert!(
         w.record.borrow().is_some(),
-        "The box's record is the box's own"
+        "swimcoach's record is its own host's"
     );
     assert!(p.state.join("board-holder.alpha.json").is_file());
-    assert!(!p.state.join("board-holder.swimcoach.json").exists());
+    assert!(
+        !p.state.join("board-holder.json").exists(),
+        "No v0.06 record is written"
+    );
 }
 
 #[test]
 fn a_lease_whose_host_is_not_ready_is_on_no_host() {
-    // D128: a lease whose project has no ready host is on no host, on every platform; the box is
-    // the legacy record's host alone.
+    // D128: a lease whose project has no ready host is on no host, on every platform, and with no
+    // host in the pass it takes no turn and logs no line.
     let (w, p) = (World::new(), Place::new());
     write_registry(
         &p,
@@ -1567,7 +1584,7 @@ fn a_lease_whose_host_is_not_ready_is_on_no_host() {
     let r = pass(&w, &p);
     assert_eq!(r.action, Action::Idle);
     assert!(!w.called(&format!("start {ID_B}")));
-    assert_eq!(p.log().lines().count(), 1);
+    assert_eq!(p.log().lines().count(), 0);
     assert!(!p.state.join("board-holder.alpha.json").exists());
 }
 
@@ -1586,9 +1603,7 @@ fn a_host_whose_record_is_in_the_state_folder_gets_a_turn_and_its_idle_line_name
     assert_eq!(r.exit_code, 0);
     assert_eq!(
         p.log(),
-        format!(
-            "{NOW_TEXT} idle lease=- alias=- pid=-\n{NOW_TEXT} idle lease=- alias=- pid=- host=zeta\n"
-        )
+        format!("{NOW_TEXT} idle lease=- alias=- pid=- host=zeta\n")
     );
     assert!(
         !p.state.join("board-holder.zeta.json").exists(),
@@ -1597,11 +1612,11 @@ fn a_host_whose_record_is_in_the_state_folder_gets_a_turn_and_its_idle_line_name
 }
 
 #[test]
-fn a_holder_on_a_host_that_left_ready_is_stopped_and_the_boxs_is_kept() {
+fn a_holder_on_a_host_that_left_ready_is_stopped_and_swimcoachs_is_kept() {
     let (w, p) = (World::new(), Place::new());
     w.trusted(holder(10, ID_A, ALIAS_A));
     // alpha's holder, trusted, in its own record; alpha is not in the registry, so alpha's lease
-    // is on the box, and no longer on alpha.
+    // is on no host, and no longer on alpha (D128).
     w.processes.borrow_mut().insert(20, running(STARTED_AT));
     std::fs::write(
         p.state.join("board-holder.alpha.json"),
@@ -1643,12 +1658,7 @@ fn a_registry_that_is_not_valid_fails_the_pass_and_touches_no_holder() {
     assert_eq!(r.action, Action::Failed);
     assert_eq!(
         p.log(),
-        failed(
-            "-",
-            "-",
-            "-",
-            "Host registry could not be read: the host registry is not valid"
-        )
+        pass_failed("Host registry could not be read: the host registry is not valid")
     );
     assert!(!w.called("read record"));
     assert!(!w.called("stop 10"));
@@ -1656,10 +1666,11 @@ fn a_registry_that_is_not_valid_fails_the_pass_and_touches_no_holder() {
 }
 
 #[test]
-fn the_box_failing_its_turn_does_not_stop_another_hosts_turn() {
+fn the_first_host_failing_its_turn_does_not_stop_another_hosts_turn() {
     let (w, p) = (World::new(), Place::new());
     write_registry(&p, ALPHA_REGISTRY);
-    // The box's record is untrusted and cannot be removed: its turn ends on that error.
+    // swimcoach's record, the registry's first host's, is untrusted and cannot be removed: its turn
+    // ends on that error.
     *w.record.borrow_mut() = Some(holder(10, ID_A, ALIAS_A));
     *w.remove_fails.borrow_mut() = Some("denied".into());
     write_leases(&p.state, &[project_lease(ID_B, "alpha", ALIAS_B)]);
@@ -1685,7 +1696,7 @@ fn the_box_failing_its_turn_does_not_stop_another_hosts_turn() {
 // A host per project and platform (keeper.md, A host's key and name; Which host a lease is on;
 // The hosts of a pass; D91; E0.12-T03-S05).
 
-/// The box, alpha's `linux/arm64` host and alpha's `windows/amd64` host, all `ready`.
+/// swimcoach's host, alpha's `linux/arm64` host and alpha's `windows/amd64` host, all `ready`.
 const ALPHA_TWO_PLATFORMS: &str = r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"},{"project":"alpha","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-alpha","state":"ready"}]}"#;
 
 /// A ready lease of `project` on `platform`.
@@ -1731,22 +1742,22 @@ fn two_hosts_of_one_project_each_get_a_holder_of_their_own() {
     );
     let log = p.log();
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.len(), 3, "{log}");
-    assert_eq!(lines[0], format!("{NOW_TEXT} idle lease=- alias=- pid=-"));
-    assert!(lines[1].contains(&format!(" started lease={ID_A} ")));
-    assert!(lines[1].ends_with(" host=alpha"), "{log}");
-    assert!(lines[2].contains(&format!(" started lease={ID_B} ")));
-    assert!(lines[2].ends_with(" host=alpha.windows-amd64"), "{log}");
+    assert_eq!(lines.len(), 2, "{log}");
+    assert!(lines[0].contains(&format!(" started lease={ID_A} ")));
+    assert!(lines[0].ends_with(" host=alpha"), "{log}");
+    assert!(lines[1].contains(&format!(" started lease={ID_B} ")));
+    assert!(lines[1].ends_with(" host=alpha.windows-amd64"), "{log}");
     let arm = std::fs::read_to_string(p.state.join("board-holder.alpha.json")).unwrap();
     assert!(!arm.contains("platform"), "{arm}");
     let win =
         std::fs::read_to_string(p.state.join("board-holder.alpha.windows-amd64.json")).unwrap();
     assert!(win.ends_with(",\"platform\":\"windows/amd64\"}\n"), "{win}");
-    assert!(w.record.borrow().is_none(), "Nothing is the box's");
+    assert!(w.record.borrow().is_none(), "Nothing is swimcoach's");
 }
 
 /// keeper.md, Which host a lease is on (pin P13): a lease of another platform with no `ready`
-/// host of its own is on no host, never on the box (H22).
+/// host of its own is on no host, never on another (H22). No host is in the pass, so it logs no line
+/// (D128).
 #[test]
 fn a_lease_of_another_platform_with_no_ready_host_is_on_no_host() {
     let (w, p) = (World::new(), Place::new());
@@ -1757,7 +1768,7 @@ fn a_lease_of_another_platform_with_no_ready_host_is_on_no_host() {
     let r = pass(&w, &p);
     assert_eq!(r.action, Action::Idle);
     assert!(starts(&w).is_empty());
-    assert_eq!(p.log(), format!("{NOW_TEXT} idle lease=- alias=- pid=-\n"));
+    assert_eq!(p.log(), "");
     assert!(
         !p.state
             .join("board-holder.alpha.windows-amd64.json")
@@ -1795,18 +1806,18 @@ fn an_old_record_is_read_as_linux_arm64s_and_is_no_record_of_another_platform() 
     assert_eq!(r.exit_code, 0);
     let log = p.log();
     let lines: Vec<&str> = log.lines().collect();
-    assert_eq!(lines.len(), 3, "{log}");
+    assert_eq!(lines.len(), 2, "{log}");
     assert_eq!(
-        lines[1],
+        lines[0],
         format!("{NOW_TEXT} kept lease={ID_A} alias={ALIAS_A} pid=20 host=alpha")
     );
     // The windows record held no platform, so it was no record: removed, its process left, and a
     // holder started through the lease.
     assert!(
-        lines[2].contains(&format!(" started lease={ID_B} ")),
+        lines[1].contains(&format!(" started lease={ID_B} ")),
         "{log}"
     );
-    assert!(lines[2].ends_with(" host=alpha.windows-amd64"), "{log}");
+    assert!(lines[1].ends_with(" host=alpha.windows-amd64"), "{log}");
     assert!(!w.called("stop 30"));
     assert_eq!(starts(&w), vec![format!("start {ID_B}")]);
 }

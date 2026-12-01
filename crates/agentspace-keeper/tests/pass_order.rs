@@ -17,7 +17,9 @@ use common::*;
 
 #[test]
 fn the_pass_lock_is_taken_first_and_nothing_is_looked_at_before_it() {
+    // swimcoach's host is in the pass by its record, so the pass reads it (D128).
     let h = Harness::new();
+    h.stale(9, ID_A);
     let r = h.pass(NOW);
     assert_eq!(r.exit, 0, "stderr was {:?}", r.stderr);
     let e = h.events();
@@ -205,6 +207,7 @@ fn a_failed_self_check_does_not_rotate() {
 #[test]
 fn a_missing_state_file_is_no_leases_not_an_error() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     assert!(!h.leases_path().exists());
     let r = h.pass(NOW);
     assert_eq!(r.exit, 0);
@@ -214,6 +217,7 @@ fn a_missing_state_file_is_no_leases_not_an_error() {
 #[test]
 fn a_state_file_with_no_leases_is_idle() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.write_leases(vec![]);
     let r = h.pass(NOW);
     assert_eq!(r.exit, 0);
@@ -329,6 +333,7 @@ fn something_at_the_state_file_that_is_not_a_file_is_not_a_missing_file() {
 fn a_byte_order_mark_and_json_whitespace_are_read_through() {
     // Tolerance is the state file's (state.md, Read tolerantly).
     let h = Harness::new();
+    h.stale(9, ID_A);
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(b"\r\n {\r\n \"version\" : 0 ,\r\n \"leases\" : [ ] }\r\n\r\n");
     h.write_leases_raw(&bytes);
@@ -387,6 +392,7 @@ fn now_is_the_pass_time_and_every_line_carries_it() {
 #[test]
 fn without_now_the_pass_time_is_the_current_utc_second_truncated() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.fakes.clock.set_ms(ms_of(2026, 11, 19, 12, 0, 7) + 999);
     let r = h.pass_on_clock();
     assert_eq!(r.exit, 0);

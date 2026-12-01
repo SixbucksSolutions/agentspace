@@ -29,6 +29,7 @@ fn a_ready_lease_expiring_after_the_pass_time_is_ready() {
 #[test]
 fn a_lease_expiring_at_the_pass_time_is_expired() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.start_echo(4242);
     h.write_leases(vec![ready(ID_A, NOW)]);
     let r = h.pass(NOW);
@@ -40,6 +41,7 @@ fn a_lease_expiring_at_the_pass_time_is_expired() {
 #[test]
 fn a_lease_expired_before_the_pass_time_is_not_ready() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.start_echo(4242);
     h.write_leases(vec![ready(ID_A, "2026-11-19T11:59:59Z")]);
     h.pass(NOW);
@@ -88,6 +90,7 @@ fn the_same_file_is_ready_at_one_pass_time_and_not_at_a_later_one() {
 fn only_a_stored_ready_state_counts_whatever_the_expiry() {
     for stored in [pending(ID_A), released(ID_A, LATEST), unsatisfiable(ID_A)] {
         let h = Harness::new();
+        h.stale(9, ID_A);
         h.start_echo(4242);
         h.write_leases(vec![stored.clone()]);
         let r = h.pass(NOW);
@@ -100,6 +103,7 @@ fn only_a_stored_ready_state_counts_whatever_the_expiry() {
 #[test]
 fn no_ready_lease_among_several_is_idle() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.start_echo(4242);
     h.write_leases(vec![
         pending(ID_A),

@@ -38,9 +38,9 @@ use tempfile::TempDir;
 /// An expiry no timeline reaches.
 pub const FAR: &str = "2030-01-01T00:00:00Z";
 
-/// The reason of a start whose holder exited at once, as keeper.md's table gives its start.
-pub const EXITED_AT_ONCE: &str =
-    "The holder could not be started: The holder exited at once; see board-holder-ssh.log.";
+/// The reason of a start whose holder exited at once, as keeper.md's table gives its start, on
+/// swimcoach's host, whose log is `board-holder-ssh.swimcoach.log` (D128).
+pub const EXITED_AT_ONCE: &str = "The holder could not be started: The holder exited at once; see board-holder-ssh.swimcoach.log.";
 
 /// `NOW` plus `secs` seconds, in the form of a log line's time.
 pub fn at(secs: i64) -> String {
@@ -150,7 +150,7 @@ impl World {
         World::build(false)
     }
 
-    fn build(with_box: bool) -> Rc<World> {
+    fn build(with_registry: bool) -> Rc<World> {
         let tmp = tempfile::Builder::new()
             .prefix("agentspace-keeper-watch-")
             .tempdir()
@@ -164,7 +164,7 @@ impl World {
         let state = root.join("state");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&state).unwrap();
-        if with_box {
+        if with_registry {
             common::write_swimcoach_registry(&home);
         }
         let ssh = root.join("ssh-stub");
@@ -815,6 +815,7 @@ pub fn lost(t: i64, lease: &str, pid: u32) -> String {
     )
 }
 
+/// swimcoach's host's `idle`, with its `host=` field (D128).
 pub fn idle(t: i64) -> String {
     common::idle_line(&at(t))
 }
@@ -826,6 +827,12 @@ pub fn skipped(t: i64) -> String {
 /// A pass's own error: `failed lease=- alias=- pid=- reason=<reason>`.
 pub fn failed(t: i64, reason: &str) -> String {
     common::failed_line(&at(t), reason)
+}
+
+/// An error that ends swimcoach's host's turn: `failed lease=- alias=- pid=- host=swimcoach
+/// reason=<reason>` (D128).
+pub fn failed_turn(t: i64, reason: &str) -> String {
+    common::turn_failed_line(&at(t), reason)
 }
 
 /// A failed start of `lease` with no holder.
@@ -840,12 +847,14 @@ pub fn failed_start(t: i64, lease: &str, reason: &str) -> String {
     )
 }
 
+/// swimcoach's host's grace, with its `host=` field (keeper.md, A keeper's own lines; D128).
 pub fn grace(t: i64, secs: u64) -> String {
-    format!("{} grace seconds={secs}\n", at(t))
+    format!("{} grace seconds={secs} host=swimcoach\n", at(t))
 }
 
+/// swimcoach's host's backoff, with its `host=` field (D128).
 pub fn backoff(t: i64, secs: u64) -> String {
-    format!("{} backoff seconds={secs}\n", at(t))
+    format!("{} backoff seconds={secs} host=swimcoach\n", at(t))
 }
 
 pub fn another_keeper(t: i64, pid: Option<u32>) -> String {
