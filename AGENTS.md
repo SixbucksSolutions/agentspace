@@ -318,7 +318,10 @@ host was sized by its lease (D69). **On 2026-11-24 Terry took D73's footprint in
 (2026-11-25, E0.10-T05-S01) a turn's lease is sized by its plan** (D73 to D75), and the architect's
 count by hand ends. **On 2026-11-30 Terry took sizing from measured load in place of D73's
 footprint** (D127: "Yes, all three"; the data is
-[docs/runs/v1.0-host-sizing.md](docs/runs/v1.0-host-sizing.md)).
+[docs/runs/v1.0-host-sizing.md](docs/runs/v1.0-host-sizing.md)). **From #0301's install
+(v1.0-T03, 2026-12-01) a plan is sized by D131's fit F1**, fitted on 18 measured ItineraryWatch
+turns: 0.25 + 0.25n vCPUs and 4.0 + 1.0n GiB for n agents at once. It replaces D73's footprint and
+D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **A host MUST be the latest generation of C, M or R class, and T class MUST NOT be used** (Terry,
   2026-11-30: "I want latest generation of C/M/R class -- T class MUST NOT be used"). This
   widens D123's M class only. The latest generation in us-east-2 on 2026-11-30 is the 9th
@@ -332,9 +335,16 @@ footprint** (D127: "Yes, all three"; the data is
 - **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
-  lead, and picks the smallest size that holds the busiest turn: `s` (`m9g.large`, 2 vCPUs) up to
-  4 agents, `m` (`m9g.xlarge`, 4) up to 8, `l` (`m9g.2xlarge`, 8) up to 16 and `xl`
-  (`m9g.4xlarge`, 16) up to 32 (D65, D73). The lease's `sized_for` names the turn and its agents.
+  lead, and picks the smallest size that holds the busiest turn by F1 (D131): `s` (`m9g.large` on
+  `linux/arm64`, 2 vCPUs, 8 GiB) up to 2 agents, `m` (`m9g.xlarge`, 4) up to 12, `l`
+  (`m9g.2xlarge`, 8) up to 28 and `xl` (`m9g.4xlarge`, 16) up to 32. **A plan of 3 or more agents
+  at once MUST get at least `m`** (D131), since build turns of 3 or 4 agents ran slower on 2 vCPUs.
+  Each size maps to the cheapest latest-generation C, M or R type that meets its floor (option (a));
+  `linux/amd64` uses the `m8a` equivalents. The lease's `sized_for` names the turn and its agents.
+- **`xs`, 2 vCPUs and 4 GiB, is a resident lease's size** (D131): `c9g.large` on `linux/arm64` and
+  `c8a.large` on `linux/amd64`, for a long-lived lease whose sessions build nothing, such as a
+  resident architect's between turns. A plan MUST NOT be sized `xs`, and `windows/amd64` answers it
+  `unsatisfiable` with `unsupported_size`.
 - **The size is asked through the lease, never set by hand for a turn** (D69). The lease resizes the
   host when no ready lease holds it (D66, D68), which stops and starts the instance and keeps the
   disk. A host serving other leases at a smaller size answers `no_capacity`, so those leases are
