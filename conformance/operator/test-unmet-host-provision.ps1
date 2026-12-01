@@ -99,7 +99,8 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
 
   # The steps in order, as one list of calls.
   $want = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
-  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap')
+  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
+  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push')
   $got = Get-HpSequence $calls
   $p = New-HpProblems
   if (($got -join ',') -cne ($want -join ',')) {
@@ -107,8 +108,8 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     while ($i -lt $got.Count -and $i -lt $want.Count -and $got[$i] -ceq $want[$i]) { $i++ }
     $p.Add("The calls differ at call $($i + 1) of $($want.Count) (expected $(if ($i -lt $want.Count) { ConvertTo-ConformanceMasked $want[$i] } else { 'no more calls' }), got $(if ($i -lt $got.Count) { ConvertTo-ConformanceMasked $got[$i] } else { 'none' }); $($got.Count) calls)")
   }
-  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId -Deploy Create)) { $p.Add($m) }
-  Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the start and wait, sync (its copies, its install, its patch wait's three Session Manager calls, its build, its push), the start and wait again, then bootstrap (steps 4 to 7; The patch wait)" $p
+  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpHostId -Deploy Create -Waits 2)) { $p.Add($m) }
+  Write-HpProblems "${sec}: the steps run in order: the existence check, the read of the linux/arm64 image's public parameter (pin L2), the deploy, the instance ID read, the start and wait, sync (its copies, its install, its patch wait's three Session Manager calls, its build, its push), the start and wait again, then bootstrap, then the resync: the start and wait and sync again (steps 4 to 7; The patch wait; D132)" $p
 
   $p = New-HpProblems
   Add-AliasProblems $p $calls $alias
@@ -304,11 +305,11 @@ Invoke-HpInHome -Name "${sec}: provision -Host swimcoach" -NeedsLocalswim -Body 
   if ($r.Stdout -cne "deploy-out`nbootstrap-out`n") { $p.Add('Stdout is not the deploy''s and the bootstrap''s stdout') }
   Write-HpProblems "${sec}: provision -Host swimcoach provisions the box, exit 0, though the project list is not valid (step 1: the list is read only when there is no record; P14)" $p
 
-  $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap')
+  $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push')
   $got = Get-HpSequence $calls
   $p = New-HpProblems
-  if (($got -join ',') -cne ($want -join ',')) { $p.Add("The calls are not the box's own deploy (its existence check first, which finds the stack, so no image is read), the instance ID read, the start, sync with its patch wait, the start and bootstrap: $($got.Count) calls") }
-  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpBoxId -Deploy Update)) { $p.Add($m) }
+  if (($got -join ',') -cne ($want -join ',')) { $p.Add("The calls are not the box's own deploy (its existence check first, which finds the stack, so no image is read), the instance ID read, the start, sync with its patch wait, the start and bootstrap, then the resync's start and sync: $($got.Count) calls") }
+  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpBoxId -Deploy Update -Waits 2)) { $p.Add($m) }
   Add-AliasProblems $p $calls 'agentspace'
   Write-HpProblems "${sec}: for the box the deploy step is the box's own deploy with its existence check, and every ssh and scp names the alias agentspace (provision; step 4; pin L3)" $p
 
