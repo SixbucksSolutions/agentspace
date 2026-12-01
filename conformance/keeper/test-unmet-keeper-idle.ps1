@@ -4,7 +4,8 @@
 #
 # THE IDLE BACKSTOP (v1.0-T03, docs/keeper.md, "The idle backstop": "Terry's input", "A running host's input", "The threshold",
 # "When it runs", "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases I1 to
-# I26 as the architect's ruling R2 scopes them, written by E1.0-T03-S01, card #0297; D130). A keeper reads Terry's input from the
+# I26 as the architect's ruling R2 scopes them, written by E1.0-T03-S01, card #0297; D130; I27 to I29 from the architect's rulings R4, R5 and
+# R6 of v1.0-T03). A keeper reads Terry's input from the
 # laptop's transcripts and from each running host, and when he has typed nothing for -IdleSeconds (7200 by default), and no running
 # turn's cap holds the deadline off, it warns, and no sooner than -IdleWarnSeconds later releases every live lease and runs
 # `down -All -Quiet`. Each result is one line of <state>\idle.log. It checks behavior that a keeper before #0297 does not have, so it is
@@ -12,7 +13,7 @@
 #
 # Each case runs against the program that AGENTSPACE_KEEPER_CMD names (or its default, through the harness) with the keeper's own
 # arguments unchanged: <program> -SshExe <stub> -Watch -IntervalSeconds 1 -MaxPasses <n> -IdleIntervalSeconds 2 -IdleWarnSeconds 2
-# (-IdleWarnSeconds 30 in I3). Each runs with a throwaway USERPROFILE and state folder, and no host registry, so no holder is started and
+# (-IdleWarnSeconds 30 in I3, I28 and I29). Each runs with a throwaway USERPROFILE and state folder, and no host registry, so no holder is started and
 # the keeper's passes do nothing. The three seams, AGENTSPACE_IDLE_OPERATOR_CMD, AGENTSPACE_IDLE_LEASE_CMD and AGENTSPACE_IDLE_SSH_CMD,
 # name the stand-ins idle-operator-stub.cmd, idle-lease-stub.cmd and idle-ssh-stub.cmd, copied into the case's home. Each prints to the
 # stream the real program prints to (the operator's report and stop lines to stderr, the lease CLI's document to stdout, ssh's remote
@@ -53,16 +54,24 @@
 #   I24 -IdleSeconds 5 without -Watch, and -Watch -IdleSeconds 0: the two usage errors, exit 2, nothing logged (I24a and I24b).
 #   I25 Every idle.log line of I2, I3 and I8 matches its pinned form and holds no lease ID, alias or path.
 #   I26 status -All says host p.windows-amd64 is running: idle failed step=host host=p.windows-amd64; no ssh to it; nothing released.
+#   I27 idle.log held open sharing nothing by the case's own handle, input old, a live lease: no release and no down across several
+#       checks (R4: a dropped warning line is no warning, and a keeper that can never write idle.log never acts).
+#   I28 A running turn extends the deadline, a warning is written, then the turn's milestone is removed from <state>\milestones\agentspace.json
+#       so the deadline moves earlier: no release before the warning's acts=, and the act at or after it (R5; W is 30 seconds here).
+#   I29 A warning, every lease then released by hand, a check with no live lease, then a new live lease with the input still old: a second
+#       warning before any act, and no release at the first warning's acts= (R6: a check that finds no live lease forgets the warning).
 # Carded for later (R2): I4, one warning across several checks of one deadline, and I9, a host whose read gives no read-ok line.
 #
-# Controls: a case that shows that nothing happened (I1, I15, I16, I23) is followed by a control, a second keeper over the same fixture
-# changed so that a warning is due, which shows the keeper was checking. A control is named (no plant: control) and proves nothing about a
-# plant; it only stops a case that shows nothing from passing when no check ever ran.
+# Controls: a case that shows that nothing happened (I1, I15, I16, I23, I27) is followed by a control, a second keeper over the same fixture
+# changed so that a warning is due (for I27, with idle.log released by the case's handle), which shows the keeper was checking. A control
+# is named (no plant: control) and proves nothing about a plant; it only stops a case that shows nothing from passing when no check ever ran.
 #
 # Timing: every wait is on what a case checks for, with a deadline, never a fixed sleep. A case that shows that nothing happened lets its
 # keeper end by -MaxPasses, at least three checks (a check is due every 2 seconds). Log times are whole seconds, so a difference of two of
 # them is at least the true gap less one second at most; every lower bound below is therefore asserted against the line's truncated
-# second, which makes it a bound the keeper keeps (the keeper's own clock is only ever later).
+# second, which makes it a bound the keeper keeps (the keeper's own clock is only ever later). The one wait that is not on something the
+# case checks for is I29's: a check that finds no live lease writes no line and starts no program, so nothing shows that one ran, and the
+# case waits 10 seconds, five check intervals, with the keeper still running, before it adds the new lease.
 #
 # Gaps: the parts of keeper.md's rows that no line of this file asserts, each with its reason.
 #   - "Seven arguments": keeper.md, "A running host's input", says ssh receives exactly seven arguments, and lists eight words (three -o
@@ -76,11 +85,13 @@
 #   - "The threshold", the effective threshold's longer window (a running turn's cap past T), and "The milestones copies" other than a copy
 #     that is not JSON (I20): a missing cap, a start with no Z, a folder that cannot be listed and a copy that cannot be read are the crate's
 #     own tests.
-#   - "A check", a lease made after step 1, an act forgetting its warning, a dropped line, and "What a check changes": no host's state, no
-#     exit code. The exit code of each keeper that ends by itself is asserted 0; nothing else of a pass is.
+#   - "A check", a lease made after step 1, an act forgetting its warning (I29 shows the forgetting after a check with no live lease, never
+#     after an act), a warning that lapses when the deadline moves later (R5), and "What a check changes": no host's state, no exit code.
+#     The exit code of each keeper that ends by itself is asserted 0; nothing else of a pass is.
 #   - "Terry's input", the mark's bytes inside a JSON string: I6 holds one line with the escaped copy, which only the mark rule can tell
 #     from a real one. Byte order marks, case of the file extension and links are the crate's own tests.
-#   - "Its log": the five tries of a locked log and the dropped line; the line forms are asserted, the bytes (no BOM, one LF) are not.
+#   - "Its log": the five tries of a locked log, and the dropped line of an acted or a failed line; the line forms are asserted, the bytes
+#     (no BOM, one LF) are not. I27 shows only what a dropped warning line causes, no act.
 #   - Every reason of keeper.md's table that a case does not bring about: leases, an unfound seam program, a missing SystemRoot,
 #     a program that cannot be started, and a panic.
 #
@@ -102,7 +113,7 @@
 #                         `let mut released = 0;`. Releases come before down -All. Results: I2 (down once, after the last release).
 #   ki04-no-warning       check, step 9: `let written = self.log_at(at, &warning_text(last, acts));` becomes `let written = true;`. The
 #                         warning is written. Results: I2 (the first line, the second), I3 (the one line, its form), I5, I6, I17,
-#                         I18, I22 (each: the warning, the acted line after it).
+#                         I18, I22 (each: the warning, the acted line after it), I28 (the first line) and I29 (the three lines in order).
 #   ki06-act-unwarned     check, step 9: after `state.warning = Some(Warning { ... });` the statement `let _ = self.act(&live, last);` is
 #                         added. The act comes no sooner than W after the warning. Results: I2 and I5 (the first release at least W
 #                         after the warning line's second) and I3 (no release, no down).
@@ -149,6 +160,14 @@
 #                         acted_text(last, released, live.len(), 0), live[0]));`. No line carries a lease ID. Results: I25 (both).
 #   ki26-windows-host-read read_hosts: `if host.platform.is_some() {` becomes `if false {`. A running host off linux/arm64 is
 #                         unreadable. Results: I26 (the failed lines; no ssh, no status -Host).
+#   ki27-act-on-dropped-warn  check, step 9: `if written {` becomes `if written || true {`. A warning whose line was dropped is no warning, so a
+#                         keeper that cannot write idle.log never acts (R4 of v1.0-T03). Results: I27 (no release, no down).
+#   ki28-act-before-acts  check, step 10: `if now < deadline.max(warned.acts_ms) {` becomes `if now < deadline {`. The act waits for the
+#                         warning's acts=, a deadline that moved earlier included (R5 of v1.0-T03). Results: I28 (the first release, the
+#                         down and the acted line, each at or after acts=).
+#   ki29-warn-outlives-leases  check, step 3: in the block `if live.is_empty() {`, the statement `state.warning = None;` is removed, so the
+#                         block is `return;` alone. A check that finds no live lease forgets the warning (R6 of v1.0-T03). Results: I29
+#                         (the three lines in order; no release before the second warning's acts=; none at the first's).
 #
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each stopped by a checked PID. The real
@@ -299,11 +318,29 @@ function Write-HumanTranscript([DateTime]$At, [string]$Name = 't1') {
 
 function New-IdleMilestone([string]$Name, [DateTime]$Start, $Cap) { [ordered]@{ name = $Name; start = (Format-IdleTime $Start); cap_hours = $Cap; tickets = @(297) } }
 
-# <state>\milestones\agentspace.json, from the milestones; -Raw writes the text as it is.
-function Write-IdleTurns($Milestones, [string]$Raw) {
+# Writes a file the keeper may be reading, whole: to a name beside it that the keeper never reads, then moved over it. A move that fails
+# (the keeper has the file open at that moment) is tried again, up to 40 times, 50 milliseconds apart.
+function Write-IdleFileAtomic([string]$Path, [string]$Text) {
+  $dst = Assert-ConformancePath -ConformanceHome $runHome -Path $Path
+  $tmp = Assert-ConformancePath -ConformanceHome $runHome -Path "$Path.tmp"
+  [IO.File]::WriteAllText($tmp, $Text, [Text.UTF8Encoding]::new($false))
+  for ($i = 0; $i -lt 40; $i++) {
+    try { [IO.File]::Move($tmp, $dst, $true); return } catch { Start-Sleep -Milliseconds 50 }
+  }
+  throw 'A file could not be replaced whole.'
+}
+
+# <state>\leases.json, from the records, written whole (Write-Leases truncates, and is for a file written before the keeper starts).
+function Set-IdleLeases($Records) {
+  Write-IdleFileAtomic (Join-Path $script:caseHome.StateDir 'leases.json') (([ordered]@{ version = 0; leases = @($Records) } | ConvertTo-Json -Compress -Depth 10) + "`n")
+}
+
+# <state>\milestones\agentspace.json, from the milestones; -Raw writes the text as it is; -Atomic writes it whole over a file the keeper reads.
+function Write-IdleTurns($Milestones, [string]$Raw, [switch]$Atomic) {
   $dir = Join-Path $script:caseHome.StateDir 'milestones'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path $dir) | Out-Null
   $text = if ($PSBoundParameters.ContainsKey('Raw')) { $Raw } else { ([ordered]@{ milestones = @($Milestones) } | ConvertTo-Json -Compress -Depth 6) + "`n" }
+  if ($Atomic) { Write-IdleFileAtomic (Join-Path $dir 'agentspace.json') $text; return }
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $dir 'agentspace.json')), $text, [Text.UTF8Encoding]::new($false))
 }
 
@@ -935,6 +972,112 @@ try {
     $hostCalls = @($calls | Where-Object { $_.Prog -ceq 'ssh' -or ($_.Prog -ceq 'op' -and $_.Args.Count -ge 2 -and $_.Args[1] -ceq '-Host') })
     Add-IdleCheck ($hostCalls.Count -eq 0 -and (Get-CallCount 'ssh-calls.txt' 'ssh') -eq 0) 'No ssh and no status -Host is started for it' -Plants 'ki26-windows-host-read' -Why "Calls for a host: $($hostCalls.Count)."
     Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'Nothing is released or stopped' -NoPlant 'the plant reads the host, which then fails its read, so nothing is released either' -Why "Releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
+    Add-IdleTripwires
+  } }
+
+  # I27. idle.log is held open by the case's own handle, sharing nothing, for the whole run; input 3 hours ago and a live lease. A warning
+  # whose line cannot be written is no warning (R4 of v1.0-T03), so every check tries it again and none acts: no release and no down. The
+  # handle is released by the case itself, never by finding a process. The control runs the same fixture once the file can be written.
+  if (Test-Selected 'I27') { Invoke-IdleCase 'I27' {
+    $base = [DateTime]::UtcNow
+    Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
+    $null = Write-HumanTranscript $base.AddHours(-3)
+    $logPath = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:caseHome.StateDir 'idle.log')
+    $held = [IO.File]::Open($logPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+      $p = Start-IdleKeeper 12
+      $code = Wait-Watch $p 120
+    } finally { $held.Dispose() }
+    Add-IdleExit $code
+    $calls = @(Read-IdleCalls)
+    $texts = @(Get-CallTexts $calls)
+    Add-IdleCheck ((Get-Releases $calls).Count -eq 0) 'No lease is released while idle.log cannot be written: a dropped warning is no warning' -Plants 'ki27-act-on-dropped-warn' -Why "Releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck ((Get-Downs $calls).Count -eq 0) 'down -All is not run while idle.log cannot be written' -Plants 'ki27-act-on-dropped-warn' -Why "downs: $((Get-Downs $calls).Count)."
+    $statusRuns = @($texts | Where-Object { $_ -ceq 'op status -All' }).Count
+    Add-IdleCheck ($statusRuns -ge 3) 'At least three checks ran status -All, so the keeper tried its warning again and again' -NoPlant 'the plant acts after the same status -All runs' -Why "status -All runs: $statusRuns."
+    Add-IdleCheck (@(Read-IdleLog).Count -eq 0) 'No line reached idle.log: the held file took none' -NoPlant 'the plant''s own lines are dropped as well' -Why (Get-IdleLogReason)
+    # The control: the handle is released, and the same keeper warns, so the first run's checks were due to warn.
+    $p2 = Start-IdleKeeper 40 -Tag 'watch2'
+    $seen = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'warning' }).Count -ge 1 } 40 $p2
+    Stop-Watch $p2
+    Add-IdleCheck $seen 'Control: once idle.log can be written the same keeper warns, so its warning was due while the file was held' -NoPlant 'control' -Why (Get-IdleLogReason)
+    Add-IdleTripwires
+  } }
+
+  # I28. Input 3 hours ago, a live lease, and a running turn that ends 25 seconds after the fixture, so the deadline is the turn's end and the
+  # warning (W is 30 seconds) is due at the first check; its acts= is W after the line, later than the turn's end. Once the warning line is
+  # written the case replaces the milestones copy with one that holds only a release milestone, as the reporter's next pass does when the
+  # architect removes the turn: the deadline moves earlier, to 2 hours after the input, long past. The warning stands, and the act waits for its
+  # acts= (R5 of v1.0-T03). The transcript is last written now, so it stays in the window of 3 hours when the turn's longer window ends.
+  if (Test-Selected 'I28') { Invoke-IdleCase 'I28' {
+    $b = Get-WholeNow
+    $inputAt = $b.AddHours(-3)
+    $turnEnd = $b.AddSeconds(25)
+    Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $b.AddHours(8)))
+    $null = Write-IdleTranscript 't1' @(New-IdleLine 'human' $inputAt) ([DateTime]::UtcNow)
+    Write-IdleTurns @((New-IdleMilestone 'v1.0-T03' $turnEnd.AddHours(-3.5) 3.5))
+    $p = Start-IdleKeeper 90 -Warn 30
+    $warned = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'warning' }).Count -ge 1 } 40 $p
+    $removedAt = 0.0
+    if ($warned) {
+      Write-IdleTurns @((New-IdleMilestone 'v1.0' $b.AddHours(-1) 40)) -Atomic
+      $removedAt = Get-LocalSeconds ([DateTime]::UtcNow)
+    }
+    $done = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 70 $p
+    Stop-Watch $p
+    $entries = @(Get-IdleEntries)
+    $calls = @(Read-IdleCalls)
+    $rel = @(Get-Releases @(Read-IdleCalls 'lease-calls.txt' 'cli'))
+    $downs = @(Get-Downs $calls)
+    $w = if ($entries.Count -ge 1) { $entries[0] } else { $null }
+    $isW = $null -ne $w -and $w.Kind -ceq 'warning'
+    Add-IdleCheck ($isW -and $w.Last -ceq (Format-IdleTime $inputAt) -and (ConvertFrom-IdleTime $w.Time) -lt $turnEnd) 'The first line is the idle warning, written while the turn runs, with last= the input''s time' -Plants 'ki04-no-warning' -Why (Get-IdleLogReason)
+    $acts = if ($isW) { ConvertFrom-IdleTime $w.Acts } else { $null }
+    $actsLocal = if ($isW) { Get-LocalSeconds $acts } else { 0.0 }
+    $between = @($calls | Where-Object { $_.Prog -ceq 'op' -and ($_.Args -join ' ') -ceq 'status -All' -and (Get-GapSeconds $_.At $removedAt) -ge 0 -and (Get-GapSeconds $_.At $actsLocal) -lt 0 })
+    Add-IdleCheck ($isW -and $between.Count -ge 1) 'At least one check ran status -All between the turn''s removal and the warning''s acts=, and made no release' -NoPlant 'the plant acts in the first such check, after the same status -All' -Why "Checks between: $($between.Count); a warning was written: $isW."
+    $gap = if ($isW -and $rel.Count -ge 1) { Get-GapSeconds $rel[0].At $actsLocal } else { $null }
+    Add-IdleCheck ($null -ne $gap -and $gap -ge 0) 'The first release is made at or after the warning''s acts= time, though the deadline has passed since the turn''s removal' -Plants 'ki28-act-before-acts' -Why "The gap was $(if ($null -eq $gap) { 'unknown: no warning line or no release' } else { $gap })."
+    $downGap = if ($isW -and $downs.Count -ge 1) { Get-GapSeconds $downs[0].At $actsLocal } else { $null }
+    Add-IdleCheck ($downs.Count -eq 1 -and (Format-Call $downs[0]) -ceq 'op down -All -Quiet' -and $null -ne $downGap -and $downGap -ge 0) 'down -All -Quiet runs once, at or after the warning''s acts= time' -Plants 'ki28-act-before-acts' -Why "downs: $($downs.Count); the gap was $(if ($null -eq $downGap) { 'unknown' } else { $downGap })."
+    $acted = @($entries | Where-Object { $_.Kind -ceq 'acted' })
+    Add-IdleCheck ($isW -and $acted.Count -ge 1 -and $acted[0].Released -eq 1 -and $acted[0].Of -eq 1 -and $acted[0].Down -eq 0 -and (ConvertFrom-IdleTime $acted[0].Time) -ge $acts) 'The idle acted line is written at or after the warning''s acts= time, with released=1 of=1 down=0' -Plants 'ki28-act-before-acts' -Why (Get-IdleLogReason)
+    Add-IdleTripwires
+  } }
+
+  # I29. Input 3 hours ago and a ready lease: a warning (W is 30 seconds). The case then writes every lease as released, as a person's
+  # `lease release` would, and leaves it so for 10 seconds, five check intervals: each of those checks finds no live lease, and forgets the
+  # warning (R6 of v1.0-T03). Then it adds a new ready lease with the input still old. The keeper writes a second warning, and acts no sooner
+  # than that one's acts=; with the first warning kept, it would act at the first one's acts=, which is 10 seconds or more earlier. The
+  # case writes its leases file whole (a move over the file), so that no check reads a half-written one.
+  if (Test-Selected 'I29') { Invoke-IdleCase 'I29' {
+    $b = Get-WholeNow
+    $inputAt = $b.AddHours(-3)
+    $expires = Format-IdleTime $b.AddHours(8)
+    Write-Leases @(New-ReadyRecord 'a' $expires)
+    $null = Write-IdleTranscript 't1' @(New-IdleLine 'human' $inputAt) ([DateTime]::UtcNow)
+    $p = Start-IdleKeeper 160 -Warn 30
+    $warned = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'warning' }).Count -ge 1 } 40 $p
+    if ($warned) {
+      Set-IdleLeases @((New-ReleasedRecord 'a' $expires))
+      $null = Wait-Until { $false } 10 $p
+      Set-IdleLeases @((New-ReleasedRecord 'a' $expires), (New-ReadyRecord 'b' $expires))
+    }
+    $done = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 90 $p
+    Stop-Watch $p
+    $entries = @(Get-IdleEntries)
+    $rel = @(Get-Releases @(Read-IdleCalls 'lease-calls.txt' 'cli'))
+    $ws = @($entries | Where-Object { $_.Kind -ceq 'warning' })
+    $acts1 = if ($ws.Count -ge 1) { Get-LocalSeconds (ConvertFrom-IdleTime $ws[0].Acts) } else { $null }
+    $acts2 = if ($ws.Count -ge 2) { Get-LocalSeconds (ConvertFrom-IdleTime $ws[1].Acts) } else { $null }
+    Add-IdleCheck ((@($entries | ForEach-Object { $_.Kind }) -join ',') -ceq 'warning,warning,acted') 'idle.log holds, in order, the idle warning, a second idle warning for the new lease, and the idle acted line' -Plants 'ki04-no-warning', 'ki29-warn-outlives-leases' -Why (Get-IdleLogReason)
+    $gap2 = if ($null -ne $acts2 -and $rel.Count -ge 1) { Get-GapSeconds $rel[0].At $acts2 } else { $null }
+    Add-IdleCheck ($null -ne $gap2 -and $gap2 -ge 0) 'No lease is released before the second warning''s acts= time' -Plants 'ki29-warn-outlives-leases' -Why "The gap was $(if ($null -eq $gap2) { 'unknown: no second warning or no release' } else { $gap2 })."
+    $near = @($rel | Where-Object { $null -ne $acts1 -and (Get-GapSeconds $_.At $acts1) -ge 0 -and (Get-GapSeconds $_.At $acts1) -lt 6 })
+    Add-IdleCheck ($null -ne $acts1 -and $rel.Count -ge 1 -and $near.Count -eq 0) 'No lease is released at the first warning''s acts= time: none in the 6 seconds after it' -Plants 'ki29-warn-outlives-leases' -Why "Releases: $($rel.Count); releases in those 6 seconds: $($near.Count)."
+    Add-IdleCheck ((($rel | ForEach-Object { Format-Call $_ }) -join '|') -ceq "cli lease release $(Get-TestId 'b')") 'Only the new lease is released, once: the lease released by hand is not live' -NoPlant 'the plant releases the same lease, sooner' -Why "Release calls: $($rel.Count)."
+    $acted = @($entries | Where-Object { $_.Kind -ceq 'acted' })
+    Add-IdleCheck ($acted.Count -eq 1 -and $acted[0].Released -eq 1 -and $acted[0].Of -eq 1 -and $acted[0].Down -eq 0) 'The idle acted line says released=1 of=1 down=0' -NoPlant 'the plant writes the same line, sooner' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 } finally {
