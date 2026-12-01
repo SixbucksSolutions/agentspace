@@ -6177,6 +6177,21 @@ driver.md's `SIZES` signature (D71, D101). RFC 2119 keywords; the capitals are l
   its own. A plan is never sized `xs`. It is additive to contract v2 (`size` is a pattern).
   `SIZES` becomes `[&str; 5]`, `xs` first.
 
+### D132. A new host provisions at the default: a 20 GiB root, and swap only after the bootstrap
+
+**Decided, Terry, 2026-12-01 ("Yes, in v1.0")**, on the architect's recommendation, after the
+keeper found swimcoach's new host unable to finish provisioning. It changes D127 part 3's swap
+step and the template's root default (D44, D46). RFC 2119 keywords; the capitals are load-bearing.
+- **The defect:** a new host's first sync made the 2 GiB swap file (#0302) while the 8 GiB root was
+  still under 80% with it, and the toolchain bootstrap then filled the disk during Rust's install.
+- **The template's default root becomes 20 GiB**, what every running host has been grown to,
+  about $1 a month more a host (D54's rate). A stack update MUST keep an existing host's own size,
+  never shrink or fail on a larger one.
+- **The swap file MUST NOT be made before the host's toolchain bootstrap has finished**; the sync
+  after the bootstrap makes it, and the 80% rule stands.
+- **Laid out in v1.0 as T05's second story, #0303 E1.0-T05-S02**, moved from Backlog as itself,
+  beside #0308, on the laptop after T03. The `v1.0` milestone's cap goes from 37 to 39 hours.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
