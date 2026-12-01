@@ -40,12 +40,19 @@ plants of target\\runs\\linux\\plants it is meant to fail on.
 The swap file step (E1.0-T01-S03, #0302; D127, part 3; the architect's pins 1 to 11 and ruling R3)
 is tested by the classes from SwapBase on. Its seam is AGENTSPACE_INSTALL_ONLY=swap, which runs that
 step alone and exits 0 whatever it did, and AGENTSPACE_SWAP_ROOT, a folder put before the step's
-four paths. The swap programs it starts (df, fallocate, mkswap, swapon, swapoff, timeout, systemctl
+five paths, the bootstrap's marker among them (D132). The swap programs it starts (df, fallocate, mkswap, swapon, swapoff, timeout, systemctl
 and sysctl) are stand-ins first on PATH, each recording its call to the stand-in folder's `calls`
 file and refusing any path outside the swap root; stat, chmod, rm, cmp and install are the real ones
 on the throwaway tree, apart from a stat stand-in that answers 0 for an owner where R3's A2 needs a
 file root owns. The swap classes skip as root. Each case names, in a comment, the plants of the
 story's S- table that it is meant to fail on.
+
+The bootstrap's marker (E1.0-T05-S02, #0303; D132's pins P3 and P4) is tested by SwapBeforeBootstrap,
+which runs the swap step with no /var/lib/agentspace/bootstrapped under the swap root, and by
+BootstrapMarker, text checks of box/bootstrap.sh. SwapBase puts the marker in every case unless the
+case removes it. Each of their cases names, in a comment, the plant of the story's ds table it MUST
+fail on, as `(plant <id>-<name>)`, the form scripts\\plant-verdict.ps1 reads once
+conformance/new-host/plants/tag-results.ps1 has put the tag on the case's result line.
 """
 
 import json
@@ -1544,7 +1551,7 @@ class CloudWatchScript(unittest.TestCase):
 # The swap file step (E1.0-T01-S03, #0302; D127, part 3). Every expected value below is written from
 # the architect's pins 1 to 11 and ruling R3 and from operator.md ("What sync installs"), never from
 # the script's code. The step is driven as a subprocess under AGENTSPACE_INSTALL_ONLY=swap and
-# AGENTSPACE_SWAP_ROOT, which puts a throwaway folder before the step's four paths. The classes that
+# AGENTSPACE_SWAP_ROOT, which puts a throwaway folder before the step's five paths. The classes that
 # run it skip as root, as WithNoSeam does: no case touches the host's real swap, disk or /etc, and
 # every stand-in that takes a path refuses one outside the case's folder.
 
@@ -1837,8 +1844,22 @@ class SwapBase(unittest.TestCase):
         with open(self.proc, "w") as fh:
             fh.write(SW_PROC_HEADER)
         self.set_df(4 * GIB, 16 * GIB)
+        # The bootstrap's marker (D132), there by default: a host whose bootstrap has finished.
+        self.marker = os.path.join(self.sroot, "var", "lib", "agentspace", "bootstrapped")
+        self.put_marker()
 
     # Scenario helpers.
+    def put_marker(self):
+        """Writes the bootstrap's marker as box/bootstrap.sh does: an empty file, mode 0644."""
+        os.makedirs(os.path.dirname(self.marker), exist_ok=True)
+        with open(self.marker, "w"):
+            pass
+        os.chmod(self.marker, 0o644)
+
+    def no_marker(self):
+        """Removes the bootstrap's marker: a host whose toolchain bootstrap has not finished."""
+        os.remove(self.marker)
+
     def put_program(self, name, text):
         p = os.path.join(self.stubs, name)
         with open(p, "w") as fh:
@@ -2023,8 +2044,8 @@ class SwapFresh(SwapBase):
         self.step()
         self.assertTrue(os.path.exists(os.path.join(self.stubs, "swap-enabled")))
 
-    def test_the_tree_holds_the_four_files_and_nothing_else(self):
-        # Plants: S-NONE, S-ROOT.
+    def test_the_tree_holds_the_five_files_and_nothing_else(self):
+        # Plants: S-NONE, S-ROOT. The fifth is the bootstrap's marker the case put (D132).
         self.step()
         found = sorted(os.path.relpath(os.path.join(d, f), self.root)
                        for d, _, files in os.walk(self.root) for f in files
@@ -2036,7 +2057,8 @@ class SwapFresh(SwapBase):
             os.path.join("sroot", "swapfile"),
             os.path.join("sroot", "proc", "swaps"),
             os.path.join("sroot", "etc", "systemd", "system", "swapfile.swap"),
-            os.path.join("sroot", "etc", "sysctl.d", "60-agentspace-swap.conf")]))
+            os.path.join("sroot", "etc", "sysctl.d", "60-agentspace-swap.conf"),
+            os.path.join("sroot", "var", "lib", "agentspace", "bootstrapped")]))
 
 class SwapAlreadyThere(SwapBase):
     """The file listed at 2147483648 bytes and mode 0600, the unit as shipped and enabled, the
@@ -2709,6 +2731,106 @@ class SwapSeam(SwapBase):
         code, out, err = self.run_step()
         self.assertEqual((code, out.splitlines(), err), (0, [sw_installed("made")], ""))
 
+
+SW_MARKER_NAME = "/var/lib/agentspace/bootstrapped"
+SW_NOT_BOOTSTRAPPED = ("the toolchain bootstrap has not finished on this host (no %s), so nothing "
+                       "was made" % SW_MARKER_NAME)
+
+
+class SwapBeforeBootstrap(SwapBase):
+    """D132, pins P3 and P4: with no /var/lib/agentspace/bootstrapped, the step makes and replaces
+    nothing, and warns once; what needs no making (the readings, the refusals, "already there" and
+    "settings applied") is as it was. Written from the pins, never from the script's code."""
+
+    def test_no_marker_starts_only_the_readings(self):
+        # (plant ds04-wait-removed) The gate is the making's first act, so no df is read.
+        self.no_marker()
+        self.step()
+        self.assertEqual(self.calls(), SW_READINGS)
+
+    def test_no_marker_warns_once_on_stderr(self):
+        # (plants ds04-wait-removed, ds07-wait-stdout)
+        self.no_marker()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err.splitlines()),
+                         ([], [sw_warning(SW_NOT_BOOTSTRAPPED)]))
+
+    def test_no_marker_writes_nothing(self):
+        # (plant ds04-wait-removed)
+        self.no_marker()
+        self.age_files()
+        before = self.snapshot()
+        self.step()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_no_marker_leaves_an_unlisted_root_file(self):
+        # (plants ds04-wait-removed, ds06-wait-after-rm) A root-owned file not on as swap would be
+        # removed before df on a host whose bootstrap has finished; here it MUST be left whole.
+        self.stat_standin()
+        self.put_swapfile(size=GIB, listed=False, stale=True)
+        self.no_marker()
+        before = self.file_state()
+        self.step()
+        self.assertEqual(self.file_state(), before)
+
+    def test_no_marker_replaces_no_listed_file_of_another_size(self):
+        # (plant ds04-wait-removed) No swapoff, no rm, and the 1 GiB file stays listed.
+        self.put_swapfile(size=GIB)
+        self.no_marker()
+        before = self.file_state()
+        self.step()
+        self.assertEqual((self.calls(), self.file_state(), self.proc_lines()),
+                         (SW_READINGS, before, [self.swapfile + "\tfile\t2097148\t0\t-2"]))
+
+    def file_state(self):
+        """The swap file's inode, size and first 6 bytes, or None when there is no file: a case
+        that compares it never throws on a file a plant removed."""
+        try:
+            st = os.lstat(self.swapfile)
+            with open(self.swapfile, "rb") as fh:
+                head = fh.read(6)
+        except FileNotFoundError:
+            return None
+        return (st.st_ino, st.st_size, head)
+
+    def test_no_marker_with_swap_as_pinned_says_already_there(self):
+        # (plant ds05-wait-always)
+        self.already_there()
+        self.no_marker()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([sw_installed("already there")], ""))
+
+    def test_no_marker_puts_a_listed_files_settings_right(self):
+        # (plant ds05-wait-always) A 0644 file at the pin is chmodded in place, as with the marker.
+        self.already_there()
+        os.chmod(self.swapfile, 0o644)
+        self.no_marker()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err, stat.S_IMODE(os.stat(self.swapfile).st_mode)),
+                         ([sw_installed("settings applied")], "", 0o600))
+
+    def test_a_folder_at_the_marker_is_not_the_marker(self):
+        # (plants ds04-wait-removed, ds08-marker-e) The marker is a regular file; a folder of its
+        # name is not one.
+        self.no_marker()
+        os.mkdir(self.marker)
+        out, err = self.step()
+        self.assertEqual((out, err.splitlines(), self.calls()),
+                         ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], SW_READINGS))
+
+    def test_the_marker_lets_the_next_run_make_it(self):
+        # (plant ds04-wait-removed) The run before the bootstrap warns; the one after it makes the
+        # file, as provision's resync does (D132).
+        self.no_marker()
+        first_out, first_err = self.step()
+        self.put_marker()
+        self.forget_calls()
+        out, err = self.step()
+        self.assertEqual((first_out, first_err.splitlines(), out.splitlines(), err, self.calls()),
+                         ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], [sw_installed("made")], "",
+                          self.fresh_calls()))
+
+
 def swap_bytes_in(text):
     """install.sh's swap_bytes, which MUST be assigned exactly once."""
     found = re.findall(r"^swap_bytes=(.*)$", text, re.M)
@@ -2888,6 +3010,90 @@ class SwapScript(unittest.TestCase):
             [w in flat for w in ("AGENTSPACE_SWAP_ROOT and AGENTSPACE_INSTALL_ONLY are for "
                                  "box/tests alone (D63)", "AGENTSPACE_INSTALL_ONLY=swap")],
             [True, True])
+
+
+# The bootstrap's marker (D132, pin P3), written from the pin, never from box/bootstrap.sh's text.
+BOOTSTRAP_SH = os.path.join(REPO, "box", "bootstrap.sh")
+MARKER_COMMAND = "sudo install -D -m 0644 /dev/null " + SW_MARKER_NAME
+
+
+def bootstrap_text():
+    with open(BOOTSTRAP_SH, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def shell_commands(text):
+    """Each line of `text` that is neither blank nor a comment, stripped, in order."""
+    return [ln.strip() for ln in text.split("\n")
+            if ln.strip() and not ln.strip().startswith("#")]
+
+
+def marker_last_problem(text):
+    """None when the bootstrap's last command is the marker's, exactly as pinned; else why not."""
+    found = shell_commands(text)
+    if not found:
+        return "The bootstrap has no command"
+    if found[-1] != MARKER_COMMAND:
+        return "The bootstrap's last command is %r, not the marker's" % found[-1]
+    return None
+
+
+def marker_written_problem(text):
+    """None when the bootstrap holds the marker's command once, exactly as pinned; else why not."""
+    n = shell_commands(text).count(MARKER_COMMAND)
+    if n != 1:
+        return "The bootstrap holds the marker's command %d times, not once" % n
+    return None
+
+
+def marker_path_problem(bootstrap, install):
+    """None when install.sh's swap_marker_name, assigned once, is the path the bootstrap's last
+    command writes and the pinned path; else why not."""
+    names = re.findall(r"^swap_marker_name=(.*)$", install, re.M)
+    if len(names) != 1:
+        return "install.sh assigns swap_marker_name %d times, not once" % len(names)
+    found = shell_commands(bootstrap)
+    written = found[-1].split()[-1] if found else ""
+    if names[0] != written:
+        return "install.sh reads %s and the bootstrap writes %s" % (names[0], written)
+    if names[0] != SW_MARKER_NAME:
+        return "The marker is %s, not %s" % (names[0], SW_MARKER_NAME)
+    return None
+
+
+# Planted bootstraps, each a fault a check below MUST refuse.
+PLANTED_EARLY = ("set -euo pipefail\n" + MARKER_COMMAND + "\n"
+                 "echo \"== Rust\"\nrustup default stable\n# The end.\n\ndf -h /\n")
+PLANTED_NO_SUDO = ("set -euo pipefail\ndf -h /\n"
+                   "install -D -m 0644 /dev/null " + SW_MARKER_NAME + "\n")
+PLANTED_OTHER_PATH = ("set -euo pipefail\ndf -h /\n"
+                      "sudo install -D -m 0644 /dev/null /var/lib/agentspace/done\n")
+
+
+class BootstrapMarker(unittest.TestCase):
+    """box/bootstrap.sh's last act writes the marker install.sh's swap step reads (D132, pin P3).
+    Each check is proven first on a planted text that it MUST refuse, with its reason."""
+
+    def test_the_marker_is_the_bootstraps_last_command(self):
+        # (plants ds09-marker-early, ds10-marker-path, ds11-marker-nosudo)
+        self.assertEqual(
+            (marker_last_problem(PLANTED_EARLY), marker_last_problem(bootstrap_text())),
+            ("The bootstrap's last command is 'df -h /', not the marker's", None))
+
+    def test_the_marker_is_written_exactly_as_pinned(self):
+        # (plants ds10-marker-path, ds11-marker-nosudo)
+        self.assertEqual(
+            (marker_written_problem(PLANTED_NO_SUDO), marker_written_problem(bootstrap_text())),
+            ("The bootstrap holds the marker's command 0 times, not once", None))
+
+    def test_install_sh_reads_the_path_the_bootstrap_writes(self):
+        # (plants ds09-marker-early, ds10-marker-path) The path is the last command's last word, so
+        # a marker that is not last names no path here.
+        self.assertEqual(
+            (marker_path_problem(PLANTED_OTHER_PATH, script_text()),
+             marker_path_problem(bootstrap_text(), script_text())),
+            ("install.sh reads %s and the bootstrap writes /var/lib/agentspace/done"
+             % SW_MARKER_NAME, None))
 
 
 if __name__ == "__main__":

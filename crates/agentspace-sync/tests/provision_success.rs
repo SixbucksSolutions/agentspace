@@ -200,6 +200,7 @@ fn success_case(kind: Kind) {
                 "start done",
                 "sync done",
                 "bootstrap done",
+                "resync done",
                 "record done",
                 "place done",
                 "run done",
@@ -220,10 +221,10 @@ fn success_case(kind: Kind) {
         let lines = rig.own_log_lines(PROJECT);
         let placed = parse_utc(&success).unwrap_or(0);
         rig.check(
-            placed >= lines[6].time && placed <= lines[7].time,
+            placed >= lines[7].time && placed <= lines[8].time,
             &format!(
                 "last_success_at MUST be written after `place done` and before `run done`: the success {success}, place done at {}, run done at {}",
-                lines[6].time, lines[7].time
+                lines[7].time, lines[8].time
             ),
         );
         rig.check(

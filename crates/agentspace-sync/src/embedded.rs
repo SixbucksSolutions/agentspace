@@ -210,9 +210,10 @@ mod tests {
         assert!(text.contains("  HasCaPublicKey: !Not [!Equals [!Ref CaPublicKey, \"\"]]\n"));
     }
 
-    /// `HostOs` and `RootVolumeGiB` default to `linux` and `8` (D44, D94; pin P15), and neither
-    /// `ImageId` nor `HostName` has a default, since `deploy` passes the platform's image and the
-    /// stack's name whenever it creates a stack (D111, D128).
+    /// `HostOs` and `RootVolumeGiB` default to `linux` and `20` (D44, D94; pin P15; D132), with
+    /// `RootVolumeGiB`'s minimum still `8`, and neither `ImageId` nor `HostName` has a default, since
+    /// `deploy` passes the platform's image and the stack's name whenever it creates a stack (D111,
+    /// D128). (plants ds01-default-8, ds02-min-20)
     #[test]
     fn the_new_parameters_default_and_neither_image_nor_host_name_has_one() {
         let text = template();
@@ -220,7 +221,7 @@ mod tests {
             "  HostOs:\n    Type: String\n    Default: linux\n    AllowedValues: [linux, windows]\n"
         ));
         assert!(
-            text.contains("  RootVolumeGiB:\n    Type: Number\n    Default: 8\n    MinValue: 8\n")
+            text.contains("  RootVolumeGiB:\n    Type: Number\n    Default: 20\n    MinValue: 8\n")
         );
         assert!(text.contains("  ImageId:\n    Type: AWS::EC2::Image::Id\n    Description: >-\n"));
         let image = &text[text.find("  ImageId:\n").unwrap()..];

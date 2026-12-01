@@ -5,8 +5,9 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, the record made `ready`,
-//!   `place_pending`, and the sign-in line. The first failure among steps 4 to 7 ends the run.
+//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, `resync` (a second `sync`,
+//!   quiet, D132), the record made `ready`, `place_pending`, and the sign-in line. The first failure
+//!   among steps 4 to 7 ends the run; a failed `resync` is logged and ends nothing.
 //! - **A run MUST NOT take a `ready` record out of `ready`** (D48; P3): on such a record step 3
 //!   writes `last_attempt_at` alone, removing `last_success_at`, a failure writes nothing, and step
 //!   8 writes only an `instance_id` that differs. `creating` and `failed` are for a host that was
@@ -40,11 +41,30 @@ use std::time::Duration;
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
 use agentspace_hosts::{Host, HostKey, HostState, RunLock};
-use agentspace_operator_api::{Aws, Context, Failure, Remote, Say};
+use agentspace_operator_api::{Aws, CallerLine, Context, Failure, Mode, Remote, Say};
 
 use crate::deploy::{self, full_home, read_hosts};
 use crate::patch_wait::PatchOutcome;
 use crate::{Seams, step_failed};
+
+/// The resync's [`Say`] (D132; Q1's ruling): the run's own, with every progress line and every
+/// warning suppressed, as `-Quiet` suppresses them, so the second `sync` repeats none of the
+/// first's lines. Its mode and its detail are the run's.
+struct Quieted<'a>(&'a dyn Say);
+
+impl Say for Quieted<'_> {
+    fn mode(&self) -> Mode {
+        self.0.mode()
+    }
+
+    fn progress(&self, _person: &str, _caller: Option<CallerLine>) {}
+
+    fn warning(&self, _person: &str) {}
+
+    fn detail(&self, text: &str) {
+        self.0.detail(text);
+    }
+}
 
 /// Step 10's line, the run's last, exactly (operator.md, provision, step 10; pin P20).
 pub(crate) const SIGN_IN_LINE: &str = "Sign in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README.";
@@ -776,6 +796,16 @@ pub(crate) fn run_keyed(
     crate::bootstrap_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
         .map_err(|f| fail("bootstrap", f))?;
     log.line("bootstrap", "done", None);
+
+    // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
+    // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's
+    // marker is there, makes the swap file on a new host. Its failure is logged as `resync failed`
+    // and changes nothing else: the host is usable, step 8 still records it `ready`, the run's exit
+    // code is what it would have been, and the next `sync` makes the file.
+    match crate::syncing::sync_key(ctx, ca_env, key, &Quieted(say), aws, remote, seams) {
+        Ok(_) => log.line("resync", "done", None),
+        Err(f) => log.failed("resync", &f),
+    }
 
     // Step 8.
     record_ready_for(&home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;

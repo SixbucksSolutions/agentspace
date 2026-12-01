@@ -220,26 +220,31 @@ fn update_case(status: &'static str, state: &'static str) {
     });
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_create_complete_stack_is_updated_with_no_parameter() {
     update_case("CREATE_COMPLETE", "ready");
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn an_update_complete_stack_is_updated_with_no_parameter() {
     update_case("UPDATE_COMPLETE", "creating");
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn an_update_rollback_complete_stack_is_updated_with_no_parameter() {
     update_case("UPDATE_ROLLBACK_COMPLETE", "ready");
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn an_import_complete_stack_is_updated_with_no_parameter() {
     update_case("IMPORT_COMPLETE", "failed");
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn an_import_rollback_complete_stack_is_updated_with_no_parameter() {
     update_case("IMPORT_ROLLBACK_COMPLETE", "ready");

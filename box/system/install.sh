@@ -9,8 +9,9 @@
 # in place of /etc/environment, its temporary file made beside it. AGENTSPACE_CLOUDWATCH_RECORD
 # names the file the CloudWatch agent step records its applied config in, in place of
 # /etc/agentspace/cloudwatch-agent.json. AGENTSPACE_SWAP_ROOT names a folder the swap step puts
-# before each of its four paths, /swapfile, /proc/swaps, /etc/systemd/system/swapfile.swap and
-# /etc/sysctl.d/60-agentspace-swap.conf (D127). AGENTSPACE_INSTALL_ONLY=environment runs the PATH
+# before each of its five paths, /swapfile, /proc/swaps, /etc/systemd/system/swapfile.swap,
+# /etc/sysctl.d/60-agentspace-swap.conf (D127), and the bootstrap's marker,
+# /var/lib/agentspace/bootstrapped (D132). AGENTSPACE_INSTALL_ONLY=environment runs the PATH
 # step alone, its checks and its Installed: line included, and exits with its status;
 # AGENTSPACE_INSTALL_ONLY=cloudwatch runs the CloudWatch agent step alone, its line or its warning
 # included, and exits 0 whatever the step did (D121, C-FAIL); AGENTSPACE_INSTALL_ONLY=swap runs the
@@ -318,6 +319,12 @@ cloudwatch_step() {
 #   file of another size is turned off and removed first. An unlisted file is not swap: it is
 #   removed before df is read, but only when root owns it; any other is left with a warning.
 #   Another swap area is never touched.
+# - The file MUST NOT be made or replaced before the host's toolchain bootstrap has finished (D132):
+#   with no regular file at /var/lib/agentspace/bootstrapped, which box/bootstrap.sh writes as its
+#   last act, a making or replacing stops before its first command (the unlisted file's rm, df,
+#   swapoff, fallocate and every write), with one warning. The readings, the refusals of a path that
+#   is not a regular file or is another user's, "already there" and "settings applied" come before
+#   that check and need no marker. provision's resync, after its bootstrap, makes the file.
 # - fallocate, mkswap and swapoff MUST be limited by timeout -k 10 60; swapon is not. A file that
 #   fallocate, chmod, mkswap or swapon failed on is removed, so nothing half-made is left, and the
 #   unit is written and enabled only after swapon succeeds.
@@ -329,10 +336,12 @@ swap_file=$swap_root/swapfile
 swap_proc=$swap_root/proc/swaps
 swap_unit_file=$swap_root/etc/systemd/system/swapfile.swap
 swap_conf_file=$swap_root/etc/sysctl.d/60-agentspace-swap.conf
+swap_marker=$swap_root/var/lib/agentspace/bootstrapped
 # The messages name each path as operator.md gives it, whatever folder the seam names.
 swap_file_name=/swapfile
 swap_unit_file_name=/etc/systemd/system/swapfile.swap
 swap_conf_file_name=/etc/sysctl.d/60-agentspace-swap.conf
+swap_marker_name=/var/lib/agentspace/bootstrapped
 swap_unit=swapfile.swap
 
 swap_warn() {
@@ -428,6 +437,11 @@ install_swap() {
       fi
     fi
   else
+    # D132: nothing is made or replaced before the toolchain bootstrap has finished.
+    if [ ! -f "$swap_marker" ]; then
+      swap_warn "the toolchain bootstrap has not finished on this host (no $swap_marker_name), so nothing was made"
+      return 1
+    fi
     if [ "$listed" = yes ] && [ "$present" = yes ]; then
       state=replaced
       credit=$size

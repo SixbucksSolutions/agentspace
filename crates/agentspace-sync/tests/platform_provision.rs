@@ -325,8 +325,8 @@ fn a_new_linux_amd64_hosts_run_makes_its_own_record_folder_log_and_stack() {
         let names: Vec<String> = rig.own_log_names(&host);
         rig.same_list(
             "The run's own lines, in the host's log",
-            &names[..6],
-            &svec(&["run begun", "deploy done", "start done", "sync done", "bootstrap done", "record done"]),
+            &names[..7],
+            &svec(&["run begun", "deploy done", "start done", "sync done", "bootstrap done", "resync done", "record done"]),
         );
         rig.check(
             names.last().map(String::as_str) == Some("run done"),
@@ -346,9 +346,16 @@ fn a_new_linux_amd64_hosts_run_makes_its_own_record_folder_log_and_stack() {
                 "Every ssh and scp of the run MUST name the host's alias",
             );
         }
+        // The bootstrap's ssh is the last that runs `bash -s`: the resync after it (D132) runs none.
+        let bootstrap = log
+            .calls("ssh")
+            .iter()
+            .rev()
+            .find(|c| c.args.last().is_some_and(|a| a.contains("bash -s")))
+            .map(|c| c.n);
         rig.check(
-            rig.captured_stdin("ssh", log.calls("ssh").len() as u32) == Some(std::fs::read(repo_root().join("box").join("bootstrap.sh")).unwrap()),
-            "The run's last ssh is the Linux bootstrap, on its stdin",
+            bootstrap.and_then(|n| rig.captured_stdin("ssh", n)) == Some(std::fs::read(repo_root().join("box").join("bootstrap.sh")).unwrap()),
+            "The run's bootstrap ssh takes the Linux bootstrap on its stdin",
         );
         // The last line of the run: the Linux procedure's, byte for byte.
         let events = say.events.borrow();

@@ -311,26 +311,31 @@ fn updates(platform: &'static str, instance_type: Option<&'static str>) {
     });
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_linux_amd64_update_passes_no_image_and_makes_no_ssm_call() {
     updates(AMD64, None);
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_windows_update_passes_no_image_volume_or_os() {
     updates(WINDOWS, None);
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_linux_amd64_update_given_a_type_passes_that_type_alone() {
     updates(AMD64, Some("m8a.2xlarge"));
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_windows_update_given_a_type_passes_that_type_alone() {
     updates(WINDOWS, Some("m8a.2xlarge"));
 }
 
+/// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_linux_arm64_update_is_as_before_v0_12() {
     updates(ARM64, None);

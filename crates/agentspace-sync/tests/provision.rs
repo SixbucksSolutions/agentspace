@@ -53,23 +53,25 @@ fn run_messages(say: &RecSay, project: &str) -> Vec<String> {
         .collect()
 }
 
-/// Checks the run's own lines: the six steps in order, `place` either way, then `run done`.
+/// Checks the run's own lines: the seven steps in order, `resync` after `bootstrap` and before
+/// `record` (D132), `place` either way, then `run done`.
 fn check_own_lines(rig: &Rig, project: &str) -> Vec<LogLine> {
     let lines = rig.own_log_lines(project);
     let names: Vec<String> = lines.iter().map(LogLine::name).collect();
     rig.check(
-        names.len() == 8
-            && names[..6]
+        names.len() == 9
+            && names[..7]
                 == svec(&[
                     "run begun",
                     "deploy done",
                     "start done",
                     "sync done",
                     "bootstrap done",
+                    "resync done",
                     "record done",
                 ])[..]
-            && (names[6] == "place done" || names[6] == "place failed")
-            && names[7] == "run done",
+            && (names[7] == "place done" || names[7] == "place failed")
+            && names[8] == "run done",
         &format!(
             "A run's own lines MUST be run begun, then done for each step it reached in order, then run done; they were {names:?}"
         ),
@@ -121,6 +123,7 @@ fn the_log_holds_the_runs_own_lines_alone_and_the_programs_output_goes_to_its_st
         );
     }
 }
+/// Every step in order, `resync` among them (D132). (plant ds12-no-resync)
 #[test]
 fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order() {
     let rig = prov_rig(Kind::NoRecord);
@@ -229,11 +232,11 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
 
         // Step 9 either placed the leases or failed, with the warning and the leases pending.
         let place = rig.own_log_lines(PROJECT);
-        let failed = place[6].outcome == "failed";
+        let failed = place.get(7).is_some_and(|l| l.outcome == "failed");
         let warnings = say.warnings();
         if failed {
             // The reason's own last period is the warning's `;` position, as the spec's text reads.
-            let reason = place[6].reason.clone().unwrap_or_default();
+            let reason = place[7].reason.clone().unwrap_or_default();
             let reason = reason.trim_end_matches('.').to_string();
             rig.check(
                 warnings.len() == 1
@@ -254,6 +257,8 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
     );
 }
 
+/// A resize or any run on a `ready` host runs every step, `resync` among them (D132).
+/// (plant ds12-no-resync)
 #[test]
 fn a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throughout() {
     let rig = prov_rig(Kind::Ready);
@@ -306,6 +311,98 @@ fn a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throug
             "The run's messages",
             &run_messages(&say, PROJECT),
             &expected_messages(PROJECT, ID2, false),
+        );
+    });
+}
+
+/// What each ssh of a run is, in order: `install` for one that runs the staged install, `bootstrap`
+/// for the bootstrap's `bash -s`, and `other` for the rest, with its call number.
+fn ssh_kinds(log: &Log) -> Vec<(u32, &'static str)> {
+    log.calls("ssh")
+        .iter()
+        .map(|c| {
+            let kind = if c.args.iter().any(|a| a.contains("install.sh")) {
+                "install"
+            } else if c.args.last().is_some_and(|a| a.contains("bash -s")) {
+                "bootstrap"
+            } else {
+                "other"
+            };
+            (c.n, kind)
+        })
+        .collect()
+}
+
+/// D132, Q1's ruling: after its bootstrap the run syncs again, so the swap step finds the
+/// bootstrap's marker and makes the swap file, and step 8 records the host `ready` only after that
+/// second install: a new host's record is still `creating` while it runs. The resync is quiet, so
+/// none of the first sync's lines is printed twice. (plant ds12-no-resync)
+#[test]
+fn a_run_resyncs_after_its_bootstrap_and_before_its_record() {
+    let rig = prov_rig(Kind::NoRecord);
+    rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
+        let log = rig.log();
+        let kinds = ssh_kinds(&log);
+        let order: Vec<String> = kinds
+            .iter()
+            .filter(|(_, k)| *k != "other")
+            .map(|(_, k)| k.to_string())
+            .collect();
+        let last_install = kinds.iter().rev().find(|(_, k)| *k == "install").map(|(n, _)| *n);
+        let record_then = last_install
+            .map(|n| record_in(log.watched("ssh", n, "hosts.json").unwrap_or(""), PROJECT))
+            .unwrap_or_default();
+        let copying = say
+            .progress_lines()
+            .iter()
+            .filter(|l| *l == COPYING)
+            .count();
+        rig.same_list(
+            "The run's installs and bootstrap in order, whether the record was still creating at the last install, and how often the sync's first line was printed",
+            &[
+                order.join(","),
+                state_is(&record_then, "creating").to_string(),
+                copying.to_string(),
+            ],
+            &svec(&["install,bootstrap,install", "true", "1"]),
+        );
+    });
+}
+
+/// D132, Q1's ruling: a resync that fails is logged `resync failed` with its reason, and changes
+/// nothing else: no warning, step 8 still records the host `ready`, the run places its leases, and
+/// it exits 0. The resync's install is the run's fifth ssh: sync's two, the bootstrap's, then the
+/// resync's removal of the staging folder and its install.
+#[test]
+fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        rig.rule("ssh", 5, "install.sh", 1, "", "resync-install-failed\\n");
+    });
+    rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
+        let lines = rig.own_log_lines(PROJECT);
+        let resync = lines
+            .iter()
+            .find(|l| l.step == "resync")
+            .and_then(|l| l.reason.clone())
+            .unwrap_or_default();
+        rig.same_list(
+            "The run's own lines, the resync's reason, the record's state and the warnings",
+            &[
+                lines.iter().map(LogLine::name).collect::<Vec<_>>().join(","),
+                resync,
+                rig.record(PROJECT).state.as_str().to_string(),
+                say.warnings().len().to_string(),
+            ],
+            &svec(&[
+                "run begun,deploy done,start done,sync done,bootstrap done,resync failed,record done,place done,run done",
+                "Install on the instance failed.",
+                "ready",
+                "0",
+            ]),
         );
     });
 }
@@ -374,11 +471,11 @@ fn a_run_whose_leases_were_placed_logs_place_done_and_warns_of_nothing() {
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
         rig.check(
-            names.len() == 8 && names[6] == "place done" && names[7] == "run done",
+            names.len() == 9 && names[7] == "place done" && names[8] == "run done",
             &format!("A run MUST log `place done` after `record done`, then `run done`: {names:?}"),
         );
         rig.check(
-            lines[6].field.as_deref() == Some("placed=0"),
+            lines.get(7).and_then(|l| l.field.as_deref()) == Some("placed=0"),
             "With no pending lease, `place done` MUST log that it placed none",
         );
         rig.check(
@@ -434,12 +531,15 @@ fn a_failed_place_pending_is_logged_with_its_reason_warned_and_the_run_still_suc
                 "start done",
                 "sync done",
                 "bootstrap done",
+                "resync done",
                 "record done",
                 "place failed",
                 "run done",
             ]),
         );
-        let place = &lines[6];
+        let Some(place) = lines.get(7) else {
+            return;
+        };
         let reason = place.reason.clone().unwrap_or_default();
         rig.check(
             place.field.is_none() && !reason.is_empty() && !reason.starts_with("agentspace: "),
@@ -493,19 +593,22 @@ fn place_pendings_result_is_logged_as_the_count_placed_then_one_line_per_lease_l
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
         rig.check(
-            names.len() >= 9
-                && names[5] == "record done"
-                && names[6] == "place done"
+            names.len() >= 10
+                && names[6] == "record done"
+                && names[7] == "place done"
                 && names.last().map(String::as_str) == Some("run done"),
             &format!("Step 9 MUST log `place done` after `record done`, its lease lines after it, then `run done`: {names:?}"),
         );
-        let placed: usize = lines[6]
+        if lines.len() < 10 {
+            return;
+        }
+        let placed: usize = lines[7]
             .field
             .as_deref()
             .and_then(|f| f.strip_prefix("placed="))
             .and_then(|n| n.parse().ok())
             .unwrap_or(usize::MAX);
-        let failed: Vec<&LogLine> = lines[7..lines.len() - 1].iter().collect();
+        let failed: Vec<&LogLine> = lines[8..lines.len() - 1].iter().collect();
         rig.check(
             failed.iter().all(|l| l.name() == "place failed" && l.reason.is_some()),
             "Each line between `place done` and `run done` MUST be a lease left pending, with why",

@@ -340,22 +340,23 @@ fn failed_patch_run_case(kind: Kind, checks: Vec<Check>) {
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
         rig.check(
-            names.len() == 8
-                && names[..6]
+            names.len() == 9
+                && names[..7]
                     == svec(&[
                         "run begun",
                         "deploy done",
                         "start done",
                         "sync done",
                         "bootstrap done",
+                        "resync done",
                         "record done",
                     ])[..]
-                && names[7] == "run done",
+                && names[8] == "run done",
             &format!("The run MUST go on through every step; its own lines were {names:?}"),
         );
         rig.check(
             lines.iter().map(|l| l.patch_failed).collect::<Vec<_>>()
-                == [false, false, false, true, false, false, false, false],
+                == [false, false, false, true, false, false, false, false, false],
             "Step 6's line alone MUST carry the patch run's failure",
         );
         rig.check(

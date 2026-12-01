@@ -63,6 +63,8 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
         "start",
         "sync",
         "bootstrap",
+        // From v1.0-T05 (D132): the second sync after the bootstrap.
+        "resync",
         "record",
         "place",
     ]

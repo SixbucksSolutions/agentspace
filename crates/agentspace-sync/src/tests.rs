@@ -1899,6 +1899,8 @@ mod host_deploy_and_provision {
         assert_eq!(r.state, HostState::Creating, "deploy never sets a state");
     }
 
+    /// An update passes `InstanceType` alone and no `RootVolumeGiB`, ever (D132, pin P2).
+    /// (plant ds03-update-default)
     #[test]
     fn instance_type_comes_last_on_a_create_and_alone_on_an_update() {
         let w = with_ca(World::new("host-sized").with_deploy_files());
@@ -2203,6 +2205,7 @@ mod host_deploy_and_provision {
         assert!(aws.calls().is_empty());
     }
 
+    /// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
     #[test]
     fn an_existing_stack_is_updated_with_no_parameter_and_reads_no_file() {
         // No public key, no parameters file and no CA: an update reads none of them.
@@ -3188,6 +3191,8 @@ mod host_deploy_and_provision {
                 .expect("A deploy line")
         }
 
+        /// A run's update passes its type alone, or nothing, and no `RootVolumeGiB` (D132, pin P2).
+        /// (plant ds03-update-default)
         #[test]
         fn a_run_gives_its_deploy_the_type_of_the_largest_pending_size() {
             let cases: Vec<(Vec<agentspace_state::Record>, Option<&str>)> = vec![

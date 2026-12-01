@@ -30,9 +30,9 @@ Parameters:
       committed.
   RootVolumeGiB:
     Type: Number
-    Default: 8
+    Default: 20
     MinValue: 8
-    Description: The AMI's minimum. Grow it with agentspace-operator grow; EBS volumes never shrink.
+    Description: A new host's root, 20 GiB (D132); an update keeps the stack's own value. Grow it with agentspace-operator grow; EBS volumes never shrink.
   SshPublicKey:
     Type: String
     Description: Public key installed for the ubuntu user.
