@@ -370,6 +370,11 @@ stopped.**
   session runs, and re-arm it when it ends its 28-minute window. It warns 15 minutes before it
   acts, and acts on nothing when it cannot read a running host or reach AWS.
 - **The keeper's own version is #0290**, which makes the rule hold when no architect is running.
+- **A turn's dev lead MAY use the turn's whole time budget without Terry's input** (Terry,
+  2026-11-30: "dev lead is allowed to use all five hours of his time, don't shut down in two
+  hours, let it finish first"). While such a turn runs, the keeper arms the backstop with
+  `-IdleHours` set to the turn's cap (5 for v1.0-T04), and returns it to 2 once the turn's PRs
+  merge or its cap is spent. First applied to v1.0-T04 at 8:55pm Eastern that day.
 
 ## Terry's real files in a review
 
