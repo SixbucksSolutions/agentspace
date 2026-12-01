@@ -4123,7 +4123,12 @@ conformance case changed but the provisioning runs' step lists (below).
   `conformance/operator`'s `test-stable-alias-place.ps1`, `test-unmet-host-provision-place.ps1`,
   `test-unmet-host-provision-size.ps1`, `test-unmet-host-provision-start.ps1`,
   `test-unmet-host-provision-success.ps1`, `test-unmet-host-provision.ps1` and
-  `test-unmet-sync-patch-wait.ps1`. They carry no tag.
+  `test-unmet-sync-patch-wait.ps1`. **The cases that assert a provisioning run's every call** (the
+  resize case of `test-unmet-host-provision-size.ps1`, the new host's and the box's runs of
+  `test-unmet-host-provision.ps1`, and `Get-ProvisionWant` of `test-unmet-sync-patch-wait.ps1`) expect,
+  after the bootstrap's ssh, the resync's start and wait (two `ec2 describe-instances`) and `sync`'s
+  calls again, its patch wait included, and `host-provision-common.ps1`'s `Get-HpPatchWaitProblems`
+  takes `-Waits 2` for such a run, 1 by default as every other caller has it. They carry no tag.
 
 | Plant | The edit | The line it breaks | Held by |
 |---|---|---|---|
