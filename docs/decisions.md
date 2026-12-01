@@ -6100,6 +6100,25 @@ as it is.
     laid out and covered T00's three stories; at 10:27am on 2026-11-30 it was 91% spent with 3 of
     10 cards done. What is left is T01's rest (about 3 hours), T02 (3.5), T03 (3.5) and the close.
 
+### D129. A turn's dev lead MAY use its whole budget without Terry; D122's backstop follows the cap
+
+**Decided, Terry, 2026-11-30, 8:54pm Eastern by the keeper's transcript**: "dev lead is allowed to
+use all five hours of his time, don't shut down in two hours, let it finish first", relayed by the
+keeper while v1.0-T04 ran on its 5-hour cap. It changes D122. RFC 2119 keywords; the capitals are
+load-bearing.
+- **While a turn's dev lead runs, D122's idle threshold is the turn's milestone cap, not 2 hours.**
+  A dev lead MAY use the whole of its turn's budget without Terry's input, and the backstop MUST
+  NOT release a lease or stop a host that turn uses before the cap is spent.
+- **It returns to 2 hours when the turn's last PR merges or its cap is spent**, whichever comes
+  first. The architect tells the keeper which.
+- **It covers the hosts the running turn's work needs**: agentspace's (its architect reviews and
+  merges) and, while it runs at the same time, ItineraryWatch's, as the keeper applied it.
+- **Why:** on 2026-11-30 the backstop stopped agentspace's host and its architect at 6:20pm while
+  T02 was still within reach of its merges, and the turn's last PR waited for a restart. A turn
+  whose budget Terry approved is work he has already said yes to.
+- **The keeper's version, #0290 (T03), MUST take the threshold from the running turns' caps**
+  rather than a fixed 2 hours.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
