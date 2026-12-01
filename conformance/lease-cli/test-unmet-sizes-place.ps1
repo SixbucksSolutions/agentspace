@@ -250,7 +250,10 @@ function Get-SpNoCapacityProblems {
   $doc = $Run.Json
   if ($doc -is [hashtable]) {
     $want = "No capacity can be found for project '$Project' at size '$Size': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
-    $msg = [string]@($doc['reasons'])[0]['message']
+    # A run that answered ready has no reasons array, which a plant can cause: read it so that this reports a problem
+    # rather than throwing, and the case's tagged checks still count (v1.0-T03, runner B's plant runs).
+    $first = @(@($doc['reasons']) | Where-Object { $_ -is [hashtable] })[0]
+    $msg = if ($null -ne $first) { [string]$first['message'] } else { '' }
     if ($msg -cne $want) { $p.Add('The no_capacity message is not D66''s byte for byte') }
     if ($doc['size'] -cne $Size) { $p.Add('The lease''s size is not the size asked for') }
     if ($doc.ContainsKey('expires_at') -or $doc.ContainsKey('ssh')) { $p.Add('An unsatisfiable lease carries expires_at or ssh') }
