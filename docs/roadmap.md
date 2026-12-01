@@ -133,6 +133,7 @@ when Terry says so (D14).
 | #0032 | Hardening the CA trust on each host |
 | #0283 | A host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (Terry, 2026-11-29: deferred to after 1.0, D119) |
 | #0280 | Switching regions as a config file change, in 15 to 30 minutes rather than v1.0-T00's hours, since Terry travels and wants agents close (Terry, 2026-11-29; D107's fixed region, operator.md's Q15) |
+| #0315 | Hosts spread evenly over the region's availability zones, best effort, a host never rehomed once made, so one zone's outage reaches as few hosts as it can (Terry, 2026-12-01). Today every host is placed in us-east-2a's subnet, 10.10.10.0/24 (D112), though the VPC has a public subnet in each of its three zones; the template takes one `SubnetId`, so this is a new design, not a setting |
 
 ## Someday, maybe
 
