@@ -2021,7 +2021,8 @@ operator's alias** (D130, pin P2, R2). Only those hosts are read; a host that is
 
      `<window minutes>` is the window of [Terry's input](#terrys-input) in whole minutes, rounded
      up. These are the program's arguments, not its command line's bytes: what ssh MUST receive
-     is exactly these seven arguments, the last one this text whole, however the start quotes it.
+     is exactly these eight arguments (three `-o` pairs, the alias and the remote), the last one
+     this text whole, however the start quotes it.
   3. **Its stdout, split into lines at each line feed**, a carriage return before the line feed
      dropped and an empty piece after the last line feed ignored, MUST be zero or one line
      `"timestamp":"<t>"`, with `<t>` in [Terry's input](#terrys-input)'s form, and then a last
