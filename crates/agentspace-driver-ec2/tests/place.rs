@@ -224,10 +224,19 @@ fn reasons_for(platform: &str, profile: &str, size: &str) -> Vec<(String, String
             ),
         ));
     }
-    if !["s", "m", "l", "xl"].contains(&size) {
+    // The size: s to xl on every supported platform, and xs on linux/arm64 and linux/amd64 alone
+    // (D131). On a platform that is not supported, as for the profile, only a size no supported
+    // platform takes.
+    let everywhere = ["s", "m", "l", "xl"].contains(&size);
+    let size_is_unsupported = if platform == "windows/amd64" {
+        !everywhere
+    } else {
+        !everywhere && size != "xs"
+    };
+    if size_is_unsupported {
         v.push((
             "unsupported_size".to_string(),
-            format!("Size '{size}' is not supported; v0 supports sizes s, m, l and xl."),
+            format!("Size '{size}' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."),
         ));
     }
     v
@@ -250,7 +259,7 @@ fn run_combinations(fx: &Fx) {
             "agent-windows@12",
             "other",
         ] {
-            for size in ["s", "m", "l", "xl", "xxl"] {
+            for size in ["xs", "s", "m", "l", "xl", "xxl"] {
                 let want = reasons_for(platform, profile, size);
                 if want.is_empty() {
                     continue;
@@ -274,9 +283,10 @@ fn run_combinations(fx: &Fx) {
             }
         }
     }
-    // 5 platforms, 5 profiles and 5 sizes, less the 12 requests that ask for nothing unsupported:
-    // each supported platform with its own profile and each of the four sizes.
-    assert_eq!(checked, 5 * 5 * 5 - 12);
+    // 5 platforms, 5 profiles and 6 sizes, less the 14 requests that ask for nothing unsupported:
+    // each Linux platform with its own profile and each of the five sizes, and windows/amd64 with
+    // its own and each of s to xl (D131).
+    assert_eq!(checked, 5 * 5 * 6 - 14);
     fx.assert_unchanged(&before, "An unsupported place left a file");
 }
 

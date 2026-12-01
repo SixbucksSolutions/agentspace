@@ -16,8 +16,11 @@
 #   M15  A windows/amd64 lease made ready as M1 does: renew answers a new expires_at with ssh.user still agent, and
 #        release succeeds, removes the alias file and the lease folder and appends one release.log line, with a
 #        hosts.json that is not valid, since neither reads it.
-#   LP1  (lease-api.md, "Size": the four sizes are supported on every supported platform; D93, D94.) For each of the
-#        two new platforms and each of s, m, l and xl, a record ready at that size's type answers ready for it.
+#   LP1  (lease-api.md, "Size": the four sizes are supported on every supported platform; D93, D94; and, from v1.0, xs on
+#        the two Linux platforms, D131.) For each of the two new platforms and each of s, m, l and xl, a record ready at
+#        that size's type answers ready for it, and for linux/amd64 for xs, whose type there is c8a.large. Each case that
+#        a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant to fail on names it, in the form
+#        scripts\plant-verdict.ps1 reads. xs on windows/amd64 is unsupported (X4 of test-unmet-lease-platform-hosts.ps1).
 #   LP2  (lease-api.md, "Profile", pin P25: a stored record is never re-derived.) A stored unsatisfiable lease on
 #        windows/amd64 with agent-linux, as v0.11 wrote it, is printed by get and list as it was stored.
 # A stand-in that MUST NOT start is watched once, after a home's last create, and its problems join the last check that home reports,
@@ -118,7 +121,8 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
     param($lab)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
-    foreach ($size in 's', 'm', 'l', 'xl') {
+    $sizes = @(if ($sub.Platform -ceq 'linux/amd64') { 'xs' }) + @('s', 'm', 'l', 'xl')
+    foreach ($size in $sizes) {
       [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type[$size])))
       $before = Get-LpSnapshot $lab
       $run = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', $sub.Platform, '--size', $size) -StandIn $standIn
@@ -127,7 +131,13 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
       if ($run.Json -is [hashtable] -and $run.Stdout -match '(?i)m8a|xlarge|\.large|instance') { $p.Add('The document names a machine type') }
       # The stand-in that MUST NOT start is watched once, after the last create, and its problems join the last check's.
       if ($size -ceq 'xl') { foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) } }
-      $results["create --size $size, with a record ready at its type, answers ready with the size asked for$(if ($size -ceq 'xl') { ', and none of the four creates starts the stand-in' })"] = $p
+      $tag = switch ("$($sub.Platform) $size") {
+        'linux/amd64 xs' { ' (plants p7-arm-on-amd64, p11-xs-after-s, p12-xs-unsupported)' }
+        'linux/amd64 s' { ' (plant p11-xs-after-s)' }
+        'windows/amd64 s' { ' (plants p9-intel-on-windows, p11-xs-after-s)' }
+        default { '' }
+      }
+      $results["create --size $size, with a record ready at its type, answers ready with the size asked for$(if ($size -ceq 'xl') { ", and none of the creates of the platform starts the stand-in" })$tag"] = $p
     }
     return $results
   }

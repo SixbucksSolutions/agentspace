@@ -53,6 +53,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'plan-size-plants.ps1')
 
 # --- Constants -----------------------------------------------------------------------------------------------
 
@@ -1161,11 +1162,11 @@ Use-BdLab -Name 'the equal leases' -Body {
 
   # Unsatisfiable, for a project with no host and not on the list: size, sized_for and the TTL asked for need no host.
   $unsat = @(
-    @{ N = 'a plan of 12 agents, size l, for its only turn'; Ticket = '60'; Plan = 'pb'; Turn = $null; Ttl = $null; Codes = @('no_capacity') }
-    @{ N = 'the same plan with --ttl 3h'; Ticket = '60'; Plan = 'pb'; Turn = $null; Ttl = '3h'; Codes = @('no_capacity') }
-    @{ N = 'a plan whose busiest turn no size holds, plan_too_large with the first message'; Ticket = '61'; Plan = 'pc'; Turn = $null; Ttl = $null; Codes = @('plan_too_large') }
-    @{ N = 'the same plan with --turn naming the turn no size holds, plan_too_large with the --turn message'; Ticket = '61'; Plan = 'pc'; Turn = 'T02 huge'; Ttl = $null; Codes = @('plan_too_large') }
-    @{ N = 'the same plan with --turn naming the small turn, which no_capacity answers'; Ticket = '61'; Plan = 'pc'; Turn = 'T01'; Ttl = $null; Codes = @('no_capacity') }
+    @{ N = "a plan of 12 agents, size m, for its only turn$(Get-PspTag -Agents 12)"; Ticket = '60'; Plan = 'pb'; Turn = $null; Ttl = $null; Codes = @('no_capacity'); Size = 'm' }
+    @{ N = "the same plan with --ttl 3h$(Get-PspTag -Agents 12)"; Ticket = '60'; Plan = 'pb'; Turn = $null; Ttl = '3h'; Codes = @('no_capacity'); Size = 'm' }
+    @{ N = "a plan whose busiest turn no size holds, plan_too_large with the first message$(Get-PspTag -Agents 33)"; Ticket = '61'; Plan = 'pc'; Turn = $null; Ttl = $null; Codes = @('plan_too_large'); Size = 'xl' }
+    @{ N = "the same plan with --turn naming the turn no size holds, plan_too_large with the --turn message$(Get-PspTag -Agents 33)"; Ticket = '61'; Plan = 'pc'; Turn = 'T02 huge'; Ttl = $null; Codes = @('plan_too_large'); Size = 'xl' }
+    @{ N = 'the same plan with --turn naming the small turn of 2 agents, which no_capacity answers'; Ticket = '61'; Plan = 'pc'; Turn = 'T01'; Ttl = $null; Codes = @('no_capacity'); Size = 's' }
   )
   foreach ($u in $unsat) {
     if (-not $script:BdDpapiOk) { Skip-BdNeedsToken -Name "lease-api.md#the-plan-block: A board lease and the same plan through --plan give the same size, sized_for and TTL, unsatisfiable for a project with no host, $($u.N)"; continue }
@@ -1184,7 +1185,8 @@ Use-BdLab -Name 'the equal leases' -Body {
       if ($boardRun.Json['state'] -cne 'unsatisfiable') { $p.Add("The board lease's state is '$($boardRun.Json['state'])', not unsatisfiable") }
       $codes = @($boardRun.Json['reasons'] | ForEach-Object { $_['code'] })
       if (($codes -join ',') -cne ($u.Codes -join ',')) { $p.Add("The board lease's reasons are [$($codes -join ', ')], not [$($u.Codes -join ', ')]") }
-      if ($u.Codes[0] -ceq 'plan_too_large' -and $boardRun.Json['size'] -cne 'xl') { $p.Add('A plan_too_large lease is not size xl') }
+      if ($boardRun.Json['size'] -cne $u.Size) { $p.Add("The board lease's size is '$($boardRun.Json['size'])', not $($u.Size)") }
+      if ($fileRun.Json -is [hashtable] -and $fileRun.Json['size'] -cne $u.Size) { $p.Add("The --plan lease's size is '$($fileRun.Json['size'])', not $($u.Size)") }
       if (-not $boardRun.Json.ContainsKey('sized_for') -or $boardRun.Json['sized_for']['plan'] -cne $(if ($u.Plan -ceq 'pb') { 'Board plan B' } else { 'Board plan C' })) { $p.Add('sized_for.plan is not the plan''s own name') }
     }
     Complete-BdCheck -Name "lease-api.md#the-plan-block: A board lease and the same plan through --plan give the same size, sized_for and TTL, unsatisfiable for a project with no host, $($u.N)" -Problems $p
@@ -1197,15 +1199,15 @@ Use-BdLab -Name 'the equal leases' -Body {
   }
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project $script:BdProject)
   $ready = @(
-    @{ N = 'with no --turn, the busiest turn'; Ticket = '52'; Turn = $null; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
-    @{ N = 'with --turn T01, which has a budget'; Ticket = '52'; Turn = 'T01'; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T01'; Agents = 3 } }
-    @{ N = 'with --turn naming a turn with no budget, which gets the default TTL'; Ticket = '52'; Turn = 'T03 tail'; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T03 tail'; Agents = 2 } }
-    @{ N = 'with --ttl 2h, which wins over the budget'; Ticket = '52'; Turn = $null; Ttl = '2h'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
-    @{ N = 'with --turn T01 and --ttl 90m'; Ticket = '52'; Turn = 'T01'; Ttl = '90m'; Expect = @{ Plan = 'Board plan A'; Turn = 'T01'; Agents = 3 } }
-    @{ N = 'from a description in CRLF lines'; Ticket = '53'; Turn = $null; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
-    @{ N = 'from a block whose content starts with a byte order mark'; Ticket = '54'; Turn = $null; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
-    @{ N = 'from a description whose lines that are not the fence line, tildes, a quote, an indent, another case and a U+FEFF, are text'; Ticket = '55'; Turn = $null; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
-    @{ N = 'from card 252, whose ignored members differ from card 52''s'; Ticket = '252'; Turn = $null; Ttl = $null; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
+    @{ N = 'with no --turn, the busiest turn'; Ticket = '52'; Turn = $null; Ttl = $null; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
+    @{ N = "with --turn T01, which has a budget and 3 agents, size m$(Get-PspTag -Agents 3)"; Ticket = '52'; Turn = 'T01'; Ttl = $null; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T01'; Agents = 3 } }
+    @{ N = 'with --turn naming a turn with no budget, which gets the default TTL'; Ticket = '52'; Turn = 'T03 tail'; Ttl = $null; Size = 's'; Expect = @{ Plan = 'Board plan A'; Turn = 'T03 tail'; Agents = 2 } }
+    @{ N = 'with --ttl 2h, which wins over the budget'; Ticket = '52'; Turn = $null; Ttl = '2h'; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
+    @{ N = "with --turn T01 and --ttl 90m, 3 agents, size m$(Get-PspTag -Agents 3)"; Ticket = '52'; Turn = 'T01'; Ttl = '90m'; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T01'; Agents = 3 } }
+    @{ N = 'from a description in CRLF lines'; Ticket = '53'; Turn = $null; Ttl = $null; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
+    @{ N = 'from a block whose content starts with a byte order mark'; Ticket = '54'; Turn = $null; Ttl = $null; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
+    @{ N = 'from a description whose lines that are not the fence line, tildes, a quote, an indent, another case and a U+FEFF, are text'; Ticket = '55'; Turn = $null; Ttl = $null; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
+    @{ N = 'from card 252, whose ignored members differ from card 52''s'; Ticket = '252'; Turn = $null; Ttl = $null; Size = 'm'; Expect = @{ Plan = 'Board plan A'; Turn = 'T02'; Agents = 6 } }
   )
   $ttls = @{}
   foreach ($u in $ready) {
@@ -1225,6 +1227,7 @@ Use-BdLab -Name 'the equal leases' -Body {
     if ($boardRun.Json -is [hashtable]) {
       if ($boardRun.Json['state'] -cne 'ready') { $p.Add("The board lease's state is '$($boardRun.Json['state'])', not ready") }
       foreach ($x in (Get-BdSizedForProblems -Doc $boardRun.Json -Expect $u.Expect)) { $p.Add($x) }
+      if ($boardRun.Json['size'] -cne $u.Size) { $p.Add("The board lease's size is '$($boardRun.Json['size'])', not $($u.Size)") }
       $ttls["$($u.Ticket)|$($u.Turn)|$($u.Ttl)"] = $boardRun.Json['ttl_seconds']
     }
     Complete-BdCheck -Name $name -Problems $p

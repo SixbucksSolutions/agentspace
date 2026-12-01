@@ -1,15 +1,44 @@
-//! agentspace's per-agent footprint, and the size a number of agents at once gets from it.
+//! agentspace's footprint, and the size a number of agents at once gets from it.
 //!
-//! The footprint is D73's, kept here as its one named place, outside the contract (D76): a new
-//! figure changes which size a plan gets, never what a field means. The sizes and their floors are
-//! the contract's (docs/lease-api.md, Size; D65). The sizes each footprint gives are computed from
-//! the two, never written out. The TTL factor (D85) sits here too, beside the footprint.
+//! The footprint is D131's fit F1, kept here as its one named place, outside the contract (D76): a
+//! new figure changes which size a plan gets, never what a field means. A turn of `n` agents at
+//! once needs a base plus `n` times a per-agent figure, of vCPUs and of memory. The base holds the
+//! OS, the resident architect and one Rust build's working set (D131, settling D116). The sizes
+//! and their floors are the contract's (docs/lease-api.md, Size; D65). The sizes each footprint
+//! gives are computed from the two, never written out. The TTL factor (D85) sits here too, beside
+//! the footprint.
+//!
+//! RFC 2119 keywords, and the capitals are load-bearing.
+//!
+//! - **A plan MUST NOT be sized below `s`**, so the ladder MUST NOT hold `xs` (D131).
+//! - **A plan of 3 or more agents at once MUST get at least `m`** (D131), as a floor in
+//!   [`size_for`], never by changing the footprint, so the ladder above `m` stays F1's.
+//! - **More than [`MOST_AGENTS`] agents at once MUST get no size**, whatever `xl` would hold
+//!   (D75, D81, D131).
 
-/// The vCPUs each agent at once is given, in thousandths of a vCPU: half a vCPU (D73).
-pub const PER_AGENT_MILLIVCPUS: u32 = 500;
+/// The vCPUs the base needs, in thousandths of a vCPU: a quarter of a vCPU (D131, F1).
+pub const BASE_MILLIVCPUS: u32 = 250;
 
-/// The memory each agent at once is given, in MiB: 2 GiB (D73).
-pub const PER_AGENT_MIB: u32 = 2048;
+/// The vCPUs each agent at once is given, in thousandths of a vCPU: a quarter of a vCPU (D131,
+/// F1).
+pub const PER_AGENT_MILLIVCPUS: u32 = 250;
+
+/// The memory the base needs, in MiB: 4 GiB, the OS and the resident architect's 1.25 measured
+/// and one build's 2.75 (D131, F1).
+pub const BASE_MIB: u32 = 4096;
+
+/// The memory each agent at once is given, in MiB: 1 GiB (D131, F1).
+pub const PER_AGENT_MIB: u32 = 1024;
+
+/// agentspace's limit of agents at once for one turn: 32 (D75, D81), kept as an explicit cap
+/// though `xl` holds more at F1 (D131).
+pub const MOST_AGENTS: u32 = 32;
+
+/// The fewest agents at once that get at least [`FLOOR_SIZE`] (D131).
+const FLOOR_AGENTS: u32 = 3;
+
+/// The smallest size a plan of [`FLOOR_AGENTS`] or more agents at once gets (D131).
+const FLOOR_SIZE: &str = "m";
 
 /// agentspace's TTL factor, in percent of a turn's budget: half again, 1.5 (D85). It sits beside the
 /// footprint, outside the contract, as the footprint does (D76): a new factor changes which TTL a
@@ -25,74 +54,161 @@ pub fn ttl_seconds_for(budget_minutes: u32) -> u32 {
     u32::try_from(minutes.saturating_mul(60)).unwrap_or(u32::MAX)
 }
 
-/// A size of lease-api.md's table: its name, its floor of vCPUs and its floor of memory in GiB,
-/// smallest first.
+/// The ladder a plan is sized on: a size of lease-api.md's table, its floor of vCPUs and its floor
+/// of memory in GiB, smallest first. It starts at `s` and never holds `xs` (D131).
 const SIZES: [(&str, u32, u32); 4] = [("s", 2, 8), ("m", 4, 16), ("l", 8, 32), ("xl", 16, 64)];
 
 /// How many agents at once a size's floors hold at the footprint: the fewer of what its vCPUs hold
-/// and what its memory holds.
+/// and what its memory holds once the base is taken, in 64 bits, with the subtraction saturating at
+/// 0 and the division rounding down. A per-agent figure of 0 holds any number.
 fn holds(vcpus: u32, memory_gib: u32) -> u32 {
     let by_cpu = (u64::from(vcpus) * 1000)
+        .saturating_sub(u64::from(BASE_MILLIVCPUS))
         .checked_div(u64::from(PER_AGENT_MILLIVCPUS))
         .unwrap_or(u64::MAX);
     let by_memory = (u64::from(memory_gib) * 1024)
+        .saturating_sub(u64::from(BASE_MIB))
         .checked_div(u64::from(PER_AGENT_MIB))
         .unwrap_or(u64::MAX);
     u32::try_from(by_cpu.min(by_memory)).unwrap_or(u32::MAX)
 }
 
-/// The smallest of `s`, `m`, `l` and `xl` whose vCPUs and memory are both at least `agents` times
-/// the per-agent footprint, or `None` when no size holds them (docs/lease-api.md, Plan; D75).
+/// The smallest of `s`, `m`, `l` and `xl` whose vCPUs and memory both hold `agents` at the
+/// footprint, and never below `m` for 3 or more, or `None` for more than [`MOST_AGENTS`] or when no
+/// size holds them (docs/lease-api.md, Plan; D75, D131).
 pub fn size_for(agents: u32) -> Option<&'static str> {
+    if agents > MOST_AGENTS {
+        return None;
+    }
     SIZES
         .iter()
+        .skip_while(|(name, _, _)| agents >= FLOOR_AGENTS && *name != FLOOR_SIZE)
         .find(|(_, vcpus, memory_gib)| agents <= holds(*vcpus, *memory_gib))
         .map(|(name, _, _)| *name)
 }
 
-/// The most agents at once the largest size holds at the footprint: 32 at D73's figure. A plan
-/// whose busiest turn has more is answered `plan_too_large`.
+/// The most agents at once a plan's turn may have: the fewer of [`MOST_AGENTS`] and what the
+/// largest size holds at the footprint, 32 at D131's figure. A plan whose busiest turn has more is
+/// answered `plan_too_large`.
 pub fn most_agents() -> u32 {
     SIZES
         .iter()
         .map(|(_, vcpus, memory_gib)| holds(*vcpus, *memory_gib))
         .max()
         .unwrap_or(0)
+        .min(MOST_AGENTS)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// lease-api.md's table of what each size holds at today's footprint (Plan; pin P11).
+    /// lease-api.md's table of what each size holds at today's footprint, with the floor of `m`
+    /// for 3 or more and the cap of 32 (Plan; D131).
     fn expected(agents: u32) -> Option<&'static str> {
         match agents {
-            0..=4 => Some("s"),
-            5..=8 => Some("m"),
-            9..=16 => Some("l"),
-            17..=32 => Some("xl"),
+            0..=2 => Some("s"),
+            3..=12 => Some("m"),
+            13..=28 => Some("l"),
+            29..=32 => Some("xl"),
             _ => None,
         }
     }
 
     #[test]
-    fn each_count_gets_the_size_lease_api_gives_at_d73s_figure() {
+    fn each_count_gets_the_size_lease_api_gives_at_d131s_figure() {
         for agents in 0..=200 {
             assert_eq!(size_for(agents), expected(agents), "agents {agents}");
         }
     }
 
     #[test]
-    fn the_largest_size_holds_32_agents_at_d73s_figure() {
+    fn the_footprint_is_f1() {
+        assert_eq!(
+            (
+                BASE_MILLIVCPUS,
+                PER_AGENT_MILLIVCPUS,
+                BASE_MIB,
+                PER_AGENT_MIB
+            ),
+            (250, 250, 4096, 1024)
+        );
+    }
+
+    #[test]
+    fn each_size_holds_what_f1_gives() {
+        // vCPUs: (v * 1000 - 250) / 250; memory: (g * 1024 - 4096) / 1024; the fewer.
+        assert_eq!(holds(2, 8), 4);
+        assert_eq!(holds(4, 16), 12);
+        assert_eq!(holds(8, 32), 28);
+        assert_eq!(holds(16, 64), 60);
+    }
+
+    #[test]
+    fn the_ladder_starts_at_s() {
+        assert_eq!(SIZES[0].0, "s");
+    }
+
+    #[test]
+    fn no_count_is_sized_xs_or_outside_the_ladder() {
+        for agents in 0..200 {
+            let size = size_for(agents);
+            assert!(
+                matches!(size, Some("s" | "m" | "l" | "xl") | None),
+                "agents {agents}: {size:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_agents_at_all_is_still_s() {
+        assert_eq!(size_for(0), Some("s"));
+    }
+
+    #[test]
+    fn the_cap_is_32_though_xl_holds_60() {
+        assert_eq!(MOST_AGENTS, 32);
         assert_eq!(most_agents(), 32);
-        assert_eq!(size_for(most_agents()), Some("xl"));
-        assert_eq!(size_for(most_agents() + 1), None);
+    }
+
+    #[test]
+    fn the_largest_size_holds_32_agents_and_33_find_none() {
+        assert_eq!(size_for(32), Some("xl"));
+        assert_eq!(size_for(33), None);
     }
 
     #[test]
     fn the_largest_counts_neither_overflow_nor_find_a_size() {
         assert_eq!(size_for(u32::MAX), None);
         assert_eq!(size_for(u32::MAX - 1), None);
+    }
+
+    #[test]
+    fn two_agents_get_s() {
+        assert_eq!(size_for(2), Some("s"));
+    }
+
+    #[test]
+    fn three_agents_get_m_by_the_floor() {
+        // s holds 4 at F1; the floor lifts 3 to m (D131).
+        assert_eq!(size_for(3), Some("m"));
+    }
+
+    #[test]
+    fn four_agents_get_m_by_the_floor() {
+        assert_eq!(size_for(4), Some("m"));
+    }
+
+    #[test]
+    fn twelve_agents_get_m_and_thirteen_l() {
+        assert_eq!(size_for(12), Some("m"));
+        assert_eq!(size_for(13), Some("l"));
+    }
+
+    #[test]
+    fn twenty_eight_agents_get_l_and_twenty_nine_xl() {
+        assert_eq!(size_for(28), Some("l"));
+        assert_eq!(size_for(29), Some("xl"));
     }
 
     #[test]
@@ -130,10 +246,16 @@ mod tests {
 
     #[test]
     fn a_size_holds_the_fewer_of_what_its_cpu_and_its_memory_hold() {
-        // 2 vCPUs hold 4 agents at half a vCPU each; 4 GiB holds 2 at 2 GiB each.
-        assert_eq!(holds(2, 4), 2);
-        // 1 vCPU holds 2; 64 GiB holds 32.
-        assert_eq!(holds(1, 64), 2);
-        assert_eq!(holds(16, 64), 32);
+        // 2 vCPUs hold 7 agents after the base; 8 GiB holds 4.
+        assert_eq!(holds(2, 8), 4);
+        // 1 vCPU holds 3; 64 GiB holds 60.
+        assert_eq!(holds(1, 64), 3);
+    }
+
+    #[test]
+    fn a_floor_below_the_base_holds_none_and_never_underflows() {
+        // 4 GiB is all base, and 0 vCPUs saturate at 0.
+        assert_eq!(holds(2, 4), 0);
+        assert_eq!(holds(0, 64), 0);
     }
 }

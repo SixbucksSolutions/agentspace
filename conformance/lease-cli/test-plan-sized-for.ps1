@@ -44,6 +44,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
+. (Join-Path $PSScriptRoot 'plan-size-plants.ps1')
 
 # A project of the cases' own, with a record, that is not swimcoach.
 $script:PlProject = 'sizedcase'
@@ -307,14 +308,15 @@ function Get-PlNoStartProblems {
   return , $p
 }
 
-# The plans of the cases. P1: three turns, the busiest 'T04 build' with two stories (peaks 2 and 3), 6 agents, size m.
+# The plans of the cases (D131). P1: three turns, the busiest 'T04 build' with two stories (peaks 2 and 3), 6 agents, size m.
 $script:PlP1 = New-PlPlan -Name 'Epic v0.10 sized' -Turns @((New-PlPeaksTurn 'T01 small' @(2)), (New-PlPeaksTurn 'T04 build' @(2, 3)), (New-PlPeaksTurn 'T09 tail' @(1)))
 $script:PlE1 = @{ Plan = 'Epic v0.10 sized'; Turn = 'T04 build'; Agents = 6 }
-# P2 and P3: one turn of 12 agents, size l. P4: one turn of 4 agents, size s.
-$script:PlP2 = New-PlPlan -Name 'Epic pending' -Turns @((New-PlPeaksTurn 'Wide turn' @(11)))
-$script:PlE2 = @{ Plan = 'Epic pending'; Turn = 'Wide turn'; Agents = 12 }
-$script:PlP3 = New-PlPlan -Name 'Epic capacity' -Turns @((New-PlPeaksTurn 'Crowded turn' @(11)))
-$script:PlE3 = @{ Plan = 'Epic capacity'; Turn = 'Crowded turn'; Agents = 12 }
+# P2 and P3: one turn of 13 agents, size l, which a host at m does not meet (12 agents are m, since D131). P4: one turn of
+# 4 agents, size m, the floor of m for 3 or more (D73 gave it s).
+$script:PlP2 = New-PlPlan -Name 'Epic pending' -Turns @((New-PlPeaksTurn 'Wide turn' @(12)))
+$script:PlE2 = @{ Plan = 'Epic pending'; Turn = 'Wide turn'; Agents = 13 }
+$script:PlP3 = New-PlPlan -Name 'Epic capacity' -Turns @((New-PlPeaksTurn 'Crowded turn' @(12)))
+$script:PlE3 = @{ Plan = 'Epic capacity'; Turn = 'Crowded turn'; Agents = 13 }
 $script:PlP4 = New-PlPlan -Name 'Epic platform' -Turns @((New-PlPeaksTurn 'Platform turn' @(3)))
 $script:PlE4 = @{ Plan = 'Epic platform'; Turn = 'Platform turn'; Agents = 4 }
 
@@ -369,7 +371,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 }
 
 # ---- Pending ------------------------------------------------------------------------------------------------
-# A host at m and no live lease: a plan of 12 agents, size l, is pending (driver.md, "On a `ready` host", row 6),
+# A host at m and no live lease: a plan of 13 agents, size l, is pending (driver.md, "On a `ready` host", row 6),
 # and so is a lease with no plan made while it is (row 1). A get MAY start the stand-in, which makes no host.
 Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for as pending' -Body {
   param($lab)
@@ -382,7 +384,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
   $step = @{ Lab = $lab; StandIn = $standIn; Outputs = $outputs }
 
   $a = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path) -StandIn $standIn -Outputs $outputs
-  $results['lease-api.md#agentspace-lease-create: create --plan answers pending for a host at a smaller size, with size l, and sized_for is the plan''s name, its turn and its 12 agents at once'] = Get-PlPendingProblems -Run $a -Size 'l' -Expect $script:PlE2
+  $results['lease-api.md#agentspace-lease-create: create --plan answers pending for a host at a smaller size, with size l, and sized_for is the plan''s name, its turn and its 13 agents at once' + (Get-PspTag -Agents 13)] = Get-PlPendingProblems -Run $a -Size 'l' -Expect $script:PlE2
   $n = Invoke-PlLease -Lab $lab -Arguments @('create', '--project', $project, '--size', 'l') -StandIn $standIn -Outputs $outputs
   $results['lease-api.md#fields: A pending lease made without --plan has no sized_for in the document create prints'] = Get-PlPendingProblems -Run $n -Size 'l' -Expect $null
   $id = Get-PlLeaseId -Run $a -State 'pending'
@@ -401,7 +403,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 }
 
 # ---- Unsatisfiable ------------------------------------------------------------------------------------------
-# A live ready lease with no plan holds a host at m, so a plan of 12 agents, size l, is refused with no_capacity
+# A live ready lease with no plan holds a host at m, so a plan of 13 agents, size l, is refused with no_capacity
 # (row 5). A platform no backend has makes any lease unsatisfiable with unsupported_platform. A release of an
 # unsatisfiable lease prints it unchanged.
 Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for as unsatisfiable' -Body {
@@ -422,13 +424,13 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 
   # Each case: the arguments, the reason codes, the size, and the sized_for expected.
   $cases = @(
-    @{ Key = 'no_capacity'; Extra = @('--plan', $capPath); Codes = @('no_capacity'); Size = 'l'; Expect = $script:PlE3; Words = 'the host is held by a live ready lease at a smaller size' }
-    @{ Key = 'unsupported_platform'; Extra = @('--plan', $platPath, '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 's'; Expect = $script:PlE4; Words = 'the platform is one no backend has' }
+    @{ Key = 'no_capacity'; Extra = @('--plan', $capPath); Codes = @('no_capacity'); Size = 'l'; Expect = $script:PlE3; Words = 'the host is held by a live ready lease at a smaller size'; Tag = (Get-PspTag -Agents 13) }
+    @{ Key = 'unsupported_platform'; Extra = @('--plan', $platPath, '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'm'; Expect = $script:PlE4; Words = 'the platform is one no backend has'; Tag = (Get-PspTag -Agents 4) }
   )
   foreach ($c in $cases) {
     $a = Invoke-PlLease -Lab $lab -Arguments (@('create', '--project', $project) + $c.Extra) -StandIn $standIn -Outputs $outputs
     $runs.Add($a)
-    $results["lease-api.md#agentspace-lease-create: create --plan answers unsatisfiable with $($c.Key) alone when $($c.Words), with size $($c.Size) and its sized_for"] = Get-PlUnsatisfiableProblems -Run $a -Codes $c.Codes -Size $c.Size -Expect $c.Expect
+    $results["lease-api.md#agentspace-lease-create: create --plan answers unsatisfiable with $($c.Key) alone when $($c.Words), with size $($c.Size) and its sized_for$($c.Tag)"] = Get-PlUnsatisfiableProblems -Run $a -Codes $c.Codes -Size $c.Size -Expect $c.Expect
     $id = Get-PlLeaseId -Run $a -State 'unsatisfiable'
     $same = Get-PlSameAs -Run $a
     $whole = $(if ($id) { ConvertTo-CcCanonical $a.Json } else { '' })
@@ -480,18 +482,18 @@ Use-PlLab -Name 'lease-api.md#fields: sized_for names' -Body {
     $path = Write-PlPlan -Lab $lab -File $c.File -Text $c.Text
     $a = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $project, '--plan', $path, '--platform', 'windows/arm64') -StandIn $standIn
     $runs.Add($a)
-    $p = Get-PlUnsatisfiableProblems -Run $a -Codes @('unsupported_platform') -Size 's' -Expect $c.Expect
+    $p = Get-PlUnsatisfiableProblems -Run $a -Codes @('unsupported_platform') -Size 'm' -Expect $c.Expect
     if ($c.NoPlanMember -and $a.Stdout -match '"plan"\s*:') { $p.Add('create printed a plan member in sized_for') }
     if ($a.Json -is [hashtable] -and [string]$a.Json['id'] -cmatch $uuid -and $a.Json['state'] -ceq 'unsatisfiable') {
       $id = [string]$a.Json['id']
       $same = ConvertTo-CcCanonical $a.Json['sized_for']
       $g = Invoke-PvLease -Lab $lab -Arguments @('get', $id) -StandIn $standIn
-      foreach ($x in (Get-PlDocProblems -Run $g -Id $id -State 'unsatisfiable' -Size 's' -Expect $c.Expect -SameAs $same)) { $p.Add("get: $x") }
+      foreach ($x in (Get-PlDocProblems -Run $g -Id $id -State 'unsatisfiable' -Size 'm' -Expect $c.Expect -SameAs $same)) { $p.Add("get: $x") }
       if ($c.NoPlanMember -and $g.Stdout -match '"plan"\s*:') { $p.Add('get printed a plan member in sized_for') }
       $l = Invoke-PvLease -Lab $lab -Arguments @('list', '--project', $project) -StandIn $standIn
-      foreach ($x in (Get-PlListProblems -Run $l -Id $id -State 'unsatisfiable' -Size 's' -Expect $c.Expect -SameAs $same)) { $p.Add("list: $x") }
+      foreach ($x in (Get-PlListProblems -Run $l -Id $id -State 'unsatisfiable' -Size 'm' -Expect $c.Expect -SameAs $same)) { $p.Add("list: $x") }
     }
-    $results["lease-api.md#fields: $($c.Key), in create, get and list"] = $p
+    $results["lease-api.md#fields: $($c.Key), in create, get and list$(Get-PspTag -Agents $c.Expect.Agents)"] = $p
   }
   $results['lease-api.md#agentspace-lease-create: Creating plans for a platform no backend has starts nothing'] = Get-PlNoStartProblems -StandIn $standIn -Runs @($runs)
   return $results

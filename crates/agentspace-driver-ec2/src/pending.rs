@@ -460,6 +460,62 @@ mod tests {
         }
     }
 
+    // ---- v1.0: xs, a resident lease's size (D131) -----------------------------------------------
+    //
+    // No CA, so a lease the host meets is tried and fails: "failed" is how these tests see a lease
+    // step 2 would place.
+
+    #[test]
+    fn a_pending_xs_lease_is_tried_on_an_s_or_larger_host() {
+        for have in ["m8a.large", "m8a.4xlarge"] {
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            other_amd_ready(&c, Some(have));
+            write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "xs"))]);
+            let done = amd(&c).unwrap();
+            assert_eq!(kinds(&done), [("failed", A)], "{have}");
+        }
+    }
+
+    #[test]
+    fn a_pending_xs_lease_is_tried_on_a_c8a_large_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_amd_ready(&c, Some("c8a.large"));
+        write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "xs"))]);
+        let done = amd(&c).unwrap();
+        assert_eq!(kinds(&done), [("failed", A)]);
+    }
+
+    #[test]
+    fn a_pending_s_lease_on_a_c8a_large_host_nothing_holds_is_left_for_a_resize() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_amd_ready(&c, Some("c8a.large"));
+        let path = write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "s"))]);
+        let before = fs::read(&path).unwrap();
+        let done = amd(&c).unwrap();
+        assert_eq!(kinds(&done), [("left", A)]);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_pending_s_lease_on_a_held_c8a_large_host_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_amd_ready(&c, Some("c8a.large"));
+        let path = write_state(
+            &c,
+            &[
+                on(AMD, pending_sized(A, "other", Some("ec2"), "s")),
+                on(AMD, ready(HELD, "other", 3600)),
+            ],
+        );
+        let done = amd(&c).unwrap();
+        assert_eq!(kinds(&done), [("refused", A)]);
+        assert_eq!(records(&path)[0].state, "unsatisfiable");
+    }
+
     #[test]
     fn a_platform_with_no_record_places_nothing_and_a_bad_one_makes_no_path() {
         let dir = tempfile::tempdir().unwrap();

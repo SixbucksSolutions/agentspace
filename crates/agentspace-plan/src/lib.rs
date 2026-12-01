@@ -17,7 +17,8 @@ mod size;
 
 pub use document::{MAX_FILE_BYTES, WHY_TOO_LARGE, WHY_UNREADABLE};
 pub use size::{
-    PER_AGENT_MIB, PER_AGENT_MILLIVCPUS, TTL_FACTOR_PERCENT, most_agents, size_for, ttl_seconds_for,
+    BASE_MIB, BASE_MILLIVCPUS, MOST_AGENTS, PER_AGENT_MIB, PER_AGENT_MILLIVCPUS,
+    TTL_FACTOR_PERCENT, most_agents, size_for, ttl_seconds_for,
 };
 
 use serde_json::Value;
@@ -339,11 +340,11 @@ mod tests {
   {"name":"reviewer","model":"Opus","effort":"high","after":["implementer","test author","runner"]}]}]}]}"#;
 
     #[test]
-    fn the_0203_plan_is_t03_with_4_agents_and_size_s() {
+    fn the_0203_plan_is_t03_with_4_agents_and_size_m() {
         let p = plan(P0203);
         assert_eq!(p.name(), Some("v0.09"));
         assert_eq!(p.busiest(), ("T03", 4));
-        assert_eq!(size_for(p.busiest().1), Some("s"));
+        assert_eq!(size_for(p.busiest().1), Some("m"));
         let names: Vec<&String> = p.document().as_object().unwrap().keys().collect();
         assert_eq!(names, ["name", "turns"]);
     }

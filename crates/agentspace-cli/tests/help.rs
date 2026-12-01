@@ -317,11 +317,10 @@ fn help_prints_lf_line_endings_only() {
     }
 }
 
-/// The three parts of `create`'s help that changed in v0.12, written out from lease-api.md's
-/// "Three parts of this help changed in v0.12" (D93; pin P24), not read from the doc, so that a
-/// doc and a program that drifted together would still be caught. Each is its lines, joined with
-/// a line feed.
-const V0_12_CREATE_HELP_PARTS: [&[&str]; 3] = [
+/// The parts of `create`'s help that changed in v0.12 (D93; pin P24) and in v1.0 (D131: `xs`),
+/// written out from the dev lead's text pins, not read from the doc, so that a doc and a program
+/// that drifted together would still be caught. Each is its lines, joined with a line feed.
+const CREATE_HELP_PARTS: [&[&str]; 5] = [
     &[
         "  --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,",
         "                        and x86_64 for amd64.",
@@ -331,19 +330,30 @@ const V0_12_CREATE_HELP_PARTS: [&[&str]; 3] = [
         "                        Accepts name or name@version.",
     ],
     &[
+        "  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16",
+        "                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.",
+    ],
+    // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
+    &[
+        "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
+        "                        subagents. Picks the smallest size that holds its busiest turn,",
+        "                        and at least m from 3 agents. Not with --size.",
+    ],
+    &[
         "In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,",
-        "windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.",
+        "windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs",
+        "on linux/arm64 and linux/amd64.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],
 ];
 
 #[test]
-fn create_help_holds_the_v0_12_parts_byte_for_byte() {
+fn create_help_holds_the_v0_12_and_v1_0_parts_byte_for_byte() {
     let run = run_str(&["lease", "create", "--help"]);
     assert_eq!(run.status, Some(0));
     let text = String::from_utf8(run.stdout).expect("Help is UTF-8");
-    for part in V0_12_CREATE_HELP_PARTS {
+    for part in CREATE_HELP_PARTS {
         let want = format!("{}\n", part.join("\n"));
         assert!(
             text.contains(&want),
@@ -355,6 +365,12 @@ fn create_help_holds_the_v0_12_parts_byte_for_byte() {
         "Default linux/arm64. Also accepts aarch64 for arm64.\n",
         "Default agent-linux. Accepts name or name@version.\n",
         "In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.",
+        // v0.12's, replaced in v1.0 (D131).
+        "One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,",
+        "with 4 GiB of memory for each.",
+        "windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.\n",
+        // The `--plan` row's second line before R7.
+        "                        subagents. Picks the smallest size that holds its busiest turn.\n",
     ] {
         assert!(!text.contains(old), "The help still holds {old:?}");
     }

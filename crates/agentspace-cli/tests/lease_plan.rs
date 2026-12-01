@@ -287,18 +287,18 @@ fn assert_state_file_valid(lab: &Lab) {
 
 #[test]
 fn a_plan_gets_the_smallest_size_that_holds_its_agents_at_once() {
-    // lease-api.md, Plan, today's footprint (D73): 2 to 4 agents `s`, 5 to 8 `m`, 9 to 16 `l`,
-    // 17 to 32 `xl`. Each count is a plan of its own, and the size is the lease's, the record's and
-    // the one the driver is asked for.
+    // lease-api.md, Plan, today's footprint (D131): 2 agents `s`, 3 to 12 `m` (3 and 4 by the
+    // floor of `m`), 13 to 28 `l`, 29 to 32 `xl`. Each count is a plan of its own, and the size is
+    // the lease's, the record's and the one the driver is asked for.
     let table = [
         (2, "s"),
-        (3, "s"),
-        (4, "s"),
-        (5, "m"),
-        (8, "m"),
-        (9, "l"),
-        (16, "l"),
-        (17, "xl"),
+        (3, "m"),
+        (4, "m"),
+        (9, "m"),
+        (12, "m"),
+        (13, "l"),
+        (28, "l"),
+        (29, "xl"),
         (32, "xl"),
     ];
     let mut problems = Vec::new();
@@ -341,8 +341,8 @@ fn a_plan_gets_the_smallest_size_that_holds_its_agents_at_once() {
 #[test]
 fn two_plans_of_different_peaks_get_different_sizes() {
     let (lab, h) = installed_lab();
-    let small = create_plan(&lab, &plan_with_agents(4), &[]).lease_doc();
-    let large = create_plan(&lab, &plan_with_agents(17), &[]).lease_doc();
+    let small = create_plan(&lab, &plan_with_agents(2), &[]).lease_doc();
+    let large = create_plan(&lab, &plan_with_agents(29), &[]).lease_doc();
     assert_eq!(small["size"], "s");
     assert_eq!(large["size"], "xl");
     assert_ne!(small["sized_for"]["agents"], large["sized_for"]["agents"]);
@@ -504,15 +504,17 @@ fn the_busiest_turn_is_the_first_such_turn_on_a_tie() {
 #[test]
 fn a_lease_is_sized_for_the_whole_plan_by_its_busiest_turn_alone() {
     // The first turn is the small one: nothing sizes for its sum, or its first turn, or its last.
+    // At D131's figures the first and last, 2 agents each, are s, the sum of 16 is l, and the
+    // busiest, 12, is m.
     let plan = plan_of(vec![
-        turn("T1", vec![wide("S", 3)]),
-        turn("T2", vec![wide("S", 12)]),
-        turn("T3", vec![wide("S", 3)]),
+        turn("T1", vec![wide("S", 1)]),
+        turn("T2", vec![wide("S", 11)]),
+        turn("T3", vec![wide("S", 1)]),
     ]);
     let (lab, _h) = installed_lab();
     let doc = create_plan(&lab, &plan, &[]).lease_doc();
-    assert_eq!(doc["sized_for"], json!({"turn": "T2", "agents": 13}));
-    assert_eq!(doc["size"], "l");
+    assert_eq!(doc["sized_for"], json!({"turn": "T2", "agents": 12}));
+    assert_eq!(doc["size"], "m");
 }
 
 // ---- sized_for: what it holds, and in which states -----------------------------------------------------
@@ -634,7 +636,7 @@ fn sized_for_is_printed_as_create_set_it_in_every_state_by_every_command() {
         c["sized_for"],
         json!({"plan": "pc", "turn": "Tc", "agents": 10})
     );
-    assert_eq!(c["size"], "l");
+    assert_eq!(c["size"], "m");
     assert_eq!(reason_codes(&c), ["unsupported_platform"]);
     assert_eq!(d["state"], "unsatisfiable");
     assert_eq!(d["size"], "xl");
@@ -911,13 +913,13 @@ fn a_plan_that_fits_is_judged_by_the_driver_as_a_size_lease_of_the_size_picked()
     lab.script_ids(&[&uuid_n(1)]);
     let doc = create_plan(
         &lab,
-        &plan_with_agents(9),
+        &plan_with_agents(13),
         &["--platform", "windows/arm64", "--profile", "other"],
     )
     .lease_doc();
     assert_eq!(doc["state"], "unsatisfiable");
     assert_eq!(doc["size"], "l");
-    assert_eq!(doc["sized_for"], json!({"turn": "T1", "agents": 9}));
+    assert_eq!(doc["sized_for"], json!({"turn": "T1", "agents": 13}));
     assert_eq!(
         reason_codes(&doc),
         ["unsupported_platform", "unsupported_profile"]
@@ -928,10 +930,10 @@ fn a_plan_that_fits_is_judged_by_the_driver_as_a_size_lease_of_the_size_picked()
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![reason(
             "unsupported_size",
-            "Size 'l' is not supported; v0 supports sizes s, m, l and xl.",
+            "Size 'l' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
         )],
     }));
-    let doc = create_plan(&lab, &plan_with_agents(9), &[]).lease_doc();
+    let doc = create_plan(&lab, &plan_with_agents(13), &[]).lease_doc();
     assert_eq!(doc["size"], "l");
     assert_eq!(reason_codes(&doc), ["unsupported_size"]);
     assert!(doc.get("sized_for").is_some());
@@ -2618,7 +2620,7 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
             ),
             reason(
                 "unsupported_size",
-                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.",
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
             ),
         ],
     }));

@@ -177,7 +177,7 @@ fn an_unsatisfiable_windows_amd64_lease_with_no_profile_prints_agent_windows() {
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![fake_driver::reason(
             "unsupported_size",
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl.",
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
         )],
     }));
     let doc = lab

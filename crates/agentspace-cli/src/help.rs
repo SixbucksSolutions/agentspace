@@ -62,11 +62,11 @@ Options:
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
                         Accepts name or name@version.
-  --size <size>         Default m. One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,
-                        with 4 GiB of memory for each.
+  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16
+                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
-                        subagents. Picks the smallest size that holds its busiest turn.
-                        Not with --size.
+                        subagents. Picks the smallest size that holds its busiest turn,
+                        and at least m from 3 agents. Not with --size.
   --board <id>          Read the plan from an epic on this localswim board, by its UUID.
                         Needs --epic. Only reads the board. Not with --plan or --size.
   --epic <ticket>       The epic's ticket number, as in 52. Its description holds the
@@ -80,7 +80,8 @@ Options:
   -h, --help            Print this help and exit
 
 In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
-windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.
+windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs
+on linux/arm64 and linux/amd64.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;

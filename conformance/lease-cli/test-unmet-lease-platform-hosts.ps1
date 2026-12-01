@@ -28,6 +28,20 @@
 #   M11  get of a stored pending windows/amd64 lease whose host's record is ready, with no last_attempt_at, starts the
 #        stand-in once, with five arguments, the fifth windows/amd64; sets that record's last_attempt_at and no other
 #        record's; and leaves the lease state file byte for byte as it was.
+# Cases of E1.0-T03-S02 (card #0301), the resident size xs (D131), on the platforms around linux/amd64, where its type is c8a.large,
+# and on windows/amd64, which has none. Each case that a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant
+# to fail on names it in the form scripts\plant-verdict.ps1 reads. The linux/arm64 cases are in test-unmet-sizes-place.ps1 and
+# test-unmet-sizes-pending.ps1, and the ready ones for each size in test-unmet-lease-platform-create.ps1:
+#   X1   A type from another column: a linux/amd64 record ready at c9g.large, the type xs has on linux/arm64, meets no size on
+#        linux/amd64, so create --platform linux/amd64 --size xs answers pending with a live ready lease, and starts the
+#        stand-in once with five arguments.
+#   X2   A c8a.large host with a live xs lease does not meet s: create --size s answers D66's no_capacity and starts nothing,
+#        while create --size xs answers ready, the host's exact type.
+#   X3   An xs lease is placed at once on an s host that another lease holds (D66, row 4), and starts nothing; with no live
+#        lease, the same create answers pending, the host to be made smaller, and starts the stand-in once.
+#   X4   xs is not supported on windows/amd64: create --platform windows/amd64 --size xs answers unsatisfiable with exactly
+#        one reason, unsupported_size, its message byte for byte, with a ready windows/amd64 record and with no registry at
+#        all, writes nothing but its own record and starts nothing.
 # A stand-in that MUST NOT start is watched once, after a home's last create, and its problems join the last check that home reports,
 # so that no result line passes only because a build started nothing, as v0.11 starts nothing for a platform it refuses.
 # Sections enforced: driver.md "On a ready host", "Sizes and instance types", "Starting a provisioning run" and
@@ -255,6 +269,99 @@ Use-PvLab -Name "M11 (driver.md#starting-a-provisioning-run, pin P32): With a st
   }
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:HsProject -Platform $script:HsWin)) { $p.Add($x) }
   return , $p
+}
+
+# ---- X1 -----------------------------------------------------------------------------------------------------
+Use-PvLab -Name "X1 (driver.md#sizes-and-instance-types, pin P28, D131): With the linux/amd64 record ready at c9g.large, the type xs has on linux/arm64, and a live ready lease of the project on linux/amd64, create --platform linux/amd64 --size xs answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments (plants p7-arm-on-amd64, p12-xs-unsupported)" -Body {
+  param($lab)
+  $records = @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'c9g.large'))
+  [void](Set-LpHosts -Lab $lab -Records $records)
+  Set-LpLeases -Lab $lab -Records @((New-HsLive $script:HsAmd))
+  $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  $before = Get-LpSnapshot $lab
+  $start = Get-CcNowSecond
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'xs') -StandIn $standIn
+  $end = Get-CcNowSecond
+  $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd -Size 'xs'
+  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
+  $rec = Get-LpHostRecord -Lab $lab -Project $script:HsProject -Platform $script:HsAmd
+  if ($null -eq $rec) { $p.Add('hosts.json holds no record of the project on linux/amd64') }
+  else {
+    $time = [string]$rec['last_attempt_at']
+    if (-not (Test-PvTimeBetween -Time $time -Before $start -After $end)) { $p.Add('last_attempt_at is not within the command''s run') }
+    $want = New-LpHostsText -Records @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'c9g.large' -LastAttemptAt $time))
+    foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add($x) }
+  }
+  foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:HsProject -Platform $script:HsAmd)) { $p.Add($x) }
+  return , $p
+}
+
+# ---- X2 -----------------------------------------------------------------------------------------------------
+Use-PvLab -Name "X2 ($where, D131): With a live ready lease on linux/amd64 at xs and its record ready at the xs type, c8a.large," -Body {
+  param($lab)
+  [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsAmd 'xs')))
+  Set-LpLeases -Lab $lab -Records @((New-HsLive $script:HsAmd 'xs'))
+  $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+  $results = [ordered]@{}
+  $before = Get-LpSnapshot $lab
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'xs') -StandIn $standIn
+  $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd -Size 'xs'
+  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
+  $results['create --platform linux/amd64 --size xs answers ready, on the host''s exact type, and leaves the registry as it was (plants p7-arm-on-amd64, p11-xs-after-s, p12-xs-unsupported)'] = $p
+  $before = Get-LpSnapshot $lab
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 's') -StandIn $standIn
+  $refused = Get-HsSmallerProblems -Lab $lab -Run $run -Before $before -Platform $script:HsAmd -Size 's'
+  foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refused.Add($x) }
+  $results['create --platform linux/amd64 --size s answers unsatisfiable with D66''s message, the host at xs not meeting s, changes nothing else, and neither create starts the stand-in (plants p7-arm-on-amd64, p11-xs-after-s)'] = $refused
+  return $results
+}
+
+# ---- X3 -----------------------------------------------------------------------------------------------------
+Use-PvLab -Name "X3 ($where, D66, D131): With a live ready lease on linux/amd64 and its record ready at the s type, m8a.large," -Body {
+  param($lab)
+  [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsAmd 's')))
+  Set-LpLeases -Lab $lab -Records @((New-HsLive $script:HsAmd 's'))
+  $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+  $before = Get-LpSnapshot $lab
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'xs') -StandIn $standIn
+  $p = Get-LpReadyProblems -Lab $lab -Run $run -Project $script:HsProject -Platform $script:HsAmd -Size 'xs'
+  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
+  foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
+  return , @{ 'create --platform linux/amd64 --size xs answers ready, placed at once on the larger host, leaves the registry as it was and starts nothing (plant p12-xs-unsupported)' = $p }
+}
+Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 record ready at the s type, m8a.large," -Body {
+  param($lab)
+  $records = @((New-HsHost $script:HsAmd 's'))
+  [void](Set-LpHosts -Lab $lab -Records $records)
+  $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  $before = Get-LpSnapshot $lab
+  $start = Get-CcNowSecond
+  $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 'xs') -StandIn $standIn
+  $end = Get-CcNowSecond
+  $p = Get-HsPendingProblems -Lab $lab -Run $run -StandIn $standIn -Before $before -Platform $script:HsAmd -HostsBefore $records -Target 0 -TargetSize 's' -Start $start -End $end -Size 'xs'
+  return , @{ 'create --platform linux/amd64 --size xs answers pending, the host to be made smaller, and starts the stand-in once with five arguments, writing last_attempt_at into the record alone (plants p11-xs-after-s, p12-xs-unsupported)' = $p }
+}
+
+# ---- X4 -----------------------------------------------------------------------------------------------------
+# xs is unsupported on windows/amd64 whatever its registry holds (driver.md, "What it supports": a size MUST be unsupported_size when the platform's column has no type for it),
+# so the answer is the same with a ready windows/amd64 record, at s or at m, and with no registry, and the registry is never read for it.
+foreach ($arm in @(
+    @{ Label = 'a ready windows/amd64 record at the s type'; Records = @('s'); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' },
+    @{ Label = 'a ready windows/amd64 record at the m type'; Records = @('m'); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' },
+    @{ Label = 'no hosts.json at all'; Records = @(); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' })) {
+  $sub = $arm
+  Use-PvLab -Name "X4 (driver.md#what-it-supports, D131): With $($sub.Label)," -Body {
+    param($lab)
+    if ($sub.Records.Count -gt 0) { [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsWin $sub.Records[0]))) }
+    $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+    $before = Get-LpSnapshot $lab
+    $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsWin, '--size', 'xs') -StandIn $standIn
+    $p = Get-LpUnsatProblems -Run $run -Project $script:HsProject -Codes @('unsupported_size') -Messages @((Get-LpSizeMessage 'xs')) -Platform $script:HsWin -ProfileName 'agent-windows' -Size 'xs'
+    foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
+    if ($sub.Records.Count -eq 0 -and (Test-Path -LiteralPath (Get-PvHostsPath $lab))) { $p.Add('hosts.json was made') }
+    foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
+    return , @{ "create --platform windows/amd64 --size xs answers unsatisfiable with exactly one reason, unsupported_size, its message byte for byte, writes nothing but its own record and starts nothing $($sub.Plants)" = $p }
+  }
 }
 
 Exit-ConformanceRun

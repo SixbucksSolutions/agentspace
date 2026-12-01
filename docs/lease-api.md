@@ -7,8 +7,9 @@ of agentspace's code (decision D20).** It names every command, flag, output fiel
 exit code, and gives the `--help` text at every level word for word. The JSON schemas under
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/` and
 `schemas/v1/`, which are contract v0's and contract v1's ([Schemas](#schemas)). Where this page and
-a schema disagree, both are wrong and MUST be fixed together. What agentspace's v0.12 release
-changes within contract v2 is in [Changes in v0.12, within v2](#changes-in-v012-within-v2), what
+a schema disagree, both are wrong and MUST be fixed together. What agentspace's v1.0 release
+changes within contract v2 is in [Changes in v1.0, within v2](#changes-in-v10-within-v2), what its
+v0.12 release changes in [Changes in v0.12, within v2](#changes-in-v012-within-v2), what
 contract v2 changes from v1 in [Changes from v1](#changes-from-v1), and what v1 changed from v0 in
 [Changes from v0](#changes-from-v0).
 
@@ -44,6 +45,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.0, within v2](#changes-in-v10-within-v2)
 - [Changes in v0.12, within v2](#changes-in-v012-within-v2)
 - [Changes from v1](#changes-from-v1)
 - [Changes from v0](#changes-from-v0)
@@ -67,6 +69,30 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.0, within v2
+
+**agentspace's v1.0 release (#0053) keeps contract v2** (D93, D131). It supports a fifth size,
+`xs`, on the two Linux platforms, and sizes a plan by a footprint fitted on measured turns. No
+schema's validation, version or `$id` changes: a lease's `size` is a pattern, so `xs` is a value
+every v2 schema already admits, and the footprint is not part of the contract
+([Versioning](#versioning)).
+
+| Change | Where | Could fail a v2 schema as v0.12 left it |
+|---|---|---|
+| `xs`, at least 2 vCPUs and 4 GiB, is a supported size on `linux/arm64` and `linux/amd64`, for a long-lived lease whose sessions build nothing, such as a resident architect's between turns; on `windows/amd64` it is `unsatisfiable` with `unsupported_size` (D131; architect, 2026-12-01, for v1.0-T03, ruling R3) | [Size](#size) | No: supporting a size the contract answered `unsatisfiable` |
+| On a platform agentspace does not support, `unsupported_size` is listed beside `unsupported_platform` only for a size no supported platform supports, so `windows/arm64` with size `xs` lists `unsupported_platform` alone, as it does with `l` (D131, as v0.12-T01's pin P2 does for a profile) | [Size](#size) | No: one reason fewer, of codes v0 had |
+| `unsupported_size`'s message names `xs` and the platforms that take it (D131; architect, 2026-12-01, for v1.0-T03, ruling R3) | [Fields](#fields) | No: a message is text, and no caller parses one |
+| A plan is sized by agentspace's footprint F1 in place of D73's, with at least `m` for a turn of 3 or more agents at once and never `xs`, and 32 agents at once stays the most a turn can have (D131) | [Plan](#plan) | No: the footprint is not part of the contract, and a plan's `size` is one of the sizes v0.12 gave |
+| `create`'s help: the `--size` row, the `--plan` row, and the line that begins `In v2 only` (D131; architect, 2026-12-01, for v1.0-T03, rulings R3 and R7) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+
+- **Nothing else changes.** No command, flag, state, exit code, error code, reason code, output
+  member or `field` value is added or removed, and no schema changes. A command line that gives
+  no plan and whose normalized size is not `xs` gets the state and reason codes that v0.12 gave
+  it, and only its `unsupported_size` message can differ. A plan MAY get another size than v0.12
+  gave it, as a new footprint always could ([Versioning](#versioning)).
+- **Every document v1.0 prints validates against v2's schemas as v0.12 left them.** The size
+  `xs` also matches the `size` pattern of v1's and v0's lease schemas, which is v2's.
 
 ## Changes in v0.12, within v2
 
@@ -745,7 +771,8 @@ every state (architect, 2026-11-24, for v0.10-T01, pin P10).
   lead ([Plan](#plan); D74). Both names are printed exactly as the plan writes them, and each
   matches the pattern of a [name](#plan). `sized_for` has no other member.
 - **The lease's `size` is the size picked for those agents**, the smallest that holds them at
-  agentspace's per-agent footprint ([Plan](#plan)). **When no size holds them, the lease is
+  agentspace's footprint, never below `m` for 3 or more ([Plan](#plan); D131). **When no size
+  holds them, the lease is
   `unsatisfiable` with the one reason `plan_too_large`, and its `size` is `xl`**, the largest
   (D81): `sized_for` says which turn needed more, and nothing is issued at any size (D5).
 - **A lease created without a plan has no `sized_for`**, since a field that does not apply is
@@ -763,8 +790,8 @@ every state (architect, 2026-11-24, for v0.10-T01, pin P10).
 |---|---|
 | `unsupported_platform` | No backend can provide the platform asked for. |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
-| `unsupported_size` | No backend can provide the size asked for. |
-| `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than the largest size holds at agentspace's per-agent footprint ([Plan](#plan)). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
+| `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)). |
+| `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl` holds at agentspace's footprint ([Plan](#plan); D131). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v2, its project has no host on the lease's platform and cannot have one made (D54, D91), or its project's host on that platform is serving other leases at a smaller size (D66, D68). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
@@ -783,13 +810,15 @@ v0.10-T01, pins P15 and P16).
   pin P26). [`create`](#agentspace-lease-create) says what `create` still checks for it.
 - **A plan that a size holds is judged by the driver as a `--size` lease is**, and gets the
   reasons a `--size` lease of the size picked would get when its platform or profile cannot be met
-  (architect, 2026-11-24, for v0.10-T01, pin P16). Its size is always one of the four sizes, so
-  `unsupported_size` comes only from a driver that lacks that size.
+  (architect, 2026-11-24, for v0.10-T01, pin P16). Its size is always one of `s`, `m`, `l` and
+  `xl`, never `xs` ([Plan](#plan); D131), so `unsupported_size` comes only from a driver that lacks
+  that size.
 
 From agentspace's v0.12 release (#0051), what is supported is `linux/arm64` and `linux/amd64`
 with `agent-linux`, and `windows/amd64` with `agent-windows`, each profile with no version, and
 the sizes `s`, `m`, `l` and `xl` on each of the three platforms ([Platform](#platform),
-[Profile](#profile), [Size](#size); D5, D65, D93). Until v0.12, `linux/arm64` and `agent-linux`
+[Profile](#profile), [Size](#size); D5, D65, D93), and from its v1.0 release (#0053) the size `xs`
+on `linux/arm64` and `linux/amd64` alone (D131). Until v0.12, `linux/arm64` and `agent-linux`
 alone were, and until agentspace's v0.09 release (#0049), size `m` alone was.
 `no_capacity` is in the contract for backends that can run out. Until agentspace's v0.07 release
 (#0047) it was never reported. agentspace's driver reports it for a supported request only, in
@@ -855,14 +884,18 @@ quote the same normalized platform.
   (D93, D97; from v0.12, #0051, in place of v0's `Profile '<profile>' is not supported; v0 supports agent-linux with no version only.`),
   where `<profile>` is the normalized profile and `<platform>` the normalized platform, whether or
   not that platform is supported (architect, 2026-11-26, for v0.12-T01, pin P2).
-- `Size '<size>' is not supported; v0 supports sizes s, m, l and xl.`
-  (D65, D71; from v0.09, #0049, in place of v0.08's `Size '<size>' is not supported; v0 supports size m only.`;
-  unchanged in v0.12, since D93 rewords only the two above; architect, 2026-11-26, for v0.12-T01,
-  pin P2)
+- `Size '<size>' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.`
+  (D131; from v1.0, #0053, in place of v0.09's `Size '<size>' is not supported; v0 supports sizes s, m, l and xl.`;
+  architect, 2026-12-01, for v1.0-T03, ruling R3), the one form of every `unsupported_size`
+  reason: of a size no platform supports, and of `xs` on `windows/amd64`. `<size>` is the
+  normalized size. v0.09's form replaced v0.08's
+  `Size '<size>' is not supported; v0 supports size m only.` (D65, D71), and was unchanged in
+  v0.12, since D93 rewords only the two above (architect, 2026-11-26, for v0.12-T01, pin P2).
 - `Plan's busiest turn '<turn>' has <n> agents at once; the largest size, xl, holds <m>.`
   (D75; from v0.10, #0050), where `<turn>` is `sized_for.turn`, written as the plan writes it,
-  `<n>` is `sized_for.agents`, and `<m>` is the most agents at once that `xl` holds at
-  agentspace's per-agent footprint, 32 today ([Plan](#plan)). It quotes a name from the plan, not
+  `<n>` is `sized_for.agents`, and `<m>` is the most agents at once a turn can be sized for: the
+  lesser of 32, agentspace's limit for one turn, and what `xl` holds at agentspace's footprint,
+  so 32 today ([Plan](#plan); D131). It quotes a name from the plan, not
   a normalized value, since the plan is the value that cannot be met. **agentspace's lease CLI
   MUST emit it byte for byte** (architect, 2026-11-24, for v0.10-T01, pin P5). It is the message
   of every `plan_too_large` lease created without `--turn`, unchanged in v2.
@@ -1271,7 +1304,9 @@ v0.10-T01, pin P14):
 Its one story's peak is 3: the implementer, the test author and the runner start after none of
 the others, and the reviewer starts after all three. Its one turn, `T03`, has 4 agents at once,
 the story's 3 and 1 for its dev lead. So its busiest turn is `T03`, with 4, and at today's
-footprint the lease's size is `s` and its `sized_for` is `{"plan":"v0.09","turn":"T03","agents":4}`.
+footprint the lease's size is `m`, since a turn of 3 or more agents at once gets at least `m`
+(D131; under D73's footprint it was `s`), and its `sized_for` is
+`{"plan":"v0.09","turn":"T03","agents":4}`.
 
 **Names** (architect, 2026-11-24, for v0.10-T01, pin P2): the plan's, each turn's, each story's
 and each subagent's `name`, and each entry of `after`.
@@ -1351,7 +1386,8 @@ architect, 2026-11-24, for v0.10-T01, pin P3).
 turns, 32 stories in a turn, 32 subagents in a story, and 31 names in an `after`, in a file of at
 most 262144 bytes. They hold every plan agentspace has laid out, of which v0.06's, twenty-six
 stories in six turns, is the largest (D74). A turn within them can have up to 1025 agents at once,
-and any turn of more than the largest size holds is answered `plan_too_large` (below).
+and any turn of more than 32 agents at once, agentspace's limit for one turn, or more than the
+largest size holds, is answered `plan_too_large` (below; D131).
 
 **A story's peak is counted from its starts, never stated (D74):** the most of its subagents in a
 set of which none starts after another, directly or through others. A subagent starts after
@@ -1372,30 +1408,44 @@ v1. The lease is sized for that turn's agents at once, its TTL is that turn's ([
 plan's agents at once and the turn's are the same, as v1 sized every plan. D74's "No flag picks a
 turn" was changed for v0.11 by D84.
 
-**The size picked is the smallest of the [sizes](#size) whose vCPUs and memory are both at least
-the agents at once of the turn the lease is for times agentspace's per-agent footprint (D75,
-D84).** The size goes on as a
+**The size picked is the smallest of `s`, `m`, `l` and `xl` whose vCPUs and memory are both at
+least what agentspace's footprint gives for the agents at once of the turn the lease is for, and
+never below `m` for a turn of 3 or more agents at once (D75, D84, D131).** The size goes on as a
 `--size` does: the driver judges it as it judges any size, and the lease's platform, profile and
 TTL are given and judged as they are without a plan ([`create`](#agentspace-lease-create)).
+- **A plan is never sized `xs`, nor below `s`** (D131). `xs` is a size for a lease whose sessions
+  build nothing ([Size](#size)), and every plan's turn has a dev lead and at least one subagent.
 - **The footprint is agentspace's, not this contract's**, and MAY change without a new contract
   version (D76; [Versioning](#versioning)). A new footprint changes which size a plan gets, never
-  what a field means.
-- **Today's footprint, for information:** half a vCPU and 2 GiB of memory for each agent at once
-  (D73). At it, each size holds this many agents at once (architect, 2026-11-24, for v0.10-T01,
-  pin P11):
+  what a field means. The floor of `m` for 3 or more agents at once, and the limit of 32, are
+  agentspace's too.
+- **Today's footprint, for information: F1** (D131, in place of D73's half a vCPU and 2 GiB for
+  each agent at once). A turn of n agents at once needs 0.25 + 0.25n vCPUs and 4.0 + 1.0n GiB of
+  memory: a base of a quarter vCPU and 4 GiB, and a quarter vCPU and 1 GiB for each agent at
+  once. **The base counts the resident architect** (settling D116), with the system and one
+  build's memory, so a turn's own agents are its n. It was fitted on every measured turn of
+  ItineraryWatch with at least 10% over each turn's memory peak
+  ([runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md#the-fit-f1-and-the-resident-size-xs-2026-12-01)).
+  By it `s` holds 4 agents at once, `m` 12, `l` 28 and `xl` 60. **With the floor and the limit, a
+  turn gets** (D131):
 
   | Agents at once | Size picked |
   |---|---|
-  | 2 to 4 | `s` |
-  | 5 to 8 | `m` |
-  | 9 to 16 | `l` |
-  | 17 to 32 | `xl` |
+  | Up to 2 | `s` |
+  | 3 to 12 | `m` |
+  | 13 to 28 | `l` |
+  | 29 to 32 | `xl` |
   | More than 32 | None: `plan_too_large`, below |
 
+- **Why `m` for 3 or more agents at once, where `s` holds 4** (D131): four measured build turns of
+  3 or 4 agents would each have run about 1 to 4.5 minutes slower on `s`'s 2 vCPUs, and by
+  AGENTS.md's standing order cents an hour SHOULD NOT outweigh speed; `m` costs such a turn a few
+  cents more.
 - **A caller MUST read the size from the lease, and MUST NOT work it out from the plan**, since
   the footprint can change.
-- **A turn of more agents at once than the largest size holds is never given less (D5, D75,
-  D84):** its lease is `unsatisfiable` with the one reason `plan_too_large`, its `size` is `xl`,
+- **A turn of more agents at once than agentspace sizes is never given less (D5, D75, D84):**
+  more than 32 agents, agentspace's limit for one turn, or more than `xl` holds (D131). Its lease
+  is `unsatisfiable` with the one reason `plan_too_large`, its `size` is `xl`,
   the largest, and its `sized_for` says which turn needed more ([Fields](#fields); D81), though
   another turn of the plan would fit. Such a plan is met by splitting that turn into turns that
   fit.
@@ -1662,22 +1712,35 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
 
   | Size | vCPUs | Memory |
   |---|---|---|
+  | `xs` | 2 | 4 GiB |
   | `s` | 2 | 8 GiB |
   | `m` | 4 | 16 GiB |
   | `l` | 8 | 32 GiB |
   | `xl` | 16 | 64 GiB |
 
+  Each size has at least the vCPUs and the memory of the one before it, so compute of a size
+  meets a lease of any size before it. `xs` to `s` keeps the vCPUs and doubles the memory; every
+  other step doubles both.
 - **Supported in v2:** `s`, `m`, `l` and `xl`, as from agentspace's v0.09 release (#0049; D65), on
   every supported platform: `linux/arm64`, and from agentspace's v0.12 release (#0051) `linux/amd64`
-  and `windows/amd64` too (D93, D94). Before v0.09, `m` alone was. Any other well-formed size, such
-  as `xxl`, is accepted, and the lease is `unsatisfiable` with `unsupported_size`.
-- **A size is judged on its own, whatever the platform and profile asked for** (architect,
-  2026-11-23, for v0.09-T01, pin P9), on all three supported platforms alike (D93). A request for
-  a platform agentspace does not support is `unsatisfiable` with `unsupported_platform`, and gets
-  `unsupported_size` beside it only when its size is not one of the four, as a request with size
-  `m` was answered before v0.09. So `windows/arm64` with size `l` lists `unsupported_platform`
-  alone, and `linux/amd64` or `windows/amd64` with no profile and size `xxl` lists
-  `unsupported_size` alone.
+  and `windows/amd64` too (D93, D94). Before v0.09, `m` alone was. **From agentspace's v1.0
+  release (#0053), `xs` on `linux/arm64` and `linux/amd64` alone** (D131; architect, 2026-12-01,
+  for v1.0-T03, ruling R3): on `windows/amd64` it is `unsatisfiable` with `unsupported_size`,
+  since Windows Server needs about 2 GiB of its own. Any other well-formed size, such as `xxl`, is
+  accepted, and the lease is `unsatisfiable` with `unsupported_size`.
+- **`xs` is for a long-lived lease whose sessions build nothing**, such as a resident architect's
+  between turns (D127, D131). A turn's agents are sized by its plan, which never picks `xs`
+  ([Plan](#plan)).
+- **A size is judged on its own, whatever the profile asked for, and, but for `xs`, whatever the
+  platform** (architect, 2026-11-23, for v0.09-T01, pin P9; D93, D131). `s`, `m`, `l` and `xl`
+  are judged alike on all three supported platforms; `xs` is `unsupported_size` on
+  `windows/amd64` alone of them. A request for a platform agentspace does not support is
+  `unsatisfiable` with `unsupported_platform`, and gets `unsupported_size` beside it only when no
+  supported platform supports its size, that is when its size is none of the five, as a request
+  with size `m` was answered before v0.09. So `windows/arm64` with size `l` or `xs` lists
+  `unsupported_platform` alone, `windows/amd64` with no profile and size `xs` lists
+  `unsupported_size` alone, and `linux/amd64` or `windows/amd64` with no profile and size `xxl`
+  lists `unsupported_size` alone.
 - **A lease is met by compute at least its size, in both vCPUs and memory** (D66). A lease placed
   on larger compute is met, not swapped (D5), and its `size` stays the size asked for, so nothing
   in the lease shows the difference (D1). When compute of another size has to be changed to meet a
@@ -2007,7 +2070,7 @@ names or else the busiest, no size holds is never given the largest size instead
 | `--board <id>` | [Board](#board) | None | The localswim board that holds the epic. With `--epic`, and not with `--plan` or `--size`. From v0.11 (#0052; D86). |
 | `--epic <ticket>` | [Epic](#epic) | None | The epic's ticket number on that board; the lease's plan is the epic's ([The plan block](#the-plan-block)). With `--board`, and not with `--plan` or `--size`. From v0.11 (#0052; D83, D86). |
 | `--turn <name>` | [Turn](#turn) | The plan's busiest turn | The turn of the plan the lease is for. Only with `--plan` or `--epic`. From v0.11 (#0052; D84). |
-| `--size <size>` | [Size](#size) | `m`, without a plan | `s`, `m`, `l` and `xl` are supported in v2, as from v0.09 (#0049). Not with `--plan`, `--board` or `--epic`. |
+| `--size <size>` | [Size](#size) | `m`, without a plan | `s`, `m`, `l` and `xl` are supported in v2, as from v0.09 (#0049), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`. |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
@@ -2062,9 +2125,9 @@ given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the othe
 - **A `--turn` that names no turn of the plan is refused** with `invalid_value` for `turn`, and no
   lease is recorded.
 
-**The size it picks is the smallest of [Size](#size)'s sizes that holds the agents at once of the
-lease's turn at agentspace's per-agent footprint** (D73, D75, D84), as [Plan](#plan) says, with
-today's figure, for information.
+**The size it picks is the smallest of `s`, `m`, `l` and `xl` that holds the agents at once of
+the lease's turn at agentspace's footprint, never below `m` for 3 or more and never `xs`** (D75,
+D84, D131), as [Plan](#plan) says, with today's figure, for information.
 - **From there the lease is placed exactly as a `create` with `--size` set to the size picked, and
   the same other flags, would be** (D75): the same states and reasons, `unsupported_size` among
   them for a platform that lacks the size picked, and the same placing on the project's compute
@@ -2076,8 +2139,8 @@ today's figure, for information.
   every state ([Fields](#fields); D75). A lease made without a plan has no `sized_for`.
 
 **A plan that no size holds is `unsatisfiable`, with `plan_too_large`** (D75, D81, D84): a plan
-whose lease's turn has more agents at once than the largest size holds, which is 32 at today's
-footprint.
+whose lease's turn has more than 32 agents at once, agentspace's limit for one turn, or more than
+`xl` holds at agentspace's footprint (D131). Today `xl` holds 60, so the limit decides.
 - **`plan_too_large` is the lease's only reason**, whatever its platform and profile (D81;
   architect, 2026-11-24, for v0.10-T01, pin P16). `create` decides it before any driver is asked
   to place the lease, and that asking is what judges the platform and the profile.
@@ -2166,11 +2229,11 @@ Options:
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
                         Accepts name or name@version.
-  --size <size>         Default m. One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,
-                        with 4 GiB of memory for each.
+  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16
+                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
-                        subagents. Picks the smallest size that holds its busiest turn.
-                        Not with --size.
+                        subagents. Picks the smallest size that holds its busiest turn,
+                        and at least m from 3 agents. Not with --size.
   --board <id>          Read the plan from an epic on this localswim board, by its UUID.
                         Needs --epic. Only reads the board. Not with --plan or --size.
   --epic <ticket>       The epic's ticket number, as in 52. Its description holds the
@@ -2184,7 +2247,8 @@ Options:
   -h, --help            Print this help and exit
 
 In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
-windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.
+windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs
+on linux/arm64 and linux/amd64.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 ```
@@ -2207,7 +2271,7 @@ the `--board`, `--epic` and `--turn` rows, which were new; the `--ttl` row's fir
 `In v2 only`, which began `In v1 only` and was otherwise as in v0.10; and the last line, which read
 `So does a plan whose busiest turn no size holds.` Every other byte of this help was as in v0.10.
 **The `--plan` row is one of those bytes**, so its `Picks the smallest size that holds its busiest
-turn.` says what happens without `--turn`; with `--turn`, the lease is sized for the turn it
+turn.` (until v1.0, which adds the floor) says what happens without `--turn`; with `--turn`, the lease is sized for the turn it
 names, as the `--turn` row says ([Plan](#plan), [Turn](#turn)).
 
 **Three parts of this help changed in v0.12** (#0051; D93; architect, 2026-11-26, for v0.12-T01,
@@ -2216,6 +2280,18 @@ pin P24), and it stays contract v2's: the `--platform` row, which read
 one line and is now two; and the line that began `In v2 only`, which read
 `In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.` and is now two lines,
 naming each supported platform with its profile. Every other byte of this help is as in v0.11.
+
+**Three parts of this help changed in v1.0** (#0053, #0301; D131; architect, 2026-12-01, for
+v1.0-T03, rulings R3 and R7), and it stays contract v2's: the `--size` row, which read
+`Default m. One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,` and
+`with 4 GiB of memory for each.`, a figure `xs` does not meet; the `--plan` row, whose second and
+third lines read `subagents. Picks the smallest size that holds its busiest turn.` and
+`Not with --size.` and are now `subagents. Picks the smallest size that holds its busiest turn,` and
+`and at least m from 3 agents. Not with --size.`, since D131's floor gives a plan of 3 or more
+agents at least `m` (R7); and the line that begins
+`In v2 only`, whose second line read
+`windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.` and which is now three
+lines, naming the platforms that take `xs`. Every other byte of this help is as in v0.12.
 
 ### agentspace lease get
 
@@ -2986,7 +3062,9 @@ MVP's, and stood until v0.10, the first release that changed an output; contract
 change v2 makes is listed in [Changes from v1](#changes-from-v1), and every change v1 made in
 [Changes from v0](#changes-from-v0). **agentspace's v0.12 release (#0051) keeps contract v2**
 (D93), and what it changes within v2 is listed in
-[Changes in v0.12, within v2](#changes-in-v012-within-v2).
+[Changes in v0.12, within v2](#changes-in-v012-within-v2). **Its v1.0 release (#0053) keeps
+contract v2 too** (D131), and what it changes within v2 is listed in
+[Changes in v1.0, within v2](#changes-in-v10-within-v2).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -3017,6 +3095,8 @@ change v2 makes is listed in [Changes from v1](#changes-from-v1), and every chan
 - **agentspace's per-agent footprint is not part of the contract** (D73, D76). A new figure
   changes which size a plan gets ([Plan](#plan)), never what a field means, and is not a new
   version. So a plan answered `plan_too_large` today MAY get a size later, with no new version.
+  The same holds for its base, its floor of `m` for 3 or more agents at once and its limit of 32
+  agents for one turn (D131): v1.0's F1 changed which size some plans get, with no new version.
 - **agentspace's TTL factor is not part of the contract** (D85), as its footprint is not. A new
   factor changes which TTL a plan gets ([TTL](#ttl)), never what a field means, and is not a new
   version, so long as every TTL a plan gives stays inside the TTL's range.

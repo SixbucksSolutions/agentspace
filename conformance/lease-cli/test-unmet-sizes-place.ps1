@@ -29,6 +29,17 @@
 #        is judged afresh (not a row of driver.md).
 #   L2   lease-api.md, "Size": a size is normalized, in any case and with surrounding whitespace, before it is
 #        judged (not a row of driver.md for the four sizes).
+# Cases of E1.0-T03-S02 (card #0301), the resident size xs (D131), on linux/arm64, where its type is c9g.large:
+#   Z1   widened to xs: a record ready at c9g.large answers a create --size xs ready.
+#   Z2   widened: the message of unsupported_size names xs and the platforms that take it, one form for every size
+#        that cannot be met; create --size xs --platform windows/arm64 lists unsupported_platform alone, since a
+#        supported platform takes xs.
+#   Z3   widened to xs: with a live ready lease, a larger host takes an xs lease at once (D66, row 4), on a record
+#        at s, m and l.
+#   Z4x  new: a c9g.large host with a live xs lease does not meet s or m, and answers D66's no_capacity for each.
+# Each case that a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant to fail on names it in
+# the form scripts\plant-verdict.ps1 reads. The cases for the other platforms are in test-unmet-lease-platform-create.ps1,
+# and the pending ones in test-unmet-sizes-pending.ps1.
 # Sections enforced: driver.md "On a ready host", "What it supports", "Sizes and instance types", "Where it
 # places a lease" and "Starting a provisioning run"; lease-api.md "Fields", "Size", "States" and "A host's life
 # follows its leases"; state.md "The host registry", "The lease state file" and "A lease alias for a host that is
@@ -64,8 +75,8 @@ $ErrorActionPreference = 'Stop'
 $script:SpDriver = 'ec2'
 # A project of the cases' own, with a record, that is not swimcoach (driver.md, "Conformance cases for v0.09").
 $script:SpProject = 'sizecase'
-# The four sizes' types (driver.md, "Sizes and instance types"), written here as the cases' own data.
-$script:SpType = @{ s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
+# The five sizes' types on linux/arm64 (driver.md, "Sizes and instance types"), written here as the cases' own data.
+$script:SpType = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
 # A made-up instance ID of the form the schema accepts, for a record that must keep its instance_id.
 $script:SpInstanceId = 'i-1234567890abcdef0'
 # The box's record, as a v0.09 deploy leaves it (state.md, "The host registry"), first in every registry written.
@@ -203,7 +214,7 @@ function Get-SpStoredProblems {
 }
 
 # The text of every document a case prints must name no machine type: the contract names a size and never a type.
-function Test-SpNamesNoType { param([string]$Text) $Text -notmatch '(?i)m9g|xlarge|\.large|instance' }
+function Test-SpNamesNoType { param([string]$Text) $Text -notmatch '(?i)c9g\.|c8a\.|m9g|m8a|xlarge|\.large|instance' }
 
 # The problems with a run that answered ready at $Size: the document, its alias, the stored record and the
 # alias file, which has the host's key lines of a host that is not the box (state.md, "A lease alias for a
@@ -239,7 +250,10 @@ function Get-SpNoCapacityProblems {
   $doc = $Run.Json
   if ($doc -is [hashtable]) {
     $want = "No capacity can be found for project '$Project' at size '$Size': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
-    $msg = [string]@($doc['reasons'])[0]['message']
+    # A run that answered ready has no reasons array, which a plant can cause: read it so that this reports a problem
+    # rather than throwing, and the case's tagged checks still count (v1.0-T03, runner B's plant runs).
+    $first = @(@($doc['reasons']) | Where-Object { $_ -is [hashtable] })[0]
+    $msg = if ($null -ne $first) { [string]$first['message'] } else { '' }
     if ($msg -cne $want) { $p.Add('The no_capacity message is not D66''s byte for byte') }
     if ($doc['size'] -cne $Size) { $p.Add('The lease''s size is not the size asked for') }
     if ($doc.ContainsKey('expires_at') -or $doc.ContainsKey('ssh')) { $p.Add('An unsatisfiable lease carries expires_at or ssh') }
@@ -276,9 +290,13 @@ function Get-SpPendingProblems {
 }
 
 # ---- Z1 -----------------------------------------------------------------------------------------------
-foreach ($size in 's', 'm', 'l', 'xl') {
+$script:SpZ1Plants = @{
+  xs = ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)'
+  s = ' (plant p11-xs-after-s)'
+}
+foreach ($size in 'xs', 's', 'm', 'l', 'xl') {
   $sub = @{ Size = $size; Type = $script:SpType[$size] }
-  Use-PvLab -Name "Z1: With no other lease of the project and a record ready at the type of size $size, create --size $size answers ready with size $size and no type, starts nothing and leaves the registry as it was" -Body {
+  Use-PvLab -Name "Z1: With no other lease of the project and a record ready at the type of size $size, create --size $size answers ready with size $size and no type, starts nothing and leaves the registry as it was$($script:SpZ1Plants[$size])" -Body {
     param($lab)
     [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $sub.Type)))
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
@@ -310,12 +328,13 @@ function Test-SpUnsupportedSize {
       Set-SpLeases -Lab $lab -Records @((New-SpLeaseRecord -State 'ready' -CreatedAgo 60 -ExpiresAt (Get-SpTime 3540)))
     }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
-    $sizeMessage = "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl."
+    $sizeMessage = "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
     $cases = @(
-      @{ Key = 'create --size xxl answers unsatisfiable with exactly one reason, unsupported_size, its message byte for byte, and writes nothing'; Extra = @('--size', 'xxl'); Codes = @('unsupported_size'); Size = 'xxl' }
-      @{ Key = 'create --size XXL answers the same, quoting the size normalized'; Extra = @('--size', 'XXL'); Codes = @('unsupported_size'); Size = 'xxl' }
+      @{ Key = 'create --size xxl answers unsatisfiable with exactly one reason, unsupported_size, its message byte for byte (D131: it names xs and the platforms that take it), and writes nothing (plant p14-msg-no-xs)'; Extra = @('--size', 'xxl'); Codes = @('unsupported_size'); Size = 'xxl' }
+      @{ Key = 'create --size XXL answers the same, quoting the size normalized (plant p14-msg-no-xs)'; Extra = @('--size', 'XXL'); Codes = @('unsupported_size'); Size = 'xxl' }
       # v0.12 (lease-api.md#size, D98): windows/amd64 is supported, so the platform no backend supports is windows/arm64.
-      @{ Key = 'create --size xxl --platform windows/arm64 lists unsupported_platform then unsupported_size, in the contract''s order'; Extra = @('--size', 'xxl', '--platform', 'windows/arm64'); Codes = @('unsupported_platform', 'unsupported_size'); Size = 'xxl' }
+      @{ Key = 'create --size xxl --platform windows/arm64 lists unsupported_platform then unsupported_size, in the contract''s order (plant p14-msg-no-xs)'; Extra = @('--size', 'xxl', '--platform', 'windows/arm64'); Codes = @('unsupported_platform', 'unsupported_size'); Size = 'xxl' }
+      @{ Key = 'create --size xs --platform windows/arm64 lists unsupported_platform alone (D131), since a supported platform takes xs (plant p12-xs-unsupported)'; Extra = @('--size', 'xs', '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'xs' }
       @{ Key = 'create --size l --platform windows/arm64 lists unsupported_platform alone (pin P9), never no_capacity beside it';Extra = @('--size', 'l', '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'l' }
     )
     $results = [ordered]@{}
@@ -334,7 +353,7 @@ function Test-SpUnsupportedSize {
       if ($sub.Broken -and (Test-Path -LiteralPath (Join-Path $lab.UserProfile '.agentspace\ca'))) { $p.Add('create made a CA folder') }
       $results[$c.Key] = $p
     }
-    $results['starts nothing in all four'] = Get-PvNoStartProblems -StandIn $standIn
+    $results['starts nothing in all five'] = Get-PvNoStartProblems -StandIn $standIn
     return $results
   }
 }
@@ -344,8 +363,9 @@ Test-SpUnsupportedSize -Label 'With no CA, and a host registry and a project lis
 # ---- Z3 -----------------------------------------------------------------------------------------------
 # A live ready lease is made with create at the host's exact size, and the creates after it are judged by it.
 foreach ($arm in @(
-    @{ Host = 'l'; First = 'l'; Then = @('m', 's'); Label = 'a record ready at the type of l' },
-    @{ Host = 'm'; First = 'm'; Then = @('default'); Label = 'a record ready at the type of m' })) {
+    @{ Host = 'l'; First = 'l'; Then = @('m', 's', 'xs'); Label = 'a record ready at the type of l' },
+    @{ Host = 'm'; First = 'm'; Then = @('default', 'xs'); Label = 'a record ready at the type of m' },
+    @{ Host = 's'; First = 's'; Then = @('xs'); Label = 'a record ready at the type of s' })) {
   $sub = $arm
   Use-PvLab -Name "Z3: With a live ready lease of the project and $($sub.Label)," -Body {
     param($lab)
@@ -353,7 +373,7 @@ foreach ($arm in @(
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
     $first = Invoke-SpCreate -Lab $lab -Extra @('--size', $sub.First) -StandIn $standIn
-    $results["a create --size $($sub.First) at the host's exact size makes the live ready lease"] = Get-SpReadyProblems -Lab $lab -Run $first -Size $sub.First
+    $results["a create --size $($sub.First) at the host's exact size makes the live ready lease$(if ($sub.First -ceq 's') { ' (plant p11-xs-after-s)' })"] = Get-SpReadyProblems -Lab $lab -Run $first -Size $sub.First
     foreach ($ask in $sub.Then) {
       $extra = @(if ($ask -ceq 'default') { } else { '--size'; $ask })
       $want = $(if ($ask -ceq 'default') { 'm' } else { $ask })
@@ -361,7 +381,7 @@ foreach ($arm in @(
       $run = Invoke-SpCreate -Lab $lab -Extra $extra -StandIn $standIn
       $p = Get-SpReadyProblems -Lab $lab -Run $run -Size $want
       foreach ($x in (Get-SpChangeProblems -Before $before -After (Get-SpSnapshot $lab) -NewRecords 1 -NewFiles 1)) { $p.Add($x) }
-      $results["create $(if ($ask -ceq 'default') { 'with the default size' } else { "--size $ask" }) answers ready with size $want and the project's host's alias, and leaves the registry as it was"] = $p
+      $results["create $(if ($ask -ceq 'default') { 'with the default size' } else { "--size $ask" }) answers ready with size $want and the project's host's alias, and leaves the registry as it was$(if ($ask -ceq 'xs') { ' (plant p12-xs-unsupported)' })"] = $p
     }
     $results['starts nothing'] = Get-PvNoStartProblems -StandIn $standIn
     return $results
@@ -384,6 +404,30 @@ Use-PvLab -Name 'Z4: With a live ready lease of the project and a record ready a
     foreach ($x in (Get-SpChangeProblems -Before $before -After (Get-SpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
     if ($run.Json -is [hashtable]) { foreach ($x in (Get-SpStoredProblems -Lab $lab -Id ([string]$run.Json['id']) -State 'unsatisfiable' -Size $ask)) { $p.Add($x) } }
     $results["create --size $ask answers unsatisfiable, exit 0, with one reason, no_capacity, D66's message byte for byte; it makes no lease folder or alias file, and leaves the registry and every other record as they were"] = $p
+  }
+  $results['starts nothing'] = Get-PvNoStartProblems -StandIn $standIn
+  return $results
+}
+
+# ---- Z4x ----------------------------------------------------------------------------------------------
+# A c9g.large host is xs's type, the smallest of the map, so it does not meet s or m (D131): with a live ready lease
+# made at its exact size, a create for either is refused with D66's message (row 5), where a host whose type the map
+# does not hold would answer pending (row 2), and a host that met them would answer ready (row 4).
+Use-PvLab -Name 'Z4x: With a live ready lease of the project at xs and a record ready at the type of xs,' -Body {
+  param($lab)
+  [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['xs'])))
+  $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+  $results = [ordered]@{}
+  $first = Invoke-SpCreate -Lab $lab -Extra @('--size', 'xs') -StandIn $standIn
+  $results['a create --size xs at the host''s exact size makes the live ready lease (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)'] = Get-SpReadyProblems -Lab $lab -Run $first -Size 'xs'
+  foreach ($row in @(@('s', ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s)'), @('m', ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g)'))) {
+    $ask = $row[0]
+    $before = Get-SpSnapshot $lab
+    $run = Invoke-SpCreate -Lab $lab -Extra @('--size', $ask) -StandIn $standIn
+    $p = Get-SpNoCapacityProblems -Run $run -Size $ask
+    foreach ($x in (Get-SpChangeProblems -Before $before -After (Get-SpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
+    if ($run.Json -is [hashtable]) { foreach ($x in (Get-SpStoredProblems -Lab $lab -Id ([string]$run.Json['id']) -State 'unsatisfiable' -Size $ask)) { $p.Add($x) } }
+    $results["create --size $ask answers unsatisfiable, exit 0, with one reason, no_capacity, D66's message byte for byte: a host at the type of xs does not meet $ask; it makes no lease folder or alias file, and leaves the registry and every other record as they were$($row[1])"] = $p
   }
   $results['starts nothing'] = Get-PvNoStartProblems -StandIn $standIn
   return $results

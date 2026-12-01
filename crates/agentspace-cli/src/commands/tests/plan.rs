@@ -51,14 +51,14 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
         &[ID_A],
     );
     let d = doc(&out);
-    // The driver is asked exactly as a `--size s` lease would ask it.
+    // The driver is asked exactly as a `--size m` lease would ask it: 4 agents get m (D131).
     assert_eq!(
         log_of(&log),
         vec![format!(
-            "place {ID_A} demo linux/arm64 agent-linux s 28800 proxy=None"
+            "place {ID_A} demo linux/arm64 agent-linux m 28800 proxy=None"
         )]
     );
-    assert_eq!(d["size"], "s");
+    assert_eq!(d["size"], "m");
     assert_eq!(
         d["sized_for"],
         json!({"plan": "v0.09", "turn": "T03", "agents": 4})
@@ -102,14 +102,17 @@ fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() 
 
 #[test]
 fn each_count_of_agents_gets_lease_apis_size() {
+    // Agents at once are subagents + 1 (D27): 2 is s, 3 to 12 m (D131's floor and F1), 13 to 28
+    // l, 29 to 32 xl.
     for (subagents, size) in [
         (1, "s"),
-        (3, "s"),
-        (4, "m"),
-        (7, "m"),
-        (8, "l"),
-        (15, "l"),
-        (16, "xl"),
+        (2, "m"),
+        (3, "m"),
+        (8, "m"),
+        (11, "m"),
+        (12, "l"),
+        (27, "l"),
+        (28, "xl"),
         (31, "xl"),
     ] {
         let env = Env::new();
@@ -318,7 +321,7 @@ fn plan_with_size_is_a_usage_error_for_plan() {
 /// A `ready` lease made with a plan, as `create` records it.
 fn planned(id: &str, state: &str) -> Record {
     let mut r = record(id, state, Some("fake"));
-    r.size = "s".to_owned();
+    r.size = "m".to_owned();
     r.sized_for = Some(agentspace_state::SizedFor {
         plan: Some("v0.09".to_owned()),
         turn: "T03".to_owned(),

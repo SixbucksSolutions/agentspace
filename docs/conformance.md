@@ -368,7 +368,7 @@ operator's `ca` refuses to create a CA then ([docs/operator.md](operator.md#ca))
 | `test-relative-folders.ps1` | A relative `AGENTSPACE_STATE_DIR` and `AGENTSPACE_SSH_DIR` resolved against the working folder, and the alias file's full paths ([state.md, The home folder](state.md#the-home-folder)). A relative `USERPROFILE` is not given: the harness refuses it | Yes. SKIPPED when no CA could be made |
 | `test-home-userprofile.ps1` | The lease CLI's files under `USERPROFILE` when the state and ssh folder variables are unset or empty ([state.md, The home folder](state.md#the-home-folder), [lease-api.md, Environment](lease-api.md#environment)) | Yes. SKIPPED when no CA could be made |
 | `test-lease-ignores-instance-cache.ps1` | The lease CLI never reads or needs the instance-ID cache: `create`, `get`, `renew` and `release` succeed with a folder, a file that is not JSON and a valid cache at its place ([state.md, The alias file](state.md#the-alias-file)) | Yes. SKIPPED when no CA could be made, and one result is SKIPPED when `create` fails under the default transport with no cache at all with a valid `internal` error (see below); any other failure of that `create` is a FAIL |
-| `test-plan-sizes.ps1` | The size `create --plan` picks (E0.10-T04-S01, #0221; D73 to D76): each size's two edges (2 and 4 agents at once `s`, 5 and 8 `m`, 9 and 16 `l`, 17 and 32 `xl`), the same with a platform no backend has, a tie between two busiest turns (the first wins), turns never summed and stories' peaks summed with one dev lead for the turn, the peak counted as the width of the `after` graph and never as a stated number, and a subagent's model and effort changing nothing ([lease-api.md, Plan](lease-api.md#plan), [`create`](lease-api.md#agentspace-lease-create)). 38 results | Yes. SKIPPED when no CA could be made |
+| `test-plan-sizes.ps1` | The size `create --plan` picks (E0.10-T04-S01, #0221; D73 to D76): each size's edges at D131's figures, made by E1.0-T03-S02 (#0301) (2 agents at once `s`, 3, 4, 9 and 12 `m`, 13 and 28 `l`, 29 and 32 `xl`, the floor of `m` for 3 or more among them), the same with a platform no backend has, a tie between two busiest turns (the first wins), turns never summed and stories' peaks summed with one dev lead for the turn, the peak counted as the width of the `after` graph and never as a stated number, and a subagent's model and effort changing nothing ([lease-api.md, Plan](lease-api.md#plan), [`create`](lease-api.md#agentspace-lease-create)). Each case that asserts the size a count of agents gets names the plants it fails on ([v1.0-T03-S02's cases and plants](#v10-t03-s02s-cases-and-plants)). 40 results | Yes. SKIPPED when no CA could be made |
 | `test-plan-sized-for.ps1` | `sized_for` in every state a lease reaches (`ready`, `pending`, `unsatisfiable` by `no_capacity` and by `unsupported_platform`, `expired`, `released`) and through `create`, `get`, `list`, `renew` and `release`, absent on a lease made without `--plan`, left out and never `null` when the plan has no name or a null one, and no output printing the plan, a story, a subagent, a model or an effort ([lease-api.md, Fields](lease-api.md#fields); D75). 50 results | Yes. SKIPPED when no CA could be made |
 | `test-plan-errors.ps1` | `plan_too_large` (32 agents at once fit and 33 do not, by stories, by subagents and by the width of `after`; the busiest turn and not the sum; its only reason, `size` `xl`, `sized_for` through `create`, `get`, `list` and `release`, decided before any driver is asked), `--plan` with `--size` in every order and form, the order the values are checked in (project, platform, profile, plan, size, ttl), and every refusal of a plan with its exact `Plan '<arg>' is not a valid plan: <why>.` and its first fault only: a file too large, missing, a folder, a device, a pipe, locked, `-`, not UTF-8, not JSON, a member named twice, off the schema, a name given twice, an `after` naming no subagent of its story, and a cycle ([lease-api.md, Plan](lease-api.md#plan), [Exit codes and errors](lease-api.md#exit-codes-and-errors); D74, D75, D81). 298 results | No. It removes the throwaway CA first, so that no case can pass because one was there, and has no SKIPPED result |
 | `test-v1-compatible.ps1` | D76's promise: every document a command line with no `--plan` prints, in each state (`ready`, `pending`, `expired`, `released`, `unsatisfiable`), each v0 reason (`unsupported_platform`, `unsupported_profile`, `unsupported_size`, `no_capacity`), a list and an error of each code (`usage`, `invalid_value`, `out_of_range`, `not_found`, `invalid_state`, `internal`), validates against `schemas/v0/` as well as against v1's, in at least 80 documents; **from v0.11 v1's schemas are read from `schemas/v1/`**, since the top level of `schemas/` is v2's (E0.11-T04-S01, #0239); with 5 controls: four that pass v1's schema and fail v0's (a lease made with `--plan`, a `plan_too_large` lease, `--plan` with `--size` and a plan file that does not exist, the last two naming the field `plan`), and a fifth, an error that names the field `turn`, which only v2 has, that passes the top level's schema and fails `schemas/v1/`'s and `schemas/v0/`'s, so that a validator that accepts everything cannot pass and this file's v1 is v1's and never v2's ([lease-api.md, Versioning](lease-api.md#versioning), [Schemas](lease-api.md#schemas); D76, D80, D87). 95 results | For the `ready` cases. SKIPPED for them when no CA could be made |
@@ -3985,6 +3985,113 @@ and I9):
   so a check with a live lease fails at step 4 and starts no program. A rerun of every keeper file
   that `git grep -l` finds shows it.
 
+### v1.0-T03-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.0-T03-S02 (#0301; D131, "F1 for sizing from measured load, a floor of `m`
+for 3 or more agents, a cap of 32, and `xs` for a resident lease") is built to the design writer's pins P1
+to P8 and to the architect's ruling R3. The specs it follows are lease-api.md's Size table, Plan and the help
+block for `lease create`, and driver.md's [What it supports](driver.md#what-it-supports) and
+[Sizes and instance types](driver.md#sizes-and-instance-types), all written to D131 before the code.
+
+- **The sizes a plan gets are F1's** (a quarter of a vCPU and 1 GiB for each agent, beside a base of a
+  quarter of a vCPU and 4 GiB), with the floor and the cap: **1 or 2 agents at once `s`, 3 to 12 `m`, 13 to 28
+  `l`, 29 to 32 `xl`, and more than 32 `plan_too_large`**, whose message still says `holds 32`. **No plan is
+  ever sized `xs`**, and the smallest a plan gets is `s`. Every count a case asserts is written out from that
+  table, never taken from a build.
+- **`xs` is `c9g.large` on `linux/arm64` and `c8a.large` on `linux/amd64`, and `windows/amd64` has none**: a
+  `create --size xs` there is `unsatisfiable` with `unsupported_size` whatever its registry holds. **One message
+  serves every `unsupported_size`**, `Size '<size>' is not supported; v0 supports sizes s, m, l and xl, and xs
+  on linux/arm64 and linux/amd64.`, and the help's `--size` row and closing paragraph say the same of `xs`.
+- **A case that a plant is meant to fail on names it, in the form `scripts\plant-verdict.ps1` reads**:
+  `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, opening its own parentheses, each tag shorter than
+  32 characters (the live mask hides a longer one). **A plant's verdict MUST be read with that script**: every case
+  tagged with it fails, and none passes. **A tag MUST name only a plant its case fails on**, and a case that
+  asserts a size by a count of agents takes its tag from `conformance/lease-cli/plan-size-plants.ps1`, a table
+  written out from the plants below and not computed by a build.
+- **`[control]` proves nothing.** The plant table below was checked rule by rule against the code of
+  `crates/agentspace-plan/src/size.rs`, `crates/agentspace-driver-ec2/src/sizes.rs` and `reasons.rs` and
+  `crates/agentspace-cli/src/help.rs`, at the story's head, 3f3c60b, as its review re-checked it: for each plant, the line its one
+  edit breaks, and a case is listed against it only when the case's outcome changes through that line. **The
+  counts a plan of 3 to 33 agents gets under each of `p1` to `p4` and `p15`, and the outcome of each driver case under
+  each of `p6` to `p12` and `p16`, were found by working the edit through the code's own arithmetic and rows
+  (driver.md, "On a `ready` host") for every case below, before any tag was written.**
+- **A plant that no case can see says so, below**: `p5` is no conformance case's. The plants are
+  made, by their one edit each, from a `git archive` of the head and never in a worktree, as the plants of
+  [v1.0-T04-S01](#v10-t04-s01s-cases-and-plants) are.
+
+| File | What it holds | Plants |
+|---|---|---|
+| `conformance/lease-cli/test-plan-sizes.ps1` | The size a plan gets at D131's figures: the edges of each size (2 for `s`; 3, 4, 9 and 12 for `m`; 13 and 28 for `l`; 29 and 32 for `xl`) with a record ready at the size's type and with a platform no backend has; the busiest turn, the stories' peaks and the `after` graph's width, each rebuilt so that the width and the count of subagents or of direct entries give two sizes (a root and 11 subagents is 12 agents and `m`, 13 and `l` counted wrongly); the floor of `m` at 3 and 4 | `p1`, `p2`, `p3`, `p15` |
+| `conformance/lease-cli/test-plan-sized-for.ps1` | `sized_for` in every state, with the plans at D131's sizes: the plan of the pending and `no_capacity` cases is 13 agents and `l`, which a host at `m` does not meet (12 are `m` now), and the plan of the platform and names cases is 3 or 4 agents and `m` | `p1`, `p2`, `p3`, `p15` |
+| `conformance/lease-cli/test-plan-turn-ttl.ps1` | `--turn` and the TTL at D131's sizes: the main plan's 3-, 4- and 9-agent turns are `m` (the ready cases move to the project whose host is at `m`), the plan's `xl` turn is 29 agents (it was 17), and every result carries the tag of its count | `p1`, `p2`, `p4`, `p15` |
+| `conformance/lease-cli/test-board-plan.ps1` | A board lease and the same plan through `--plan` give the same size: the 12-agent plan is `m`, the 3-agent turn `m`, the 2-agent turn `s`, a plan `plan_too_large` with size `xl`, each size now asserted for both leases | `p1`, `p3`, `p4`, `p15` |
+| `conformance/lease-cli/test-plan-errors.ps1` | `plan_too_large` at the cap of 32 (32 fit, 33 do not), each such case tagged; the case of five turns of 21 agents is five turns of 29, since 21 is `l` now and the case asserts `xl` | `p2`, `p4` |
+| `conformance/lease-cli/test-help.ps1` | The help blocks of the doc against the program's, the two v0.12 parts still byte for byte, and D131's three parts, the `--size` row and the closing paragraph (`p13`) and the `--plan` row of ruling R7 (no plant: `p13` leaves that row as it is), byte for byte, one check each, with the old size lines and the `--plan` row's old second line asserted gone (the `$old` list is kept as history) | `p13` |
+| `conformance/lease-cli/test-unmet-sizes-place.ps1` | Z1 for `xs` on `c9g.large`; Z2's message and `xs --platform windows/arm64`; Z3 with `xs` placed at once on a held host at `s`, `m` and `l`; Z4x, a `c9g.large` host with a live `xs` lease refusing `s` and `m` | `p6`, `p8`, `p10`, `p11`, `p12`, `p14` |
+| `conformance/lease-cli/test-unmet-sizes-pending.ps1` | Z5 for a `c9g.large` host asked for `s` and an `s` host asked for `xs`; Z8 for `xs` on three types the map does not hold for `linux/arm64`, `c8a.large` among them; Z14 for a stored pending `xs` lease | `p10`, `p11`, `p12` |
+| `conformance/lease-cli/test-unmet-lease-platform-create.ps1` | LP1 for `xs` on `linux/amd64` (`c8a.large`), with the tags of the `s` cases of `linux/amd64` and `windows/amd64` | `p7`, `p9`, `p11`, `p12` |
+| `conformance/lease-cli/test-unmet-lease-platform-hosts.ps1` | X1 to X4: a `linux/amd64` host at `c9g.large` meets no size; a `c8a.large` host with a live `xs` lease answers `xs` ready and refuses `s`; `xs` placed at once on an `s` host, and pending, the host to be made smaller, when nothing holds it; `xs` on `windows/amd64` is `unsupported_size` with a ready record at `s` or `m` and with no registry | `p7`, `p11`, `p12`, `p14`, `p16` |
+| `conformance/lease-cli/test-unmet-lease-platform-reasons.ps1` | M2 and M3 with the size message, `xs --platform windows/arm64` (the platform alone), and `windows/amd64 --profile agent-linux --size xs` (the profile, then the size) | `p11`, `p12`, `p14`, `p16` |
+| `conformance/lease-cli/lease-platform-common.ps1` | **No case**: the types of `xs` on the two Linux platforms, and the one message of `unsupported_size` | |
+| `conformance/lease-cli/plan-size-plants.ps1` (new) | **No case**: the table of plants by count of agents and `Get-PspTag`, which the plan cases dot-source | |
+
+The sizes of 2 to 33 agents at once, and the plants that change each, which `plan-size-plants.ps1` writes out
+(a count not listed is changed by none of `p1` to `p4` and `p15`): 3 and 4 `p15`; 9, 10 and 11 `p1`; 12 `p1` and
+`p3`; 13, 14 and 15 `p2`; 17 to 27 `p1`; 28 `p1` and `p3`; 29, 30 and 31 `p2`; 33 and more `p4`.
+
+**The plants, with the line each breaks and the cases that pass through it** (file lines are those of
+the working copy named above; each plant is one edit to one file, `p1`, `p4` and `p13` by several lines of it):
+
+| Plant | The one edit | The line it breaks | Held by |
+|---|---|---|---|
+| `p1-old-footprint` | D73's four figures put back: `BASE_MILLIVCPUS` 0, `PER_AGENT_MILLIVCPUS` 500, `BASE_MIB` 0, `PER_AGENT_MIB` 2048 | `size.rs` lines 20, 24, 28 and 31: `holds` is 4, 8, 16 and 32, so 9 to 12 get `l` and 17 to 28 `xl` | Counts 9, 12 and 28 of `test-plan-sizes.ps1`'s edges and sizes, its tie, its root-and-11, its chain-and-ten and its diamond-and-eight; the 9-agent results of `test-plan-turn-ttl.ps1`; the two 12-agent results of `test-board-plan.ps1`. **24 cases** |
+| `p2-no-base` | `BASE_MIB` 0 | `size.rs` line 28: memory holds as many agents as it has GiB, so with the vCPU term `holds` is 7, 15, 31 and 63, and 13 to 15 get `m`, 29 to 31 `l` | Counts 13, 14, 15 and 29 of `test-plan-sizes.ps1`; the 29-agent cases of `test-plan-turn-ttl.ps1` and `test-plan-errors.ps1`; the 13-agent pending and `no_capacity` plans of `test-plan-sized-for.ps1`. **14 cases** |
+| `p3-edge-lt` | `<=` becomes `<` in the line that finds the first size that holds the agents | `size.rs` line 86: a size holds one agent fewer than it does, so 12 gets `l` and 28 `xl` | Counts 12 and 28, wherever they occur (the cases named for `p1` that carry `p3` as well). **9 cases** |
+| `p4-no-agent-cap` | `MOST_AGENTS` removed from both its uses | `size.rs` lines 80 to 82, the early `None` for more than 32, and line 99, `.min(MOST_AGENTS)` (two edits to one file: with the first alone a count past 60 would keep the message `holds 32`, and so pass): 33 to 60 get `xl`, and the limit is `xl`'s 60 | Every `plan_too_large` case, of `test-plan-errors.ps1`, `test-plan-turn-ttl.ps1` and `test-board-plan.ps1`. **31 cases** |
+| `p5-plan-below-s` | `xs` first in the plan's ladder | `size.rs` line 59 | **No conformance case** (see below): the crate's unit tests `the_ladder_starts_at_s` and `no_count_is_sized_xs_or_outside_the_ladder` |
+| `p6-t-class` | `linux/arm64`'s `xs` type is `t4g.medium` | `sizes.rs` line 44: `c9g.large` is no type of the column, so a record there meets no size and the host is judged pending whatever holds it | The `xs` cases of `linux/arm64`: Z1's, Z4x's three. **4 cases** |
+| `p7-arm-on-amd64` | `linux/amd64`'s `xs` type is `c9g.large` | `sizes.rs` line 54: `c8a.large` is unmapped on `linux/amd64`, and `c9g.large` is mapped there | LP1's `xs`; X1; X2's two. **4 cases** |
+| `p8-not-latest-gen` | `linux/arm64`'s `xs` type is `c8g.large` | `sizes.rs` line 44, as `p6` with a Graviton 4 type | As `p6`. **4 cases** |
+| `p9-intel-on-windows` | `windows/amd64`'s `s` type is `m8i.large` | `sizes.rs` line 65: `m8a.large` is unmapped on `windows/amd64`, so the host is pending | LP1's `s` on `windows/amd64`. **1 case** |
+| `p10-xs-not-c9g` | `linux/arm64`'s `xs` type is `m9g.large`, the type of `s` | `sizes.rs` line 44: a `c9g.large` host is unmapped, and an `m9g.large` host is `xs` exactly, so it is ready for `xs` where it is pending (a resize down) | Z1's `xs`; Z4x's three; Z5's `xs` on an `m9g.large` host. **5 cases** |
+| `p11-xs-after-s` | `SIZES` is `s`, `xs`, `m`, `l`, `xl`, the columns as they were | `sizes.rs` line 32: a size's place is its index, so `s` takes `xs`'s type and `xs` takes `s`'s, and `windows/amd64`'s `xs` is supported | The `s` and `xs` cases of every platform; Z4x's `s`; Z5's two; X2's two; X3's pending `xs`; X4's three; M3's `xs`. **18 cases** |
+| `p12-xs-unsupported` | `size_place` finds no place for `xs` | `sizes.rs` line 75: `.position(|s| *s == size && *s != "xs")`, so `xs` is `unsupported_size` on every platform and no pending `xs` lease holds a host | Every case that expects `xs` met: Z1, Z2's `xs --platform windows/arm64`, Z3's three, Z4x's first, Z5's `xs`, Z8's three, Z14's two, LP1's `xs`, X1, X2's first, X3's two, and M2's `xs`. **20 cases** |
+| `p13-help-no-xs` | The help's `--size` row and the closing paragraph put back to the text without `xs` | `help.rs` lines 65 and 66, and 83 and 84 (two edits to one file) | Every check of `lease create`'s help in `test-help.ps1`: the two flag forms, the six odd positions that name `lease create`, and D131's three checks. **11 cases** |
+| `p14-msg-no-xs` | `unsupported_size`'s message without its `and xs on linux/arm64 and linux/amd64` | `reasons.rs` line 116 | Z2's three, M2's `xxl`, M3's `xs` and X4's three. **13 cases** |
+| `p15-small-build-floor` | The floor of `m` for 3 or more agents removed | `size.rs` line 85, the `.skip_while(...)` line: 3 and 4 get `s` | Counts 3 and 4, wherever they occur. **69 cases** |
+| `p16-xs-on-windows` | `windows/amd64` has a type for `xs`, `c8a.large` | `sizes.rs` line 64, the `None,` that opens `windows/amd64`'s column | X4's three; M3's `xs`. **5 cases** |
+
+**What no case sees.** `p5` puts `xs` first in the plan's ladder. At F1 `xs` holds 0 agents (its 4 GiB are the base),
+so only `size_for(0)` would change, and no plan has fewer than 2 agents: the rule is the crate's unit tests'
+(`the_ladder_starts_at_s`, and `no_count_is_sized_xs_or_outside_the_ladder`, which holds `size_for(n)` to `s`, `m`, `l`, `xl` or `None` for every `n` up to 200 and `size_for(0)` to `s`),
+and no conformance case carries its id. The T class and latest-generation rules of `sizes.rs`'s map (nothing starting
+with `t`, arm64 types in `c9g`, `m9g` and `r9g`, amd64 types in `c8a`, `m8a` and `r8a`, each type the cheapest that meets
+its floors) are checked by that file's own tests over the spec table, and conformance sees them only through the
+types it writes in registries: `p6`, `p8` and `p9` show that a type of a wrong class, generation or vendor is not
+the one a host of the size is judged against, and no case reads a price.
+
+**The runs.** The programs are `cargo xtask dist` of a `git archive` of the story's head, extracted outside the tracked tree
+(`xtask` writes `target\dist` under the workspace's own folder whatever `CARGO_TARGET_DIR` says, so the extraction gives
+it a folder of its own), and each file below ran through `scripts\heavy-gate.ps1` with every `AGENTSPACE_*_CMD` set to
+a file of that `dist` that exists, the lease CLI, the operator, the keeper and the ProxyCommand. The `^FAIL`
+counts are read case-sensitively from the gate's masked files.
+
+| File | Results | Exit |
+|---|---|---|
+| `test-board-plan.ps1` | 245 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-help.ps1` | 35 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-plan-errors.ps1` | 301 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-plan-sized-for.ps1` | 50 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-plan-sizes.ps1` | 40 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-plan-turn-ttl.ps1` | 381 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-unmet-lease-platform-create.ps1` | 13 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-unmet-lease-platform-hosts.ps1` | 20 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-unmet-lease-platform-reasons.ps1` | 24 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-unmet-sizes-pending.ps1` | 39 PASS, 0 FAIL, 0 SKIPPED | 0 |
+| `test-unmet-sizes-place.ps1` | 52 PASS, 0 FAIL, 0 SKIPPED | 0 |
+
+These are the story's runner's counts on a `git archive` of its head, 3f3c60b, built inside the extraction: each file above as shown, and all 51 files of `conformance/lease-cli` and both of `conformance/schemas` at 0 FAIL, 4,180 PASS in all.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -4032,7 +4139,7 @@ and I9):
 | driver.md: Starting a provisioning run, step 2 (D77), row 6 with a seeded `last_success_at` | **A known gap** (the architect, for v0.10-T04, on E0.10-T04-S01's reviewer's N1): no lease CLI case shows driver.md's row 6 together with a seeded `last_success_at`, since every `create` of Y1, Y2, Y4 and Y5 is made on the whole seed and reaches row 1. Rows 1, 2 and 6 share step 2's spacing, and step 2 is covered directly by `agentspace-driver-ec2`'s `tests/due_after_success.rs` (#0216) |
 | driver.md: Starting a provisioning run, a lease created after `place_pending`'s last re-read and before the run exits (pin P31) | **Not shown by any case**: no stand-in can time it, and it is the order of the locks ([driver.md, Conformance cases for v0.10](driver.md#conformance-cases-for-v010)). D80's live check starts no instance, so it does not show it either |
 | state.md: What a plan lease adds (the stored `sized_for` and `plan`, `driver` required with them, the `plan_too_large` record, and the plan never printed) | **Covered in part, and not by a lease CLI case**: no lease CLI case reads a plan lease's record in the lease state file, and every plan case reads the document the program prints. The record's form is `test-state-schemas.ps1`'s samples (the lease state file's plan leases, its `plan_too_large` record and their invalid samples, and the copy of the plan schema's `$defs`), and what `create` writes is the crates' own tests (`agentspace-state`'s `tests/plan_record.rs` and `tests/sized_for_document.rs`, `agentspace-cli`'s `tests/lease_plan.rs`). **The file's growth with every plan lease is accepted** (state.md, pin P29), and no case shows it |
-| lease-api.md: Plan, the per-agent footprint (D73, D76) | **Covered at today's figure only**: `test-plan-sizes.ps1`'s edges and `test-plan-errors.ps1`'s 32 are taken from lease-api.md's size table at half a vCPU and 2 GiB for each agent, and the footprint is not part of the contract, so a new figure changes those two files and no contract version |
+| lease-api.md: Plan, the per-agent footprint (D73, D76) | **Covered at today's figure only**: `test-plan-sizes.ps1`'s edges and `test-plan-errors.ps1`'s 32 are taken from lease-api.md's size table at D131's footprint, a quarter of a vCPU and 1 GiB for each agent beside a base of a quarter of a vCPU and 4 GiB, with its floor of `m` for 3 or more and its cap of 32 (E1.0-T03-S02, #0301), and the footprint is not part of the contract, so a new figure changes those two files and no contract version |
 | state.md: What a plan lease adds, a board lease's `plan_source` (D86; the architect, for v0.11-T01, pin P7) | **Covered in part, and not by a lease CLI case**: no case reads a board lease's record in the lease state file, since no output prints `plan_source` (D87) and every board case reads the document the program prints. The record's form is `test-state-schemas.ps1`'s samples (`leases.state.plan-source.json` and its invalid ones), and what `create` writes is the crates' own tests (`agentspace-state`'s `tests/plan_source.rs`, `agentspace-cli`'s `tests/lease_board.rs`) |
 | lease-api.md: TTL, the factor of half again (D85) | **Covered at today's figure only**: `test-plan-turn-ttl.ps1` takes the budget and half again from lease-api.md's TTL section, and the factor is not part of the contract, so a new factor changes that file and no contract version |
 | lease-api.md: The board read, the rows that no stand-in answer reaches (the architect, 2026-11-26, for v0.11-T04, pins P10 and P11) | **No lease CLI case shows them, and a crate test owns each**: `LOCALAPPDATA` unset, empty or only whitespace (`agentspace-cli`'s `tests/lease_board.rs`, `localappdata_unset_empty_or_only_whitespace_is_an_internal_error_and_reads_no_board`), a 200 that is not the shape (`agentspace-board`'s `tests/read_epic.rs`, `a_200_that_is_not_the_shape_could_not_be_read`), a connection closed with no answer or an answer that stops short (`a_connection_closed_with_no_answer_does_not_answer` and `an_answer_that_stops_short_does_not_answer`, in the same file) and the 30 seconds after which a board that never answers is given up on (`slow_a_board_that_never_answers_is_given_up_on_after_30_seconds`, in the same file) |

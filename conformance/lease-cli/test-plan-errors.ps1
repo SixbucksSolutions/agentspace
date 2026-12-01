@@ -24,9 +24,11 @@
 #       is not `plan_too_large` and one more is), the busiest turn and not the sum, the first on a tie; decided
 #       before any driver is asked, so it needs no CA, makes no host and starts no provisioning run.
 #
-# The most agents at once the largest size holds is 32 at today's footprint (lease-api.md, Plan). The footprint
-# is agentspace's and MAY change without a new contract version; if it does, the figure 32 below changes with
-# it (the cases' own constant, $script:PeMost).
+# The most agents at once a plan's turn may have is 32 (lease-api.md, Plan: agentspace's limit for one turn, which D131 keeps
+# as an explicit cap though xl holds 60 at today's footprint). The limit is agentspace's and MAY change without a new
+# contract version; if it does, the figure 32 below changes with it (the cases' own constant, $script:PeMost). Each case that
+# is plan_too_large carries the tag of plant p4-no-agent-cap, the cap removed (docs/conformance.md, "v1.0-T03-S02's cases and
+# plants").
 #
 # No case needs a CA: the first thing a home's cases do is remove the throwaway CA the harness made, so that a
 # case which passed only because a CA was there cannot pass. No case reaches a provisioning run: every create
@@ -45,9 +47,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
+. (Join-Path $PSScriptRoot 'plan-size-plants.ps1')
 
-# The most agents at once that xl holds at today's footprint (lease-api.md, Plan: 16 vCPUs and 64 GiB at half a
-# vCPU and 2 GiB each).
+# The most agents at once a plan's turn may have (lease-api.md, Plan; D131).
 $script:PeMost = 32
 $script:PeLab = $null
 $script:PeDir = $null
@@ -781,7 +783,7 @@ try {
     $script:PeFiles++
     $file = 'g{0:d3}.json' -f $script:PeFiles
     $verdict = if ($Fits) { 'is not plan_too_large' } else { 'is unsatisfiable with the one reason plan_too_large, size xl' }
-    $name = "lease-api.md#fields: $Desc $verdict (turn '$(Format-PeText $Turn)', $Agents agents at once)"
+    $name = "lease-api.md#fields: $Desc $verdict (turn '$(Format-PeText $Turn)', $Agents agents at once)$(Get-PspTag -Agents $Agents)"
     $p = [System.Collections.Generic.List[string]]::new()
     try {
       Write-PeText -Name $file -Text $Text
@@ -805,7 +807,7 @@ try {
   Test-PeTooLarge -Desc 'Two stories of 16 and 15 subagents that start after none, a peak of 31 in all, and the dev lead' -Text (New-PePlan -Turns @((New-PeTurn -Name 'T1' -Stories @((New-PeStory -Name 'S1' -Subs @(1..16 | ForEach-Object { New-PeSub -Name "A$_" })), (New-PeStory -Name 'S2' -Subs @(1..15 | ForEach-Object { New-PeSub -Name "A$_" })))))) -Turn 'T1' -Agents $most -PlanName $null -Fits
   # The busiest turn, not the plan's total, and the first on a tie.
   Test-PeTooLarge -Desc "Two turns of $most agents each, whose total is more than $most" -Text (New-PePlan -Name $planName -Turns @((New-PeWideTurn -Name 'T1' -Stories ($most - 1)), (New-PeWideTurn -Name 'T2' -Stories ($most - 1)))) -Turn 'T1' -Agents $most -PlanName $planName -Fits
-  Test-PeTooLarge -Desc 'Five turns of 21 agents each, whose total is more than 32' -Text (New-PePlan -Turns @(1..5 | ForEach-Object { New-PeWideTurn -Name "T$_" -Stories 20 })) -Turn 'T1' -Agents 21 -PlanName $null -Fits
+  Test-PeTooLarge -Desc 'Five turns of 29 agents each, whose total is more than 32' -Text (New-PePlan -Turns @(1..5 | ForEach-Object { New-PeWideTurn -Name "T$_" -Stories 28 })) -Turn 'T1' -Agents 29 -PlanName $null -Fits
   Test-PeTooLarge -Desc 'A first turn that fits and a second that is one agent too many: the second is the busiest turn' -Text (New-PePlan -Name $planName -Turns @((New-PeWideTurn -Name 'first turn' -Stories 5), (New-PeWideTurn -Name 'second' -Stories $most))) -Turn 'second' -Agents ($most + 1) -PlanName $planName
   Test-PeTooLarge -Desc 'A first turn that is too large and a second that is larger still: the second is the busiest' -Text (New-PePlan -Turns @((New-PeWideTurn -Name 'T1' -Stories $most), (New-PeWideTurn -Name 'T2' -Stories 32 -Subagents 2))) -Turn 'T2' -Agents 65 -PlanName $null
   Test-PeTooLarge -Desc 'Two turns equally too large: the first is named' -Text (New-PePlan -Name $planName -Turns @((New-PeWideTurn -Name 'later' -Stories $most), (New-PeWideTurn -Name 'earlier' -Stories $most))) -Turn 'later' -Agents ($most + 1) -PlanName $planName

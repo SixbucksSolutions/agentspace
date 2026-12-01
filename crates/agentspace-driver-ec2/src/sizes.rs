@@ -1,5 +1,5 @@
 //! The map from a size to an instance type on each platform, and what follows from it
-//! (docs/driver.md, "Sizes and instance types"; docs/decisions.md, D65, D67, D71, D94).
+//! (docs/driver.md, "Sizes and instance types"; docs/decisions.md, D65, D67, D71, D94, D131).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -12,7 +12,14 @@
 //!   comes only from the host registry.
 //! - **A type MUST be judged only against its host's own platform's column** (pin P28): a type
 //!   that only another column holds meets no size.
-//! - **The four items before v0.12 MUST keep their signatures and mean `linux/arm64`** (D101).
+//! - **A column MAY have no type for a size** (D131): `windows/amd64` has none for `xs`. Such a
+//!   size has no type on that platform, no type meets it there, and it never sets that host's type.
+//! - **Every type in the map MUST be the cheapest latest-generation C, M or R type that meets its
+//!   size's floors, and MUST NOT be T class** (D131; AGENTS.md, "Sizing a host before it runs
+//!   agents"). This module's tests prove it from a table of each candidate type's vCPUs, memory
+//!   and price.
+//! - **The four items before v0.12 MUST keep their names and mean `linux/arm64`** (D101). `SIZES`
+//!   is `[&str; 5]` from v1.0 (D131).
 //! - **A function MUST NOT panic on any input.**
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
@@ -20,24 +27,46 @@ use agentspace_state::Record;
 
 use crate::NAME;
 
-/// The sizes the driver supports, smallest first. A size's place is its index in it.
-pub const SIZES: [&str; 4] = ["s", "m", "l", "xl"];
+/// The sizes the driver supports, smallest first. A size's place is its index in it. `xs` is a
+/// resident lease's size, on `linux/arm64` and `linux/amd64` only (D131).
+pub const SIZES: [&str; 5] = ["xs", "s", "m", "l", "xl"];
 
-/// The table: each platform's column, its type for each size in [`SIZES`]'s order (driver.md,
-/// "Sizes and instance types", a column per platform from v0.12; D65, D94). The one place the map
-/// is written.
-const COLUMNS: [(&str, [&str; 4]); 3] = [
+/// One platform's column: its type for each size, in [`SIZES`]'s order, or `None` where the
+/// platform takes no lease of that size.
+type Column = [Option<&'static str>; 5];
+
+/// The table: each platform's column (driver.md, "Sizes and instance types", a column per platform
+/// from v0.12; D65, D94, D131). The one place the map is written.
+const COLUMNS: [(&str, Column); 3] = [
     (
         LINUX_ARM64,
-        ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"],
+        [
+            Some("c9g.large"),
+            Some("m9g.large"),
+            Some("m9g.xlarge"),
+            Some("m9g.2xlarge"),
+            Some("m9g.4xlarge"),
+        ],
     ),
     (
         "linux/amd64",
-        ["m8a.large", "m8a.xlarge", "m8a.2xlarge", "m8a.4xlarge"],
+        [
+            Some("c8a.large"),
+            Some("m8a.large"),
+            Some("m8a.xlarge"),
+            Some("m8a.2xlarge"),
+            Some("m8a.4xlarge"),
+        ],
     ),
     (
         "windows/amd64",
-        ["m8a.large", "m8a.xlarge", "m8a.2xlarge", "m8a.4xlarge"],
+        [
+            None,
+            Some("m8a.large"),
+            Some("m8a.xlarge"),
+            Some("m8a.2xlarge"),
+            Some("m8a.4xlarge"),
+        ],
     ),
 ];
 
@@ -47,7 +76,7 @@ fn size_place(size: &str) -> Option<usize> {
 }
 
 /// The column of `platform`, compared exactly, or `None` for a platform the table has none for.
-fn column(platform: &str) -> Option<&'static [&'static str; 4]> {
+fn column(platform: &str) -> Option<&'static Column> {
     COLUMNS
         .iter()
         .find(|(p, _)| *p == platform)
@@ -56,7 +85,9 @@ fn column(platform: &str) -> Option<&'static [&'static str; 4]> {
 
 /// The place of `instance_type` in `platform`'s column, compared exactly.
 fn type_place(platform: &str, instance_type: &str) -> Option<usize> {
-    column(platform)?.iter().position(|t| *t == instance_type)
+    column(platform)?
+        .iter()
+        .position(|t| *t == Some(instance_type))
 }
 
 /// The instance type for `size` on `linux/arm64`, or `None` for text that is not in [`SIZES`]: it
@@ -67,11 +98,12 @@ pub fn instance_type_for(size: &str) -> Option<&'static str> {
 }
 
 /// driver.md's `instance_type_on(<platform>, <size>)`: the type in `platform`'s column for a size
-/// in [`SIZES`], and `None` for a size outside it or a platform the table has no column for, both
-/// compared exactly. So `instance_type_on("windows/amd64", "l")` is `m8a.2xlarge`, and
-/// `instance_type_on("windows/arm64", "l")` is `None`.
+/// in [`SIZES`], and `None` for a size outside it, for a platform the table has no column for, both
+/// compared exactly, and for a size the platform's column has no type for. So
+/// `instance_type_on("windows/amd64", "l")` is `m8a.2xlarge`, `instance_type_on("windows/arm64",
+/// "l")` is `None`, and `instance_type_on("windows/amd64", "xs")` is `None` (D131).
 pub fn instance_type_on(platform: &str, size: &str) -> Option<&'static str> {
-    Some(column(platform)?[size_place(size)?])
+    column(platform)?[size_place(size)?]
 }
 
 /// Whether a `linux/arm64` host of `instance_type` meets a lease of `size`: it is
@@ -82,10 +114,12 @@ pub fn meets(instance_type: &str, size: &str) -> bool {
 }
 
 /// driver.md's `meets_on(<platform>, <instance type>, <size>)`: true only when the platform has a
-/// column, the type is one that column holds, the size is in [`SIZES`], and the type's place in
-/// the column is at or after the size's place. A type that only another column holds meets no size.
+/// column, the type is one that column holds, the size is in [`SIZES`] with a type in that column,
+/// and the type's place in the column is at or after the size's place. A type that only another
+/// column holds meets no size, and no type meets `xs` on `windows/amd64` (D131).
 pub fn meets_on(platform: &str, instance_type: &str, size: &str) -> bool {
-    match (type_place(platform, instance_type), size_place(size)) {
+    let want = instance_type_on(platform, size).and(size_place(size));
+    match (type_place(platform, instance_type), want) {
         (Some(have), Some(want)) => have >= want,
         _ => false,
     }
@@ -107,17 +141,18 @@ pub fn resize_target(leases: &[Record], project: &str) -> Option<&'static str> {
 /// driver.md's `resize_target_on(<leases>, <project>, <platform>)`, for the host `key`: the type,
 /// in the key's platform's column, of the largest size among the records stored `pending`, whose
 /// `project` and `platform` equal the key's, compared exactly, placed by this driver, and whose
-/// size is in [`SIZES`]; `None` when there is none, or the platform has no column. **It counts the
-/// project's leases on that platform alone** (D91), and reads no member of a record but `state`,
-/// `project`, `platform`, `driver` and `size`.
+/// size is in [`SIZES`] with a type in that column; `None` when there is none, or the platform has
+/// no column. **It counts the project's leases on that platform alone** (D91), and reads no member
+/// of a record but `state`, `project`, `platform`, `driver` and `size`.
 pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static str> {
     let types = column(&key.platform)?;
     leases
         .iter()
         .filter(|r| is_runs(r, key))
         .filter_map(|r| size_place(&r.size))
+        .filter(|place| types[*place].is_some())
         .max()
-        .map(|place| types[place])
+        .and_then(|place| types[place])
 }
 
 /// Whether `record` is a `pending` lease a run for the host `key` would place, its size aside: stored
@@ -134,6 +169,89 @@ pub(crate) fn is_runs(record: &Record, key: &HostKey) -> bool {
 mod tests {
     use super::*;
     use crate::reasons::PLATFORMS;
+
+    /// Each size's floors, vCPUs and GiB, as lease-api.md's Size table gives them (D65, D131).
+    const FLOORS: [(&str, u32, u32); 5] = [
+        ("xs", 2, 4),
+        ("s", 2, 8),
+        ("m", 4, 16),
+        ("l", 8, 32),
+        ("xl", 16, 64),
+    ];
+
+    /// The spec table: every latest-generation C, M and R type from `large` to `8xlarge`, the
+    /// candidates for a size's floors, with its vCPUs, its GiB and its us-east-2 on-demand price in
+    /// hundred-thousandths of a dollar an hour, on Linux and on Windows (none for an arm64 type).
+    /// The latest generations in us-east-2 are Graviton's 9th and AMD's 8th (the keeper's Pricing
+    /// API read of 2026-12-01). Prices read: `m9g` (D65), `m8a` (D92, Q20), `c9g.large`,
+    /// `c8a.large`, `r8a.large` to `r8a.2xlarge` and `r9g.2xlarge` (the keeper's read, D131). Every
+    /// other price is derived from its family's read one by AWS's in-family rule, each step up
+    /// twice the price, and is marked so.
+    const SPECS: [(&str, u32, u32, u32, Option<u32>); 30] = [
+        // Graviton, 9th generation: c 2 GiB a vCPU, m 4, r 8.
+        ("c9g.large", 2, 4, 8_660, None),
+        ("c9g.xlarge", 4, 8, 17_320, None),     // Derived.
+        ("c9g.2xlarge", 8, 16, 34_640, None),   // Derived.
+        ("c9g.4xlarge", 16, 32, 69_280, None),  // Derived.
+        ("c9g.8xlarge", 32, 64, 138_560, None), // Derived.
+        ("m9g.large", 2, 8, 9_780, None),
+        ("m9g.xlarge", 4, 16, 19_570, None),
+        ("m9g.2xlarge", 8, 32, 39_140, None),
+        ("m9g.4xlarge", 16, 64, 78_270, None),
+        ("m9g.8xlarge", 32, 128, 156_540, None), // Derived.
+        ("r9g.large", 2, 16, 12_842, None),      // Derived.
+        ("r9g.xlarge", 4, 32, 25_684, None),     // Derived.
+        ("r9g.2xlarge", 8, 64, 51_368, None),
+        ("r9g.4xlarge", 16, 128, 102_736, None), // Derived.
+        ("r9g.8xlarge", 32, 256, 205_472, None), // Derived.
+        // AMD, 8th generation.
+        ("c8a.large", 2, 4, 10_777, Some(19_977)),
+        ("c8a.xlarge", 4, 8, 21_554, Some(39_954)), // Derived.
+        ("c8a.2xlarge", 8, 16, 43_108, Some(79_908)), // Derived.
+        ("c8a.4xlarge", 16, 32, 86_216, Some(159_816)), // Derived.
+        ("c8a.8xlarge", 32, 64, 172_432, Some(319_632)), // Derived.
+        ("m8a.large", 2, 8, 12_170, Some(21_370)),
+        ("m8a.xlarge", 4, 16, 24_340, Some(42_740)),
+        ("m8a.2xlarge", 8, 32, 48_690, Some(85_490)),
+        ("m8a.4xlarge", 16, 64, 97_380, Some(170_980)),
+        ("m8a.8xlarge", 32, 128, 194_760, Some(341_960)), // Derived.
+        ("r8a.large", 2, 16, 15_976, Some(25_176)),
+        ("r8a.xlarge", 4, 32, 31_952, Some(50_352)),
+        ("r8a.2xlarge", 8, 64, 63_904, Some(100_704)),
+        ("r8a.4xlarge", 16, 128, 127_808, Some(201_408)), // Derived.
+        ("r8a.8xlarge", 32, 256, 255_616, Some(402_816)), // Derived.
+    ];
+
+    /// The latest-generation C, M and R families for an architecture: Graviton's 9th on arm64 and
+    /// AMD's 8th on amd64 (the keeper's read, 2026-12-01; D131).
+    fn latest_families(platform: &str) -> &'static [&'static str] {
+        if platform.ends_with("/arm64") {
+            &["c9g", "m9g", "r9g"]
+        } else {
+            &["c8a", "m8a", "r8a"]
+        }
+    }
+
+    fn family(instance_type: &str) -> &str {
+        instance_type.split('.').next().unwrap_or("")
+    }
+
+    fn spec(instance_type: &str) -> (u32, u32) {
+        let (_, vcpus, gib, _, _) = SPECS
+            .iter()
+            .find(|(t, ..)| *t == instance_type)
+            .unwrap_or_else(|| panic!("{instance_type} is not in the spec table"));
+        (*vcpus, *gib)
+    }
+
+    /// A candidate's price on `platform`, or `None` when it is not offered there.
+    fn price_on(platform: &str, row: &(&str, u32, u32, u32, Option<u32>)) -> Option<u32> {
+        if platform.starts_with("windows/") {
+            row.4
+        } else {
+            Some(row.3)
+        }
+    }
 
     fn record(state: &str, project: &str, driver: Option<&str>, size: &str) -> Record {
         on("linux/arm64", state, project, driver, size)
@@ -162,20 +280,27 @@ mod tests {
 
     #[test]
     fn the_map_is_the_tables() {
-        assert_eq!(SIZES, ["s", "m", "l", "xl"]);
+        assert_eq!(SIZES, ["xs", "s", "m", "l", "xl"]);
+        assert_eq!(instance_type_for("xs"), Some("c9g.large"));
         assert_eq!(instance_type_for("s"), Some("m9g.large"));
         assert_eq!(instance_type_for("m"), Some("m9g.xlarge"));
         assert_eq!(instance_type_for("l"), Some("m9g.2xlarge"));
         assert_eq!(instance_type_for("xl"), Some("m9g.4xlarge"));
-        for odd in ["XL", " m", "xxl", ""] {
+        for odd in ["XL", " m", "xxl", "", "XS", " xs"] {
             assert_eq!(instance_type_for(odd), None, "{odd:?}");
         }
     }
 
     #[test]
-    fn each_amd64_platform_takes_the_m8a_ladder() {
+    fn the_sizes_are_xs_first_then_the_floors_order() {
+        let names: Vec<&str> = FLOORS.iter().map(|(n, ..)| *n).collect();
+        assert_eq!(names, SIZES);
+    }
+
+    #[test]
+    fn each_amd64_platform_takes_the_m8a_ladder_from_s() {
         for platform in ["linux/amd64", "windows/amd64"] {
-            let got: Vec<_> = SIZES
+            let got: Vec<_> = SIZES[1..]
                 .iter()
                 .map(|s| instance_type_on(platform, s))
                 .collect();
@@ -195,6 +320,119 @@ mod tests {
                 instance_type_on("linux/arm64", size),
                 instance_type_for(size)
             );
+        }
+    }
+
+    #[test]
+    fn xs_is_c9g_large_on_arm64_and_c8a_large_on_linux_amd64() {
+        assert_eq!(instance_type_on("linux/arm64", "xs"), Some("c9g.large"));
+        assert_eq!(instance_type_on("linux/amd64", "xs"), Some("c8a.large"));
+    }
+
+    #[test]
+    fn xs_has_no_type_on_windows_amd64() {
+        assert_eq!(instance_type_on("windows/amd64", "xs"), None);
+    }
+
+    #[test]
+    fn no_type_meets_xs_on_windows_amd64() {
+        for ty in ["m8a.large", "m8a.4xlarge", "c8a.large"] {
+            assert!(!meets_on("windows/amd64", ty, "xs"), "{ty}");
+        }
+    }
+
+    #[test]
+    fn a_pending_xs_lease_on_windows_amd64_sets_no_type() {
+        // Only a hand edit stores one; it never sets the host's type, and a larger one still does.
+        let key = HostKey::new("p", "windows/amd64");
+        let xs = [on("windows/amd64", "pending", "p", Some(NAME), "xs")];
+        assert_eq!(resize_target_keyed(&xs, &key), None);
+        let both = [
+            on("windows/amd64", "pending", "p", Some(NAME), "xs"),
+            on("windows/amd64", "pending", "p", Some(NAME), "s"),
+        ];
+        assert_eq!(resize_target_keyed(&both, &key), Some("m8a.large"));
+    }
+
+    #[test]
+    fn every_mapped_type_meets_its_sizes_floors() {
+        for (platform, types) in COLUMNS {
+            for ((size, want_vcpus, want_gib), ty) in FLOORS.iter().zip(types) {
+                let Some(ty) = ty else { continue };
+                let (vcpus, gib) = spec(ty);
+                assert!(
+                    vcpus >= *want_vcpus && gib >= *want_gib,
+                    "{platform} {size}: {ty} has {vcpus} vCPUs and {gib} GiB"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_mapped_type_is_the_cheapest_latest_generation_c_m_or_r_type_meeting_its_floors() {
+        for (platform, types) in COLUMNS {
+            let families = latest_families(platform);
+            for ((size, want_vcpus, want_gib), ty) in FLOORS.iter().zip(types) {
+                let Some(ty) = ty else { continue };
+                let cheapest = SPECS
+                    .iter()
+                    .filter(|row| families.contains(&family(row.0)))
+                    .filter(|row| row.1 >= *want_vcpus && row.2 >= *want_gib)
+                    .filter_map(|row| price_on(platform, row).map(|p| (p, row.0)))
+                    .min()
+                    .map(|(_, t)| t);
+                assert_eq!(cheapest, Some(ty), "{platform} {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_arm64_type_is_c9g_m9g_or_r9g() {
+        for ty in COLUMNS[0].1.iter().flatten() {
+            assert!(
+                ["c9g", "m9g", "r9g"].contains(&family(ty)),
+                "linux/arm64 {ty}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_amd64_type_is_c8a_m8a_or_r8a() {
+        for (platform, types) in &COLUMNS[1..] {
+            for ty in types.iter().flatten() {
+                assert!(
+                    ["c8a", "m8a", "r8a"].contains(&family(ty)),
+                    "{platform} {ty}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_mapped_type_is_t_class() {
+        for (platform, types) in COLUMNS {
+            for ty in types.iter().flatten() {
+                assert!(!ty.starts_with('t'), "{platform} {ty}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_c9g_large_host_meets_xs_and_no_larger_size() {
+        assert!(meets("c9g.large", "xs"));
+        for size in ["s", "m", "l", "xl"] {
+            assert!(!meets("c9g.large", size), "{size}");
+        }
+        assert!(meets_on("linux/amd64", "c8a.large", "xs"));
+        assert!(!meets_on("linux/amd64", "c8a.large", "s"));
+    }
+
+    #[test]
+    fn every_s_or_larger_type_meets_xs() {
+        for (platform, types) in &COLUMNS[..2] {
+            for ty in types.iter().flatten() {
+                assert!(meets_on(platform, ty, "xs"), "{platform} {ty}");
+            }
         }
     }
 
@@ -232,15 +470,25 @@ mod tests {
         assert!(!meets_on("linux/amd64", "m9g.2xlarge", "m"));
         assert!(!meets_on("windows/amd64", "m8a.xlarge", "l"));
         assert!(meets_on("windows/amd64", "m8a.4xlarge", "xl"));
-        // The first four mean linux/arm64: an m8a type meets nothing there.
+        // The first four mean linux/arm64: an m8a or c8a type meets nothing there.
         assert!(!meets("m8a.4xlarge", "s"));
         assert!(!meets_on("linux/arm64", "m8a.4xlarge", "s"));
-        for t in ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"] {
+        assert!(!meets_on("linux/arm64", "c8a.large", "xs"));
+        assert!(!meets_on("linux/amd64", "c9g.large", "xs"));
+        for t in [
+            "c9g.large",
+            "m9g.large",
+            "m9g.xlarge",
+            "m9g.2xlarge",
+            "m9g.4xlarge",
+        ] {
             for s in SIZES {
                 assert_eq!(meets(t, s), meets_on("linux/arm64", t, s), "{t} {s}");
             }
         }
         assert!(is_mapped_on("linux/amd64", "m8a.large"));
+        assert!(is_mapped_on("linux/amd64", "c8a.large"));
+        assert!(!is_mapped_on("windows/amd64", "c8a.large"));
         assert!(!is_mapped_on("linux/amd64", "m9g.large"));
         assert!(!is_mapped_on("windows/arm64", "m8a.large"));
     }
@@ -262,6 +510,21 @@ mod tests {
         assert_eq!(resize_target(&leases, "p"), Some("m9g.2xlarge"));
         assert_eq!(resize_target(&leases, "none"), None);
         assert_eq!(resize_target(&[], "p"), None);
+    }
+
+    #[test]
+    fn a_pending_xs_lease_alone_sets_c9g_large() {
+        let leases = [record("pending", "p", Some(NAME), "xs")];
+        assert_eq!(resize_target(&leases, "p"), Some("c9g.large"));
+    }
+
+    #[test]
+    fn a_pending_s_lease_beside_an_xs_one_sets_m9g_large() {
+        let leases = [
+            record("pending", "p", Some(NAME), "xs"),
+            record("pending", "p", Some(NAME), "s"),
+        ];
+        assert_eq!(resize_target(&leases, "p"), Some("m9g.large"));
     }
 
     #[test]

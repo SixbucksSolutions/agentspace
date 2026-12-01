@@ -173,7 +173,7 @@ fn plan_0203_has_a_story_peak_of_three_and_four_agents_at_once() {
     let plan = ok(&plan_0203());
     assert_eq!(plan.name(), Some("v0.09"));
     assert_eq!(plan.busiest(), ("T03", 4));
-    assert_eq!(agentspace_plan::size_for(4), Some("s"));
+    assert_eq!(agentspace_plan::size_for(4), Some("m"));
 }
 
 #[test]

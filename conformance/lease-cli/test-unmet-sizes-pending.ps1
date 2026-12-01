@@ -31,6 +31,15 @@
 # for the lease CLI shows", gives them to the driver crate's tests and to the operator's cases of
 # E0.09-T04-S02.
 # Z1 to Z4, Z6, Z7, Z11 and Z13 are in test-unmet-sizes-place.ps1.
+# Cases of E1.0-T03-S02 (card #0301), the resident size xs (D131), on linux/arm64, where its type is c9g.large, the smallest
+# type of the map:
+#   Z5   widened: a record at c9g.large does not meet s, so with no live ready lease create --size s answers pending; and
+#        a record at m9g.large, a larger host, answers a create --size xs pending, the host to be made smaller (row 6).
+#   Z8   widened: a record at a type the platform's column does not hold answers a create --size xs pending, whatever
+#        holds the host (row 2), among them c8a.large, the type xs has on linux/amd64, which linux/arm64's column lacks.
+#   Z14  widened: a stored pending lease at xs is one a run would place, so every new lease of the project is pending.
+# Each case that a plant of docs/conformance.md, "v1.0-T03-S02's cases and plants", is meant to fail on names it in the
+# form scripts\plant-verdict.ps1 reads. The cases for the other platforms are in test-unmet-lease-platform-create.ps1.
 # Sections enforced: driver.md "On a ready host", "Where it places a lease", "Starting a provisioning run"
 # and "check_pending"; state.md "The host registry", "The instance type" and "The alias file".
 #
@@ -150,7 +159,7 @@ function Get-SqPendingDocProblems {
   foreach ($x in (Get-PvPendingDocProblems -Run $Run -Project $Project)) { $p.Add($x) }
   if ($Run.Json -is [hashtable]) {
     if ($Run.Json['size'] -cne $Size) { $p.Add("The document's size is '$(ConvertTo-ConformanceMasked $Run.Json['size'])', not '$Size'") }
-    if ($Run.Stdout -match 'm9g') { $p.Add('The document names an instance type') }
+    if ($Run.Stdout -match 'c9g\.|c8a\.|m9g|m8a') { $p.Add('The document names an instance type') }
   }
   return , $p
 }
@@ -169,7 +178,7 @@ function Get-SqReadyDocProblems {
     if (-not $d.ContainsKey('expires_at')) { $p.Add('A ready lease carries no expires_at') }
     if (-not ($d['ssh'] -is [hashtable] -and $d['ssh'].ContainsKey('host_alias'))) { $p.Add('A ready lease carries no ssh host_alias') }
     foreach ($m in 'released_at', 'reasons') { if ($d.ContainsKey($m)) { $p.Add("A ready lease carries $m") } }
-    if ($Run.Stdout -match 'm9g') { $p.Add('The document names an instance type') }
+    if ($Run.Stdout -match 'c9g\.|c8a\.|m9g|m8a') { $p.Add('The document names an instance type') }
   }
   return , $p
 }
@@ -289,6 +298,8 @@ function Get-SqBoxAliasProblems {
 $onReady = 'driver.md#on-a-ready-host'
 $starting = 'driver.md#starting-a-provisioning-run'
 $where = 'driver.md#where-it-places-a-lease'
+$typeXs = 'c9g.large'
+$typeSmall = 'm9g.large'
 $typeLarge = 'm9g.2xlarge'
 $typeMid = 'm9g.xlarge'
 $typeXl = 'm9g.4xlarge'
@@ -322,6 +333,8 @@ function Test-SqZ5 {
 }
 Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.xlarge whose last_attempt_at is absent, create --size l answers pending with no expires_at, ssh or reasons and no lease folder or alias file, starts the stand-in once with exactly provision -Host <project>, and leaves the record ready with its instance_type and instance_id, gaining last_attempt_at within the run' -Type $typeMid -Size 'l'
 Test-SqZ5 -Label 'The same for a record at m9g.4xlarge and create --size m, the host to be made smaller' -Type $typeXl -Size 'm'
+Test-SqZ5 -Label 'With no live ready lease and a record ready at c9g.large, which does not meet s, create --size s answers pending and starts the stand-in once, as for any size the host does not meet (plant p11-xs-after-s)' -Type $typeXs -Size 's'
+Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.large, a larger host than xs, create --size xs answers pending and starts the stand-in once, the host to be made smaller (plants p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)' -Type $typeSmall -Size 'xs'
 
 # ---- Z8 -----------------------------------------------------------------------------------------------
 function Test-SqZ8 {
@@ -365,6 +378,11 @@ foreach ($t in @(@{ Type = ''; Text = 'with no instance_type' }, @{ Type = 'm9g.
   Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create with the default size answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size ''
   Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create --size s answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size 's'
 }
+
+# The type xs has on linux/amd64 is not in linux/arm64's column, so on a linux/arm64 host it meets no size (pin P28).
+Test-SqZ8 -Label 'A record ready at c8a.large, the type xs has on linux/amd64 and a type linux/arm64''s column does not hold, with a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type 'c8a.large' -Live $true -Size 'xs'
+Test-SqZ8 -Label 'A record ready at m9g.8xlarge, a type the map does not hold, with a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type 'm9g.8xlarge' -Live $true -Size 'xs'
+Test-SqZ8 -Label 'A record ready with no instance_type and a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type '' -Live $true -Size 'xs'
 
 # ---- Z9 -----------------------------------------------------------------------------------------------
 function Test-SqZ9 {
@@ -456,18 +474,18 @@ Use-PvLab -Name "Z12 ($onReady, row 6; $starting): With the box's record ready a
 
 # ---- Z14 ----------------------------------------------------------------------------------------------
 function Test-SqZ14 {
-  param([string]$Attempt, [bool]$Live, [string]$Size)
+  param([string]$Attempt, [bool]$Live, [string]$Size, [string]$PendingSize = 'l', [string]$Tag = '')
   $when = switch ($Attempt) { 'absent' { 'whose last_attempt_at is absent' } 'old' { 'whose last_attempt_at is 6 minutes old' } default { 'whose last_attempt_at is 1 minute old' } }
   $startText = $(if ($Attempt -ceq 'recent') { 'starts nothing and leaves the registry as it was' } else { 'starts the stand-in once and sets last_attempt_at to now, the record staying ready' })
   $sizeText = $(if ($Size) { "create --size $Size" } else { 'create with the default size' })
   $liveText = $(if ($Live) { 'with' } else { 'without' })
-  $sub = @{ Name = "Z14 ($onReady, row 1; pin P27): With a record ready at m9g.xlarge $when and a stored pending lease of the project at l, $liveText a live ready lease of the project, $sizeText answers pending, leaves the pending record as it was and $startText"; Attempt = $Attempt; Live = $Live; Size = $Size }
+  $sub = @{ Name = "Z14 ($onReady, row 1; pin P27): With a record ready at m9g.xlarge $when and a stored pending lease of the project at $PendingSize, $liveText a live ready lease of the project, $sizeText answers pending, leaves the pending record as it was and $startText$Tag"; PendingSize = $PendingSize; Attempt = $Attempt; Live = $Live; Size = $Size }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
     $last = switch ($sub.Attempt) { 'absent' { '' } 'old' { Get-PvAgo 360 } default { Get-PvAgo 60 } }
     $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt $last))
     Set-SqHosts $lab $seed
-    $pending = New-SqLease -Project $script:SqProject -State 'pending' -Size 'l' -Driver 'ec2'
+    $pending = New-SqLease -Project $script:SqProject -State 'pending' -Size $sub.PendingSize -Driver 'ec2'
     $records = @($pending)
     if ($sub.Live) { $records += (New-SqLease -Project $script:SqProject -State 'ready' -Size 'm') }
     Set-SqLeases $lab $records
@@ -506,6 +524,9 @@ foreach ($attempt in 'absent', 'old', 'recent') {
     foreach ($size in '', 's') { Test-SqZ14 -Attempt $attempt -Live $live -Size $size }
   }
 }
+# A stored pending lease at xs is one a run would place, since xs is in SIZES with a type on linux/arm64 (driver.md, "On a ready host", row 1).
+Test-SqZ14 -Attempt 'absent' -Live $false -Size '' -PendingSize 'xs' -Tag ' (plant p12-xs-unsupported)'
+Test-SqZ14 -Attempt 'recent' -Live $true -Size 's' -PendingSize 'xs' -Tag ' (plant p12-xs-unsupported)'
 
 # A stored pending record of the project that a run would not place does not hold the project's leases.
 function Test-SqZ14Other {
