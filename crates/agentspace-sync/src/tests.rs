@@ -2084,7 +2084,8 @@ mod host_deploy_and_provision {
     /// after the existence check and the CA's, and before any call that changes anything, and
     /// passes `ImageId=<image>` after `CaPublicKey`, the platform's other creation parameters in
     /// order, then `InstanceType` last (operator.md, deploy, step 3; The platform seam). The image
-    /// ID is in no line `deploy` prints.
+    /// ID is in no line `deploy` prints. Its update passes no `RootVolumeGiB` either (D132, pin P2).
+    /// (plant ds03-update-default)
     #[test]
     fn a_new_stack_on_another_platform_gets_its_image_parameters_and_type() {
         for (platform, parameter, stack, extras) in [
