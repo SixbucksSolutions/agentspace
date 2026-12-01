@@ -169,7 +169,7 @@ foreach ($flags in @(@(), @('-Platform', 'linux/arm64'))) {
     @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage"))), (Get-StackCall $armStack))
   } -LastLine "agentspace: Stack '$armStack' has no InstanceId output."
 }
-Test-DeployCase -Name "${dp}: W9: deploy -Host <project> -InstanceType <type> for a linux/arm64 host that has no stack passes InstanceType=<type> last, after HostName=agentbox and ImageId=<image> (plant R8-hostname-on-create)" `
+Test-DeployCase -Name "${dp}: W9: deploy -Host <project> -InstanceType <type> for a linux/arm64 host that has no stack passes InstanceType=<type> last, after HostName=<stack> and ImageId=<image> (no plant: R8 plants the box's create alone, and a host's create is host_stack_keyed's, which no plant edits)" `
   -Records @($armRecord) -Aws $armCreate -Arguments @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') -Want {
   param($h)
   @((Get-StackCall $armStack), (Get-ParameterCall $armParameter), (Get-DeployLine $armStack (Get-CreateOverrides $h $armStack @("ImageId=$script:PfImage", 'InstanceType=m9g.2xlarge'))), (Get-StackCall $armStack))

@@ -9,6 +9,12 @@ story's conformance files and its script's test names the plant it MUST fail on 
 plant table, rule by rule, with the cases that hold each plant, is in
 [conformance.md](../../../docs/conformance.md), "v1.0-T04-S01's cases and plants".
 
+- **A tag MUST be shorter than 32 characters**: the live mask turns a longer run of token characters
+  holding a digit and both letter cases into `<token>` (`scripts\live\mask.ps1`, rule 17), and
+  `scripts\plant-verdict.ps1` reads masked output only. **A case no plant reaches says
+  `(no plant: <why>)`**, never a tag it cannot fail on.
+- **A tag MUST open its own parentheses**, `(plant <id>-<name>)`: `scripts\plant-verdict.ps1` reads only that
+  form, so a tag inside other words, such as `(step 1; plant ...)`, is never counted.
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: it is
   applied to a `git archive` of the head extracted outside every worktree, and built with a
   `CARGO_TARGET_DIR` of its own.

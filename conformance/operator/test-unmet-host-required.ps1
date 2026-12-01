@@ -140,8 +140,12 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
   )
   foreach ($case in $keep) {
     # Only a line with neither -Host nor -All, and that is not provision's (whose message is the check's own), is changed by moving the check.
-    $moves = (@($case[1]) -notcontains '-Host') -and (@($case[1]) -notcontains '-All') -and ($case[1][0] -cne 'provision')
-    $tag = if ($moves) { ' (plant R1b-check-moved-before-the-others)' } else { '' }
+    # A value's form (-InstanceType bad) is refused while the values are read, before every check the plant moves, so the plant cannot change it.
+    $formCheck = @($case[1]) -ccontains 'bad'
+    $moves = (@($case[1]) -notcontains '-Host') -and (@($case[1]) -notcontains '-All') -and ($case[1][0] -cne 'provision') -and -not $formCheck
+    $tag = if ($moves) { ' (plant R1b-check-moved-first)' }
+    elseif ($formCheck) { ' (no plant: a value''s form is refused while the values are read, before every check R1b moves)' }
+    else { '' }
     Test-Needs "${r1b}: $($case[0]), though no -Host is given$tag" ([string[]]$case[1]) $case[2] $legacyAndHost $legacyAndHostBytes
   }
   # Help is asked first, so a command with no -Host and --help prints its help and exits 0.

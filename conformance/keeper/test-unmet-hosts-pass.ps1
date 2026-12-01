@@ -62,7 +62,7 @@ try {
   if (Test-Selected 'H2') { Invoke-HostCase 'H2' 'keeper.md#hosts' {
     Write-Leases @((New-HostLease $pProject 'c1' '2026-11-17T13:00:00Z'), (New-HostLease $boxProject 'b1' '2026-11-17T13:00:00Z'))
     $r = Invoke-CapturedPass $now 0
-    Add-HostCheck ($r.Code -eq 0) 'With no registry the pass exits 0 (plant R3-missing-file-is-empty)' "The exit code was $($r.Code)."
+    Add-HostCheck ($r.Code -eq 0) 'With no registry the pass exits 0 (no plant: R3 makes the missing file a ready legacy box, and a pass over it exits 0 too; the next two checks hold R3)' "The exit code was $($r.Code)."
     Add-HostCheck (@($r.Tokens).Count -eq 0) 'With no registry no holder is started, for a lease of agentspace or of swimcoach (plant R3-missing-file-is-empty)' "Starts seen: $(@($r.Tokens).Count)."
     Add-HostCheck ((Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder(\.[a-z0-9.-]+)?\.json\z' }).Count -eq 0) 'No board-holder record of any host is written (plant R3-missing-file-is-empty)' "Found: $((Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder(\.[a-z0-9.-]+)?\.json\z' }) -join ', ')"
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-RegistryPath))) 'The pass makes no registry' 'A hosts.json was made.'
@@ -108,8 +108,25 @@ try {
     $r = Invoke-CapturedPass $now 1
     $log = Read-LogLines
     Add-HostCheck ($r.Code -eq 0 -and $r.Complete) 'One start is made, for agentspace alone' "The exit code was $($r.Code); starts seen: $(@($r.Tokens).Count)."
-    Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ $boxProject }).Count -le 1) 'No idle line of the box without a host field is logged for an ordinary swimcoach (plant R10-keeper-names)' "Log: $($log -join ' | ')"
-    Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ }).Count -eq 0) 'No idle line has no host field, since no host is the box (plant R10-keeper-names)' "Log: $($log -join ' | ')"
+    Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ $boxProject }).Count -le 1) 'No idle line of the box without a host field is logged for an ordinary swimcoach (no plant: swimcoach has no lease and no holder record here, so it takes no turn and logs no line, with R10 or without it; H2f holds R10)' "Log: $($log -join ' | ')"
+    Add-HostCheck (@($log | Where-Object { Test-IdleLine $_ }).Count -eq 0) 'No idle line has no host field, since no host is the box (no plant: with no legacy record no pass gives the box a turn, so R10 adds no idle line here)' "Log: $($log -join ' | ')"
+  } }
+
+  # H2f. R10 (D128): with no legacy record, a holder recorded for swimcoach's ordinary host is that host's,
+  # as any host's is (keeper.md, The hosts of a pass, item 3): board-holder.swimcoach.json gives swimcoach
+  # a turn, which stops the holder, since no lease is ready, and logs it with host=swimcoach. A keeper that
+  # took swimcoach's key for the box would leave the file out of the pass, and its holder running.
+  if (Test-Selected 'H2f') { Invoke-HostCase 'H2f' 'keeper.md#the-hosts-of-a-pass' {
+    $script:SwimcoachOrdinary = $true
+    Write-Registry @((New-HostRecord $boxProject))
+    Write-Leases @()
+    $hb = Start-HostHolder $boxProject 'b1'
+    $code = Invoke-Keeper $now
+    Add-HostCheck ($code -eq 0) 'With swimcoach''s ordinary record and its holder recorded, the pass exits 0' "The exit code was $code."
+    $log = Read-LogLines
+    Add-HostCheck (@($log | Where-Object { Test-HostLine $_ 'stopped' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$hb.Pid) $boxProject }).Count -eq 1) 'swimcoach''s turn logs one stopped line naming the lease, host=swimcoach (plant R10-keeper-names)' "Log: $($log -join ' | ')"
+    Add-HostCheck (Wait-Until { -not (Test-Alive $hb.Pid) } 30) 'The holder recorded in board-holder.swimcoach.json is stopped (plant R10-keeper-names)' 'The stub is still running.'
+    Add-HostCheck (-not (Test-Path -LiteralPath (Get-HostRecordPath $boxProject))) 'board-holder.swimcoach.json is removed (plant R10-keeper-names)' 'The record is still there.'
   } }
 
   # H2e. The first lines of the old H2 stay for the project that has a host of its own: the holder is its own.

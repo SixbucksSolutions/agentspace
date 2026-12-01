@@ -293,7 +293,7 @@ try {
       if ($p.Count -gt 0) { return ($p -join '; ') + '.' }
       $true
     }
-    Test-Cc "C3 ($wherePlaces): The same create starts nothing and leaves hosts.json as it was (plant R11-lease-alias-form)" {
+    Test-Cc "C3 ($wherePlaces): The same create starts nothing and leaves hosts.json as it was (no plant: R11 changes the alias file's lines alone, never where a lease is placed)" {
       if (-not $r.Ok) { return "The create gave $(Format-CcRun $r.Run)" }
       if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
       if ((Get-PgHostsHash $lab) -cne $hostsBefore) { return 'hosts.json changed.' }

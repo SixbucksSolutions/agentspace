@@ -102,7 +102,7 @@ try {
 
     # ---- Each argument and the instance it reaches ----
     $reach = @(
-      @{ N = 'no argument reaches the legacy record of the box (step 1; plant R9a-no-argument-reaches-a-host)'; A = @(); Want = $HpIdBox },
+      @{ N = 'no argument reaches the legacy record of the box, step 1 (plant R2b-legacy-read)'; A = @(); Want = $HpIdBox },
       @{ N = 'a host alias reaches that project''s host, agentspace-host.other'; A = @('agentspace-host.other'); Want = $HpIdOther },
       @{ N = 'a host alias reaches a host that is still creating, agentspace-host.third'; A = @('agentspace-host.third'); Want = $HpIdThird },
       @{ N = 'a host alias reaches a host that failed, agentspace-host.broken'; A = @('agentspace-host.broken'); Want = $HpIdFailed },
@@ -214,7 +214,8 @@ try {
     $badRegistries = @(
       @{ N = 'is not JSON'; Text = 'this is not json' },
       @{ N = 'has version 1'; Text = '{"version":1,"hosts":[' + $e + ']}' },
-      @{ N = 'holds a record whose stack is agentbox that is not swimcoach''s (plant R2c-legacy-limited)'; Text = '{"version":0,"hosts":[{"project":"other","stack":"agentbox","state":"ready"}]}' },
+      @{ N = 'holds a record whose stack is agentbox that is not swimcoach''s'; Text = '{"version":0,"hosts":[{"project":"other","stack":"agentbox","state":"ready"}]}'
+        Why = 'a record with the stack agentbox is not swimcoach''s linux/arm64 host'; Plant = 'R2c-legacy-limited' },
       @{ N = 'holds two records for one project'; Text = '{"version":0,"hosts":[' + $e + ',' + (New-HpHostRecord 'other' 'ready' $HpIdOther) + ',' + (New-HpHostRecord 'other' 'creating') + ']}' },
       @{ N = 'holds a record whose stack names another project'; Text = '{"version":0,"hosts":[' + $e + ',{"project":"other","stack":"agentspace-host-third","state":"ready"}]}' },
       @{ N = 'holds an instance ID that does not match its pattern'; Text = '{"version":0,"hosts":[' + $e.Replace($HpIdBox, 'i-XYZ') + ']}' }
@@ -225,6 +226,24 @@ try {
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S @()
       Write-HpProblems "${regSec}: A host registry that $($c.N) fails the connection with the caller's line, exit 1, no tunnel (no argument)" (Get-HpRefusedProblems $r $S)
+      if ($c.Why) {
+        # The caller's line alone does not say why: a registry read as valid can fail the connection
+        # too, later. AGENTSPACE_DIAGNOSTIC shows the registry's own refusal, which is rule 3's.
+        Clear-HpLogs $h $S
+        $r = Invoke-HpProxy $h $S @() -Extra @{ AGENTSPACE_DIAGNOSTIC = '1' }
+        $p = New-HpProblems
+        if ($r.TimedOut) { $p.Add('It timed out') }
+        else {
+          if ($r.ExitCode -ne 1) { $p.Add("Exit $($r.ExitCode), not 1") }
+          $a = Get-HpAsked $S
+          if ($a.Raw.Count -gt 0) { $p.Add('The stand-in aws was called, so the registry was read as valid') }
+          if ($a.Tunnels.Count -gt 0) { $p.Add('A tunnel was started') }
+          $lines = @($r.Stderr -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+          $want = @($lines | Where-Object { $_.StartsWith('agentspace: The host registry ', [StringComparison]::Ordinal) -and $_.EndsWith(" cannot be read: $($c.Why).", [StringComparison]::Ordinal) })
+          if ($want.Count -ne 1) { $p.Add("With AGENTSPACE_DIAGNOSTIC set, stderr does not hold the registry's refusal, '$($c.Why)', once") }
+        }
+        Write-HpProblems "${regSec}: A host registry that $($c.N) is refused as not valid, and AGENTSPACE_DIAGNOSTIC shows rule 3's reason, with no AWS call and no tunnel (no argument) (plant $($c.Plant))" $p
+      }
     }
     Remove-HpPath $h (Get-HpRegistryPath $h)
     Set-HpFile $h (Get-HpRegistryPath $h) "this is not json`n"
@@ -253,7 +272,10 @@ try {
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox).Replace('"stack":"agentbox"', '"stack":"agentspace-host-swimcoach"'))
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @()
-    Write-HpProblems "${regSec}: swimcoach's ordinary record is no box: no argument is refused, though the record is ready (plant R4-swimcoach-stack)" (Get-LkRefusedProblems $r $S $noArgument)
+    # R4 cannot reach this case: the record's stack is written here, and the ProxyCommand never adds a
+    # record nor derives a linux/arm64 stack to check one (rule 2 reads the stack's prefix). What it
+    # holds is that no argument reaches no host but the legacy one: R9a's line.
+    Write-HpProblems "${regSec}: swimcoach's ordinary record is no box: no argument is refused, though the record is ready (plant R9a-no-argument-reaches-a-host)" (Get-LkRefusedProblems $r $S $noArgument)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')
     Write-HpProblems "${regSec}: swimcoach's ordinary record is reached by agentspace-host.swimcoach like any host's" (Get-HpReachedProblems $r $S $HpIdBox)

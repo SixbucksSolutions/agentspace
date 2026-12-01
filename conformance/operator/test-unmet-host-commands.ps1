@@ -327,7 +327,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     Set-HostsRecords @((New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
     Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA)
   }
-  Test-HostCase "${hr}: a legacy record whose stack agentbox has no instance ID is still read from the agentbox stack, then written into that record (down -Host swimcoach, plant R2b-legacy-read)" @('down', '-Host', 'swimcoach') @{
+  Test-HostCase "${hr}: a legacy record whose stack agentbox has no instance ID is still read from the agentbox stack, then written into that record, by down -Host swimcoach (plant R2b-legacy-read)" @('down', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = "Stopping $idNew.`n"; Calls = @((Get-CallStack 'agentbox'), (Get-CallStop $idNew))
     Check = { param($run, $started) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes @((New-HostRecord -Project 'swimcoach' -InstanceId $script:IdNew -NoInstanceType))))) { 'hosts.json is not the legacy record holding the stack''s InstanceId output' } } } -Setup {
     Set-HostsRecords @((New-BoxRecord -InstanceId '' -NoInstanceType))
