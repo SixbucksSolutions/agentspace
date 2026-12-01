@@ -113,6 +113,18 @@ sessions will pass 80%.
 - **Its architect's lease is long-lived** (its D63), so the guard never stops its host; Terry tells
   its keeper when his work sessions start and end (D122).
 
+## The night of 2026-11-30
+
+- **Terry, 9:11pm Eastern: "Let T04 run to completion, give it until 6am unless it lands sooner."**
+  The architect's lease was renewed at 9:11pm with `--ttl 10h` (to 7:11am), and the backstop runs
+  with `-IdleHours 9` (it acts at about 6:11am).
+- **Earlier the same evening, Terry: "Once T04 is merged, shut down EC2 and stop all background
+  tasks. We'll pick up in the morning."** When T04 merges: `swimcoach stop` for v1.0-T04 once the
+  architect removes it from milestones.json, archive T04's dev lead, release agentspace's lease, stop
+  both hosts (ItineraryWatch's once its keeper releases its last lease), then stop every watch and
+  the reporter. T04's install, Terry's hosts.json script and the agentbox stack's delete wait for the
+  morning.
+
 ## When D122's backstop warns or acts
 
 - **On an `IDLE WARNING` line, push it to Terry and message every project keeper with a live
