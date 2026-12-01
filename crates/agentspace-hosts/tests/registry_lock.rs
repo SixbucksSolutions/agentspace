@@ -125,7 +125,7 @@ fn a_reader_does_not_wait_for_the_lock() {
     let t = TempHome::new();
     let _g = lock(t.path()).unwrap();
     let started = Instant::now();
-    assert_eq!(read(t.path()).unwrap(), seed());
+    assert_eq!(read(t.path()).unwrap(), empty());
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 

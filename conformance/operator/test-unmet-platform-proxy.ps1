@@ -18,7 +18,7 @@
 #   W16  A lease's host is found by the lease record's project and platform, never from its alias: a `ready`
 #        linux/amd64 lease reaches the project's amd64 host whatever its arm64 record is; with no `ready`
 #        amd64 host the connection is refused, never sent to the box; a `ready` linux/arm64 lease with no
-#        `ready` arm64 record still reaches the box; a lease that is not `ready` is refused.
+#        `ready` arm64 record is refused too, never sent to the box (D128); a lease that is not `ready` is refused.
 #   W17  A host alias carries the platform: agentspace-host.<project>.linux-amd64 is the amd64 host, whatever
 #        its state; two records whose names look alike resolve to their own; a platform part that is not
 #        linux-amd64 or windows-amd64 fails as a failed lookup.
@@ -135,19 +135,19 @@ try {
     if ($last -cne (& $line $aliasAmd)) { $p.Add('With AGENTSPACE_DIAGNOSTIC set, the refusal is not the last line of stderr') }
     Write-HpProblems "${sec}: W16: a ready linux/amd64 lease of a project with no record at all is refused, and AGENTSPACE_DIAGNOSTIC adds no line to the refusal: it stays the last" $p
 
-    # A ready linux/arm64 lease with no ready arm64 record still reaches the box.
+    # A ready linux/arm64 lease with no ready arm64 record is refused, never sent to the box (D128 ends the fall back).
     $lNoArm = New-PfLease foo ready -Expires $future -Id $idNoArm
     $lCrArm = New-PfLease foo ready -Expires $future -Id $idCrArm
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), $ampRec)
     Set-HpLeases $h @($lNoArm)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @((Get-PfLeaseAlias $lNoArm))
-    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose project has no arm64 record, though it has an amd64 one, reaches the box as before v0.12" (Get-HpReachedProblems $r $S $HpIdBox)
+    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose project has no arm64 record, though it has an amd64 one, is refused, never sent to the box (plant R9c-not-ready-reaches-the-box)" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', (Get-PfLeaseAlias $lNoArm)))
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), (New-PfRecord -Project 'foo' -State 'creating' -InstanceId $HpIdThird), $ampRec)
     Set-HpLeases $h @($lCrArm)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @((Get-PfLeaseAlias $lCrArm))
-    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose arm64 record is not ready (creating) reaches the box as before v0.12" (Get-HpReachedProblems $r $S $HpIdBox)
+    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose arm64 record is not ready (creating) is refused, never sent to the box (plant R9c-not-ready-reaches-the-box)" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', (Get-PfLeaseAlias $lCrArm)))
 
     # A lease that is not ready is refused as v0.11's case refuses it, whatever its platform.
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), $armRec, $ampRec)

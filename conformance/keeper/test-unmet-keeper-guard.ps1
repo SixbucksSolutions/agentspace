@@ -130,6 +130,9 @@ if (-not $IsWindows) {
 }
 
 . (Join-Path $PSScriptRoot 'keeper-common.ps1')
+# A missing registry reads as no records (D128), so every case runs with the registry that holds the legacy record of the
+# box (stack agentbox, which only a registry written before v1.0-T04 holds), the host these cases' holders are on.
+$script:registryMode = 'Box'
 
 # Resolved before the first case, which strips AGENTSPACE_* from the environment.
 $keeperCmd = Resolve-KeeperProgram
@@ -664,6 +667,9 @@ try {
     Write-Leases @()
     $stand = New-GuardStandIn
     $agentDir = Join-Path $script:caseHome.UserProfile '.agentspace'
+    # The case home holds the registry of the legacy box by default (D128), which makes the folder; this case starts without it,
+    # so the pass has no host and logs no line of its own.
+    if (Test-Path -LiteralPath $agentDir) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $script:caseHome -Path $agentDir) -Recurse -Force }
     Add-GuardCheck (-not (Test-Path -LiteralPath $agentDir)) 'The case starts with no .agentspace folder in the home' 'The folder was there before the keeper ran.'
     $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '1') $stub
     $code = Wait-Watch $p 120

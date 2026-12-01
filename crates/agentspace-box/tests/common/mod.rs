@@ -73,9 +73,9 @@ pub mod api {
 
     /// The rebuild from `cloudformation describe-stacks`: the ID, and the exact bytes of the cache
     /// to write (T03 writes them). A failure gives no bytes, so no cache is written.
-    /// The box's stack, `agentbox`.
+    /// Swimcoach's host stack, `agentspace-host-swimcoach`.
     pub fn rebuild_cache(aws: &FakeAws) -> Result<(String, Vec<u8>), Failure> {
-        rebuild_cache_for(aws, "agentbox")
+        rebuild_cache_for(aws, "agentspace-host-swimcoach")
     }
 
     /// The same rebuild from the stack named `stack`, a host's.
@@ -122,9 +122,9 @@ pub mod api {
 
     /// `up`'s steps 1 and 2 (operator.md, up): the instance ID from the cache, or from the stack
     /// when the cache counts as missing, writing the cache then; then the start-and-wait step.
-    /// The box's, whose stack is `agentbox`.
+    /// Swimcoach's, whose stack is `agentspace-host-swimcoach`.
     pub fn up(sim: &Sim, cache: &FakeCache) -> Result<String, Failure> {
-        up_for(sim, cache, "agentbox")
+        up_for(sim, cache, "agentspace-host-swimcoach")
     }
 
     /// The same two steps for the host whose stack is `stack`.

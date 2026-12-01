@@ -17,19 +17,19 @@
 #     no backend text; AGENTSPACE_DIAGNOSTIC adds no line to such a refusal; the refusal comes before the host
 #     registry is read (a registry that is not valid is neither read nor repaired);
 #   - a `released` lease of a project with no host record refused the same way;
-#   - a `ready` lease still connecting (found by the alias built from its record and by its stored alias), a
-#     `ready` lease of a host that is not `ready` or has no record reaching the box, and an alias that is no
-#     record's, and a missing lease state file, reaching the box; the ProxyCommand never writes the lease state
-#     file or takes its lock;
+#   - a `ready` lease still connecting (found by the alias built from its record and by its stored alias); a
+#     `ready` lease of a host that is not `ready` or has no record refused with the line that says it has no
+#     ready host on its platform, and an alias that is no record's, `agentspace`, and a missing lease state
+#     file refused with the line that says no lease has the alias: D128 ends the fall back to the box, ruling R2
+#     of v1.0-T04; the ProxyCommand never writes the lease state file or takes its lock;
 #   - a lease state file that cannot be read or is not valid (not JSON, version 1, two records with one id, a
-#     record that does not fit its schema, a folder at the path) refusing an argument of lease alias form with
-#     the line saying the lease records could not be read, and sending `agentspace`, an upper case hex alias, one
-#     with 7 hex digits and one with 9 to the box; with AGENTSPACE_DIAGNOSTIC set, the line naming the file
-#     comes before the refusal, which stays the last, and no retry line is printed (P21, P23, P27);
+#     record that does not fit its schema, a folder at the path) refusing every argument, whatever its form, with
+#     the line saying the lease records could not be read; with AGENTSPACE_DIAGNOSTIC set, the line naming the
+#     file comes before the refusal, which stays the last, and no retry line is printed (P21, P23, P27);
 #   - the sharing-violation retry (P23, P27): a lease state file the case holds open without sharing, past the
-#     read's bound, refusing a lease-form argument with two retry lines, and sending `agentspace`, an upper case
-#     hex alias and one with 7 hex digits to the box after the same two; one the case releases on the first
-#     retry line to reach the ProxyCommand's stderr, never on a timer, connecting after one or two;
+#     read's bound, refusing every argument with two retry lines, the line naming the file and the refusal; one
+#     the case releases on the first retry line to reach the ProxyCommand's stderr, never on a timer,
+#     connecting after one or two;
 #   - two records that are one alias's (P22): the first `ready` one is the alias's lease, a stored `ready`
 #     record past its expires_at is skipped and is named `expired` when it is the last, and two that are not
 #     `ready` are refused with the later one's state;
@@ -162,6 +162,25 @@ function Get-NrRefusalProblems($Run, $S, $H, $Before, [string]$State, [string]$A
   if ($null -ne $Before) { foreach ($x in (Get-NrSnapshotProblems $Before $H)) { $p.Add($x) } }
   , $p
 }
+# The problems of a refusal that is none of a lease's states and none of an unreadable file's (D128, ruling R2 of
+# v1.0-T04): exit 1, nothing on stdout, one line on stderr that holds each of $Words, no AWS call, no tunnel, no ssh
+# or scp, and no change to the home.
+function Get-NrOtherRefusalProblems($Run, $S, $H, $Before, [string[]]$Words) {
+  $p = New-HpProblems
+  if ($Run.TimedOut) { $p.Add('It timed out'); return , $p }
+  if ($Run.ExitCode -ne 1) { $p.Add("Exit $($Run.ExitCode), not 1") }
+  if ($Run.Stdout.Length -gt 0) { $p.Add('Stdout is not empty') }
+  $lines = @($Run.Stderr -split "`r?`n" | Where-Object { $_.Trim() -ne '' } | ForEach-Object { $_.Trim() })
+  if ($lines.Count -ne 1) { $p.Add("Stderr holds $($lines.Count) lines, not one"); return , $p }
+  if (-not $lines[0].StartsWith('agentspace: ', [StringComparison]::Ordinal)) { $p.Add('The line does not start with "agentspace: "') }
+  foreach ($w in $Words) { if ($lines[0] -notmatch [regex]::Escape($w)) { $p.Add("The line does not hold '$w'") } }
+  $a = Get-HpAsked $S
+  if ($a.Raw.Count -gt 0) { $p.Add('The stand-in aws was called') }
+  if ($a.Tunnels.Count -gt 0) { $p.Add('A tunnel was started') }
+  if ((Get-HpSshCallCount $S) -gt 0 -or (Get-StandInCallCount -Log (Join-Path $S.Dir 'scp-tripwire-calls.log')) -gt 0) { $p.Add('ssh or scp was started') }
+  if ($null -ne $Before) { foreach ($x in (Get-NrSnapshotProblems $Before $H)) { $p.Add($x) } }
+  , $p
+}
 function Invoke-NrRefused($H, $S, [string]$Alias, [hashtable]$Extra = @{}, [int]$Timeout = 30) {
   Clear-HpLogs $H $S
   Invoke-HpProxy $H $S @($Alias) -Extra $Extra -Push -Timeout $Timeout
@@ -244,11 +263,16 @@ try {
     $controls = @(
       @{ N = 'a ready lease, found by the alias built from its record, reaches its ready host'; A = $alias10; Want = $HpIdOther },
       @{ N = 'a ready lease given the alias built from its record, whose stored ssh.host_alias is another, reaches its ready host'; A = (Get-NrAlias 'other' $id[11]); Want = $HpIdOther },
-      @{ N = 'a ready lease given its stored ssh.host_alias, which is not the built alias, reaches its ready host'; A = $storedEleven; Want = $HpIdOther },
-      @{ N = 'a ready lease of a host that is not ready reaches the box, and is not refused'; A = (Get-NrAlias 'third' $id[12]); Want = $HpIdBox },
-      @{ N = 'a ready lease of a project with no host record reaches the box, and is not refused'; A = (Get-NrAlias 'ghost' $id[13]); Want = $HpIdBox },
-      @{ N = 'a lease alias that is no record''s alias reaches the box'; A = 'agentspace-nope-12345678'; Want = $HpIdBox },
-      @{ N = 'the argument agentspace reaches the box'; A = 'agentspace'; Want = $HpIdBox }
+      @{ N = 'a ready lease given its stored ssh.host_alias, which is not the built alias, reaches its ready host'; A = $storedEleven; Want = $HpIdOther }
+    )
+    # D128 ends the fall back to the box (ruling R2 of v1.0-T04): each of these reached the box before and is refused now.
+    $noHostWords = @('has no ready host on its platform', 'no connection was opened')
+    $noLeaseWords = @('No lease has the alias', 'no connection was opened', 'agentspace lease list')
+    $fallbacks = @(
+      @{ N = 'a ready lease of a host that is not ready'; A = (Get-NrAlias 'third' $id[12]); Words = $noHostWords + @((Get-NrAlias 'third' $id[12])); Tag = 'R9c-not-ready-reaches-the-box' },
+      @{ N = 'a ready lease of a project with no host record'; A = (Get-NrAlias 'ghost' $id[13]); Words = $noHostWords + @((Get-NrAlias 'ghost' $id[13])); Tag = 'R9c-not-ready-reaches-the-box' },
+      @{ N = 'a lease alias that is no record''s alias'; A = 'agentspace-nope-12345678'; Words = $noLeaseWords + @('agentspace-nope-12345678'); Tag = 'R9b-no-lease-reaches-the-box' },
+      @{ N = 'the argument agentspace'; A = 'agentspace'; Words = $noLeaseWords; Tag = 'R9b-no-lease-reaches-the-box' }
     )
     $all = @($refusals | ForEach-Object { $_.Rec }) + @(
       (New-NrRecord $id[10] 'other' 'ready' $future),
@@ -279,11 +303,16 @@ try {
     }
     Set-HpRegistry $h $registry
 
-    # ---- A ready lease still connects; what is no refusal reaches the box ----
+    # ---- A ready lease still connects; what reached the box before is refused ----
     foreach ($c in $controls) {
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S @($c.A)
       Write-HpProblems "${fromSec}: $($c.N)" (Get-HpReachedProblems $r $S $c.Want)
+    }
+    foreach ($c in $fallbacks) {
+      $snapFallback = Get-NrSnapshot $h
+      $r = Invoke-NrRefused $h $S $c.A
+      Write-HpProblems "${fromSec}: $($c.N) is refused, never sent to the box: exit 1, one line, no tunnel, no AWS call, no file changed (plant $($c.Tag))" (Get-NrOtherRefusalProblems $r $S $h $snapFallback $c.Words)
     }
     $p = New-HpProblems
     if ((Get-HpBytesHash $leasesPath) -cne $leasesHash) { $p.Add('The lease state file changed') }
@@ -292,7 +321,7 @@ try {
     Remove-HpPath $h $leasesPath
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @($alias10)
-    Write-HpProblems "${fromSec}: No lease state file reaches the box for a lease alias, and refuses nothing" (Get-HpReachedProblems $r $S $HpIdBox)
+    Write-HpProblems "${fromSec}: No lease state file means no lease has the alias: a lease alias is refused, never sent to the box (plant R9b-no-lease-reaches-the-box)" (Get-NrOtherRefusalProblems $r $S $h $null $noLeaseWords)
 
     # ---- A lease state file that cannot be read or is not valid (pin P21) ----
     $rec10 = New-NrRecord $id[10] 'other' 'ready' $future
@@ -316,15 +345,12 @@ try {
       Write-HpProblems "${sec}: A lease state file that $($c.N), with AGENTSPACE_DIAGNOSTIC set: the line naming the file, then the refusal as the last line, and no retry line (P21, P23, P27)" $p
       $forms = if ($c.Every) { $formless } else { @($formless[0]) }
       foreach ($a in $forms) {
-        Clear-HpLogs $h $S
-        $r = Invoke-HpProxy $h $S @($a)
-        Write-HpProblems "${fromSec}: A lease state file that $($c.N) still sends the argument $a, which is not of lease alias form, to the box" (Get-HpReachedProblems $r $S $HpIdBox)
+        $r = Invoke-NrRefused $h $S $a
+        Write-HpProblems "${fromSec}: A lease state file that $($c.N) refuses the argument $a too, which is not of lease alias form: exit 1, one line saying the lease records could not be read, no tunnel, no AWS call (D128)" (Get-NrRefusalProblems $r $S $h $snap '' $a)
       }
-      Clear-HpLogs $h $S
-      $r = Invoke-HpProxy $h $S @('agentspace') -Extra @{ AGENTSPACE_DIAGNOSTIC = '1' }
-      $p = Get-HpReachedProblems $r $S $HpIdBox
-      if ($r.Stderr -notmatch 'leases\.json') { $p.Add('With AGENTSPACE_DIAGNOSTIC set, no line names the lease state file') }
-      Write-HpProblems "${fromSec}: A lease state file that $($c.N), with AGENTSPACE_DIAGNOSTIC set, is named on stderr, and the argument agentspace still reaches the box" $p
+      $r = Invoke-NrRefused $h $S 'agentspace' @{ AGENTSPACE_DIAGNOSTIC = '1' }
+      $p = Get-NrRefusalProblems $r $S $h $snap '' 'agentspace' -FileLine
+      Write-HpProblems "${fromSec}: A lease state file that $($c.N), with AGENTSPACE_DIAGNOSTIC set, is named on stderr, and the argument agentspace is refused after it (D128)" $p
     }
 
     # ---- The sharing-violation retry (pins P23 and P27) ----
@@ -343,21 +369,15 @@ try {
     Write-HpProblems "${sec}: The same hold, with AGENTSPACE_DIAGNOSTIC set: two retry lines, the line naming the file, then the refusal as the last line (P23, P27)" $p2
     Write-HpProblems "${sec}: The hold changed nothing in the home" (Get-NrSnapshotProblems $snap $h)
 
-    # The same hold past the read's bound still sends an argument that is not of lease alias form to the box, with
-    # AGENTSPACE_DIAGNOSTIC set: the two retry lines, then the line naming the file (operator.md, "Which checks show
-    # it", v0.11's row for a lease state file that cannot be read; P21, P23, P27).
+    # The same hold past the read's bound refuses an argument that is not of lease alias form too, with
+    # AGENTSPACE_DIAGNOSTIC set: the two retry lines, then the line naming the file, then the refusal (operator.md,
+    # "Which checks show it"; P21, P23, P27; D128).
     foreach ($a in $formless[0..2]) {
-      Clear-HpLogs $h $S
       $fs = [IO.File]::Open($leasesPath, 'Open', 'Read', 'None')
-      try { $r = Invoke-HpProxy $h $S @($a) -Extra @{ AGENTSPACE_DIAGNOSTIC = '1' } -Timeout 10 } finally { $fs.Dispose() }
-      $p = Get-HpReachedProblems $r $S $HpIdBox
-      $lines = @($r.Stderr -split "`r?`n" | Where-Object { $_.Trim() -ne '' } | ForEach-Object { $_.Trim() })
-      $retryAt = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -ceq $RetryLine) { $i } })
-      $fileAt = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match 'leases\.json') { $i } })
-      if ($retryAt.Count -ne 2) { $p.Add("There are $($retryAt.Count) retry lines, not 2") }
-      if ($fileAt.Count -ne 1) { $p.Add('There is not exactly one line naming the lease state file') }
-      elseif ($retryAt.Count -gt 0 -and $retryAt[-1] -gt $fileAt[0]) { $p.Add('A retry line comes after the line naming the file') }
-      Write-HpProblems "${fromSec}: The same hold still sends the argument $a, which is not of lease alias form, to the box, with AGENTSPACE_DIAGNOSTIC set: two retry lines, then the line naming the file (P21, P23, P27)" $p
+      try { $r = Invoke-NrRefused $h $S $a @{ AGENTSPACE_DIAGNOSTIC = '1' } 10 } finally { $fs.Dispose() }
+      $p = Get-NrRefusalProblems $r $S $h $null '' $a -FileLine
+      if ((Get-NrRetryCount $r) -ne 2) { $p.Add("There are $(Get-NrRetryCount $r) retry lines, not 2") }
+      Write-HpProblems "${fromSec}: The same hold refuses the argument $a, which is not of lease alias form, with AGENTSPACE_DIAGNOSTIC set: two retry lines, then the line naming the file, then the refusal (P21, P23, P27; D128)" $p
     }
 
     Clear-HpLogs $h $S

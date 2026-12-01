@@ -50,8 +50,8 @@ Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arc
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
-they use. A project has a host on each platform it uses. Without -Host, a
-command acts on the box, swimcoach's linux/arm64 host.
+they use. A project has a host on each platform it uses. Every command but
+ca and guard names its host with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -71,8 +71,8 @@ Commands:
              its laptop files
 
 Parameters:
-  -Host <project>  The project whose host to act on (default: the box);
-                   provision and retire need it, and ca and guard take none
+  -Host <project>  The project whose host to act on; every command but ca
+                   and guard needs it, or -All where -All applies
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
@@ -98,23 +98,22 @@ Exit codes:
 '@
 # deploy (operator.md lines 2604 to 2627)
 $script:PfHelp['deploy'] = @'
-Usage: agentspace-operator deploy [-Host <project>] [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
+Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
 Creates or updates a host's CloudFormation stack in us-east-2 from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
-runs sync. Without -Host it deploys the box's stack, 'agentbox', with the
-parameters in ~/.agentspace/stack-parameters.json, whose InstanceType is
-ignored, and your ~/.ssh/id_ed25519.pub. With -Host <project> it deploys that
-project's host's stack: when there is none, it creates it with the SubnetId
-and VpcId in that file, your public key and the SSH CA's public key; when
-there is one, it keeps every parameter but -InstanceType's as it was.
+runs sync. It deploys the stack of -Host's project's host: when there is
+none, it creates it with the SubnetId and VpcId in
+~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
+~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
+keeps every parameter but -InstanceType's as it was.
 
-  -Host <project>       The project whose host to deploy (default: the box).
+  -Host <project>       The project whose host to deploy; required.
   -Platform <os/arch>   With -Host: the host's platform (default:
                         linux/arm64). A new linux/amd64 host gets the
                         current Ubuntu 26.04 amd64 image, and keeps it.
-  -InstanceType <type>  The instance type to give the host, the box included,
-                        such as m9g.2xlarge. Without it, a host keeps its
+  -InstanceType <type>  The instance type to give the host, such as
+                        m9g.2xlarge. Without it, a host keeps its
                         type, and a new host gets m9g.xlarge, or m8a.xlarge
                         on linux/amd64.
 
@@ -125,21 +124,19 @@ Exit codes: 0 success, 1 failure.
 '@
 # up (operator.md lines 2678 to 2697)
 $script:PfHelp['up'] = @'
-Usage: agentspace-operator up [-Host <project>] [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
+Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
 
 Starts a host if it is stopped, waits until its boot-time patch run has
 finished, and sends the localswim Bot token and the laptop's time zone if
-either has changed since the last confirmed send. Without -Host it acts on
-the box.
+either has changed since the last confirmed send.
 
-  -Host <project>  The project whose host to start (default: the box).
+  -Host <project>  The project whose host to start; required.
   -Platform <os/arch>
                    With -Host: that host's platform (default: linux/arm64).
   -Alias <alias>   The SSH host alias the token push connects with
-                   (default: agentspace for the box, agentspace-host.<project>
-                   for another host, with .<os>-<arch> after it off
-                   linux/arm64). Letters, digits, '.', '_' and '-',
-                   not starting with '-'.
+                   (default: the host's own, agentspace-host.<project>,
+                   with .<os>-<arch> after it off linux/arm64). Letters,
+                   digits, '.', '_' and '-', not starting with '-'.
 
 Writes nothing to stdout, so it is safe inside an SSH ProxyCommand.
 A failed token push warns and still exits 0.
@@ -148,15 +145,15 @@ Exit codes: 0 the host is ready, 1 failure.
 '@
 # sync (operator.md lines 2951 to 2964)
 $script:PfHelp['sync'] = @'
-Usage: agentspace-operator sync [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator sync (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 Checks the agentspace SSH CA, then installs box/system and the CA's public
 key on a host, waits until the host has finished this boot's patch run,
 copies ~/.claude/CLAUDE.md there, builds the localswim CLI for the host's
 platform from C:\Projects\localswim and installs it, and sends the localswim
 Bot token and the laptop's time zone. Starts the host first if it is
-stopped. Without -Host it acts on the box; -Platform picks the host's
-platform (default: linux/arm64); -All syncs every ready host, one at a time.
+stopped. It needs -Host or -All; -Platform picks the host's platform
+(default: linux/arm64); -All syncs every ready host, one at a time.
 
 Fails before touching a host if the CA is missing, half-made, mismatched or
 readable by anyone else.
@@ -165,13 +162,12 @@ Exit codes: 0 success, 1 failure.
 '@
 # bootstrap (operator.md lines 3020 to 3028)
 $script:PfHelp['bootstrap'] = @'
-Usage: agentspace-operator bootstrap [-Host <project>] [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator bootstrap -Host <project> [-Platform <os/arch>] [-Quiet]
 
 Runs the agent toolchain's bootstrap on a host as its login user: gh, Node
 through fnm, Claude Code, Codex, uv, build-essential, and Rust through
-rustup. Starts the host first if it is stopped. Safe to run again. Without
--Host it acts on the box; -Platform picks the host's platform (default:
-linux/arm64).
+rustup. Starts the host first if it is stopped. Safe to run again. It needs
+-Host; -Platform picks the host's platform (default: linux/arm64).
 
 Exit codes: 0 success, 1 failure.
 '@
@@ -209,29 +205,29 @@ Exit codes: 0 the CA exists and is sound, 1 failure.
 '@
 # down (operator.md lines 3694 to 3701)
 $script:PfHelp['down'] = @'
-Usage: agentspace-operator down [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
 sessions on it end. The next connection to it, a lease's or the operator's,
-starts it again. Without -Host it stops the box; -Platform picks the host's
-platform (default: linux/arm64).
+starts it again. It needs -Host or -All; -Platform picks the host's platform
+(default: linux/arm64).
 
 Exit codes: 0 the stop was requested, 1 failure.
 '@
 # status (operator.md lines 3921 to 3937)
 $script:PfHelp['status'] = @'
-Usage: agentspace-operator status [-Host <project> | -All] [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator status (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
 
 Shows a host's instance ID, state, type, root disk size and volume, and
 whether Session Manager can reach it; with -All, each host's, after lines
 naming it and, off linux/arm64, its platform, then its count of live leases
 and, for a running host that no live lease explains, the time the guard
 will stop it.
-Never starts a host. Prints to stderr. Without -Host it shows the box;
--Platform picks the host's platform (default: linux/arm64).
+Never starts a host. Prints to stderr. It needs -Host or -All; -Platform
+picks the host's platform (default: linux/arm64).
 
-With -Host, for a host that is not the box, it then signs a fresh one-hour
-certificate, so 'ssh agentspace-host.<project>' signs in for the next hour
+With -Host, it then signs a fresh one-hour certificate, so
+'ssh agentspace-host.<project>' signs in for the next hour
 (agentspace-host.<project>.<os>-<arch> off linux/arm64): run it before you
 sign in there, and again after an hour. Sign in under a live lease of the
 project on that platform, created first, or the guard stops the host.
@@ -240,13 +236,13 @@ Exit codes: 0 success, 1 failure.
 '@
 # grow (operator.md lines 4009 to 4017)
 $script:PfHelp['grow'] = @'
-Usage: agentspace-operator grow [-Host <project>] [-Platform <os/arch>] [-GiB <n>] [-Quiet]
+Usage: agentspace-operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
 
 Grows a host's root volume by -GiB, a whole number of 1 or more (default 2),
 and, if the host is running, its filesystem online; a stopped host grows its
 filesystem at next boot. EBS volumes never shrink, and allow one change
-every 6 hours. Without -Host it grows the box's; -Platform picks the host's
-platform (default: linux/arm64).
+every 6 hours. It needs -Host; -Platform picks the host's platform (default:
+linux/arm64).
 
 Exit codes: 0 success, 1 failure.
 '@

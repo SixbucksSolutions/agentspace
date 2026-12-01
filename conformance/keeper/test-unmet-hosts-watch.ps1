@@ -205,8 +205,10 @@ try {
   if (Test-Selected 'H11a') { Invoke-LostCase 'H11a' $pProject 'c1' $boxProject 'b1' }
   if (Test-Selected 'H11b') { Invoke-LostCase 'H11b' $boxProject 'b1' $pProject 'c1' }
 
-  # H15. Upgrade: v0.06's holder, recorded in v0.06's form with no registry, is adopted by a keeper's first pass.
+  # H15. Upgrade: v0.06's holder, recorded in v0.06's form, with the registry that holds the box's legacy record (stack
+  # agentbox, which only a registry written before v1.0-T04 holds), is adopted by a keeper's first pass.
   if (Test-Selected 'H15') { Invoke-HostCase 'H15' 'keeper.md#stopping-and-starting-the-keeper' {
+    Write-Registry @((New-HostRecord $boxProject))
     Write-Leases @((New-HostLease $boxProject 'b1' $farFuture))
     $h = Start-HostHolder $boxProject 'b1'
     $recordPath = Get-HostRecordPath $boxProject

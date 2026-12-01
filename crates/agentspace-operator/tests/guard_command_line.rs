@@ -253,7 +253,10 @@ fn the_top_levels_help_lists_guard() {
         ),
         "the extracted block names guard"
     );
-    assert!(doc.contains("provision and retire need it, and ca and guard take none"));
+    assert!(doc.contains(
+        "Every command but
+ca and guard names its host with -Host, or every host with -All."
+    ));
     for spelling in ["-h", "--help"] {
         assert_help(&[spelling], "top");
     }

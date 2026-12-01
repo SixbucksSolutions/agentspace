@@ -98,7 +98,7 @@ fn the_kept_line_names_the_records_lease_alias_and_pid() {
     h.pass(NOW);
     assert_eq!(
         h.log(),
-        "2026-11-19T12:00:00Z kept lease=9b1d0c77-2222-4333-9444-555566667777 alias=agentspace-demo-9b1d0c77 pid=31337 host=swimcoach\n"
+        "2026-11-19T12:00:00Z kept lease=9b1d0c77-2222-4333-9444-555566667777 alias=agentspace-swimcoach-9b1d0c77 pid=31337 host=swimcoach\n"
     );
 }
 
@@ -215,7 +215,7 @@ fn a_holder_whose_leases_alias_changed_is_stopped_under_the_recorded_alias() {
 fn the_alias_is_compared_exactly_case_included() {
     let h = Harness::new();
     let mut r = rec();
-    r.alias = "Agentspace-demo-3f2a9c1e".to_string();
+    r.alias = "Agentspace-swimcoach-3f2a9c1e".to_string();
     h.trust(&r);
     h.write_leases(vec![ready(ID_A, LATER)]);
     h.pass(NOW);

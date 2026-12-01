@@ -274,13 +274,15 @@ fn a_tracked_holder_whose_record_went_is_lost_on_its_host_alone() {
 
 // ---- Adoption by a keeper (H15) ----
 
-/// H15, in a keeper. v0.06's box holder is running and recorded, with no registry: the first pass
-/// logs `kept ... host=swimcoach` and adopts it with no start, the record untouched. An adopted
+/// H15, in a keeper. v0.06's box holder is running and recorded, with the registry that holds the
+/// box's legacy record: the first pass logs `kept ... host=swimcoach` and adopts it with no start,
+/// the record untouched. An adopted
 /// holder is proven, so when it ends the look sets the grace, 95 seconds, and the wait after the
 /// look waits it out before the pass that starts the next holder.
 #[test]
 fn a_keeper_started_over_v006s_box_holder_adopts_it_and_the_grace_follows_its_end() {
     let w = World::new();
+    w.registry(&[]);
     let s = sw(1);
     w.set_leases(std::slice::from_ref(&s));
     // The holder v0.06 started dies at t70.

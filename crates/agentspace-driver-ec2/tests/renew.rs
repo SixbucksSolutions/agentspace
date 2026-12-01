@@ -46,7 +46,7 @@ fn unchanged_but_the_cert(fx: &Fx, b: &Before) {
 
 #[test]
 fn a_renew_puts_the_new_certificate_in_place_and_commit_keeps_it() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     let b = placed(&fx);
     let issued = now();
     let renewal = fx
@@ -71,7 +71,7 @@ fn a_renew_puts_the_new_certificate_in_place_and_commit_keeps_it() {
 
 #[test]
 fn a_rolled_back_renew_leaves_the_old_certificate_byte_for_byte() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     let b = placed(&fx);
     let renewal = fx.driver().renew(&fx.ctx, &fx.lease(), 3600).unwrap();
     assert_ne!(fs::read(fx.cert()).unwrap(), b.cert);
@@ -83,7 +83,7 @@ fn a_rolled_back_renew_leaves_the_old_certificate_byte_for_byte() {
 
 #[test]
 fn a_dropped_renewal_rolls_back() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     let b = placed(&fx);
     {
         let renewal = fx.driver().renew(&fx.ctx, &fx.lease(), 3600).unwrap();
@@ -96,7 +96,7 @@ fn a_dropped_renewal_rolls_back() {
 
 #[test]
 fn a_renew_of_a_lease_with_no_certificate_works_and_rollback_removes_the_new_one() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     placed(&fx);
     fs::remove_file(fx.cert()).unwrap();
     let renewal = fx.driver().renew(&fx.ctx, &fx.lease(), 3600).unwrap();
@@ -115,7 +115,7 @@ fn a_renew_of_a_lease_with_no_certificate_works_and_rollback_removes_the_new_one
 
 #[test]
 fn a_renew_changes_only_the_certificate_and_does_not_touch_the_ssh_folder() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     let b = placed(&fx);
     let ssh_before: Vec<_> = fx
         .snapshot()
@@ -135,7 +135,7 @@ fn a_renew_changes_only_the_certificate_and_does_not_touch_the_ssh_folder() {
 
 #[test]
 fn a_renew_ignores_the_ssh_folder_and_the_override() {
-    let mut fx = Fx::with_ca();
+    let mut fx = Fx::with_ca().with_host();
     let b = placed(&fx);
     fx.ctx.ssh_dir = fx.root.join("nowhere");
     fx.ctx.proxy_override = Some("a\nb".to_string());
@@ -147,7 +147,7 @@ fn a_renew_ignores_the_ssh_folder_and_the_override() {
 
 #[test]
 fn a_renew_with_no_ca_fails_and_changes_nothing_and_makes_no_ca() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     placed(&fx);
     fs::remove_dir_all(fx.ca_dir()).unwrap();
     let before = fx.snapshot();
@@ -164,7 +164,7 @@ fn a_renew_with_no_ca_fails_and_changes_nothing_and_makes_no_ca() {
 
 #[test]
 fn a_renew_with_an_unusable_ca_fails_and_changes_nothing() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     placed(&fx);
     fs::write(fx.ca_dir().join("agentspace_ca.pub"), b"not a key\n").unwrap();
     let before = fx.snapshot();
@@ -176,7 +176,7 @@ fn a_renew_with_an_unusable_ca_fails_and_changes_nothing() {
 #[test]
 fn a_renew_with_no_key_fails_in_plain_words_and_changes_nothing() {
     for missing in ["id_ed25519", "id_ed25519.pub"] {
-        let fx = Fx::with_ca();
+        let fx = Fx::with_ca().with_host();
         placed(&fx);
         fs::remove_file(fx.lease_dir(ID).join(missing)).unwrap();
         let before = fx.snapshot();
@@ -189,7 +189,7 @@ fn a_renew_with_no_key_fails_in_plain_words_and_changes_nothing() {
 
 #[test]
 fn a_renew_of_a_lease_that_was_never_placed_fails_in_plain_words() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     let f = fx.driver().renew(&fx.ctx, &fx.lease(), 3600).err().unwrap();
     fx.assert_failure_plain(&f);
     assert_eq!(f.message, KEY_MISSING);

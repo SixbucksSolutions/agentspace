@@ -14,9 +14,9 @@
 #   - A record that already holds an ID is never changed: the file's bytes stay as they were (a file
 #     with a byte order mark and whitespace, so a rewrite shows), no stack is asked for, and the
 #     tunnel goes to the ID the record holds, though the stack would answer another.
-#   - A missing registry reads as the box's record alone, and the ProxyCommand's write then creates
-#     hosts.json holding that record with its ID, as the spec's seed document gives it (compact JSON,
-#     no byte order mark, one LF). That holds for no argument and for agentspace-host.swimcoach.
+#   - A missing registry reads as no records (D128, which ends D45's seed): no argument is refused for
+#     want of a host and agentspace-host.swimcoach fails as a project with no record does, with no AWS
+#     call and no hosts.json made.
 #   - It never adds a record: a host alias for a project with no record fails and writes nothing, and
 #     does not create a missing file.
 #   - A stack with no InstanceId output, and a stack that does not exist, fail the connection with the
@@ -175,21 +175,29 @@ try {
     if ((Get-HpBytesHash $regPath) -cne $hashBefore) { $p.Add('The registry''s bytes changed though its record held an ID') }
     Write-HpProblems "${regSec}: The box's record that holds an ID is used as it is too, with no argument" $p
 
-    # ---- A missing registry: the box's record, written with the ID ----
-    $seedText = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $HpIdBox + '"}]}' + "`n"
-    foreach ($w in @(@{ N = 'no argument'; A = @() }, @{ N = 'agentspace-host.swimcoach'; A = @('agentspace-host.swimcoach') })) {
+    # ---- A missing registry reads as no records (D128, which ends D45's seed): no host, no stack read, no file ----
+    # No argument is refused for want of a host; a host alias names a project with no record and fails as a failed
+    # up does in caller mode. Neither asks AWS anything or makes hosts.json.
+    foreach ($w in @(@{ N = 'no argument'; A = @(); Refused = 'noarg' }, @{ N = 'agentspace-host.swimcoach'; A = @('agentspace-host.swimcoach'); Refused = 'caller' })) {
       Remove-HpPath $h $regPath
       Clear-HpStacks $h $S
       Clear-HpLogs $h $S
       Set-HpStack $h $S 'agentbox' $HpIdBox
       $r = Invoke-HpProxy $h $S $w.A
-      $p = Get-HpReachedProblems $r $S $HpIdBox -StacksAllowed
       $a = Get-HpAsked $S
-      if (@($a.Stacks).Count -ne 1 -or $a.Stacks[0] -cne 'agentbox') { $p.Add('The stacks asked for are not agentbox alone') }
-      $after = Get-HpText $regPath
-      if ($null -eq $after) { $p.Add('hosts.json was not created') }
-      elseif ($after -cne $seedText) { $p.Add('hosts.json is not the box''s record alone, with its ID, as one compact line and one LF') }
-      Write-HpProblems "${regSec}: A missing registry read as the box's record: with $($w.N) the ProxyCommand's write creates hosts.json holding that record alone, with its ID" $p
+      if ($w.Refused -eq 'noarg') {
+        $p = New-HpProblems
+        if ($r.ExitCode -ne 1) { $p.Add("Exit $($r.ExitCode), not 1") }
+        if ($r.Stdout.Length -gt 0) { $p.Add('Stdout is not empty') }
+        if ($a.Tunnels.Count -gt 0) { $p.Add('A tunnel was started') }
+        $lines = @($r.Stderr -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
+        if ($lines.Count -ne 1 -or $lines[0].Trim() -cne 'agentspace: No host or lease alias was given; no connection was opened.') { $p.Add('Stderr is not the one line that says no host or lease alias was given') }
+      } else {
+        $p = Get-HpRefusedProblems $r $S
+      }
+      if ($a.Raw.Count -gt 0) { $p.Add('The stand-in aws was called') }
+      if (Test-Path -LiteralPath $regPath) { $p.Add('hosts.json was created') }
+      Write-HpProblems "${regSec}: A missing registry reads as no records: with $($w.N) the ProxyCommand is refused, asks AWS nothing and makes no hosts.json (plant R3-missing-file-is-empty)" $p
     }
 
     # ---- It never adds a record, and never creates a file for a project that has none ----

@@ -303,7 +303,7 @@ try {
     # ---- The seam: until the stand-in `aws` is called, nothing below can be shown ----
     Reset-Case
     Set-Healthy
-    $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('down') -Environment $env0 -TimeoutSeconds 120
+    $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('down', '-Host', 'swimcoach') -Environment $env0 -TimeoutSeconds 120
     if (@(Get-AwsCalls).Count -eq 0) {
       Write-ConformanceResult -Name $seamName -Status FAIL -Reason 'seam not met (AGENTSPACE_AWS_CMD was not used)'
     } else {
@@ -311,55 +311,55 @@ try {
 
       # ============================ down ============================
       $s = 'operator.md#down'
-      Test-Case "${s}: asks EC2 to stop the instance and prints Stopping <id>. on stderr, with nothing on stdout, exit 0" @('down') @{
+      Test-Case "${s}: asks EC2 to stop the instance and prints Stopping <id>. on stderr, with nothing on stdout, exit 0" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop) }
-      Test-Case "${s}: -Quiet prints no message, and still asks EC2 to stop the instance" @('down', '-Quiet') @{
+      Test-Case "${s}: -Quiet prints no message, and still asks EC2 to stop the instance" @('down', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = ''; Calls = @($cStop) }
-      Test-Case "${s}: asks whatever state the instance is in, so a stopped instance is stopped with no describe call first" @('down') @{
+      Test-Case "${s}: asks whatever state the instance is in, so a stopped instance is stopped with no describe call first" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop) } -Setup {
         Set-Healthy -State 'stopped'
       }
-      Test-Case "${s}: the answer of ec2 stop-instances is not read beyond its exit code (AWS side, What is read from each answer)" @('down') @{
+      Test-Case "${s}: the answer of ec2 stop-instances is not read beyond its exit code (AWS side, What is read from each answer)" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Out 'not json at all'
       }
-      Test-Case "${s}: starts no ssh, scp or start request" @('down') @{
+      Test-Case "${s}: starts no ssh, scp or start request" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Calls = @($cStop); SshCalls = 0; Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|describe-' }).Count -gt 0) { 'A call other than the stop was made' } } }
-      Test-Case "${s}: a failed stop prints no Stopping line, only the failure, exit 1 (AWS failures)" @('down') @{
+      Test-Case "${s}: a failed stop prints no Stopping line, only the failure, exit 1 (AWS failures)" @('down', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Err $otherAwsText -Code 254
       }
       foreach ($k in $signInTexts.Keys) {
         $text = $signInTexts[$k]
-        Test-Case "operator.md#aws-failures: down, a failure whose text holds '$k' prints exactly the sign-in message, exit 1, nothing on stdout" @('down') @{
+        Test-Case "operator.md#aws-failures: down, a failure whose text holds '$k' prints exactly the sign-in message, exit 1, nothing on stdout" @('down', '-Host', 'swimcoach') @{
           Exit = 1; Stderr = "$signIn`n"; Calls = @($cStop) } -Setup {
           Set-Healthy
           Set-Answer 'ec2-stop-instances' -Err $text -Code 255
         }
       }
-      Test-Case "operator.md#aws-failures: down, any other failure is agentspace: and the CLI's own error text, trimmed" @('down') @{
+      Test-Case "operator.md#aws-failures: down, any other failure is agentspace: and the CLI's own error text, trimmed" @('down', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Err "`n  $otherAwsText  `n`n" -Code 254
       }
-      Test-Case "operator.md#aws-failures: down, the error text is the CLI's stderr, even when its stdout holds text too" @('down') @{
+      Test-Case "operator.md#aws-failures: down, the error text is the CLI's stderr, even when its stdout holds text too" @('down', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Out 'words on stdout' -Err $otherAwsText -Code 254
       }
-      Test-Case "operator.md#aws-failures: down, when stderr is empty the error text is the CLI's stdout" @('down') @{
+      Test-Case "operator.md#aws-failures: down, when stderr is empty the error text is the CLI's stdout" @('down', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: words on stdout`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Out "words on stdout`n" -Code 254
       }
-      Test-Case "operator.md#aws-failures: down, when both are empty the message is The AWS CLI failed with exit code <n>." @('down') @{
+      Test-Case "operator.md#aws-failures: down, when both are empty the message is The AWS CLI failed with exit code <n>." @('down', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: The AWS CLI failed with exit code 3.`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Code 3
       }
-      Test-Case "operator.md#aws-failures: down -Quiet still prints a failure" @('down', '-Quiet') @{
+      Test-Case "operator.md#aws-failures: down -Quiet still prints a failure" @('down', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-stop-instances' -Err $otherAwsText -Code 254
@@ -400,45 +400,50 @@ try {
       }
       $boxIdCheck = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id) "the box's record holding the stack's InstanceId output and nothing else" }
       $noHostsWritten = { param($r, $t) if (Test-Path -LiteralPath $hostsFile) { 'A hosts.json was written' } }
+      # The legacy record of the box with no ID, which a command that fails before any change leaves as it was.
+      $hostsUnchanged = { param($r, $t) if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'The registry is gone' }; if (-not (Compare-Bytes ([IO.File]::ReadAllBytes($hostsFile)) (Get-HostsBytes))) { 'The registry was changed' } }
 
-      Test-Case "${hr}: with no hosts.json, down reads the box's record as the seed, reads the stack's InstanceId output, writes hosts.json holding the box's record with it, then stops that instance" @('down') @{
-        Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls; Check = $boxIdCheck } -Setup {
+      # A missing file reads as a registry with no records (D128, which ends D45's seed): no project has a
+      # host, swimcoach included, so the command is refused before any AWS call and writes nothing.
+      Test-Case "${hr}: with no hosts.json, down -Host swimcoach is refused with the no-host message: no AWS call, and no hosts.json is written (plant R3-missing-file-is-empty)" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.`n"; Calls = @(); Check = $noHostsWritten } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc @('Other', 'InstanceId'))
         Remove-HostsFile
       }
-      Test-Case "${st}: a missing hosts.json is never created by a read, so a command that fails before any change writes none (the stack has no InstanceId output)" @('down') @{
-        Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @($cStack); Check = $noHostsWritten } -Setup {
+      Test-Case "${st}: a read never changes the registry, so a command that fails before any change leaves the legacy record as it was (the stack has no InstanceId output)" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @($cStack)
+        Check = { param($r, $t) if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'The registry is gone' }; if (-not (Compare-Bytes ([IO.File]::ReadAllBytes($hostsFile)) (Get-HostsBytes))) { 'The registry was changed' } } } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc @('Other'))
-        Remove-HostsFile
+        Set-HostsFile (Get-HostsBytes)
       }
-      Test-Case "${hr}: the box's record without an instance ID has it read from the stack and written into that record, changing nothing else" @('down') @{
+      Test-Case "${hr}: the box's record without an instance ID has it read from the stack and written into that record, changing nothing else" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls; Check = $boxIdCheck } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc)
         Set-HostsFile (Get-HostsBytes)
       }
-      Test-Case "${hr}: the write of the box's instance ID leaves every other record's members and values as they were read, and the order of the records" @('down') @{
+      Test-Case "${hr}: the write of the box's instance ID leaves every other record's members and values as they were read, and the order of the records" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls
         Check = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id -Records @($otherCreating, $otherReady)) "the box's record with its instance ID and both other records as they were" } } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc)
         Set-HostsFile (Get-HostsBytes -Records @($otherCreating, $otherReady))
       }
-      Test-Case "${hr}: a record that holds its instance ID is read without a call to the stack, and without a write, and another host's ID is not the box's (no -Host acts on the box)" @('down') @{
+      Test-Case "${hr}: a record that holds its instance ID is read without a call to the stack, and without a write, and another host's ID is not the box's (no -Host acts on the box)" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop)
         Check = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id -Records @($otherReady)) 'the file as it was' } } -Setup {
         Set-Healthy
         Set-HostsFile (Get-HostsBytes -BoxId $id -Records @($otherReady))
       }
-      Test-Case "${st}: a reader accepts a leading byte order mark and any amount of JSON whitespace (Its bytes)" @('down') @{
+      Test-Case "${st}: a reader accepts a leading byte order mark and any amount of JSON whitespace (Its bytes)" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
         $pretty = "`r`n  {`r`n    `"version`" : 0 ,`r`n    `"hosts`" : [ { `"project`" : `"swimcoach`" , `"stack`" : `"agentbox`" , `"state`" : `"ready`" , `"instance_id`" : `"$id`" } ]`r`n  }`r`n"
         Set-HostsFile ([byte[]](@(0xEF, 0xBB, 0xBF) + [Text.Encoding]::UTF8.GetBytes($pretty)))
       }
-      Test-Case "${ls}: the retired instance-ID cache is not read, written or removed, and nothing migrates from it: with no hosts.json, down reads the stack" @('down') @{
+      Test-Case "${ls}: the retired instance-ID cache is not read, written or removed, and nothing migrates from it: with the box's record holding no ID, down reads the stack" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls
         Check = {
           param($r, $t)
@@ -448,26 +453,26 @@ try {
         } } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc)
-        Remove-HostsFile
+        Set-HostsFile (Get-HostsBytes)
         [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $retiredFile), $retiredJson)
       }
-      Test-Case "${hr}: an InstanceId output that is not an instance ID fails with Stack 'agentbox' has no InstanceId output. and writes nothing" @('down') @{
-        Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @($cStack); Check = $noHostsWritten } -Setup {
+      Test-Case "${hr}: an InstanceId output that is not an instance ID fails with Stack 'agentbox' has no InstanceId output. and leaves the registry as it was" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc -Value 'not an instance')
-        Remove-HostsFile
+        Set-HostsFile (Get-HostsBytes)
       }
-      Test-Case "${hr}: a stack that does not exist fails with agentspace: and the CLI's error text, nothing is stopped and nothing is written" @('down') @{
-        Exit = 1; Stderr = "agentspace: An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentbox does not exist`n"; Calls = @($cStack); Check = $noHostsWritten } -Setup {
+      Test-Case "${hr}: a stack that does not exist fails with agentspace: and the CLI's error text, nothing is stopped and nothing is written" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentbox does not exist`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Err 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentbox does not exist' -Code 254
-        Remove-HostsFile
+        Set-HostsFile (Get-HostsBytes)
       }
-      Test-Case "${hr}: an answer of cloudformation describe-stacks that is not JSON fails with Unexpected answer from cloudformation describe-stacks: not JSON., and nothing is written" @('down') @{
-        Exit = 1; Stderr = "agentspace: Unexpected answer from cloudformation describe-stacks: not JSON.`n"; Calls = @($cStack); Check = $noHostsWritten } -Setup {
+      Test-Case "${hr}: an answer of cloudformation describe-stacks that is not JSON fails with Unexpected answer from cloudformation describe-stacks: not JSON., and nothing is written" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Unexpected answer from cloudformation describe-stacks: not JSON.`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out 'not json'
-        Remove-HostsFile
+        Set-HostsFile (Get-HostsBytes)
       }
 
       # ---- A hosts.json that is not valid fails the command and is never repaired (state.md, The host
@@ -491,7 +496,7 @@ try {
         @{ N = 'not JSON'; T = 'not json {' }
         @{ N = 'JSON that does not match its schema (no hosts)'; T = '{"version":0}' }
         @{ N = 'of a version other than 0'; T = '{"version":1,"hosts":[' + $box + ']}' }
-        @{ N = 'holding no record whose stack is agentbox (rule 3)'; T = '{"version":0,"hosts":[]}' }
+        # A registry with no record of the box is valid (rule 3, D128), so it is not among these.
         @{ N = 'holding two records whose stack is agentbox (rule 3)'; T = '{"version":0,"hosts":[' + $box + ',' + $box + ']}' }
         @{ N = 'holding an agentbox record whose project is not swimcoach (rule 3)'; T = '{"version":0,"hosts":[{"project":"other","stack":"agentbox","state":"ready"}]}' }
         @{ N = 'holding two records for one project (rule 1)'; T = '{"version":0,"hosts":[' + $box + ',' + $otherCreating + ',' + $otherCreating + ']}' }
@@ -505,7 +510,7 @@ try {
       )
       foreach ($bad in $notValid) {
         $badBytes = if ($bad.ContainsKey('B')) { , $bad.B } else { , [Text.Encoding]::UTF8.GetBytes($bad.T) }
-        Test-Case "${hr}: a hosts.json that is $($bad.N) fails the command with the registry's message, exit 1, before any AWS call, and the file is left as it is" @('down') @{
+        Test-Case "${hr}: a hosts.json that is $($bad.N) fails the command with the registry's message, exit 1, before any AWS call, and the file is left as it is" @('down', '-Host', 'swimcoach') @{
           Exit = 1; Calls = @()
           Check = {
             param($r, $t)
@@ -518,7 +523,7 @@ try {
           Set-HostsFile $badBytes
         }
       }
-      Test-Case "${st}: something at hosts.json that is not a file (a folder) is a file that is not valid, not a missing one: the same failure, exit 1, no AWS call, and nothing written" @('down') @{
+      Test-Case "${st}: something at hosts.json that is not a file (a folder) is a file that is not valid, not a missing one: the same failure, exit 1, no AWS call, and nothing written" @('down', '-Host', 'swimcoach') @{
         Exit = 1; Calls = @()
         Check = {
           param($r, $t)
@@ -538,38 +543,38 @@ try {
       }
       $callsRunning = @($cDescribeInstances, $cDescribeVolumes, $cSsm)
       $callsNoSsm = @($cDescribeInstances, $cDescribeVolumes)
-      Test-Case "${s}: a running box whose agent is Online prints the five lines on stderr, SSM online, with nothing on stdout, exit 0" @('status') @{
+      Test-Case "${s}: a running box whose agent is Online prints the five lines on stderr, SSM online, with nothing on stdout, exit 0" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
-      Test-Case "${s}: the calls are describe-instances, describe-volumes for the root volume, then ssm describe-instance-information" @('status') @{
+      Test-Case "${s}: the calls are describe-instances, describe-volumes for the root volume, then ssm describe-instance-information" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Calls = $callsRunning }
-      Test-Case "${s}: a running box whose agent is not Online (ConnectionLost) shows SSM not yet" @('status') @{
+      Test-Case "${s}: a running box whose agent is not Online (ConnectionLost) shows SSM not yet" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines -Ssm 'not yet'); Calls = $callsRunning } -Setup { Set-Healthy -Ping 'ConnectionLost' }
-      Test-Case "${s}: a running box with an empty InstanceInformationList shows SSM not yet" @('status') @{
+      Test-Case "${s}: a running box with an empty InstanceInformationList shows SSM not yet" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines -Ssm 'not yet'); Calls = $callsRunning } -Setup { Set-Healthy -Ping 'none' }
       foreach ($state in 'stopped', 'pending', 'stopping', 'shutting-down', 'terminated') {
         $stateName = $state
-        Test-Case "${s}: a $state box shows SSM - and asks Session Manager nothing" @('status') @{
+        Test-Case "${s}: a $state box shows SSM - and asks Session Manager nothing" @('status', '-Host', 'swimcoach') @{
           Exit = 0; Stderr = (& $statusLines -State $stateName -Ssm '-'); Calls = $callsNoSsm } -Setup { Set-Healthy -State $stateName -Ping 'Online' }
       }
-      Test-Case "${s}: the type line is the instance type, and the disk line the root volume's size and ID" @('status') @{
+      Test-Case "${s}: the type line is the instance type, and the disk line the root volume's size and ID" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines -Type 'm9g.4xlarge' -Size 64); Calls = $callsRunning } -Setup {
         Set-Healthy -Size 64
         Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -Type 'm9g.4xlarge')
       }
-      Test-Case "${s}: the root volume is the one attached at RootDeviceName, when it is listed after another" @('status') @{
+      Test-Case "${s}: the root volume is the one attached at RootDeviceName, when it is listed after another" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
-      Test-Case "${s}: the root volume is the one attached at RootDeviceName, when it is listed before another" @('status') @{
+      Test-Case "${s}: the root volume is the one attached at RootDeviceName, when it is listed before another" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning } -Setup { Set-Healthy -RootFirst }
-      Test-Case "${s}: -Quiet still prints the five lines" @('status', '-Quiet') @{
+      Test-Case "${s}: -Quiet still prints the five lines" @('status', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
-      Test-Case "${s}: never starts the box, and starts no ssh" @('status') @{
+      Test-Case "${s}: never starts the box, and starts no ssh" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Calls = $callsRunning; Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|stop-instances|modify-volume' }).Count -gt 0) { 'A call that changes the box was made' } } }
-      Test-Case "${s}: a launch time that is missing does not fail it, since it does not read LaunchTime (AWS side, FB-08)" @('status') @{
+      Test-Case "${s}: a launch time that is missing does not fail it, since it does not read LaunchTime (AWS side, FB-08)" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -Without 'LaunchTime')
       }
-      Test-Case "${s}: a launch time that is not a time does not fail it" @('status') @{
+      Test-Case "${s}: a launch time that is not a time does not fail it" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Out ((New-InstanceDoc) -replace '2020-01-01T00:00:00\+00:00', 'yesterday')
@@ -580,37 +585,37 @@ try {
       # failure line alone, never a partial report before it (operator.md#status, architect, 2026-11-19,
       # for E0.06-T04-S02): so each of these cases expects the failure line as the whole of stderr.
       $sSignIn = 'operator.md#aws-failures: status'
-      Test-Case "${sSignIn}, a sign-in failure of the first call prints exactly the sign-in message, exit 1, nothing on stdout" @('status') @{
+      Test-Case "${sSignIn}, a sign-in failure of the first call prints exactly the sign-in message, exit 1, nothing on stdout" @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "$signIn`n"; Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Err $signInTexts['Unable to locate credentials'] -Code 255
       }
-      Test-Case "${sSignIn}, a failed describe-instances is agentspace: and the CLI's text, and nothing more is called" @('status') @{
+      Test-Case "${sSignIn}, a failed describe-instances is agentspace: and the CLI's text, and nothing more is called" @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Err $otherAwsText -Code 254
       }
-      Test-Case "${sSignIn}, a failed describe-volumes ends the command at once, with no ssm call and no line printed" @('status') @{
+      Test-Case "${sSignIn}, a failed describe-volumes ends the command at once, with no ssm call and no line printed" @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = $callsNoSsm } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Err $otherAwsText -Code 254
       }
-      Test-Case "${sSignIn}, a failed ssm describe-instance-information fails the command, and no line is printed" @('status') @{
+      Test-Case "${sSignIn}, a failed ssm describe-instance-information fails the command, and no line is printed" @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = $callsRunning } -Setup {
         Set-Healthy
         Set-Answer 'ssm-describe-instance-information' -Err $otherAwsText -Code 254
       }
-      Test-Case "${sSignIn}, a sign-in failure of the ssm call prints exactly the sign-in message" @('status') @{
+      Test-Case "${sSignIn}, a sign-in failure of the ssm call prints exactly the sign-in message" @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "$signIn`n"; Calls = $callsRunning } -Setup {
         Set-Healthy
         Set-Answer 'ssm-describe-instance-information' -Err $signInTexts['expired'] -Code 255
       }
-      Test-Case "${sSignIn}, an empty error text is The AWS CLI failed with exit code <n>." @('status') @{
+      Test-Case "${sSignIn}, an empty error text is The AWS CLI failed with exit code <n>." @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: The AWS CLI failed with exit code 2.`n"; Calls = $callsNoSsm } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Code 2
       }
-      Test-Case "${sSignIn}, -Quiet still prints a failure" @('status', '-Quiet') @{
+      Test-Case "${sSignIn}, -Quiet still prints a failure" @('status', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Err $otherAwsText -Code 254
@@ -620,17 +625,17 @@ try {
       $u = 'operator.md#the-aws-side'
       $member = 'Reservations[0].Instances[0]'
       $unexpected = { param([string]$Call, [string]$Why) "agentspace: Unexpected answer from ${Call}: $Why.`n" }
-      Test-Case "${u}: describe-instances that is not JSON fails with Unexpected answer from ec2 describe-instances: not JSON." @('status') @{
+      Test-Case "${u}: describe-instances that is not JSON fails with Unexpected answer from ec2 describe-instances: not JSON." @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-instances' 'not JSON'); Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Out 'this is not json'
       }
-      Test-Case "${u}: describe-volumes that is not JSON fails with Unexpected answer from ec2 describe-volumes: not JSON." @('status') @{
+      Test-Case "${u}: describe-volumes that is not JSON fails with Unexpected answer from ec2 describe-volumes: not JSON." @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'not JSON'); Calls = $callsNoSsm } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out 'this is not json'
       }
-      Test-Case "${u}: ssm describe-instance-information that is not JSON fails with Unexpected answer from ssm describe-instance-information: not JSON." @('status') @{
+      Test-Case "${u}: ssm describe-instance-information that is not JSON fails with Unexpected answer from ssm describe-instance-information: not JSON." @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ssm describe-instance-information' 'not JSON'); Calls = $callsRunning } -Setup {
         Set-Healthy
         Set-Answer 'ssm-describe-instance-information' -Out 'this is not json'
@@ -643,23 +648,23 @@ try {
           @{ W = 'Ebs'; M = "$member.BlockDeviceMappings[].Ebs.VolumeId" })) {
         $without = $missing.W
         $wantMember = $missing.M
-        Test-Case "${u}: status, describe-instances with no $without fails with Unexpected answer from ec2 describe-instances: no $wantMember." @('status') @{
+        Test-Case "${u}: status, describe-instances with no $without fails with Unexpected answer from ec2 describe-instances: no $wantMember." @('status', '-Host', 'swimcoach') @{
           Exit = 1; Stderr = (& $unexpected 'ec2 describe-instances' "no $wantMember"); Calls = @($cDescribeInstances) } -Setup {
           Set-Healthy
           Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -Without $without)
         }
       }
-      Test-Case "${u}: status, describe-volumes with no Volumes[0].Size fails with Unexpected answer from ec2 describe-volumes: no Volumes[0].Size." @('status') @{
+      Test-Case "${u}: status, describe-volumes with no Volumes[0].Size fails with Unexpected answer from ec2 describe-volumes: no Volumes[0].Size." @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'no Volumes[0].Size'); Calls = $callsNoSsm } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out '{"Volumes":[{"VolumeId":"vol-1234567890abcdef0"}]}'
       }
-      Test-Case "${u}: status, describe-volumes with a Size that is not a number fails the same way" @('status') @{
+      Test-Case "${u}: status, describe-volumes with a Size that is not a number fails the same way" @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'no Volumes[0].Size'); Calls = $callsNoSsm } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out '{"Volumes":[{"Size":"twenty"}]}'
       }
-      Test-Case "${u}: status, an ssm answer whose first element has no PingStatus fails with Unexpected answer from ssm describe-instance-information: no InstanceInformationList[0].PingStatus." @('status') @{
+      Test-Case "${u}: status, an ssm answer whose first element has no PingStatus fails with Unexpected answer from ssm describe-instance-information: no InstanceInformationList[0].PingStatus." @('status', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ssm describe-instance-information' 'no InstanceInformationList[0].PingStatus'); Calls = $callsRunning } -Setup {
         Set-Healthy
         Set-Answer 'ssm-describe-instance-information' -Out '{"InstanceInformationList":[{"InstanceId":"i-1234567890abcdef0"}]}'
@@ -675,32 +680,32 @@ try {
       $dfOut = "Filesystem      Size  Used Avail Use% Mounted on`n/dev/root        22G  6.1G   16G  28% /`n"
       $remoteErr = "remote-step-stderr-line`n"
 
-      Test-Case "${s}: a stopped box has its volume read and changed by the default 2 GiB, and prints that it grows its filesystem at next boot" @('grow') @{
+      Test-Case "${s}: a stopped box has its volume read and changed by the default 2 GiB, and prints that it grows its filesystem at next boot" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls) } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: a stopped box starts no ssh and does not start the box" @('grow') @{
+      Test-Case "${s}: a stopped box starts no ssh and does not start the box" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Calls = (& $growCalls); SshCalls = 0
         Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|ssm' }).Count -gt 0) { 'The box was started or asked about' } } } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: -GiB 5 adds 5 to the size the volume has" @('grow', '-GiB', '5') @{
+      Test-Case "${s}: -GiB 5 adds 5 to the size the volume has" @('grow', '-Host', 'swimcoach', '-GiB', '5') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1 -To 25), $boot)); Calls = (& $growCalls -To 25) } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: <new> is the volume's own size plus <n>, not a fixed size (a 31 GiB volume grows to 33)" @('grow') @{
+      Test-Case "${s}: <new> is the volume's own size plus <n>, not a fixed size (a 31 GiB volume grows to 33)" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1 -From 31 -To 33), $boot)); Calls = (& $growCalls -To 33) } -Setup { Set-Healthy -State 'stopped' -Size 31 }
-      Test-Case "${s}: -GiB +3 is a decimal integer with a plus sign, and adds 3" @('grow', '-GiB', '+3') @{
+      Test-Case "${s}: -GiB +3 is a decimal integer with a plus sign, and adds 3" @('grow', '-Host', 'swimcoach', '-GiB', '+3') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1 -To 23), $boot)); Calls = (& $growCalls -To 23) } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: -GiB -1 gives -GiB the value -1, which grow refuses as less than 1 (D61), with no AWS call" @('grow', '-GiB', '-1') @{
+      Test-Case "${s}: -GiB -1 gives -GiB the value -1, which grow refuses as less than 1 (D61), with no AWS call" @('grow', '-Host', 'swimcoach', '-GiB', '-1') @{
         Exit = 1; Stderr = "agentspace: -GiB MUST be 1 or more for grow, not '-1'.`n"; Calls = @() }
-      Test-Case "${s}: the parameter names are matched without regard to case (-gib, -QUIET)" @('grow', '-gib', '4', '-QUIET') @{
+      Test-Case "${s}: the parameter names are matched without regard to case (-gib, -QUIET)" @('grow', '-Host', 'swimcoach', '-gib', '4', '-QUIET') @{
         Exit = 0; Stderr = ''; Calls = (& $growCalls -To 24) } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: -Quiet prints no progress message on a stopped box, and still changes the volume" @('grow', '-Quiet') @{
+      Test-Case "${s}: -Quiet prints no progress message on a stopped box, and still changes the volume" @('grow', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = ''; Calls = (& $growCalls) } -Setup { Set-Healthy -State 'stopped' }
       foreach ($state in 'stopping', 'pending') {
         $stateName = $state
-        Test-Case "${s}: a $state box is not running, so it prints that it grows at next boot and starts no ssh" @('grow') @{
+        Test-Case "${s}: a $state box is not running, so it prints that it grows at next boot and starts no ssh" @('grow', '-Host', 'swimcoach') @{
           Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls); SshCalls = 0 } -Setup { Set-Healthy -State $stateName }
       }
 
       # ---- A running box: the online grow ----
       $okStreams = { Set-Healthy; Set-Answer 'ssh' -Out $dfOut -Err $remoteErr -Code 0 }
-      Test-Case "${s}: a running box prints Growing the filesystem online..., waits $growWaitSeconds seconds, starts one ssh, and passes its stdout and stderr through, exit 0" @('grow') @{
+      Test-Case "${s}: a running box prints Growing the filesystem online..., waits $growWaitSeconds seconds, starts one ssh, and passes its stdout and stderr through, exit 0" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stdout = $dfOut; Stderr = (Join-Lines @((& $growMsg1), $online, 'remote-step-stderr-line')); Calls = (& $growCalls); SshCalls = 1
         Check = {
           param($r, $t)
@@ -714,7 +719,7 @@ try {
           $gap = ([DateTime]::new([long]$times[0], [DateTimeKind]::Utc) - [DateTime]::new($modify[0].Ticks, [DateTimeKind]::Utc)).TotalSeconds
           if ($gap -lt ($growWaitSeconds - 0.1)) { 'The ssh started less than 10 seconds after the modify-volume call' }
         } } -Setup $okStreams
-      Test-Case "${s}: the ssh is ssh -o ClearAllForwardings=yes agentspace <remote command>, the command one last argument" @('grow') @{
+      Test-Case "${s}: the ssh is ssh -o ClearAllForwardings=yes agentspace <remote command>, the command one last argument" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stdout = $dfOut; Calls = (& $growCalls); SshCalls = 1
         Check = {
           param($r, $t)
@@ -725,82 +730,82 @@ try {
           if ($a[3] -match '[%"\x00-\x1f\x7f]') { return 'The remote command holds a percent sign, a double quote or a control character (gap FA-15)' }
           if ($a[3].EndsWith('\')) { return 'The remote command ends in a backslash (gap FA-15)' }
         } } -Setup $okStreams
-      Test-Case "${s}: a running box makes no call to start the box, and no scp" @('grow') @{
+      Test-Case "${s}: a running box makes no call to start the box, and no scp" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stdout = $dfOut; Calls = (& $growCalls); SshCalls = 1 } -Setup $okStreams
-      Test-Case "${s}: -GiB 4 on a running box asks EC2 for the size plus 4 and prints it in both messages" @('grow', '-GiB', '4') @{
+      Test-Case "${s}: -GiB 4 on a running box asks EC2 for the size plus 4 and prints it in both messages" @('grow', '-Host', 'swimcoach', '-GiB', '4') @{
         Exit = 0; Stdout = $dfOut; Stderr = (Join-Lines @((& $growMsg1 -To 24), $online, 'remote-step-stderr-line')); Calls = (& $growCalls -To 24); SshCalls = 1 } -Setup $okStreams
-      Test-Case "${s}: -Quiet prints no progress message, and still passes the ssh's output through" @('grow', '-Quiet') @{
+      Test-Case "${s}: -Quiet prints no progress message, and still passes the ssh's output through" @('grow', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stdout = $dfOut; Stderr = 'remote-step-stderr-line' + "`n"; Calls = (& $growCalls); SshCalls = 1 } -Setup $okStreams
 
       # ---- D36: a failed online grow ----
       foreach ($code in 1, 255) {
         $sshCode = $code
-        Test-Case "${s}: an ssh that exits $code fails grow with the online-grow message, exit 1, and the volume's change stands (D36)" @('grow') @{
+        Test-Case "${s}: an ssh that exits $code fails grow with the online-grow message, exit 1, and the volume's change stands (D36)" @('grow', '-Host', 'swimcoach') @{
           Exit = 1; Stdout = $dfOut; Stderr = (Join-Lines @((& $growMsg1), $online, 'remote-step-stderr-line', (& $failedOnline))); Calls = (& $growCalls); SshCalls = 1 } -Setup {
           Set-Healthy
           Set-Answer 'ssh' -Out $dfOut -Err $remoteErr -Code $sshCode
         }
       }
-      Test-Case "${s}: a failed online grow with -GiB 3 names the new size, 23 GiB, in its message" @('grow', '-GiB', '3') @{
+      Test-Case "${s}: a failed online grow with -GiB 3 names the new size, 23 GiB, in its message" @('grow', '-Host', 'swimcoach', '-GiB', '3') @{
         Exit = 1; Stderr = (Join-Lines @((& $growMsg1 -To 23), $online, (& $failedOnline -To 23))); Calls = (& $growCalls -To 23); SshCalls = 1 } -Setup {
         Set-Healthy
         Set-Answer 'ssh' -Code 255
       }
-      Test-Case "${s}: -Quiet still prints the failed online grow, and nothing before it" @('grow', '-Quiet') @{
+      Test-Case "${s}: -Quiet still prints the failed online grow, and nothing before it" @('grow', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 1; Stderr = (Join-Lines @((& $failedOnline))); Calls = (& $growCalls); SshCalls = 1 } -Setup {
         Set-Healthy
         Set-Answer 'ssh' -Code 1
       }
 
       # ---- A refused volume change, and the AWS failures ----
-      Test-Case "${s}: a refused volume change (a second change within 6 hours) fails with the CLI's error after the first message, and starts no ssh" @('grow') @{
+      Test-Case "${s}: a refused volume change (a second change within 6 hours) fails with the CLI's error after the first message, and starts no ssh" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (Join-Lines @((& $growMsg1), 'agentspace: An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: You''ve reached the maximum modification rate per volume limit.')); Calls = (& $growCalls); SshCalls = 0 } -Setup {
         Set-Healthy
         Set-Answer 'ec2-modify-volume' -Err 'An error occurred (VolumeModificationRateExceeded) when calling the ModifyVolume operation: You''ve reached the maximum modification rate per volume limit.' -Code 254
       }
-      Test-Case "${s}: -GiB 0 is refused by grow as less than 1 (D61), with no AWS call and no ssh" @('grow', '-GiB', '0') @{
+      Test-Case "${s}: -GiB 0 is refused by grow as less than 1 (D61), with no AWS call and no ssh" @('grow', '-Host', 'swimcoach', '-GiB', '0') @{
         Exit = 1; Stderr = "agentspace: -GiB MUST be 1 or more for grow, not '0'.`n"; Calls = @(); SshCalls = 0 }
-      Test-Case "${s}: the answer of ec2 modify-volume is not read beyond its exit code" @('grow') @{
+      Test-Case "${s}: the answer of ec2 modify-volume is not read beyond its exit code" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls) } -Setup {
         Set-Healthy -State 'stopped'
         Set-Answer 'ec2-modify-volume' -Out 'not json at all'
       }
-      Test-Case "${s}: a sign-in failure of the first call prints exactly the sign-in message, nothing else, exit 1" @('grow') @{
+      Test-Case "${s}: a sign-in failure of the first call prints exactly the sign-in message, nothing else, exit 1" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "$signIn`n"; Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Err $signInTexts['aws login'] -Code 255
       }
-      Test-Case "${s}: a sign-in failure of modify-volume prints the first message, then exactly the sign-in message" @('grow') @{
+      Test-Case "${s}: a sign-in failure of modify-volume prints the first message, then exactly the sign-in message" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (Join-Lines @((& $growMsg1), $signIn)); Calls = (& $growCalls) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-modify-volume' -Err $signInTexts['expired'] -Code 255
       }
-      Test-Case "${s}: a failed describe-volumes prints no message and changes nothing" @('grow') @{
+      Test-Case "${s}: a failed describe-volumes prints no message and changes nothing" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = "agentspace: $otherAwsText`n"; Calls = @($cDescribeInstances, $cDescribeVolumes) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Err $otherAwsText -Code 254
       }
-      Test-Case "${s}: a describe-volumes answer with no Volumes[0].Size fails with Unexpected answer, and changes nothing" @('grow') @{
+      Test-Case "${s}: a describe-volumes answer with no Volumes[0].Size fails with Unexpected answer, and changes nothing" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'no Volumes[0].Size'); Calls = @($cDescribeInstances, $cDescribeVolumes) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out '{"Volumes":[{}]}'
       }
-      Test-Case "${s}: a describe-volumes answer that is not JSON fails with Unexpected answer: not JSON, and changes nothing" @('grow') @{
+      Test-Case "${s}: a describe-volumes answer that is not JSON fails with Unexpected answer: not JSON, and changes nothing" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-volumes' 'not JSON'); Calls = @($cDescribeInstances, $cDescribeVolumes) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-volumes' -Out '<html>'
       }
-      Test-Case "${s}: a describe-instances answer with no State.Name fails with Unexpected answer, and changes nothing" @('grow') @{
+      Test-Case "${s}: a describe-instances answer with no State.Name fails with Unexpected answer, and changes nothing" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-instances' "no $member.State.Name"); Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -Without 'State')
       }
-      Test-Case "${s}: a describe-instances answer with no root volume fails with Unexpected answer, and changes nothing" @('grow') @{
+      Test-Case "${s}: a describe-instances answer with no root volume fails with Unexpected answer, and changes nothing" @('grow', '-Host', 'swimcoach') @{
         Exit = 1; Stderr = (& $unexpected 'ec2 describe-instances' "no $member.BlockDeviceMappings[].Ebs.VolumeId"); Calls = @($cDescribeInstances) } -Setup {
         Set-Healthy
         Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -Without 'RootMapping')
       }
-      Test-Case "${s}: an instance type that is missing does not fail it, since it does not read InstanceType (AWS side, FB-08)" @('grow') @{
+      Test-Case "${s}: an instance type that is missing does not fail it, since it does not read InstanceType (AWS side, FB-08)" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls) } -Setup {
         Set-Healthy -State 'stopped'
         Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -State 'stopped' -Without 'InstanceType', 'LaunchTime')
@@ -808,17 +813,17 @@ try {
 
       # ---- The refusals of grow's arguments: usage errors, before any AWS call (Command line) ----
       $c = 'operator.md#command-line'
-      Test-Case "${c}: -GiB abc is refused with -GiB MUST be a whole number, not 'abc'., and no AWS call" @('grow', '-GiB', 'abc') @{
+      Test-Case "${c}: -GiB abc is refused with -GiB MUST be a whole number, not 'abc'., and no AWS call" @('grow', '-Host', 'swimcoach', '-GiB', 'abc') @{
         Exit = 1; Stderr = "agentspace: -GiB MUST be a whole number, not 'abc'.`n"; Calls = @() }
-      Test-Case "${c}: -GiB 2147483648 is out of the 32-bit range, so it is refused as not a whole number, and no AWS call" @('grow', '-GiB', '2147483648') @{
+      Test-Case "${c}: -GiB 2147483648 is out of the 32-bit range, so it is refused as not a whole number, and no AWS call" @('grow', '-Host', 'swimcoach', '-GiB', '2147483648') @{
         Exit = 1; Stderr = "agentspace: -GiB MUST be a whole number, not '2147483648'.`n"; Calls = @() }
-      Test-Case "${c}: -GiB with no value is refused with -GiB needs a value., and no AWS call" @('grow', '-GiB') @{
+      Test-Case "${c}: -GiB with no value is refused with -GiB needs a value., and no AWS call" @('grow', '-Host', 'swimcoach', '-GiB') @{
         Exit = 1; Stderr = "agentspace: -GiB needs a value.`n"; Calls = @() }
-      Test-Case "${c}: -GiB given twice is refused with -GiB is given more than once., and no AWS call" @('grow', '-GiB', '1', '-GiB', '2') @{
+      Test-Case "${c}: -GiB given twice is refused with -GiB is given more than once., and no AWS call" @('grow', '-Host', 'swimcoach', '-GiB', '1', '-GiB', '2') @{
         Exit = 1; Stderr = "agentspace: -GiB is given more than once.`n"; Calls = @() }
-      Test-Case "${c}: -Alias is refused with -Alias applies to up alone., and no AWS call" @('grow', '-Alias', 'x') @{
+      Test-Case "${c}: -Alias is refused with -Alias applies to up alone., and no AWS call" @('grow', '-Host', 'swimcoach', '-Alias', 'x') @{
         Exit = 1; Stderr = "agentspace: -Alias applies to up alone.`n"; Calls = @() }
-      Test-Case "${c}: a second positional argument is refused with Unexpected argument 'extra'., and no AWS call" @('grow', 'extra') @{
+      Test-Case "${c}: a second positional argument is refused with Unexpected argument 'extra'., and no AWS call" @('grow', '-Host', 'swimcoach', 'extra') @{
         Exit = 1; Stderr = "agentspace: Unexpected argument 'extra'.`n"; Calls = @() }
     }
   }

@@ -89,7 +89,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
     Set-HostsRecords $recOld
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))) }
   }
-  foreach ($line in @(@('deploy'), @('deploy', '-Host', 'swimcoach'))) {
+  foreach ($line in @(,@('deploy', '-Host', 'swimcoach'))) {
     Test-HostCase "${d}: $($line -join ' ') writes the new instance ID into the box's record and prints Instance: <id>; the box's deploy makes the existence check first, which finds the stack and so reads no image" ([string[]]$line) @{
       Exit = 0; StderrLines = @("Deploying stack 'agentbox' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
       Calls = 'any'
@@ -120,9 +120,9 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
       Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew))) })
     }
   }
-  Test-HostCase "${d}: with no host registry at all, the box's deploy writes hosts.json holding the box's record with the new instance ID" @('deploy') @{
-    Exit = 0; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started) & $registryIs @((New-BoxRecord $script:IdNew)) 'the box''s record holding the stack''s InstanceId output and its InstanceType' } } -Setup {
+  Test-HostCase "${d}: with no host registry at all, a deploy of swimcoach is refused with the no-host message: no AWS call, and no hosts.json is written (plant R3-missing-file-is-empty)" @('deploy', '-Host', 'swimcoach') @{
+    Exit = 1; Stderr = "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.`n"; Calls = @(); SshCalls = @(); ScpCalls = @()
+    Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written by a refused deploy' } } } -Setup {
     Remove-HomePath $fx.HostsFile
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew))) })
   }

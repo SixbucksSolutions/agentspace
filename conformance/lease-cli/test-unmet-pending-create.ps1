@@ -69,7 +69,7 @@ Use-PvLab -Name "$start C5: A create for a listed project with no record answers
   else {
     $time = [string]$rec['last_attempt_at']
     if (-not (Test-PvTimeBetween -Time $time -Before $before -After $after)) { $p.Add('last_attempt_at is not within the command''s run') }
-    $want = New-PvHostsText -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt $time))
+    $want = New-PvHostsText -NoBox -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt $time))
     foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add($x) }
   }
   if ($run.Json -is [hashtable]) {
@@ -305,7 +305,7 @@ Use-PvLab -Name "$start C23: A create for a listed project with no record, while
   [void](Open-PvLock -Lab $lab -Path (Get-PvProvisionLockPath $lab 'agentspace'))
   $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', 'agentspace') -StandIn $standIn
   $p = Get-PvPendingDocProblems -Run $run -Project 'agentspace'
-  $want = New-PvHostsText -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating'))
+  $want = New-PvHostsText -NoBox -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating'))
   foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   return , $p

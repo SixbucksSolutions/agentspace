@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 27f7025..9084045 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -510,6 +510,9 @@ pub fn parse(args: &[String]) -> Parsed {
+     if command == Command::Retire
+         && let (Some(project), Some(given)) = (host.as_deref(), confirm.as_deref())
+     {
++        if project == "swimcoach" && platform == LINUX_ARM64 {
++            return Parsed::Failure("agentspace: The box (agentbox) cannot be retired.".to_string());
++        }
+         let name = HostKey::new(project, platform.as_str()).host_name();
+         if given != name {
+             return Parsed::Failure(format!(

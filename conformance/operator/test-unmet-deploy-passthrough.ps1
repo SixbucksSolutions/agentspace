@@ -100,6 +100,9 @@ try {
     $stateDir = Join-Path $h.UserProfile '.agentspace'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $stateDir) | Out-Null
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $stateDir 'stack-parameters.json')), $paramsJson)
+    # A missing registry reads as no records (D128), so the home holds the legacy record of the box (stack agentbox,
+    # which only a registry written before v1.0-T04 holds), the host `-Host swimcoach` names in these cases.
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $stateDir 'hosts.json')), '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}' + "`n")
 
     function Reset-Case {
       if (Test-Path -LiteralPath $keysLog) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $keysLog) -Force }
@@ -127,7 +130,7 @@ try {
       try {
         Reset-Case
         & $Setup
-        $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('deploy') -Environment $env0 -TimeoutSeconds $deadlineSeconds
+        $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('deploy', '-Host', 'swimcoach') -Environment $env0 -TimeoutSeconds $deadlineSeconds
         $p = [System.Collections.Generic.List[string]]::new()
         if ($r.TimedOut) {
           $p.Add("The operator did not exit within $deadlineSeconds seconds of its start, and was stopped; the AWS CLI was called $(@(Get-AwsKeys).Count) times, and the operator's stdout had $($r.Stdout.Length) characters")
@@ -155,7 +158,7 @@ try {
     Reset-Case
     Set-Answer 'cloudformation-deploy' -Out '' -Code 0
     Set-Answer 'cloudformation-describe-stacks' -Out $noOutputs -Code 0
-    $null = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('deploy') -Environment $env0 -TimeoutSeconds $deadlineSeconds
+    $null = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('deploy', '-Host', 'swimcoach') -Environment $env0 -TimeoutSeconds $deadlineSeconds
     if (@(Get-AwsKeys).Count -eq 0) {
       Write-ConformanceResult -Name $seamName -Status FAIL -Reason 'seam not met (AGENTSPACE_AWS_CMD was not used)'
     } else {

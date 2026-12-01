@@ -1,0 +1,14 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 908e691..c11e152 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -381,8 +381,7 @@ function Write-Refusal([string]$Why) {
+ function Test-Files {
+   if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'hosts.json is missing or is not a file' }
+   if (-not (Test-Path -LiteralPath $projectsFile -PathType Leaf)) { return 'projects.json is missing or is not a file' }
+-  if (Test-Path -LiteralPath $hostsCopy) { return 'hosts.json.before-box already exists' }
+-  if (Test-Path -LiteralPath $projectsCopy) { return 'projects.json.before-box already exists' }
++  # S1: no check of the saved copies.
+   ''
+ }
+ 

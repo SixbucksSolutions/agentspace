@@ -449,8 +449,8 @@ fn reading_leaves_the_list_byte_for_byte_and_makes_nothing_beside_it() {
 fn the_registry_and_the_list_are_read_apart() {
     let t = TempHome::new();
     t.put_projects(SAMPLE_AGENTSPACE);
-    // A list does not make a host: the registry still reads as the seed.
-    assert_eq!(agentspace_hosts::read(t.path()).unwrap(), seed());
+    // A list does not make a host: the registry still reads as no records.
+    assert_eq!(agentspace_hosts::read(t.path()).unwrap(), empty());
     // And a registry that is not valid does not make the list unreadable.
     t.put_hosts("not json");
     assert!(read_projects(t.path()).is_ok());

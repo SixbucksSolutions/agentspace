@@ -10,9 +10,9 @@
 mod common;
 
 use agentspace_hosts::{
-    BOX_PROJECT, HostKey, LINUX_ARM64, host_alias, host_dir, host_dir_keyed, host_key_path,
-    host_key_path_keyed, host_run_lock_path, host_run_lock_path_keyed, host_stamp_path,
-    host_stamp_path_keyed, platform_in_name, stack_name,
+    HostKey, LINUX_ARM64, host_alias, host_dir, host_dir_keyed, host_key_path, host_key_path_keyed,
+    host_run_lock_path, host_run_lock_path_keyed, host_stamp_path, host_stamp_path_keyed,
+    platform_in_name, stack_name,
 };
 use std::path::Path;
 
@@ -193,16 +193,19 @@ fn every_linux_arm64_name_equals_what_todays_function_gives() {
 }
 
 #[test]
-fn swimcoach_on_linux_arm64_is_the_box() {
-    // D44 and state.md: `agentbox` is the box's stack, which is swimcoach's linux/arm64 host.
-    let key = HostKey::linux_arm64(BOX_PROJECT);
-    assert_eq!(key.stack_name(), "agentbox");
+fn swimcoach_on_linux_arm64_is_a_host_like_any_other() {
+    // R4 (D128): swimcoach's linux/arm64 host has the stack every project's has, and no name of
+    // the box. A writer adds its record with this stack; `agentbox` is a legacy record's alone.
+    let key = HostKey::linux_arm64("swimcoach");
+    assert_eq!(key.stack_name(), "agentspace-host-swimcoach");
     assert_eq!(key.host_name(), "swimcoach");
     assert_eq!(key.folder_name(), "swimcoach");
+    assert_eq!(key.operator_alias(), "agentspace-host.swimcoach");
     assert_eq!(key.operator_alias(), host_alias("swimcoach"));
+    assert_eq!(key.host_key_name(), "agentspace-host.swimcoach");
     assert_eq!(
         HostKey::new("swimcoach", "linux/arm64").stack_name(),
-        "agentbox"
+        "agentspace-host-swimcoach"
     );
 }
 

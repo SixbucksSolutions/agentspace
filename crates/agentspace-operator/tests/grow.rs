@@ -45,7 +45,7 @@ fn a_running_box_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
         Some("REMOTE-STDERR-LINE\n"),
         Some(0),
     );
-    let out = rig.run(&["grow"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.out(),
@@ -122,7 +122,7 @@ fn a_running_box_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
 fn gib_sets_the_growth() {
     let rig = cached_rig();
     rig.ok("ec2-describe-volumes", "{\"Volumes\":[{\"Size\":20}]}");
-    let out = rig.run(&["grow", "-GiB", "5"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "5"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err_lines(),
@@ -145,7 +145,7 @@ fn a_gib_of_one_asks_aws_for_the_size_plus_one() {
     // D61, #0164: -GiB 1 is the smallest value `grow` accepts (grow_refusal.rs has the refusals).
     let rig = cached_rig();
     rig.instance("stopped");
-    let out = rig.run(&["grow", "-GiB", "1"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "1"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err_lines(), [growing(8, 9), NEXT_BOOT.to_string()]);
     assert_eq!(
@@ -165,7 +165,7 @@ fn a_size_that_aws_refuses_for_another_reason_fails_with_the_clis_text() {
             "An error occurred (InvalidParameterValue): not modifiable now\n",
             254,
         );
-        let out = rig.run(&["grow", "-GiB", gib]);
+        let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", gib]);
         assert_fails_with(
             &out,
             "agentspace: An error occurred (InvalidParameterValue): not modifiable now",
@@ -190,7 +190,7 @@ fn a_box_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_starte
     ] {
         let rig = cached_rig();
         rig.instance(state);
-        let out = rig.run(&["grow"]);
+        let out = rig.run(&["grow", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
         assert_eq!(out.out(), "", "{state}");
         assert_eq!(
@@ -230,7 +230,7 @@ fn an_online_step_that_fails_fails_grow_and_says_the_volume_stands() {
             Some("resize2fs: bad\n"),
             Some(code),
         );
-        let out = rig.run(&["grow", "-GiB", "3"]);
+        let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "3"]);
         assert_eq!(out.code, Some(1), "ssh exit {code}");
         assert_eq!(
             out.err_lines(),
@@ -259,7 +259,7 @@ fn a_refused_change_fails_with_the_clis_text_and_starts_no_ssh() {
         "An error occurred (VolumeModificationRateExceeded): wait 6 hours\n",
         254,
     );
-    let out = rig.run(&["grow"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_fails_with(
         &out,
         "agentspace: An error occurred (VolumeModificationRateExceeded): wait 6 hours",
@@ -291,7 +291,7 @@ fn an_expired_sign_in_gets_the_sign_in_message_at_each_call() {
     ] {
         let rig = cached_rig();
         rig.fail(key, "Your session has expired\n", 255);
-        assert_fails_with(&rig.run(&["grow"]), SIGN_IN, key);
+        assert_fails_with(&rig.run(&["grow", "-Host", "swimcoach"]), SIGN_IN, key);
     }
 }
 
@@ -310,7 +310,7 @@ fn grow_reads_only_the_members_it_needs() {
             &[("/dev/sda1", VOL)],
         ),
     );
-    let out = rig.run(&["grow"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
 
     let rig = cached_rig();
@@ -325,7 +325,7 @@ fn grow_reads_only_the_members_it_needs() {
         ),
     );
     assert_fails_with(
-        &rig.run(&["grow"]),
+        &rig.run(&["grow", "-Host", "swimcoach"]),
         "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].RootDeviceName.",
         "no root device name",
     );
@@ -333,7 +333,7 @@ fn grow_reads_only_the_members_it_needs() {
     let rig = cached_rig();
     rig.ok("ec2-describe-volumes", "{\"Volumes\":[{}]}");
     assert_fails_with(
-        &rig.run(&["grow"]),
+        &rig.run(&["grow", "-Host", "swimcoach"]),
         "agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[0].Size.",
         "no size",
     );
@@ -348,7 +348,7 @@ fn grow_reads_only_the_members_it_needs() {
 fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
     let rig = cached_rig();
     rig.answer("ssh", None, Some("DF-OUT\n"), Some("DF-ERR\n"), Some(0));
-    let out = rig.run(&["grow", "-Quiet"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.out(),
@@ -370,7 +370,7 @@ fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
 
     let rig = cached_rig();
     rig.answer("ssh", None, None, None, Some(255));
-    let out = rig.run(&["grow", "-Quiet"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-Quiet"]);
     assert_fails_with(&out, &online_failed(10), "quiet failure");
     assert_eq!(out.err().lines().count(), 1, "{:?}", out.err());
 }
@@ -379,7 +379,7 @@ fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
 fn grow_without_a_registry_reads_the_stack_first() {
     let rig = Rig::standard();
     rig.instance("stopped");
-    let out = rig.run(&["grow"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys()[0], "cloudformation-describe-stacks");
     assert_eq!(rig.hosts_bytes(), Some(Rig::hosts_file_box(ID)));
@@ -393,7 +393,7 @@ fn an_answer_of_modify_volume_that_is_not_json_does_not_fail_grow() {
         let rig = cached_rig();
         rig.instance("stopped");
         rig.ok("ec2-modify-volume", answer);
-        let out = rig.run(&["grow"]);
+        let out = rig.run(&["grow", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{answer:?}: {:?}", out.err());
         assert_eq!(
             out.err_lines(),

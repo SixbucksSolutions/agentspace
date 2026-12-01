@@ -636,13 +636,13 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
 
     # ============ status and status -Host never read the file ============
     $sp = @((New-HostSpec 'swimcoach' $idBox 'running'), (New-HostSpec 'agentspace' $i1 'running'))
-    Test-StatusCase "${secP}: status prints the five lines alone over a lease state file that is not valid: no lease line, no message about the file, exit 0" @('status') @{
+    Test-StatusCase "${secP}: status prints the five lines alone over a lease state file that is not valid: no lease line, no message about the file, exit 0" @('status', '-Host', 'swimcoach') @{
       Exit = 0; Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox))
       Check = { param($run, $started) Compare-Report $run.Stderr @(@((Get-StatusLines $idBox).TrimEnd("`n") -split "`n")) } } -Prepare {
       Set-SpecHosts $sp
       Set-LeaseBytes ([Text.Encoding]::UTF8.GetBytes('not json'))
     }
-    Test-StatusCase "${secP}: status prints the five lines alone with a folder at the lease state file's path" @('status') @{
+    Test-StatusCase "${secP}: status prints the five lines alone with a folder at the lease state file's path" @('status', '-Host', 'swimcoach') @{
       Exit = 0; Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox))
       Check = { param($run, $started) Compare-Report $run.Stderr @(@((Get-StatusLines $idBox).TrimEnd("`n") -split "`n")) } } -Prepare {
       Set-SpecHosts $sp

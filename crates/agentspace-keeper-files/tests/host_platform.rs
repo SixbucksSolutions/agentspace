@@ -42,7 +42,7 @@ fn with_platform(json_value: &str) -> Vec<u8> {
 // ---- A host's files are named by its host name ----
 
 /// state.md, A host's platform and names: a `linux/arm64` host's files keep every v0.11 name, byte
-/// for byte, whatever the project, and the box's, swimcoach's `linux/arm64` host's, keep v0.06's.
+/// for byte, whatever the project, and the legacy box's, which the caller flags, keeps v0.06's.
 #[test]
 fn a_linux_arm64_hosts_files_keep_their_v011_names() {
     assert_eq!(
@@ -58,14 +58,39 @@ fn a_linux_arm64_hosts_files_keep_their_v011_names() {
         host_files(&key("my-project", ARM))[0],
         "board-holder.my-project.json"
     );
+    // The box is the host the caller says is the legacy record's (D128); its names are v0.06's.
     assert_eq!(
-        host_files(&key("swimcoach", ARM)),
+        box_files(&key("swimcoach", ARM)),
         [
             "board-holder.json",
             "board-holder.json.ab12.tmp",
             "board-holder-ssh.log",
             "board-holder-ssh.log.1"
         ]
+    );
+}
+
+/// R10 (D128): swimcoach's `linux/arm64` host with an ordinary record is a host like any other, so
+/// its files are named for its project, never the box's.
+#[test]
+fn swimcoachs_ordinary_host_is_named_by_its_project_like_any_other() {
+    assert_eq!(
+        host_files(&key("swimcoach", ARM)),
+        [
+            "board-holder.swimcoach.json",
+            "board-holder.swimcoach.json.ab12.tmp",
+            "board-holder-ssh.swimcoach.log",
+            "board-holder-ssh.swimcoach.log.1"
+        ]
+    );
+    // The names read back as swimcoach's host.
+    assert_eq!(
+        host_of_record_file("board-holder.swimcoach.json"),
+        Some(key("swimcoach", ARM))
+    );
+    assert_eq!(
+        host_of_log_file("board-holder-ssh.swimcoach.log"),
+        Some(key("swimcoach", ARM))
     );
 }
 

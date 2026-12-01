@@ -9,12 +9,12 @@ use std::fs;
 
 #[test]
 fn the_driver_is_named_ec2() {
-    assert_eq!(Fx::without_ca().driver().name(), "ec2");
+    assert_eq!(Fx::without_ca().with_host().driver().name(), "ec2");
 }
 
 #[test]
 fn a_ready_place_leaves_the_credential_and_the_alias_and_ssh_reads_it_back() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     let before = now();
     let expires = fx.place_ready(3600);
     let after = now();
@@ -68,12 +68,16 @@ fn a_ready_place_leaves_the_credential_and_the_alias_and_ssh_reads_it_back() {
         [format!("\"{}\" {ALIAS}", program.display())],
         "{out}"
     );
-    assert_eq!(values(&out, "hostkeyalias"), ["agentspace"], "{out}");
+    assert_eq!(
+        values(&out, "hostkeyalias"),
+        ["agentspace-host.swimcoach"],
+        "{out}"
+    );
 }
 
 #[test]
 fn an_override_replaces_the_program_and_needs_none() {
-    let mut fx = Fx::with_ca_proxy(None);
+    let mut fx = Fx::with_ca_proxy(None).with_host();
     fx.ctx.proxy_override = Some("my-transport --stdio".to_string());
     fx.place_ready(600);
     let out = fx.ssh_g(ALIAS);
@@ -86,7 +90,7 @@ fn an_override_replaces_the_program_and_needs_none() {
 
 #[test]
 fn an_override_with_a_line_break_is_refused_and_leaves_no_lease() {
-    let mut fx = Fx::with_ca();
+    let mut fx = Fx::with_ca().with_host();
     fx.ctx.proxy_override = Some("a\nProxyJump evil".to_string());
     let f = fx.place(600).unwrap_err();
     fx.assert_failure_plain(&f);
@@ -97,7 +101,7 @@ fn an_override_with_a_line_break_is_refused_and_leaves_no_lease() {
 
 #[test]
 fn a_missing_default_program_fails_in_plain_words_and_leaves_no_lease() {
-    let fx = Fx::with_ca_proxy(None);
+    let fx = Fx::with_ca_proxy(None).with_host();
     let f = fx.place(600).unwrap_err();
     fx.assert_failure_plain(&f);
     assert!(f.message.contains("way to reach its host cannot be found"));
@@ -106,9 +110,21 @@ fn a_missing_default_program_fails_in_plain_words_and_leaves_no_lease() {
     assert!(!fx.alias_file().exists());
 }
 
+/// Ruling R3 (b) of v1.0-T04: place always decides under `hosts.lock`, for every project, since a
+/// missing registry reads as no records and no read of it is a seed any more (D128). The lock file is
+/// made by the first hold and never deleted, so it is there after a place that took it.
+#[test]
+fn place_takes_hosts_lock_for_every_project_and_leaves_its_file() {
+    let fx = Fx::with_ca().with_host();
+    let lock = fx.home.join(".agentspace").join("hosts.lock");
+    assert!(!lock.exists(), "the fixture holds no lock file");
+    fx.place_ready(600);
+    assert!(lock.exists(), "place did not take hosts.lock");
+}
+
 #[test]
 fn a_cmd_program_is_run_through_cmd_exe_with_the_system_folder() {
-    let fx = Fx::with_ca_proxy(Some("cmd"));
+    let fx = Fx::with_ca_proxy(Some("cmd")).with_host();
     fx.place_ready(600);
     let out = fx.ssh_g(ALIAS);
     let program = fx.bin.join("agentspace-ssh-proxy.cmd");
@@ -125,7 +141,7 @@ fn a_cmd_program_is_run_through_cmd_exe_with_the_system_folder() {
 
 #[test]
 fn a_cmd_program_with_no_system_folder_fails_and_leaves_no_lease() {
-    let mut fx = Fx::with_ca_proxy(Some("cmd"));
+    let mut fx = Fx::with_ca_proxy(Some("cmd")).with_host();
     fx.ctx.system_root = None;
     let f = fx.place(600).unwrap_err();
     fx.assert_failure_plain(&f);
@@ -141,14 +157,14 @@ fn a_cmd_program_with_no_system_folder_fails_and_leaves_no_lease() {
 
 #[test]
 fn an_exe_program_needs_no_system_folder() {
-    let mut fx = Fx::with_ca();
+    let mut fx = Fx::with_ca().with_host();
     fx.ctx.system_root = None;
     fx.place_ready(600);
 }
 
 #[test]
 fn the_alias_may_live_outside_the_home() {
-    let fx = Fx::with_ca_ssh_elsewhere();
+    let fx = Fx::with_ca_ssh_elsewhere().with_host();
     fx.place_ready(600);
     assert!(fx.alias_file().is_file());
     assert_eq!(values(&fx.ssh_g(ALIAS), "user"), ["ubuntu"]);
@@ -238,12 +254,12 @@ fn run_combinations(fx: &Fx) {
     // 5 platforms, 5 profiles and 5 sizes, less the 12 requests that ask for nothing unsupported:
     // each supported platform with its own profile and each of the four sizes.
     assert_eq!(checked, 5 * 5 * 5 - 12);
-    assert_eq!(fx.snapshot(), before, "An unsupported place left a file");
+    fx.assert_unchanged(&before, "An unsupported place left a file");
 }
 
 #[test]
 fn every_unsupported_combination_gives_its_reasons_in_order_and_leaves_nothing() {
-    run_combinations(&Fx::with_ca());
+    run_combinations(&Fx::with_ca().with_host());
 }
 
 #[test]
@@ -256,7 +272,7 @@ fn unsupported_values_are_answered_without_a_ca_too() {
 #[test]
 fn no_ca_fails_with_the_no_ca_wording_and_leaves_nothing() {
     for with_agentspace_folder in [false, true] {
-        let fx = Fx::without_ca();
+        let fx = Fx::without_ca().with_host();
         if with_agentspace_folder {
             fs::create_dir_all(fx.home.join(".agentspace")).unwrap();
         }
@@ -264,7 +280,7 @@ fn no_ca_fails_with_the_no_ca_wording_and_leaves_nothing() {
         let f = fx.place(600).unwrap_err();
         assert_eq!(f.message, NO_CA);
         assert!(f.leftovers.is_empty());
-        assert_eq!(fx.snapshot(), before);
+        fx.assert_unchanged(&before, "The place left a file");
         assert!(!fx.ca_dir().exists(), "Place created a CA");
     }
 }
@@ -272,28 +288,28 @@ fn no_ca_fails_with_the_no_ca_wording_and_leaves_nothing() {
 #[test]
 fn a_ca_with_either_file_missing_is_no_ca() {
     for file in ["agentspace_ca", "agentspace_ca.pub"] {
-        let fx = Fx::with_ca();
+        let fx = Fx::with_ca().with_host();
         fs::remove_file(fx.ca_dir().join(file)).unwrap();
         let before = fx.snapshot();
         let f = fx.place(600).unwrap_err();
         assert_eq!(f.message, NO_CA, "{file}");
-        assert_eq!(fx.snapshot(), before);
+        fx.assert_unchanged(&before, "The place left a file");
     }
 }
 
 #[test]
 fn an_unusable_ca_gets_its_own_wording_and_leaves_nothing() {
     // The public key is not a key.
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::write(fx.ca_dir().join("agentspace_ca.pub"), b"not a key\n").unwrap();
     let before = fx.snapshot();
     let f = fx.place(600).unwrap_err();
     assert_eq!(f.message, CA_UNUSABLE);
     assert!(f.leftovers.is_empty());
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The place left a file");
 
     // The private key is readable by another principal.
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     icacls(
         &fx.ca_dir().join("agentspace_ca"),
         &["/grant", "*S-1-1-0:R"],
@@ -301,21 +317,21 @@ fn an_unusable_ca_gets_its_own_wording_and_leaves_nothing() {
     let before = fx.snapshot();
     let f = fx.place(600).unwrap_err();
     assert_eq!(f.message, CA_UNUSABLE);
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The place left a file");
 
     // The CA's folder is a file.
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::remove_dir_all(fx.ca_dir()).unwrap();
     fs::write(fx.ca_dir(), b"x").unwrap();
     let before = fx.snapshot();
     let f = fx.place(600).unwrap_err();
     assert_eq!(f.message, CA_UNUSABLE);
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The place left a file");
 }
 
 #[test]
 fn a_file_where_agentspace_d_has_to_be_fails_the_place_and_keeps_it() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::write(fx.alias_dir(), b"mine\n").unwrap();
     let f = fx.place(600).unwrap_err();
     fx.assert_failure_plain(&f);
@@ -336,7 +352,7 @@ fn a_foreign_alias_file_fails_the_place_and_is_kept_with_the_include_line() {
         format!("# agentspace lease {OTHER_ID}; written by agentspace\nHost {ALIAS}\n"),
         format!("Host {ALIAS}\n  User someone\n"),
     ] {
-        let fx = Fx::with_ca();
+        let fx = Fx::with_ca().with_host();
         fs::write(fx.config(), b"Host mine\n  User me\n").unwrap();
         fs::create_dir_all(fx.alias_dir()).unwrap();
         fs::write(fx.alias_file(), foreign.as_bytes()).unwrap();
@@ -360,7 +376,7 @@ fn a_foreign_alias_file_fails_the_place_and_is_kept_with_the_include_line() {
 #[test]
 fn an_existing_key_or_certificate_is_refused_and_left_alone() {
     for file in ["id_ed25519", "id_ed25519-cert.pub"] {
-        let fx = Fx::with_ca();
+        let fx = Fx::with_ca().with_host();
         fs::create_dir_all(fx.lease_dir(ID)).unwrap();
         fs::write(fx.lease_dir(ID).join(file), b"existing").unwrap();
         let f = fx.place(600).unwrap_err();
@@ -373,7 +389,7 @@ fn an_existing_key_or_certificate_is_refused_and_left_alone() {
 
 #[test]
 fn a_failed_place_keeps_a_lease_folder_that_was_there_and_removes_what_it_made() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::create_dir_all(fx.lease_dir(ID)).unwrap();
     fs::write(fx.lease_dir(ID).join("notes.txt"), b"keep").unwrap();
     fs::write(fx.alias_dir(), b"mine\n").unwrap();
@@ -388,7 +404,7 @@ fn a_failed_place_keeps_a_lease_folder_that_was_there_and_removes_what_it_made()
 
 #[test]
 fn a_failed_place_does_not_touch_another_leases_files() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::create_dir_all(fx.lease_dir(OTHER_ID)).unwrap();
     fs::write(fx.lease_dir(OTHER_ID).join("id_ed25519"), b"theirs").unwrap();
     fs::write(fx.alias_dir(), b"mine\n").unwrap();
@@ -401,7 +417,7 @@ fn a_failed_place_does_not_touch_another_leases_files() {
 
 #[test]
 fn a_place_after_a_failed_one_works() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fs::write(fx.alias_dir(), b"mine\n").unwrap();
     assert!(fx.place(600).is_err());
     fs::remove_file(fx.alias_dir()).unwrap();

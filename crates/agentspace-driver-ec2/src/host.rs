@@ -36,9 +36,10 @@
 //!   host"): the size asked for, the record's `instance_type` and the project's leases, read from
 //!   the lease state file read-only, under the lease state lock its caller holds, which the driver
 //!   MUST NOT take. Place makes no AWS call.
-//! - **Place MUST decide from `agentspace_hosts::read_for_placing`, and MUST start every write of
-//!   `hosts.json` from a fresh plain `read` under the same `hosts.lock`** (pins P31 and P38), so
-//!   that the `m9g.xlarge` a missing file implies is never written.
+//! - **Place MUST decide from `agentspace_hosts::read` under `hosts.lock`, and MUST start every
+//!   write of `hosts.json` from what that read gave, under the same hold** (pins P31 and P38). A
+//!   missing file reads as no records (D128): a listed project's lease answers `pending`, and any
+//!   other `no_capacity`, swimcoach's included until its entry is in the project list.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -259,36 +260,10 @@ pub fn place(ctx: &Context, req: &PlaceRequest, detach: &SharedDetach) -> Result
     let key = HostKey::new(req.project, req.platform);
     let key_name = key.host_key_name();
 
-    // With no `hosts.json`, an answer that writes nothing to the registry, `ready` or row 5's
-    // refusal by the box's implied record, MAY be made without `hosts.lock`, as before v0.09, so a
-    // box lease makes no file of the registry's; every answer that writes the registry, a `pending`
-    // one included, takes it, and writes the seed with no `instance_type` (architect, 2026-11-23,
-    // for v0.09-T03, pin P42; pins P2c and P31). The missing file reads as the seed, whose box
-    // record is `ready`, and a writer that makes the file meanwhile keeps that record first and
-    // `ready` (state.md, The seed; nothing moves a record out of `ready`), so the answer is the one
-    // the lock would give. A `pending` answer goes on to the locked path, which decides again and
-    // records the run. Only the box's own key, swimcoach's `linux/arm64` host, is the seed's
-    // record: a swimcoach lease on another platform has no record in a missing file (D91).
-    if key.is_box() && registry_is_missing(&ctx.home) {
-        let placing = hosts::read_for_placing(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
-        if let Some(host) =
-            hosts::host_for_keyed(&placing, &key).filter(|h| h.state == HostState::Ready)
-        {
-            match decide_on_ready(ctx, req, host, &key)? {
-                OnReady::Ready => {
-                    return ops::issue_ready(ctx, req, host_lines(host, &key_name));
-                }
-                OnReady::Refused => return Ok(refused(req)),
-                OnReady::Pending => {}
-            }
-        }
-    }
-
-    // Step 1: the reads that decide, under `hosts.lock`, waited for up to 30 seconds. The decision
-    // reads the registry as a placer does, a missing file implying the box's `m9g.xlarge` (pin
-    // P2c); that value MUST NOT be the start of a write (pin P31).
+    // Step 1: the reads that decide, under `hosts.lock`, waited for up to 30 seconds. A missing
+    // file reads as no records (D128), so every project, swimcoach's included, has no host in it.
     let held = hosts::lock(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
-    let placing = hosts::read_for_placing(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
+    let placing = hosts::read(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
     let record = match hosts::host_for_keyed(&placing, &key) {
         Some(host) if host.state == HostState::Ready => {
             match decide_on_ready(ctx, req, host, &key)? {
@@ -318,31 +293,14 @@ pub fn place(ctx: &Context, req: &PlaceRequest, detach: &SharedDetach) -> Result
     check_ca(&ctx.home).map_err(|f| failure(ca_failure_message(f).to_string(), Vec::new()))?;
 
     // Steps 2 to 4, then step 5: the lock is released before any run is started. The write starts
-    // from a fresh plain read under the same hold, so a missing file is written as the seed
-    // document, whose box record has no `instance_type` (pins P31 and P38).
-    let mut registry = hosts::read(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
+    // from the read that decided, under the same hold (pins P31 and P38).
+    let mut registry = placing;
     let run = record_run(ctx, &key, &mut registry, record, &held)?;
     drop(held);
     if let Some(run) = run {
         start_run(ctx, &key, run, detach, PLACE_START_BOUND);
     }
     Ok(Placed::Pending)
-}
-
-/// Whether nothing is at `hosts.json`, with every folder above it a folder or missing: the case in
-/// which the registry reads as the seed. Anything else, a folder at its path included, is left to
-/// the locked read, which reports it.
-fn registry_is_missing(home: &Path) -> bool {
-    let agentspace = hosts::agentspace_dir(home);
-    let folder_ok = agentspace
-        .ancestors()
-        .find_map(|a| fs::metadata(a).ok())
-        .is_some_and(|m| m.is_dir());
-    folder_ok
-        && matches!(
-            fs::symlink_metadata(hosts::hosts_path(home)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound
-        )
 }
 
 /// `check_pending` (driver.md, check_pending; Starting a provisioning run, "From `check_pending`").
@@ -865,18 +823,24 @@ mod tests {
             "The lease's host could not be looked up: agentspace's project list is not valid. Nothing was recorded."
         );
         assert_eq!(f.registry(), None);
-        // A project with a record never reads the list: swimcoach goes on to issue, which fails
-        // here only for want of a CA.
+        // A project with a record never reads the list: swimcoach's legacy box record goes on to
+        // issue, which fails here only for want of a CA (D128).
+        f.write("hosts.json", LEGACY);
         let e = f.place("swimcoach").unwrap_err();
         assert!(e.message.starts_with("agentspace's certificate authority"));
     }
 
+    /// D128: with no registry, swimcoach has no host, and until its entry is in the project list
+    /// its lease is `no_capacity`, as any unlisted project's is; nothing is written or started.
     #[test]
-    fn a_box_lease_with_no_registry_makes_no_registry_file() {
+    fn a_swimcoach_lease_with_no_registry_and_no_entry_is_no_capacity() {
         let f = fx();
-        let e = f.place("swimcoach").unwrap_err();
-        assert!(e.message.starts_with("agentspace's certificate authority"));
-        assert!(!f.ctx.home.join(".agentspace").exists());
+        let Placed::Unsatisfiable { reasons } = f.place("swimcoach").unwrap() else {
+            panic!("Not unsatisfiable");
+        };
+        assert_eq!(reasons[0].code, "no_capacity");
+        assert_eq!(reasons[0].message, no_capacity("swimcoach"));
+        assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
     }
 
@@ -907,9 +871,9 @@ mod tests {
         // Bracketed by the clock read before and after the call, not by a margin from now.
         let at = parse_time(host.last_attempt_at.as_deref().unwrap()).unwrap();
         assert!(t0 <= at && at <= t1);
-        // The box's record stays first.
+        // With no registry the record is the file's only one (D128).
         let all = hosts::read(&f.ctx.home).unwrap();
-        assert_eq!(all.hosts[0].stack, "agentbox");
+        assert_eq!(all.hosts.len(), 1);
         let starts = f.starts();
         assert_eq!(starts.len(), 1);
         assert_eq!(starts[0].program, f.ctx.operator_program.clone().unwrap());
@@ -1585,21 +1549,21 @@ mod tests {
         assert_eq!(f.starts().len(), 1);
     }
 
-    /// Ruling on #0203 (pins P31 and P38): the decision reads `read_for_placing`, and the write
-    /// starts from a plain `read`, so the box's seed record goes to the disk with no type.
+    /// D128: with no registry a listed project's create writes its own record alone, with no
+    /// type, and no box record.
     #[test]
-    fn a_create_of_a_listed_project_with_no_registry_writes_the_seed_box_record_with_no_type() {
+    fn a_create_of_a_listed_project_with_no_registry_writes_its_record_alone() {
         let f = fx_ca();
         f.list("other");
         assert_eq!(f.registry(), None);
         assert_eq!(f.place_size("other", "m").unwrap(), Placed::Pending);
         let bytes = String::from_utf8(f.registry().unwrap()).unwrap();
         assert!(!bytes.contains("instance_type"), "{bytes}");
+        assert!(!bytes.contains("agentbox"), "{bytes}");
         let all = hosts::read(&f.ctx.home).unwrap();
-        assert_eq!(all.hosts[0].stack, "agentbox");
-        assert_eq!(all.hosts[0].instance_type, None);
-        assert_eq!(all.hosts[1].project, "other");
-        assert_eq!(all.hosts[1].state, HostState::Creating);
+        assert_eq!(all.hosts.len(), 1);
+        assert_eq!(all.hosts[0].project, "other");
+        assert_eq!(all.hosts[0].state, HostState::Creating);
         assert_eq!(f.starts().len(), 1);
     }
 
@@ -1658,32 +1622,46 @@ mod tests {
         assert_eq!(f.registry(), before);
     }
 
+    /// D128: once swimcoach's entry is in the project list, its first lease with no registry
+    /// makes its ordinary host, `agentspace-host-swimcoach`, as any listed project's does.
     #[test]
-    fn a_box_lease_with_no_registry_is_refused_by_the_implied_type_and_makes_no_registry_file() {
-        let f = fx();
-        f.leases(&[live(holding("swimcoach"))]);
-        let Placed::Unsatisfiable { reasons } = f.place_size("swimcoach", "xl").unwrap() else {
-            panic!("Not unsatisfiable");
-        };
-        assert_eq!(reasons[0].message, no_capacity_at_size("swimcoach", "xl"));
-        assert_eq!(f.registry(), None);
-        assert!(!hosts::hosts_lock_path(&f.ctx.home).exists());
-        assert!(f.starts().is_empty());
+    fn a_listed_swimcoach_lease_with_no_registry_makes_its_ordinary_host() {
+        let f = fx_ca();
+        f.list("swimcoach");
+        assert_eq!(f.place_size("swimcoach", "m").unwrap(), Placed::Pending);
+        let all = hosts::read(&f.ctx.home).unwrap();
+        assert_eq!(all.hosts.len(), 1);
+        assert_eq!(all.hosts[0].project, "swimcoach");
+        assert_eq!(all.hosts[0].stack, "agentspace-host-swimcoach");
+        assert_eq!(all.hosts[0].state, HostState::Creating);
+        assert_eq!(f.starts().len(), 1);
+        assert_eq!(f.starts()[0].args, ["provision", "-Host", "swimcoach"]);
     }
 
+    /// The legacy box record, a registry written before v1.0-T04, still places swimcoach's lease
+    /// by D66's table, and its lease alias keeps the box's lines (D128, A').
     #[test]
-    fn a_box_lease_with_no_registry_held_pending_writes_the_seed_with_no_type() {
+    fn a_box_lease_on_the_legacy_record_held_is_pending_and_starts_a_run() {
         let f = fx_ca();
+        f.write("hosts.json", LEGACY);
         f.leases(&[live(waiting("swimcoach", "l"))]);
         assert_eq!(f.place_size("swimcoach", "m").unwrap(), Placed::Pending);
-        let bytes = String::from_utf8(f.registry().unwrap()).unwrap();
-        assert!(!bytes.contains("instance_type"), "{bytes}");
         let host = f.host("swimcoach").unwrap();
+        assert_eq!(host.stack, "agentbox");
         assert_eq!(host.state, HostState::Ready);
         assert!(host.last_attempt_at.is_some());
         assert_eq!(f.starts().len(), 1);
         assert_eq!(f.starts()[0].args, ["provision", "-Host", "swimcoach"]);
+        let record = f.host("swimcoach").unwrap();
+        assert_eq!(
+            host_lines(&record, "agentspace-host.swimcoach"),
+            HostLines::Box
+        );
     }
+
+    /// The legacy box's record alone, as a registry written before v1.0-T04 holds it (D128).
+    const LEGACY: &str =
+        r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#;
 
     // ---- v0.12: a host per project and platform (D91, D93, D94, D95) -------------------------
 

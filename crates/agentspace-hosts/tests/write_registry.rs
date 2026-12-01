@@ -47,17 +47,17 @@ fn record(project: &str, state: HostState) -> Host {
 fn the_first_write_makes_the_agentspace_folder_and_the_file() {
     let t = TempHome::new();
     assert!(!t.state().exists());
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     assert!(t.hosts_json().is_file());
 }
 
 #[test]
-fn the_seed_is_written_as_compact_json_and_one_line_feed() {
+fn swimcoachs_record_alone_is_written_as_compact_json_and_one_line_feed() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     assert_eq!(
         t.hosts_bytes(),
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n"
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n"
     );
 }
 
@@ -66,7 +66,7 @@ fn no_byte_order_mark_and_exactly_one_trailing_line_feed() {
     let t = TempHome::new();
     write_new(
         &t,
-        &with_box(vec![record("agentspace", HostState::Creating)]),
+        &with_swimcoach(vec![record("agentspace", HostState::Creating)]),
     )
     .unwrap();
     let bytes = t.hosts_bytes();
@@ -79,14 +79,14 @@ fn no_byte_order_mark_and_exactly_one_trailing_line_feed() {
 #[test]
 fn a_records_members_are_written_in_the_tables_order() {
     let t = TempHome::new();
-    let h = with_box(vec![full_host(
+    let h = with_swimcoach(vec![full_host(
         "agentspace",
         HostState::Failed,
         "i-1234567890abcdef0",
         "2026-11-20T19:10:00Z",
     )]);
     write_new(&t, &h).unwrap();
-    let expected = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"failed\",\"instance_id\":\"i-1234567890abcdef0\",\"last_attempt_at\":\"2026-11-20T19:10:00Z\"}]}\n";
+    let expected = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"failed\",\"instance_id\":\"i-1234567890abcdef0\",\"last_attempt_at\":\"2026-11-20T19:10:00Z\"}]}\n";
     assert_eq!(String::from_utf8(t.hosts_bytes()).unwrap(), expected);
 }
 
@@ -95,7 +95,7 @@ fn an_absent_optional_member_is_left_out_never_written_as_null() {
     let t = TempHome::new();
     write_new(
         &t,
-        &with_box(vec![record("agentspace", HostState::Creating)]),
+        &with_swimcoach(vec![record("agentspace", HostState::Creating)]),
     )
     .unwrap();
     let text = String::from_utf8(t.hosts_bytes()).unwrap();
@@ -111,7 +111,7 @@ fn each_optional_member_alone_is_written_alone() {
     with_id.instance_id = Some("i-1234567890abcdef0".to_string());
     let mut with_at = record("example-two", HostState::Creating);
     with_at.last_attempt_at = Some("2026-11-20T19:05:42Z".to_string());
-    write_new(&t, &with_box(vec![with_id, with_at])).unwrap();
+    write_new(&t, &with_swimcoach(vec![with_id, with_at])).unwrap();
     let text = String::from_utf8(t.hosts_bytes()).unwrap();
     assert!(text.contains(
         "{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-1234567890abcdef0\"}"
@@ -124,7 +124,7 @@ fn each_optional_member_alone_is_written_alone() {
 #[test]
 fn every_state_is_written_in_lower_case() {
     let t = TempHome::new();
-    let h = with_box(vec![
+    let h = with_swimcoach(vec![
         record("a", HostState::Creating),
         record("b", HostState::Ready),
         record("c", HostState::Failed),
@@ -139,7 +139,7 @@ fn every_state_is_written_in_lower_case() {
 #[test]
 fn what_is_written_reads_back_the_same() {
     let t = TempHome::new();
-    let h = with_box(vec![
+    let h = with_swimcoach(vec![
         record("agentspace", HostState::Creating),
         full_host(
             "example-two",
@@ -156,7 +156,7 @@ fn what_is_written_reads_back_the_same() {
 #[test]
 fn records_are_kept_in_the_order_given() {
     let t = TempHome::new();
-    let h = with_box(vec![
+    let h = with_swimcoach(vec![
         record("zeta", HostState::Ready),
         record("alpha", HostState::Ready),
         record("mid", HostState::Ready),
@@ -175,7 +175,7 @@ fn records_are_kept_in_the_order_given() {
 fn a_record_is_written_as_given_and_no_other_record_is_changed() {
     // The writer changes only the record or records its change is about.
     let t = TempHome::new();
-    let first = with_box(vec![
+    let first = with_swimcoach(vec![
         full_host("a", HostState::Ready, "i-1234abcd", "2026-01-01T00:00:00Z"),
         record("b", HostState::Creating),
     ]);
@@ -193,12 +193,14 @@ fn a_record_is_written_as_given_and_no_other_record_is_changed() {
 #[test]
 fn a_version_written_as_zero_point_zero_is_written_back_as_zero() {
     let t = TempHome::new();
-    t.put_hosts(format!("{{\"version\":0.0,\"hosts\":[{BOX_RECORD}]}}"));
+    t.put_hosts(format!(
+        "{{\"version\":0.0,\"hosts\":[{SWIMCOACH_RECORD}]}}"
+    ));
     let h = read(t.path()).unwrap();
     write_new(&t, &h).unwrap();
     assert_eq!(
         t.hosts_bytes(),
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n"
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n"
     );
 }
 
@@ -207,14 +209,14 @@ fn a_file_read_with_a_byte_order_mark_and_whitespace_is_written_back_plain() {
     let t = TempHome::new();
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(
-        b"{ \"version\": 0,\r\n \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"} ] }\r\n",
+        b"{ \"version\": 0,\r\n \"hosts\": [ {\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"} ] }\r\n",
     );
     t.put_hosts(bytes);
     let h = read(t.path()).unwrap();
     write_new(&t, &h).unwrap();
     assert_eq!(
         t.hosts_bytes(),
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n"
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n"
     );
 }
 
@@ -225,16 +227,16 @@ fn a_write_replaces_the_old_file_whole() {
     let t = TempHome::new();
     write_new(
         &t,
-        &with_box(vec![record("agentspace", HostState::Creating)]),
+        &with_swimcoach(vec![record("agentspace", HostState::Creating)]),
     )
     .unwrap();
     let long = t.hosts_bytes().len();
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     assert!(
         t.hosts_bytes().len() < long,
         "No tail of the old file may remain"
     );
-    assert_eq!(read(t.path()).unwrap(), seed());
+    assert_eq!(read(t.path()).unwrap(), swimcoach_only());
 }
 
 #[test]
@@ -243,7 +245,7 @@ fn a_write_leaves_no_temporary_file_beside_the_registry() {
     for i in 0..5 {
         let mut r = record("agentspace", HostState::Creating);
         r.last_attempt_at = Some(format!("2026-11-20T19:0{i}:00Z"));
-        write_new(&t, &with_box(vec![r])).unwrap();
+        write_new(&t, &with_swimcoach(vec![r])).unwrap();
     }
     assert_eq!(
         TempHome::names_in(&t.state()),
@@ -255,8 +257,8 @@ fn a_write_leaves_no_temporary_file_beside_the_registry() {
 #[test]
 fn a_reader_never_sees_part_of_a_file_while_another_writes() {
     let t = TempHome::new();
-    let small = seed();
-    let big = with_box(
+    let small = swimcoach_only();
+    let big = with_swimcoach(
         (0..40)
             .map(|i| {
                 full_host(
@@ -296,23 +298,27 @@ fn a_reader_never_sees_part_of_a_file_while_another_writes() {
 #[test]
 fn a_refused_write_leaves_the_old_file_untouched_and_nothing_beside_it() {
     let t = TempHome::new();
-    write_new(&t, &with_box(vec![record("agentspace", HostState::Ready)])).unwrap();
-    let bad = with_box(vec![
+    write_new(
+        &t,
+        &with_swimcoach(vec![record("agentspace", HostState::Ready)]),
+    )
+    .unwrap();
+    let bad = with_swimcoach(vec![
         record("agentspace", HostState::Ready),
         record("agentspace", HostState::Creating),
     ]);
     assert_refused_write("duplicate project", &t, &bad);
     assert_eq!(
         read(t.path()).unwrap(),
-        with_box(vec![record("agentspace", HostState::Ready)])
+        with_swimcoach(vec![record("agentspace", HostState::Ready)])
     );
 }
 
 #[test]
 fn two_records_with_one_project_are_refused() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
-    let bad = with_box(vec![
+    write_new(&t, &swimcoach_only()).unwrap();
+    let bad = with_swimcoach(vec![
         record("agentspace", HostState::Ready),
         record("agentspace", HostState::Failed),
     ]);
@@ -322,57 +328,82 @@ fn two_records_with_one_project_are_refused() {
 #[test]
 fn a_stack_named_for_another_project_is_refused() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     let mut r = record("agentspace", HostState::Ready);
     r.stack = "agentspace-host-swimcoach".to_string();
-    assert_refused_write("stack of another project", &t, &with_box(vec![r]));
+    assert_refused_write("stack of another project", &t, &with_swimcoach(vec![r]));
 }
 
 #[test]
-fn a_registry_without_the_box_is_refused() {
+fn a_registry_without_a_box_record_is_written() {
+    // R2: D128 ends the rule that a registry holds exactly one agentbox record.
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
-    assert_refused_write("empty", &t, &hosts(vec![]));
-    assert_refused_write(
-        "only another host",
-        &t,
-        &hosts(vec![record("agentspace", HostState::Ready)]),
+    write_new(&t, &swimcoach_only()).unwrap();
+    write_new(&t, &hosts(vec![])).unwrap();
+    assert_eq!(t.hosts_bytes(), b"{\"version\":0,\"hosts\":[]}\n");
+    write_new(&t, &hosts(vec![record("agentspace", HostState::Ready)])).unwrap();
+    assert_eq!(
+        read(t.path()).unwrap(),
+        hosts(vec![record("agentspace", HostState::Ready)])
     );
 }
 
 #[test]
-fn a_registry_without_the_box_is_refused_when_no_file_exists_too() {
+fn a_registry_without_a_box_record_is_written_when_no_file_exists_too() {
     let t = TempHome::new();
-    assert_refused_write(
-        "no file yet",
-        &t,
-        &hosts(vec![record("agentspace", HostState::Creating)]),
-    );
-    assert!(!t.hosts_json().exists());
+    write_new(&t, &hosts(vec![record("agentspace", HostState::Creating)])).unwrap();
+    assert!(t.hosts_json().is_file());
 }
+
+#[test]
+fn a_legacy_box_record_is_written_back_as_it_was_and_beside_other_records() {
+    // R2b: the record a registry written before v1.0-T04 holds is kept through a write (D128).
+    let t = TempHome::new();
+    write_new(&t, &legacy_only()).unwrap();
+    assert_eq!(t.hosts_bytes(), LEGACY_BOX_ONLY.as_bytes());
+    let h = with_legacy_box(vec![record("agentspace", HostState::Creating)]);
+    write_new(&t, &h).unwrap();
+    assert_eq!(read(t.path()).unwrap(), h);
+}
+
+const LEGACY_BOX_ONLY: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
 
 #[test]
 fn two_agentbox_records_are_refused() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
-    let mut second = box_host();
+    write_new(&t, &legacy_only()).unwrap();
+    let mut second = legacy_box_host();
     second.project = "agentspace".to_string();
-    assert_refused_write("a second agentbox", &t, &with_box(vec![second]));
-    assert_refused_write("the box twice", &t, &with_box(vec![box_host()]));
+    assert_refused_write("a second agentbox", &t, &with_legacy_box(vec![second]));
+    assert_refused_write(
+        "the box twice",
+        &t,
+        &with_legacy_box(vec![legacy_box_host()]),
+    );
 }
 
 #[test]
 fn an_agentbox_record_of_another_project_is_refused() {
+    // R2c.
     let t = TempHome::new();
-    let mut b = box_host();
+    let mut b = legacy_box_host();
     b.project = "agentspace".to_string();
     assert_refused_write("agentbox for agentspace", &t, &hosts(vec![b]));
 }
 
 #[test]
+fn an_agentbox_record_of_another_platform_is_refused() {
+    // R2c.
+    let t = TempHome::new();
+    let mut b = legacy_box_host();
+    b.platform = Some("windows/amd64".to_string());
+    assert_refused_write("agentbox for windows/amd64", &t, &hosts(vec![b]));
+}
+
+#[test]
 fn a_bad_instance_id_is_refused() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     for id in [
         "i-0123",
         "I-1234abcd",
@@ -383,14 +414,14 @@ fn a_bad_instance_id_is_refused() {
     ] {
         let mut r = record("agentspace", HostState::Ready);
         r.instance_id = Some(id.to_string());
-        assert_refused_write(&format!("instance id {id:?}"), &t, &with_box(vec![r]));
+        assert_refused_write(&format!("instance id {id:?}"), &t, &with_swimcoach(vec![r]));
     }
 }
 
 #[test]
 fn a_bad_time_is_refused() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     for at in [
         "2026-02-30T00:00:00Z",
         "2026-11-20T23:59:60Z",
@@ -401,14 +432,14 @@ fn a_bad_time_is_refused() {
     ] {
         let mut r = record("agentspace", HostState::Creating);
         r.last_attempt_at = Some(at.to_string());
-        assert_refused_write(&format!("time {at:?}"), &t, &with_box(vec![r]));
+        assert_refused_write(&format!("time {at:?}"), &t, &with_swimcoach(vec![r]));
     }
 }
 
 #[test]
 fn a_bad_project_or_stack_is_refused() {
     let t = TempHome::new();
-    write_new(&t, &seed()).unwrap();
+    write_new(&t, &swimcoach_only()).unwrap();
     let too_long = "a".repeat(33);
     for project in [
         "",
@@ -422,7 +453,11 @@ fn a_bad_project_or_stack_is_refused() {
         let mut r = record("agentspace", HostState::Ready);
         r.project = project.to_string();
         r.stack = format!("agentspace-host-{project}");
-        assert_refused_write(&format!("project {project:?}"), &t, &with_box(vec![r]));
+        assert_refused_write(
+            &format!("project {project:?}"),
+            &t,
+            &with_swimcoach(vec![r]),
+        );
     }
     for stack in [
         "",
@@ -433,7 +468,7 @@ fn a_bad_project_or_stack_is_refused() {
     ] {
         let mut r = record("agentspace", HostState::Ready);
         r.stack = stack.to_string();
-        assert_refused_write(&format!("stack {stack:?}"), &t, &with_box(vec![r]));
+        assert_refused_write(&format!("stack {stack:?}"), &t, &with_swimcoach(vec![r]));
     }
 }
 
@@ -441,7 +476,7 @@ fn a_bad_project_or_stack_is_refused() {
 fn the_longest_project_is_written() {
     let t = TempHome::new();
     let p = "a".repeat(32);
-    write_new(&t, &with_box(vec![record(&p, HostState::Creating)])).unwrap();
+    write_new(&t, &with_swimcoach(vec![record(&p, HostState::Creating)])).unwrap();
     assert_eq!(read(t.path()).unwrap().hosts[1].project, p);
 }
 
@@ -450,7 +485,7 @@ fn a_refused_first_write_creates_no_registry() {
     let t = TempHome::new();
     let mut r = record("agentspace", HostState::Ready);
     r.instance_id = Some("bad".to_string());
-    assert_refused_write("first write", &t, &with_box(vec![r]));
+    assert_refused_write("first write", &t, &with_swimcoach(vec![r]));
     assert!(!t.hosts_json().exists());
 }
 
@@ -461,7 +496,8 @@ fn a_folder_at_the_registrys_path_makes_a_write_fail_and_changes_nothing() {
     let t = TempHome::new();
     std::fs::create_dir_all(t.hosts_json()).unwrap();
     let guard = lock(t.path()).unwrap();
-    let e = write(t.path(), &seed(), &guard).expect_err("A folder cannot be replaced by a file");
+    let e = write(t.path(), &swimcoach_only(), &guard)
+        .expect_err("A folder cannot be replaced by a file");
     assert!(is_write_failure(&e), "{e:?}");
     assert_message(&e, t.path());
     assert!(t.hosts_json().is_dir());
@@ -484,7 +520,7 @@ fn a_file_where_the_agentspace_folder_belongs_makes_a_write_fail() {
     std::fs::write(t.state(), b"x").unwrap();
     let e = match lock(t.path()) {
         Err(e) => e,
-        Ok(guard) => write(t.path(), &seed(), &guard).expect_err("A write must fail"),
+        Ok(guard) => write(t.path(), &swimcoach_only(), &guard).expect_err("A write must fail"),
     };
     assert_message(&e, t.path());
     assert!(t.state().is_file(), "The file is left as it was");
@@ -497,7 +533,9 @@ fn a_file_where_the_home_folder_belongs_makes_a_write_fail() {
     std::fs::write(&home_as_file, b"x").unwrap();
     let e = match lock(&home_as_file) {
         Err(e) => e,
-        Ok(guard) => write(&home_as_file, &seed(), &guard).expect_err("A write must fail"),
+        Ok(guard) => {
+            write(&home_as_file, &swimcoach_only(), &guard).expect_err("A write must fail")
+        }
     };
     assert_message(&e, t.path());
     assert!(home_as_file.is_file());

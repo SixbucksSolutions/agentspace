@@ -55,7 +55,7 @@ fn assert_refused(rig: &Rig, args: &[&str], arg: &str) {
 fn grow_given_a_gib_of_zero_or_less_is_refused_and_makes_no_aws_call() {
     for gib in REFUSED {
         let rig = rig_with_a_box();
-        assert_refused(&rig, &["grow", "-GiB", gib], gib);
+        assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", gib], gib);
     }
 }
 
@@ -68,7 +68,7 @@ fn the_refusal_names_the_value_as_given_whatever_the_parameter_s_case() {
         ("-gIb", "-0"),
     ] {
         let rig = rig_with_a_box();
-        assert_refused(&rig, &["grow", name, gib], gib);
+        assert_refused(&rig, &["grow", "-Host", "swimcoach", name, gib], gib);
     }
     let rig = rig_with_a_box();
     assert_refused(&rig, &["GROW", "-GiB", "0"], "0");
@@ -79,8 +79,9 @@ fn the_refusal_names_the_value_as_given_whatever_the_parameter_s_case() {
 #[test]
 fn nothing_is_read_made_or_written_before_the_refusal() {
     // No registry exists: nothing is read for it, so nothing is created.
-    let rig = Rig::standard();
-    assert_refused(&rig, &["grow", "-GiB", "0"], "0");
+    let rig = Rig::bare();
+    rig.standard_answers();
+    assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", "0"], "0");
     assert!(
         rig.tree(&rig.profile).is_empty(),
         "nothing is written in the home: {:?}",
@@ -96,7 +97,7 @@ fn nothing_is_read_made_or_written_before_the_refusal() {
     let rig = rig_with_a_box();
     let before = rig.hosts_bytes();
     let tree = rig.tree(&rig.profile);
-    assert_refused(&rig, &["grow", "-GiB", "-1"], "-1");
+    assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", "-1"], "-1");
     assert_eq!(rig.hosts_bytes(), before);
     assert_eq!(rig.tree(&rig.profile), tree);
 }
@@ -107,7 +108,7 @@ fn the_refusal_is_found_before_the_host_registry_is_read() {
     // refusal comes first. And `-Host nobody` would fail with the project's missing host.
     let rig = Rig::standard();
     rig.write_hosts_bytes(b"{ this is not json");
-    assert_refused(&rig, &["grow", "-GiB", "0"], "0");
+    assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", "0"], "0");
     assert_eq!(
         rig.hosts_bytes().as_deref(),
         Some(&b"{ this is not json"[..])
@@ -141,9 +142,15 @@ fn the_refusal_needs_neither_the_home_nor_the_system_folder() {
     // refusal). Nothing is started, so the missing variables are never reached.
     let rig = rig_with_a_box();
     for name in ["USERPROFILE", "SystemRoot"] {
-        let out = rig.op(&["grow", "-GiB", "0"]).env_remove(name).run();
+        let out = rig
+            .op(&["grow", "-Host", "swimcoach", "-GiB", "0"])
+            .env_remove(name)
+            .run();
         rig::assert_fails_with(&out, &cli::gib_not_positive("0"), name);
-        let out = rig.op(&["grow", "-GiB", "-1"]).env(name, "").run();
+        let out = rig
+            .op(&["grow", "-Host", "swimcoach", "-GiB", "-1"])
+            .env(name, "")
+            .run();
         rig::assert_fails_with(&out, &cli::gib_not_positive("-1"), name);
     }
     assert!(rig.calls().is_empty());
@@ -152,7 +159,7 @@ fn the_refusal_needs_neither_the_home_nor_the_system_folder() {
 #[test]
 fn quiet_does_not_hide_the_refusal() {
     let rig = rig_with_a_box();
-    let out = rig.run(&["grow", "-GiB", "0", "-Quiet"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "0", "-Quiet"]);
     rig::assert_fails_with(&out, &cli::gib_not_positive("0"), "-Quiet");
     let out = rig.run(&["-Quiet", "grow", "-GiB", "-1"]);
     rig::assert_fails_with(&out, &cli::gib_not_positive("-1"), "-Quiet first");
@@ -165,10 +172,21 @@ fn the_refusal_comes_after_every_other_check_and_before_the_home() {
     // five host checks, then `grow`'s `-GiB` check.
     let rig = rig_with_a_box();
     let cases: [(&[&str], &str); 8] = [
-        (&["grow", "-Alias", "x", "-GiB", "0"], cli::ALIAS_APPLIES),
+        (
+            &["grow", "-Host", "swimcoach", "-Alias", "x", "-GiB", "0"],
+            cli::ALIAS_APPLIES,
+        ),
         (&["grow", "-All", "-GiB", "0"], cli::ALL_APPLIES),
         (
-            &["grow", "-InstanceType", "m9g.xlarge", "-GiB", "0"],
+            &[
+                "grow",
+                "-Host",
+                "swimcoach",
+                "-InstanceType",
+                "m9g.xlarge",
+                "-GiB",
+                "0",
+            ],
             cli::INSTANCE_TYPE_APPLIES,
         ),
         (
@@ -184,11 +202,11 @@ fn the_refusal_comes_after_every_other_check_and_before_the_home() {
             "agentspace: -Quiet is given more than once.",
         ),
         (
-            &["grow", "-GiB", "0", "-x"],
+            &["grow", "-Host", "swimcoach", "-GiB", "0", "-x"],
             "agentspace: Unknown parameter '-x'.",
         ),
         (
-            &["grow", "-GiB", "0", "extra"],
+            &["grow", "-Host", "swimcoach", "-GiB", "0", "extra"],
             "agentspace: Unexpected argument 'extra'.",
         ),
     ];
@@ -198,7 +216,7 @@ fn the_refusal_comes_after_every_other_check_and_before_the_home() {
         assert!(rig.calls().is_empty(), "{args:?}");
     }
     // The form of the value comes first: it is read with the arguments.
-    let out = rig.run(&["grow", "-GiB", "abc"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "abc"]);
     rig::assert_fails_with(&out, &cli::not_a_number("abc"), "a value that is no number");
     // Help wins over the refusal.
     let out = rig.run(&["grow", "-GiB", "0", "-h"]);
@@ -214,12 +232,12 @@ fn only_grow_refuses_a_gib_of_zero_or_less() {
     // these reaches its command and makes its calls.
     let rig = rig_with_a_box();
     rig.instance("stopped");
-    let out = rig.run(&["status", "-GiB", "0"]);
+    let out = rig.run(&["status", "-Host", "swimcoach", "-GiB", "0"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys()[0], "ec2-describe-instances");
 
     let rig = rig_with_a_box();
-    let out = rig.run(&["down", "-GiB", "-5"]);
+    let out = rig.run(&["down", "-Host", "swimcoach", "-GiB", "-5"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys(), ["ec2-stop-instances"]);
 
@@ -233,7 +251,7 @@ fn only_grow_refuses_a_gib_of_zero_or_less() {
 fn a_gib_of_one_is_not_refused_and_asks_ec2_for_the_size_plus_one() {
     let rig = rig_with_a_box();
     rig.instance("stopped");
-    let out = rig.run(&["grow", "-GiB", "1"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "1"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.calls_of("ec2-modify-volume")[0].args,
@@ -245,7 +263,7 @@ fn a_gib_of_one_is_not_refused_and_asks_ec2_for_the_size_plus_one() {
 fn the_default_of_two_passes() {
     let rig = rig_with_a_box();
     rig.instance("stopped");
-    let out = rig.run(&["grow"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         rig.calls_of("ec2-modify-volume")[0].args,

@@ -202,6 +202,12 @@ try {
 
     # ---- The alias file ------------------------------------------------------------------------------
     Reset-CcSshDir $lab
+    # The box's block (HostKeyAlias agentspace, no UserKnownHostsFile) is the legacy record's: swimcoach's ordinary record
+    # has an ordinary host's (D128; test-unmet-host-alias-bytes.ps1's C3 shows it). So the registry holds the legacy record
+    # of the box, which only a registry written before v1.0-T04 holds.
+    $legacyDir = Join-Path $lab.UserProfile '.agentspace'
+    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $legacyDir) | Out-Null
+    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $legacyDir 'hosts.json')), $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n"))
     $r = New-CcReadyLease $lab 'SwimCoach'
     $d = $r.Doc
     $id = if ($d) { [string]$d['id'] } else { '00000000-0000-4000-8000-000000000000' }

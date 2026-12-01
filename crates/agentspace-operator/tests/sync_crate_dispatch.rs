@@ -105,7 +105,7 @@ fn bootstrap_of_the_box_starts_it_and_runs_one_ssh_over_the_boxs_alias() {
 #[test]
 fn bootstrap_with_quiet_prints_none_of_its_progress() {
     let rig = two_hosts();
-    let out = rig.run(&["bootstrap", "-Quiet"]);
+    let out = rig.run(&["bootstrap", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), "");
     assert_eq!(rig.calls_of("ssh").len(), 1);

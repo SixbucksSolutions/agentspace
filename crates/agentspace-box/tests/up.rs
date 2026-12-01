@@ -15,7 +15,7 @@ const INFO: &str = "ssm describe-instance-information";
 const SEND: &str = "ssm send-command";
 const POLL: &str = "ssm get-command-invocation";
 
-const NO_OUTPUT: &str = "agentspace: Stack 'agentbox' has no InstanceId output.";
+const NO_OUTPUT: &str = "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.";
 const COULD_NOT_REACH: &str = "agentspace: Could not reach the host. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.";
 
 fn cache_json(id: &str) -> Vec<u8> {
@@ -23,9 +23,11 @@ fn cache_json(id: &str) -> Vec<u8> {
 }
 
 fn stack_with_id(id: &str) -> Result<Value, AwsError> {
-    Ok(json!({"Stacks":[{"StackName":"agentbox","Outputs":[
-        {"OutputKey":"InstanceId","OutputValue":id}
-    ]}]}))
+    Ok(
+        json!({"Stacks":[{"StackName":"agentspace-host-swimcoach","Outputs":[
+            {"OutputKey":"InstanceId","OutputValue":id}
+        ]}]}),
+    )
 }
 
 fn cache_events(sim: &Sim) -> usize {
@@ -119,7 +121,7 @@ fn a_cache_that_counts_as_missing_is_rebuilt_from_the_stack_and_written_before_t
             let stacks = &sim.calls_of(STACKS)[0];
             assert_eq!(
                 stacks.text(),
-                "cloudformation describe-stacks --stack-name agentbox"
+                "cloudformation describe-stacks --stack-name agentspace-host-swimcoach"
             );
             assert_eq!(stacks.output, Output::Json);
         });
@@ -153,8 +155,8 @@ fn a_cache_that_cannot_be_opened_fails_with_fa16s_message_and_asks_nothing() {
 #[test]
 fn a_stack_with_no_instance_id_output_fails_writes_no_cache_and_asks_nothing_of_the_box() {
     let answers = [
-        Ok(json!({"Stacks":[{"StackName":"agentbox","Outputs":[]}]})),
-        Ok(json!({"Stacks":[{"StackName":"agentbox"}]})),
+        Ok(json!({"Stacks":[{"StackName":"agentspace-host-swimcoach","Outputs":[]}]})),
+        Ok(json!({"Stacks":[{"StackName":"agentspace-host-swimcoach"}]})),
         Ok(json!({"Stacks":[]})),
         Ok(json!({})),
         Ok(json!({"Stacks":[{"Outputs":[{"OutputKey":"InstanceId","OutputValue":""}]}]})),
@@ -181,7 +183,7 @@ fn a_stack_with_no_instance_id_output_fails_writes_no_cache_and_asks_nothing_of_
 fn a_describe_stacks_that_fails_fails_under_aws_failures_and_writes_no_cache() {
     for error in [
         AwsError::SignIn,
-        AwsError::Failed("Stack with id agentbox does not exist".to_string()),
+        AwsError::Failed("Stack with id agentspace-host-swimcoach does not exist".to_string()),
         AwsError::CannotRun(
             "agentspace: AGENTSPACE_AWS_CMD names x, which cannot be run.".to_string(),
         ),

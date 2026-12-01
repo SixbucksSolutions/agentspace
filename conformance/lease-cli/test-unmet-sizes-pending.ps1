@@ -25,8 +25,8 @@
 #   Z14  While the project has a pending lease of the EC2 driver at a size in SIZES, every new lease of it
 #        is pending (pin P2), the stand-in started by the 5-minute rule (pin P27); a pending record that
 #        a run would not place holds nothing (pin P20).
-#   Z15  With no hosts.json, the box's implied record has instance_type m9g.xlarge (pin P2c).
-#   Z16  The implied type is never written (pin P31).
+#   Z15  With no hosts.json, swimcoach has no host and no capacity at any size (D128, which ends the implied record).
+#   Z16  A create for a listed project writes a registry with its creating record alone, never a seed (D128).
 # `place_pending`'s placed, refused and left outcomes are not a lease CLI row: driver.md, "What no stand-in
 # for the lease CLI shows", gives them to the driver crate's tests and to the operator's cases of
 # E0.09-T04-S02.
@@ -534,31 +534,25 @@ Test-SqZ14Other -Label 'A stored pending record of the project at l with another
 Test-SqZ14Other -Label 'A stored pending record of the project at l with no driver, alone: create with the default size answers ready, starts nothing and leaves the pending record as it was' -Size 'l' -Driver ''
 
 # ---- Z15 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z15 ($where, pin P2c): With no hosts.json, a create for swimcoach with the default size answers ready with v0.06's alias bytes, starts nothing and leaves hosts.json absent" -Body {
-  param($lab)
-  $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
-  $run = Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
-  $p = Get-SqReadyDocProblems -Run $run -Project 'swimcoach' -Size 'm'
-  foreach ($x in (Get-SqStoredProblems -Lab $lab -Run $run -State 'ready' -Size 'm')) { $p.Add($x) }
-  foreach ($x in (Get-SqBoxAliasProblems -Lab $lab -Run $run)) { $p.Add($x) }
-  foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-  if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
-  return , $p
-}
-Use-PvLab -Name "Z15 ($where, pin P2c): With no hosts.json, a create for swimcoach with --size l answers pending and starts the stand-in once with exactly provision -Host swimcoach" -Body {
-  param($lab)
-  $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $run = Invoke-SqCreate -Lab $lab -Project 'swimcoach' -Size 'l' -StandIn $standIn
-  $p = Get-SqPendingDocProblems -Run $run -Project 'swimcoach' -Size 'l'
-  foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
-  foreach ($x in (Get-SqStoredProblems -Lab $lab -Run $run -State 'pending' -Size 'l')) { $p.Add($x) }
-  foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'swimcoach')) { $p.Add($x) }
-  foreach ($x in (Get-SqNoTypeArgProblems -StandIn $standIn)) { $p.Add($x) }
-  return , $p
+# A missing file reads as a registry with no records (D128, which ends D45's seed and its implied type), so
+# swimcoach has no host and, with no entry in the project list, no capacity, at any size.
+foreach ($sizeCase in @(@('the default size', ''), @('--size l', 'l'))) {
+  $sizeWords = $sizeCase[0]
+  $sizeArg = $sizeCase[1]
+  Use-PvLab -Name "Z15 ($where, D128): With no hosts.json, a create for swimcoach with $sizeWords answers unsatisfiable with the one reason no_capacity, starts nothing, makes no lease folder and leaves hosts.json absent (plant R3-missing-file-is-empty)" -Body ({
+    param($lab)
+    $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+    $run = if ($sizeArg) { Invoke-SqCreate -Lab $lab -Project 'swimcoach' -Size $sizeArg -StandIn $standIn } else { Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn }
+    $p = Get-PvUnsatisfiableDocProblems -Run $run -Project 'swimcoach' -Codes @('no_capacity')
+    foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
+    foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
+    if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
+    return , $p
+  }.GetNewClosure())
 }
 
 # ---- Z16 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z16 ($where, pin P31; $starting, step 4): With no hosts.json and a projects.json listing the project, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates with the box's record first, with no instance_type, beside the project's new creating record; then a create for swimcoach with the default size answers pending by row 2, makes no lease folder or alias file, starts the stand-in once more with exactly provision -Host swimcoach, and leaves the box's record ready with no instance_type" -Body {
+Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no record of the box; then a create for swimcoach with the default size answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
   param($lab)
   Set-PvProjects -Lab $lab -Names @($script:SqProject)
   $first = New-PvStandIn -Lab $lab -Name 'run1'
@@ -575,28 +569,38 @@ Use-PvLab -Name "Z16 ($where, pin P31; $starting, step 4): With no hosts.json an
   else {
     $t1 = [string]$rec['last_attempt_at']
     if (-not (Test-PvTimeBetween -Time $t1 -Before $before -After $after)) { $p.Add('First create:last_attempt_at is not within the command''s run') }
-    $want = New-PvHostsText -Records @((New-PvHostRecord -Project $script:SqProject -State 'creating' -LastAttemptAt $t1))
+    $want = New-PvHostsText -NoBox -Records @((New-PvHostRecord -Project $script:SqProject -State 'creating' -LastAttemptAt $t1))
     foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add("First create:$x") }
   }
-  $box = Get-PvHostRecord $lab 'swimcoach'
-  if ($null -eq $box) { $p.Add('First create:hosts.json holds no record for the box') }
-  elseif ($box['stack'] -cne 'agentbox' -or $box['state'] -cne 'ready' -or $box.ContainsKey('instance_type')) { $p.Add('First create:the box''s record is not the seed''s, with no instance_type') }
-  $before = Get-CcNowSecond
+  if ($null -ne (Get-PvHostRecord $lab 'swimcoach')) { $p.Add('First create:hosts.json holds a record for swimcoach, which only a person''s provision adds') }
+  $hostsBefore = [IO.File]::ReadAllBytes((Get-PvHostsPath $lab))
   $swim = Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $second
-  $after = Get-CcNowSecond
-  foreach ($x in (Get-SqPendingDocProblems -Run $swim -Project 'swimcoach' -Size 'm')) { $p.Add("swimcoach create: $x") }
-  foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
-  foreach ($x in (Get-PvStartedOnceProblems -StandIn $second -Project 'swimcoach')) { $p.Add("swimcoach create: $x") }
-  foreach ($x in (Get-SqNoTypeArgProblems -StandIn $second)) { $p.Add("swimcoach create: $x") }
+  foreach ($x in (Get-PvUnsatisfiableDocProblems -Run $swim -Project 'swimcoach' -Codes @('no_capacity'))) { $p.Add("swimcoach create: $x") }
+  foreach ($x in (Get-PvNoStartProblems -StandIn $second)) { $p.Add("swimcoach create: $x") }
   foreach ($x in (Get-PvStartedOnceProblems -StandIn $first -Project $script:SqProject)) { $p.Add("The first stand-in: $x") }
-  $box = Get-PvHostRecord $lab 'swimcoach'
-  if ($null -eq $box) { $p.Add('swimcoach create: hosts.json holds no record for the box') }
+  if ([Convert]::ToBase64String($hostsBefore) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes((Get-PvHostsPath $lab)))) { $p.Add('swimcoach create: hosts.json was changed') }
+  return , $p
+}
+
+# ---- Z17 ----------------------------------------------------------------------------------------------
+# swimcoach is an ordinary project (D128): once its entry is in the project list, a create for it answers pending and
+# starts the provision run, and the record a writer adds for its linux/arm64 host has the ordinary stack, never `agentbox`.
+Use-PvLab -Name "Z17 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing swimcoach, a create for swimcoach with the default size answers pending and starts the stand-in once with exactly provision -Host swimcoach, leaving a hosts.json that validates and holds swimcoach's new creating record alone, whose stack is agentspace-host-swimcoach (plant R4-swimcoach-stack)" -Body {
+  param($lab)
+  Set-PvProjects -Lab $lab -Names @('swimcoach')
+  $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  $run = Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
+  $p = Get-SqPendingDocProblems -Run $run -Project 'swimcoach' -Size 'm'
+  foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project 'swimcoach')) { $p.Add($x) }
+  foreach ($x in (Get-PvHostsFileProblems -Lab $lab)) { $p.Add($x) }
+  $rec = Get-PvHostRecord $lab 'swimcoach'
+  if ($null -eq $rec) { $p.Add('hosts.json holds no record for swimcoach') }
   else {
-    $t2 = [string]$box['last_attempt_at']
-    if (-not (Test-PvTimeBetween -Time $t2 -Before $before -After $after)) { $p.Add('swimcoach create: the box''s last_attempt_at is not within the command''s run') }
-    $want = New-PvHostsText -NoBox -Records @((New-PvHostRecord -Project 'swimcoach' -State 'ready' -Stack 'agentbox' -LastAttemptAt $t2), (New-PvHostRecord -Project $script:SqProject -State 'creating' -LastAttemptAt $t1))
-    foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add("swimcoach create: $x") }
+    if ($rec['stack'] -cne 'agentspace-host-swimcoach') { $p.Add('The record''s stack is not agentspace-host-swimcoach') }
+    if ($rec['state'] -cne 'creating') { $p.Add('The record''s state is not creating') }
   }
+  $text = [IO.File]::ReadAllText((Get-PvHostsPath $lab))
+  if ($text.Contains('agentbox')) { $p.Add('hosts.json names the agentbox stack') }
   return , $p
 }
 

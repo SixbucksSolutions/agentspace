@@ -239,7 +239,7 @@ fn every_call_but_deploy_and_the_stopped_wait_passes_output_json() {
         (
             "cloudformation",
             "deploy",
-            &["--stack-name", "agentbox"],
+            &["--stack-name", "agentspace-host-swimcoach"],
             false,
         ),
         (

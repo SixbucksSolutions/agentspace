@@ -298,7 +298,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
     let ssh = root.join("ssh-stub");
     std::fs::write(&ssh, b"stub").unwrap();
     let leases = serde_json::json!({"version": 0, "leases": [{
-        "id": LEASE, "project": "demo", "state": "ready", "platform": "linux/arm64",
+        "id": LEASE, "project": "swimcoach", "state": "ready", "platform": "linux/arm64",
         "profile": "agent-linux", "size": "m", "ttl_seconds": 3600,
         "created_at": "2026-11-19T10:00:00Z", "driver": "ec2",
         "expires_at": "2036-11-19T10:00:00Z",
@@ -319,6 +319,14 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         std::fs::write(
             home.join(".agentspace").join("hosts.json"),
             r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#,
+        )
+        .unwrap();
+    } else {
+        // The legacy box's record alone, so the swimcoach lease is on the box (D128).
+        std::fs::create_dir_all(home.join(".agentspace")).unwrap();
+        std::fs::write(
+            home.join(".agentspace").join("hosts.json"),
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
         )
         .unwrap();
     }

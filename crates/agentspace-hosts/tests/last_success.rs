@@ -32,9 +32,7 @@ const SAMPLE_NULL: &str =
 /// Four records of every shape the setter MUST leave alone, in the member table's order: the box
 /// with a success; a ready host whose success is at its attempt's second; a creating host with an
 /// attempt and no success; a failed host with a type, an attempt and no success.
-const FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\",\"last_success_at\":\"2026-11-24T18:41:07Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
-
-const SEED_BYTES: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
+const FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\",\"last_success_at\":\"2026-11-24T18:41:07Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
 
 fn put_file() -> TempHome {
     let t = TempHome::new();
@@ -178,7 +176,7 @@ fn a_success_before_the_attempt_is_read_as_stored_and_never_repaired() {
 
 #[test]
 fn a_reader_does_not_depend_on_member_order_for_the_success() {
-    let doc = "{\"hosts\":[{\"last_success_at\":\"2026-11-24T19:30:00Z\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"instance_id\":\"i-1234567890abcdef0\",\"state\":\"ready\",\"stack\":\"agentbox\",\"project\":\"swimcoach\"}],\"version\":0}";
+    let doc = "{\"hosts\":[{\"last_success_at\":\"2026-11-24T19:30:00Z\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"instance_id\":\"i-1234567890abcdef0\",\"state\":\"ready\",\"stack\":\"agentspace-host-swimcoach\",\"project\":\"swimcoach\"}],\"version\":0}";
     let h = read_text(doc).unwrap();
     assert_eq!(
         h.hosts[0],
@@ -186,7 +184,7 @@ fn a_reader_does_not_depend_on_member_order_for_the_success() {
             instance_id: Some("i-1234567890abcdef0".to_string()),
             last_attempt_at: Some("2026-11-24T19:05:42Z".to_string()),
             last_success_at: Some("2026-11-24T19:30:00Z".to_string()),
-            ..box_host()
+            ..swimcoach_host()
         }
     );
 }
@@ -287,7 +285,7 @@ fn a_file_with_successes_is_written_back_byte_for_byte() {
 #[test]
 fn the_member_is_written_last_whatever_order_a_record_was_built_in() {
     let t = TempHome::new();
-    let h = with_box(vec![Host {
+    let h = with_swimcoach(vec![Host {
         last_success_at: Some("2026-11-24T19:30:00Z".to_string()),
         instance_type: Some("m9g.large".to_string()),
         ..full_host(
@@ -314,7 +312,11 @@ fn the_member_is_written_last_whatever_order_a_record_was_built_in() {
 #[test]
 fn a_record_without_the_member_is_written_without_it() {
     let t = TempHome::new();
-    write_new(&t, &with_box(vec![host("agentspace", HostState::Ready)])).unwrap();
+    write_new(
+        &t,
+        &with_swimcoach(vec![host("agentspace", HostState::Ready)]),
+    )
+    .unwrap();
     assert!(!file_text(&t).contains("last_success_at"));
 }
 
@@ -452,26 +454,24 @@ fn it_changes_no_other_record_and_no_other_member_of_the_one_it_changes() {
 fn it_writes_a_loosely_written_file_back_compact_with_the_one_change() {
     let t = TempHome::new();
     t.put_hosts(
-        "\u{feff}{\n  \"version\": 0,\n  \"hosts\": [\n    {\"project\": \"swimcoach\", \"stack\": \"agentbox\", \"state\": \"ready\"},\r\n    {\"project\": \"agentspace\", \"stack\": \"agentspace-host-agentspace\", \"state\": \"ready\", \"last_attempt_at\": \"2026-11-24T19:05:42Z\"}\n  ]\n}\n",
+        "\u{feff}{\n  \"version\": 0,\n  \"hosts\": [\n    {\"project\": \"swimcoach\", \"stack\": \"agentspace-host-swimcoach\", \"state\": \"ready\"},\r\n    {\"project\": \"agentspace\", \"stack\": \"agentspace-host-agentspace\", \"state\": \"ready\", \"last_attempt_at\": \"2026-11-24T19:05:42Z\"}\n  ]\n}\n",
     );
     set_success(t.path(), "agentspace", "2026-11-24T19:30:00Z").unwrap();
     assert_eq!(
         file_text(&t),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:30:00Z\"}]}\n"
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"last_success_at\":\"2026-11-24T19:30:00Z\"}]}\n"
     );
 }
 
 #[test]
-fn it_works_in_a_home_whose_folder_already_exists_without_the_file() {
+fn it_writes_a_legacy_box_records_success_and_keeps_its_stack() {
+    // R2b: the record a registry written before v1.0-T04 holds is changed as any record is.
     let t = TempHome::new();
-    std::fs::create_dir_all(t.state()).unwrap();
+    t.put_hosts("{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n");
     set_success(t.path(), "swimcoach", "2026-11-24T19:30:00Z").unwrap();
     assert_eq!(
         file_text(&t),
-        SEED_BYTES.replace(
-            "\"state\":\"ready\"}",
-            "\"state\":\"ready\",\"last_success_at\":\"2026-11-24T19:30:00Z\"}"
-        )
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"last_success_at\":\"2026-11-24T19:30:00Z\"}]}\n"
     );
 }
 
@@ -549,10 +549,7 @@ fn it_refuses_a_project_with_no_record_when_there_is_no_file_too_and_creates_non
     let e = set_success(t.path(), "agentspace", "2026-11-24T19:30:00Z")
         .expect_err("A project with no record has no success to record");
     assert_message(&e, t.path());
-    assert!(
-        !t.hosts_json().exists(),
-        "A refusal writes no file, not even the seed's"
-    );
+    assert!(!t.hosts_json().exists(), "A refusal writes no file");
     assert_lock_is_free(&t);
 }
 
@@ -585,12 +582,12 @@ fn it_refuses_a_file_that_is_not_valid_and_repairs_nothing() {
             "\"last_success_at\":\"2026-11-24T18:41:07Z\"",
             "\"last_success_at\":null",
         ),
-        "{\"version\":0,\"hosts\":[]}".to_string(),
+        "{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}".to_string(),
     ] {
         let t = TempHome::new();
         t.put_hosts(&bytes);
         let e = set_success(t.path(), "agentspace", "2026-11-24T19:30:00Z")
-            .expect_err("A file that is not valid is an error, never the seed");
+            .expect_err("A file that is not valid is an error, never no records");
         assert!(is_file_problem(&e), "{e:?}");
         assert_message(&e, t.path());
         assert_eq!(
@@ -629,22 +626,29 @@ fn a_folder_at_the_locks_path_fails_at_once_and_is_never_reported_busy() {
     assert_eq!(t.hosts_bytes(), FILE.as_bytes());
 }
 
-// --- The setter: no file, the seed's record ---------------------------------------------------
+// --- The setter: no file, no records (D128) --------------------------------------------------
 
 #[test]
-fn with_no_file_the_boxs_success_is_written_on_the_seed_record_and_never_an_implied_type() {
-    // state.md, "The seed": a writer that finds no file starts from the seed document, whose
-    // record has no `instance_type`; the implied `m9g.xlarge` is never written. (N1: the setter
-    // follows `set_instance_type`'s way with no file, as D81 says it does under the lock.)
+fn with_no_file_swimcoach_has_no_record_and_its_success_is_refused_and_writes_nothing() {
+    // R3: a missing file reads as no records, so the setter finds none for swimcoach and, as with
+    // any project with no record, writes nothing (N1: it follows `set_instance_type`'s way).
     let t = TempHome::new();
-    set_success(t.path(), "swimcoach", "2026-11-24T19:30:00Z").unwrap();
-    let text = file_text(&t);
-    assert_eq!(
-        text,
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"last_success_at\":\"2026-11-24T19:30:00Z\"}]}\n"
+    let e = set_success(t.path(), "swimcoach", "2026-11-24T19:30:00Z")
+        .expect_err("A missing file holds no record for swimcoach");
+    assert!(
+        matches!(
+            e,
+            HostsError::Unwritable(agentspace_hosts::Failure::NoSuchRecord)
+        ),
+        "{e:?}"
     );
-    assert!(!text.contains("instance_type"));
-    assert_nothing_left_over(&t);
+    assert!(!t.hosts_json().exists(), "No file is made");
+    std::fs::create_dir_all(t.state()).unwrap();
+    set_success(t.path(), "swimcoach", "2026-11-24T19:30:00Z").expect_err("No record");
+    assert!(
+        !t.hosts_json().exists(),
+        "No file is made in a folder that exists either"
+    );
 }
 
 // --- Under hosts.lock -------------------------------------------------------------------------
@@ -779,7 +783,7 @@ fn setters_of_different_records_at_once_all_land_and_so_do_other_setters() {
     }
     {
         let guard = lock(t.path()).unwrap();
-        write(t.path(), &with_box(records), &guard).unwrap();
+        write(t.path(), &with_swimcoach(records), &guard).unwrap();
     }
     let mut threads = Vec::new();
     for i in 0..8 {

@@ -1,0 +1,13 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 908e691..b581112 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -501,7 +501,7 @@ function Invoke-Retirement {
+     }
+     $hostPart = "Done. Host records before: $($records.Count). Host records after: $($afterRecords.Count). The agentbox record was removed: yes."
+     if ($adding) {
+-      Write-Output "$hostPart Project entries before: $($entries.Count). Project entries after: $($afterEntries.Count). swimcoach approved for linux/arm64 on 2026-11-30: yes. Saved copies: hosts.json.before-box, projects.json.before-box."
++      Write-Output "$hostPart Project $($entries[0].Name) entries before: $($entries.Count). Project entries after: $($afterEntries.Count). swimcoach approved for linux/arm64 on 2026-11-30: yes. Saved copies: hosts.json.before-box, projects.json.before-box."
+     }
+     else {
+       Write-Output "$hostPart Project entries: $($entries.Count), unchanged; a swimcoach entry was already there. Saved copy: hosts.json.before-box."

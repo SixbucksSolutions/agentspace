@@ -1,15 +1,16 @@
-//! Reading the host registry (docs/state.md, The host registry): every form the file takes, the
-//! seed, the tolerant read, and every file that is not valid.
+//! Reading the host registry (docs/state.md, The host registry): every form the file takes, a
+//! missing file, the tolerant read, and every file that is not valid.
 
 mod common;
 
-use agentspace_hosts::{BOX_PROJECT, BOX_STACK, Host, HostState, Hosts, read};
+use agentspace_hosts::{BOX_STACK, Host, HostState, Hosts, read};
 use common::*;
 
 const SAMPLE_FULL: &str = include_str!("../../../schemas/state/samples/hosts.state.full.json");
 const SAMPLE_CREATING_AND_FAILED: &str =
     include_str!("../../../schemas/state/samples/hosts.state.creating-and-failed.json");
-const SAMPLE_SEED: &str = include_str!("../../../schemas/state/samples/hosts.state.seed.json");
+const SAMPLE_LEGACY: &str =
+    include_str!("../../../schemas/state/samples/hosts.state.legacy-box.json");
 
 const INVALID_SAMPLES: &[(&str, &str)] = &[
     (
@@ -94,30 +95,17 @@ fn assert_refused(label: &str, bytes: impl AsRef<[u8]>) {
     );
 }
 
-// --- The seed ---------------------------------------------------------------------------------
+// --- A missing file reads as no records (D128) -------------------------------------------------
 
 #[test]
-fn a_missing_file_reads_as_the_boxs_record_alone() {
+fn a_missing_file_reads_as_a_registry_with_no_records() {
+    // R3: D128 ends D45's seed; no box record, and no record of swimcoach, is made up.
     let t = TempHome::new();
-    let h = read(t.path()).expect("A missing file is the seed");
-    assert_eq!(h.hosts.len(), 1);
-    let b = &h.hosts[0];
-    assert_eq!(b.project, "swimcoach");
-    assert_eq!(b.stack, "agentbox");
-    assert_eq!(b.state, HostState::Ready);
-    assert_eq!(b.instance_id, None);
-    assert_eq!(b.last_attempt_at, None);
-    // `read` is the read a change starts from: the seed document's record has no type (pin P31).
-    assert_eq!(b.instance_type, None);
-}
-
-#[test]
-fn the_seed_is_the_pinned_names() {
-    let t = TempHome::new();
-    let h = read(t.path()).unwrap();
-    assert_eq!(h.hosts[0].project, BOX_PROJECT);
-    assert_eq!(h.hosts[0].stack, BOX_STACK);
-    assert_eq!(h, seed());
+    let h = read(t.path()).expect("A missing file is a registry with no records");
+    assert_eq!(h.hosts.len(), 0);
+    assert_eq!(h, empty());
+    assert!(agentspace_hosts::host_for(&h, "swimcoach").is_none());
+    assert!(agentspace_hosts::target_for(&h, "swimcoach").is_none());
 }
 
 #[test]
@@ -135,20 +123,30 @@ fn reading_a_missing_file_writes_nothing_at_all() {
 fn a_missing_agentspace_folder_is_a_missing_file_not_an_error() {
     let t = TempHome::new();
     assert!(!t.state().exists());
-    assert_eq!(read(t.path()).unwrap(), seed());
+    assert_eq!(read(t.path()).unwrap(), empty());
 }
 
 #[test]
-fn an_existing_agentspace_folder_without_the_file_reads_the_seed_too() {
+fn an_existing_agentspace_folder_without_the_file_reads_no_records_too() {
     let t = TempHome::new();
     std::fs::create_dir_all(t.state()).unwrap();
-    assert_eq!(read(t.path()).unwrap(), seed());
+    assert_eq!(read(t.path()).unwrap(), empty());
     assert!(!t.hosts_json().exists(), "Reading never creates the file");
 }
 
 #[test]
-fn the_seed_sample_reads_as_the_seed() {
-    assert_eq!(read_text(SAMPLE_SEED).unwrap(), seed());
+fn the_legacy_box_sample_still_reads_as_the_boxs_record_alone() {
+    // R2b: a registry written before v1.0-T04 holds swimcoach's `linux/arm64` record with the stack
+    // `agentbox`, and it is read as any record is, its stack being the one it names (D128).
+    let h = read_text(SAMPLE_LEGACY).unwrap();
+    assert_eq!(h, legacy_only());
+    assert_eq!(h.hosts.len(), 1);
+    assert_eq!(h.hosts[0].project, "swimcoach");
+    assert_eq!(h.hosts[0].stack, BOX_STACK);
+    assert_eq!(h.hosts[0].stack, "agentbox");
+    assert_eq!(h.hosts[0].state, HostState::Ready);
+    assert!(is_box(&h.hosts[0]));
+    assert_eq!(h.hosts[0].instance_type, None);
 }
 
 // --- Every form of a record -------------------------------------------------------------------
@@ -223,7 +221,7 @@ fn both_optional_members_present_are_read() {
 }
 
 #[test]
-fn the_boxs_record_may_carry_an_instance_id_and_a_time() {
+fn the_legacy_box_record_may_carry_an_instance_id_and_a_time() {
     let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-1234567890abcdef0\",\"last_attempt_at\":\"2026-11-20T18:30:00Z\"}]}";
     let h = read_text(doc).unwrap();
     assert!(is_box(&h.hosts[0]));
@@ -288,10 +286,10 @@ fn the_creating_and_failed_sample_is_read_in_order() {
 }
 
 #[test]
-fn the_boxs_record_need_not_be_first_to_be_valid_but_order_is_kept() {
+fn swimcoachs_record_need_not_be_first_to_be_valid_but_order_is_kept() {
     // Only a person's edit can reorder; a reader keeps the order it finds (state.md, hosts is
     // "in the order they were added").
-    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"},{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
+    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"},{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}";
     let h = read_text(doc).unwrap();
     assert_eq!(h.hosts[0].project, "agentspace");
     assert_eq!(h.hosts[1].project, "swimcoach");
@@ -299,7 +297,7 @@ fn the_boxs_record_need_not_be_first_to_be_valid_but_order_is_kept() {
 
 #[test]
 fn a_reader_does_not_depend_on_member_order() {
-    let doc = "{\"hosts\":[{\"state\":\"ready\",\"stack\":\"agentbox\",\"project\":\"swimcoach\"},{\"last_attempt_at\":\"2026-11-20T19:05:42Z\",\"instance_id\":\"i-1234567890abcdef0\",\"state\":\"ready\",\"stack\":\"agentspace-host-agentspace\",\"project\":\"agentspace\"}],\"version\":0}";
+    let doc = "{\"hosts\":[{\"state\":\"ready\",\"stack\":\"agentspace-host-swimcoach\",\"project\":\"swimcoach\"},{\"last_attempt_at\":\"2026-11-20T19:05:42Z\",\"instance_id\":\"i-1234567890abcdef0\",\"state\":\"ready\",\"stack\":\"agentspace-host-agentspace\",\"project\":\"agentspace\"}],\"version\":0}";
     let h = read_text(doc).unwrap();
     assert_eq!(h.hosts.len(), 2);
     assert_eq!(
@@ -340,31 +338,31 @@ fn an_unnormalized_project_name_is_refused() {
 #[test]
 fn a_leading_byte_order_mark_is_accepted() {
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
-    bytes.extend_from_slice(SAMPLE_SEED.as_bytes());
+    bytes.extend_from_slice(SAMPLE_LEGACY.as_bytes());
     assert_eq!(
         read_text(std::str::from_utf8(&bytes).unwrap()).unwrap(),
-        seed()
+        legacy_only()
     );
 }
 
 #[test]
 fn any_amount_of_json_whitespace_is_accepted() {
     let doc = " \r\n\t{ \"version\" :\t0 ,\r\n \"hosts\" : [ \r\n {\"project\": \"swimcoach\" , \"stack\":\"agentbox\",\n\"state\" : \"ready\"} ] }\r\n\r\n ";
-    assert_eq!(read_text(doc).unwrap(), seed());
+    assert_eq!(read_text(doc).unwrap(), legacy_only());
 }
 
 #[test]
 fn a_file_with_no_trailing_line_feed_is_accepted() {
-    assert_eq!(read_text(SAMPLE_SEED.trim_end()).unwrap(), seed());
+    assert_eq!(read_text(SAMPLE_LEGACY.trim_end()).unwrap(), legacy_only());
 }
 
 #[test]
 fn a_version_written_as_zero_point_zero_is_accepted() {
-    let doc = format!("{{\"version\":0.0,\"hosts\":[{BOX_RECORD}]}}");
-    assert_eq!(read_text(&doc).unwrap(), seed());
+    let doc = format!("{{\"version\":0.0,\"hosts\":[{SWIMCOACH_RECORD}]}}");
+    assert_eq!(read_text(&doc).unwrap(), swimcoach_only());
 }
 
-// --- A file that is not valid is an error, never the seed -------------------------------------
+// --- A file that is not valid is an error, never no records -----------------------------------
 
 #[test]
 fn every_invalid_sample_is_refused() {
@@ -374,9 +372,9 @@ fn every_invalid_sample_is_refused() {
 }
 
 #[test]
-fn a_file_that_is_not_valid_is_never_read_as_the_seed() {
-    // A host that is creating would be lost by a rebuild from the seed.
-    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"creating\",\"mystery\":1}]}";
+fn a_file_that_is_not_valid_is_never_read_as_no_records() {
+    // A host that is creating would be lost by a rebuild from no records.
+    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"creating\",\"mystery\":1}]}";
     assert_refused("extra member in a second record", doc);
 }
 
@@ -390,13 +388,13 @@ fn an_empty_file_is_not_valid() {
 fn text_that_is_not_json_is_not_valid() {
     assert_refused("words", "this is not json");
     assert_refused("cut off", "{\"version\":0,\"hosts\":[");
-    assert_refused("two documents", format!("{SAMPLE_SEED}{SAMPLE_SEED}"));
-    assert_refused("trailing words", format!("{SAMPLE_SEED}x"));
+    assert_refused("two documents", format!("{SAMPLE_LEGACY}{SAMPLE_LEGACY}"));
+    assert_refused("trailing words", format!("{SAMPLE_LEGACY}x"));
 }
 
 #[test]
 fn bytes_that_are_not_utf_8_are_not_valid() {
-    let mut bytes = SAMPLE_SEED.as_bytes().to_vec();
+    let mut bytes = SAMPLE_LEGACY.as_bytes().to_vec();
     // Put an invalid byte inside a string: 0xFF never occurs in UTF-8.
     let at = bytes.iter().position(|b| *b == b'w').unwrap();
     bytes[at] = 0xFF;
@@ -410,14 +408,14 @@ fn bytes_that_are_not_utf_8_are_not_valid() {
 #[test]
 fn a_version_other_than_the_integer_zero_is_not_valid() {
     for v in ["1", "-1", "\"0\"", "null", "true", "0.5", "[0]"] {
-        let doc = format!("{{\"version\":{v},\"hosts\":[{BOX_RECORD}]}}");
+        let doc = format!("{{\"version\":{v},\"hosts\":[{SWIMCOACH_RECORD}]}}");
         assert_refused(&format!("version {v}"), doc);
     }
 }
 
 #[test]
 fn a_missing_version_or_hosts_is_not_valid() {
-    assert_refused("no version", format!("{{\"hosts\":[{BOX_RECORD}]}}"));
+    assert_refused("no version", format!("{{\"hosts\":[{SWIMCOACH_RECORD}]}}"));
     assert_refused("no hosts", "{\"version\":0}");
 }
 
@@ -433,7 +431,7 @@ fn a_record_that_is_not_an_object_is_not_valid() {
     assert_refused("string record", "{\"version\":0,\"hosts\":[\"swimcoach\"]}");
     assert_refused(
         "null record",
-        format!("{{\"version\":0,\"hosts\":[{BOX_RECORD},null]}}"),
+        format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},null]}}"),
     );
 }
 
@@ -441,27 +439,27 @@ fn a_record_that_is_not_an_object_is_not_valid() {
 fn an_object_that_names_a_member_twice_is_not_valid_whichever_value_a_parser_keeps() {
     assert_refused(
         "version twice",
-        format!("{{\"version\":0,\"version\":0,\"hosts\":[{BOX_RECORD}]}}"),
+        format!("{{\"version\":0,\"version\":0,\"hosts\":[{SWIMCOACH_RECORD}]}}"),
     );
     assert_refused(
         "hosts twice",
-        format!("{{\"version\":0,\"hosts\":[{BOX_RECORD}],\"hosts\":[{BOX_RECORD}]}}"),
+        format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD}],\"hosts\":[{SWIMCOACH_RECORD}]}}"),
     );
     assert_refused(
         "state twice with the same value",
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"state\":\"ready\"}]}",
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"state\":\"ready\"}]}",
     );
     assert_refused(
         "state twice, the valid one last",
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"stopped\",\"state\":\"ready\"}]}",
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"stopped\",\"state\":\"ready\"}]}",
     );
     assert_refused(
         "state twice, the valid one first",
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"state\":\"stopped\"}]}",
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"state\":\"stopped\"}]}",
     );
     assert_refused(
         "instance_id twice",
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-1234abcd\",\"instance_id\":\"i-1234abcd\"}]}",
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-1234abcd\",\"instance_id\":\"i-1234abcd\"}]}",
     );
 }
 
@@ -469,7 +467,7 @@ fn an_object_that_names_a_member_twice_is_not_valid_whichever_value_a_parser_kee
 fn null_is_never_accepted_for_an_optional_member() {
     for member in ["instance_id", "last_attempt_at"] {
         let doc = format!(
-            "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"{member}\":null}}]}}"
+            "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"{member}\":null}}]}}"
         );
         assert_refused(member, doc);
     }
@@ -599,14 +597,14 @@ fn real_edge_times_are_accepted() {
 #[test]
 fn two_records_with_one_project_are_not_valid() {
     let doc = format!(
-        "{{\"version\":0,\"hosts\":[{BOX_RECORD},{{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}},{{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"creating\"}}]}}"
+        "{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},{{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}},{{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"creating\"}}]}}"
     );
     assert_refused("duplicate project", doc);
 }
 
 #[test]
 fn two_records_for_the_boxs_project_are_not_valid() {
-    let doc = format!("{{\"version\":0,\"hosts\":[{BOX_RECORD},{BOX_RECORD}]}}");
+    let doc = format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},{SWIMCOACH_RECORD}]}}");
     assert_refused("duplicate box", doc);
 }
 
@@ -636,30 +634,48 @@ fn a_stack_that_is_a_prefix_or_extension_of_the_projects_is_not_valid() {
 
 #[test]
 fn a_non_box_project_on_the_agentbox_stack_is_not_valid() {
-    // Exactly one record has the stack agentbox, and its project is swimcoach.
+    // R2c: a record with the stack agentbox is valid only as swimcoach's `linux/arm64` record.
     let doc = doc_with("{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}");
-    assert_refused("second agentbox record", doc);
+    assert_refused("an agentbox record of another project", doc);
+    let doc =
+        legacy_doc_with("{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}");
+    assert_refused("a second agentbox record, of another project", doc);
 }
 
 #[test]
-fn the_boxs_project_with_another_stack_is_not_valid() {
+fn swimcoach_on_a_host_stack_is_valid_and_is_no_box_record() {
+    // R2: swimcoach's ordinary record is a record like any other (D128).
     let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}";
-    assert_refused("swimcoach on a host stack and no box record", doc);
+    let h = read_text(doc).unwrap();
+    assert_eq!(h, swimcoach_only());
+    assert!(!is_box(&h.hosts[0]));
 }
 
 #[test]
-fn a_file_with_no_box_record_is_not_valid() {
-    assert_refused("no hosts at all", "{\"version\":0,\"hosts\":[]}");
-    assert_refused(
-        "only another host",
+fn a_file_with_no_box_record_is_valid() {
+    // R2: D128 ends the rule that a file holds exactly one agentbox record.
+    assert_eq!(read_text("{\"version\":0,\"hosts\":[]}").unwrap(), empty());
+    let h = read_text(
         "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}]}",
-    );
+    )
+    .unwrap();
+    assert_eq!(h.hosts.len(), 1);
+    assert!(!is_box(&h.hosts[0]));
 }
 
 #[test]
-fn the_only_agentbox_record_must_be_swimcoachs() {
+fn the_only_agentbox_record_must_be_swimcoachs_linux_arm64() {
+    // R2c.
     let doc = "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
     assert_refused("agentbox for another project", doc);
+    let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}";
+    assert_refused("agentbox for another platform", doc);
+}
+
+#[test]
+fn two_agentbox_records_are_two_records_of_one_key_and_are_not_valid() {
+    let doc = format!("{{\"version\":0,\"hosts\":[{LEGACY_BOX_RECORD},{LEGACY_BOX_RECORD}]}}");
+    assert_refused("the legacy box twice", doc);
 }
 
 // --- Something at the path that is not a file -------------------------------------------------
@@ -717,8 +733,11 @@ fn reading_takes_no_lock_so_it_works_while_the_lock_is_held() {
 
 #[test]
 fn a_record_is_a_plain_value_that_compares_by_content() {
-    let a: Hosts = seed();
-    let b = read_text(SAMPLE_SEED).unwrap();
+    let a: Hosts = legacy_only();
+    let b = read_text(SAMPLE_LEGACY).unwrap();
     assert_eq!(a, b);
-    assert_ne!(a, with_box(vec![host("agentspace", HostState::Creating)]));
+    assert_ne!(
+        a,
+        with_legacy_box(vec![host("agentspace", HostState::Creating)])
+    );
 }

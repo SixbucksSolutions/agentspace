@@ -36,7 +36,7 @@ fn run_without<S: AsRef<std::ffi::OsStr>>(
     profile: Option<Gone>,
     system_root: Option<Gone>,
 ) -> Run {
-    run_with_env(args, |c| {
+    run_with_env(&host_given(args), |c| {
         if let Some(how) = profile {
             lose(c, "USERPROFILE", how);
         }
@@ -98,7 +98,7 @@ fn the_home_is_checked_before_the_system_folder() {
 #[test]
 fn a_home_and_a_system_folder_that_are_set_reach_the_command() {
     // The control: with both set, the same line reaches its stub.
-    assert_reaches_command(&["status"], "status");
+    assert_reaches_command(&["status", "-Host", "swimcoach"], "status");
 }
 
 #[test]
@@ -127,7 +127,11 @@ fn grows_gib_refusal_is_a_usage_error_that_needs_neither() {
     for how in BOTH {
         for (profile, system_root) in losses(how) {
             for given in ["0", "-1", "+0"] {
-                let r = run_without(&["grow", "-GiB", given], profile, system_root);
+                let r = run_without(
+                    &["grow", "-Host", "swimcoach", "-GiB", given],
+                    profile,
+                    system_root,
+                );
                 assert_failure_run(
                     &format!("grow -GiB {given}, {profile:?} {system_root:?}"),
                     &r,
@@ -279,7 +283,11 @@ fn the_alias_checks_run_before_both() {
         }
     }
     // An empty alias is a refusal too, and still comes first.
-    let r = run_without(&["up", "-Alias", ""], Some(Gone::Unset), Some(Gone::Unset));
+    let r = run_without(
+        &["up", "-Host", "swimcoach", "-Alias", ""],
+        Some(Gone::Unset),
+        Some(Gone::Unset),
+    );
     assert_failure_run("up -Alias ''", &r, ALIAS_INVALID);
 }
 
@@ -287,13 +295,21 @@ fn the_alias_checks_run_before_both() {
 fn the_order_is_usage_errors_then_alias_then_the_home() {
     // Everything is wrong in each line below; the first check in the order speaks.
     let r = run_without(
-        &["status", "-GiB", "abc", "-Alias", "bad!"],
+        &[
+            "status",
+            "-Host",
+            "swimcoach",
+            "-GiB",
+            "abc",
+            "-Alias",
+            "bad!",
+        ],
         Some(Gone::Unset),
         Some(Gone::Unset),
     );
     assert_failure_run("usage error first", &r, &not_a_number("abc"));
     let r = run_without(
-        &["status", "-Alias", "bad!"],
+        &["status", "-Host", "swimcoach", "-Alias", "bad!"],
         Some(Gone::Unset),
         Some(Gone::Unset),
     );
@@ -302,7 +318,11 @@ fn the_order_is_usage_errors_then_alias_then_the_home() {
 
 #[test]
 fn the_failure_is_one_agentspace_line_and_nothing_else_is_written() {
-    let r = run_without(&["status"], Some(Gone::Unset), Some(Gone::Unset));
+    let r = run_without(
+        &["status", "-Host", "swimcoach"],
+        Some(Gone::Unset),
+        Some(Gone::Unset),
+    );
     assert_eq!(r.out(), "");
     assert_eq!(r.err().lines().count(), 1);
     assert!(r.err().starts_with("agentspace: "));

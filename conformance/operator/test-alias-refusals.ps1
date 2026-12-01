@@ -78,7 +78,7 @@ try {
         }
       }
     }
-    $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('status', '-Alias', 'x') -Environment $trip -TimeoutSeconds 60
+    $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('status', '-Host', 'swimcoach', '-Alias', 'x') -Environment $trip -TimeoutSeconds 60
     Write-RefusalResult -Result $r -ExpectCode 1 -ExpectText $appliesText -Name $statusName
   }
 } finally {

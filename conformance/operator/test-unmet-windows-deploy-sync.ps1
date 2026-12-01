@@ -124,7 +124,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     if (-not $m.Groups[2].Value.Contains($Member)) { "The reason does not name $Member" }
     if ($m.Groups[2].Value.Contains("`n")) { 'The reason holds a line break' }
   }
-  Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for the box, after its existence check (dev lead, 2026-11-28, for v1.0-T00, pin L3) and with no other AWS call" @('deploy') @{
+  Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for the box, after its existence check (dev lead, 2026-11-28, for v1.0-T00, pin L3) and with no other AWS call" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Calls = @(Get-CallStack 'agentbox'); Check = { param($run, $started) & $badMember $run 'HostOs' } } -Setup {
     Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox')) }
     Set-ParamsFile (& $paramsWith $hostOsMembers)

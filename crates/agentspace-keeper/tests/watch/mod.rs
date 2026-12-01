@@ -142,6 +142,15 @@ impl Drop for Guard {
 impl World {
     /// A world with one ready lease, `ID_A`, that expires far off.
     pub fn new() -> Rc<World> {
+        World::build(true)
+    }
+
+    /// The same with no registry, which reads as no records (D128): the home is left as it was.
+    pub fn without_registry() -> Rc<World> {
+        World::build(false)
+    }
+
+    fn build(with_box: bool) -> Rc<World> {
         let tmp = tempfile::Builder::new()
             .prefix("agentspace-keeper-watch-")
             .tempdir()
@@ -155,6 +164,9 @@ impl World {
         let state = root.join("state");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&state).unwrap();
+        if with_box {
+            common::write_legacy_registry(&home);
+        }
         let ssh = root.join("ssh-stub");
         std::fs::write(&ssh, b"stub").unwrap();
         let own_exe = root.join("bin").join("agentspace-keeper");

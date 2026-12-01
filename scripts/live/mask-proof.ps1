@@ -150,7 +150,7 @@ $nearMisses = @(
   'Disk      20 GiB gp3',
   '2026-11-24T16:04:08Z',
   'Host      agentspace (agentspace-host-agentspace), ready',
-  'Host      swimcoach (agentbox), ready',
+  'Host      swimcoach (agentspace-host-swimcoach), ready',
   'Host      agentspace.windows-amd64 (agentspace-windows-amd64-host-agentspace), ready',
   'Platform  windows/amd64',
   'win-arm64',
@@ -186,7 +186,7 @@ New-Item -ItemType Directory -Force -Path $ProofDir | Out-Null
 $plantedFile = Join-Path $ProofDir 'planted-scan.txt'
 $cleanFile = Join-Path $ProofDir 'clean-scan.txt'
 Set-Content -LiteralPath $plantedFile -Encoding utf8 -Value @('A clean line.', ('Instance  i-' + $hex17), ('Lease ' + 'agentspace-swimcoach-' + $hex8))
-Set-Content -LiteralPath $cleanFile -Encoding utf8 -Value @('A clean line.', 'Type      m9g.2xlarge', 'Host      swimcoach (agentbox), ready')
+Set-Content -LiteralPath $cleanFile -Encoding utf8 -Value @('A clean line.', 'Type      m9g.2xlarge', 'Host      swimcoach (agentspace-host-swimcoach), ready')
 $scanScript = Join-Path $PSScriptRoot 'scan.ps1'
 $plantedOut = @(& pwsh -NoProfile -File $scanScript -File $plantedFile)
 $plantedCode = $LASTEXITCODE

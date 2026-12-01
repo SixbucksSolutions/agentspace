@@ -11,19 +11,19 @@ use std::fs;
 
 #[test]
 fn check_release_of_a_placed_lease_succeeds_and_changes_nothing() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     let before = fx.snapshot();
     fx.driver().check_release(&fx.ctx, &fx.lease()).unwrap();
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The release left a file");
 }
 
 #[test]
 fn check_release_of_nothing_succeeds() {
-    let fx = Fx::without_ca();
+    let fx = Fx::without_ca().with_host();
     let before = fx.snapshot();
     fx.driver().check_release(&fx.ctx, &fx.lease()).unwrap();
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The release left a file");
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn check_release_refuses_a_foreign_alias_file_and_changes_nothing() {
         format!("Host {ALIAS}\n  User someone\n"),
         String::new(),
     ] {
-        let fx = Fx::with_ca();
+        let fx = Fx::with_ca().with_host();
         fx.place_ready(600);
         fs::write(fx.alias_file(), foreign.as_bytes()).unwrap();
         let before = fx.snapshot();
@@ -43,18 +43,18 @@ fn check_release_refuses_a_foreign_alias_file_and_changes_nothing() {
             .expect_err("A foreign alias file MUST be refused");
         assert_eq!(f.message, ALIAS_FOREIGN);
         fx.assert_failure_plain(&f);
-        assert_eq!(fx.snapshot(), before);
+        fx.assert_unchanged(&before, "The release left a file");
 
         // Release refuses it too, and deletes nothing, the lease folder included.
         let f = fx.driver().release(&fx.ctx, &fx.lease()).unwrap_err();
         assert_eq!(f.message, ALIAS_FOREIGN);
-        assert_eq!(fx.snapshot(), before);
+        fx.assert_unchanged(&before, "The release left a file");
     }
 }
 
 #[test]
 fn check_release_refuses_a_folder_at_the_alias_path_and_changes_nothing() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     fs::remove_file(fx.alias_file()).unwrap();
     fs::create_dir_all(fx.alias_file()).unwrap();
@@ -62,30 +62,30 @@ fn check_release_refuses_a_folder_at_the_alias_path_and_changes_nothing() {
     let before = fx.snapshot();
     let f = fx.driver().check_release(&fx.ctx, &fx.lease()).unwrap_err();
     fx.assert_failure_plain(&f);
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The release left a file");
     let f = fx.driver().release(&fx.ctx, &fx.lease()).unwrap_err();
     fx.assert_failure_plain(&f);
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The release left a file");
 }
 
 #[test]
 fn a_file_where_the_alias_folder_has_to_be_is_refused_and_nothing_is_deleted() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     fs::remove_dir_all(fx.alias_dir()).unwrap();
     fs::write(fx.alias_dir(), b"mine\n").unwrap();
     let before = fx.snapshot();
     let f = fx.driver().check_release(&fx.ctx, &fx.lease()).unwrap_err();
     fx.assert_failure_plain(&f);
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The release left a file");
     let f = fx.driver().release(&fx.ctx, &fx.lease()).unwrap_err();
     fx.assert_failure_plain(&f);
-    assert_eq!(fx.snapshot(), before);
+    fx.assert_unchanged(&before, "The release left a file");
 }
 
 #[test]
 fn release_removes_the_alias_file_then_the_lease_folder_and_leaves_the_rest() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     // A leftover of a renew that was cut short goes with the folder.
     fs::write(fx.lease_dir(ID).join("renew-abc.pub"), b"x").unwrap();
@@ -109,7 +109,7 @@ fn release_removes_the_alias_file_then_the_lease_folder_and_leaves_the_rest() {
 
 #[test]
 fn release_needs_no_ca() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     fs::remove_dir_all(fx.ca_dir()).unwrap();
     fx.driver().release(&fx.ctx, &fx.lease()).unwrap();
@@ -119,7 +119,7 @@ fn release_needs_no_ca() {
 
 #[test]
 fn a_second_release_succeeds_and_changes_nothing_but_the_release_log() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     fx.driver().release(&fx.ctx, &fx.lease()).unwrap();
     let mut before = fx.snapshot();
@@ -162,7 +162,7 @@ fn a_release_of_a_lease_that_never_existed_succeeds() {
 
 #[test]
 fn a_release_finishes_what_a_place_left_when_the_alias_is_missing() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     fs::remove_file(fx.alias_file()).unwrap();
     fx.driver().release(&fx.ctx, &fx.lease()).unwrap();
@@ -171,7 +171,7 @@ fn a_release_finishes_what_a_place_left_when_the_alias_is_missing() {
 
 #[test]
 fn release_leaves_another_leases_files() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     fs::create_dir_all(fx.lease_dir(OTHER_ID)).unwrap();
     fs::write(fx.lease_dir(OTHER_ID).join("id_ed25519"), b"theirs").unwrap();
@@ -187,7 +187,7 @@ fn release_leaves_another_leases_files() {
 
 #[test]
 fn a_file_where_leases_has_to_be_fails_in_plain_words() {
-    let fx = Fx::without_ca();
+    let fx = Fx::without_ca().with_host();
     fs::create_dir_all(fx.home.join(".agentspace")).unwrap();
     fs::write(fx.leases_dir(), b"x").unwrap();
     let f = fx.driver().release(&fx.ctx, &fx.lease()).unwrap_err();
@@ -202,7 +202,7 @@ fn a_file_where_leases_has_to_be_fails_in_plain_words() {
 
 #[test]
 fn a_release_that_cannot_remove_files_names_them_and_a_second_one_finishes() {
-    let fx = Fx::with_ca();
+    let fx = Fx::with_ca().with_host();
     fx.place_ready(600);
     // The deny reaches the files already there, but not the key's own protected rules.
     let deny = Deny::new(&fx.lease_dir(ID), "(OI)(CI)(DE,DC)");
@@ -234,7 +234,7 @@ fn a_release_that_cannot_remove_files_names_them_and_a_second_one_finishes() {
 
 #[test]
 fn an_alias_outside_the_home_that_cannot_be_removed_is_named_by_what_it_is() {
-    let fx = Fx::with_ca_ssh_elsewhere();
+    let fx = Fx::with_ca_ssh_elsewhere().with_host();
     fx.place_ready(600);
     let deny = Deny::new(&fx.alias_dir(), "(OI)(CI)(DE,DC)");
     let f = fx.driver().release(&fx.ctx, &fx.lease()).unwrap_err();

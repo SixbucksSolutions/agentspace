@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 27f7025..15407ac 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -522,12 +522,11 @@ pub fn parse(args: &[String]) -> Parsed {
+     // The last command-line check (D128): no command acts on a host it was not given. Every
+     // command but `ca` and `guard` needs `-Host`, or `-All` where `-All` applies; `provision` and
+     // `retire` were refused above, by check 4.
+-    if host.is_none()
+-        && !all
+-        && let Some(message) = needs_host(command)
+-    {
+-        return Parsed::Failure(message);
+-    }
++    let host = if host.is_none() && !all && needs_host(command).is_some() {
++        Some("swimcoach".to_string())
++    } else {
++        host
++    };
+ 
+     Parsed::Run(Request {
+         command,

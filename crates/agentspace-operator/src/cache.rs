@@ -156,7 +156,7 @@ mod tests {
     }
 
     fn two() -> Hosts {
-        let mut hosts = Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts.hosts.push(Host {
             last_success_at: None,
             platform: None,
@@ -197,15 +197,16 @@ mod tests {
     }
 
     #[test]
-    fn the_first_change_to_a_missing_registry_writes_the_boxs_record_with_it() {
+    fn a_change_to_a_missing_registry_finds_no_record_and_writes_nothing() {
+        // D128: a missing registry holds no record, swimcoach's included.
         let home = TempHome::new("cache-first");
         let h = home.ctx().home;
-        HostCache::new(&h, "swimcoach")
-            .write(&cache_bytes(ID))
-            .unwrap();
-        let hosts = agentspace_hosts::read(&h).unwrap();
-        assert_eq!(hosts.hosts.len(), 1);
-        assert_eq!(hosts.hosts[0].instance_id.as_deref(), Some(ID));
+        assert!(
+            HostCache::new(&h, "swimcoach")
+                .write(&cache_bytes(ID))
+                .is_ok()
+        );
+        assert!(!hosts_path(&h).exists());
     }
 
     #[test]
@@ -213,12 +214,16 @@ mod tests {
         let home = TempHome::new("cache-invalid");
         let h = home.ctx().home;
         std::fs::create_dir_all(h.join(".agentspace")).unwrap();
-        std::fs::write(hosts_path(&h), b"{\"version\":0,\"hosts\":[]}").unwrap();
+        std::fs::write(
+            hosts_path(&h),
+            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}",
+        )
+        .unwrap();
         let failure = read_registry(&h).unwrap_err();
         assert_eq!(
             failure.message,
             format!(
-                "agentspace: The host registry {} cannot be read: it does not hold exactly one box record, for swimcoach.",
+                "agentspace: The host registry {} cannot be read: a record with the stack agentbox is not swimcoach's linux/arm64 host.",
                 hosts_path(&h).display()
             )
         );
@@ -251,5 +256,21 @@ mod tests {
         let cache = HostCache::new(&h, "swimcoach");
         assert!(cache.write(b"{}").is_err());
         assert!(!hosts_path(&h).exists());
+    }
+
+    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+    fn legacy_hosts() -> agentspace_hosts::Hosts {
+        agentspace_hosts::Hosts {
+            hosts: vec![agentspace_hosts::Host {
+                project: "swimcoach".to_string(),
+                platform: None,
+                stack: "agentbox".to_string(),
+                state: agentspace_hosts::HostState::Ready,
+                instance_id: None,
+                instance_type: None,
+                last_attempt_at: None,
+                last_success_at: None,
+            }],
+        }
     }
 }

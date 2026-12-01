@@ -78,7 +78,7 @@ fn alias_of(id: &str) -> String {
 
 impl Rel {
     fn ready() -> Rel {
-        let fx = Fx::with_ca();
+        let fx = Fx::with_ca().with_host();
         let id = random_uuid_v4();
         let alias = alias_of(&id);
         let mut other = alias_of(&random_uuid_v4());
@@ -100,6 +100,7 @@ impl Rel {
             size: "m",
             ttl_seconds: 600,
         };
+        rel.fx.ensure_a_host();
         match rel.fx.driver().place(&rel.fx.ctx, &req) {
             Ok(Placed::Ready { host_alias, .. }) => assert_eq!(host_alias, rel.alias),
             other => panic!("Expected a ready place, got {other:?}"),

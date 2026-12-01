@@ -838,8 +838,9 @@ fn the_boxs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
 
 #[test]
 fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
-    // D111: SshPublicKey, the file's members in the file's order, then ImageId; no HostName and
-    // no CaPublicKey, as on every deploy of the box.
+    // D111 and D128: SshPublicKey, the file's members in the file's order, then HostName=agentbox,
+    // which the template no longer defaults, then ImageId; no CaPublicKey, as on every deploy of
+    // the box (plant R8).
     let rig = new_box_rig();
     rig.run(|rig| {
         let say = rig.say();
@@ -864,6 +865,7 @@ fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
                     format!("SshPublicKey={KEY_LINE}"),
                     "SubnetId=SUBNET_VALUE".to_string(),
                     "VpcId=VPC_VALUE".to_string(),
+                    "HostName=agentbox".to_string(),
                     format!("ImageId={IMAGE}"),
                 ],
             ),

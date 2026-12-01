@@ -281,7 +281,7 @@ try {
       Initialize-Case -Stopped
       Set-CurrentStamp $boxStamp $HpIdBox
       $before = Get-HpBytesHash $boxStamp
-      $r = Invoke-HpOperator $h $S @('up') $push
+      $r = Invoke-HpOperator $h $S @('up', '-Host', 'swimcoach') $push
       $p = Get-RunProblems $r -Operator
       if ((Get-StartCount) -ne 1) { $p.Add("The host was asked to start $(Get-StartCount) times, not once, so the case shows nothing") }
       Add-PushCountProblems $p 0
@@ -336,7 +336,7 @@ try {
       # ---- 7. A person's up whose push is due ----
       Initialize-Case
       Remove-HpPath $h $boxStamp
-      $r = Invoke-HpOperator $h $S @('up') $push
+      $r = Invoke-HpOperator $h $S @('up', '-Host', 'swimcoach') $push
       $p = Get-RunProblems $r -Operator
       Add-PushCountProblems $p 1
       $n = Get-LineCount $r $ready

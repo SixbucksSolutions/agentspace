@@ -345,25 +345,13 @@ impl Fx {
         agentspace_hosts::host_for(&hosts, project).cloned()
     }
 
-    /// Writes `hosts.json` with the box's record first and these after it.
+    /// Writes `hosts.json` with these records, in order, and no other.
     pub fn write_hosts(&self, extra: &[H]) {
         let dir = agentspace_hosts::agentspace_dir(&self.home);
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             agentspace_hosts::hosts_path(&self.home),
             hosts_text(extra).as_bytes(),
-        )
-        .unwrap();
-    }
-
-    /// Writes `hosts.json` with the box's record holding this `instance_type` (or none), then
-    /// these.
-    pub fn write_hosts_with(&self, box_type: Option<&str>, extra: &[H]) {
-        let dir = agentspace_hosts::agentspace_dir(&self.home);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            agentspace_hosts::hosts_path(&self.home),
-            hosts_text_with(box_type, extra).as_bytes(),
         )
         .unwrap();
     }
@@ -461,7 +449,7 @@ pub fn alias_for(project: &str, id: &str) -> String {
 
 // ---- The host registry and the project list ---------------------------------------------------------
 
-/// One record a test writes into `hosts.json`, after the box's.
+/// One record a test writes into `hosts.json`.
 #[derive(Clone)]
 pub struct H {
     pub project: String,
@@ -476,9 +464,12 @@ pub struct H {
     /// The record's `platform`, written only when it is not `linux/arm64` (state.md, The host
     /// registry; D91, D101), with the stack name D91's table gives it.
     pub platform: Option<String>,
+    /// A legacy record of the box: stack `agentbox`, which only a registry written before v1.0-T04
+    /// holds (state.md, rule 3; D128). It is swimcoach's `linux/arm64` record alone.
+    pub legacy_box: bool,
 }
 
-/// D65's `m`, the default size's type, and the type the registry's implied box record holds.
+/// D65's `m`, the default size's type.
 pub const DEFAULT_TYPE: &str = "m9g.xlarge";
 
 impl H {
@@ -490,7 +481,22 @@ impl H {
             instance_type: None,
             attempt: None,
             platform: None,
+            legacy_box: false,
         }
+    }
+    /// The legacy record of the box: swimcoach's `linux/arm64` host, stack `agentbox` (D128). It is
+    /// `ready` at the default size's type; a case that wants another state or none uses `.typed`,
+    /// `H::legacy_box_untyped` or its own bytes.
+    pub fn legacy_box() -> H {
+        let mut h = H::of("swimcoach", "ready").typed(DEFAULT_TYPE);
+        h.legacy_box = true;
+        h
+    }
+    /// The legacy record of the box with no `instance_type`.
+    pub fn legacy_box_untyped() -> H {
+        let mut h = H::of("swimcoach", "ready");
+        h.legacy_box = true;
+        h
     }
     /// On this platform: a host of the project on `platform`, whose record carries `platform` and
     /// the stack name of D91's table. `linux/arm64` is the record with no `platform`.
@@ -536,50 +542,50 @@ impl H {
 /// An instance ID that is made up, and matches no real one.
 pub const INSTANCE: &str = "i-1234567890abcdef0";
 
-/// The registry's bytes as state.md writes them: the box's record first, with no `instance_type`
-/// (the seed, which a write from a missing file puts on disk, pin P31), then these.
+/// The registry's bytes as state.md writes them, these records in order and no other (a missing
+/// file reads as no records, D128).
 pub fn hosts_text(extra: &[H]) -> String {
-    hosts_text_with(None, extra)
-}
-
-/// The same, with the box's record holding this `instance_type`, or none.
-pub fn hosts_text_with(box_type: Option<&str>, extra: &[H]) -> String {
-    let mut out = String::from(
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"",
-    );
-    if let Some(t) = box_type {
-        out.push_str(&format!(",\"instance_type\":\"{t}\""));
-    }
-    out.push('}');
-    for h in extra {
-        let (member, stack) = match &h.platform {
-            None => (String::new(), format!("agentspace-host-{}", h.project)),
-            Some(platform) => (
-                format!(",\"platform\":\"{platform}\""),
-                format!(
-                    "agentspace-{}-host-{}",
-                    platform.replace('/', "-"),
-                    h.project
-                ),
-            ),
-        };
-        out.push_str(&format!(
-            ",{{\"project\":\"{p}\"{member},\"stack\":\"{stack}\",\"state\":\"{s}\"",
-            p = h.project,
-            s = h.state
-        ));
-        if let Some(id) = &h.instance_id {
-            out.push_str(&format!(",\"instance_id\":\"{id}\""));
+    let mut out = String::from("{\"version\":0,\"hosts\":[");
+    for (i, h) in extra.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
         }
-        if let Some(t) = &h.instance_type {
-            out.push_str(&format!(",\"instance_type\":\"{t}\""));
-        }
-        if let Some(at) = h.attempt {
-            out.push_str(&format!(",\"last_attempt_at\":\"{}\"", iso(at)));
-        }
-        out.push('}');
+        out.push_str(&record_text(h));
     }
     out.push_str("]}\n");
+    out
+}
+
+/// One record's text, its members in the order of state.md's table.
+fn record_text(h: &H) -> String {
+    let mut out = String::new();
+    let (member, stack) = match &h.platform {
+        None if h.legacy_box => (String::new(), "agentbox".to_string()),
+        None => (String::new(), format!("agentspace-host-{}", h.project)),
+        Some(platform) => (
+            format!(",\"platform\":\"{platform}\""),
+            format!(
+                "agentspace-{}-host-{}",
+                platform.replace('/', "-"),
+                h.project
+            ),
+        ),
+    };
+    out.push_str(&format!(
+        "{{\"project\":\"{p}\"{member},\"stack\":\"{stack}\",\"state\":\"{s}\"",
+        p = h.project,
+        s = h.state
+    ));
+    if let Some(id) = &h.instance_id {
+        out.push_str(&format!(",\"instance_id\":\"{id}\""));
+    }
+    if let Some(t) = &h.instance_type {
+        out.push_str(&format!(",\"instance_type\":\"{t}\""));
+    }
+    if let Some(at) = h.attempt {
+        out.push_str(&format!(",\"last_attempt_at\":\"{}\"", iso(at)));
+    }
+    out.push('}');
     out
 }
 

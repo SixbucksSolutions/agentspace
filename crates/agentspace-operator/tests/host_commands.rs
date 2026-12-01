@@ -91,7 +91,7 @@ fn down_for_a_host_with_quiet_stops_it_and_still_prints_the_failure() {
 #[test]
 fn down_without_a_host_is_v006s_down_and_never_touches_the_hosts_instance() {
     let rig = two_hosts("ready");
-    let out = rig.run(&["down"]);
+    let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Stopping {ID}.\n"));
     assert_eq!(
@@ -147,7 +147,7 @@ fn status_for_a_host_prints_its_report_whatever_quiet_says() {
 #[test]
 fn status_without_a_host_is_v006s_status() {
     let rig = two_hosts("ready");
-    let out = rig.run(&["status"]);
+    let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), status_lines(ID), "five lines and no Host line");
     assert!(!rig.signed_anything());
@@ -233,7 +233,7 @@ fn a_nested_up_for_a_host_signs_nothing_and_warns_of_nothing() {
 #[test]
 fn up_without_a_host_is_v006s_up() {
     let rig = two_hosts("ready");
-    let out = rig.run(&["up"]);
+    let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
     for c in rig.calls() {
@@ -320,7 +320,7 @@ fn grow_for_a_stopped_host_still_signs_after_the_volume_change() {
 fn grow_without_a_host_is_v006s_grow() {
     let rig = two_hosts("ready");
     rig.instance("stopped");
-    let out = rig.run(&["grow"]);
+    let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err_lines(),
@@ -333,20 +333,25 @@ fn grow_without_a_host_is_v006s_grow() {
     assert!(!rig.signed_anything());
 }
 
-// ---- -Host swimcoach is the box ----
+// ---- -Host swimcoach is the box while its record is the legacy one ----
 
+/// While the registry holds the legacy record of the box (stack `agentbox`), `-Host swimcoach` in
+/// any case, with surrounding whitespace, is the box: the same messages, calls and registry for
+/// each spelling (D128; a line with no `-Host` is refused, which `host_required.rs` shows).
 #[test]
-fn host_swimcoach_is_the_same_as_no_host_for_every_command() {
+fn host_swimcoach_in_any_spelling_is_the_same_box_for_every_command() {
     let lines: [Vec<&str>; 4] = [
         vec!["up"],
         vec!["down"],
         vec!["status"],
         vec!["grow", "-GiB", "3"],
     ];
-    for plain in lines {
+    for mut plain in lines {
+        plain.push("-Host");
+        plain.push(" SwimCoach ");
         let mut named = plain.clone();
-        named.push("-Host");
-        named.push("swimcoach");
+        let at = named.len() - 1;
+        named[at] = "swimcoach";
         let one = two_hosts("ready");
         let two = two_hosts("ready");
         if plain[0] == "grow" {
@@ -434,25 +439,42 @@ fn a_project_with_no_record_fails_every_command_but_provision_before_anything_ru
 }
 
 #[test]
-fn the_missing_project_is_named_as_normalized_and_a_missing_registry_has_only_the_box() {
+fn the_missing_project_is_named_as_normalized_and_a_missing_registry_has_no_host_at_all() {
     let rig = Rig::standard();
+    let before = rig.hosts_bytes();
     let out = rig.run(&["status", "-Host", " NoSuch "]);
     assert_fails_with(
         &out,
         "agentspace: Project 'nosuch' has no host; provision -Host nosuch makes one.",
         "normalized",
     );
-    assert_eq!(rig.hosts_bytes(), None, "a lookup writes nothing");
+    assert_eq!(rig.hosts_bytes(), before, "a lookup writes nothing");
 
-    // The seed's one record is the box's: `agentspace` has none until provision adds it.
+    // The registry's one record is the legacy box's: `agentspace` has none until provision adds it.
     let rig = Rig::standard();
     let out = rig.run(&["down", "-Host", "agentspace"]);
     assert_fails_with(
         &out,
         "agentspace: Project 'agentspace' has no host; provision -Host agentspace makes one.",
-        "agentspace with no registry",
+        "agentspace beside the legacy record",
     );
     assert!(rig.calls().is_empty());
+
+    // A missing registry holds no record at all, swimcoach's included (D128).
+    let rig = Rig::standard();
+    rig.remove_hosts();
+    for project in ["agentspace", "swimcoach"] {
+        let out = rig.run(&["down", "-Host", project]);
+        assert_fails_with(
+            &out,
+            &format!(
+                "agentspace: Project '{project}' has no host; provision -Host {project} makes one."
+            ),
+            project,
+        );
+    }
+    assert!(rig.calls().is_empty());
+    assert_eq!(rig.hosts_bytes(), None, "a lookup writes nothing");
 }
 
 #[test]

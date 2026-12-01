@@ -37,11 +37,12 @@ const MAX_NAME: usize = 255;
 /// The stack parameter `deploy` sets itself, from `%USERPROFILE%\.ssh\id_ed25519.pub`, which the
 /// file MUST NOT name (operator.md, deploy, step 2).
 const DEPLOYS_OWN_PARAMETER: &str = "SshPublicKey";
-/// The stack parameters `deploy` sets itself for a host that is not the box, which the file MUST
-/// NOT name either: on the box any would change the `agentbox` stack's names or its first boot,
-/// whose change set MUST stay empty (operator.md, deploy, step 2; D44). From v0.12 `HostOs` is
-/// one, which `deploy` passes when it creates a `windows/amd64` stack (operator.md, The
-/// template's Windows first boot; N2; pin P15 of v0.12-T02).
+/// The stack parameters `deploy` sets itself, which the file MUST NOT name either (operator.md,
+/// deploy, step 2): `HostName`, the stack's own name, which `deploy` passes whenever it creates a
+/// stack, the legacy `agentbox` stack's included, since the template gives it no default (D128);
+/// `CaPublicKey`; and from v0.12 `HostOs`, which `deploy` passes when it creates a
+/// `windows/amd64` stack (operator.md, The template's Windows first boot; N2; pin P15 of
+/// v0.12-T02).
 const DEPLOYS_OWN_FOR_A_HOST: [&str; 3] = ["HostName", "CaPublicKey", "HostOs"];
 /// The stack parameter `deploy` sets itself when it creates a stack, the box's included, from its
 /// platform's public image parameter (D111), which the file MUST NOT name: an image ID exists in

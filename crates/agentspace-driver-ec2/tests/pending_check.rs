@@ -332,7 +332,10 @@ fn it_runs_no_ca_check() {
 
 #[test]
 fn a_registry_that_cannot_be_read_is_a_failure_and_starts_nothing() {
-    for bytes in [&b"{"[..], &b"{\"version\":0,\"hosts\":[]}\n"[..]] {
+    for bytes in [
+        &b"{"[..],
+        &b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n"[..],
+    ] {
         let (fx, detach) = world(PROJECT);
         fx.write_projects(&[PROJECT]);
         fx.write_hosts_raw(bytes);

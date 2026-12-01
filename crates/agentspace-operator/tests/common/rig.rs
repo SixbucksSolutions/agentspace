@@ -18,6 +18,9 @@
 #![allow(dead_code)]
 #![allow(unsafe_code)]
 
+#[path = "host_given.rs"]
+mod host_given;
+
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{Read, Write};
@@ -504,7 +507,18 @@ pub struct Rig {
 }
 
 impl Rig {
+    /// A world whose registry holds the legacy record of the box (stack `agentbox`, which only a
+    /// registry written before v1.0-T04 holds), the host `-Host swimcoach` names in these cases. A
+    /// missing registry reads as no records (D128): [`Rig::bare`] has none, and
+    /// [`Rig::remove_hosts`] takes this one away.
     pub fn new() -> Rig {
+        let rig = Rig::bare();
+        rig.write_hosts(&[box_rec(None)]);
+        rig
+    }
+
+    /// A world with no registry.
+    pub fn bare() -> Rig {
         let root = tempfile::tempdir().expect("a throwaway world");
         let at = |name: &str| {
             let p = root.path().join(name);
@@ -530,6 +544,11 @@ impl Rig {
                 .expect("a stand-in's copy");
         }
         rig
+    }
+
+    /// Removes the registry, so that it reads as no records.
+    pub fn remove_hosts(&self) {
+        let _ = fs::remove_file(self.hosts_path());
     }
 
     /// A rig whose AWS CLI answers every call the commands make, as a healthy, old, running box.
@@ -900,7 +919,10 @@ impl Rig {
     pub fn op(&self, args: &[&str]) -> Op<'_> {
         Op {
             rig: self,
-            args: args.iter().map(OsString::from).collect(),
+            args: host_given::host_given_words(args.iter().map(|a| a.to_string()).collect())
+                .into_iter()
+                .map(OsString::from)
+                .collect(),
             env: Vec::new(),
             hold_stdin: false,
             real_windows: false,

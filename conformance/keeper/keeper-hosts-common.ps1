@@ -90,6 +90,11 @@ namespace AgentspaceTestHosts
 # The projects the cases name: the box's, <p> (a host of its own), and <q>, a project that may have no
 # record in the registry (keeper.md, "Conformance cases for a host per project").
 $boxProject = 'swimcoach'
+# Swimcoach's record is the legacy record of the box (stack agentbox, which only a registry written before
+# v1.0-T04 holds, D128) unless a case says it is an ordinary host: then its holder's record is
+# board-holder.swimcoach.json and its log field is host=swimcoach, as any host's are (keeper.md, D128).
+$script:SwimcoachOrdinary = $false
+function Test-IsLegacyBox([string]$Project) { ($Project -ceq $boxProject) -and -not $script:SwimcoachOrdinary }
 $pProject = 'agentspace'
 $qProject = 'zeta'
 $farFuture = '2099-01-01T00:00:00Z'
@@ -148,6 +153,7 @@ function Clear-FailMarkers {
 # marker, in a finally.
 function Invoke-HostCase([string]$Id, [string]$Spec, [scriptblock]$Body) {
   $null = New-CaseHome
+  $script:SwimcoachOrdinary = $false
   $script:caseId = $Id
   $script:caseSpec = $Spec
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:USERPROFILE '.agentspace')) | Out-Null
@@ -177,10 +183,10 @@ function New-HostLease([string]$Project, [string]$Tag, [string]$Expires, [switch
 
 function Get-RegistryPath { Join-Path $env:USERPROFILE '.agentspace\hosts.json' }
 
-# A record of the host registry (state.md, "The host registry"): the box's stack is agentbox, every
-# other host's is agentspace-host-<project>.
+# A record of the host registry (state.md, "The host registry"): the legacy box's stack is agentbox, every
+# other host's, swimcoach's ordinary record included, is agentspace-host-<project>.
 function New-HostRecord([string]$Project, [string]$State = 'ready') {
-  [ordered]@{ project = $Project; stack = $(if ($Project -ceq $boxProject) { 'agentbox' } else { "agentspace-host-$Project" }); state = $State }
+  [ordered]@{ project = $Project; stack = $(if (Test-IsLegacyBox $Project) { 'agentbox' } else { "agentspace-host-$Project" }); state = $State }
 }
 
 function Write-RegistryText([string]$Text) {
@@ -192,11 +198,11 @@ function Write-Registry($Records) {
   Write-RegistryText (([ordered]@{ version = 0; hosts = @($Records) } | ConvertTo-Json -Compress -Depth 10) + "`n")
 }
 
-# A holder's record for one host: board-holder.json for the box, board-holder.<project>.json for another
-# host (state.md, "Another host's holder"). -FileName names another file, for a case that writes one
+# A holder's record for one host: board-holder.json for the legacy box, board-holder.<project>.json for
+# another host (state.md, "Another host's holder"). -FileName names another file, for a case that writes one
 # that is not a host's record.
 function Get-HostRecordPath([string]$Project, [string]$FileName = '') {
-  if (-not $FileName) { $FileName = if ($Project -ceq $boxProject) { 'board-holder.json' } else { "board-holder.$Project.json" } }
+  if (-not $FileName) { $FileName = if (Test-IsLegacyBox $Project) { 'board-holder.json' } else { "board-holder.$Project.json" } }
   Join-Path $env:AGENTSPACE_STATE_DIR $FileName
 }
 
@@ -228,9 +234,9 @@ function Read-SharedText([string]$Path) {
   } catch { $null }
 }
 
-# The text of a host's holder log: board-holder-ssh.log for the box, board-holder-ssh.<project>.log for another host.
+# The text of a host's holder log: board-holder-ssh.log for the legacy box, board-holder-ssh.<project>.log for another host.
 function Get-HostSshLogText([string]$Project) {
-  $n = if ($Project -ceq $boxProject) { 'board-holder-ssh.log' } else { "board-holder-ssh.$Project.log" }
+  $n = if (Test-IsLegacyBox $Project) { 'board-holder-ssh.log' } else { "board-holder-ssh.$Project.log" }
   Read-SharedText (Join-Path $env:AGENTSPACE_STATE_DIR $n)
 }
 

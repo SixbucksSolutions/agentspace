@@ -66,15 +66,15 @@ pub const ID_B: &str = "9b1d0c77-2222-4333-9444-555566667777";
 pub const ID_C: &str = "0a0a0a0a-3333-4444-a555-666677778888";
 pub const ID_D: &str = "0a0a0a0b-3333-4444-a555-666677778888";
 
-/// The alias a lease of project `demo` has.
+/// The alias a lease of project `swimcoach`, the box's project, has.
 pub fn alias_of(id: &str) -> String {
-    format!("agentspace-demo-{}", &id[..8])
+    format!("agentspace-swimcoach-{}", &id[..8])
 }
 
 fn lease_base(id: &str, state: &str) -> Value {
     json!({
         "id": id,
-        "project": "demo",
+        "project": "swimcoach",
         "state": state,
         "platform": "linux/arm64",
         "profile": "agent-linux",
@@ -553,6 +553,18 @@ pub fn execute_in_process(
 // The harness for pass tests
 // ---------------------------------------------------------------------------------------------
 
+/// A missing registry reads as no records, so no host and no holder (D128): a home that runs holders
+/// holds the legacy record of the box (stack `agentbox`, which only a registry written before
+/// v1.0-T04 holds), the host those cases' holders are on.
+pub fn write_legacy_registry(home: &Path) {
+    std::fs::create_dir_all(home.join(".agentspace")).unwrap();
+    std::fs::write(
+        home.join(".agentspace").join("hosts.json"),
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+    )
+    .unwrap();
+}
+
 pub struct Harness {
     pub tmp: TempDir,
     pub home: PathBuf,
@@ -566,7 +578,17 @@ pub struct Harness {
 }
 
 impl Harness {
+    /// A pass world whose home holds the legacy record of the box, so its leases are on the box.
     pub fn new() -> Harness {
+        Harness::build(true)
+    }
+
+    /// The same with no registry, which reads as no records (D128): the home is left as it was.
+    pub fn without_registry() -> Harness {
+        Harness::build(false)
+    }
+
+    fn build(with_box: bool) -> Harness {
         let tmp = tempfile::Builder::new()
             .prefix("agentspace-keeper-test-")
             .tempdir()
@@ -580,6 +602,9 @@ impl Harness {
         let state = root.join("state");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&state).unwrap();
+        if with_box {
+            write_legacy_registry(&home);
+        }
         let ssh = root.join("ssh-stub");
         std::fs::write(&ssh, b"stub").unwrap();
         let own_exe = root.join("bin").join("agentspace-keeper");
@@ -848,7 +873,21 @@ pub struct Bin {
 }
 
 impl Bin {
+    /// A home that holds the legacy record of the box (stack `agentbox`), so that a pass takes the
+    /// box's turn and logs its line (a pass with no host takes no turn and logs none, D128).
     pub fn new() -> Bin {
+        let b = Bin::bare();
+        write_legacy_registry(&b.home);
+        b
+    }
+
+    /// A home with no registry: it reads as no records (D128), and a run that holds nothing leaves
+    /// the home as it was.
+    pub fn without_registry() -> Bin {
+        Bin::bare()
+    }
+
+    fn bare() -> Bin {
         let tmp = tempfile::Builder::new()
             .prefix("agentspace-keeper-bin-")
             .tempdir()

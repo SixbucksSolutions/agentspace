@@ -38,12 +38,31 @@ fn record_json(w: &World, project: Option<&str>) -> Value {
 
 // ---- The box alone, as v0.06 (H1, H2) ----
 
-/// H2. With no registry, a ready lease of any project is on the box: its holder is the box's,
-/// `board-holder.json` is written, and no `board-holder.<project>.json` appears.
+/// H2. With no registry there is no host (D128): a ready lease of any project is on no host,
+/// swimcoach's included. No holder is started, and neither `board-holder.json` nor a
+/// `board-holder.<project>.json` appears.
 #[test]
-fn with_no_registry_a_ready_lease_of_any_project_is_the_boxs() {
+fn with_no_registry_a_ready_lease_of_any_project_is_on_no_host_and_holds_nothing() {
+    for project in ["alpha", BOX] {
+        let w = World::new();
+        let l = lease(project, 1);
+        w.set_leases(std::slice::from_ref(&l));
+        w.plan(&l, World::hold(4242, None));
+        let ran = w.pass();
+        assert_eq!(ran.exit, 0, "{project}");
+        assert_eq!(w.count_prefix("start:"), 0, "{project}");
+        assert_eq!(w.record_names(), Vec::<String>::new(), "{project}");
+    }
+}
+
+/// H2, the legacy record: a registry written before v1.0-T04 holds the box's record (stack
+/// `agentbox`), and a ready lease of swimcoach is on it: its holder is the box's, `board-holder.json`
+/// is written, and no `board-holder.<project>.json` appears (D128).
+#[test]
+fn with_the_legacy_box_record_a_ready_lease_of_swimcoach_is_the_boxs() {
     let w = World::new();
-    let l = lease("alpha", 1);
+    w.registry(&[]);
+    let l = sw(1, FAR);
     w.set_leases(std::slice::from_ref(&l));
     w.plan(&l, World::hold(4242, None));
     let ran = w.pass();
@@ -54,6 +73,28 @@ fn with_no_registry_a_ready_lease_of_any_project_is_the_boxs() {
     assert_eq!(r["pid"], 4242);
     assert_eq!(r["lease_id"], l.id.as_str());
     assert_eq!(r["alias"], l.alias().as_str());
+}
+
+/// R10. Swimcoach's ordinary record is a host like any other: its holder's record is
+/// `board-holder.swimcoach.json`, never `board-holder.json`, and its log field is `host=swimcoach`
+/// (D128).
+#[test]
+fn an_ordinary_swimcoach_host_is_named_for_its_project_like_any_other() {
+    let w = World::new();
+    w.registry_ordinary(&["swimcoach"]);
+    let l = sw(1, FAR);
+    w.set_leases(std::slice::from_ref(&l));
+    w.plan(&l, World::hold(4242, None));
+    let ran = w.pass();
+    assert_eq!(ran.exit, 0);
+    assert_lines(&w, &ran, vec![started(0, "swimcoach", &l, 4242)]);
+    assert_eq!(
+        w.record_names(),
+        vec!["board-holder.swimcoach.json".to_string()]
+    );
+    let r = record_json(&w, Some("swimcoach"));
+    assert_eq!(r["pid"], 4242);
+    assert_eq!(r["lease_id"], l.id.as_str());
 }
 
 /// A missing registry is no file to create: the keeper never writes `hosts.json` or takes
@@ -69,33 +110,30 @@ fn the_keeper_never_creates_the_registry_or_its_lock() {
     assert!(!w.agentspace_dir().join("hosts.lock").exists());
 }
 
-/// H1, with a registry that holds the box's record alone: the box behaves as without one, line
-/// for line.
+/// H1, with a registry that holds the legacy box record alone: the box's lease is started and kept,
+/// line for line as v0.06 did (D128).
 #[test]
-fn a_registry_with_the_box_alone_reads_as_no_registry() {
-    for registry in [false, true] {
-        let w = World::new();
-        if registry {
-            w.registry(&[]);
-        }
-        let l = sw(1, FAR);
-        w.set_leases(std::slice::from_ref(&l));
-        w.plan(&l, World::hold(100, None));
-        let ran = w.pass();
-        assert_eq!(ran.exit, 0, "registry present: {registry}");
-        assert_lines(&w, &ran, vec![started(0, BOX, &l, 100)]);
-        let ran = w.pass();
-        assert_eq!(ran.exit, 0);
-        assert_eq!(w.count_prefix("start:"), 1, "registry present: {registry}");
-        assert!(w.log().ends_with(&kept(0, BOX, &l, 100)));
-    }
+fn a_registry_with_the_legacy_box_alone_holds_the_boxs_lease() {
+    let w = World::new();
+    w.registry(&[]);
+    let l = sw(1, FAR);
+    w.set_leases(std::slice::from_ref(&l));
+    w.plan(&l, World::hold(100, None));
+    let ran = w.pass();
+    assert_eq!(ran.exit, 0);
+    assert_lines(&w, &ran, vec![started(0, BOX, &l, 100)]);
+    let ran = w.pass();
+    assert_eq!(ran.exit, 0);
+    assert_eq!(w.count_prefix("start:"), 1);
+    assert!(w.log().ends_with(&kept(0, BOX, &l, 100)));
 }
 
-/// With only the box and nothing to do, a pass logs exactly one line, the box's `idle` with no
-/// `host=` field, as v0.06 did.
+/// With only the legacy box and nothing to do, a pass logs exactly one line, the box's `idle` with
+/// no `host=` field, as v0.06 did.
 #[test]
 fn with_only_the_box_and_no_lease_a_pass_logs_the_boxs_idle_line_alone() {
     let w = World::new();
+    w.registry(&[]);
     let ran = w.pass();
     assert_eq!(ran.exit, 0);
     assert_lines(&w, &ran, vec![idle(0, None)]);
@@ -248,13 +286,14 @@ fn ties_on_each_host_go_to_that_hosts_lowest_lease_id() {
     );
 }
 
-// ---- A lease on a host that is not ready is the box's (H5) ----
+// ---- A lease on a host that is not ready is on no host (H5) ----
 
 /// H5. A ready `alpha` lease, `alpha`'s record `creating`, then `failed`, then absent: the lease
-/// is on the box each time. The box's holder goes through it, and no `board-holder.alpha.json` is
-/// written.
+/// is on no host each time, and never the box's (D128 ends the fall back to the box). No holder is
+/// started, the pass logs the box's `idle`, and no `board-holder.json` or `board-holder.alpha.json`
+/// is written.
 #[test]
-fn a_lease_whose_host_is_not_ready_is_on_the_box() {
+fn a_lease_whose_host_is_not_ready_is_on_no_host_and_never_the_boxs() {
     for registry in [Some("creating"), Some("failed"), None] {
         let w = World::new();
         match registry {
@@ -266,12 +305,9 @@ fn a_lease_whose_host_is_not_ready_is_on_the_box() {
         w.plan(&l, World::hold(100, None));
         let ran = w.pass();
         assert_eq!(ran.exit, 0, "alpha {registry:?}");
-        assert_lines(&w, &ran, vec![started(0, BOX, &l, 100)]);
-        assert_eq!(
-            w.record_names(),
-            vec!["board-holder.json".to_string()],
-            "alpha {registry:?}"
-        );
+        assert_lines(&w, &ran, vec![idle(0, None)]);
+        assert_eq!(w.count_prefix("start:"), 0, "alpha {registry:?}");
+        assert!(w.record_names().is_empty(), "alpha {registry:?}");
     }
 }
 
@@ -697,8 +733,13 @@ fn registry_cases() -> Vec<(&'static str, Option<Vec<u8>>)> {
             Some(format!("{{\"version\":0,\"hosts\":[{box_record},{alpha},{alpha}]}}\n").into_bytes()),
         ),
         (
-            "no agentbox record",
-            Some(format!("{{\"version\":0,\"hosts\":[{alpha}]}}\n").into_bytes()),
+            "the agentbox record is on another platform",
+            Some(
+                format!(
+                    "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"agentbox\",\"state\":\"ready\"}},{alpha}]}}\n"
+                )
+                .into_bytes(),
+            ),
         ),
         (
             "the agentbox record's project is not swimcoach",
@@ -714,8 +755,8 @@ fn registry_cases() -> Vec<(&'static str, Option<Vec<u8>>)> {
 }
 
 /// H12. Each of: a registry that is not JSON, one that fails its schema, one in which two records
-/// share a project, one with no `agentbox` record, one whose `agentbox` record's project is not
-/// `swimcoach`, and a folder in its place; with holders running on two hosts. Each gives one
+/// share a project, one whose `agentbox` record is on another platform, one whose `agentbox`
+/// record's project is not `swimcoach`, and a folder in its place; with holders running on two hosts. Each gives one
 /// `failed lease=- alias=- pid=- reason=Host registry could not be read:` line, exit 1, both
 /// holders running and both records unchanged.
 #[test]
@@ -845,10 +886,12 @@ const MIB: usize = 1_048_576;
 /// H14. `board-holder-ssh.<project>.log` over 1 MiB is renamed to `.log.1`, and
 /// `rotated lease=- alias=- pid=- host=<project>` is logged after the box's `rotated` line, the
 /// other hosts' in the ordinal order of their projects; before any host's action line. A log of
-/// exactly 1 MiB, one named for the box's project and a name that is no project's are left.
+/// exactly 1 MiB and a name that is no project's are left. One named for the box's project is a
+/// host's like any other, since the registry is not read yet when the logs are rotated (D128).
 #[test]
 fn each_hosts_holder_log_over_one_mib_is_rotated_after_the_boxs() {
     let w = World::new();
+    w.registry(&[]);
     write_sized(&w, "board-holder-ssh.log", MIB + 1);
     write_sized(&w, "board-holder-ssh.gamma.log", MIB * 2);
     write_sized(&w, "board-holder-ssh.alpha.log", MIB + 1);
@@ -864,6 +907,7 @@ fn each_hosts_holder_log_over_one_mib_is_rotated_after_the_boxs() {
             rotated(0, None),
             rotated(0, Some("alpha")),
             rotated(0, Some("gamma")),
+            rotated(0, Some("swimcoach")),
             idle(0, None),
         ],
     );
@@ -879,6 +923,11 @@ fn each_hosts_holder_log_over_one_mib_is_rotated_after_the_boxs() {
             "board-holder-ssh.gamma.log.1",
             MIB * 2,
         ),
+        (
+            "board-holder-ssh.swimcoach.log",
+            "board-holder-ssh.swimcoach.log.1",
+            MIB + 1,
+        ),
     ] {
         assert!(!w.state.join(log).exists(), "{log} was not renamed");
         assert_eq!(
@@ -886,11 +935,7 @@ fn each_hosts_holder_log_over_one_mib_is_rotated_after_the_boxs() {
             len
         );
     }
-    for name in [
-        "board-holder-ssh.beta.log",
-        "board-holder-ssh.swimcoach.log",
-        "board-holder-ssh.Bad_Name.log",
-    ] {
+    for name in ["board-holder-ssh.beta.log", "board-holder-ssh.Bad_Name.log"] {
         assert!(w.state.join(name).exists(), "{name} was rotated");
         assert!(!w.state.join(format!("{name}.1")).exists());
     }
@@ -916,12 +961,13 @@ fn a_hosts_log_is_rotated_even_when_the_registry_cannot_be_read() {
 // ---- Adoption of v0.06's record (H15) ----
 
 /// H15. Upgrade. A running holder is recorded in v0.06's form in `board-holder.json`, through a
-/// ready swimcoach lease, with no registry: the first pass logs `kept ... host=swimcoach` and
-/// adopts it. No new start, the record unchanged to the byte and the time stamp, and nothing else
-/// written to the state folder but the log.
+/// ready swimcoach lease, with the registry that holds the box's legacy record (stack `agentbox`),
+/// the one a registry written before v1.0-T04 holds: the first pass logs `kept ... host=swimcoach`
+/// and adopts it. No new start, the record unchanged to the byte and the time stamp, and nothing
+/// else written to the state folder but the log.
 #[test]
 fn an_upgraded_keeper_keeps_the_box_holder_v006_recorded_and_writes_nothing_to_it() {
-    for registry in [false, true] {
+    for registry in [true] {
         let w = World::new();
         if registry {
             w.registry(&[]);
@@ -966,6 +1012,7 @@ fn an_upgraded_keeper_keeps_the_box_holder_v006_recorded_and_writes_nothing_to_i
 #[test]
 fn v006s_record_is_read_with_v006s_rules() {
     let w = World::new();
+    w.registry(&[]);
     let s = sw(0xabcdef12, FAR);
     w.set_leases(std::slice::from_ref(&s));
     let upper = Lease {

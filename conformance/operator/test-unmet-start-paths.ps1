@@ -179,7 +179,7 @@ try {
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $standins 'aws-scenario.json')), $json)
     }
     function Invoke-Up([int]$Timeout = 180) {
-      Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('up') -Environment $upEnv -TimeoutSeconds $Timeout
+      Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('up', '-Host', 'swimcoach') -Environment $upEnv -TimeoutSeconds $Timeout
     }
     # The calls the stand-in logged, in order: Symbol (a name from $symbols, or ? and the operation),
     # Time (UTC ticks) and Args.

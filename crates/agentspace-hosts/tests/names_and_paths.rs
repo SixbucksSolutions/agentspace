@@ -4,16 +4,16 @@
 mod common;
 
 use agentspace_hosts::{
-    BOX_PROJECT, BOX_STACK, Host, HostState, host_alias, host_cert_path, host_dir, host_key_path,
-    host_log_path, host_run_lock_path, host_stamp_path, hosts_lock_path, hosts_path, is_box,
-    known_hosts_path, projects_path, stack_name,
+    BOX_STACK, Host, HostState, host_alias, host_cert_path, host_dir, host_key_path, host_log_path,
+    host_run_lock_path, host_stamp_path, hosts_lock_path, hosts_path, is_box, known_hosts_path,
+    projects_path, stack_name,
 };
 use common::*;
 use std::path::Path;
 
 #[test]
-fn the_box_is_swimcoachs_host_on_the_agentbox_stack() {
-    assert_eq!(BOX_PROJECT, "swimcoach");
+fn the_legacy_box_stack_is_agentbox() {
+    // D128: only a registry written before v1.0-T04 holds a record with it.
     assert_eq!(BOX_STACK, "agentbox");
 }
 
@@ -24,10 +24,11 @@ fn a_hosts_stack_is_agentspace_host_and_its_project() {
 }
 
 #[test]
-fn the_boxs_project_gets_the_boxs_stack() {
-    // D55's table: the box's stack is agentbox (architect, 2026-11-20, for v0.07-T02).
-    assert_eq!(stack_name(BOX_PROJECT), BOX_STACK);
-    assert_eq!(stack_name("swimcoach"), "agentbox");
+fn swimcoachs_project_gets_the_ordinary_stack() {
+    // R4 (D128): every project's stack is agentspace-host-<project>, swimcoach's included.
+    assert_eq!(stack_name("swimcoach"), "agentspace-host-swimcoach");
+    assert_ne!(stack_name("swimcoach"), BOX_STACK);
+    assert_eq!(host_alias("swimcoach"), "agentspace-host.swimcoach");
 }
 
 #[test]
@@ -44,8 +45,9 @@ fn a_hosts_operator_alias_is_agentspace_host_dot_project() {
 }
 
 #[test]
-fn the_box_record_is_the_box() {
-    assert!(is_box(&box_host()));
+fn the_legacy_box_record_is_the_box_and_swimcoachs_ordinary_record_is_not() {
+    assert!(is_box(&legacy_box_host()));
+    assert!(!is_box(&swimcoach_host()));
 }
 
 #[test]
@@ -56,13 +58,18 @@ fn a_record_with_another_stack_is_not_the_box() {
 }
 
 #[test]
-fn the_box_is_found_by_its_stack_whatever_its_state() {
+fn the_legacy_box_is_found_by_its_stack_whatever_its_state() {
     for state in [HostState::Creating, HostState::Ready, HostState::Failed] {
         let h = Host {
             state,
-            ..box_host()
+            ..legacy_box_host()
         };
         assert!(is_box(&h));
+        let ordinary = Host {
+            state,
+            ..swimcoach_host()
+        };
+        assert!(!is_box(&ordinary));
     }
 }
 
@@ -132,11 +139,11 @@ fn a_hosts_files_are_in_its_folder_under_their_names() {
 }
 
 #[test]
-fn the_box_has_a_folder_of_its_own_under_its_project() {
-    // state.md, A host's folder: the box MAY have hosts\swimcoach\.
+fn swimcoach_has_a_folder_of_its_own_under_its_project() {
+    // state.md, A host's folder: swimcoach's host has hosts\swimcoach\ as any host has its own.
     let home = Path::new("home-folder");
     assert_eq!(
-        host_dir(home, BOX_PROJECT),
+        host_dir(home, "swimcoach"),
         home.join(".agentspace").join("hosts").join("swimcoach")
     );
 }

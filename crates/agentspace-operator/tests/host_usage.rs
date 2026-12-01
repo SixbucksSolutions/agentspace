@@ -302,35 +302,18 @@ fn check_2_all_given_with_a_command_that_does_not_take_it() {
 
 #[test]
 fn all_is_accepted_by_status_down_and_sync_and_reaches_the_registry() {
-    // In the throwaway home no registry exists, so -All is the box alone, whose first AWS call
-    // fails with the seam's own line after the Host line. What matters here: it passed the checks.
-    for command in ["status", "down"] {
+    // In the throwaway home no registry exists, and a missing registry reads as no records (D128),
+    // so -All acts on no host: no Host line, no AWS call and so no seam failure. What matters here:
+    // it passed the checks and reached the registry.
+    for command in ["status", "down", "sync"] {
         let home = Home::new();
         let r = home.run(&[command, "-All"]);
-        assert_eq!(r.code, Some(1), "{command}: {:?}", r.err());
-        assert_eq!(r.out(), "", "{command}");
         let err = r.err();
-        let lines: Vec<&str> = err.lines().collect();
-        assert_eq!(
-            lines[0], "Host      swimcoach (agentbox), ready",
-            "{command}"
-        );
-        assert!(
-            lines[1].starts_with("agentspace: AGENTSPACE_AWS_CMD names"),
-            "{command}: {err:?}"
-        );
-        assert_eq!(
-            lines.last(),
-            Some(&"agentspace: 1 of 1 hosts failed."),
-            "{command}: {err:?}"
-        );
+        assert_eq!(r.out(), "", "{command}");
+        assert!(!err.contains("needs -Host"), "{command}: {err:?}");
+        assert!(!err.contains("Host      "), "{command}: {err:?}");
+        assert!(!err.contains("AGENTSPACE_AWS_CMD"), "{command}: {err:?}");
     }
-    let r = run(&["sync", "-All"]);
-    assert_eq!(r.code, Some(1));
-    assert_eq!(
-        r.err().lines().next(),
-        Some("Host      swimcoach (agentbox), ready")
-    );
 }
 
 #[test]
@@ -376,7 +359,7 @@ fn check_5_instance_type_given_with_a_command_but_deploy() {
 /// Whether a line gets past the command line: with `USERPROFILE` unset it meets the home, the
 /// first thing after the usage errors and the alias and host checks, and no program is started.
 fn assert_line_passes_the_command_line(args: &[&str]) {
-    let r = run_with_env(args, |c| {
+    let r = run_with_env(&host_given(args), |c| {
         c.env_remove("USERPROFILE");
     });
     assert_failure_run(&format!("{args:?}"), &r, USERPROFILE_UNSET);
@@ -387,7 +370,13 @@ fn v0_09_deleted_the_sixth_host_check_deploy_takes_instance_type_for_every_host(
     // D67, D71: `deploy -InstanceType <type>` is allowed for every host, the box included. The
     // box with no `-Host`, and `-Host swimcoach` in every spelling of the box's project, pass the
     // command line, and the next thing that speaks is the home.
-    assert_line_passes_the_command_line(&["deploy", "-InstanceType", "m9g.xlarge"]);
+    assert_line_passes_the_command_line(&[
+        "deploy",
+        "-Host",
+        "swimcoach",
+        "-InstanceType",
+        "m9g.xlarge",
+    ]);
     assert_line_passes_the_command_line(&[
         "deploy",
         "-Host",

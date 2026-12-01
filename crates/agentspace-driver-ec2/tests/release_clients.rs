@@ -73,6 +73,7 @@ impl Rel {
             size: "m",
             ttl_seconds: ttl,
         };
+        rel.fx.ensure_a_host();
         match rel.fx.driver().place(&rel.fx.ctx, &req) {
             Ok(Placed::Ready { host_alias, .. }) => assert_eq!(host_alias, rel.alias),
             other => panic!("Expected a ready place, got {other:?}"),
@@ -81,12 +82,12 @@ impl Rel {
     }
 
     fn ready(ttl: u32) -> Rel {
-        Rel::ready_in(Fx::with_ca(), ttl)
+        Rel::ready_in(Fx::with_ca().with_host(), ttl)
     }
 
     /// A lease that was never placed, as a `pending` one is: it has no files.
     fn pending() -> Rel {
-        Rel::with(Fx::without_ca())
+        Rel::with(Fx::without_ca().with_host())
     }
 
     fn lease(&self) -> LeaseRef<'_> {
@@ -423,7 +424,7 @@ fn the_clients_are_ended_before_the_alias_file_is_deleted() {
 #[test]
 fn a_failed_alias_deletion_ends_the_clients_logs_its_line_and_keeps_the_key() {
     // The alias file's folder is outside the home, and a deny rule on it makes the deletion fail.
-    let rel = Rel::ready_in(Fx::with_ca_ssh_elsewhere(), 600);
+    let rel = Rel::ready_in(Fx::with_ca_ssh_elsewhere().with_host(), 600);
     let mut lab = Lab::new();
     let client = lab.start("ssh.exe", &[&rel.alias]);
     let deny = Deny::new(&rel.fx.alias_dir(), "(OI)(CI)(DE,DC)");

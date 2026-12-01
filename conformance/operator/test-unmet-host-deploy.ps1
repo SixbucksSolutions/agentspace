@@ -255,7 +255,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
     if (-not (Test-PathText $m.Groups[1].Value $fx.ParamsFile)) { 'The path is not the stack parameters file''s' }
     if ($m.Groups[2].Value -cne $imageReason) { "The reason is not exactly '$imageReason'" }
   }
-  Test-HostCase "${sp}: a stack parameters file that names ImageId is refused for the box's stack that exists, with the exact reason, after the existence check and before any call that changes anything" @('deploy') @{
+  Test-HostCase "${sp}: a stack parameters file that names ImageId is refused for the box's stack that exists, with the exact reason, after the existence check and before any call that changes anything" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Calls = @(Get-CallStack 'agentbox'); Check = { param($run, $started) & $badImage $run } } -Setup {
     Set-HostsFile $recBytes
     Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox')) }
@@ -287,8 +287,9 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   $boxNoInstanceId = "agentspace: Stack 'agentbox' has no InstanceId output."
   $boxNoOutput = New-Step (New-StackDoc -StackName 'agentbox')
   # The box's creation parameters, in order: SshPublicKey, the file's members in the file's order but InstanceType, then
-  # ImageId=<image>, then InstanceType last only with -InstanceType. No HostName and no CaPublicKey.
-  $boxCreateOverrides = @("SshPublicKey=$key", "VpcId=$($fx.VpcValue)", "SubnetId=$($fx.SubnetValue)", 'RootVolumeGiB=40', "ImageId=$image")
+  # HostName=agentbox (the template has no default for it since D128, so a create passes the stack's own name, after the
+  # file's members and before ImageId), then ImageId=<image>, then InstanceType last only with -InstanceType. No CaPublicKey.
+  $boxCreateOverrides = @("SshPublicKey=$key", "VpcId=$($fx.VpcValue)", "SubnetId=$($fx.SubnetValue)", 'RootVolumeGiB=40', 'HostName=agentbox', "ImageId=$image")
   function Set-BoxStack($Steps, [hashtable]$More = @{}) {
     Set-HostsFile $recBytes
     Set-AwsScenario (Merge-Scenario @{ 'cloudformation describe-stacks agentbox' = @($Steps) } $More)
@@ -296,25 +297,25 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   }
   $setupBoxNew = { Set-BoxStack @((New-Step '' (Get-DoesNotExist 'agentbox') 254), $boxNoOutput) }
   $boxCreateCalls = { param([string[]]$Overrides) @((Get-CallStack 'agentbox'), (Get-CallGetParameter $armParameter), (Get-DeployCall 'agentbox' $Overrides), (Get-CallStack 'agentbox')) }
-  foreach ($line in @(@('deploy'), @('deploy', '-Host', 'swimcoach'), @('deploy', '-Host', 'SwimCoach'))) {
-    Test-HostCase "${bx}: $($line -join ' ') for a box with no stack asks describe-stacks of agentbox first, reads the linux/arm64 image parameter once, then creates agentbox with SshPublicKey, the file's members but InstanceType in the file's order, and ImageId=<image> last, and no HostName and no CaPublicKey" ([string[]]$line) @{
+  foreach ($line in @(@('deploy', '-Host', 'swimcoach'), @('deploy', '-Host', 'SwimCoach'))) {
+    Test-HostCase "${bx}: $($line -join ' ') for a box with no stack asks describe-stacks of agentbox first, reads the linux/arm64 image parameter once, then creates agentbox with SshPublicKey, the file's members but InstanceType in the file's order, HostName=agentbox and ImageId=<image> last, and no CaPublicKey (plant R8-hostname-on-create)" ([string[]]$line) @{
       Exit = 1; Stderr = (Join-Lines @($boxDeploying, $boxNoInstanceId)); Calls = @(& $boxCreateCalls $boxCreateOverrides)
       Check = { param($run, $started)
         $d = @(Get-AwsCalls | Where-Object { $_.Text -like 'cloudformation deploy*' })
         if ($d.Count -eq 1 -and $d[0].tpl -and -not $d[0].tpl.exists) { 'The template did not exist when cloudformation deploy was called' } } } -Setup $setupBoxNew
   }
-  Test-HostCase "${bx}: deploy -InstanceType <type> for a box with no stack passes InstanceType=<type> last, after ImageId=<image>" @('deploy', '-InstanceType', 'm9g.2xlarge') @{
+  Test-HostCase "${bx}: deploy -InstanceType <type> for a box with no stack passes InstanceType=<type> last, after ImageId=<image>" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.2xlarge') @{
     Exit = 1; Calls = @(& $boxCreateCalls ($boxCreateOverrides + 'InstanceType=m9g.2xlarge')) } -Setup $setupBoxNew
-  Test-HostCase "${bx}: a box whose stack is in REVIEW_IN_PROGRESS takes the create path, with the image read and ImageId=<image>" @('deploy') @{
+  Test-HostCase "${bx}: a box whose stack is in REVIEW_IN_PROGRESS takes the create path, with the image read and ImageId=<image>" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Calls = @(& $boxCreateCalls $boxCreateOverrides) } -Setup {
     Set-BoxStack @((New-Step (New-StackDoc -StackName 'agentbox' -Status 'REVIEW_IN_PROGRESS')), $boxNoOutput)
   }
-  Test-HostCase "${bx}: creating the box's stack checks no CA and reads no CA key, so a home with no CA still creates it, with no CaPublicKey and no HostName" @('deploy') @{
+  Test-HostCase "${bx}: creating the box's stack checks no CA and reads no CA key, so a home with no CA still creates it, with no CaPublicKey and with HostName=agentbox (plant R8-hostname-on-create)" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = (Join-Lines @($boxDeploying, $boxNoInstanceId)); Calls = @(& $boxCreateCalls $boxCreateOverrides) } -Setup {
     & $setupBoxNew
     Hide-Ca
   }
-  Test-HostCase "${bx}: the image ID the stand-in answered is in no line the box's deploy prints" @('deploy') @{
+  Test-HostCase "${bx}: the image ID the stand-in answered is in no line the box's deploy prints" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Check = { param($run, $started) if ($run.Stdout.Contains($image) -or $run.Stderr.Contains($image)) { 'A line the operator printed holds the stand-in''s image ID' } } } -Setup $setupBoxNew
   # The image's read fails: its message, exit 1, before cloudformation deploy and before step 4's removal.
   foreach ($case in @(
@@ -324,7 +325,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
       @('a Parameter.Value that is not an image ID', (New-Step '{"Parameter":{"Value":"not-an-image"}}'), "agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.`n")
     )) {
     $step = $case[1]; $msg = $case[2]
-    Test-HostCase "${bx}: deploy -InstanceType <type> for a box with no stack, when $($case[0]), fails before cloudformation deploy with exit 1, and leaves the registry as it was" @('deploy', '-InstanceType', 'm9g.2xlarge') @{
+    Test-HostCase "${bx}: deploy -InstanceType <type> for a box with no stack, when $($case[0]), fails before cloudformation deploy with exit 1, and leaves the registry as it was" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.2xlarge') @{
       Exit = 1; Stderr = $msg; Calls = @((Get-CallStack 'agentbox'), (Get-CallGetParameter $armParameter)); Check = $registryIsAsWritten } -Setup {
       Set-BoxStack @((New-Step '' (Get-DoesNotExist 'agentbox') 254), $boxNoOutput) -More @{ 'ssm get-parameter' = @($step) }
     }
@@ -351,14 +352,14 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
     if ($script:WantBoxType -and $typed.Count -ne 1) { 'The box''s deploy with -InstanceType passed no InstanceType' }
     if (-not $script:WantBoxType -and $typed.Count -ne 0) { 'The box''s deploy with no -InstanceType passed an InstanceType' }
   }
-  foreach ($line in @(@('deploy'), @('deploy', '-Host', 'swimcoach'), @('deploy', '-Host', 'SwimCoach'))) {
+  foreach ($line in @(@('deploy', '-Host', 'swimcoach'), @('deploy', '-Host', 'SwimCoach'))) {
     Test-HostCase "${bx}: $($line -join ' ') for a box whose stack exists asks describe-stacks of agentbox first and updates it: SshPublicKey and every member of the file but InstanceType, with no ssm get-parameter, no ImageId, no HostName and no CaPublicKey" ([string[]]$line) @{
       Exit = 1; Stderr = (Join-Lines @($boxDeploying, $boxNoInstanceId)); Calls = 'any'
       Check = { param($run, $started) $script:WantBoxType = ''; & $boxUpdateExpect $run $started } } -Setup {
       Set-BoxStack @($boxNoOutput)
     }
   }
-  Test-HostCase "${bx}: deploy -InstanceType <type> for a box whose stack exists passes InstanceType=<type> last and no ImageId, and makes no ssm get-parameter" @('deploy', '-InstanceType', 'm9g.2xlarge') @{
+  Test-HostCase "${bx}: deploy -InstanceType <type> for a box whose stack exists passes InstanceType=<type> last and no ImageId, and makes no ssm get-parameter" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.2xlarge') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started) $script:WantBoxType = 'm9g.2xlarge'; & $boxUpdateExpect $run $started
       $d = @(Get-AwsCalls | Where-Object { $_.a[1] -ceq 'deploy' }); if ($d.Count -eq 1 -and $d[0].a[$d[0].a.Count - 1] -cne 'InstanceType=m9g.2xlarge') { 'The last argument is not InstanceType=<the type>' } } } -Setup {
@@ -366,7 +367,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   }
   foreach ($status in 'CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE', 'IMPORT_COMPLETE', 'IMPORT_ROLLBACK_COMPLETE') {
     $st = $status
-    Test-HostCase "${bx}: a box whose stack is in $st is updated, with no ssm get-parameter and no ImageId" @('deploy') @{
+    Test-HostCase "${bx}: a box whose stack is in $st is updated, with no ssm get-parameter and no ImageId" @('deploy', '-Host', 'swimcoach') @{
       Exit = 1; Calls = 'any'; Check = { param($run, $started) $script:WantBoxType = ''; & $boxUpdateExpect $run $started } } -Setup {
       Set-BoxStack @((New-Step (New-StackDoc -StackName 'agentbox' -Status $st)), $boxNoOutput)
     }
@@ -374,31 +375,31 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
 
   # ============ The box's existence check's failures: a host's four messages, before any call that changes anything ============
   $boxRb = "agentspace: Stack 'agentbox' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name agentbox', then run 'agentspace-operator provision -Host swimcoach' again."
-  foreach ($line in @(@('deploy'), @('deploy', '-Host', 'swimcoach'))) {
+  foreach ($line in @(,@('deploy', '-Host', 'swimcoach'))) {
     Test-HostCase "${bx}: $($line -join ' ') for a box whose stack is in ROLLBACK_COMPLETE fails with the delete message that names agentbox and provision -Host swimcoach, before any cloudformation deploy, and writes no state" ([string[]]$line) @{
       Exit = 1; Stderr = "$boxRb`n"; Calls = @(Get-CallStack 'agentbox'); Check = $registryIsAsWritten } -Setup {
       Set-BoxStack @((New-Step (New-StackDoc -StackName 'agentbox' -Status 'ROLLBACK_COMPLETE')))
     }
   }
-  Test-HostCase "${bx}: a box whose stack is in UPDATE_IN_PROGRESS fails with the try-later message before any cloudformation deploy, and writes no state" @('deploy') @{
+  Test-HostCase "${bx}: a box whose stack is in UPDATE_IN_PROGRESS fails with the try-later message before any cloudformation deploy, and writes no state" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = "agentspace: Stack 'agentbox' is UPDATE_IN_PROGRESS; try again once that operation has finished.`n"; Calls = @(Get-CallStack 'agentbox'); Check = $registryIsAsWritten } -Setup {
     Set-BoxStack @((New-Step (New-StackDoc -StackName 'agentbox' -Status 'UPDATE_IN_PROGRESS')))
   }
-  Test-HostCase "${bx}: a box whose stack is in DELETE_FAILED fails with the message that names no delete command, before any cloudformation deploy" @('deploy') @{
+  Test-HostCase "${bx}: a box whose stack is in DELETE_FAILED fails with the message that names no delete command, before any cloudformation deploy" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1
     Stderr = "agentspace: Stack 'agentbox' is DELETE_FAILED, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.`n"
     Calls = @(Get-CallStack 'agentbox'); Check = $registryIsAsWritten } -Setup {
     Set-BoxStack @((New-Step (New-StackDoc -StackName 'agentbox' -Status 'DELETE_FAILED')))
   }
-  Test-HostCase "${bx}: an answer with no StackStatus for the box fails with Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus." @('deploy') @{
+  Test-HostCase "${bx}: an answer with no StackStatus for the box fails with Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus." @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.`n"; Calls = @(Get-CallStack 'agentbox'); Check = $registryIsAsWritten } -Setup {
     Set-BoxStack @((New-Step '{"Stacks":[{"StackName":"agentbox","Outputs":[]}]}'))
   }
-  Test-HostCase "${bx}: an existence check of the box that fails for another reason fails deploy with the CLI's own text and makes no other call" @('deploy') @{
+  Test-HostCase "${bx}: an existence check of the box that fails for another reason fails deploy with the CLI's own text and makes no other call" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = "agentspace: An error occurred (AccessDenied) when calling the DescribeStacks operation: User is not authorized`n"; Calls = @(Get-CallStack 'agentbox') } -Setup {
     Set-BoxStack @((New-Step '' 'An error occurred (AccessDenied) when calling the DescribeStacks operation: User is not authorized' 254))
   }
-  Test-HostCase "${bx}: an existence check of the box that fails because the sign-in has expired prints exactly the sign-in message" @('deploy') @{
+  Test-HostCase "${bx}: an existence check of the box that fails because the sign-in has expired prints exactly the sign-in message" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = "$signIn`n"; Calls = @(Get-CallStack 'agentbox') } -Setup {
     Set-BoxStack @((New-Step '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255))
   }
@@ -408,7 +409,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   foreach ($member in 'HostName', 'CaPublicKey') {
     $mem = $member
     $members = '"SubnetId":"' + $fx.SubnetValue + '","VpcId":"' + $fx.VpcValue + '","' + $mem + '":"x"'
-    Test-HostCase "${sp}: a stack parameters file that names $mem is refused for the box after the existence check, with no other AWS call" @('deploy') @{
+    Test-HostCase "${sp}: a stack parameters file that names $mem is refused for the box after the existence check, with no other AWS call" @('deploy', '-Host', 'swimcoach') @{
       Exit = 1; Calls = @(Get-CallStack 'agentbox'); Check = { param($run, $started) & $badMember $run $mem } } -Setup {
       Set-BoxStack @($boxNoOutput)
       Set-ParamsFile (& $paramsWith $members)

@@ -136,7 +136,7 @@ impl World {
         let mut record = Host::new(&w.key, HostState::Ready);
         record.instance_id = Some(INSTANCE.to_string());
         record.instance_type = Some("m9g.xlarge".to_string());
-        let mut hosts = Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts.hosts.push(record);
         w.write_hosts(&hosts);
         w.write_leases(&[]);
@@ -407,16 +407,16 @@ fn retire_needs_host_then_confirm_and_any_other_command_refuses_confirm() {
 }
 
 #[test]
-fn the_box_is_refused_first_and_swimcoachs_other_hosts_are_not_the_box() {
-    // Check 1 of retire's own, before the confirmation (pins P3 and P21).
-    let the_box = "agentspace: The box (agentbox) cannot be retired.";
-    assert_eq!(
-        refused(&["retire", "-Host", "swimcoach", "-Confirm", "swimcoach"]),
-        the_box
-    );
+fn swimcoach_is_refused_by_no_name_and_its_line_is_decided_by_the_confirmation_alone() {
+    // D128: retire's only check of its own is the confirmation; swimcoach passes the command line
+    // as any project does, and the registry decides.
+    assert!(matches!(
+        line(&["retire", "-Host", "swimcoach", "-Confirm", "swimcoach"]),
+        Parsed::Run(r) if r.host_key() == Some(HostKey::linux_arm64("swimcoach"))
+    ));
     assert_eq!(
         refused(&["retire", "-Host", "SwimCoach", "-Confirm", "nope"]),
-        the_box
+        "agentspace: -Confirm 'nope' is not the host's name, 'swimcoach'; nothing was retired."
     );
     assert_eq!(
         refused(&[
@@ -428,11 +428,11 @@ fn the_box_is_refused_first_and_swimcoachs_other_hosts_are_not_the_box() {
             "-Confirm",
             "x"
         ]),
-        the_box
+        "agentspace: -Confirm 'x' is not the host's name, 'swimcoach'; nothing was retired."
     );
     assert!(matches!(
         line(&["retire", "-Host", "swimcoach", "-Platform", "windows/amd64", "-Confirm", "swimcoach.windows-amd64"]),
-        Parsed::Run(r) if r.host_key() == HostKey::new("swimcoach", WINDOWS)
+        Parsed::Run(r) if r.host_key() == Some(HostKey::new("swimcoach", WINDOWS))
     ));
 }
 
@@ -556,7 +556,7 @@ fn a_retire_deletes_the_stack_waits_and_removes_the_files_then_the_record() {
     assert_eq!(w.record(), None, "The host's record is gone");
     assert_eq!(
         w.hosts(),
-        Hosts::seed(),
+        legacy_hosts(),
         "The box's record is kept as it was"
     );
     assert_eq!(w.config(), config, "The Include line is never touched");
@@ -1222,7 +1222,7 @@ fn a_record_already_gone_after_step_10_leaves_its_lock_and_folder_to_a_rerun() {
     // Killed after step 10: no record, the folder holding its provision.lock alone. The path of a
     // host with no record removes them (operator.md, What a failure part way leaves).
     let w = World::new("retire-after-10", LINUX_ARM64);
-    w.write_hosts(&Hosts::seed());
+    w.write_hosts(&legacy_hosts());
     fs::create_dir_all(w.folder()).unwrap();
     fs::write(w.lock_file(), b"").unwrap();
     let aws = HookAws::new(vec![]);
@@ -1502,7 +1502,7 @@ fn a_host_with_no_record_has_nothing_to_retire_and_nothing_is_written() {
 #[test]
 fn a_host_with_no_record_has_its_leftover_files_removed() {
     let w = World::new("retire-no-record-files", WINDOWS);
-    w.write_hosts(&Hosts::seed());
+    w.write_hosts(&legacy_hosts());
     w.make_laptop_files();
     let hosts = w.hosts_bytes();
     let aws = HookAws::new(vec![]);
@@ -1523,7 +1523,7 @@ fn a_host_with_no_record_has_its_leftover_files_removed() {
 #[test]
 fn a_host_with_no_record_whose_lock_is_held_is_refused() {
     let w = World::new("retire-no-record-held", LINUX_ARM64);
-    w.write_hosts(&Hosts::seed());
+    w.write_hosts(&legacy_hosts());
     w.make_laptop_files();
     let left = w.left();
     let held = agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key)
@@ -1617,20 +1617,14 @@ fn the_program_writes_nothing_to_stdout_and_exits_0_or_1() {
     );
     let (code, out, err) = go(&["retire", "-Host", "demo", "-Confirm", "demo", "-Quiet"]);
     assert_eq!((code, out.as_slice(), err.as_str()), (0, &b""[..], ""));
-    let (code, out, err) = go(&[
-        "retire",
-        "-Host",
-        "swimcoach",
-        "-Confirm",
-        "swimcoach",
-        "-Quiet",
-    ]);
+    // D128: swimcoach is refused by no name; with no record there is nothing to retire.
+    let (code, out, err) = go(&["retire", "-Host", "swimcoach", "-Confirm", "swimcoach"]);
     assert_eq!(
         (code, out.as_slice(), err.as_str()),
         (
-            1,
+            0,
             &b""[..],
-            "agentspace: The box (agentbox) cannot be retired.\n"
+            "Host 'swimcoach' has no record; there is nothing to retire.\n"
         )
     );
     assert!(
@@ -1741,4 +1735,20 @@ fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
         "Its run is not started: provision.lock is held"
     );
     assert_eq!(w.record(), None, "Once retire ends, the record is gone");
+}
+
+/// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+fn legacy_hosts() -> agentspace_hosts::Hosts {
+    agentspace_hosts::Hosts {
+        hosts: vec![agentspace_hosts::Host {
+            project: "swimcoach".to_string(),
+            platform: None,
+            stack: "agentbox".to_string(),
+            state: agentspace_hosts::HostState::Ready,
+            instance_id: None,
+            instance_type: None,
+            last_attempt_at: None,
+            last_success_at: None,
+        }],
+    }
 }

@@ -61,8 +61,12 @@ fn assert_lookup_failure(fx: &Fx, got: Result<Placed, agentspace_driver_api::Fai
 // ---- A project whose host is ready ----------------------------------------------------------------
 
 #[test]
-fn a_box_lease_is_placed_with_v06s_alias_bytes_and_starts_nothing() {
+fn a_legacy_box_lease_is_placed_with_the_boxs_alias_bytes_and_starts_nothing() {
+    // A registry written before v1.0-T04 holds the legacy record, stack `agentbox`, and keeps the
+    // box's form (D128; plant R11 of the plant table covers the other side).
     let (fx, detach) = world("swimcoach");
+    fx.write_hosts(&[H::legacy_box()]);
+    let before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
     let got = fx.place_for(&d, "swimcoach");
     match got {
@@ -83,9 +87,10 @@ fn a_box_lease_is_placed_with_v06s_alias_bytes_and_starts_nothing() {
         ["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"]
     );
     assert_eq!(detach.count(), 0, "A ready host starts nothing");
-    assert!(
-        fx.hosts_bytes().is_none(),
-        "A missing hosts.json stays missing for the box"
+    assert_eq!(
+        fx.hosts_bytes(),
+        before,
+        "The legacy record is not written by a place"
     );
     assert!(
         !agentspace_hosts::host_dir(&fx.home, "swimcoach").exists(),
@@ -94,8 +99,52 @@ fn a_box_lease_is_placed_with_v06s_alias_bytes_and_starts_nothing() {
 }
 
 #[test]
-fn a_box_lease_with_a_transport_override_keeps_the_box_form() {
+fn a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing() {
+    // R11: swimcoach's ordinary record, stack agentspace-host-swimcoach, gets the lease alias of
+    // any host: its own HostKeyAlias and known_hosts lines, never the box's form (D128).
+    let (fx, detach) = world("swimcoach");
+    fx.write_hosts(&[H::ready("swimcoach")]);
+    let before = fx.hosts_bytes();
+    let d = fx.driver_with(&detach);
+    match fx.place_for(&d, "swimcoach") {
+        Ok(Placed::Ready {
+            host_alias, user, ..
+        }) => {
+            assert_eq!(host_alias, ALIAS);
+            assert_eq!(user, "ubuntu");
+        }
+        other => panic!("Expected ready: {other:?}"),
+    }
+    assert_alias_bytes(&fx, ID, "swimcoach", true);
+    assert_eq!(detach.count(), 0, "A ready host starts nothing");
+    assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
+}
+
+#[test]
+fn swimcoach_with_no_registry_and_no_listing_is_no_capacity_and_writes_nothing() {
+    // R3: a missing hosts.json reads as no records (D128), so swimcoach is a project like any
+    // other, with no host and no entry.
+    let (fx, detach) = world("swimcoach");
+    let d = fx.driver_with(&detach);
+    let got = fx.place_for(&d, "swimcoach");
+    match got {
+        Ok(Placed::Unsatisfiable { reasons }) => {
+            assert_eq!(reasons[0].message, no_capacity_message("swimcoach"));
+        }
+        other => panic!("Expected no_capacity: {other:?}"),
+    }
+    assert_eq!(detach.count(), 0);
+    assert!(
+        fx.hosts_bytes().is_none(),
+        "A missing hosts.json stays missing"
+    );
+    assert!(!fx.has_files_of("swimcoach", ID));
+}
+
+#[test]
+fn a_legacy_box_lease_with_a_transport_override_keeps_the_box_form() {
     let (mut fx, detach) = world("swimcoach");
+    fx.write_hosts(&[H::legacy_box()]);
     fx.ctx.proxy_override = Some("my-transport --stdio %n".to_string());
     let d = fx.driver_with(&detach);
     fx.place_for(&d, "swimcoach").expect("Ready");
@@ -103,15 +152,12 @@ fn a_box_lease_with_a_transport_override_keeps_the_box_form() {
 }
 
 #[test]
-fn a_box_lease_is_placed_the_same_beside_other_hosts_records_and_leaves_them_alone() {
+fn a_legacy_box_lease_is_placed_the_same_beside_other_hosts_records_and_leaves_them_alone() {
     let (fx, detach) = world("swimcoach");
-    // The box's record holds the default size's type, as one does that a deploy or a run has
+    // The legacy record holds the default size's type, as one does that a deploy or a run has
     // recorded since v0.09: a record with no type meets no size, and place would answer pending
     // (D67; the P3 ruling keeps this test's meaning).
-    fx.write_hosts_with(
-        Some(DEFAULT_TYPE),
-        &[H::creating(PROJECT).attempted_ago(30)],
-    );
+    fx.write_hosts(&[H::legacy_box(), H::creating(PROJECT).attempted_ago(30)]);
     let before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
     assert!(matches!(
@@ -280,7 +326,8 @@ fn a_listed_project_with_no_record_is_pending_adds_its_record_and_starts_one_run
     let t1 = now();
     assert_pending(&got);
 
-    // The record: added `creating`, with last_attempt_at in the same write, beside the box's.
+    // The record: added `creating`, with last_attempt_at in the same write, to a registry that
+    // had none (a missing file reads as no records, D128).
     let record = fx.host(PROJECT).expect("The project has a record");
     assert_eq!(record.state, HostState::Creating);
     assert_eq!(record.stack, "agentspace-host-agentspace");
@@ -290,7 +337,7 @@ fn a_listed_project_with_no_record_is_pending_adds_its_record_and_starts_one_run
     assert_eq!(
         fx.hosts_bytes().unwrap(),
         hosts_text(&[H::creating(PROJECT).attempt(at)]).into_bytes(),
-        "The registry's bytes: the box's record first, then the new one"
+        "The registry's bytes: the new record alone"
     );
 
     // One run, as driver.md says it is started.
@@ -739,9 +786,9 @@ fn a_start_that_fails_changes_nothing_more_and_the_place_still_answers_pending()
 fn a_registry_that_is_not_valid_fails_the_place_for_every_project_and_is_never_repaired() {
     let bad: [&[u8]; 4] = [
         b"{",
-        b"{\"version\":0,\"hosts\":[]}\n",
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
-        b"{\"version\":1,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
+        b"{\"version\":1,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
     ];
     for bytes in bad {
         for project in ["swimcoach", PROJECT] {
@@ -793,6 +840,7 @@ fn a_project_list_that_is_not_valid_fails_a_project_with_no_record_and_writes_no
 fn a_project_list_that_is_not_valid_matters_only_to_a_project_with_no_record() {
     // Conformance C21.
     let (fx, detach) = world("swimcoach");
+    fx.write_hosts(&[H::ready("swimcoach")]);
     fx.write_projects_raw(b"{");
     let d = fx.driver_with(&detach);
     assert!(matches!(

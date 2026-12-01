@@ -184,10 +184,12 @@ fn a_lease_released_while_pending_is_never_placed() {
 }
 
 #[test]
-fn the_boxs_pending_leases_are_placed_with_the_boxs_alias() {
-    // swimcoach has no record in a missing hosts.json: the seed's record is the box's, ready.
+fn a_legacy_boxs_pending_leases_are_placed_with_the_boxs_alias() {
+    // A registry written before v1.0-T04 holds the legacy record, stack `agentbox` (D128).
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
+    fx.write_hosts(&[H::legacy_box()]);
+    let before = fx.hosts_bytes();
     let l = L::pending(A, "swimcoach");
     fx.write_leases(std::slice::from_ref(&l));
     let t0 = now();
@@ -197,6 +199,40 @@ fn the_boxs_pending_leases_are_placed_with_the_boxs_alias() {
     );
     let t1 = now();
     assert_placed(&fx, &l, t0, t1, false);
+    assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
+}
+
+#[test]
+fn swimcoachs_pending_leases_are_placed_with_the_ordinary_alias() {
+    // R11: swimcoach's ordinary record, stack agentspace-host-swimcoach (D128).
+    let mut fx = Fx::with_ca();
+    fx.state_elsewhere();
+    fx.write_hosts(&[H::ready("swimcoach")]);
+    let before = fx.hosts_bytes();
+    let l = L::pending(A, "swimcoach");
+    fx.write_leases(std::slice::from_ref(&l));
+    let t0 = now();
+    assert_eq!(
+        outcome(&fx, place_pending(&fx.ctx, "swimcoach")),
+        was(1, &[])
+    );
+    let t1 = now();
+    assert_placed(&fx, &l, t0, t1, true);
+    assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
+}
+
+#[test]
+fn with_no_registry_swimcoachs_pending_leases_are_not_placed() {
+    // R3: a missing hosts.json reads as no records, so swimcoach has no host (D128).
+    let mut fx = Fx::with_ca();
+    fx.state_elsewhere();
+    let l = L::pending(A, "swimcoach");
+    fx.write_leases(std::slice::from_ref(&l));
+    assert_eq!(
+        outcome(&fx, place_pending(&fx.ctx, "swimcoach")),
+        was(0, &[])
+    );
+    assert!(!fx.has_files_of("swimcoach", A));
     assert!(
         fx.hosts_bytes().is_none(),
         "A missing registry stays missing"
@@ -631,9 +667,12 @@ fn killed_after_the_key(fx: &Fx, project: &str, how_far: u8) {
 #[test]
 fn releasing_a_pending_lease_after_a_killed_placement_leaves_nothing() {
     for (project, host, how_far) in [
-        ("swimcoach", None, 0u8),
-        ("swimcoach", None, 1),
-        ("swimcoach", None, 2),
+        ("swimcoach", Some(H::legacy_box()), 0u8),
+        ("swimcoach", Some(H::legacy_box()), 1),
+        ("swimcoach", Some(H::legacy_box()), 2),
+        ("swimcoach", Some(H::ready("swimcoach")), 0),
+        ("swimcoach", Some(H::ready("swimcoach")), 1),
+        ("swimcoach", Some(H::ready("swimcoach")), 2),
         (PROJECT, Some(H::ready(PROJECT)), 0),
         (PROJECT, Some(H::ready(PROJECT)), 1),
         (PROJECT, Some(H::ready(PROJECT)), 2),

@@ -161,7 +161,6 @@ fn down_with_quiet_and_a_platform_stops_the_host_and_still_prints_the_failure() 
 fn down_of_the_box_and_of_swimcoachs_arm64_host_is_the_same_command_whatever_platform_is_beside_it()
 {
     for args in [
-        vec!["down"],
         vec!["down", "-Host", "swimcoach"],
         vec!["down", "-Host", "swimcoach", "-Platform", "linux/arm64"],
         vec![
@@ -467,12 +466,13 @@ fn a_host_on_another_platform_never_stands_in_for_the_one_asked_for() {
 #[test]
 fn a_project_with_a_host_on_no_platform_but_the_box_is_refused_with_v007s_message_unchanged() {
     let rig = Rig::standard();
+    let before = rig.hosts_bytes();
     let out = rig.run(&["status", "-Host", "nosuch"]);
     assert_fails_with(&out, &no_host("nosuch"), "no -Platform");
     let out = rig.run(&["status", "-Host", "nosuch", "-Platform", "linux/arm64"]);
     assert_fails_with(&out, &no_host("nosuch"), "-Platform linux/arm64");
     assert!(rig.calls().is_empty());
-    assert_eq!(rig.hosts_bytes(), None, "a lookup writes nothing");
+    assert_eq!(rig.hosts_bytes(), before, "a lookup writes nothing");
 }
 
 #[test]

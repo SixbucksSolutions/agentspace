@@ -37,9 +37,8 @@ pub use error::{Failure, HostsError, Invalid};
 pub use guardlock::{GuardLock, guard_is_running, try_guard_lock};
 pub use key::{HostKey, LINUX_ARM64, is_host_platform, platform_in_name};
 pub use model::{
-    BOX_PROJECT, BOX_STACK, DEFAULT_INSTANCE_TYPE, Host, HostState, Hosts, Target, host_alias,
-    host_for, host_for_keyed, is_box, is_normalized_project, stack_name, target_for,
-    target_for_keyed,
+    BOX_STACK, Host, HostState, Hosts, Target, host_alias, host_for, host_for_keyed, is_box,
+    is_normalized_project, stack_name, target_for, target_for_keyed,
 };
 pub use paths::{
     agentspace_dir, guard_lock_path, guard_log_path, host_cert_path, host_cert_path_keyed,
@@ -49,7 +48,7 @@ pub use paths::{
 };
 pub use projects::{ApprovedPlatform, Project, Projects, is_approved, is_listed, read_projects};
 pub use registry::{
-    HostsLock, lock, read, read_for_placing, set_instance, set_instance_keyed, set_instance_type,
+    HostsLock, lock, read, set_instance, set_instance_keyed, set_instance_type,
     set_instance_type_keyed, set_last_success_at, set_last_success_at_keyed, try_lock, write,
 };
 pub use runlock::{

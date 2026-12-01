@@ -143,7 +143,7 @@ fn a_command_line_that_is_not_the_holder_command_is_untrusted() {
     for command in [
         "notepad.exe",
         "",
-        "-N -o ExitOnForwardFailure=yes agentspace-demo-3f2a9c1e",
+        "-N -o ExitOnForwardFailure=yes agentspace-swimcoach-3f2a9c1e",
     ] {
         let h = Harness::new();
         let r = rec();
@@ -177,7 +177,7 @@ fn the_matcher_is_asked_with_the_passs_ssh_exe_and_the_records_alias() {
     let h = Harness::new();
     let mut r = rec();
     // The record's alias is not the lease's: the matcher MUST be given the record's.
-    r.alias = "agentspace-demo-aaaaaaaa".to_string();
+    r.alias = "agentspace-swimcoach-aaaaaaaa".to_string();
     h.trust(&r);
     h.write_leases(vec![ready(ID_A, LATER)]);
     h.pass(NOW);
@@ -186,10 +186,10 @@ fn the_matcher_is_asked_with_the_passs_ssh_exe_and_the_records_alias() {
     for (command, ssh, alias) in calls.iter() {
         assert_eq!(
             command,
-            &FakeMatcher::command_for(&h.ssh, "agentspace-demo-aaaaaaaa")
+            &FakeMatcher::command_for(&h.ssh, "agentspace-swimcoach-aaaaaaaa")
         );
         assert_eq!(ssh, &h.ssh, "The pass's -SshExe");
-        assert_eq!(alias, "agentspace-demo-aaaaaaaa", "The record's alias");
+        assert_eq!(alias, "agentspace-swimcoach-aaaaaaaa", "The record's alias");
     }
 }
 

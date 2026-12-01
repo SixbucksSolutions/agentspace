@@ -71,6 +71,19 @@ pub fn repo_root() -> PathBuf {
 /// The prefix of a run's own throwaway home, which `run_command` removes after the run.
 const RUN_HOME_PREFIX: &str = "home-";
 
+/// Swimcoach's one ordinary host, ready at the default size's type, as a registry holds it (a missing
+/// registry reads as no records since D128, so `create --project swimcoach` answers `no_capacity`
+/// without one): the lines of these tests that need a failure with no CA ask `create` of a project
+/// whose host is ready, since a ready host's lease needs the CA.
+fn seed_swimcoach_host(home: &Path) {
+    std::fs::create_dir_all(home.join(".agentspace")).expect("The state folder can be made");
+    std::fs::write(
+        home.join(".agentspace").join("hosts.json"),
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_type\":\"m9g.xlarge\"}]}\n",
+    )
+    .expect("The registry can be written");
+}
+
 /// The binary's command, with a throwaway home of its own (fresh for each run, so that the
 /// leases one run records are never seen by another, now that the build holds the EC2 driver) and
 /// none of agentspace's own variables set.
@@ -79,6 +92,7 @@ pub fn command(line: &[OsString]) -> Command {
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let home = scratch_dir().join(format!("{RUN_HOME_PREFIX}{}-{n}", std::process::id()));
     std::fs::create_dir_all(&home).expect("The throwaway home can be made");
+    seed_swimcoach_host(&home);
     let mut cmd = Command::new(BIN);
     cmd.args(line)
         .current_dir(&home)
@@ -161,6 +175,7 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let home = scratch_dir().join(format!("in-process-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&home).expect("The throwaway home can be made");
+    seed_swimcoach_host(&home);
     let home_var = home.clone().into_os_string();
     let var = move |k: &str| (k == "USERPROFILE").then(|| home_var.clone());
     let now = || 1_800_000_000_i64;

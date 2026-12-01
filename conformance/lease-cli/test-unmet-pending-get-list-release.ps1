@@ -396,7 +396,7 @@ try {
   # ---- C13: a get never fails and never waits over the host files ----------------------------------------------
   $c13 = @(
     @{ Name = 'hosts.json is not JSON, and the project is listed'; Hosts = '{"version":0,"hosts":['; Projects = ('{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20"}]}' + "`n"); Provision = 'standin'; Lock = $false },
-    @{ Name = 'hosts.json is valid by its schema but holds no record for the box'; Hosts = '{"version":0,"hosts":[{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready"}]}'; Projects = $null; Provision = 'standin'; Lock = $false },
+    @{ Name = 'hosts.json holds a record whose stack is agentbox that is not swimcoach''s, which is not valid (rule 3)'; Hosts = '{"version":0,"hosts":[{"project":"agentspace","stack":"agentbox","state":"ready"}]}'; Projects = $null; Provision = 'standin'; Lock = $false },
     @{ Name = 'AGENTSPACE_PROVISION_CMD names no file, with a run due'; Hosts = 'creating'; Projects = $null; Provision = 'missing'; Lock = $false },
     @{ Name = 'the check holds hosts.lock, with a run due'; Hosts = 'ready'; Projects = $null; Provision = 'standin'; Lock = $true },
     @{ Name = 'projects.json is not valid, and the project has no record'; Hosts = $null; Projects = '{"version":0,"projects":['; Provision = 'standin'; Lock = $false })
@@ -551,14 +551,15 @@ try {
     $g = Invoke-PgLease $lab @('get', $pending['id']) $si.Cmd
     $starts = Wait-PgStart $si
     $hostsAfter = Read-PgHosts $lab
-    Test-Cc "C25 ($startingRun): A get of a pending lease of a listed project with no record, $($v.Name), adds the record creating, after the box's, and starts the stand-in once" {
+    Test-Cc "C25 ($startingRun): A get of a pending lease of a listed project with no record, $($v.Name), adds the record creating, after the box's when the registry holds it and alone when it holds none (D128), and starts the stand-in once" {
       $q = Get-PgOnceProblems $starts 'agentspace'
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       if ($null -eq $hostsAfter -or -not $hostsAfter.Valid) { return 'hosts.json is missing or does not validate against its schema.' }
       $recs = @($hostsAfter.Doc['hosts'])
-      if ($recs.Count -ne 2) { return "hosts.json holds $($recs.Count) records, not 2." }
-      if ((ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $box)) { return 'The first record is not the box''s, as it was.' }
-      $r = $recs[1]
+      $wantCount = if ($v.Hosts) { 2 } else { 1 }
+      if ($recs.Count -ne $wantCount) { return "hosts.json holds $($recs.Count) records, not $wantCount." }
+      if ($v.Hosts -and (ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $box)) { return 'The first record is not the box''s, as it was.' }
+      $r = $recs[$recs.Count - 1]
       if ($r['project'] -cne 'agentspace' -or $r['stack'] -cne 'agentspace-host-agentspace' -or $r['state'] -cne 'creating') { return 'The added record is not agentspace, agentspace-host-agentspace, creating.' }
       if (-not (Test-PgWithin $r['last_attempt_at'] $g.Before $g.After)) { return 'The added record''s last_attempt_at is not a time within the command''s run.' }
       $true

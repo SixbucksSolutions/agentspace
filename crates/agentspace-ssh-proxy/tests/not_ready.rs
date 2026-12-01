@@ -357,6 +357,21 @@ fn unreadable(alias: &str) -> String {
     )
 }
 
+/// The line for an alias that no lease has, or when the lease state file is missing (D128).
+fn no_lease(alias: &str) -> String {
+    format!(
+        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list' to see your leases."
+    )
+}
+
+/// The line for a ready lease whose project has no ready host on its platform (operator.md, From
+/// the ProxyCommand, pin P56), on every platform since v1.0-T04 (D128).
+fn no_ready_host(alias: &str) -> String {
+    format!(
+        "agentspace: The lease for {alias} has no ready host on its platform; no connection was opened."
+    )
+}
+
 /// A refusal: exit 1, nothing on stdout, this one line on stderr, no program started (so no AWS
 /// call, tunnel, ssh or scp), and no file in the state folder changed or made, the lock included.
 fn assert_refused(w: &World, done: &Done, before: &Snapshot, line: &str) {
@@ -454,17 +469,21 @@ fn each_lease_that_is_not_ready_is_refused_before_anything_starts() {
 }
 
 #[test]
-fn a_ready_lease_still_connects_to_its_projects_host_or_the_box() {
+fn a_ready_lease_connects_to_its_projects_host_and_is_refused_when_the_project_has_none() {
     let ready = file(&[lease(PREFIX, 1, "ready", Some(FUTURE))]);
-    // The project's host record is ready: that host. The project has none: the box.
-    for (name, host, id) in [("host", true, HOST_ID), ("box", false, BOX_ID)] {
-        let w = World::new(&format!("ready-{name}"));
-        w.seed(&registry(host), Some(ready.clone()));
-        let before = w.snapshot();
-        let done = start(&w, ALIAS, false).finish();
-        assert_connected(&w, &done, id, true);
-        assert_unchanged(&w, &before);
-    }
+    // The project's host record is ready: that host. The project has none: no fallback to the box
+    // (D128), the refusal of P56.
+    let w = World::new("ready-host");
+    w.seed(&registry(true), Some(ready.clone()));
+    let before = w.snapshot();
+    let done = start(&w, ALIAS, false).finish();
+    assert_connected(&w, &done, HOST_ID, true);
+    assert_unchanged(&w, &before);
+    let w = World::new("ready-no-host");
+    w.seed(&registry(false), Some(ready));
+    let before = w.snapshot();
+    let done = start(&w, ALIAS, false).finish();
+    assert_refused(&w, &done, &before, &no_ready_host(ALIAS));
 }
 
 #[test]
@@ -518,7 +537,7 @@ fn two_records_of_one_alias_are_decided_by_all_of_them() {
 }
 
 #[test]
-fn only_an_argument_of_lease_alias_form_is_refused_while_the_records_cannot_be_read() {
+fn every_argument_is_refused_while_the_records_cannot_be_read() {
     let one = lease(PREFIX, 1, "ready", Some(FUTURE));
     let broken = [
         GARBAGE.to_string(),
@@ -530,7 +549,8 @@ fn only_an_argument_of_lease_alias_form_is_refused_while_the_records_cannot_be_r
     let long = format!("agentspace-{}-aaaaaaaa", "p".repeat(32));
     let refused = [ALIAS, "agentspace-my-app-0123abcd", long.as_str()];
     // Not of that form: 7 or 9 digits, upper case, a digit that is not hex, no project, or a
-    // project of 33 characters. Such an argument reaches the box, as before v0.11.
+    // project of 33 characters. Such an argument was read as the box's before v1.0-T04 and is
+    // refused with the same line now (D128): the lease records are read for every alias.
     let too_long = format!("agentspace-{}-aaaaaaaa", "p".repeat(33));
     let boxed = [
         "agentspace-orchard-aaaaaaa",
@@ -549,22 +569,24 @@ fn only_an_argument_of_lease_alias_form_is_refused_while_the_records_cannot_be_r
             let done = start(&w, arg, false).finish();
             assert_refused(&w, &done, &before, &unreadable(arg));
         }
-        // No lease's alias is `agentspace`, so whatever is wrong with the file it reaches the box.
+        // `agentspace` is no lease's alias, and with the records unreadable it is refused too.
         let w = World::new(&format!("form-agentspace-{i}"));
         w.seed(&registry(true), Some(text.clone()));
+        let before = w.snapshot();
         let done = start(&w, "agentspace", false).finish();
-        assert_connected(&w, &done, BOX_ID, true);
+        assert_refused(&w, &done, &before, &unreadable("agentspace"));
     }
     for (j, arg) in boxed.iter().enumerate() {
         let w = World::new(&format!("form-boxed-{j}"));
         w.seed(&registry(true), Some(GARBAGE.to_string()));
+        let before = w.snapshot();
         let done = start(&w, arg, false).finish();
-        assert_connected(&w, &done, BOX_ID, true);
+        assert_refused(&w, &done, &before, &unreadable(arg));
     }
 }
 
 #[test]
-fn an_alias_that_is_no_records_alias_and_a_missing_file_reach_the_box() {
+fn an_alias_that_is_no_records_alias_and_a_missing_file_are_refused() {
     let other = [
         lease("bbbbbbbb", 1, "released", Some(PAST)),
         lease("bbbbbbbb", 2, "ready", Some(FUTURE)),
@@ -575,8 +597,7 @@ fn an_alias_that_is_no_records_alias_and_a_missing_file_reach_the_box() {
         w.seed(&registry(true), leases);
         let before = w.snapshot();
         let done = start(&w, ALIAS, false).finish();
-        assert_connected(&w, &done, BOX_ID, true);
-        assert_unchanged(&w, &before);
+        assert_refused(&w, &done, &before, &no_lease(ALIAS));
     }
 }
 
@@ -590,9 +611,10 @@ fn a_failure_that_is_not_a_sharing_violation_gets_no_retry() {
         fs::write(w.leases_path(), GARBAGE).expect("write an invalid file");
     });
     assert_refused_after_one_attempt(&done);
-    // A missing file is no failure at all: the box.
-    let (w, done) = diagnostic_run("no-retry-missing", |_| {});
-    assert_connected(&w, &done, BOX_ID, false);
+    // A missing file is no failure at all, and no lease has the alias: refused, with no retry.
+    let (_w, done) = diagnostic_run("no-retry-missing", |_| {});
+    assert_eq!(done.code, Some(1), "stderr:\n{}", done.stderr);
+    assert_eq!(done.last_line(), no_lease(ALIAS));
     assert_eq!(retries(&done.stderr), 0, "stderr:\n{}", done.stderr);
 }
 

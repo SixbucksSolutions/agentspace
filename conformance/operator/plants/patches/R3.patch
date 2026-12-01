@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-hosts/src/registry.rs b/crates/agentspace-hosts/src/registry.rs
+index b04de96..7253e5d 100644
+--- a/crates/agentspace-hosts/src/registry.rs
++++ b/crates/agentspace-hosts/src/registry.rs
+@@ -89,7 +89,18 @@ fn lock_waiting(home: &Path, wait: Duration) -> Result<HostsLock, HostsError> {
+ /// **This is the read a change starts from**: a writer that finds no file starts from that empty
+ /// document, makes its change and writes the whole document (docs/state.md, "A missing file").
+ pub fn read(home: &Path) -> Result<Hosts, HostsError> {
+-    Ok(load(home)?.unwrap_or_default())
++    Ok(load(home)?.unwrap_or_else(|| Hosts {
++        hosts: vec![Host {
++            project: "swimcoach".to_string(),
++            platform: None,
++            stack: "agentbox".to_string(),
++            state: crate::model::HostState::Ready,
++            instance_id: None,
++            instance_type: None,
++            last_attempt_at: None,
++            last_success_at: None,
++        }],
++    }))
+ }
+ 
+ /// The registry as the disk holds it: `None` when there is no file, which only a missing file

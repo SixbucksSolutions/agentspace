@@ -3,9 +3,9 @@ Description: >-
   agentspace: a Graviton EC2 host for coding agents. No inbound ports; reached over
   Session Manager. Stops itself when idle, with a low-CPU CloudWatch alarm as a backstop.
   The on-box services live in box/system and are installed by agentspace-operator sync.
-  Resource names and tags come from HostName, whose default, agentbox, keeps the first host's
-  names: renaming them would replace resources, and the stack cannot be renamed without
-  replacing the instance.
+  Resource names and tags come from HostName, which has no default: every deploy that creates a
+  stack passes the stack's own name, and a stack keeps its names, since renaming them would
+  replace resources.
 
 Parameters:
   InstanceType:
@@ -38,10 +38,10 @@ Parameters:
     Description: Public key installed for the ubuntu user.
   HostName:
     Type: String
-    Default: agentbox
     Description: >-
-      The name this host's resources carry: the alarm's name and the Name and project tags. The
-      default, agentbox, is the first host's, so an update of that stack changes nothing.
+      The name this host's resources carry: the alarm's name and the Name and project tags.
+      It has no default; agentspace-operator deploy passes the stack's name when it creates
+      the stack, and an update keeps the value the stack has.
   CaPublicKey:
     Type: String
     Default: ""

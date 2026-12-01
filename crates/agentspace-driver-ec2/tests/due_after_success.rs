@@ -27,7 +27,6 @@ use pending::*;
 use std::sync::Arc;
 
 const PROJECT: &str = "agentspace";
-const BOX: &str = "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}";
 const STATES: [&str; 3] = ["ready", "creating", "failed"];
 
 #[derive(Clone, Copy, Debug)]
@@ -64,13 +63,9 @@ fn record(state: &str, attempt: Option<i64>, success: Option<i64>) -> String {
     s
 }
 
-/// The registry's bytes: the box's record, then these.
+/// The registry's bytes: these records and no other.
 fn doc(records: &[String]) -> Vec<u8> {
-    format!(
-        "{{\"version\":0,\"hosts\":[{BOX},{}]}}\n",
-        records.join(",")
-    )
-    .into_bytes()
+    format!("{{\"version\":0,\"hosts\":[{}]}}\n", records.join(",")).into_bytes()
 }
 
 /// Seeds the project's record: its `last_attempt_at` is `age` seconds before now, and its

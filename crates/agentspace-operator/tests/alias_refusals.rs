@@ -82,7 +82,10 @@ fn up_refuses_an_alias_that_is_not_letters_digits_dot_underscore_dash() {
         "-_",
     ];
     for alias in bad {
-        assert_failure(&["up", "-Alias", alias], ALIAS_INVALID);
+        assert_failure(
+            &["up", "-Host", "swimcoach", "-Alias", alias],
+            ALIAS_INVALID,
+        );
     }
 }
 
@@ -90,19 +93,25 @@ fn up_refuses_an_alias_that_is_not_letters_digits_dot_underscore_dash() {
 fn the_pattern_ends_with_z_so_a_trailing_line_feed_is_refused() {
     // `\z`, unlike `$`, never matches before a trailing newline.
     for alias in ["a\n", "devbox\n", "a\r\n", "\n", "a\nb", "\na", "a\r"] {
-        assert_failure(&["up", "-Alias", alias], ALIAS_INVALID);
+        assert_failure(
+            &["up", "-Host", "swimcoach", "-Alias", alias],
+            ALIAS_INVALID,
+        );
     }
 }
 
 #[test]
 fn an_empty_alias_fails() {
-    assert_failure(&["up", "-Alias", ""], ALIAS_INVALID);
+    assert_failure(&["up", "-Host", "swimcoach", "-Alias", ""], ALIAS_INVALID);
 }
 
 #[test]
 fn an_alias_may_not_start_with_a_dash_because_ssh_would_read_it_as_an_option() {
     for alias in ["-Fx", "-oProxyCommand=x", "-a", "-1", "-.", "-a-b"] {
-        assert_failure(&["up", "-Alias", alias], ALIAS_INVALID);
+        assert_failure(
+            &["up", "-Host", "swimcoach", "-Alias", alias],
+            ALIAS_INVALID,
+        );
     }
 }
 
@@ -134,7 +143,7 @@ fn the_pattern_is_case_sensitive_and_ascii_only_so_every_good_alias_passes() {
         "0123456789",
         long.as_str(),
     ] {
-        assert_reaches_command(&["up", "-Alias", alias], "up");
+        assert_reaches_command(&["up", "-Host", "swimcoach", "-Alias", alias], "up");
     }
 }
 
@@ -161,14 +170,20 @@ fn up_with_a_host_takes_an_alias_too_and_the_alias_checks_still_run_first() {
 #[test]
 fn the_default_alias_passes_the_same_check() {
     // `up` with no -Alias uses `agentspace`, which matches, and so reaches the command.
-    assert_reaches_command(&["up"], "up");
+    assert_reaches_command(&["up", "-Host", "swimcoach"], "up");
 }
 
 #[test]
 fn the_alias_value_is_not_the_command_nor_a_switch() {
     // `-Alias -Fx` is a value (operator.md); a refusal, and no unknown-parameter message.
-    assert_failure(&["up", "-Alias", "-Fx"], ALIAS_INVALID);
-    assert_failure(&["up", "-Alias", "-Quiet"], ALIAS_INVALID);
+    assert_failure(
+        &["up", "-Host", "swimcoach", "-Alias", "-Fx"],
+        ALIAS_INVALID,
+    );
+    assert_failure(
+        &["up", "-Host", "swimcoach", "-Alias", "-Quiet"],
+        ALIAS_INVALID,
+    );
     assert_failure(&["-Alias", "-Fx", "up"], ALIAS_INVALID);
 }
 
@@ -190,7 +205,10 @@ fn a_refusal_exits_one_with_stdout_empty_and_one_line_on_stderr() {
 
 #[test]
 fn a_refusal_even_with_quiet_still_prints() {
-    assert_failure(&["up", "-Quiet", "-Alias", "a b"], ALIAS_INVALID);
+    assert_failure(
+        &["up", "-Host", "swimcoach", "-Quiet", "-Alias", "a b"],
+        ALIAS_INVALID,
+    );
     assert_failure(&["-Quiet", "status", "-Alias", "x"], ALIAS_APPLIES);
 }
 

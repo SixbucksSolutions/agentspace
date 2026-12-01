@@ -157,12 +157,11 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
     let project = key.project.as_str();
     let platform = key.platform.as_str();
     // Step 1: the record of the project's host on the platform, read holding `hosts.lock` for that
-    // read alone. It is read as a placer reads it, so a missing file is the box's record at the
-    // `m9g.xlarge` it implies (pin P2c), which is `linux/arm64`'s alone; the call never writes the
-    // registry.
+    // read alone. A missing file reads as no records (D128), so no lease is placed; the call never
+    // writes the registry.
     let record = {
         let held = hosts::lock(&ctx.home).map_err(host_failure)?;
-        let registry = hosts::read_for_placing(&ctx.home).map_err(host_failure)?;
+        let registry = hosts::read(&ctx.home).map_err(host_failure)?;
         drop(held);
         hosts::host_for_keyed(&registry, key).cloned()
     };
@@ -804,6 +803,7 @@ mod tests {
     fn a_state_file_that_is_not_valid_fails_the_call_and_is_not_written() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
+        legacy_box(&c);
         fs::create_dir_all(&c.state_dir).unwrap();
         fs::write(c.state_dir.join("leases.json"), "{").unwrap();
         let f = place_pending(&c, "swimcoach").unwrap_err();
@@ -821,6 +821,7 @@ mod tests {
         // never written. The loop ends, so each lease was tried once.
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
+        legacy_box(&c);
         let path = write_state(
             &c,
             &[
@@ -838,8 +839,7 @@ mod tests {
         let before = fs::read(&path).unwrap();
         let done = place_pending(&c, "swimcoach").unwrap();
         assert_eq!(done.placed, 0);
-        // With no registry, the box's record is read with the `m9g.xlarge` a missing file implies,
-        // which meets `m`: both are tried, and fail.
+        // The legacy box's record, at `m9g.xlarge`, meets `m`: both are tried, and fail.
         assert_eq!(kinds(&done), [("failed", A), ("failed", B)]);
         assert_eq!(fs::read(&path).unwrap(), before);
     }
@@ -849,6 +849,7 @@ mod tests {
         // No CA, so the lease fails at issue; its leftovers went first all the same.
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
+        legacy_box(&c);
         write_state(&c, &[pending(A, "swimcoach", Some("ec2"))]);
         let folder = c.home.join(".agentspace").join("leases").join(A);
         fs::create_dir_all(&folder).unwrap();
@@ -869,6 +870,7 @@ mod tests {
     fn a_foreign_alias_at_the_leases_place_is_a_failure_of_that_lease_and_is_kept() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
+        legacy_box(&c);
         write_state(&c, &[pending(A, "swimcoach", Some("ec2"))]);
         let aliases = c.ssh_dir.join("agentspace.d");
         fs::create_dir_all(&aliases).unwrap();
@@ -880,5 +882,16 @@ mod tests {
         assert_eq!(done.unplaced[0].lease_id(), A);
         assert_eq!(done.unplaced[0].message(), Some(crate::text::FOREIGN_ALIAS));
         assert!(alias.exists());
+    }
+
+    /// The legacy box's record alone, at `m9g.xlarge`, as a registry written before v1.0-T04 holds
+    /// it (D128).
+    fn legacy_box(c: &Context) {
+        fs::create_dir_all(c.home.join(".agentspace")).unwrap();
+        fs::write(
+            c.home.join(".agentspace").join("hosts.json"),
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}]}"#,
+        )
+        .unwrap();
     }
 }

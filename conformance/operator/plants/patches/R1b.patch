@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 27f7025..d409854 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -434,6 +434,9 @@ pub fn parse(args: &[String]) -> Parsed {
+     };
+ 
+     // The two -Alias checks, in their order, before anything runs.
++    if host.is_none() && !all && let Some(message) = needs_host(command) {
++        return Parsed::Failure(message);
++    }
+     if alias.is_some() && command != Command::Up {
+         return Parsed::Failure(ALIAS_APPLIES.to_string());
+     }

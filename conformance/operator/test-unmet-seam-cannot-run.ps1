@@ -50,7 +50,7 @@ function Test-CannotRun($C) {
     }
     $ex = @{}; $ex[$C.Variable] = $np
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap') -Extra $ex -Timeout 120
+    $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap', '-Host', 'swimcoach') -Extra $ex -Timeout 120
     $clock.Stop()
     $calls = @(Get-HpCalls $s)
     $lines = Get-HpLines $r.Stderr

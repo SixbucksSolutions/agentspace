@@ -22,11 +22,9 @@ fn set_type(home: &Path, project: &str, instance_type: Option<&str>) -> Result<(
     agentspace_hosts::set_instance_type(home, project, instance_type)
 }
 
-const SEED_BYTES: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
-
 /// Four records of every shape the setter MUST leave alone: the box with an ID and a time and no
 /// type; a ready host with a type; a creating host with none; a failed host with a type.
-const FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
+const FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
 
 fn put_file() -> TempHome {
     let t = TempHome::new();
@@ -153,26 +151,29 @@ fn it_writes_a_loosely_written_file_back_compact_with_the_one_change() {
     let t = TempHome::new();
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(
-        b"{ \"version\" : 0 , \"hosts\" : [ {\"state\":\"ready\",\"stack\":\"agentbox\",\"project\":\"swimcoach\"},\r\n {\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"state\":\"ready\",\"stack\":\"agentspace-host-agentspace\",\"project\":\"agentspace\"} ] }\r\n\r\n",
+        b"{ \"version\" : 0 , \"hosts\" : [ {\"state\":\"ready\",\"stack\":\"agentspace-host-swimcoach\",\"project\":\"swimcoach\"},\r\n {\"last_attempt_at\":\"2026-11-24T19:05:42Z\",\"state\":\"ready\",\"stack\":\"agentspace-host-agentspace\",\"project\":\"agentspace\"} ] }\r\n\r\n",
     );
     t.put_hosts(bytes);
     set_type(t.path(), "agentspace", Some("m9g.large")).unwrap();
     assert_eq!(
         String::from_utf8(t.hosts_bytes()).unwrap(),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"}]}\n"
+        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"}]}\n"
     );
 }
 
 #[test]
-fn it_works_in_a_home_whose_folder_already_exists_without_the_file() {
+fn a_legacy_box_record_keeps_its_stack_when_its_type_is_set() {
+    // R2b: the record a registry written before v1.0-T04 holds is changed as any record is.
     let t = TempHome::new();
-    std::fs::create_dir_all(t.state()).unwrap();
+    t.put_hosts(LEGACY_BOX_FILE);
     set_type(t.path(), "swimcoach", Some("m9g.2xlarge")).unwrap();
     assert_eq!(
         String::from_utf8(t.hosts_bytes()).unwrap(),
         "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_type\":\"m9g.2xlarge\"}]}\n"
     );
 }
+
+const LEGACY_BOX_FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
 
 // --- A type that is not of the member's form is refused ---------------------------------------
 
@@ -221,7 +222,8 @@ fn it_refuses_a_project_with_no_record_and_writes_nothing() {
     // it" (line 863: "one given -Host for a project with no record fails, writing nothing"),
     // from the setter's step list (983-985: "changing that record's instance_type and no other
     // member") and from "Its states" (line 936: the only record agentspace adds with the stack
-    // agentbox is the seed's, and every record it adds comes from the driver or `provision`).
+    // agentbox is the legacy box's, which no writer adds, and every record it adds comes from the
+    // driver or `provision`).
     // Pin P38 names it of both setters: `Unwritable(NoSuchRecord)`, nothing written.
     let t = put_file();
     for ty in [Some("m9g.large"), None] {
@@ -245,10 +247,7 @@ fn it_refuses_a_project_with_no_record_when_there_is_no_file_too_and_creates_non
         let e = set_type(t.path(), "agentspace", ty)
             .expect_err("A project with no record has no type to set");
         assert_message(&e, t.path());
-        assert!(
-            !t.hosts_json().exists(),
-            "A refusal writes no file, not even the seed's"
-        );
+        assert!(!t.hosts_json().exists(), "A refusal writes no file");
     }
     assert_lock_is_free(&t);
 }
@@ -278,12 +277,12 @@ fn it_refuses_a_file_that_is_not_valid_and_repairs_nothing() {
         "not json".to_string(),
         FILE.replace("\"m9g.large\"", "\"M9G.LARGE\""),
         FILE.replace("\"instance_type\":\"c7g.large\"", "\"instance_type\":null"),
-        "{\"version\":0,\"hosts\":[]}".to_string(),
+        "{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}".to_string(),
     ] {
         let t = TempHome::new();
         t.put_hosts(&bytes);
         let e = set_type(t.path(), "agentspace", Some("m9g.large"))
-            .expect_err("A file that is not valid is an error, never the seed");
+            .expect_err("A file that is not valid is an error, never no records");
         assert!(is_file_problem(&e), "{e:?}");
         assert_message(&e, t.path());
         assert_eq!(
@@ -322,55 +321,34 @@ fn a_folder_at_the_locks_path_fails_at_once_and_is_never_reported_busy() {
     assert_eq!(t.hosts_bytes(), FILE.as_bytes());
 }
 
-// --- No file: the seed's record ---------------------------------------------------------------
+// --- No file: no records (D128) ---------------------------------------------------------------
 
 #[test]
-fn with_no_file_a_removal_writes_the_seed_record_with_no_type() {
-    // state.md, "The instance type", step 1: "With no file, it writes the file then: the box's
-    // record that a missing file implies reads as holding m9g.xlarge (pin P2c), so the removal
-    // writes the seed document's record, with no instance_type, as any first change writes it."
+fn with_no_file_swimcoach_has_no_record_and_every_setter_call_is_refused_and_writes_nothing() {
+    // R3: D128 ends the seed, so a missing file holds no record of the box or of swimcoach, and
+    // no setter makes one. Removal, a set, and the implied default of old all fail alike.
     let t = TempHome::new();
     assert!(!t.state().exists());
-    set_type(t.path(), "swimcoach", None).unwrap();
-    assert_eq!(String::from_utf8(t.hosts_bytes()).unwrap(), SEED_BYTES);
-    assert_eq!(
-        read(t.path()).unwrap().hosts[0].instance_type,
-        None,
-        "The implied m9g.xlarge is no longer read once the file is written"
-    );
-    assert_nothing_left_over(&t);
+    for ty in [None, Some("m9g.2xlarge"), Some("m9g.xlarge")] {
+        let e = set_type(t.path(), "swimcoach", ty)
+            .expect_err("A missing file holds no record for swimcoach");
+        assert!(
+            matches!(
+                e,
+                HostsError::Unwritable(agentspace_hosts::Failure::NoSuchRecord)
+            ),
+            "{ty:?}: {e:?}"
+        );
+        assert!(!t.hosts_json().exists(), "{ty:?}: no file is made");
+    }
 }
 
 #[test]
-fn with_no_file_a_removal_writes_the_file_in_a_folder_that_exists_too() {
+fn with_no_file_in_a_folder_that_exists_a_removal_writes_no_file_either() {
     let t = TempHome::new();
     std::fs::create_dir_all(t.state()).unwrap();
-    set_type(t.path(), "swimcoach", None).unwrap();
-    assert_eq!(String::from_utf8(t.hosts_bytes()).unwrap(), SEED_BYTES);
-}
-
-#[test]
-fn with_no_file_setting_a_type_for_the_box_writes_the_seed_record_with_that_type() {
-    // The type written is the one given, never the implied default beside it.
-    let t = TempHome::new();
-    set_type(t.path(), "swimcoach", Some("m9g.2xlarge")).unwrap();
-    assert_eq!(
-        String::from_utf8(t.hosts_bytes()).unwrap(),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_type\":\"m9g.2xlarge\"}]}\n"
-    );
-    assert_nothing_left_over(&t);
-}
-
-#[test]
-fn with_no_file_setting_the_implied_default_itself_writes_it_because_it_was_asked() {
-    // Only an explicit set writes m9g.xlarge: it is then a reading of a stack, as a deploy
-    // records it. This pins that a SET is written whatever the implied default is.
-    let t = TempHome::new();
-    set_type(t.path(), "swimcoach", Some("m9g.xlarge")).unwrap();
-    assert_eq!(
-        String::from_utf8(t.hosts_bytes()).unwrap(),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_type\":\"m9g.xlarge\"}]}\n"
-    );
+    set_type(t.path(), "swimcoach", None).expect_err("No record to remove a type from");
+    assert!(!t.hosts_json().exists());
 }
 
 // --- Under hosts.lock -------------------------------------------------------------------------
@@ -499,7 +477,7 @@ fn setters_of_different_records_at_once_all_land() {
     }
     {
         let guard = lock(t.path()).unwrap();
-        write(t.path(), &with_box(records), &guard).unwrap();
+        write(t.path(), &with_swimcoach(records), &guard).unwrap();
     }
     let mut threads = Vec::new();
     for i in 0..8 {
@@ -658,30 +636,25 @@ fn the_pair_refuses_a_project_with_no_record_and_writes_nothing() {
 }
 
 #[test]
-fn the_pair_with_no_file_writes_the_seed_record_with_only_what_it_was_given() {
-    let t = TempHome::new();
-    set_both(t.path(), "swimcoach", None, None).unwrap();
-    assert_eq!(String::from_utf8(t.hosts_bytes()).unwrap(), SEED_BYTES);
-    let t = TempHome::new();
-    set_both(
-        t.path(),
-        "swimcoach",
-        Some("i-0123456789abcdef0"),
-        Some("m9g.large"),
-    )
-    .unwrap();
-    assert_eq!(
-        String::from_utf8(t.hosts_bytes()).unwrap(),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"instance_type\":\"m9g.large\"}]}\n"
-    );
-    let t = TempHome::new();
-    set_both(t.path(), "swimcoach", Some("i-0123456789abcdef0"), None).unwrap();
-    assert!(
-        !String::from_utf8(t.hosts_bytes())
-            .unwrap()
-            .contains("instance_type"),
-        "No type that it was not given, the implied one least"
-    );
+fn the_pair_with_no_file_finds_no_record_for_swimcoach_and_writes_nothing() {
+    // R3 (D128): the pair is refused as the single setter is, whatever it is given.
+    for (id, ty) in [
+        (None, None),
+        (Some("i-0123456789abcdef0"), Some("m9g.large")),
+        (Some("i-0123456789abcdef0"), None),
+    ] {
+        let t = TempHome::new();
+        let e = set_both(t.path(), "swimcoach", id, ty)
+            .expect_err("A missing file holds no record for swimcoach");
+        assert!(
+            matches!(
+                e,
+                HostsError::Unwritable(agentspace_hosts::Failure::NoSuchRecord)
+            ),
+            "{id:?} {ty:?}: {e:?}"
+        );
+        assert!(!t.hosts_json().exists(), "{id:?} {ty:?}");
+    }
 }
 
 #[test]

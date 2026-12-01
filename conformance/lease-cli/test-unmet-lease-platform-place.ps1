@@ -268,6 +268,16 @@ Use-PvLab -Name "M14 ($where): With no hosts.json and no projects.json," -Body {
   if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
   $results['create --platform linux/amd64 for swimcoach answers v0.07''s no_capacity message for swimcoach byte for byte, since no entry names it, leaves hosts.json absent, and neither create starts the stand-in'] = $p
   $refusal = $p
+  # D128: a missing registry reads as no records, so the default platform is no_capacity too (plant R3-missing-file-is-empty).
+  $before = Get-LpSnapshot $lab
+  $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
+  $p = Get-LpUnsatProblems -Run $run -Project 'swimcoach' -Codes @('no_capacity') -Messages @((Get-LpNoEntryMessage 'swimcoach')) -Platform 'linux/arm64' -ProfileName 'agent-linux'
+  foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
+  if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
+  $results['a create for swimcoach with the default platform and no hosts.json answers no_capacity too, leaves hosts.json absent and starts nothing (plant R3-missing-file-is-empty)'] = $p
+  # A registry written before v1.0-T04 holds the legacy record of the box, typed: the lease is ready with v0.06's alias bytes.
+  Write-PvText -Lab $lab -Path (Get-PvHostsPath $lab) -Text ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n")
+  $hostsBefore = Get-PvHostsHash $lab
   $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
@@ -277,8 +287,8 @@ Use-PvLab -Name "M14 ($where): With no hosts.json and no projects.json," -Body {
     if ($alias -cnotmatch '\Aagentspace-swimcoach-[0-9a-f]{8}\z') { $p.Add('The host alias is not the project''s form') }
     else { foreach ($x in (Get-PlBoxAliasProblems -Lab $lab -Id ([string]$run.Json['id']) -Alias $alias)) { $p.Add($x) } }
   } else { $p.Add('The create did not answer ready') }
-  if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
-  $results['a create for swimcoach with the default platform answers ready with v0.06''s alias bytes, as Z15, and leaves hosts.json absent'] = $p
+  if ((Get-PvHostsHash $lab) -cne $hostsBefore) { $p.Add('hosts.json changed') }
+  $results['a create for swimcoach with the default platform and the legacy record of the box answers ready with v0.06''s alias bytes, as Z15, and leaves hosts.json as it was (plant R2b-legacy-read)'] = $p
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refusal.Add($x) }
   return $results
 }

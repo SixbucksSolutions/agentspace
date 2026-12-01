@@ -51,6 +51,9 @@ struct Run {
     ssh_before: Vec<String>,
     snapshot_before: Snapshot,
     host_before: Option<agentspace_hosts::Host>,
+    /// The registry held the legacy record of the box, stack `agentbox` (D128), so a ready answer
+    /// has the box's alias form.
+    legacy_box: bool,
     t0: i64,
     t1: i64,
 }
@@ -65,6 +68,9 @@ fn attempt(fx: &Fx, n: u32, project: &str, size: &str) -> Run {
     let ssh_before = fx.ssh_names();
     let snapshot_before = fx.snapshot();
     let host_before = hosts_before.as_ref().and_then(|_| fx.host(project));
+    let legacy_box = hosts_before
+        .as_ref()
+        .is_some_and(|b| String::from_utf8_lossy(b).contains("\"stack\":\"agentbox\""));
     let t0 = now();
     let got = fx.place_sized(&d, project, &id, size);
     let t1 = now();
@@ -79,6 +85,7 @@ fn attempt(fx: &Fx, n: u32, project: &str, size: &str) -> Run {
         ssh_before,
         snapshot_before,
         host_before,
+        legacy_box,
         t0,
         t1,
     }
@@ -121,7 +128,7 @@ impl Run {
             ["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"],
             "{why}"
         );
-        assert_alias_bytes(fx, &self.id, &self.project, self.project != "swimcoach");
+        assert_alias_bytes(fx, &self.id, &self.project, !self.legacy_box);
     }
 
     /// The lease is `pending`, one run was started as driver.md says, and the registry was written
@@ -205,6 +212,34 @@ impl Run {
                     "{why}"
                 );
                 fx.assert_plain(&reasons[0].message);
+            }
+            other => panic!("{why}: expected unsatisfiable, got {other:?}"),
+        }
+        assert_eq!(self.detach.count(), 0, "{why}: A refusal starts no run");
+        fx.assert_unchanged(
+            &self.snapshot_before,
+            &format!("{why}: A refusal changes nothing on the disk"),
+        );
+    }
+}
+
+impl Run {
+    /// The lease is `unsatisfiable` with the one reason `no_capacity` and the message of a project
+    /// with no host that the project list does not name (D54, D128), and nothing was written.
+    #[track_caller]
+    fn assert_no_host(&self, fx: &Fx, why: &str) {
+        match &self.got {
+            Ok(Placed::Unsatisfiable { reasons }) => {
+                assert_eq!(reasons.len(), 1, "{why}: Exactly one reason");
+                assert_eq!(reasons[0].code, "no_capacity", "{why}");
+                assert_eq!(
+                    reasons[0].message,
+                    format!(
+                        "No capacity can be found for project '{}': it has no host and is not on agentspace's project list.",
+                        self.project
+                    ),
+                    "{why}"
+                );
             }
             other => panic!("{why}: expected unsatisfiable, got {other:?}"),
         }
@@ -645,37 +680,66 @@ fn a_ready_record_with_a_type_the_map_does_not_hold_is_pending_and_starts_a_run(
     }
 }
 
-// ---- No hosts.json: the box's implied record ----------------------------------------------------------
+// ---- No hosts.json: no records (D128) ------------------------------------------------------------------
 
 #[test]
-fn with_no_registry_the_box_is_a_record_at_m9g_xlarge_that_is_read_and_never_written() {
+fn with_no_registry_swimcoach_has_no_host_and_is_no_capacity_and_nothing_is_written() {
+    // R3: a missing hosts.json reads as no records (D128). swimcoach, with no host and no entry,
+    // is a project like any other, and the registry stays missing.
     let (fx, _) = world_for("swimcoach");
     assert!(fx.hosts_bytes().is_none());
-
-    // A default lease is ready, as before v0.09, and the registry stays missing.
     fx.write_leases(&[]);
     let run = attempt(&fx, 1, "swimcoach", "m");
-    run.assert_ready(&fx, "default size, no registry");
+    run.assert_no_host(&fx, "default size, no registry");
     assert!(
         fx.hosts_bytes().is_none(),
         "A missing hosts.json stays missing"
     );
-
-    // A larger host with another live ready lease of swimcoach: ready.
-    fx.write_leases(&[L::ready(&id_n(5001), "swimcoach")]);
-    attempt(&fx, 2, "swimcoach", "s").assert_ready(&fx, "s on the box with another lease");
-    assert!(fx.hosts_bytes().is_none());
-
-    // Smaller, with another live ready lease: no_capacity, and the registry stays missing.
-    attempt(&fx, 3, "swimcoach", "xl").assert_no_capacity(&fx, "xl on the box with another lease");
-    attempt(&fx, 4, "swimcoach", "l").assert_no_capacity(&fx, "l on the box with another lease");
-    assert!(fx.hosts_bytes().is_none());
+    for (n, size) in ["s", "l", "xl"].iter().enumerate() {
+        let run = attempt(&fx, 2 + n as u32, "swimcoach", size);
+        run.assert_no_host(&fx, &format!("{size}, no registry"));
+        assert!(fx.hosts_bytes().is_none());
+    }
 }
 
 #[test]
-fn with_no_registry_and_no_other_lease_a_size_other_than_m_is_pending_and_starts_a_run() {
+fn a_swimcoach_record_at_m9g_xlarge_is_an_ordinary_host_that_meets_m_and_below() {
+    let (fx, _) = world_for("swimcoach");
+    fx.write_hosts(&[H::ready("swimcoach")]);
+
+    // A default lease is ready, with the ordinary alias form.
+    fx.write_leases(&[]);
+    let run = attempt(&fx, 1, "swimcoach", "m");
+    run.assert_ready(&fx, "default size, an ordinary swimcoach record");
+
+    // A larger host with another live ready lease of swimcoach: ready.
+    fx.write_leases(&[L::ready(&id_n(5001), "swimcoach")]);
+    attempt(&fx, 2, "swimcoach", "s").assert_ready(&fx, "s on swimcoach's host with another lease");
+
+    // Smaller, with another live ready lease: no_capacity.
+    attempt(&fx, 3, "swimcoach", "xl")
+        .assert_no_capacity(&fx, "xl on swimcoach's host with another lease");
+    attempt(&fx, 4, "swimcoach", "l")
+        .assert_no_capacity(&fx, "l on swimcoach's host with another lease");
+}
+
+#[test]
+fn a_legacy_box_record_at_m9g_xlarge_meets_m_and_below_with_the_boxs_alias_form() {
+    // A registry written before v1.0-T04 holds the legacy record (D128).
+    let (fx, _) = world_for("swimcoach");
+    fx.write_hosts(&[H::legacy_box()]);
+    fx.write_leases(&[]);
+    attempt(&fx, 1, "swimcoach", "m").assert_ready(&fx, "default size, the legacy record");
+    fx.write_leases(&[L::ready(&id_n(5001), "swimcoach")]);
+    attempt(&fx, 2, "swimcoach", "s").assert_ready(&fx, "s on the box with another lease");
+    attempt(&fx, 3, "swimcoach", "xl").assert_no_capacity(&fx, "xl on the box with another lease");
+}
+
+#[test]
+fn with_a_swimcoach_record_and_no_other_lease_a_size_other_than_m_is_pending_and_starts_a_run() {
     for (i, size) in ["s", "l", "xl"].iter().enumerate() {
         let (fx, _) = world_for("swimcoach");
+        fx.write_hosts(&[H::ready("swimcoach")]);
         fx.write_leases(&[]);
         let run = attempt(&fx, 10 + i as u32, "swimcoach", size);
         assert!(
@@ -685,25 +749,24 @@ fn with_no_registry_and_no_other_lease_a_size_other_than_m_is_pending_and_starts
         );
         let start = run.detach.only();
         assert_eq!(start.args, ["provision", "-Host", "swimcoach"], "{size}");
-        // The write from a missing file is the seed with last_attempt_at, and never the implied
-        // type (P31).
-        let box_record = fx.host("swimcoach").expect("The box's record");
-        assert_eq!(box_record.state, HostState::Ready, "{size}");
-        assert_eq!(box_record.instance_type, None, "{size}: P31");
-        let at = epoch_of(
-            box_record
-                .last_attempt_at
-                .as_deref()
-                .expect("last_attempt_at"),
+        let record = fx.host("swimcoach").expect("The record");
+        assert_eq!(record.state, HostState::Ready, "{size}");
+        assert_eq!(record.stack, "agentspace-host-swimcoach", "{size}");
+        assert_eq!(
+            record.instance_type.as_deref(),
+            Some(DEFAULT_TYPE),
+            "{size}: Place never changes a host's type"
         );
+        let at = epoch_of(record.last_attempt_at.as_deref().expect("last_attempt_at"));
         assert!(run.t0 <= at && at <= run.t1, "{size}");
         assert!(!fx.has_files_of("swimcoach", &run.id), "{size}");
     }
 }
 
 #[test]
-fn with_no_registry_a_pending_lease_a_run_would_place_holds_the_boxs_new_leases_pending() {
+fn with_a_swimcoach_record_a_pending_lease_a_run_would_place_holds_new_leases_pending() {
     let (fx, _) = world_for("swimcoach");
+    fx.write_hosts(&[H::ready("swimcoach")]);
     fx.write_leases(&[L::pending(&id_n(5001), "swimcoach").size("l")]);
     let run = attempt(&fx, 1, "swimcoach", "m");
     assert!(matches!(run.got, Ok(Placed::Pending)), "{:?}", run.got);
@@ -711,10 +774,9 @@ fn with_no_registry_a_pending_lease_a_run_would_place_holds_the_boxs_new_leases_
 }
 
 #[test]
-fn a_write_from_a_missing_registry_has_no_type_so_the_boxs_next_lease_is_pending_once() {
-    // P31: the first create of a listed project with no record writes the registry, and the seed
-    // it writes has no instance_type for the box. The box's next lease then answers pending by
-    // row 2, and starts a run.
+fn a_write_from_a_missing_registry_holds_the_new_record_alone_and_swimcoach_gets_none() {
+    // The first create of a listed project with no record writes the registry from no records
+    // (D128): the new record is all it holds, and swimcoach, not listed, is no_capacity.
     let (fx, detach) = world_for(PROJECT);
     fx.write_projects(&[PROJECT]);
     fx.write_leases(&[]);
@@ -724,20 +786,13 @@ fn a_write_from_a_missing_registry_has_no_type_so_the_boxs_next_lease_is_pending
     assert_eq!(detach.count(), 1);
     let on_disk = String::from_utf8(fx.hosts_bytes().expect("The registry was written")).unwrap();
     assert!(
-        !on_disk.contains("instance_type"),
-        "The seed a write puts on disk has no type, the box's included"
+        !on_disk.contains("agentbox") && !on_disk.contains("swimcoach"),
+        "The registry holds the new record alone: {on_disk}"
     );
-    assert_eq!(fx.host("swimcoach").unwrap().instance_type, None);
+    assert!(fx.host("swimcoach").is_none());
 
-    let detach_box = FakeDetach::observing(&fx.home, "swimcoach");
-    let d = fx.driver_with(&detach_box);
-    let got = fx.place_sized(&d, "swimcoach", &id_n(2), "m");
-    assert!(matches!(got, Ok(Placed::Pending)), "{got:?}");
-    assert_eq!(
-        detach_box.only().args,
-        ["provision", "-Host", "swimcoach"],
-        "The box's record has no type, so a default lease costs one run"
-    );
+    let attempt_swimcoach = attempt(&fx, 2, "swimcoach", "m");
+    attempt_swimcoach.assert_no_host(&fx, "swimcoach is not listed and has no record");
     assert!(!fx.has_files_of("swimcoach", &id_n(2)));
 }
 

@@ -1,1 +1,1 @@
-{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"stopped"}]}
+{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"stopped"}]}

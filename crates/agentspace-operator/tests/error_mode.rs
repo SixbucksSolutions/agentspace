@@ -100,6 +100,12 @@ fn not_a_program(home: &Home, relative: &str) -> PathBuf {
 /// launched long ago, so that nothing waits (docs/operator.md, Starting the box and waiting for
 /// it).
 fn aws_stand_in(home: &Home) -> PathBuf {
+    // A missing registry reads as no records (D128), so the home holds the legacy record of the
+    // box (stack `agentbox`), the host `-Host swimcoach` names in these cases.
+    home.file(
+        ".agentspace/hosts.json",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+    );
     home.file(
         "bin/stack.json",
         br#"{"Stacks":[{"StackStatus":"CREATE_COMPLETE","Outputs":[{"OutputKey":"InstanceId","OutputValue":"i-0123456789abcdef0"}]}]}"#,
@@ -347,7 +353,7 @@ fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
     let aws = aws_stand_in(&home);
     let ssh = not_a_program(&home, "bin/ssh.exe");
     localswim_stand_in(&home);
-    let mut cmd = operator(&home, &["up"]);
+    let mut cmd = operator(&home, &["up", "-Host", "swimcoach"]);
     cmd.env("AGENTSPACE_AWS_CMD", &aws)
         .env("AGENTSPACE_SSH_CMD", &ssh)
         .env("AGENTSPACE_TIMEZONE", "America/New_York");
@@ -380,7 +386,7 @@ fn bootstrap_with_an_ssh_that_is_not_a_program_fails_at_once() {
     let home = Home::new("bootstrap");
     let aws = aws_stand_in(&home);
     let ssh = not_a_program(&home, "bin/ssh.exe");
-    let mut cmd = operator(&home, &["bootstrap"]);
+    let mut cmd = operator(&home, &["bootstrap", "-Host", "swimcoach"]);
     cmd.env("AGENTSPACE_AWS_CMD", &aws)
         .env("AGENTSPACE_SSH_CMD", &ssh);
     let outcome = run_at_error_mode_0(cmd);

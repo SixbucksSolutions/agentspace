@@ -699,12 +699,13 @@ fn the_boxs_deploy_with_an_instance_type_and_its_own_project_passes_it() {
 }
 
 #[test]
-fn a_missing_registry_is_written_as_the_seed_before_the_boxs_deploy_that_passes_a_type() {
-    // A missing hosts.json reads as the box's record at m9g.xlarge, so removing its type writes
-    // the file: the seed document's record, with no instance_type (operator.md, deploy, step 4;
-    // pins P2c, P11 and P31).
+fn a_legacy_record_with_no_type_is_written_back_with_none_before_the_boxs_deploy_that_passes_a_type()
+ {
+    // A registry written before v1.0-T04 holds the box's record with no instance_type: removing the
+    // type it does not hold writes it as it was, with no instance_type (operator.md, deploy, step 4;
+    // pin P11; D128).
     let rig = box_rig();
-    rig.remove_home(".agentspace/hosts.json");
+    rig.seed_hosts_box(Seed::new("swimcoach", "ready"), &[]);
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
@@ -728,25 +729,26 @@ fn a_missing_registry_is_written_as_the_seed_before_the_boxs_deploy_that_passes_
 }
 
 #[test]
-fn a_missing_registry_is_not_written_before_the_boxs_deploy_that_passes_no_type() {
+fn a_missing_registry_has_no_host_for_the_boxs_deploy_and_nothing_is_called_or_written() {
+    // R3 (D128): a missing hosts.json reads as no records, so there is no box record to deploy.
     let rig = box_rig();
     rig.remove_home(".agentspace/hosts.json");
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(rig.do_deploy(&say), "deploy");
-        let log = rig.log();
-        let aws = log.calls("aws");
+        let failure = rig.failure(rig.do_deploy(&say), "deploy");
         rig.same(
-            "The registry when cloudformation deploy starts",
-            log.watched("aws", aws[1].n, "hosts.json")
-                .unwrap_or("<none>"),
-            "<missing>",
+            "The failure",
+            &failure.message,
+            "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.",
         );
-        let record = rig.record("swimcoach");
+        let log = rig.log();
         rig.check(
-            record.instance_type.as_deref() == Some(AFTER)
-                && record.instance_id.as_deref() == Some(ID2),
-            "The deploy MUST record the type and the instance ID the stack reports",
+            log.calls("aws").is_empty(),
+            "A host with no record makes no AWS call",
+        );
+        rig.check(
+            !rig.home_path(".agentspace/hosts.json").exists(),
+            "A missing registry is not made by a refusal",
         );
     });
 }

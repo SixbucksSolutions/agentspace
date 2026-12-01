@@ -340,20 +340,35 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
 
   # ============ The host registry ============
   $hostsPath = $fx.HostsFile
-  Test-GuardCase -Name "${g}: a host registry that is missing is the box's record alone: its instance ID is read from the agentbox stack and not written back, and a due box is stopped like any host" -Expect @{
+  # A missing file reads as a registry with no records (D128, which ends D45's seed): the guard has no
+  # host, so it makes no AWS call at all (no stack read, no describe, no stop) though an instance
+  # would be due, stops nothing, and never writes the file. (plant R3-missing-file-is-empty)
+  Test-GuardCase -Name "${g}: a host registry that is missing reads as no records: no host, no AWS call at all, nothing stopped, the closing line of no hosts, and the file is not written (plant R3-missing-file-is-empty)" -Expect @{
     Exit = 0
-    Stderr = (Join-Lines @((Get-GdProgressStopping 'swimcoach' $idBox), (Get-GdClosing 1 1 1 0)))
-    Calls = @((Get-CallStack 'agentbox'), (Get-GdCallDescribe @($idBox)), (Get-CallStop $idBox))
+    Stderr = (Join-Lines @((Get-GdClosing 0 0 0 0)))
+    Calls = @()
     Check = { param($run, $started)
-      Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped 'swimcoach' $cM.Launch))
+      Get-GdLogProblems -Run $run -Started $started -Body @()
       if (Test-Path -LiteralPath $hostsPath) { 'hosts.json was written' } } } -Setup {
     Remove-HomePath $fx.HostsFile
     Set-GdLeases @()
     Set-GdAws -Instance @((New-GdInstance -Id $idBox -Launch $cM.Launch)) -More @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $idBox)) }
   }
+  # Rule 3 (state.md, the registry): a registry that holds no record of the box is valid, and the
+  # guard works on the hosts it holds. (plant R2-old-rule-3)
+  Test-GuardCase -Name "${g}: a host registry that holds no record of the box is valid: the guard reads the one host it holds, stops it when due, and makes no read of the agentbox stack (plant R2-old-rule-3)" -Expect @{
+    Exit = 0
+    Stderr = (Join-Lines @((Get-GdProgressStopping 'alpha' $i1), (Get-GdClosing 1 1 1 0)))
+    Calls = @((Get-GdCallDescribe @($i1)), (Get-CallStop $i1))
+    Check = { param($run, $started)
+      Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped 'alpha' $cM.Launch)) } } -Setup {
+    Set-HostsRecords @((& $rec 'alpha' $i1))
+    Set-GdLeases @()
+    Set-GdAws -Instance @((New-GdInstance -Id $i1 -Launch $cM.Launch)) -More @{ 'cloudformation describe-stacks agentspace-host-alpha' = @(New-Step (New-StackDoc -StackName 'agentspace-host-alpha' -Id $i1)) }
+  }
   $registryBad = [ordered]@{
     'not JSON' = { Set-HostsFile ([Text.Encoding]::UTF8.GetBytes('{"version":0,"hosts":[')) }
-    'no record for the box' = { Set-HostsRecords @((New-HostRecord -Project 'agentspace')) }
+    'a record whose stack is agentbox that is not swimcoach''s linux/arm64 record' = { Set-HostsRecords @((New-HostRecord -Project 'alpha' -Stack 'agentbox')) }
     'two records for one project' = { Set-HostsRecords @((New-BoxRecord $idBox), (& $rec 'alpha' $i1), (& $rec 'alpha' $i2)) }
   }
   foreach ($variant in $registryBad.Keys) {

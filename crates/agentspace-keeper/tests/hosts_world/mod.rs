@@ -346,13 +346,32 @@ impl World {
         self.agentspace_dir().join("hosts.json")
     }
 
-    /// A registry with the box and each of these projects, all `ready`.
+    /// A registry with these projects, all `ready`, and no legacy record of the box (D128): each is
+    /// an ordinary host, `agentspace-host-<project>`, swimcoach's included.
+    pub fn registry_ordinary(&self, projects: &[&str]) {
+        let records: Vec<_> = projects
+            .iter()
+            .map(|p| {
+                json!({
+                    "project": p,
+                    "stack": format!("agentspace-host-{p}"),
+                    "state": "ready"
+                })
+            })
+            .collect();
+        let mut bytes = serde_json::to_vec(&json!({"version": 0, "hosts": records})).unwrap();
+        bytes.push(b'\n');
+        self.registry_raw(&bytes);
+    }
+
+    /// A registry with the legacy record of the box (stack `agentbox`, which only a registry
+    /// written before v1.0-T04 holds, D128) and each of these projects, all `ready`.
     pub fn registry(&self, projects: &[&str]) {
         let states: Vec<(&str, &str)> = projects.iter().map(|p| (*p, "ready")).collect();
         self.registry_states(&states);
     }
 
-    /// A registry with the box (`ready`) and these projects in these states.
+    /// A registry with the legacy record of the box (`ready`) and these projects in these states.
     pub fn registry_states(&self, hosts: &[(&str, &str)]) {
         let mut records = vec![json!({"project": BOX, "stack": "agentbox", "state": "ready"})];
         for (project, state) in hosts {

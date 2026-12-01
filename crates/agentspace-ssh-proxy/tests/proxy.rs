@@ -393,8 +393,11 @@ enum Cache {
     Valid(&'static str),
     /// These raw bytes as the registry file.
     Raw(Vec<u8>),
-    /// A state folder with no registry file.
+    /// A registry whose legacy box record (stack `agentbox`) holds no instance ID, so the box's
+    /// stack is read for it.
     Missing,
+    /// A state folder with no registry file, which reads as no records (D128).
+    NoFile,
     /// No state folder at all.
     NoDir,
     /// A folder where the registry file should be.
@@ -428,8 +431,9 @@ fn host(project: &'static str, state: &'static str, id: Option<&'static str>) ->
     }
 }
 
-/// The registry as agentspace writes it: compact JSON, the box's record first, each record's
-/// members in the order project, stack, state, instance_id, then one line feed (state.md).
+/// The registry as agentspace writes it: compact JSON, the legacy record of the box first (stack
+/// `agentbox`, which only a registry written before v1.0-T04 holds, D128), each record's members in
+/// the order project, stack, state, instance_id, then one line feed (state.md).
 fn registry(others: &[HostRec], box_id: Option<&str>) -> String {
     let mut s = String::from("{\"version\":0,\"hosts\":[");
     s.push_str("{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"");
@@ -440,6 +444,28 @@ fn registry(others: &[HostRec], box_id: Option<&str>) -> String {
     for h in others {
         s.push_str(&format!(
             ",{{\"project\":\"{p}\",\"stack\":\"agentspace-host-{p}\",\"state\":\"{st}\"",
+            p = h.project,
+            st = h.state
+        ));
+        if let Some(id) = h.instance_id {
+            s.push_str(&format!(",\"instance_id\":\"{id}\""));
+        }
+        s.push('}');
+    }
+    s.push_str("]}\n");
+    s
+}
+
+/// A registry with these records and no legacy record of the box (D128): each is an ordinary host,
+/// swimcoach's included.
+fn registry_ordinary(hosts: &[HostRec]) -> String {
+    let mut s = String::from("{\"version\":0,\"hosts\":[");
+    for (i, h) in hosts.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push_str(&format!(
+            "{{\"project\":\"{p}\",\"stack\":\"agentspace-host-{p}\",\"state\":\"{st}\"",
             p = h.project,
             st = h.state
         ));
@@ -581,7 +607,11 @@ fn sysroot() -> PathBuf {
 fn write_cache(sb: &Sandbox, cache: &Cache) {
     match cache {
         Cache::NoDir => {}
-        Cache::Missing => fs::create_dir_all(sb.state_dir()).unwrap(),
+        Cache::Missing => {
+            fs::create_dir_all(sb.state_dir()).unwrap();
+            fs::write(sb.hosts_path(), registry(&[], None)).unwrap();
+        }
+        Cache::NoFile => fs::create_dir_all(sb.state_dir()).unwrap(),
         Cache::Valid(id) => {
             fs::create_dir_all(sb.state_dir()).unwrap();
             fs::write(sb.hosts_path(), registry(&[], Some(id))).unwrap();
@@ -1085,21 +1115,15 @@ fn the_alias_check_comes_before_the_home_folder_check() {
 }
 
 #[test]
-fn good_aliases_reach_the_tunnel() {
+fn good_aliases_pass_the_alias_check_and_are_refused_as_no_lease_has_them() {
+    // D128: an argument that passes the alias check is looked up as a lease's alias, and none of these is.
     for (i, alias) in ["agentspace", "lease-ab_1.x", "A.Z-9", "x"]
         .iter()
         .enumerate()
     {
         let o = run(Case::new(&format!("good-alias-{i}")).args(&[alias]));
-        assert_eq!(
-            o.code,
-            Some(0),
-            "alias {alias:?}; stderr:\n{}",
-            o.err_text()
-        );
+        assert_refused(&o, &no_lease_line(alias));
         assert_stdout_empty(&o);
-        assert_stderr_is(&o, &[READY]);
-        assert_eq!(o.tunnel_calls().len(), 1);
     }
 }
 
@@ -1751,10 +1775,10 @@ fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
             )),
         ),
         (
-            "no-box-record",
-            wrap(&format!(
-                "{{\"project\":\"{PROJ_A}\",\"stack\":\"agentspace-host-{PROJ_A}\",\"state\":\"ready\"}}"
-            )),
+            "box-record-on-another-platform",
+            wrap(
+                "{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"agentbox\",\"state\":\"ready\"}",
+            ),
         ),
         ("two-box-records", wrap(&format!("{box_rec},{box_rec}"))),
         (
@@ -1782,17 +1806,42 @@ fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 #[test]
+fn a_ready_lease_over_a_registry_that_is_not_valid_fails_the_connection_and_is_never_repaired() {
+    // A lease alias is found in the lease state first; its project's host is then read from the
+    // registry, which is not valid, so the connection fails and the file is not repaired.
+    let alias = lease_alias(PROJ_A, LEASE_PREFIX);
+    let leases = lease_file(&[ready_lease(PROJ_A, LEASE_PREFIX, LEASE_FUTURE)]);
+    for (name, raw) in invalid_registries() {
+        let Ok(text) = String::from_utf8(raw.clone()) else {
+            continue;
+        };
+        let o = run(Case::seeded(
+            &format!("registry-bad-lease-{name}"),
+            text,
+            Some(leases.clone()),
+        )
+        .args(&[&alias]));
+        assert_failure(&o, COULD_NOT_REACH);
+        assert!(
+            o.calls().is_empty(),
+            "{name}: no AWS call is made over a registry that is not valid"
+        );
+        assert_eq!(
+            fs::read(o.sb.hosts_path()).unwrap(),
+            raw,
+            "{name}: the registry is never rewritten"
+        );
+    }
+}
+
+#[test]
 fn a_registry_that_is_not_valid_fails_the_connection_and_is_never_repaired() {
     for (name, raw) in invalid_registries() {
-        // The box's own path, a host alias and a lease alias: every connection reads the
-        // registry, so every one fails.
-        for (i, args) in [
-            vec![],
-            vec![format!("agentspace-host.{PROJ_A}")],
-            vec![lease_alias(PROJ_A, LEASE_PREFIX)],
-        ]
-        .into_iter()
-        .enumerate()
+        // The box's own path and a host alias: every connection reads the registry, so every one
+        // fails. A lease alias is looked up first, so it has its own case below.
+        for (i, args) in [vec![], vec![format!("agentspace-host.{PROJ_A}")]]
+            .into_iter()
+            .enumerate()
         {
             let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
             let o = run(Case::new(&format!("registry-bad-{name}-{i}"))
@@ -1813,30 +1862,78 @@ fn a_registry_that_is_not_valid_fails_the_connection_and_is_never_repaired() {
     }
 }
 
+/// The line for a ProxyCommand with no argument and no legacy record of the box (D128).
+const NO_ARGUMENT: &str = "agentspace: No host or lease alias was given; no connection was opened.";
+
 #[test]
-fn a_missing_registry_is_the_boxs_record_alone_and_the_id_is_written_atomically() {
-    for (i, cache) in [Cache::Missing, Cache::NoDir].into_iter().enumerate() {
+fn with_a_missing_registry_no_argument_is_refused_and_nothing_is_made() {
+    // R3 and R9a: a missing hosts.json reads as no records, so there is no legacy record of the
+    // box for a ProxyCommand with no argument to reach (D128).
+    for (i, cache) in [Cache::NoFile, Cache::NoDir].into_iter().enumerate() {
         let o = run(Case::new(&format!("registry-missing-{i}")).cache(cache));
-        assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
-        assert_stderr_is(&o, &[READY]);
-        assert_eq!(
-            o.calls().first().map(String::as_str),
-            Some(
-                "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentbox"
-            ),
-            "the box's record has no ID, so the box's stack is read"
-        );
-        assert_eq!(o.target().as_deref(), Some(ID_B));
-        assert_eq!(
-            fs::read(o.sb.hosts_path()).unwrap(),
-            registry(&[], Some(ID_B)).into_bytes(),
-            "the first change writes the box's record with the ID, compact, then one line feed"
-        );
+        assert_refused(&o, NO_ARGUMENT);
         assert!(
-            state_names(&o).iter().all(|n| !n.contains(".tmp")),
-            "no temporary file is left"
+            !o.sb.hosts_path().exists(),
+            "A missing registry is never made by a connection"
         );
     }
+}
+
+#[test]
+fn with_no_legacy_record_no_argument_is_refused_whatever_the_other_hosts() {
+    // R9a: swimcoach's ordinary record is a host like any other; nothing is the box's (D128).
+    for (i, reg) in [
+        registry_ordinary(&[]),
+        registry_ordinary(&[host(PROJ_A, "ready", Some(ID_C))]),
+        registry_ordinary(&[host("swimcoach", "ready", Some(ID_C))]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let o = run(Case::seeded(&format!("noarg-nolegacy-{i}"), reg, None));
+        assert_refused(&o, NO_ARGUMENT);
+    }
+}
+
+#[test]
+fn swimcoachs_ordinary_host_is_reached_by_its_own_host_alias_and_by_its_lease_alias() {
+    // R4 and R9: swimcoach's record has the stack agentspace-host-swimcoach; its host alias is
+    // agentspace-host.swimcoach, and a ready lease of swimcoach reaches it (D128).
+    let reg = registry_ordinary(&[host("swimcoach", "ready", Some(ID_C))]);
+    let o = run(Case::seeded("swimcoach-host-alias", reg.clone(), None)
+        .args(&["agentspace-host.swimcoach"]));
+    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
+    assert_stdout_empty(&o);
+    assert_stderr_is(&o, &[READY]);
+    assert_eq!(o.target().as_deref(), Some(ID_C));
+    assert_eq!(o.count("cloudformation"), 0);
+    let leases = lease_file(&[ready_lease("swimcoach", "aaaaaaaa", LEASE_FUTURE)]);
+    let o = run(Case::seeded("swimcoach-lease-alias", reg, Some(leases))
+        .args(&[&lease_alias("swimcoach", "aaaaaaaa")]));
+    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
+    assert_stderr_is(&o, &[READY]);
+    assert_eq!(o.target().as_deref(), Some(ID_C));
+}
+
+#[test]
+fn swimcoachs_ordinary_hosts_missing_instance_id_is_read_from_its_own_stack() {
+    // R4: the stack read is agentspace-host-swimcoach, never agentbox (D128).
+    let reg = registry_ordinary(&[host("swimcoach", "ready", None)]);
+    let o = run(
+        Case::seeded("swimcoach-id-from-stack", reg, None).args(&["agentspace-host.swimcoach"])
+    );
+    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
+    assert_eq!(
+        o.calls().first().map(String::as_str),
+        Some(
+            "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentspace-host-swimcoach"
+        )
+    );
+    assert_eq!(o.target().as_deref(), Some(ID_B));
+    assert_eq!(
+        fs::read(o.sb.hosts_path()).unwrap(),
+        registry_ordinary(&[host("swimcoach", "ready", Some(ID_B))]).into_bytes()
+    );
 }
 
 #[test]
@@ -1881,7 +1978,12 @@ fn a_missing_stack_output_is_the_could_not_reach_line_and_writes_nothing() {
             }));
         assert_failure(&o, COULD_NOT_REACH);
         assert_stderr_is(&o, &[COULD_NOT_REACH]);
-        assert!(!o.sb.hosts_path().exists(), "no registry is written");
+        // The registry is the legacy record of the box with no ID, which a connection never writes.
+        assert_eq!(
+            fs::read_to_string(o.sb.hosts_path()).unwrap(),
+            registry(&[], None),
+            "no registry is written"
+        );
     }
 }
 
@@ -2201,13 +2303,20 @@ fn a_lease_alias_is_matched_exactly_and_case_sensitively() {
             Some(leases.clone()),
         )
         .args(&[alias]));
-        assert_reached(&o, ID_A, &[ID_B, ID_C, ID_D]);
+        assert_refused(&o, &no_lease_line(alias));
     }
 }
 
+/// The line for an alias that no lease has (D128).
+fn no_lease_line(alias: &str) -> String {
+    format!(
+        "agentspace: No lease has the alias {alias}; no connection was opened. Run 'agentspace lease list' to see your leases."
+    )
+}
+
 #[test]
-fn a_lease_alias_with_no_record_reaches_the_box() {
-    // No lease state file at all, an empty one, and one that holds other leases.
+fn a_lease_alias_with_no_record_is_refused_and_reaches_no_host() {
+    // R9b: no lease state file at all, an empty one, and one that holds other leases.
     for (i, leases) in [
         None,
         Some(lease_file(&[])),
@@ -2216,18 +2325,18 @@ fn a_lease_alias_with_no_record_reaches_the_box() {
     .into_iter()
     .enumerate()
     {
-        let o = run(
-            Case::seeded(&format!("lease-norecord-{i}"), two_hosts(), leases)
-                .args(&[&lease_alias(PROJ_A, "aaaaaaaa")]),
-        );
-        assert_reached(&o, ID_A, &[ID_B, ID_C, ID_D]);
+        let alias = lease_alias(PROJ_A, "aaaaaaaa");
+        let o =
+            run(Case::seeded(&format!("lease-norecord-{i}"), two_hosts(), leases).args(&[&alias]));
+        assert_refused(&o, &no_lease_line(&alias));
     }
 }
 
 #[test]
 fn a_leases_alias_that_is_not_stored_ready_is_found_by_its_built_alias_and_refused() {
     // A released record keeps no `ssh`, and from v0.11 is found by the alias its project and ID
-    // build, and refused, where before it matched nothing and reached the box.
+    // build, and refused, where before it matched nothing and reached the box (and from v1.0-T04
+    // an alias that matches nothing is refused too).
     let alias = lease_alias(PROJ_A, "aaaaaaaa");
     let leases = lease_file(&[released_lease(PROJ_A, "aaaaaaaa")]);
     let o = run(Case::seeded("lease-released", two_hosts(), Some(leases.clone())).args(&[&alias]));
@@ -2240,11 +2349,13 @@ fn a_leases_alias_that_is_not_stored_ready_is_found_by_its_built_alias_and_refus
     // Only the alias built from the record is its alias: one more character matches nothing.
     let more = format!("{alias}x");
     let o = run(Case::seeded("lease-released-x", two_hosts(), Some(leases)).args(&[&more]));
-    assert_reached(&o, ID_A, &[ID_C]);
+    assert_refused(&o, &no_lease_line(&more));
 }
 
 #[test]
-fn a_lease_alias_whose_project_has_no_ready_host_reaches_the_box() {
+fn a_lease_alias_whose_project_has_no_ready_host_is_refused_on_every_platform() {
+    // R9c (D128): the fallback to the box is gone; a ready lease whose project has no record, or
+    // one that is not ready, is refused as a lease of another platform is, with P56's line.
     let leases = lease_file(&[ready_lease(PROJ_A, "aaaaaaaa", LEASE_FUTURE)]);
     let registries = [
         // The project has no record.
@@ -2254,17 +2365,22 @@ fn a_lease_alias_whose_project_has_no_ready_host_reaches_the_box() {
         registry(&[host(PROJ_A, "failed", Some(ID_C))], Some(ID_A)),
     ];
     for (i, reg) in registries.into_iter().enumerate() {
+        let alias = lease_alias(PROJ_A, "aaaaaaaa");
         let o = run(
-            Case::seeded(&format!("lease-nohost-{i}"), reg, Some(leases.clone()))
-                .args(&[&lease_alias(PROJ_A, "aaaaaaaa")]),
+            Case::seeded(&format!("lease-nohost-{i}"), reg, Some(leases.clone())).args(&[&alias]),
         );
-        assert_reached(&o, ID_A, &[ID_C, ID_D]);
+        assert_refused(
+            &o,
+            &format!(
+                "agentspace: The lease for {alias} has no ready host on its platform; no connection was opened."
+            ),
+        );
     }
 }
 
 #[test]
-fn a_lease_state_file_that_is_not_readable_or_not_valid_refuses_a_lease_alias_only() {
-    // An argument of lease alias form is refused; any other reaches the box (pin P21).
+fn a_lease_state_file_that_is_not_readable_or_not_valid_refuses_every_alias_it_is_asked_for() {
+    // An argument of lease alias form is refused, and since v1.0-T04 any other is too (pin P21, D128).
     let alias = lease_alias(PROJ_A, "aaaaaaaa");
     let record = ready_lease(PROJ_A, "aaaaaaaa", LEASE_FUTURE);
     let bad: Vec<(&str, Vec<u8>)> = vec![
@@ -2299,7 +2415,7 @@ fn a_lease_state_file_that_is_not_readable_or_not_valid_refuses_a_lease_alias_on
         fs::create_dir_all(sb.leases_path()).unwrap();
     }));
     assert_refused(&o, &unreadable_line(&alias));
-    // Any other argument keeps v0.07's rule and reaches the box.
+    // Any other argument is read as a lease alias too, so it is refused with the same line (R9c, D128).
     for (i, other) in [
         "agentspace",
         "agentspace-orchard-AAAAAAAA",
@@ -2310,7 +2426,7 @@ fn a_lease_state_file_that_is_not_readable_or_not_valid_refuses_a_lease_alias_on
     {
         let c = Case::seeded(&format!("lease-bad-other-{i}"), two_hosts(), None).args(&[other]);
         let o = run(after_seeding(c, write_not_json));
-        assert_reached(&o, ID_A, &[ID_C, ID_D]);
+        assert_refused(&o, &unreadable_line(other));
     }
 }
 
@@ -2337,15 +2453,15 @@ fn a_lease_state_file_that_is_not_valid_is_named_only_under_diagnostic() {
     let c = Case::seeded("lease-bad-quiet", two_hosts(), None).args(&[&alias]);
     let o = run(after_seeding(c, write_not_json));
     assert_refused(&o, &unreadable_line(&alias));
-    // An argument that is not of lease alias form still reaches the box, and the line naming the
-    // file is there under AGENTSPACE_DIAGNOSTIC as before v0.11.
+    // An argument that is not of lease alias form is refused the same way (D128), and the line naming
+    // the file is there under AGENTSPACE_DIAGNOSTIC as before v0.11.
     let c = Case::seeded("lease-bad-box-diag", two_hosts(), None)
         .args(&["agentspace"])
         .env("AGENTSPACE_DIAGNOSTIC", "1");
     let o = run(after_seeding(c, write_not_json));
-    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
+    assert_eq!(o.code, Some(1), "stderr:\n{}", o.err_text());
     assert_stdout_empty(&o);
-    assert_eq!(o.target().as_deref(), Some(ID_A));
+    assert_eq!(o.err_lines().last(), Some(&unreadable_line("agentspace")));
     assert!(
         o.err_text().contains("leases.json"),
         "with AGENTSPACE_DIAGNOSTIC set, a line names the lease state file; stderr:\n{}",
@@ -2390,7 +2506,7 @@ fn agentspace_state_dir_moves_the_lease_state_file_and_nothing_else() {
     let o = run(c);
     assert_reached(&o, ID_C, &[ID_A]);
 
-    // The lease is only in the default folder: the moved folder holds none, so the box answers.
+    // The lease is only in the default folder: the moved folder holds none, so no lease has the alias.
     let mut c = Case::seeded("state-dir-default", two_hosts(), Some(leases)).args(&[&alias]);
     let seeding = c.setup.take().unwrap();
     c.setup = Some(Box::new(move |sb: &Sandbox| {
@@ -2399,7 +2515,7 @@ fn agentspace_state_dir_moves_the_lease_state_file_and_nothing_else() {
     }));
     let c = c.env_path("AGENTSPACE_STATE_DIR", "moved-state");
     let o = run(c);
-    assert_reached(&o, ID_A, &[ID_C]);
+    assert_refused(&o, &no_lease_line(&alias));
 }
 
 impl Case {
@@ -2411,12 +2527,14 @@ impl Case {
 }
 
 #[test]
-fn no_argument_and_the_agentspace_alias_reach_the_box_whatever_the_leases() {
+fn no_argument_reaches_the_legacy_box_whatever_the_leases_and_agentspace_is_no_lease_alias() {
+    // R9a: Terry's `agentspace` entry passes no argument and reaches the legacy record while one
+    // exists (D128). The argument `agentspace` is a lease alias like any other and no lease has it.
     let leases = lease_file(&[ready_lease(PROJ_A, "aaaaaaaa", LEASE_FUTURE)]);
     let o = run(Case::seeded("box-noarg", two_hosts(), Some(leases.clone())));
     assert_reached(&o, ID_A, &[ID_B, ID_C, ID_D]);
     let o = run(Case::seeded("box-agentspace", two_hosts(), Some(leases)).args(&["agentspace"]));
-    assert_reached(&o, ID_A, &[ID_B, ID_C, ID_D]);
+    assert_refused(&o, &no_lease_line("agentspace"));
 }
 
 #[test]
@@ -2740,10 +2858,7 @@ fn ssh_calls(o: &Out) -> Vec<String> {
 
 #[test]
 fn the_push_runs_over_the_alias_and_warns_in_the_callers_words() {
-    for (i, (args, alias)) in [(vec!["lease-x"], "lease-x"), (vec![], "agentspace")]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (args, alias)) in [(vec![], "agentspace")].into_iter().enumerate() {
         let mut c = Case::new(&format!("push-{i}"))
             .args(&args)
             .env(POSIX_A, "1");
@@ -2778,9 +2893,7 @@ fn the_push_runs_over_the_alias_and_warns_in_the_callers_words() {
 #[test]
 fn a_nested_proxycommand_does_not_push() {
     for (i, nested) in ["1", "yes"].into_iter().enumerate() {
-        let mut c = Case::new(&format!("push-nested-{i}"))
-            .args(&["lease-x"])
-            .env("AGENTSPACE_NESTED", nested);
+        let mut c = Case::new(&format!("push-nested-{i}")).env("AGENTSPACE_NESTED", nested);
         c.setup = Some(Box::new(push_setup));
         let o = run(c);
         assert_eq!(o.code, Some(0));
@@ -2793,9 +2906,7 @@ fn a_nested_proxycommand_does_not_push() {
 
 #[test]
 fn an_empty_nested_variable_is_not_nested() {
-    let mut c = Case::new("push-nested-empty")
-        .args(&["lease-x"])
-        .env("AGENTSPACE_NESTED", "");
+    let mut c = Case::new("push-nested-empty").env("AGENTSPACE_NESTED", "");
     c.setup = Some(Box::new(push_setup));
     let o = run(c);
     assert_eq!(o.code, Some(0));
@@ -3068,21 +3179,19 @@ fn a_lease_alias_pushes_over_itself_with_its_hosts_stamp() {
 }
 
 #[test]
-fn a_lease_alias_that_falls_back_to_the_box_pushes_with_the_boxs_stamp() {
+fn a_lease_alias_with_no_record_pushes_nothing_since_it_reaches_no_host() {
     let alias = lease_alias(PROJ_A, "aaaaaaaa");
-    // No record of the lease: the box answers, and the box's stamp is the one used.
+    // D128: no record of the lease, so no host: the refusal comes before anything is started.
     let o = run(push_case(
-        "push-lease-box",
+        "push-lease-no-record",
         two_hosts(),
         None,
         &[&alias],
         true,
         vec![],
     ));
-    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
-    assert_eq!(o.target().as_deref(), Some(ID_A));
-    assert_pushed_over(&o, &alias);
-    assert_stamp(&o, StampAt::TheBox, Some(stamp_file(ID_A)));
+    assert_refused(&o, &no_lease_line(&alias));
+    assert_stamp(&o, StampAt::TheBox, None);
     assert_stamp(&o, StampAt::Host(PROJ_A), None);
 }
 

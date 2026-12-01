@@ -64,7 +64,10 @@ fn a_deploy_whose_cli_writes_to_stdout_passes_it_through_and_goes_on_to_step_5()
         Some("a line on the CLI's stderr\n"),
         Some(0),
     );
-    let out = rig.op(&["deploy"]).timeout(DEADLINE).run();
+    let out = rig
+        .op(&["deploy", "-Host", "swimcoach"])
+        .timeout(DEADLINE)
+        .run();
 
     assert_eq!(
         out.out(),
@@ -112,7 +115,10 @@ fn a_failed_deploy_whose_cli_wrote_to_stdout_ends_with_deploys_failure() {
         Some("An error occurred (ValidationError) when calling the CreateChangeSet operation\n"),
         Some(255),
     );
-    let out = rig.op(&["deploy"]).timeout(DEADLINE).run();
+    let out = rig
+        .op(&["deploy", "-Host", "swimcoach"])
+        .timeout(DEADLINE)
+        .run();
 
     assert_eq!(out.code, Some(1), "exit code; stderr was {:?}", out.err());
     assert_eq!(

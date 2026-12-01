@@ -138,8 +138,11 @@ Test-LookupFails -Label 'A host registry with a version other than 0 fails a cre
 Test-LookupFails -Label 'A host registry in which two records share a project, which no schema refuses, fails create' -Project 'swimcoach' -Seed {
   param($lab) Set-PvHosts -Lab $lab -Records @((New-PvHostRecord -Project 'agentspace' -State 'ready'), (New-PvHostRecord -Project 'agentspace' -State 'creating'))
 }
-Test-LookupFails -Label 'A host registry with no record for the box fails create' -Project 'agentspace' -Seed {
-  param($lab) Set-PvHosts -Lab $lab -NoBox -Records @((New-PvHostRecord -Project 'agentspace' -State 'ready'))
+Test-LookupFails -Label 'A host registry whose agentbox record is another project''s fails create (plant R2c-legacy-limited)' -Project 'agentspace' -Seed {
+  param($lab) Set-PvHosts -Lab $lab -NoBox -Records @((New-PvHostRecord -Project 'other' -State 'ready' -Stack 'agentbox'), (New-PvHostRecord -Project 'agentspace' -State 'ready'))
+}
+Test-LookupFails -Label 'With no host registry, a project list that is not JSON fails a create for swimcoach, which has no record (plant R3-missing-file-is-empty)' -Project 'swimcoach' -Seed {
+  param($lab) Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text "this is not json`n"
 }
 Test-LookupFails -Label 'A host registry whose stack names another project fails create' -Project 'agentspace' -Seed {
   param($lab) Set-PvHosts -Lab $lab -Records @((New-PvHostRecord -Project 'agentspace' -State 'ready' -Stack 'agentspace-host-other'))
@@ -159,12 +162,13 @@ Test-LookupFails -Label 'A project list with an approved date that names no real
 
 # ---- C21 ------------------------------------------------------------------------------------------------
 function Test-ListIgnored {
-  param([string]$Label, [string]$Project, [string]$ProjectsText, [string[]]$Records, [string]$Expect)
-  $sub = @{ Name = "$where C21: $Label"; Project = $Project; Text = $ProjectsText; Records = $Records; Expect = $Expect }
+  # The registry holds the legacy record of the box before the records given, unless -NoBoxRecord says the records are all it holds (D128).
+  param([string]$Label, [string]$Project, [string]$ProjectsText, [string[]]$Records, [string]$Expect, [switch]$NoBoxRecord)
+  $sub = @{ Name = "$where C21: $Label"; Project = $Project; Text = $ProjectsText; Records = $Records; Expect = $Expect; NoBox = [bool]$NoBoxRecord }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
     Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text $sub.Text
-    if ($sub.Records.Count -gt 0) { Set-PvHosts -Lab $lab -Records $sub.Records }
+    if ($sub.Records.Count -gt 0) { Set-PvHosts -Lab $lab -Records $sub.Records -NoBox:$sub.NoBox }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $sub.Project) -StandIn $standIn
@@ -184,7 +188,10 @@ function Test-ListIgnored {
   }
 }
 $garbage = "this is not json`n"
-Test-ListIgnored -Label 'With a project list that is not valid, a create for swimcoach with no host registry answers ready' -Project 'swimcoach' -ProjectsText $garbage -Records @() -Expect 'ready'
+Test-ListIgnored -Label 'With a project list that is not valid, a create for swimcoach whose ordinary record is ready answers ready' -Project 'swimcoach' -ProjectsText $garbage `
+  -Records @('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}') -NoBoxRecord -Expect 'ready'
+Test-ListIgnored -Label 'With a project list that is not valid, a create for swimcoach whose legacy record of the box is ready answers ready (plant R2b-legacy-read)' -Project 'swimcoach' -ProjectsText $garbage `
+  -Records @('{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}') -NoBoxRecord -Expect 'ready'
 Test-ListIgnored -Label 'With a project list that is not valid, a create for a project whose record is creating answers pending' -Project 'agentspace' -ProjectsText $garbage `
   -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt (Get-PvAgo 60))) -Expect 'pending'
 Test-ListIgnored -Label 'With a project list of two entries of one name, a create for a project whose record is creating answers pending' -Project 'agentspace' `

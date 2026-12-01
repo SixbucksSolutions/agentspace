@@ -458,10 +458,11 @@ fn a_lease_whose_platforms_host_is_not_ready_is_on_no_host() {
     }
 }
 
-/// H22. A ready `windows/amd64` lease of `alpha`, with no registry and with a registry that holds
-/// the box alone: the lease is on no host. No holder is started, the pass logs only the box's
-/// `idle`, and no `board-holder.alpha.windows-amd64.json` appears. It is never the box's, since
-/// the box is a `linux/arm64` host.
+/// H22. A ready lease of `alpha`, on `windows/amd64` and on `linux/amd64`, with no registry and with
+/// a registry that holds the box alone: the lease is on no host. No holder is started, and no
+/// `board-holder.alpha.windows-amd64.json` appears. It is never the box's, since the box is a
+/// `linux/arm64` host. A pass with the box's record logs the box's `idle`, and a pass with no
+/// registry has no host, takes no turn and logs no line (D128).
 #[test]
 fn with_no_host_of_its_platform_a_lease_is_on_no_host_and_never_the_boxs() {
     for registry in [false, true] {
@@ -474,7 +475,12 @@ fn with_no_host_of_its_platform_a_lease_is_on_no_host_and_never_the_boxs() {
             w.set_leases(std::slice::from_ref(&x));
             let ran = w.pass();
             assert_eq!(ran.exit, 0, "{platform}, registry {registry}");
-            assert_lines(&w, &ran, vec![idle(0, None)]);
+            let lines = if registry {
+                vec![idle(0, None)]
+            } else {
+                vec![]
+            };
+            assert_lines(&w, &ran, lines);
             assert_eq!(w.count_prefix("start:"), 0, "{platform}");
             assert!(w.record_names().is_empty(), "{platform}");
         }
@@ -690,6 +696,7 @@ fn a_linux_arm64_hosts_record_that_names_another_platform_is_no_record() {
 #[test]
 fn the_boxs_record_that_names_another_platform_is_no_record() {
     let w = World::new();
+    w.registry(&[]);
     let s = Lease::new(BOX, 1, FAR);
     w.set_leases(std::slice::from_ref(&s));
     w.adopt_text(
@@ -836,7 +843,6 @@ fn each_hosts_holder_log_is_rotated_by_its_host_name_in_ordinal_order() {
             rotated(0, Some(WIN_HOST)),
             rotated(0, Some("beta.linux-amd64")),
             rotated(0, Some("swimcoach.windows-amd64")),
-            idle(0, None),
         ],
     );
     for log in [

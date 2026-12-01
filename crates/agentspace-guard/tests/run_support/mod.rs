@@ -122,8 +122,14 @@ pub fn host(project: &str, stack: &str, state: &str, instance_id: Option<&str>) 
     record
 }
 
-/// The box's record, which every valid registry holds exactly once.
-pub fn box_host(instance_id: Option<&str>) -> Value {
+/// Swimcoach's ordinary record: its stack is `agentspace-host-swimcoach`, as any host's is (D128).
+pub fn swimcoach_host(instance_id: Option<&str>) -> Value {
+    ready_host("swimcoach", instance_id)
+}
+
+/// The legacy record of the box, stack `agentbox`, which only a registry written before v1.0-T04
+/// holds (D128).
+pub fn legacy_box_host(instance_id: Option<&str>) -> Value {
     host("swimcoach", "agentbox", "ready", instance_id)
 }
 

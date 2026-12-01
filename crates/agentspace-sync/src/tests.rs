@@ -16,7 +16,61 @@ use agentspace_operator_api::{
 };
 use serde_json::{Value, json};
 
-use crate::{Seams, deploy_using, sync_using};
+use crate::Seams;
+
+/// `sync` of the box over [`Seams`], as before v1.0-T04: the box is the legacy record, which a
+/// registry written before v1.0-T04 holds (D128), so the home is given that registry first when it
+/// has none.
+fn sync_using(
+    ctx: &Context,
+    ca_env: &CaEnv,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+) -> Result<(), Failure> {
+    hold_the_legacy_box(&ctx.home);
+    crate::sync_target_using(
+        ctx,
+        ca_env,
+        agentspace_hosts::Target::Box,
+        say,
+        aws,
+        remote,
+        seams,
+    )
+}
+
+/// `deploy` of the box over [`Seams`], as [`sync_using`] is.
+fn deploy_using(
+    ctx: &Context,
+    ca_env: &CaEnv,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+) -> Result<(), Failure> {
+    hold_the_legacy_box(&ctx.home);
+    crate::deploy_target_sized_using(
+        ctx,
+        ca_env,
+        agentspace_hosts::Target::Box,
+        None,
+        say,
+        aws,
+        remote,
+        seams,
+    )
+}
+
+/// Writes the legacy box's registry into `home` when it has no `hosts.json` (D128).
+fn hold_the_legacy_box(home: &Path) {
+    let home = std::path::absolute(home).unwrap();
+    if !agentspace_hosts::hosts_path(&home).exists() {
+        let held = agentspace_hosts::lock(&home).unwrap();
+        agentspace_hosts::write(&home, &legacy_hosts(), &held).unwrap();
+    }
+}
 
 /// A made-up instance ID, outside the identifier scan's pattern.
 pub(crate) const ID: &str = "i-1234567890abcdef0";
@@ -323,6 +377,9 @@ impl World {
             r#"{"version":0,"parameters":{"VpcId":"VPC_X","SubnetId":"SUBNET_Y"}}"#,
         )
         .unwrap();
+        // The box's deploys find the legacy record, which a registry written before v1.0-T04
+        // holds (D128); a test that writes its own registry replaces it.
+        hold_the_legacy_box(self.home());
         self
     }
 
@@ -417,7 +474,7 @@ impl World {
     /// it, as `(project, state, instance ID)`.
     fn seed_registry(&self, box_id: Option<&str>, others: &[(&str, agentspace_hosts::HostState)]) {
         let home = std::path::absolute(self.home()).unwrap();
-        let mut hosts = agentspace_hosts::Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts.hosts[0].instance_id = box_id.map(str::to_string);
         for (project, state) in others {
             hosts.hosts.push(agentspace_hosts::Host {
@@ -664,6 +721,9 @@ fn a_program_that_cannot_be_started_fails_with_its_own_message() {
 #[test]
 fn a_failed_ca_check_touches_nothing() {
     let mut w = World::new("sync-ca");
+    // The legacy box's registry, as the box's sync finds it (D128); nothing changes it.
+    hold_the_legacy_box(&w.ctx.home);
+    let before = std::fs::read(w.registry()).unwrap();
     w.ca = Err(Failure {
         message: "agentspace: C:\\x does not exist; run ca.".into(),
         caller: CallerFailure::CouldNotReach,
@@ -678,7 +738,7 @@ fn a_failed_ca_check_touches_nothing() {
     assert!(aws.calls.borrow().is_empty());
     assert!(remote.lines().is_empty());
     assert!(say.lines().is_empty());
-    assert!(!w.registry().exists());
+    assert_eq!(std::fs::read(w.registry()).unwrap(), before);
 }
 
 #[test]
@@ -1608,7 +1668,7 @@ fn the_sign_in_message_ends_sync_all_at_once() {
 fn a_hosts_deadline_hint_names_its_own_alias_and_the_boxs_stays() {
     let w = World::new("sync-hint");
     let places = crate::files::Places::new(&w.ctx);
-    let hosts = agentspace_hosts::Hosts::seed();
+    let hosts = legacy_hosts();
     let mut host = hosts.hosts[0].clone();
     let message = "agentspace: i-1234567890abcdef0 was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch";
     let failure = || Failure {
@@ -1888,7 +1948,8 @@ mod host_deploy_and_provision {
         );
     }
 
-    /// A box with no stack is created with the file's members, then the image, and no CA key.
+    /// A box with no stack is created with the file's members, then its `HostName`, which the
+    /// template no longer defaults (D128), then the image, and no CA key.
     #[test]
     fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
         let w = World::new("box-create-image").with_deploy_files();
@@ -1900,14 +1961,15 @@ mod host_deploy_and_provision {
             calls[2].ends_with(
                 "--tags | project=agentbox | --parameter-overrides | \
                  SshPublicKey=ssh-ed25519 AAAAkey me@laptop | VpcId=VPC_X | SubnetId=SUBNET_Y | \
-                 ImageId=ami-0a0a0a0a"
+                 HostName=agentbox | ImageId=ami-0a0a0a0a"
             ),
             "{}",
             calls[2]
         );
     }
 
-    /// The box's creating deploy makes no CA check and passes neither `HostName` nor `CaPublicKey`.
+    /// The box's creating deploy makes no CA check and passes no `CaPublicKey`; its `HostName` is
+    /// its own stack's name, once (D128).
     #[test]
     fn the_boxs_creating_deploy_makes_no_ca_check() {
         let w = World::new("box-create-no-ca").with_deploy_files();
@@ -1915,11 +1977,9 @@ mod host_deploy_and_provision {
         let aws = ScriptedAws::new(vec![missing(), outputs()]);
         box_stack(&w, &aws, None).unwrap();
         assert!(!w.ca_checked.get());
-        assert!(
-            aws.calls()
-                .iter()
-                .all(|c| !c.contains("HostName=") && !c.contains("CaPublicKey="))
-        );
+        assert!(aws.calls().iter().all(|c| !c.contains("CaPublicKey=")));
+        assert_eq!(aws.calls()[2].matches("HostName=").count(), 1);
+        assert!(aws.calls()[2].contains(" | HostName=agentbox | "));
     }
 
     /// With `-InstanceType`, the type is last, after the image.
@@ -1930,8 +1990,9 @@ mod host_deploy_and_provision {
         let aws = ScriptedAws::new(vec![missing(), outputs()]);
         box_stack(&w, &aws, Some("m9g.2xlarge")).unwrap();
         assert!(
-            aws.calls()[2]
-                .ends_with("SubnetId=SUBNET_Y | ImageId=ami-0a0a0a0a | InstanceType=m9g.2xlarge")
+            aws.calls()[2].ends_with(
+                "SubnetId=SUBNET_Y | HostName=agentbox | ImageId=ami-0a0a0a0a | InstanceType=m9g.2xlarge"
+            )
         );
     }
 
@@ -1986,7 +2047,7 @@ mod host_deploy_and_provision {
     fn seed_on(w: &World, platform: &str) -> agentspace_hosts::HostKey {
         let key = agentspace_hosts::HostKey::new(PROJECT, platform);
         let home = home(w);
-        let mut hosts = agentspace_hosts::Hosts::seed();
+        let mut hosts = legacy_hosts();
         hosts
             .hosts
             .push(agentspace_hosts::Host::new(&key, HostState::Creating));
@@ -2343,7 +2404,7 @@ mod host_deploy_and_provision {
                 crate::provision_using(
                     &w.ctx,
                     &CaEnv::default(),
-                    agentspace_hosts::BOX_PROJECT,
+                    crate::BOX_PROJECT,
                     &say,
                     &aws,
                     &FakeRemote::default(),
@@ -2355,7 +2416,7 @@ mod host_deploy_and_provision {
             "{ID} did not finish its patch run within 30 minutes; check: ssh agentspace journalctl -u agentspace-patch"
         );
         assert_eq!(f.message, format!("agentspace: {want}"));
-        let path = agentspace_hosts::host_log_path(&home(&w), agentspace_hosts::BOX_PROJECT);
+        let path = agentspace_hosts::host_log_path(&home(&w), crate::BOX_PROJECT);
         let lines: Vec<String> = std::fs::read_to_string(path)
             .unwrap()
             .lines()
@@ -2370,10 +2431,7 @@ mod host_deploy_and_provision {
                 format!("sync failed reason={want}"),
             ]
         );
-        assert_eq!(
-            record(&w, agentspace_hosts::BOX_PROJECT).state,
-            HostState::Ready
-        );
+        assert_eq!(record(&w, crate::BOX_PROJECT).state, HostState::Ready);
         assert!(
             say.lines()
                 .iter()
@@ -2726,11 +2784,11 @@ mod host_deploy_and_provision {
         }
 
         #[test]
-        fn a_missing_registry_is_written_as_the_seed_for_a_type_and_not_for_a_plain_deploy() {
-            // With -InstanceType: the box's seed record, with no type, is on disk when the stack
-            // changes (pins P2c, P11 and P31).
+        fn the_legacy_record_holds_no_type_when_the_stack_changes_and_a_plain_deploy_keeps_it() {
+            // With -InstanceType: the legacy box record, with no type, is on disk when the stack
+            // changes (pins P11 and P31; D128).
             let w = World::new("sized-seed").with_deploy_files();
-            let aws = Probe::new(&w, agentspace_hosts::BOX_PROJECT, vec![]);
+            let aws = Probe::new(&w, crate::BOX_PROJECT, vec![]);
             person(
                 &w,
                 &aws,
@@ -2742,13 +2800,14 @@ mod host_deploy_and_provision {
             let text = aws.at("cloudformation deploy").hosts.unwrap();
             assert!(text.contains("\"project\":\"swimcoach\""), "{text}");
             assert!(!text.contains("instance_type"), "{text}");
-            // Without it: no registry is written before the stack's deploy.
+            // Without it: the registry is not changed before the stack's deploy.
             let w = World::new("sized-seed-plain").with_deploy_files();
-            let aws = Probe::new(&w, agentspace_hosts::BOX_PROJECT, vec![]);
+            let before = registry_text(&w);
+            let aws = Probe::new(&w, crate::BOX_PROJECT, vec![]);
             person(&w, &aws, &FakeRemote::default(), crate::Target::Box, None).unwrap();
-            assert_eq!(aws.at("cloudformation deploy").hosts, None);
+            assert_eq!(aws.at("cloudformation deploy").hosts, before);
             // After a successful deploy the record holds what the stack reports, with the ID.
-            let r = record(&w, agentspace_hosts::BOX_PROJECT);
+            let r = record(&w, crate::BOX_PROJECT);
             assert_eq!(r.instance_type.as_deref(), Some(STACK_TYPE));
             assert_eq!(r.instance_id.as_deref(), Some(ID));
         }
@@ -2839,7 +2898,7 @@ mod host_deploy_and_provision {
             );
             assert!(remote.lines().is_empty());
             assert!(w.pushed.borrow().is_empty());
-            let r = record(&w, agentspace_hosts::BOX_PROJECT);
+            let r = record(&w, crate::BOX_PROJECT);
             assert_eq!(
                 (r.instance_id.as_deref(), r.instance_type),
                 (Some(ID), None)
@@ -2949,6 +3008,7 @@ mod host_deploy_and_provision {
         fn the_lock_comes_before_the_public_key_and_after_the_hosts_lookup() {
             // No id_ed25519.pub in this home: a held lock is reported before the missing key.
             let w = World::new("sized-lock-order");
+            hold_the_legacy_box(w.home());
             let held = agentspace_hosts::try_run_lock(&home(&w), "swimcoach")
                 .unwrap()
                 .unwrap();
@@ -3292,14 +3352,14 @@ mod host_deploy_and_provision {
             );
             let aws = ScriptedAws::new(vec![]);
             *aws.inner.describe.borrow_mut() = Err(AwsError::Failed("stop here".into()));
-            run_to_start(&w, agentspace_hosts::BOX_PROJECT, &aws, &no_env).unwrap_err();
+            run_to_start(&w, crate::BOX_PROJECT, &aws, &no_env).unwrap_err();
             let call = deploy_call(&aws.calls());
             assert!(
                 call.ends_with("VpcId=VPC_X | SubnetId=SUBNET_Y | InstanceType=m9g.2xlarge"),
                 "{call}"
             );
             assert!(!call.contains("m9g.4xlarge"));
-            let path = agentspace_hosts::host_log_path(&home(&w), agentspace_hosts::BOX_PROJECT);
+            let path = agentspace_hosts::host_log_path(&home(&w), crate::BOX_PROJECT);
             let text = std::fs::read_to_string(path).unwrap();
             assert!(text.contains(" deploy done type=m9g.2xlarge\n"), "{text}");
         }
@@ -3582,5 +3642,21 @@ mod host_deploy_and_provision {
             assert_eq!(r.last_success_at, None);
             assert_eq!(r.state, HostState::Ready);
         }
+    }
+}
+
+/// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+fn legacy_hosts() -> agentspace_hosts::Hosts {
+    agentspace_hosts::Hosts {
+        hosts: vec![agentspace_hosts::Host {
+            project: "swimcoach".to_string(),
+            platform: None,
+            stack: "agentbox".to_string(),
+            state: agentspace_hosts::HostState::Ready,
+            instance_id: None,
+            instance_type: None,
+            last_attempt_at: None,
+            last_success_at: None,
+        }],
     }
 }

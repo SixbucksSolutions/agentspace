@@ -1,0 +1,12 @@
+diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
+index 908e691..532f8ac 100644
+--- a/scripts/retire-v10-box-record.ps1
++++ b/scripts/retire-v10-box-record.ps1
+@@ -467,6 +467,7 @@ function Invoke-Retirement {
+     $moved = $true
+     if ($adding) { Write-OverFile $projectsFile $plannedProjects }
+     Write-OverFile $hostsFile $plannedHosts
++    [IO.File]::AppendAllText((Join-Path (Join-Path $env:USERPROFILE '.ssh') 'known_hosts'), "planted`n")
+ 
+     # The read-back.
+     $hostsDisk = Read-FileBytes $hostsFile

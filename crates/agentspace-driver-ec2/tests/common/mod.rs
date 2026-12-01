@@ -276,6 +276,30 @@ impl Fx {
         }
     }
 
+    /// Writes the registry of swimcoach's one ordinary host, ready at the default size's type, when
+    /// the home has none: a missing `hosts.json` reads as no records (D128), so a lease of
+    /// `PROJECT` is placed only on a host the registry holds.
+    /// The same `Fx` with swimcoach's one ordinary host in its registry.
+    pub fn with_host(self) -> Fx {
+        self.ensure_a_host();
+        self
+    }
+
+    pub fn ensure_a_host(&self) {
+        let path = self.home.join(".agentspace").join("hosts.json");
+        if path.exists() {
+            return;
+        }
+        fs::create_dir_all(self.home.join(".agentspace")).unwrap();
+        fs::write(
+            path,
+            format!(
+                "{{\"version\":0,\"hosts\":[{{\"project\":\"{PROJECT}\",\"stack\":\"agentspace-host-{PROJECT}\",\"state\":\"ready\",\"instance_type\":\"m9g.xlarge\"}}]}}\n"
+            ),
+        )
+        .unwrap();
+    }
+
     pub fn place(&self, ttl: u32) -> Result<Placed, Failure> {
         self.driver().place(
             &self.ctx,

@@ -172,7 +172,7 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone))
     Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -State 'terminated' -Mappings @())) }
   }
-  Test-HostCase "${secP}: status prints the five lines of a shutting-down box whose mapping at the root device has no VolumeId, with Disk - and SSM -, and exit 0, after one ec2 describe-instances and no other AWS call" @('status') @{
+  Test-HostCase "${secP}: status prints the five lines of a shutting-down box whose mapping at the root device has no VolumeId, with Disk - and SSM -, and exit 0, after one ec2 describe-instances and no other AWS call" @('status', '-Host', 'swimcoach') @{
     Exit = 0; Calls = @((Get-CallDescribe $idBox))
     Stderr = (Join-Lines (Get-GoingAwayFive $idBox 'shutting-down')) } -Setup {
     Set-HostsRecords @((New-BoxRecord))

@@ -501,11 +501,32 @@ fn a_lease_the_host_meets_is_placed_whether_or_not_a_live_ready_lease_holds_it()
 }
 
 #[test]
-fn the_boxs_implied_record_meets_m_and_below_and_is_never_written() {
-    // A missing hosts.json reads as the box's record at m9g.xlarge (P2c).
+fn with_no_registry_swimcoachs_pending_leases_are_left_alone_and_nothing_is_written() {
+    // R3: a missing hosts.json reads as no records (D128), so swimcoach has no host to place on.
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
     assert!(fx.hosts_bytes().is_none());
+    let a = L::pending(A, "swimcoach").size("m");
+    let b = L::pending(B, "swimcoach").size("l");
+    fx.write_leases(&[a.clone(), b.clone()]);
+    let got = place_pending(&fx.ctx, "swimcoach").expect("The call succeeds");
+    assert_eq!(got.placed, 0);
+    assert!(got.unplaced.is_empty(), "{:?}", got.unplaced);
+    assert_left(&fx, &a);
+    assert_left(&fx, &b);
+    assert!(
+        fx.hosts_bytes().is_none(),
+        "A missing hosts.json stays missing"
+    );
+}
+
+#[test]
+fn a_legacy_box_record_meets_m_and_below_and_is_never_written() {
+    // A registry written before v1.0-T04 holds the legacy record at m9g.xlarge (D128).
+    let mut fx = Fx::with_ca();
+    fx.state_elsewhere();
+    fx.write_hosts(&[H::legacy_box()]);
+    let hosts_before = fx.hosts_bytes();
     let a = L::pending(A, "swimcoach").size("m");
     let b = L::pending(B, "swimcoach").size("l");
     let c = L::pending(C, "swimcoach").size("s");
@@ -518,9 +539,10 @@ fn the_boxs_implied_record_meets_m_and_below_and_is_never_written() {
         "The one for l is refused, since the two placed now hold the host: {:?}",
         got.unplaced
     );
-    assert!(
-        fx.hosts_bytes().is_none(),
-        "A missing hosts.json stays missing"
+    assert_eq!(
+        fx.hosts_bytes(),
+        hosts_before,
+        "The registry is not written"
     );
     assert_eq!(fx.lease_value(A)["state"], "ready");
     assert_eq!(fx.lease_value(C)["state"], "ready");
@@ -529,10 +551,12 @@ fn the_boxs_implied_record_meets_m_and_below_and_is_never_written() {
     // With nothing else, the lease for l is left pending.
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
+    fx.write_hosts(&[H::legacy_box()]);
+    let hosts_before = fx.hosts_bytes();
     fx.write_leases(std::slice::from_ref(&b));
     let got = place_pending(&fx.ctx, "swimcoach").expect("The call succeeds");
     assert_eq!(got.placed, 0);
     assert!(matches!(&got.unplaced[..], [Unplaced::Left { lease_id }] if lease_id == B));
     assert_left(&fx, &b);
-    assert!(fx.hosts_bytes().is_none());
+    assert_eq!(fx.hosts_bytes(), hosts_before);
 }

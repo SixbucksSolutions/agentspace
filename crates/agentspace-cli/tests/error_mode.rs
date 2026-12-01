@@ -51,7 +51,8 @@ const CREATE_DEFAULT_ERROR_MODE: u32 = 0x0400_0000;
 const BOUND: Duration = Duration::from_secs(45);
 
 const CREATED: &str = "2026-11-21T08:00:00Z";
-const BOX_RECORD: &str = r#"{"project":"swimcoach","stack":"agentbox","state":"ready"}"#;
+const SWIMCOACH_RECORD: &str =
+    r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#;
 const HOST_READY: &str =
     r#"{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready"}"#;
 
@@ -339,7 +340,7 @@ fn a_get_that_starts_a_run_from_error_mode_0_shows_no_dialog_and_prints_the_leas
     // A `pending` lease on a `ready` host: `get` asks the driver to check it, which starts a run.
     t.write(
         "hosts.json",
-        &format!("{{\"version\":0,\"hosts\":[{BOX_RECORD},{HOST_READY}]}}\n"),
+        &format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD},{HOST_READY}]}}\n"),
     );
     t.write(
         "leases.json",
