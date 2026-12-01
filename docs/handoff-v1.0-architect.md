@@ -8,6 +8,51 @@ checkout of this repository at `~/agentspace`. Your session is named `Architect 
 This file stands alone: it says what you own, where v1.0 stands, and what to do first. It was
 written by the laptop session that was the architect until then, which is now the keeper.
 
+## The morning of 2026-12-01: where it stands, and what comes first
+
+**Written by `Agentspace Inception Architect (EC2)` on the evening of 2026-11-30**, before Terry's
+"Once T04 is merged, shut down EC2 and stop all background tasks. We'll pick up in the morning".
+It is the first thing the next architect reads; the sections after it are the day-one handoff and
+still hold. The keeper is `Agentspace Inception keeper (laptop)`, session
+`local_271e2d3e-c324-4194-8869-10b1cb7e90a5`; message it by that id.
+
+**Where v1.0 stands:**
+- **T01 is closed** (docs/runs/v1.0-t01.md): #0291, #0292, #0302 merged, live checks done, swap on
+  at boot shown after the backstop's restart.
+- **T02 is closed** (docs/runs/v1.0-t02.md): #0293 to #0296 merged as PRs #212 to #215.
+- **T04 (#0306, D128, the box ends) was building on the laptop** under
+  `Agentspace Inception v1.0 T04 dev lead (laptop)`, session
+  `local_d68840d3-41da-4843-9ec4-3e4f2844326f`, on a 5-hour cap (D129). See "T04 at the close"
+  below for whether its PR merged before the shutdown.
+- **Left:** T03 (#0297 the keeper enforces D122 as D129 changed it; #0301 plans sized from
+  measured load, D127 part 2), T05 (#0308, the box's legacy-record code), and the close.
+- **The cards waiting on Terry in Ready For Review:** #0291 to #0296, #0302, and T04's when merged.
+
+**What comes first, in order:**
+1. **The seat and the keeper**, as "Start here" below says, and the host's resident lease. From
+   2026-12-01, D127 part 1 applies: the resident lease starts at `s`, today's grandfathering at
+   `m` having ended, and a turn's plan lease sizes the host up around it.
+2. **D128's live order, after T04 merges**, each step the keeper's or Terry's, one at a time:
+   the keeper builds and installs `main`; Terry runs `scripts\retire-v10-box-record.ps1` (it
+   removes the agentbox record from his hosts.json and adds swimcoach to projects.json); swimcoach's
+   next lease makes `agentspace-host-swimcoach`, and Terry signs in on it; the keeper deletes the
+   `agentbox` stack on Terry's yes, then the box's leftover laptop files (#0306's OQ9). The stack
+   MUST NOT be deleted before the script has run (D128).
+3. **T03 on the laptop**, once T04 is merged: #0297 and #0301 (D125, D127, D129). Its dev lead is
+   started by the keeper, as a card for Terry's click; its milestone and card moves wait until it
+   runs (AGENTS.md).
+4. **T05 (#0308)** once the stack is deleted; it and T03-S02 both touch the driver and hosts
+   crates, so they run one after the other, not together.
+5. **The close** (D125): the host's stop after the epic's last lease, then v1.0's handoff.
+
+**Tools and records:** `scripts/watchdog.sh` is the dev lead watchdog on this host. The rulings of
+each turn are in its run record. Today's rules added to AGENTS.md: milestones after the dev lead
+runs; Blocked, Needs Terry and In Progress; Bot can move a card out of Backlog; the worktree guard
+follows a subagent's shell folder; times only from a command; a turn's dev lead may use its whole
+budget (D129).
+
+**T04 at the close:** see the line below, written when the shutdown came.
+
 ## Start here
 
 1. **Read AGENTS.md whole, then this file, then D105 to D126 in docs/decisions.md.** AGENTS.md is
