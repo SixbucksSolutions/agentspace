@@ -69,11 +69,12 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
+. (Join-Path $PSScriptRoot 'plan-size-plants.ps1')
 
-# The most agents at once that xl holds at today's footprint (lease-api.md, Plan: 16 vCPUs and 64 GiB at half a vCPU and
-# 2 GiB each): this case's own constant, as test-plan-errors.ps1's is. A new footprint changes it and no contract version.
+# The most agents at once a plan's turn may have (lease-api.md, Plan: agentspace's limit of 32 for one turn, D131, kept as an
+# explicit cap, which xl's 16 vCPUs and 64 GiB hold at 60): this case's own constant, as test-plan-errors.ps1's is. A new footprint changes it and no contract version.
 $script:TtMost = 32
-$script:TtAgentsOf = @(@(4, 's'), @(8, 'm'), @(16, 'l'), @(32, 'xl'))
+$script:TtAgentsOf = @(@(2, 's'), @(12, 'm'), @(28, 'l'), @(32, 'xl'))
 $script:TtType = @{ s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
 $script:TtBoardId = '0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f'
 $script:TtApi = '/api/2026-11-10/boards/'
@@ -233,7 +234,7 @@ function Get-TtPlans {
   $plans['twice'] = @{ Ticket = 108; Name = 'Twice'; Text = (New-TtPlan -Name 'Twice' -Turns @((New-TtTurn -Name 'T01' -Agents 3 -Budget '45'), (New-TtTurn -Name 'T01' -Agents 3))) }
   $plans['otherbad'] = @{ Ticket = 109; Name = 'Other bad'; NoSchema = $true; Text = (New-TtPlan -Name 'Other bad' -Turns @((New-TtTurn -Name 'T01' -Agents 3 -Budget '45'), (New-TtTurn -Name 'T02' -Agents 3 -Budget '90.0'))) }
   $plans['ok'] = @{ Ticket = 110; Name = 'Ok plan'; Text = (New-TtPlan -Name 'Ok plan' -Turns @((New-TtTurn -Name 'T01' -Agents 3))) }
-  $plans['xl'] = @{ Ticket = 111; Name = 'Xl plan'; Text = (New-TtPlan -Name 'Xl plan' -Turns @((New-TtTurn -Name 'A' -Agents 3 -Budget '20'), (New-TtTurn -Name 'B' -Agents 17 -Budget '300'))) }
+  $plans['xl'] = @{ Ticket = 111; Name = 'Xl plan'; Text = (New-TtPlan -Name 'Xl plan' -Turns @((New-TtTurn -Name 'A' -Agents 3 -Budget '20'), (New-TtTurn -Name 'B' -Agents 29 -Budget '300'))) }
   return $plans
 }
 
@@ -484,7 +485,7 @@ function Test-TtLease {
   )
   $argv = @('create', '--project', $Project) + (Get-TtSourceArgs -Source $Source -Key $Key -Plans $Plans) + $Extra
   $via = if ($Source -ceq 'file') { 'a plan file' } else { 'an epic''s plan block' }
-  $name = "lease-api.md#${Section}: $Desc ($via): $(Format-ConformanceLine (@('lease') + $argv))"
+  $name = "lease-api.md#${Section}: $Desc ($via): $(Format-ConformanceLine (@('lease') + $argv))$(Get-PspTag -Agents $Agents)"
   $p = [System.Collections.Generic.List[string]]::new()
   $doc = $null
   try {
@@ -570,19 +571,19 @@ function Invoke-TtSourceCases {
 
   # ---- --turn picks the turn the lease is for: the main plan has four turns of 4, 9, 5 and 9 agents ----
   $mc = @(
-    @{ K = 'busiest'; D = 'without --turn the lease is for the busiest turn, T02: 9 agents, size l, and its budget of 120 minutes gives 10800'; A = @(); Turn = 'T02'; Agents = 9; Size = 'l'; Ttl = 10800 }
-    @{ K = 't01'; D = '--turn T01: 4 agents, size s, and its budget of 45 minutes gives 4080, though T02 is busier'; A = @('--turn', 'T01'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 4080 }
-    @{ K = 't02'; D = '--turn T02, the busiest turn named: the lease is the one without --turn'; A = @('--turn', 'T02'); Turn = 'T02'; Agents = 9; Size = 'l'; Ttl = 10800 }
+    @{ K = 'busiest'; D = 'without --turn the lease is for the busiest turn, T02: 9 agents, size m, and its budget of 120 minutes gives 10800'; A = @(); Turn = 'T02'; Agents = 9; Size = 'm'; Ttl = 10800 }
+    @{ K = 't01'; D = '--turn T01: 4 agents, size m, and its budget of 45 minutes gives 4080, though T02 is busier'; A = @('--turn', 'T01'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 4080 }
+    @{ K = 't02'; D = '--turn T02, the busiest turn named: the lease is the one without --turn'; A = @('--turn', 'T02'); Turn = 'T02'; Agents = 9; Size = 'm'; Ttl = 10800 }
     @{ K = 't03'; D = '--turn T03, which has no budget: 5 agents, size m, and the default of 8 hours, though the plan''s other turns have budgets'; A = @('--turn', 'T03'); Turn = 'T03'; Agents = 5; Size = 'm'; Ttl = 28800 }
-    @{ K = 't04'; D = '--turn T04, the second of two busiest turns: 9 agents, size l, and its budget of 180 minutes gives 16200'; A = @('--turn', 'T04'); Turn = 'T04'; Agents = 9; Size = 'l'; Ttl = 16200 }
-    @{ K = 't01eq'; D = '--turn=T01 in the = form'; A = @('--turn=T01'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 4080 }
-    @{ K = 't01case'; D = '--TURN T01, the flag in other letters'; A = @('--TURN', 'T01'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 4080 }
-    @{ K = 'ttl-busiest'; D = '--ttl 2h without --turn: --ttl wins over the busiest turn''s budget'; A = @('--ttl', '2h'); Turn = 'T02'; Agents = 9; Size = 'l'; Ttl = 7200 }
-    @{ K = 'ttl-t01'; D = '--turn T01 with --ttl 30m: --ttl wins over the turn''s budget'; A = @('--turn', 'T01', '--ttl', '30m'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 1800 }
+    @{ K = 't04'; D = '--turn T04, the second of two busiest turns: 9 agents, size m, and its budget of 180 minutes gives 16200'; A = @('--turn', 'T04'); Turn = 'T04'; Agents = 9; Size = 'm'; Ttl = 16200 }
+    @{ K = 't01eq'; D = '--turn=T01 in the = form'; A = @('--turn=T01'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 4080 }
+    @{ K = 't01case'; D = '--TURN T01, the flag in other letters'; A = @('--TURN', 'T01'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 4080 }
+    @{ K = 'ttl-busiest'; D = '--ttl 2h without --turn: --ttl wins over the busiest turn''s budget'; A = @('--ttl', '2h'); Turn = 'T02'; Agents = 9; Size = 'm'; Ttl = 7200 }
+    @{ K = 'ttl-t01'; D = '--turn T01 with --ttl 30m: --ttl wins over the turn''s budget'; A = @('--turn', 'T01', '--ttl', '30m'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 1800 }
     @{ K = 'ttl-t03'; D = '--turn T03 with --ttl 90m'; A = @('--turn', 'T03', '--ttl', '90m'); Turn = 'T03'; Agents = 5; Size = 'm'; Ttl = 5400 }
-    @{ K = 'ttl-longer'; D = '--turn T01 with --ttl 24h: --ttl wins even when the budget gives less'; A = @('--turn', 'T01', '--ttl', '24h'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 86400 }
-    @{ K = 'ttl-shortest'; D = '--turn T02 with --ttl 1m, the shortest TTL'; A = @('--turn', 'T02', '--ttl', '1m'); Turn = 'T02'; Agents = 9; Size = 'l'; Ttl = 60 }
-    @{ K = 'ttl-iso'; D = '--turn T01 with --ttl PT90M in the ISO form'; A = @('--turn', 'T01', '--ttl', 'PT90M'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 5400 }
+    @{ K = 'ttl-longer'; D = '--turn T01 with --ttl 24h: --ttl wins even when the budget gives less'; A = @('--turn', 'T01', '--ttl', '24h'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 86400 }
+    @{ K = 'ttl-shortest'; D = '--turn T02 with --ttl 1m, the shortest TTL'; A = @('--turn', 'T02', '--ttl', '1m'); Turn = 'T02'; Agents = 9; Size = 'm'; Ttl = 60 }
+    @{ K = 'ttl-iso'; D = '--turn T01 with --ttl PT90M in the ISO form'; A = @('--turn', 'T01', '--ttl', 'PT90M'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 5400 }
     @{ K = 'ttl-default'; D = '--turn T03 with --ttl 8h, the default'; A = @('--turn', 'T03', '--ttl', '8h'); Turn = 'T03'; Agents = 5; Size = 'm'; Ttl = 28800 }
   )
   $mainDocs = @{}
@@ -592,22 +593,22 @@ function Invoke-TtSourceCases {
     & $same ('main|' + $c.K) $d $c.K
   }
   # --turn with a platform no backend has: the reasons are the platform's alone, and sized_for names the turn.
-  $d = Test-TtLease -Section 'turn' -Desc '--turn T01 with a platform no backend has: unsupported_platform alone, sized for T01' -Key 'main' -Extra @('--turn', 'T01', '--platform', 'windows/arm64') -Turn 'T01' -Agents 4 -Size 's' -Ttl 4080 -Reasons @('unsupported_platform') @t
+  $d = Test-TtLease -Section 'turn' -Desc '--turn T01 with a platform no backend has: unsupported_platform alone, sized for T01' -Key 'main' -Extra @('--turn', 'T01', '--platform', 'windows/arm64') -Turn 'T01' -Agents 4 -Size 'm' -Ttl 4080 -Reasons @('unsupported_platform') @t
   & $keep 'main|t01-platform' $d
   & $same 'main|t01-platform' $d 't01-platform'
 
   # ---- The TTL when the busiest turn has no budget, or a null one, though another turn has ----
   $d = Test-TtLease -Section 'ttl' -Desc 'the busiest turn T2 has no budget, and T1 has 60: the default of 8 hours, whatever the plan''s other turns have' -Key 'nobusy' -Turn 'T2' -Agents 6 -Size 'm' -Ttl 28800 @t
   & $keep 'nobusy|none' $d; & $same 'nobusy|none' $d 'nobusy'
-  $d = Test-TtLease -Section 'ttl' -Desc '--turn T1, which has 60 minutes, gives 5400' -Key 'nobusy' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 's' -Ttl 5400 @t
+  $d = Test-TtLease -Section 'ttl' -Desc '--turn T1, which has 60 minutes, gives 5400' -Key 'nobusy' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 'm' -Ttl 5400 @t
   & $keep 'nobusy|t1' $d; & $same 'nobusy|t1' $d 'nobusy t1'
-  $d = Test-TtLease -Section 'ttl' -Desc 'the busiest turn T2 has 30 minutes, and T1 has a null one: 45 minutes, 2700' -Key 'null' -Turn 'T2' -Agents 4 -Size 's' -Ttl 2700 @t
+  $d = Test-TtLease -Section 'ttl' -Desc 'the busiest turn T2 has 30 minutes, and T1 has a null one: 45 minutes, 2700' -Key 'null' -Turn 'T2' -Agents 4 -Size 'm' -Ttl 2700 @t
   & $keep 'null|none' $d; & $same 'null|none' $d 'null'
-  $d = Test-TtLease -Section 'ttl' -Desc '--turn T1, whose budget_minutes is null, which means none: the default of 8 hours' -Key 'null' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 's' -Ttl 28800 @t
+  $d = Test-TtLease -Section 'ttl' -Desc '--turn T1, whose budget_minutes is null, which means none: the default of 8 hours' -Key 'null' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 'm' -Ttl 28800 @t
   & $keep 'null|t1' $d; & $same 'null|t1' $d 'null t1'
-  $d = Test-TtLease -Section 'plan' -Desc 'a plan with no name has no sized_for.plan, and a budget of 45 gives 4080' -Key 'noname' -Turn 'T1' -Agents 3 -Size 's' -Ttl 4080 @t
+  $d = Test-TtLease -Section 'plan' -Desc 'a plan with no name has no sized_for.plan, and a budget of 45 gives 4080' -Key 'noname' -Turn 'T1' -Agents 3 -Size 'm' -Ttl 4080 @t
   & $keep 'noname|none' $d; & $same 'noname|none' $d 'noname'
-  $d = Test-TtLease -Section 'plan' -Desc 'a plan with no name, with --turn T1' -Key 'noname' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 's' -Ttl 4080 @t
+  $d = Test-TtLease -Section 'plan' -Desc 'a plan with no name, with --turn T1' -Key 'noname' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 'm' -Ttl 4080 @t
   & $keep 'noname|t1' $d; & $same 'noname|t1' $d 'noname t1'
 
   # ---- Every budget the TTL table gives, and its rounding, each in a turn of its own ----
@@ -620,12 +621,12 @@ function Invoke-TtSourceCases {
     @{ T = 'T6'; Ttl = 86340; D = 'a budget of 959 minutes gives 1438.5, rounded up to 1439 minutes, 86340 seconds' }
   )
   foreach ($c in $bc) {
-    $d = Test-TtLease -Section 'ttl' -Desc "--turn $($c.T): $($c.D)" -Key 'bounds' -Extra @('--turn', $c.T) -Turn $c.T -Agents 3 -Size 's' -Ttl $c.Ttl @t
+    $d = Test-TtLease -Section 'ttl' -Desc "--turn $($c.T): $($c.D)" -Key 'bounds' -Extra @('--turn', $c.T) -Turn $c.T -Agents 3 -Size 'm' -Ttl $c.Ttl @t
     & $keep ('bounds|' + $c.T) $d; & $same ('bounds|' + $c.T) $d ('bounds ' + $c.T)
   }
-  $d = Test-TtLease -Section 'ttl' -Desc 'without --turn, the first of six turns of 3 agents is the lease''s, and its budget of 1 minute gives 120' -Key 'bounds' -Turn 'T1' -Agents 3 -Size 's' -Ttl 120 @t
+  $d = Test-TtLease -Section 'ttl' -Desc 'without --turn, the first of six turns of 3 agents is the lease''s, and its budget of 1 minute gives 120' -Key 'bounds' -Turn 'T1' -Agents 3 -Size 'm' -Ttl 120 @t
   & $keep 'bounds|none' $d; & $same 'bounds|none' $d 'bounds'
-  $d = Test-TtLease -Section 'ttl' -Desc '--turn T2 with --ttl 1h: the budget of 960 changes nothing' -Key 'bounds' -Extra @('--turn', 'T2', '--ttl', '1h') -Turn 'T2' -Agents 3 -Size 's' -Ttl 3600 @t
+  $d = Test-TtLease -Section 'ttl' -Desc '--turn T2 with --ttl 1h: the budget of 960 changes nothing' -Key 'bounds' -Extra @('--turn', 'T2', '--ttl', '1h') -Turn 'T2' -Agents 3 -Size 'm' -Ttl 3600 @t
   & $keep 'bounds|t2-ttl' $d; & $same 'bounds|t2-ttl' $d 'bounds t2 ttl'
   # A TTL given is checked as any is, and the budget never changes that.
   Test-TtError -Section 'ttl' -Desc 'a plan and a TTL with no unit' -Arguments (@('create', '--project', 'ttnocap') + (& $src 'main') + @('--ttl', '8')) -Code invalid_value -Field ttl -Message "TTL '8' has no unit. Give one, as in '8h'." -Reads 0
@@ -638,7 +639,7 @@ function Invoke-TtSourceCases {
   & $keep 'large|none' $d; & $same 'large|none' $d 'large'
   $d = Test-TtLease -Section 'turn' -Desc '--turn Huge, the busiest turn named: plan_too_large with the message for a lease made with --turn' -Key 'large' -Extra @('--turn', 'Huge') -Turn 'Huge' -Agents 33 -Size 'xl' -Ttl 18000 -Reasons @('plan_too_large') -TooLarge turn @t
   & $keep 'large|huge' $d; & $same 'large|huge' $d 'large huge'
-  $d = Test-TtLease -Section 'turn' -Desc '--turn Small, a turn that fits though Huge does not: 3 agents, size s, no_capacity, and its budget of 30 gives 2700' -Key 'large' -Extra @('--turn', 'Small') -Turn 'Small' -Agents 3 -Size 's' -Ttl 2700 @t
+  $d = Test-TtLease -Section 'turn' -Desc '--turn Small, a turn that fits though Huge does not: 3 agents, size m, no_capacity, and its budget of 30 gives 2700' -Key 'large' -Extra @('--turn', 'Small') -Turn 'Small' -Agents 3 -Size 'm' -Ttl 2700 @t
   & $keep 'large|small' $d; & $same 'large|small' $d 'large small'
   $d = Test-TtLease -Section 'turn' -Desc '--turn Edge, 32 agents, the most xl holds: size xl, no_capacity, not plan_too_large, and its budget of 10 gives 900' -Key 'large' -Extra @('--turn', 'Edge') -Turn 'Edge' -Agents 32 -Size 'xl' -Ttl 900 @t
   & $keep 'large|edge' $d; & $same 'large|edge' $d 'large edge'
@@ -650,15 +651,15 @@ function Invoke-TtSourceCases {
   # ---- A turn is matched exactly, by name ----
   $d = Test-TtLease -Section 'turn' -Desc 'without --turn the busiest turn is t01 of 6 agents (T01 has 3), size m, 10800' -Key 'names' -Turn 't01' -Agents 6 -Size 'm' -Ttl 10800 @t
   & $keep 'names|none' $d; & $same 'names|none' $d 'names'
-  $d = Test-TtLease -Section 'turn' -Desc '--turn T01 is the turn T01 of 3 agents, never t01' -Key 'names' -Extra @('--turn', 'T01') -Turn 'T01' -Agents 3 -Size 's' -Ttl 4080 @t
+  $d = Test-TtLease -Section 'turn' -Desc '--turn T01 is the turn T01 of 3 agents, never t01' -Key 'names' -Extra @('--turn', 'T01') -Turn 'T01' -Agents 3 -Size 'm' -Ttl 4080 @t
   & $keep 'names|T01' $d; & $same 'names|T01' $d 'names T01'
   $d = Test-TtLease -Section 'turn' -Desc '--turn t01 is the turn t01 of 6 agents, never T01' -Key 'names' -Extra @('--turn', 't01') -Turn 't01' -Agents 6 -Size 'm' -Ttl 10800 @t
   & $keep 'names|t01' $d; & $same 'names|t01' $d 'names t01'
-  $d = Test-TtLease -Section 'turn' -Desc '--turn "Turn 2", a name with a space in it' -Key 'names' -Extra @('--turn', 'Turn 2') -Turn 'Turn 2' -Agents 4 -Size 's' -Ttl 5400 @t
+  $d = Test-TtLease -Section 'turn' -Desc '--turn "Turn 2", a name with a space in it' -Key 'names' -Extra @('--turn', 'Turn 2') -Turn 'Turn 2' -Agents 4 -Size 'm' -Ttl 5400 @t
   & $keep 'names|turn2' $d; & $same 'names|turn2' $d 'names turn 2'
   $d = Test-TtLease -Section 'turn' -Desc '--turn "it''s", a name with an apostrophe in it' -Key 'names' -Extra @('--turn', "it's") -Turn "it's" -Agents 5 -Size 'm' -Ttl 2700 @t
   & $keep 'names|apos' $d; & $same 'names|apos' $d 'names apostrophe'
-  $d = Test-TtLease -Section 'turn' -Desc '--turn of a name of 64 characters, the longest' -Key 'names' -Extra @('--turn', ('x' * 64)) -Turn ('x' * 64) -Agents 3 -Size 's' -Ttl 8100 @t
+  $d = Test-TtLease -Section 'turn' -Desc '--turn of a name of 64 characters, the longest' -Key 'names' -Extra @('--turn', ('x' * 64)) -Turn ('x' * 64) -Agents 3 -Size 'm' -Ttl 8100 @t
   & $keep 'names|long' $d; & $same 'names|long' $d 'names 64'
 
   # ---- A turn that the plan does not have, and a value outside a turn's form ----
@@ -748,7 +749,7 @@ function Invoke-TtBudgetCases {
       $before = @(Get-TtLogLines).Count
       $run = Invoke-TtLease -Arguments $argv
       $new = @(Get-TtLogLines | Select-Object -Skip $before)
-      foreach ($x in (Get-TtLeaseProblems -Run $run -Project 'ttnocap' -State unsatisfiable -Size 's' -PlanName "Budget $budget" -Turn 'T01' -Agents 3 -Ttl $g[1] -Reasons @('no_capacity'))) { $p.Add($x) }
+      foreach ($x in (Get-TtLeaseProblems -Run $run -Project 'ttnocap' -State unsatisfiable -Size 'm' -PlanName "Budget $budget" -Turn 'T01' -Agents 3 -Ttl $g[1] -Reasons @('no_capacity'))) { $p.Add($x) }
       if ($fromBoard) { foreach ($x in (Get-TtLogProblems -Lines $new -Reads 1 -Ticket $key)) { $p.Add($x) } }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
     Complete-TtCheck -Name $name -Problems $p
@@ -932,18 +933,18 @@ function Invoke-TtReadyHalf {
     $t = @{ Source = 'file'; Plans = $plans; State = 'ready'; Reasons = @() }
     $ready = [ordered]@{}
     $rows = @(
-      @{ K = 'busiest'; Proj = 'tt-l'; D = 'ready, without --turn: the busiest turn T02, size l, 10800'; A = @(); Turn = 'T02'; Agents = 9; Size = 'l'; Ttl = 10800 }
-      @{ K = 't01'; Proj = 'tt-s'; D = 'ready, --turn T01: size s, 4080, which is 67.5 minutes rounded up'; A = @('--turn', 'T01'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 4080 }
+      @{ K = 'busiest'; Proj = 'tt-m'; D = 'ready, without --turn: the busiest turn T02, size m, 10800'; A = @(); Turn = 'T02'; Agents = 9; Size = 'm'; Ttl = 10800 }
+      @{ K = 't01'; Proj = 'tt-m'; D = 'ready, --turn T01: size m, 4080, which is 67.5 minutes rounded up'; A = @('--turn', 'T01'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 4080 }
       @{ K = 't03'; Proj = 'tt-m'; D = 'ready, --turn T03, which has no budget: size m, the default of 28800'; A = @('--turn', 'T03'); Turn = 'T03'; Agents = 5; Size = 'm'; Ttl = 28800 }
-      @{ K = 'ttl-t01'; Proj = 'tt-s'; D = 'ready, --turn T01 with --ttl 2h: 7200, the budget changing nothing'; A = @('--turn', 'T01', '--ttl', '2h'); Turn = 'T01'; Agents = 4; Size = 's'; Ttl = 7200 }
+      @{ K = 'ttl-t01'; Proj = 'tt-m'; D = 'ready, --turn T01 with --ttl 2h: 7200, the budget changing nothing'; A = @('--turn', 'T01', '--ttl', '2h'); Turn = 'T01'; Agents = 4; Size = 'm'; Ttl = 7200 }
     )
     foreach ($r in $rows) { $ready[$r.K] = Test-TtLease -Section 'ttl' -Desc $r.D -Key 'main' -Extra $r.A -Turn $r.Turn -Agents $r.Agents -Size $r.Size -Ttl $r.Ttl -Project $r.Proj @t }
-    $ready['bounds-1'] = Test-TtLease -Section 'ttl' -Desc 'ready, a budget of 1 minute: 120 seconds' -Key 'bounds' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 's' -Ttl 120 -Project 'tt-s' @t
-    $ready['bounds-960'] = Test-TtLease -Section 'ttl' -Desc 'ready, a budget of 960 minutes: 86400 seconds, the range''s top' -Key 'bounds' -Extra @('--turn', 'T2') -Turn 'T2' -Agents 3 -Size 's' -Ttl 86400 -Project 'tt-s' @t
-    $ready['bounds-3'] = Test-TtLease -Section 'ttl' -Desc 'ready, a budget of 3 minutes: 300 seconds, 4.5 minutes rounded up to 5' -Key 'bounds' -Extra @('--turn', 'T4') -Turn 'T4' -Agents 3 -Size 's' -Ttl 300 -Project 'tt-s' @t
-    $ready['null'] = Test-TtLease -Section 'ttl' -Desc 'ready, a turn whose budget_minutes is null: the default' -Key 'null' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 's' -Ttl 28800 -Project 'tt-s' @t
-    $ready['large-small'] = Test-TtLease -Section 'turn' -Desc 'ready, a turn that fits though another turn of the plan is too large' -Key 'large' -Extra @('--turn', 'Small') -Turn 'Small' -Agents 3 -Size 's' -Ttl 2700 -Project 'tt-s' @t
-    $ready['xl'] = Test-TtLease -Section 'turn' -Desc 'ready, --turn B of 17 agents: size xl, and 300 minutes give 27000' -Key 'xl' -Extra @('--turn', 'B') -Turn 'B' -Agents 17 -Size 'xl' -Ttl 27000 -Project 'tt-xl' @t
+    $ready['bounds-1'] = Test-TtLease -Section 'ttl' -Desc 'ready, a budget of 1 minute: 120 seconds' -Key 'bounds' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 'm' -Ttl 120 -Project 'tt-m' @t
+    $ready['bounds-960'] = Test-TtLease -Section 'ttl' -Desc 'ready, a budget of 960 minutes: 86400 seconds, the range''s top' -Key 'bounds' -Extra @('--turn', 'T2') -Turn 'T2' -Agents 3 -Size 'm' -Ttl 86400 -Project 'tt-m' @t
+    $ready['bounds-3'] = Test-TtLease -Section 'ttl' -Desc 'ready, a budget of 3 minutes: 300 seconds, 4.5 minutes rounded up to 5' -Key 'bounds' -Extra @('--turn', 'T4') -Turn 'T4' -Agents 3 -Size 'm' -Ttl 300 -Project 'tt-m' @t
+    $ready['null'] = Test-TtLease -Section 'ttl' -Desc 'ready, a turn whose budget_minutes is null: the default' -Key 'null' -Extra @('--turn', 'T1') -Turn 'T1' -Agents 3 -Size 'm' -Ttl 28800 -Project 'tt-m' @t
+    $ready['large-small'] = Test-TtLease -Section 'turn' -Desc 'ready, a turn that fits though another turn of the plan is too large' -Key 'large' -Extra @('--turn', 'Small') -Turn 'Small' -Agents 3 -Size 'm' -Ttl 2700 -Project 'tt-m' @t
+    $ready['xl'] = Test-TtLease -Section 'turn' -Desc 'ready, --turn B of 29 agents: size xl, and 300 minutes give 27000' -Key 'xl' -Extra @('--turn', 'B') -Turn 'B' -Agents 29 -Size 'xl' -Ttl 27000 -Project 'tt-xl' @t
     foreach ($k in 't01', 'busiest', 't03', 'xl') { $script:TtReadyDocs[$k] = $ready[$k] }
 
     # --- A ready lease read back, renewed and released: the TTL is the lease's own, and the plan is never read again ---
@@ -958,7 +959,7 @@ function Invoke-TtReadyHalf {
         if ($run.Json -is [hashtable]) {
           foreach ($x in (Get-TtSizedForProblems -Doc $run.Json -PlanName 'Main plan' -Turn 'T01' -Agents 4)) { $p.Add($x) }
           if ($run.Json['ttl_seconds'] -ne 4080) { $p.Add("ttl_seconds is $($run.Json['ttl_seconds']), not 4080") }
-          if ($run.Json['size'] -cne 's') { $p.Add('The size is not s') }
+          if ($run.Json['size'] -cne 'm') { $p.Add('The size is not m') }
         }
       } catch { $p.Add("It threw: $($_.Exception.Message)") }
       Complete-TtCheck -Name $name -Problems $p
@@ -1096,10 +1097,10 @@ function Invoke-TtBoardHalf {
     if ($h.CaReady) {
       $t = @{ Source = 'board'; Plans = $plans; State = 'ready'; Reasons = @() }
       $rd = [ordered]@{}
-      $rd['t01'] = Test-TtLease -Section 'ttl' -Desc 'ready, --turn T01: size s, 4080' -Key 'main' -Extra @('--turn', 'T01') -Turn 'T01' -Agents 4 -Size 's' -Ttl 4080 -Project 'tt-s' @t
-      $rd['busiest'] = Test-TtLease -Section 'ttl' -Desc 'ready, without --turn: the busiest turn T02, size l, 10800' -Key 'main' -Turn 'T02' -Agents 9 -Size 'l' -Ttl 10800 -Project 'tt-l' @t
+      $rd['t01'] = Test-TtLease -Section 'ttl' -Desc 'ready, --turn T01: size m, 4080' -Key 'main' -Extra @('--turn', 'T01') -Turn 'T01' -Agents 4 -Size 'm' -Ttl 4080 -Project 'tt-m' @t
+      $rd['busiest'] = Test-TtLease -Section 'ttl' -Desc 'ready, without --turn: the busiest turn T02, size m, 10800' -Key 'main' -Turn 'T02' -Agents 9 -Size 'm' -Ttl 10800 -Project 'tt-m' @t
       $rd['t03'] = Test-TtLease -Section 'ttl' -Desc 'ready, --turn T03, which has no budget: the default' -Key 'main' -Extra @('--turn', 'T03') -Turn 'T03' -Agents 5 -Size 'm' -Ttl 28800 -Project 'tt-m' @t
-      $rd['xl'] = Test-TtLease -Section 'turn' -Desc 'ready, --turn B of 17 agents: size xl, 27000' -Key 'xl' -Extra @('--turn', 'B') -Turn 'B' -Agents 17 -Size 'xl' -Ttl 27000 -Project 'tt-xl' @t
+      $rd['xl'] = Test-TtLease -Section 'turn' -Desc 'ready, --turn B of 29 agents: size xl, 27000' -Key 'xl' -Extra @('--turn', 'B') -Turn 'B' -Agents 29 -Size 'xl' -Ttl 27000 -Project 'tt-xl' @t
       foreach ($k in 't01', 'busiest', 't03', 'xl') {
         $a = $script:TtReadyDocs[$k]
         $b = $rd[$k]

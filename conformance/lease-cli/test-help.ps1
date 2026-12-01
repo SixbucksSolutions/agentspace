@@ -7,6 +7,10 @@
 # It never reads or writes the real ~/.ssh or %USERPROFILE%\.agentspace, and loads no prototype code.
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-help.ps1
 # Exits 0 when every check passed, 1 when any failed, 2 when none failed but any was skipped.
+#
+# Each check of `lease create`'s help carries the tag of plant p13-help-no-xs (docs/conformance.md, "v1.0-T03-S02's cases
+# and plants"), the help's --size row and closing paragraph put back to the sizes without xs: the help block of the doc
+# is compared with the program's, so any change of the program's create help fails it.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -33,7 +37,7 @@ try {
     foreach ($flag in '--help', '-h') {
       $line = @($levels[$level]) + $flag
       Test-ConformanceHelpRun -ConformanceHome $h -Level $level -Blocks $blocks -Arguments $line `
-        -Name "lease-api.md#${anchor}: $(Format-ConformanceLine $line) prints the help block of the doc, exit 0"
+        -Name "lease-api.md#${anchor}: $(Format-ConformanceLine $line) prints the help block of the doc, exit 0$(if ($level -ceq 'agentspace lease create') { ' (plant p13-help-no-xs)' })"
     }
   }
 
@@ -56,7 +60,7 @@ try {
   )
   foreach ($case in $odd) {
     Test-ConformanceHelpRun -ConformanceHome $h -Level $case.Level -Blocks $blocks -Arguments $case.Line `
-      -Name "lease-api.md#command-lines: $(Format-ConformanceLine $case.Line) prints the help of '$($case.Level)', $($case.Why)"
+      -Name "lease-api.md#command-lines: $(Format-ConformanceLine $case.Line) prints the help of '$($case.Level)', $($case.Why)$(if ($case.Level -ceq 'agentspace lease create') { ' (plant p13-help-no-xs)' })"
   }
 
   # --help= is a value, never a request for help (lease-api.md#command-lines: a flag's value).
@@ -66,13 +70,12 @@ try {
   $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', 'x', '--ttl=-h')
   $p = Get-ConformanceErrorProblems -Run $r -Code invalid_value -Field ttl
   Complete-ConformanceCheck -Name "lease-api.md#command-lines: $(Format-ConformanceLine @('lease', 'create', '--project', 'x', '--ttl=-h')) takes -h as the value, so the TTL is refused" -Problems $p
-  # create's help holds the three parts that changed in v0.12, byte for byte, written out here from lease-api.md's
-  # "Three parts of this help changed in v0.12" (D93; pin P24) and not read from the doc, so that a doc and a program
-  # that drifted together would still be caught. Each part is its lines, joined with a line feed.
+  # create's help holds the two parts that changed in v0.12 and that D131 did not touch, byte for byte, written out here from
+  # lease-api.md's "Three parts of this help changed in v0.12" (D93; pin P24) and not read from the doc, so that a doc and a
+  # program that drifted together would still be caught. Each part is its lines, joined with a line feed.
   $v012Parts = @(
     @('  --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,', '                        and x86_64 for amd64.'),
-    @('  --profile <name>      Default agent-linux, or agent-windows on windows/amd64.', '                        Accepts name or name@version.'),
-    @('In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
+    @('  --profile <name>      Default agent-linux, or agent-windows on windows/amd64.', '                        Accepts name or name@version.')
   )
   $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--help')
   $p = [System.Collections.Generic.List[string]]::new()
@@ -80,10 +83,31 @@ try {
     $want = ($part -join "`n") + "`n"
     if (-not ([string]$r.Stdout).Contains($want)) { $p.Add("The help lacks this part, byte for byte: $(ConvertTo-ConformanceMasked ($part[0]))") }
   }
-  foreach ($old in 'Default linux/arm64. Also accepts aarch64 for arm64.', 'Default agent-linux. Accepts name or name@version.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.') {
+  foreach ($old in 'Default linux/arm64. Also accepts aarch64 for arm64.', 'Default agent-linux. Accepts name or name@version.') {
     if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds the part v0.12 replaced: $old") }
   }
-  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the three parts v0.12 changed, written out byte for byte" -Problems $p
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the two parts v0.12 changed and D131 did not, written out byte for byte" -Problems $p
+
+  # D131's two parts of create's help, written out from lease-api.md's help block for lease create and the architect's ruling
+  # R3, byte for byte, one check for each: the --size row, which names xs and says it is for linux only, and the closing
+  # paragraph's first three lines, which say on which platforms xs can be met. The --size row's old words, "with 4 GiB of
+  # memory for each", are false for xs, and the old closing lines and row are kept here as history, to be absent.
+  $d131Parts = [ordered]@{
+    'the --size row, which names xs and says it is for linux only' = @('  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16', '                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.')
+    'the closing paragraph, which says xs is met on linux/arm64 and linux/amd64' = @('In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,', 'windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs', 'on linux/arm64 and linux/amd64.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
+  }
+  foreach ($key in $d131Parts.Keys) {
+    $part = $d131Parts[$key]
+    $want = ($part -join "`n") + "`n"
+    $p = [System.Collections.Generic.List[string]]::new()
+    if (-not ([string]$r.Stdout).Contains($want)) { $p.Add("The help lacks this part, byte for byte: $(ConvertTo-ConformanceMasked ($part[0]))") }
+    Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds D131's $key, written out byte for byte (plant p13-help-no-xs)" -Problems $p
+  }
+  $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.') {
+    if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds a line that an earlier release replaced: $old") }
+  }
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v0.12 wrote (plant p13-help-no-xs)" -Problems $p
 } catch {
   Write-ConformanceResult -Name 'test-help.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {

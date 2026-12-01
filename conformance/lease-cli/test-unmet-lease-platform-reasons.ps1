@@ -98,9 +98,11 @@ $m2 = @(
     Extra = @('--platform', $wa, '--profile', 'agent-linux'); Codes = @('unsupported_platform'); Messages = @((Get-LpPlatformMessage $wa)); Platform = $wa; ProfileName = 'agent-linux' }
   @{ Key = 'with --profile agent-windows the one reason is the same'
     Extra = @('--platform', $wa, '--profile', 'agent-windows'); Codes = @('unsupported_platform'); Messages = @((Get-LpPlatformMessage $wa)); Platform = $wa; ProfileName = 'agent-windows' }
-  @{ Key = 'with --profile agent-linux@1 --size xxl the reasons are unsupported_platform, unsupported_profile (naming windows/arm64) and unsupported_size, in that order, each message byte for byte'
+  @{ Key = 'with --profile agent-linux@1 --size xxl the reasons are unsupported_platform, unsupported_profile (naming windows/arm64) and unsupported_size, in that order, each message byte for byte (D131: the size message names xs and the platforms that take it) (plant p14-msg-no-xs)'
     Extra = @('--platform', $wa, '--profile', 'agent-linux@1', '--size', 'xxl'); Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size')
     Messages = @((Get-LpPlatformMessage $wa), (Get-LpProfileMessage 'agent-linux@1' $wa), (Get-LpSizeMessage 'xxl')); Platform = $wa; ProfileName = 'agent-linux@1'; Size = 'xxl' }
+  @{ Key = 'with --size xs, a size that linux/arm64 and linux/amd64 take, the one reason is the same, never unsupported_size beside it (plant p12-xs-unsupported)'
+    Extra = @('--platform', $wa, '--size', 'xs'); Codes = @('unsupported_platform'); Messages = @((Get-LpPlatformMessage $wa)); Platform = $wa; ProfileName = 'agent-linux'; Size = 'xs' }
   @{ Key = 'the platform is normalized before it is quoted: --platform '' Windows/ARM64 '' gives the same message as windows/arm64'
     Extra = @('--platform', ' Windows/ARM64 '); Codes = @('unsupported_platform'); Messages = @((Get-LpPlatformMessage $wa)); Platform = $wa; ProfileName = 'agent-linux' }
   @{ Key = 'a platform with a variant is not the platform it varies: --platform linux/amd64/v3 is unsupported_platform, quoting linux/amd64/v3'
@@ -113,6 +115,8 @@ Test-RsCases -Heading 'M2 (driver.md#what-it-supports, lease-api.md#fields): Wit
 $m3 = @(
   @{ Key = 'create --platform windows/amd64 --profile agent-linux answers unsatisfiable with exactly one reason, unsupported_profile, naming agent-linux and windows/amd64 byte for byte'
     Extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux'); Codes = @('unsupported_profile'); Messages = @((Get-LpProfileMessage 'agent-linux' 'windows/amd64')); Platform = 'windows/amd64'; ProfileName = 'agent-linux' }
+  @{ Key = 'create --platform windows/amd64 --profile agent-linux --size xs lists unsupported_profile then unsupported_size, in the contract''s order, each message byte for byte: windows/amd64 has no type for xs (D131) (plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)'
+    Extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--size', 'xs'); Codes = @('unsupported_profile', 'unsupported_size'); Messages = @((Get-LpProfileMessage 'agent-linux' 'windows/amd64'), (Get-LpSizeMessage 'xs')); Platform = 'windows/amd64'; ProfileName = 'agent-linux'; Size = 'xs' }
   @{ Key = 'create --platform linux/amd64 --profile agent-windows answers the same, naming agent-windows and linux/amd64'
     Extra = @('--platform', 'linux/amd64', '--profile', 'agent-windows'); Codes = @('unsupported_profile'); Messages = @((Get-LpProfileMessage 'agent-windows' 'linux/amd64')); Platform = 'linux/amd64'; ProfileName = 'agent-windows' }
   @{ Key = 'create --profile agent-windows with the default platform answers the same, naming agent-windows and linux/arm64'
