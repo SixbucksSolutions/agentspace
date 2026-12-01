@@ -30,53 +30,28 @@ installed programs ([Build](#build), [Install it](#install-it)).
 | Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host: `agentspace-host-<project>` on `linux/arm64`, swimcoach's included |
 
 **The box ends** ([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)):
-swimcoach's host becomes `agentspace-host-swimcoach`, an ordinary project host. A stack cannot be
-renamed, so the old `agentbox` stack is deleted once Terry's `scripts\retire-v10-box-record.ps1`
-has removed its record from `hosts.json` and added swimcoach's entry to `projects.json`. Until
-then, a registry that still holds the `agentbox` record keeps the box's behaviour below.
+swimcoach's host is `agentspace-host-swimcoach`, an ordinary project host, and no program reads
+the old box's record, its stack or its files.
 
 ## Use it
 
 ```bat
-ssh agentspace
+ssh agentspace-project.<project>
 ```
 
-The `agentspace` entry in `%USERPROFILE%\.ssh\config` runs `agentspace-ssh-proxy.exe`, which starts
-the instance if it is stopped, waits until its boot-time patch run has finished, and tunnels SSH
-through Session Manager. The first connection after a stop takes under a minute, longer when a
-new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH connections can use
-the same host name.
+A project's stable alias, `agentspace-project.<project>`, reaches that project's host under its
+`ready` lease that expires last ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias);
+D118): swimcoach's is `agentspace-project.swimcoach`. Its ProxyCommand, `agentspace-ssh-proxy.exe`,
+starts the instance if it is stopped, waits until its boot-time patch run has finished, and
+tunnels SSH through Session Manager. The first connection after a stop takes under a minute,
+longer when a new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH
+connections can use the same host name. The operator reaches a host over its operator alias,
+`agentspace-host.<project>` ([A host's life](#a-hosts-life)).
 
-**This entry reaches the box alone, and only while `hosts.json` holds the box's `agentbox` record**
-([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)).
-Once Terry's `scripts\retire-v10-box-record.ps1` has removed that record, `agentspace-ssh-proxy.exe`
-with no argument refuses the connection, and swimcoach's host, `agentspace-host-swimcoach`, is
-reached through its stable alias, `ssh agentspace-project.swimcoach` (D118). The entry is Terry's
-to remove; agentspace never changes it.
-
-**Once v0.08 is installed, the box is guarded like every host** (D56; Terry, 2026-11-21): a
-connection through this entry holds no lease, so work done through it is done under a live
-swimcoach lease ([A host's life](#a-hosts-life)), or the guard stops the box within 25 minutes of
-the later of its launch and its project's last lease end, sessions and all.
-
-The whole entry, since it lives outside this repo:
-
-```
-Host agentspace
-  User ubuntu
-  IdentityFile ~/.ssh/id_ed25519
-  ProxyCommand "C:\Users\<you>\.agentspace\bin\agentspace-ssh-proxy.exe"
-  StrictHostKeyChecking accept-new
-  ServerAliveInterval 30
-  ServerAliveCountMax 4
-  RemoteForward 127.0.0.1:8811 127.0.0.1:8811
-  RemoteForward 127.0.0.1:53147 127.0.0.1:53147
-```
-
-The `ProxyCommand` line is the full path of the installed program in double quotes, with your
-profile folder's value written out in place of `C:\Users\<you>` and no alias, since ssh expands no
-environment variable in a ProxyCommand
-([operator.md, ProxyCommand lines already on the laptop](docs/operator.md#proxycommand-lines-already-on-the-laptop)).
+**Every connection is made under a live lease of the host's project** (D56; Terry, 2026-11-21), or
+the guard stops the host within 25 minutes of the later of its launch and its project's last lease
+end, sessions and all ([A host's life](#a-hosts-life)). `agentspace-ssh-proxy.exe` given no
+argument refuses the connection (D128).
 
 **The programs are the installed Rust programs** (D28, D37), kept in `%USERPROFILE%\.agentspace\bin`.
 A person builds and installs them as [Build](#build) and [Install it](#install-it) below say.
@@ -1183,7 +1158,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
 
 ```bat
-ssh agentspace "bash -s" < box\bootstrap.sh
+ssh agentspace-project.<project> "bash -s" < box\bootstrap.sh
 ```
 
 ### Signing the tools in
@@ -1196,7 +1171,7 @@ Each tool is signed in once per instance, by Terry, at the box's shell prompt.
   open its URL in the laptop browser:
 
   ```bat
-  ssh -L 1455:localhost:1455 agentspace
+  ssh -L 1455:localhost:1455 agentspace-project.<project>
   ```
 
   Device-code sign-in (`codex login --device-auth`) SHOULD NOT be used: it needs a ChatGPT
@@ -1207,8 +1182,8 @@ Each tool is signed in once per instance, by Terry, at the box's shell prompt.
 ## Logs
 
 ```bat
-ssh agentspace journalctl -u agentspace-idle --since -1h
-ssh agentspace journalctl -u agentspace-patch -b
+ssh agentspace-project.<project> journalctl -u agentspace-idle --since -1h
+ssh agentspace-project.<project> journalctl -u agentspace-patch -b
 ```
 
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
@@ -1223,8 +1198,8 @@ sshd logs the key ID of every certificate login, and a lease's key ID is its lea
 list the last hour's logins and refusals, or those of one lease:
 
 ```bat
-ssh agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
-ssh agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
+ssh agentspace-project.<project> "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
+ssh agentspace-project.<project> "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
 ```
 
 - A lease login reads `Accepted publickey for ubuntu from 127.0.0.1 port ... ssh2: ED25519-CERT

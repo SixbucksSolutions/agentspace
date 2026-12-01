@@ -148,14 +148,14 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 | Host | A machine leases connect to, keyed by its project and its platform (D91): one record of the host registry ([Hosts](#hosts)). |
 | A host's key | The host's project and its platform, the normalized `os/arch` ([A host's key and name](#a-hosts-key-and-name)). |
 | A host's name | The name every per-host name but the stack's is built from, the keeper's files and lines among them: its project for a `linux/arm64` host, else its project, a `.`, and its platform with the `/` written `-`, such as `foo.windows-amd64` ([A host's key and name](#a-hosts-key-and-name)). |
-| The box | The host whose record has the stack `agentbox`, which only a registry written before v1.0-T04 holds; its project is `swimcoach` and its platform `linux/arm64` (D43, D55, D128). Its holder's files are v0.06's. With no such record there is no box, and swimcoach's `linux/arm64` host is another host. |
+| The box | v0.06's host of swimcoach, whose record had the stack of that name. **From v1.0-T05 there is no box** (D128): swimcoach's `linux/arm64` host is a host like any other, and every rule of this page that names the box's turn, its lines or its files names that host's, by its host name `swimcoach`, under the rules for any host. v0.06's box files, `board-holder.json` and `board-holder-ssh.log`, are no host's: a keeper MUST NOT read, write, rotate or remove them, and leaves one left behind as it is. |
 | Another host | Any host that is not the box, whatever its project and platform. Its holder's files carry its host name in their names ([Hosts](#hosts)). |
 | A host's leases | The ready leases that are on that host, by [Which host a lease is on](#which-host-a-lease-is-on). |
 | With only the box | Of a pass: one whose only host is the box ([The hosts of a pass](#the-hosts-of-a-pass)). Of a keeper: one whose every pass so far has had only the box. That is every keeper and pass of v0.06, and of a laptop with no other host's lease, record or holder. |
 | Pass | One look at the leases and the holders, and for each host at most one action to make them agree ([A pass](#a-pass)). |
 | Keeper | The keeper's program. "A keeper", where this page says one does something, is a run of that program with `-Watch`: a pass every interval, for the life of the process ([Watching](#watching)). `-Watch` is off unless it is given, and the installed task gives it. |
 | One-pass run | The keeper's program run without `-Watch`: one pass, then exit. |
-| Record | The keeper's record of the holder it started on a host: `board-holder.json` for the box ([docs/state.md](state.md#the-keepers-files)), `board-holder.<host name>.json` for another host ([state.md, Another host's holder](state.md#another-hosts-holder); [A host's key and name](#a-hosts-key-and-name)). "The record" on this page is the record of the host being looked at. |
+| Record | The keeper's record of the holder it started on a host: `board-holder.<host name>.json` for each host ([state.md, Another host's holder](state.md#another-hosts-holder); [A host's key and name](#a-hosts-key-and-name)). "The record" on this page is the record of the host being looked at. |
 | Ready lease | A lease whose stored state is `ready` and whose `expires_at` is after the pass time ([Which leases are ready](#which-leases-are-ready)). |
 | Trusted holder | A process that a host's record names and that passes every identity check ([Trusting the record](#trusting-the-record)). |
 | Tracked holder | The holder a keeper watches on a host between passes: one it started, or one it adopted when a pass logged `kept` for it. A keeper tracks at most one per host, and holds each one's host, PID, creation time, lease ID and alias in its own process. |
@@ -180,10 +180,10 @@ share modes and access rules. This table says only what the keeper does with it.
 |---|---|
 | `leases.json` | Reads it at every pass, without a lock, and never writes it ([docs/state.md](state.md#the-lease-state-file)). |
 | `hosts.json`, the host registry | Reads it at every pass, without a lock, and never writes or creates it. It never takes `hosts.lock` ([Hosts](#hosts); [state.md, The host registry](state.md#the-host-registry)). |
-| `board-holder.json` | The box's record. Writes it when it starts a holder on the box, reads it at every pass, and removes it when the holder it names is stopped, gone or untrusted. |
-| `board-holder.<host name>.json` | Another host's record, in the box's record's form ([state.md, Another host's holder](state.md#another-hosts-holder)), with the member `platform` where the host's platform is not `linux/arm64` ([A host's key and name](#a-hosts-key-and-name)). The keeper does with it, for that host, what it does with `board-holder.json` for the box, and finds it by its name ([The hosts of a pass](#the-hosts-of-a-pass)). For a `linux/arm64` host `<host name>` is its project, so v0.11's `board-holder.<project>.json` keeps its name. |
+| `board-holder.json` | v0.06's record of the box. From v1.0-T05 the keeper never reads, writes or removes it, and a pass with one in the state folder is the pass it would be without it (D128). |
+| `board-holder.<host name>.json` | A host's record, in v0.06's record form ([state.md, Another host's holder](state.md#another-hosts-holder)), with the member `platform` where the host's platform is not `linux/arm64` ([A host's key and name](#a-hosts-key-and-name)). The keeper does with it, for that host, what it does with `board-holder.json` for the box, and finds it by its name ([The hosts of a pass](#the-hosts-of-a-pass)). For a `linux/arm64` host `<host name>` is its project, so v0.11's `board-holder.<project>.json` keeps its name. |
 | `board-holder.log` | Appends its log lines, for every host ([Log lines](#log-lines)). |
-| `board-holder-ssh.log`, `board-holder-ssh.log.1` | The box's holder's log. Gives the box's holder the first as its stdout and stderr, and rotates it to the second ([The holder's log](#the-holders-log)). |
+| `board-holder-ssh.log`, `board-holder-ssh.log.1` | v0.06's box holder's log. From v1.0-T05 the keeper never writes, rotates or removes either (D128). |
 | `board-holder-ssh.<host name>.log`, `board-holder-ssh.<host name>.log.1` | Another host's holder's log, given and rotated as the box's is ([state.md, Another host's holder](state.md#another-hosts-holder)). |
 | `board-holder.lock` | Holds it for the length of a pass ([Locks](#locks)). |
 | `board-holder-keeper.lock` | A keeper holds it for its whole life ([Locks](#locks)). |
@@ -240,16 +240,16 @@ step 5), and a state folder that cannot be listed ([The hosts of a pass](#the-ho
   ([The order of a pass](#the-order-of-a-pass), step 5). It cannot be read when it is not a file
   (a folder, say) or cannot be opened, and when it is not valid by
   [state.md, The host registry](state.md#the-host-registry)'s rules: its bytes, its schema, and
-  the rules beyond it, among them that a record whose `stack` is `agentbox` is valid only as
-  swimcoach's `linux/arm64` record (rule 3; D128). Only a missing file reads as no records; a file
+  the rules beyond it, among them that a record's `stack` is D91's name for its own project and platform
+  (rule 2; D128). Only a missing file reads as no records; a file
   that is not valid never does. **Its `<error>`
   is `the host registry is not valid` for a file that is not valid by those rules, and
   `Windows error <n>.` for one that is not a file or cannot be opened or read**, the number
   alone, never the system's localized text, as a lock's and the state folder's are, so its line
   reads `Host registry could not be read: Windows error <n>.`; an unreadable registry MUST NOT be
   reported as not valid (architect, 2026-11-21, for v0.07-T03, on #0154's review).
-- **The box is the host whose record's `stack` is `agentbox`**, and its project is that record's
-  `project`. Every other record names another host by its `project` and its platform
+- **Every record names a host by its `project` and its platform**, swimcoach's included (D128).
+  The keeper names a host so
   ([A host's key and name](#a-hosts-key-and-name)). A host is never named by its stack or its
   instance in anything the keeper writes.
 - **Another host whose state is not `ready` (`creating` or `failed`) has no lease on it**
@@ -651,7 +651,7 @@ action, one line.
 2. **Check the command matcher against its own cases** ([The holder command](#the-holder-command)).
    A matcher that fails ends the pass with a `failed` line and exit 1, trusting nothing, on any
    host.
-3. **Rotate the holders' logs** that are due: the box's `board-holder-ssh.log`, then each other
+3. **Rotate the holders' logs** that are due: each
    host's ([The holder's log](#the-holders-log)).
 4. **Read the lease state.** If it cannot be read, log `failed lease=- alias=- pid=- reason=Lease
    state could not be read: <error>`, leave every holder and every record as they are, and end
@@ -663,8 +663,8 @@ action, one line.
 6. **Work out the ready leases, and the host each one is on**
    ([Which leases are ready](#which-leases-are-ready),
    [Which host a lease is on](#which-host-a-lease-is-on)).
-7. **Work out the hosts of the pass** ([The hosts of a pass](#the-hosts-of-a-pass)): the box first,
-   while the registry holds its record (D128), then the others in order.
+7. **Work out the hosts of the pass** ([The hosts of a pass](#the-hosts-of-a-pass)): the registry's
+   hosts first, in its file order, then the others in order (D128).
 8. **Take each host's turn, one host at a time, in that order.** A host's turn is v0.06's pass for
    that host alone, on that host's record and that host's leases:
    1. **Read the host's record and decide whether it names a trusted holder**
@@ -764,8 +764,8 @@ v0.07-T01), the same answer the ProxyCommand reaches for the lease's alias
    are stored normalized ([lease-api.md](lease-api.md#project),
    [lease-api.md](lease-api.md#platform)), and a record without a `platform` is `linux/arm64`'s
    (D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P16).
-3. **If that record's `state` is `ready`, the lease is on that record's host**: the box when the
-   record's `stack` is `agentbox`, else the host named by that project and platform.
+3. **If that record's `state` is `ready`, the lease is on that record's host**: the host named
+   by that project and platform, swimcoach's `linux/arm64` host included (D128).
 4. **Otherwise, with no such record or a record that is `creating` or `failed`, the lease is on
    no host, on every platform** (D128, which ends the fall back to the box that `linux/arm64` had).
 
@@ -1067,7 +1067,7 @@ anywhere logs exactly the box's `idle lease=- alias=- pid=-`, as v0.06's did.
    NOT be in the Job Object of the process that asked for it, or of any process above that: a job
    is closed when an agent's tool call or a scheduled task ends, and kills what is in it.
 2. **Its stdin is `NUL`, and its stdout and stderr are one handle that appends to its host's
-   holder log**, `board-holder-ssh.log` for the box and `board-holder-ssh.<host name>.log` for another
+   holder log**, `board-holder-ssh.<host name>.log` for its
    host ([The holder's log](#the-holders-log)), opened with the sharing that
    [docs/state.md](state.md#the-keepers-files) gives the holder's log handle, so that a later
    holder, a rotation, or a reader is never refused while an earlier holder still has it open. A
@@ -1608,7 +1608,7 @@ field of [Log lines](#log-lines) and, from v0.08, the guard's start and its line
 and, from #0297, the idle backstop's check (step 2; [The idle backstop](#the-idle-backstop)), which
 writes to `idle.log` alone and changes no look, pass or line of `board-holder.log`.
 
-1. **The look**, before the pass, at each host on which the keeper tracks a holder, the box first
+1. **The look**, before the pass, at each host on which the keeper tracks a holder
    and then the others in the order their turns took in the keeper's last pass, which is
    `hosts.json`'s file order ([The hosts of a pass](#the-hosts-of-a-pass); architect, 2026-11-26,
    for v0.12-T01, pin P46). The look reads no file for that order. It checks that host's holder by
@@ -2668,7 +2668,7 @@ it:**
 - **`seconds=<n>`** is the whole seconds the host's hold-off has left when the line is written, the
   `-IntervalSeconds` floor included. With only the box, it is the whole seconds the keeper waits
   after the line, as in v0.06.
-- **`host=<host name>`** is written on a `backoff` or `grace` line for a host that is not the box,
+- **`host=<host name>`** is written on a `backoff` or `grace` line for every host (D128),
   and never for the box, whose lines read exactly as v0.06's (architect, 2026-11-20, for
   v0.07-T01; [A pass's line](#a-passs-line)). The keeper's
   `another keeper is running` and `failed` lines concern no host and never carry it.
@@ -3184,7 +3184,7 @@ holder's connection is a stub's.
 
 | # | The case | It shows |
 |---|---|---|
-| H1 | Every v0.06 case of the keeper, run with a registry that holds the box's record alone, `{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}`, a registry written before v1.0-T04 (D128); and, with no registry, one pass and one keeper with nothing else | With the registry, the box alone behaves as v0.06's keeper did, line for line, but for ` host=swimcoach` on the box's lines that name a holder ([Log lines](#log-lines)), and, from v0.08, but for the guard's start lines of a keeper, run with a stand-in guard ([Conformance cases for the guard's start](#conformance-cases-for-the-guards-start); architect, 2026-11-21, for v0.08-T01, pin P18). With no registry, a pass takes no turn, logs no line and exits 0, and a keeper holds no board (D128) |
+| H1 | Every v0.06 case of the keeper, run with a registry that holds swimcoach's record alone, `{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}` (D128); and, with no registry, one pass and one keeper with nothing else | With the registry, swimcoach's host behaves as v0.06's keeper did, line for line, but for ` host=swimcoach` on every line of its turn ([Log lines](#log-lines)), its files' names, `board-holder.swimcoach.json` and `board-holder-ssh.swimcoach.log`, and a pass that takes no turn and logs no line when no lease, record or tracked holder names its host (D128), and, from v0.08, but for the guard's start lines of a keeper, run with a stand-in guard ([Conformance cases for the guard's start](#conformance-cases-for-the-guards-start); architect, 2026-11-21, for v0.08-T01, pin P18). With no registry, a pass takes no turn, logs no line and exits 0, and a keeper holds no board (D128) |
 | H2 | No registry; a ready `linux/arm64` lease of any project, swimcoach's included; one-pass run | No holder is started and no holder record of any host is written, the pass exits 0, and no registry is made (D128). With the box's record alone, a ready swimcoach lease has the box's holder: `board-holder.json` is written, the request's `log` is `board-holder-ssh.log`, and no `board-holder.<project>.json` appears; with swimcoach's ordinary record, its holder's record is `board-holder.swimcoach.json`, its log `board-holder-ssh.swimcoach.log`, and no `board-holder.json` is written ([Hosts](#hosts)) |
 | H3 | Registry with the box and `<p>`, both `ready`; a ready swimcoach lease and a ready `<p>` lease; one-pass run | One pass starts two holders, the box's first: two `started` lines, `host=swimcoach` then `host=<p>`; records `board-holder.json` and `board-holder.<p>.json`; each launch request's `log` is its host's; and the two starts' launch files never exist at the same time: the second start's request appears only after the first start's three files are gone ([The order of a pass](#the-order-of-a-pass), [Timings of a start](#timings-of-a-start)) |
 | H4 | Two ready leases on each of two hosts, with differing and with equal `expires_at` | Each host's holder goes through that host's latest-expiring lease, ties to the lowest ID, and never through the other host's ([Which lease](#which-lease)) |
@@ -3195,7 +3195,7 @@ holder's connection is a stub's.
 | H9 | Keeper; `<p>`'s stub exits at once, the box's stays alive | `<p>`'s fast failures, each either a `failed ... host=<p>` line or a `started ... host=<p>` line whose holder a later look finds gone (step 7 of [The handshake](#the-handshake): a holder that exits a moment after the start's check is recorded; architect, 2026-11-21, for v0.07-T04), with `backoff seconds=<n> host=<p>` growing per `<p>`'s count, while the box's holder is kept in a pass every `-IntervalSeconds`; no box line waits on `<p>`'s backoff ([Watching](#watching)) |
 | H10 | Keeper; `<p>`'s holder stopped (its lease released) while the box's lease stays ready | `grace seconds=<n> host=<p>`; passes go on every `-IntervalSeconds` with the box's `kept`; no start on `<p>` until its grace has run, then a start at the first pass after it if a `<p>` lease is ready ([The keeper's wait](#the-keepers-wait)) |
 | H11 | Keeper tracking holders on two hosts; one host's record removed between look and pass, as #0068's check does | `lost ... host=<that host>` and its grace, with the other host's holder kept in the same pass ([Release grace](#release-grace)) |
-| H12 | Each in turn: a registry that is not JSON, one that fails its schema, one in which two records share a project, one whose `agentbox` record's project is not `swimcoach` or whose platform is not `linux/arm64` (a registry with no `agentbox` record is valid; D128), and a folder in its place; holders running on two hosts | One `failed lease=- alias=- pid=- reason=Host registry could not be read:` line, exit 1, both holders running and both records unchanged ([Hosts](#hosts)) |
+| H12 | Each in turn: a registry that is not JSON, one that fails its schema, one in which two records share a project, one whose record's stack is not D91's name for its own project and platform (D128), and a folder in its place; holders running on two hosts | One `failed lease=- alias=- pid=- reason=Host registry could not be read:` line, exit 1, both holders running and both records unchanged ([Hosts](#hosts)) |
 | H13 | A registry the case holds `hosts.lock` on, then releases | Passes run while the lock is held; the registry's bytes and time stamps and `hosts.lock` are never written, and a missing `hosts.lock` is never created ([Locks](#locks)) |
 | H14 | `board-holder-ssh.<p>.log` over 1 MiB | It is renamed to `.log.1`, and `rotated lease=- alias=- pid=- host=<p>` is logged after any box `rotated` line ([The holder's log](#the-holders-log)) |
 | H15 | Upgrade: a running stub recorded in v0.06's form in `board-holder.json`, through a ready swimcoach lease, with a registry holding the box's record alone (until v1.0-T04, with no registry; D128); a keeper started | Its first pass logs `kept ... host=swimcoach` and adopts the holder: no new start, no launch files, the record unchanged ([Stopping and starting the keeper](#stopping-and-starting-the-keeper)) |
@@ -3231,6 +3231,7 @@ name](#a-hosts-key-and-name)). No case needs a real host: a holder's connection 
 | H27 | `board-holder-ssh.<p>.windows-amd64.log` over 1 MiB | It is renamed to `board-holder-ssh.<p>.windows-amd64.log.1`, and `rotated lease=- alias=- pid=- host=<p>.windows-amd64` is logged after the `rotated` line of any host whose host name is before it in ordinal order ([The holder's log](#the-holders-log)) |
 | H28 | Keeper tracking holders on `<p>`'s `linux/arm64` and `windows/amd64` hosts; the `windows/amd64` one's stub exits at once, the other's stays alive | The failures, backoffs and graces are the `windows/amd64` host's alone: `backoff seconds=<n> host=<p>.windows-amd64` lines grow with its count, while the `linux/arm64` host's holder is kept every pass ([Fast failures and backoff](#fast-failures-and-backoff)) |
 | H29 | Every v0.11 case of the keeper, run against a registry whose records all name `linux/arm64`, or none a platform, written in the ordinal order of their projects after the box's | Each behaves as it did, line for line: no `host=` field reads other than a project, and no holder record holds a `platform` member (architect, 2026-11-26, for v0.12-T01, pins P12 and P16) |
+| H30 | A leftover v0.06 `board-holder.json`, planted in the state folder before a one-pass run with a ready swimcoach lease on swimcoach's `ready` host, and the same run without it (D128; architect's ruling (c) on #0308) | The two passes log the same lines, start the same holder and write the same `board-holder.swimcoach.json`, and the planted file's bytes are equal before and after the pass: the keeper never reads, writes or removes it |
 
 ### Conformance cases for the guard's start
 

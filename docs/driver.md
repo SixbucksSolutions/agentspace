@@ -1210,10 +1210,8 @@ another platform: a lease of the project counts only when its record's `platform
 lease's (D91). **A missing `hosts.json` reads as a registry with no records** (D128, which ends
 D45's seed; [state.md, The host registry](state.md#the-host-registry)): every project, swimcoach's
 included, has no record, so a lease of a project the list approves for its platform answers
-`pending` and makes its host, and a lease of any other project answers `no_capacity`, swimcoach's
-included until Terry's `scripts\retire-v10-box-record.ps1` adds its entry. Nothing is implied of
-a missing file: no record and no type. The box is the record whose stack is `agentbox`, which only
-a registry written before v1.0-T04 holds (D128); it is placed by as any `ready` record is. The project list is
+`pending` and makes its host, and a lease of any other project answers `no_capacity`. Nothing is implied of
+a missing file: no record and no type. The project list is
 [state.md, The project list](state.md#the-project-list), and a missing `projects.json` lists
 nothing (D54).
 
@@ -2758,10 +2756,8 @@ checkout are there.
 ### What is true of today's box
 
 **These are properties of this driver and its hosts, never of the contract (D4):**
-- **The box ends** (D128): it is the `agentbox` stack's instance, and the record whose stack is
-  `agentbox`, which only a registry written before v1.0-T04 holds, until Terry's
-  `scripts\retire-v10-box-record.ps1` removes the record and the stack is deleted. swimcoach's
-  host is then an ordinary one, `agentspace-host-swimcoach`. Every project's host is a stack of
+- **The box has ended** (D128): no program reads its record, its stack or its files, and
+  swimcoach's host is an ordinary one, `agentspace-host-swimcoach`. Every project's host is a stack of
   its own, `agentspace-host-<project>`, from the same
   template (D44), made for a project on the project list at its first lease (D48, D54). For v0.07
   the list holds `agentspace` alone. **From v0.12 a project's host on another platform is a stack

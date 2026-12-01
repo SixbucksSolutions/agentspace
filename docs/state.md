@@ -36,7 +36,7 @@ box, v0.07's one instance, was swimcoach's host and keeps every file and every b
 an ordinary one, `agentspace-host-swimcoach` (D128); every other host adds the files of [The host registry](#the-host-registry),
 [The project list](#the-project-list), [A host's folder](#a-hosts-folder),
 [Agentspace's host keys](#agentspaces-host-keys),
-[A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box) and
+[A lease alias for a host](#a-lease-alias-for-a-host) and
 [Another host's holder](#another-hosts-holder). Every name here is D55's. The rulings this page
 cites as "architect, 2026-11-20, for v0.07-T01" are the facts D43 to D55 left open, as the
 architect ruled on them for v0.07's first turn.
@@ -150,7 +150,7 @@ the conformance file for each of these points passes against it. The last column
   and [the last success](#the-last-success)
 - [The project list](#the-project-list)
 - [A lease's credential](#a-leases-credential), with
-  [a lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box) and
+  [a lease alias for a host](#a-lease-alias-for-a-host) and
   [agentspace's host keys](#agentspaces-host-keys)
 - [A host's folder](#a-hosts-folder), with [a host's operator alias](#a-hosts-operator-alias) and
   [a project's stable alias](#a-projects-stable-alias)
@@ -431,7 +431,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\sign-<hex>.pub`, `sign-<hex>-cert.pub` | Signing's temporary files | The same | None | At once; one a killed command left, by `retire` |
 | `...\hosts\<host name>\provision.log` | [The provisioning run's log](#the-provisioning-runs-log) | `provision`, which opens it for append as its first step, creating it if it is missing, and writes every line there, its own lines alone (architect, 2026-11-21, for v0.07-T03); never the driver | People | `retire` |
 | `...\hosts\<host name>\provision.lock` | [The provisioning run's lock](#the-provisioning-runs-lock) | `provision`, for the run's life; from v0.09 a person's `deploy`, for its life (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, for its life (D104); the driver, which only tries it | None; it is held, not read | `retire`, once it has released it (pin P17) |
-| `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host but the box | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
+| `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host (D128) | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
 | `%USERPROFILE%\.agentspace\leases\<id>\` | [The lease folder](#the-lease-folder) | `create` | `renew`, `release`, ssh | `release` |
@@ -443,7 +443,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<ssh folder>\config.agentspace-backup-<time>` | The config as it was before the line was added | `create`, once; the operator, before a host's operator alias | A person | Never |
 | `<ssh folder>\config.agentspace-tmp-<hex>` | The config's temporary file | `create`; the operator, before a host's operator alias | None | At once, except when a replace failed with the config gone |
 | `<ssh folder>\agentspace.d\` | The folder of alias files | `create`; the operator, before a host's operator alias | `ssh`, through the `Include` line | Never |
-| `<ssh folder>\agentspace.d\<alias>` | [The alias file](#the-alias-file); for a host that is not the box, [in that form](#a-lease-alias-for-a-host-that-is-not-the-box) | `create`; a provisioning run, through `place_pending` | `ssh`; `release`; from v1.0-T00 the writers of a project's stable alias, which copy it | `release` |
+| `<ssh folder>\agentspace.d\<alias>` | [The alias file](#the-alias-file), [in a host's form](#a-lease-alias-for-a-host) | `create`; a provisioning run, through `place_pending` | `ssh`; `release`; from v1.0-T00 the writers of a project's stable alias, which copy it | `release` |
 | `<ssh folder>\<alias>.agentspace-tmp-<hex>` | The alias file's temporary file | The same | None | At once |
 | `<ssh folder>\agentspace.d\agentspace-host.<host name>` | [A host's operator alias](#a-hosts-operator-alias) (D47, D55, D91): `agentspace-host.<project>` for a `linux/arm64` host, `agentspace-host.<project>.<os>-<arch>` for another | Every operator command that names a host other than the box, `status -Host` included, and every one that connects to the host through it, but `retire` | `ssh`; the operator, to compare its bytes; `retire`, to read its owner mark | `retire` (D104) |
 | `<ssh folder>\agentspace-host.<host name>.agentspace-tmp-<hex>` | The operator alias's temporary file | The same | None | At once; one a killed command left, by `retire` |
@@ -454,19 +454,17 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\known_hosts.old` | The file as it was before an `ssh-keygen -R` changed it | `ssh-keygen -R`, run by `retire` or by a person | None | `retire`, at the end of its step |
 | `%USERPROFILE%\.agentspace\ca\` | [The CA](#the-ca)'s folder | `ca`, once | `ca`, `sync`, `create`, `renew`, a provisioning run's `place_pending`, and every operator command that signs its own certificate | Never |
 | `...\ca\agentspace_ca`, `agentspace_ca.pub` | The CA's key pair | `ca`, once | The same; `deploy -Host`, for `agentspace_ca.pub` | Never |
-| `%USERPROFILE%\.agentspace\localswim-pushed.json` | [The push stamp](#the-push-stamp), the box's (D40; the prototype's is `localswim-pushed.sha256`) | `up`, `sync`, each for the box | `up`, for the box | Never |
-| `%USERPROFILE%\.agentspace\localswim-pushed.json.<hex>.tmp` | The push stamp's temporary file | `up`, `sync` | None | At once |
+| `%USERPROFILE%\.agentspace\localswim-pushed.json` | [The push stamp](#the-push-stamp) of v0.06's box, which no program writes or reads from v1.0-T05 (D128) | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | Never by agentspace; a person MAY delete it |
 | `%USERPROFILE%\.agentspace\instance-id.json` | The instance-ID cache, retired by v0.07 into the host registry's `instance_id` (D45; [Files in the checkout](#files-in-the-checkout)) | Nothing, from v0.07 | Nothing, from v0.07 | Never by agentspace; a person MAY delete it |
 | `%USERPROFILE%\.agentspace\instance-id.json.<hex>.tmp` | The retired cache's temporary file, which a killed v0.06 command MAY have left | Nothing, from v0.07 | None | Never by agentspace |
 | `%USERPROFILE%\.agentspace\stack-parameters.json` | [The stack parameters file](#files-in-the-checkout) (D40), which the prototype keeps in the checkout as `infra\local.parameters` | A person | Plain `deploy` of the box, every parameter but `InstanceType`, which no program reads from v0.09 (D67, D71); `deploy -Host` and `provision`, only when they create a host's stack, and then only `SubnetId` and `VpcId` | Never |
 | `%USERPROFILE%\.agentspace\operator\` | [The operator's folder](#files-in-the-checkout), which holds one folder per running operator command | The first operator command that sends a file | Nothing; each command reads only its own folder in it | Never |
 | `%USERPROFILE%\.agentspace\operator\<hex>\` and what is in it | One operator command's folder: the template, the box's files, the localswim CLI and the bootstrap script, written out for the programs it starts | The one operator command that made it: `deploy`, `sync`, `bootstrap` or `provision` | The AWS CLI, `scp`, as that command starts them | By that command, as it ends; one older than 24 hours, left by a killed command, by the next operator command that finds it |
-| `<state folder>\board-holder.json` | [The holder record](#the-holder-record), the box's | The keeper | The keeper | The keeper |
-| `<state folder>\board-holder.json.<hex>.tmp` | The holder record's temporary file | The keeper | None | At once |
+| `<state folder>\board-holder.json` | v0.06's holder record of the box, which no program writes or reads from v1.0-T05; a keeper ignores one left behind (D128) | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | Never by agentspace; a person MAY delete it |
 | `<state folder>\board-holder.<host name>.json` | [Another host's holder](#another-hosts-holder) record | The keeper | The keeper | The keeper |
 | `<state folder>\board-holder.<host name>.json.<hex>.tmp` | Its temporary file | The keeper | None | At once |
 | `<state folder>\board-holder.log` | [The keeper's log](#the-keepers-logs), for every host | The keeper | People | Never |
-| `<state folder>\board-holder-ssh.log`, `.log.1` | The box's holder's output | The holder | People | Replaced by rotation |
+| `<state folder>\board-holder-ssh.log`, `.log.1` | v0.06's box holder's output, which no program writes, reads or rotates from v1.0-T05; a keeper ignores one left behind (D128) | Nothing, from v1.0-T05 | People | Never by agentspace; a person MAY delete it |
 | `<state folder>\board-holder-ssh.<host name>.log`, `.log.1` | [Another host's holder](#another-hosts-holder)'s output | The holder | People | Replaced by rotation |
 | `<state folder>\board-holder.lock`, `board-holder-keeper.lock` | [The keeper's lock files](#the-keepers-lock-files) | The keeper | The keeper | Never |
 | `<state folder>\board-holder-launch.<hex>.json`, `.claim`, `.result.json` | [A holder's launch files](#a-holders-launch-files) | The keeper and its launcher | The same | The keeper, in the same pass; a late launcher's result file never |
@@ -876,13 +874,9 @@ program calls them.
   ([The lease state file](#the-lease-state-file)).
 - **A project's leases** are the lease state file's records whose `project` equals the `project`
   of the host's record in [the host registry](#the-host-registry), compared exactly, as the
-  normalized strings both are stored as. The box is the record whose `stack` is `agentbox`, which
-  only a registry written before v1.0-T04 holds, and its `project` is `swimcoach` ([The host
-  registry](#the-host-registry), rule 3; D128), so the box's leases are swimcoach's, from v0.12
-  those on `linux/arm64`, and no function takes a stack. This is not
-  keeper.md's "which host a lease is
-  on" ([keeper.md, Which host a lease is on](keeper.md#which-host-a-lease-is-on)): a lease of a
-  project with no host record explains no host, the box included.
+  normalized strings both are stored as, and no function takes a stack. This is not keeper.md's
+  "which host a lease is on" ([keeper.md, Which host a lease is on](keeper.md#which-host-a-lease-is-on)):
+  a lease of a project with no host record explains no host.
   - **From v0.12 a host's leases are its project's leases on its platform** (D91, which has the
     guard explain a host by a live lease of its project on its platform; architect, 2026-11-26,
     for v0.12-T01, pin P29): the records whose `project` equals the host's record's `project` and
@@ -1020,9 +1014,8 @@ schema disagree, both are wrong and MUST be fixed together.
 
 **The document** is `{"version":0,"hosts":[<record>, ...]}`:
 - **`version`** is the integer `0`. A reader MUST refuse any other value as an invalid file.
-- **`hosts`** is an array of records, in the order they were added. The box's record, which D45's
-  seed put first until v1.0-T04 (D128), stays first while a registry holds it. **From v0.12 this
-  holds for a host of every platform** (architect, 2026-11-26, for v0.12-T01, pin P46): a writer that adds a record appends it at the
+- **`hosts`** is an array of records, in the order they were added. **From v0.12 this holds for a
+  host of every platform** (architect, 2026-11-26, for v0.12-T01, pin P46): a writer that adds a record appends it at the
   end of the array, and no writer reorders the records. So the file's order is the order the hosts
   were created in, and a file v0.11 wrote keeps its order. A command that acts on every host, and
   every listing of hosts, follows the file's order; no rule sorts them by project or platform.
@@ -1033,7 +1026,7 @@ schema disagree, both are wrong and MUST be fixed together.
 |---|---|---|
 | `project` | Yes | The project the host serves, in the lease contract's normalized form ([lease-api.md](lease-api.md#project)): `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\n)` |
 | `platform` | No | From v0.12: the platform the host serves, the normalized platform, `<os>/<arch>` (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P1): `^[a-z0-9]+/[a-z0-9]+$(?!\n)`, with no variant, since a platform with a variant is unsupported and makes no host (pin P21), and not one whose architecture is `aarch64`, which normalizes to `arm64`. **Absent means `linux/arm64`**, which is what every record written before v0.12 is, and a writer omits it for `linux/arm64` (pin P16; [A host's platform and names](#a-hosts-platform-and-names)) |
-| `stack` | Yes | The host's CloudFormation stack (D44): `agentspace-host-<project>` for a `linux/arm64` host, swimcoach's included, and `agentbox` for the box (a registry written before v1.0-T04; rule 3; D128), so at most 48 characters, 16 for the prefix and 32 for the project (D44; architect, 2026-11-20, for v0.07-T01), and from v0.12 `agentspace-<os>-<arch>-host-<project>` for a host of any other platform, at most 62 characters (D91). `^(agentbox\|agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\n)`; a record whose `platform` is present and not `linux/arm64` holds the last form alone, and every other record one of the first two, which the schema checks |
+| `stack` | Yes | The host's CloudFormation stack (D44): `agentspace-host-<project>` for a `linux/arm64` host, swimcoach's included (D128), so at most 48 characters, 16 for the prefix and 32 for the project (D44; architect, 2026-11-20, for v0.07-T01), and from v0.12 `agentspace-<os>-<arch>-host-<project>` for a host of any other platform, at most 62 characters (D91). `^(agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\n)`; a record whose `platform` is present and not `linux/arm64` holds the last form alone, and every other record one of the first two, which the schema checks |
 | `state` | Yes | `creating`, `ready` or `failed` ([Its states](#its-states)) |
 | `instance_id` | No | The host's EC2 instance ID, cached from its stack's `InstanceId` output: `^i-([0-9a-f]{8}\|[0-9a-f]{17})$(?!\n)`. Absent until a writer has read it ([The instance ID](#the-instance-id)) |
 | `instance_type` | No | The instance type of the host's stack, its `InstanceType` parameter as `cloudformation describe-stacks` read it back after the last `deploy` that recorded it (D67, D71): `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$(?!\n)`, at most 64 characters, the form operator.md gives `-InstanceType`'s value ([operator.md, Command line](operator.md#command-line); architect, 2026-11-23, for v0.09-T01, pin P14). Absent until a `deploy` of v0.09 or later has recorded it, and while a provisioning run's deploy step, or a `deploy` that changes it, is under way ([The instance type](#the-instance-type)) |
@@ -1072,9 +1065,9 @@ still not valid when any of these holds, though the schema cannot refuse it:
    that record's own platform written `<os>-<arch>` ([A host's platform and
    names](#a-hosts-platform-and-names)) and its own `project`, such as
    `{"project":"agentspace","platform":"linux/amd64","stack":"agentspace-windows-amd64-host-agentspace",...}`.
-   The project, and the platform, inside the stack's name MUST equal the record's, exactly. A
-   `linux/arm64` record's stack MAY be `agentbox` only as rule 3 says.
-3. **A record whose `stack` is `agentbox` is valid only as swimcoach's `linux/arm64` record**: the file is not valid when such a record's `project` is not `swimcoach`, or its platform is not `linux/arm64`, and rule 1 allows at most one. Such a record is the box's, which only a registry written before v1.0-T04 holds (D128). It is read as any other record, its stack being the `agentbox` it names, and no writer adds one, since every record a writer adds takes its stack from D91's names ([A host's platform and names](#a-hosts-platform-and-names)). A file with no such record is valid, and every registry is one once Terry's `scripts\retire-v10-box-record.ps1` has run (D128).
+   The project, and the platform, inside the stack's name MUST equal the record's, exactly. The
+   schema allows no stack of any other form, swimcoach's included (D128), so a record whose stack
+   is not D91's name for its own project and platform makes the file not valid.
 
 **Its bytes:** the lease state file's, in every point ([The lease state file](#the-lease-state-file)).
 - **Written as UTF-8 without a byte order mark, as compact JSON with no whitespace outside strings,
@@ -1162,9 +1155,7 @@ about, leaving every other record's members and values as it read them. The writ
   2026-11-28, for v0.12-T06, pin P16); then, once the stack is gone and the host's laptop files
   are removed, it removes
   the whole record, under this lock alone, changing no other record (its step 10). **It is the one
-  program that removes a record**, the box's included (D128); Terry's
-  `scripts\retire-v10-box-record.ps1` removes the box's record once, by hand, and is no program of
-  agentspace's.
+  program that removes a record** (D128).
 
 **Every writer but `deploy` keeps a record's `instance_type` exactly as it read it, and `retire`
 alone of the others removes it, as above** (D71's pin
@@ -1280,18 +1271,18 @@ of these:**
 
 | Name | `linux/arm64` (unchanged) | Any other platform |
 |---|---|---|
-| The stack (D44, D91) | `agentspace-host-<project>`, swimcoach's included; `agentbox` for the box, a record written before v1.0-T04 (D128) | `agentspace-<os>-<arch>-host-<project>` |
+| The stack (D44, D91) | `agentspace-host-<project>`, swimcoach's included (D128) | `agentspace-<os>-<arch>-host-<project>` |
 | [A host's folder](#a-hosts-folder) (D48, D55, D91) | `%USERPROFILE%\.agentspace\hosts\<project>\` | `%USERPROFILE%\.agentspace\hosts\<project>.<os>-<arch>\` |
-| [A host's operator alias](#a-hosts-operator-alias), its file in `agentspace.d` and its `Host` name (D47, D91) | `agentspace-host.<project>`, for every host but the box, which has none | `agentspace-host.<project>.<os>-<arch>` |
+| [A host's operator alias](#a-hosts-operator-alias), its file in `agentspace.d` and its `Host` name (D47, D91) | `agentspace-host.<project>`, for every host (D128) | `agentspace-host.<project>.<os>-<arch>` |
 | The operator alias's owner mark | `# agentspace host <project>; <comment>` | `# agentspace host <project>.<os>-<arch>; <comment>` |
-| The host's key's name in [agentspace's `known_hosts`](#agentspaces-host-keys) (D47, D91) | `agentspace-host.<project>`; the box's key is `agentspace`, in the user's own `known_hosts` ([The host key](#the-host-key)) | `agentspace-host.<project>.<os>-<arch>` |
-| A lease alias's `HostKeyAlias` and the key name its `UserKnownHostsFile` is read for ([The alias file](#the-alias-file)) | `agentspace` for a lease on the box, `agentspace-host.<project>` for a lease on another host | `agentspace-host.<project>.<os>-<arch>` (architect, 2026-11-26, for v0.12-T01, pin P7) |
+| The host's key's name in [agentspace's `known_hosts`](#agentspaces-host-keys) (D47, D91) | `agentspace-host.<project>` | `agentspace-host.<project>.<os>-<arch>` |
+| A lease alias's `HostKeyAlias` and the key name its `UserKnownHostsFile` is read for ([The alias file](#the-alias-file)) | `agentspace-host.<project>` (D128) | `agentspace-host.<project>.<os>-<arch>` (architect, 2026-11-26, for v0.12-T01, pin P7) |
 | A lease's alias, `ssh.host_alias` | `agentspace-<project>-<first 8 hex digits of its ID>` | The same, on every platform (pin P7) |
-| [A project's stable alias](#a-projects-stable-alias), its file in `agentspace.d` and its `Host` name (D118), from v1.0-T00 | `agentspace-project.<project>`; the box's is `agentspace-project.swimcoach` | `agentspace-project.<project>.<os>-<arch>` |
+| [A project's stable alias](#a-projects-stable-alias), its file in `agentspace.d` and its `Host` name (D118), from v1.0-T00 | `agentspace-project.<project>`; swimcoach's is `agentspace-project.swimcoach` | `agentspace-project.<project>.<os>-<arch>` |
 | The stable alias's owner mark (P1) | `# agentspace project alias <project> linux/arm64; <comment>` | `# agentspace project alias <project> <os>/<arch>; <comment>` |
-| [The holder record](#the-holder-record), and so its temporary file's name | `board-holder.json` for the box, `board-holder.<project>.json` for every other host | `board-holder.<project>.<os>-<arch>.json` ([Another host's holder](#another-hosts-holder); pin P12) |
-| The holder's log and its rotation | `board-holder-ssh.log` and `.log.1` for the box, `board-holder-ssh.<project>.log` and `.log.1` for every other host | `board-holder-ssh.<project>.<os>-<arch>.log` and `.log.1` (pin P12) |
-| [The push stamp](#the-push-stamp) | `%USERPROFILE%\.agentspace\localswim-pushed.json` for the box, `hosts\<project>\localswim-pushed.json` for every other host | `hosts\<project>.<os>-<arch>\localswim-pushed.json` |
+| [The holder record](#the-holder-record), and so its temporary file's name | `board-holder.<project>.json` (D128) | `board-holder.<project>.<os>-<arch>.json` ([Another host's holder](#another-hosts-holder); pin P12) |
+| The holder's log and its rotation | `board-holder-ssh.<project>.log` and `.log.1` (D128) | `board-holder-ssh.<project>.<os>-<arch>.log` and `.log.1` (pin P12) |
+| [The push stamp](#the-push-stamp) | `hosts\<project>\localswim-pushed.json` (D128) | `hosts\<project>.<os>-<arch>\localswim-pushed.json` |
 | The operator's certificate's key ID ([The operator's key and certificate](#the-operators-key-and-certificate)) | `operator-<project>` | `operator-<project>.<os>-<arch>` (pin P12) |
 | The user a lease and the operator log in as | `ubuntu` | `ubuntu` on `linux/amd64`, `agent` on `windows/amd64` (D95), the operator's from the host's platform, never stored (architect, 2026-11-26, for v0.12-T01, pin P17) |
 | A guard log line's host field ([The guard's log](#the-guards-log)) | `host=<project>` | `host=<project>.<os>-<arch>` (pin P12) |
@@ -1371,8 +1362,7 @@ what each writer records.
   before its end writes no `last_success_at` (D77).
 - **`failed` is never a reason to answer `unsatisfiable`** (D48): a lease of that project stays
   `pending`, and the next run MAY succeed.
-- **No writer adds a record with the stack `agentbox`.** Every
-  record a writer adds has the stack `agentspace-host-<project>`, with its own project, and from
+- **Every record a writer adds has the stack `agentspace-host-<project>`, with its own project, and from
   v0.12 a record of a platform other than `linux/arm64` has `agentspace-<os>-<arch>-host-<project>`
   instead, with its own project and platform (D91; rule 2).
 
@@ -1713,8 +1703,7 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
   after its `expires_at`. Then:
   - **A `ready` lease reaches its `project`'s host**, if that project's record in the host
     registry is `ready`: the record of its `project` on its `platform`, both as the lease record
-    stores them (D91), the box's record included while a registry written before v1.0-T04 holds
-    it (D128). **There is no fallback to the box on any platform** (pin P13; D128): a `ready`
+    stores them (D91). **There is no fallback to another host on any platform** (pin P13; D128): a `ready`
     lease whose project has no `ready` record on its platform is refused, with exit 1 and no
     tunnel, as a lease that is not `ready` is refused (#0229).
   - **A lease that is `released`, `expired`, `unsatisfiable` or `pending` reaches no host**: the
@@ -1725,15 +1714,14 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
     argument** but a host's operator alias, whatever its form (D128).
 
   Until v0.11 a lease alias was matched only by a `ready` record's `ssh.host_alias`, and until
-  v1.0-T04 every other case reached the box. The exact rules are
+  v1.0-T04 every other case reached v0.06's box. The exact rules are
   [operator.md, From the ProxyCommand](operator.md#from-the-proxycommand)'s.
-- **A ProxyCommand given no alias reaches the box while the registry holds its record**, as the
-  user's own `agentspace` entry does, **and is refused otherwise** (D128).
+- **A ProxyCommand given no alias is refused**, and reaches no host (D128).
 - **So a connection never reaches the wrong machine**: a lease reaches its own project's host on
-  its own platform or none, and a lease alias for a host that is not the box checks the key under
+  its own platform or none, and its lease alias checks the key under
   `agentspace-host.<project>`, or from v0.12 `agentspace-host.<project>.<os>-<arch>`, in
   agentspace's `known_hosts`
-  ([A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box)).
+  ([A lease alias for a host](#a-lease-alias-for-a-host)).
 - **The ProxyCommand and the keeper read the lease state file and the host registry without their
   locks.** Neither writes the lease state file, the keeper never writes the host registry, and the
   ProxyCommand writes it only to cache a missing `instance_id`, under its lock
@@ -2011,11 +1999,11 @@ kinds apart by their owner marks, and MUST leave a stable alias alone unless it 
 write** (P2): today every program of agentspace's opens one name there and lists nothing, so each
 meets a stable alias only at its own name, which it alone writes.
 
-**Its bytes, exactly, for a lease on the box:** UTF-8 without a byte order mark, each line ending
-in one LF, the last included, and every line after the second indented by two spaces. These are
-v0.06's bytes, and a lease on the box keeps them from v0.07 on (D47, D53, D55); a lease on any
-other host adds one line, as [A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box)
-says, and is otherwise the same:
+**Its bytes, exactly:** UTF-8 without a byte order mark, each line ending in one LF, the last
+included, and every line after the second indented by two spaces. These are v0.06's bytes with
+the host's key named in two lines, as [A lease alias for a host](#a-lease-alias-for-a-host) says
+(D47, D53, D55, D128); v0.06's box's one line, `HostKeyAlias agentspace`, is written for no lease
+from v1.0-T05:
 
 ```
 # agentspace lease <id>; <comment>
@@ -2024,7 +2012,8 @@ Host <alias>
   IdentityFile "<key path>"
   CertificateFile "<certificate path>"
   IdentitiesOnly yes
-  HostKeyAlias agentspace
+  HostKeyAlias agentspace-host.<host name>
+  UserKnownHostsFile "<known_hosts path>"
   StrictHostKeyChecking yes
   ProxyCommand <proxy command>
   ServerAliveInterval 30
@@ -2163,10 +2152,10 @@ Host <alias>
   followed, replaced or removed**: `create`, and `release`'s step 1, treat it as a foreign file
   (architect, 2026-11-19, from E0.05-T02-S03).
 
-### A lease alias for a host that is not the box
+### A lease alias for a host
 
-**A lease placed on a host that is not the box has an alias file in the form above, with the host's
-key named in two lines instead of one** (D47, D55): `HostKeyAlias agentspace-host.<host name>`, and
+**A lease placed on a host has an alias file in the form above, with the host's key named in two
+lines** (D47, D55, D128): `HostKeyAlias agentspace-host.<host name>`, and
 one more line straight after it, `UserKnownHostsFile "<known_hosts path>"`. `<host name>` is the
 host's name ([A host's platform and names](#a-hosts-platform-and-names); architect, 2026-11-26,
 for v0.12-T01, pin P12), so the line is `HostKeyAlias agentspace-host.<project>` for a lease on a
@@ -2175,7 +2164,7 @@ for v0.12-T01, pin P12), so the line is `HostKeyAlias agentspace-host.<project>`
 whose key `UserKnownHostsFile` is then read for under that name (D91; architect, 2026-11-26, for
 v0.12-T01, pin P7). The lease's alias, and so the alias file's name and its `Host` line, stays
 `agentspace-<project>-<first 8 hex digits of the id>` on every platform (pin P7). Its bytes, exactly,
-under the same rules as the box's (UTF-8 without a byte order mark, each line ending in one LF,
+under the same rules as above (UTF-8 without a byte order mark, each line ending in one LF,
 every line after the second indented by two spaces):
 
 ```
@@ -2200,19 +2189,18 @@ Host <alias>
 | `<host name>` | The host name of the host the lease is placed on ([A host's platform and names](#a-hosts-platform-and-names); pin P12): the lease's `project`, which is the `project` of the host registry record the lease is placed on, and from v0.12, for a host of a platform other than `linux/arm64`, that project, `.` and the lease's platform written `<os>-<arch>`, which is that record's platform |
 | `<user>` | The lease's `ssh.user`, as the driver wrote it: `ubuntu` on a Linux host, `agent` on a `windows/amd64` host (D95; architect, 2026-11-26, for v0.12-T01, pins P17 and P19) |
 | `<known_hosts path>` | The full path of [agentspace's `known_hosts`](#agentspaces-host-keys), written as `<key path>` is: the home folder joined as text with `.agentspace\known_hosts`, then every `\` written as `/` and every `%` as `%%`, as in `C:/Users/<user name>/.agentspace/known_hosts` |
-| Every other | As for the box's alias, above |
+| Every other | As in [The alias file](#the-alias-file), above |
 
-- **Which form `create` writes is decided by the record the lease is placed on**: the record whose
-  `stack` is `agentbox` gives the box's form, byte for byte as v0.06 writes it, and every other
-  `ready` record gives this one ([Which host a connection reaches](#which-host-a-connection-reaches)).
-  A provisioning run's `place_pending` writes this form for the host it made.
+- **`create` writes this form for every lease**, the host being the `ready` record the lease is
+  placed on ([Which host a connection reaches](#which-host-a-connection-reaches); D128). A
+  provisioning run's `place_pending` writes this form for the host it made.
 - **`StrictHostKeyChecking yes` stays**: a lease alias never accepts a new key. The key is put in
   agentspace's `known_hosts` by the operator's first connection to the host, during its
   provisioning run, before the record is `ready` ([Agentspace's host keys](#agentspaces-host-keys)).
 - **The owner mark, the ProxyCommand line and its default, the temporary file, the access rules,
-  the rules for an alias file that already exists and the order of writing and removal are the
-  box's alias's**, above, and `release` removes it the same way. The ProxyCommand line names the
-  lease's alias, as for the box, and the ProxyCommand finds the host from the lease
+  the rules for an alias file that already exists and the order of writing and removal are
+  [The alias file](#the-alias-file)'s**, above, and `release` removes it the same way. The
+  ProxyCommand line names the lease's alias, and the ProxyCommand finds the host from the lease
   ([Which host a connection reaches](#which-host-a-connection-reaches); D49).
 - **`renew` changes nothing in it**, as for every alias. A lease keeps the form it was placed with.
 - **A path that holds a CR or LF is refused, writing nothing**, as for the other paths: the
@@ -2308,9 +2296,11 @@ config unless a person removes the line.
 
 ### The host key
 
-**A lease alias for the box checks the box's key under the name `agentspace` (`HostKeyAlias
-agentspace`, `StrictHostKeyChecking yes`), and agentspace never writes that key.** Every other
-host's key is in [agentspace's own `known_hosts`](#agentspaces-host-keys) instead (D47). The box's is in
+**From v1.0-T05 no lease alias checks a key in the user's own `known_hosts`**: every host's key is
+in [agentspace's own `known_hosts`](#agentspaces-host-keys) (D47, D128). What follows is v0.06's
+box's, kept as history: a lease alias for the box checked the box's key under the name
+`agentspace` (`HostKeyAlias agentspace`, `StrictHostKeyChecking yes`), and agentspace never wrote
+that key. The box's was in
 `%USERPROFILE%\.ssh\known_hosts`, put there by ssh the first time the user connected through their
 own `agentspace` entry, which accepts a new key ([operator.md, "The `agentspace` SSH
 entry"](operator.md#the-agentspace-ssh-entry)). Without it, every login through
@@ -2336,7 +2326,7 @@ alias for it ([operator.md](operator.md)), and the box's lease aliases never rea
   it records the host `ready`, so the key is there before any lease alias needs it.
 - **Read by `ssh`**, through the `UserKnownHostsFile` line of the host's operator alias and of every
   lease alias for that host, which name it by its full path
-  ([A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box)).
+  ([A lease alias for a host](#a-lease-alias-for-a-host)).
   Those aliases check strictly, so a lease alias whose host's key is not there is refused by ssh.
 - **agentspace MUST NOT read, write, move or remove it, with one exception, for
   `agentspace-operator retire` alone** (D104; architect, 2026-11-28, for v0.12-T06, pin P6), which
@@ -2688,7 +2678,7 @@ own folder, and every rule of this section binds each. It holds:
 | `id_ed25519-cert.pub` | The operator's certificate, key ID `operator-<host name>`, valid one hour | The same |
 | `provision.log` | The provisioning run's log, which the run opens for append as its first step, creating it if it is missing | [The provisioning run's log](#the-provisioning-runs-log) |
 | `provision.lock` | The provisioning run's lock: held while a run is running, and from v0.09 while a person's `deploy` of the host is (pin P34) | [The provisioning run's lock](#the-provisioning-runs-lock) |
-| `localswim-pushed.json` | The host's push stamp, for every host but the box | [A host's push stamp](#a-hosts-push-stamp) |
+| `localswim-pushed.json` | The host's push stamp, for every host (D128) | [A host's push stamp](#a-hosts-push-stamp) |
 
 - **The folder is created by the first writer of a file in it**, `%USERPROFILE%\.agentspace\hosts\`
   with it, as [The home folder](#the-home-folder) says. **The driver also creates the folder, if it
@@ -2954,7 +2944,8 @@ Host <stable name>
   IdentityFile "<key path>"
   CertificateFile "<certificate path>"
   IdentitiesOnly yes
-  HostKeyAlias agentspace
+  HostKeyAlias agentspace-host.<host name>
+  UserKnownHostsFile "<known_hosts path>"
   StrictHostKeyChecking yes
   ProxyCommand <proxy command>
   ServerAliveInterval 30
@@ -2964,7 +2955,7 @@ Host <stable name>
 ```
 
 and for a lease on any other host, the form of
-[A lease alias for a host that is not the box](#a-lease-alias-for-a-host-that-is-not-the-box), its
+[A lease alias for a host](#a-lease-alias-for-a-host), its
 `HostKeyAlias` and `UserKnownHostsFile` lines included, with the same two lines replaced.
 
 | Placeholder | Value |
@@ -3271,12 +3262,12 @@ before the start (below).
 
 **`%USERPROFILE%\.agentspace\hosts\<project>\localswim-pushed.json`, from v0.12
 `hosts\<host name>\localswim-pushed.json`, records the last token push that host confirmed, for every
-host but the box** (D50, D55, D91). The box's stays
-`%USERPROFILE%\.agentspace\localswim-pushed.json`. **The stamp is kept per host, and so per
+host** (D50, D55, D91, D128). v0.06's box's, `%USERPROFILE%\.agentspace\localswim-pushed.json`, is
+no program's from v1.0-T05 ([The push stamp](#the-push-stamp)). **The stamp is kept per host, and so per
 platform from v0.12** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pin P14, which
 amends pin P5): each host of a project has its own, in its own folder, whose name carries the
-platform, so the stamp is unchanged, holds no platform member, and keeps the box's form on every
-platform. The box's stamp is `linux/arm64`'s.
+platform, so the stamp is unchanged, holds no platform member, and keeps
+[The push stamp](#the-push-stamp)'s form on every platform.
 - **Its form, schema, bytes, temporary file name (`localswim-pushed.json.<hex>.tmp`, in the host's
   folder), atomic replace, access rules and reading rules are [the push stamp](#the-push-stamp)'s**,
   in every point, and so is what it is the hash of, which covers the host's own instance ID
@@ -3284,8 +3275,8 @@ platform. The box's stamp is `linux/arm64`'s.
 - **Written by** `up -Host <project>`, `sync -Host <project>`, `sync -All` and `provision`, only
   after that host confirms the push, creating the host's folder if needed, each from v0.12 for the
   host its `-Platform` names, `linux/arm64`'s without it (D91, D101). **Read by** `up -Host
-  <project>`, to decide whether a push to that host is due. A command acting on the box reads and
-  writes the box's stamp alone, and one acting on another host never reads or writes the box's.
+  <project>`, to decide whether a push to that host is due. A command acting on a host reads and
+  writes that host's stamp alone, never another host's (D128).
 - **Nothing locks it**, as nothing locks the box's ([Concurrency](#what-nothing-locks)).
 - **Never removed by agentspace, but by `agentspace-operator retire`** with the host's folder
   (D104). A person MAY delete it to force that host's next push.
@@ -3425,8 +3416,10 @@ which `sync -All` does (D50), and re-issues every live lease's certificate.
 
 ## The push stamp
 
-**`%USERPROFILE%\.agentspace\localswim-pushed.json` records the last token push the box
-confirmed** (D9, D32). What it is the hash of, when a push is due, and when it is written are
+**From v1.0-T05 no program writes or reads `%USERPROFILE%\.agentspace\localswim-pushed.json`**
+(D128): every host's stamp is [its own](#a-hosts-push-stamp), in this section's form, and a laptop's
+old file is left alone; a person MAY delete it. Until then it recorded the last token push v0.06's
+box confirmed (D9, D32). What it is the hash of, when a push is due, and when it is written are
 operator.md's ([The stamp](operator.md#the-stamp)); this section owns how it is stored. **From
 v0.07 the stamp is kept per host (D50):** this file stays the box's, at this path and in this form
 (D55), and every other host's is in its own folder
@@ -3444,10 +3437,9 @@ v0.07 the stamp is kept per host (D50):** this file stays the box's, at this pat
   change-over finds no stamp and pushes once, which changes nothing on the box. A person MAY
   delete the old file once the prototype is gone. **The prototype is gone** (removed from the
   repository by E0.06-T06-S01, 2026-11-20), so a person MAY delete it now.
-- **Written by:** `up` and `sync` acting on the box (with `-Host swimcoach` while a registry
-  written before v1.0-T04 holds the box's record, or `sync -All`; until v1.0-T04 also without
-  `-Host`, D128), only after the box confirms the push, creating `%USERPROFILE%\.agentspace` if
-  needed. **Read by:** `up` acting on the box, to decide whether a push is due.
+- **Written by:** until v1.0-T05, `up` and `sync` acting on the box, only after the box confirmed
+  the push; nothing from v1.0-T05 (D128). **Read by:** until v1.0-T05, `up` acting on the box, to
+  decide whether a push was due; nothing from v1.0-T05.
 - **It MUST be replaced atomically** ([Replacing a file](#replacing-a-file)), through
   `localswim-pushed.json.<hex>.tmp`. The prototype overwrites its own file in place, so a reader
   can see it empty or part written; the prototype itself warns and pushes nothing then
@@ -3498,9 +3490,11 @@ missing. **Access rules, for every keeper file:** inherited; the keeper sets non
 
 ### The holder record
 
-**`<state folder>\board-holder.json` names the holder the keeper started on the box, and is absent
-when there is none.** Every other host's holder has a record of its own in this same form
-([Another host's holder](#another-hosts-holder)). Its schema is
+**A holder record names the holder the keeper started on a host, and is absent when there is
+none.** Every host's holder has a record of its own in this form, `board-holder.<host name>.json`
+([Another host's holder](#another-hosts-holder)). Until v1.0-T05 the box's was
+`<state folder>\board-holder.json`; from v1.0-T05 no program writes or reads that file, and a keeper
+ignores one left behind, leaving it as it is (D128). Its schema is
 [`schemas/state/board-holder.state.schema.json`](../schemas/state/board-holder.state.schema.json),
 strict, as a writer MUST write it.
 
@@ -3577,10 +3571,9 @@ platform** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P12
   `windows/amd64` host of agentspace's has
   `board-holder.agentspace.windows-amd64.json` and `board-holder-ssh.agentspace.windows-amd64.log`.
   A project holds no `.`, so in a file's name the part after `board-holder.` and before `.json`
-  is a project alone, or a project, `.` and a platform. The box's files keep their names,
-  `board-holder.json` and `board-holder-ssh.log`, with no project in
-  them, so swimcoach's side reads as v0.06 left it (D55). `board-holder.swimcoach.json` is never
-  written while a registry holds the box's record; from v1.0-T04 swimcoach's ordinary
+  is a project alone, or a project, `.` and a platform. v0.06's box's files,
+  `board-holder.json` and `board-holder-ssh.log`, carry no project and so name no host: from
+  v1.0-T05 no program writes, reads, rotates or removes them (D128). swimcoach's
   `linux/arm64` host has `board-holder.swimcoach.json` and `board-holder-ssh.swimcoach.log`, as any
   host does (D128), and a swimcoach host of another platform has its own,
   `board-holder.swimcoach.<os>-<arch>.json`.
@@ -3616,7 +3609,7 @@ platform** (D50 under D91; architect, 2026-11-26, for v0.12-T01, pins P5 and P12
 |---|---|
 | `application` | The full path of the program the holder runs: the ssh program, or `cmd.exe` for a batch stand-in |
 | `command_line` | The holder's whole command line |
-| `log` | The full path of the holder's log, which its output is appended to: `board-holder-ssh.log` for the box, `board-holder-ssh.<project>.log` for another host, and from v0.12 `board-holder-ssh.<host name>.log` ([Another host's holder](#another-hosts-holder)) |
+| `log` | The full path of the holder's log, which its output is appended to: `board-holder-ssh.<project>.log` for a host (`board-holder-ssh.log` for v0.06's box, until v1.0-T05), and from v0.12 `board-holder-ssh.<host name>.log` ([Another host's holder](#another-hosts-holder)) |
 | `directory` | The holder's working folder, as a full path: the home folder |
 | `not_after` | The launcher's deadline, UTC, as `YYYY-MM-DDTHH:MM:SS.fffffffZ` (seven fraction digits) |
 | `result` | The full path of the result file |
@@ -3985,8 +3978,8 @@ format. None is committed.
   (D45).** A host's instance ID is cached in its host registry record's `instance_id` instead
   ([The instance ID](#the-instance-id)).
   - **From v0.07 no program of agentspace reads, writes, checks for or removes the file**, nor its
-    temporary files, and nothing migrates from it: the box's record has its instance ID read from
-    the `agentbox` stack again, as a missing cache had.
+    temporary files, and nothing migrates from it: a record with no instance ID has it read from
+    its stack again, as a missing cache had.
   - **A laptop's old copy is left alone**, whatever it holds: it is never read as the box's
     instance ID, never rebuilt and never deleted by agentspace. A person MAY delete it.
   - **What the file was, as history (D40, architect, 2026-11-19, for v0.06):**
@@ -4024,15 +4017,9 @@ format. None is committed.
   - **One file serves every host in v0.07, and its form does not change, but a host is never sized
     by the box's parameters** (architect, 2026-11-20, for v0.07-T01; D55), **and from v0.09 no
     host is sized by the file at all** (D67, D71). Whose values the file supplies, and when:
-    - **Plain `deploy -Host swimcoach` of the box, while a registry written before v1.0-T04 holds
-      its record (D128), and the box's provisioning run's deploy step,** pass
-      `SshPublicKey` and every parameter in it but `InstanceType`, which keeps its previous value
-      unless `-InstanceType` gives one (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P6;
-      [operator.md, deploy](operator.md#deploy)). Before v0.09 they passed every parameter in it
-      (D39). **When the box's stack does not exist, they also pass `HostName=agentbox` and
-      `ImageId=<image>`, the `linux/arm64` image, after the file's members** (D128), the image from
-      the platform's public parameter and never from this file (dev lead, 2026-11-28, for
-      v1.0-T00, pin L3).
+    - **Until v1.0-T05, plain `deploy` of v0.06's box passed every parameter in it** but
+      `InstanceType` (D39, D67, D71). From v1.0-T05 no host is deployed so (D128): every host's
+      stack takes the file's values as the two items below say.
     - **When `deploy -Host <project>`, or `provision`'s deploy step, creates a host's stack**, the
       file supplies `SubnetId` and `VpcId` alone. Every other parameter in it, `InstanceType`
       among them, is not used for that stack; the others are the template's defaults, or the
@@ -4044,12 +4031,11 @@ format. None is committed.
     - **For a host's stack that exists**, `deploy -Host <project>` and `provision`'s deploy step
       pass every parameter's previous value, and read nothing from the file.
     - **A host's size changes only through its stack** (D39, D40, D67): through
-      `deploy -Host <project> -InstanceType <type>`, for every host, the box included while a
-      registry written before v1.0-T04 holds its record (`-Host swimcoach`; D128), and through a
+      `deploy -Host <project> -InstanceType <type>`, for every host, and through a
       provisioning run's deploy step, which passes the type its project's `pending` leases need ([The instance type](#the-instance-type)). The command lines are
       [operator.md](operator.md#deploy)'s; this page says only whose values the file supplies.
   - **The file's `InstanceType` is not passed and not read** (D67, D71; pin P6). No program of
-    agentspace passes it, or uses its value, for any host, so the box's next plain `deploy` cannot
+    agentspace passes it, or uses its value, for any host, so a host's next plain `deploy` cannot
     put back a size a lease set. A file that holds it is left as it is, the member included:
     agentspace never writes the file, and the member is ignored. The file is still checked against
     its schema as a whole before `deploy` calls AWS (above), and the schema's constraints do not
