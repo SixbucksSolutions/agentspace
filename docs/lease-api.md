@@ -84,7 +84,7 @@ every v2 schema already admits, and the footprint is not part of the contract
 | On a platform agentspace does not support, `unsupported_size` is listed beside `unsupported_platform` only for a size no supported platform supports, so `windows/arm64` with size `xs` lists `unsupported_platform` alone, as it does with `l` (D131, as v0.12-T01's pin P2 does for a profile) | [Size](#size) | No: one reason fewer, of codes v0 had |
 | `unsupported_size`'s message names `xs` and the platforms that take it (D131; architect, 2026-12-01, for v1.0-T03, ruling R3) | [Fields](#fields) | No: a message is text, and no caller parses one |
 | A plan is sized by agentspace's footprint F1 in place of D73's, with at least `m` for a turn of 3 or more agents at once and never `xs`, and 32 agents at once stays the most a turn can have (D131) | [Plan](#plan) | No: the footprint is not part of the contract, and a plan's `size` is one of the sizes v0.12 gave |
-| `create`'s help: the `--size` row, and the line that begins `In v2 only` (D131; architect, 2026-12-01, for v1.0-T03, ruling R3) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+| `create`'s help: the `--size` row, the `--plan` row, and the line that begins `In v2 only` (D131; architect, 2026-12-01, for v1.0-T03, rulings R3 and R7) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
 
 - **Nothing else changes.** No command, flag, state, exit code, error code, reason code, output
   member or `field` value is added or removed, and no schema changes. A command line that gives
@@ -790,7 +790,7 @@ every state (architect, 2026-11-24, for v0.10-T01, pin P10).
 |---|---|
 | `unsupported_platform` | No backend can provide the platform asked for. |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
-| `unsupported_size` | No backend can provide the size asked for. |
+| `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)). |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl` holds at agentspace's footprint ([Plan](#plan); D131). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v2, its project has no host on the lease's platform and cannot have one made (D54, D91), or its project's host on that platform is serving other leases at a smaller size (D66, D68). |
 

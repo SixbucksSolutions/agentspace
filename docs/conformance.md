@@ -4010,7 +4010,7 @@ block for `lease create`, and driver.md's [What it supports](driver.md#what-it-s
   written out from the plants below and not computed by a build.
 - **`[control]` proves nothing.** The plant table below was checked rule by rule against the code of
   `crates/agentspace-plan/src/size.rs`, `crates/agentspace-driver-ec2/src/sizes.rs` and `reasons.rs` and
-  `crates/agentspace-cli/src/help.rs`, at the working copy of 1:04pm on 2026-12-01: for each plant, the line its one
+  `crates/agentspace-cli/src/help.rs`, at the story's head, 3f3c60b, as its review re-checked it: for each plant, the line its one
   edit breaks, and a case is listed against it only when the case's outcome changes through that line. **The
   counts a plan of 3 to 33 agents gets under each of `p1` to `p4` and `p15`, and the outcome of each driver case under
   each of `p6` to `p12` and `p16`, were found by working the edit through the code's own arithmetic and rows
@@ -4058,7 +4058,7 @@ the working copy named above; each plant is one edit to one file, `p1`, `p4` and
 | `p12-xs-unsupported` | `size_place` finds no place for `xs` | `sizes.rs` line 75: `.position(|s| *s == size && *s != "xs")`, so `xs` is `unsupported_size` on every platform and no pending `xs` lease holds a host | Every case that expects `xs` met: Z1, Z2's `xs --platform windows/arm64`, Z3's three, Z4x's first, Z5's `xs`, Z8's three, Z14's two, LP1's `xs`, X1, X2's first, X3's two, and M2's `xs`. **20 cases** |
 | `p13-help-no-xs` | The help's `--size` row and the closing paragraph put back to the text without `xs` | `help.rs` lines 65 and 66, and 83 and 84 (two edits to one file) | Every check of `lease create`'s help in `test-help.ps1`: the two flag forms, the six odd positions that name `lease create`, and D131's three checks. **11 cases** |
 | `p14-msg-no-xs` | `unsupported_size`'s message without its `and xs on linux/arm64 and linux/amd64` | `reasons.rs` line 116 | Z2's three, M2's `xxl`, M3's `xs` and X4's three. **13 cases** |
-| `p15-small-build-floor` | The floor of `m` for 3 or more agents removed | `size.rs` line 85, the `.skip_while(...)` line: 3 and 4 get `s` | Counts 3 and 4, wherever they occur. **68 cases** |
+| `p15-small-build-floor` | The floor of `m` for 3 or more agents removed | `size.rs` line 85, the `.skip_while(...)` line: 3 and 4 get `s` | Counts 3 and 4, wherever they occur. **69 cases** |
 | `p16-xs-on-windows` | `windows/amd64` has a type for `xs`, `c8a.large` | `sizes.rs` line 64, the `None,` that opens `windows/amd64`'s column | X4's three; M3's `xs`. **5 cases** |
 
 **What no case sees.** `p5` puts `xs` first in the plan's ladder. At F1 `xs` holds 0 agents (its 4 GiB are the base),
@@ -4070,8 +4070,8 @@ its floors) are checked by that file's own tests over the spec table, and confor
 types it writes in registries: `p6`, `p8` and `p9` show that a type of a wrong class, generation or vendor is not
 the one a host of the size is judged against, and no case reads a price.
 
-**The runs.** The programs are `cargo xtask dist` of a copy of the worktree, made by `robocopy` into `target\s02-conf\tree`
-(`xtask` writes `target\dist` under the workspace's own folder whatever `CARGO_TARGET_DIR` says, so a copy gives
+**The runs.** The programs are `cargo xtask dist` of a `git archive` of the story's head, extracted outside the tracked tree
+(`xtask` writes `target\dist` under the workspace's own folder whatever `CARGO_TARGET_DIR` says, so the extraction gives
 it a folder of its own), and each file below ran through `scripts\heavy-gate.ps1` with every `AGENTSPACE_*_CMD` set to
 a file of that `dist` that exists, the lease CLI, the operator, the keeper and the ProxyCommand. The `^FAIL`
 counts are read case-sensitively from the gate's masked files.
@@ -4090,7 +4090,7 @@ counts are read case-sensitively from the gate's masked files.
 | `test-unmet-sizes-pending.ps1` | 39 PASS, 0 FAIL, 0 SKIPPED | 0 |
 | `test-unmet-sizes-place.ps1` | 52 PASS, 0 FAIL, 0 SKIPPED | 0 |
 
-The build was made at 1:08pm on 2026-12-01 from the working copy, with the crates of s02-impl as they stood; a run of these files against the story's merged commit replaces this table.
+These are the story's runner's counts on a `git archive` of its head, 3f3c60b, built inside the extraction: each file above as shown, and all 51 files of `conformance/lease-cli` and both of `conformance/schemas` at 0 FAIL, 4,180 PASS in all.
 
 ## The gaps
 
