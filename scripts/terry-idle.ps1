@@ -58,7 +58,8 @@ function Get-RunningHosts {
 
 # The latest human entry in one host's transcripts, or $null when it has none; throws when unreadable.
 function Get-HostLatest([string]$Project) {
-    $alias = if ($Project -eq 'swimcoach') { 'agentspace' } else { 'agentspace-host.' + $Project }
+    # Every host is an ordinary project host since D128 ended the box; none has the old alias.
+    $alias = 'agentspace-host.' + $Project
     $min = [int](($IdleHours + 1) * 60)
     $remote = "find ~/.claude/projects -name '*.jsonl' -mmin -$min -print0 2>/dev/null | xargs -0 -r grep -h -F '$humanMark' | grep -o '`"timestamp`":`"[^`"]*Z`"' | sort | tail -1; echo read-ok"
     $o = & $ssh -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 $alias $remote 2>$null | Out-String
