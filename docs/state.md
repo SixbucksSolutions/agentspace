@@ -3753,8 +3753,8 @@ the folder and its files.
   read whole. A folder under it, and a file with any other name, a writer's `.tmp` file among
   them, is never read.
 - **A copy is valid** when all of these hold, and only then:
-  1. Its bytes are UTF-8 JSON, with or without one leading byte order mark (spec writer's
-     reading, architect's to confirm: a verbatim copy keeps whatever its source has), and the
+  1. Its bytes are UTF-8 JSON, with or without one leading byte order mark (R4 of v1.0-T03:
+     a verbatim copy keeps whatever its source has), and the
      document is an object.
   2. Its `milestones` member is an array, and each element of it is an object with a string
      `name`.

@@ -5,7 +5,7 @@
 # THE IDLE BACKSTOP (v1.0-T03, docs/keeper.md, "The idle backstop": "Terry's input", "A running host's input", "The threshold",
 # "When it runs", "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases I1 to
 # I26 as the architect's ruling R2 scopes them, written by E1.0-T03-S01, card #0297; D130; I27 to I29 from the architect's rulings R4, R5 and
-# R6 of v1.0-T03). A keeper reads Terry's input from the
+# R6 of v1.0-T03, and I30 from its ruling R8). A keeper reads Terry's input from the
 # laptop's transcripts and from each running host, and when he has typed nothing for -IdleSeconds (7200 by default), and no running
 # turn's cap holds the deadline off, it warns, and no sooner than -IdleWarnSeconds later releases every live lease and runs
 # `down -All -Quiet`. Each result is one line of <state>\idle.log. It checks behavior that a keeper before #0297 does not have, so it is
@@ -60,6 +60,9 @@
 #       so the deadline moves earlier: no release before the warning's acts=, and the act at or after it (R5; W is 30 seconds here).
 #   I29 A warning, every lease then released by hand, a check with no live lease, then a new live lease with the input still old: a second
 #       warning before any act, and no release at the first warning's acts= (R6: a check that finds no live lease forgets the warning).
+#   I30 A junction under <home>\.claude\projects, made by the case with New-Item -ItemType Junction and pointing at another folder inside the
+#       case's home, input old, a live lease: idle failed step=laptop reason=A link was found.; no release, no down, no stand-in started
+#       (R8: a link is never followed and never skipped). The case removes the junction itself.
 # Carded for later (R2): I4, one warning across several checks of one deadline, and I9, a host whose read gives no read-ok line.
 #
 # Controls: a case that shows that nothing happened (I1, I15, I16, I23, I27) is followed by a control, a second keeper over the same fixture
@@ -74,8 +77,6 @@
 # case waits 10 seconds, five check intervals, with the keeper still running, before it adds the new lease.
 #
 # Gaps: the parts of keeper.md's rows that no line of this file asserts, each with its reason.
-#   - "Seven arguments": keeper.md, "A running host's input", says ssh receives exactly seven arguments, and lists eight words (three -o
-#     pairs, the alias and the remote command). This file asserts those eight, in that order.
 #   - "Its programs": the five bounds, the kill of a program's whole tree at its bound, a .cmd run through cmd.exe, the working folder, the
 #     empty standard input, the hidden window and the panic's catch are the keeper crate's own tests (keeper.md, "Its programs": through its
 #     IdleRunner seam). No stand-in here waits past a bound. The stand-ins are .cmd files, so every call here goes through cmd.exe.
@@ -89,7 +90,8 @@
 #     after an act), a warning that lapses when the deadline moves later (R5), and "What a check changes": no host's state, no exit code.
 #     The exit code of each keeper that ends by itself is asserted 0; nothing else of a pass is.
 #   - "Terry's input", the mark's bytes inside a JSON string: I6 holds one line with the escaped copy, which only the mark rule can tell
-#     from a real one. Byte order marks, case of the file extension and links are the crate's own tests.
+#     from a real one. Byte order marks and case of the file extension are the crate's own tests. Of the links, a junction to a folder is
+#     I30; a symbolic link, to a folder or a file, is the crate's own tests.
 #   - "Its log": the five tries of a locked log, and the dropped line of an acted or a failed line; the line forms are asserted, the bytes
 #     (no BOM, one LF) are not. I27 shows only what a dropped warning line causes, no act.
 #   - Every reason of keeper.md's table that a case does not bring about: leases, an unfound seam program, a missing SystemRoot,
@@ -135,7 +137,7 @@
 #                         Exit 3, a lease gone, counts as released. Results: I14 (all three).
 #   ki16-act-no-leases    check, step 3: `if live.is_empty() {` becomes `if false {`. With no live lease the check ends. Results: I15
 #                         (no line, no stand-in).
-#   ki17-ignore-turns     check, step 2: `Ok(t) => t,` becomes `Ok(_) => Vec::new(),`. A running turn holds the deadline off. Results:
+#   ki17-ignore-turns     check, step 2: `Ok(t) => t,` becomes `Ok(_) => Vec::<Turn>::new(),`. A running turn holds the deadline off. Results:
 #                         I16 (both) and I19 (all three).
 #   ki18-cap-never-spent  check, step 3: `.filter(|t| t.start_ms <= now && now < t.end_ms)` becomes `.filter(|t| t.start_ms <= now)`. A
 #                         turn counts only before its end. Counted after its end it lengthens the transcripts' window, and the file
@@ -155,7 +157,7 @@
 #                         checks. Results: I23 (no line, no stand-in).
 #   ki24-idle-not-watch   crates/agentspace-keeper/src/args.rs: `for name in &NAMES[Name::IntervalSeconds.index()..] {` becomes
 #                         `for name in &NAMES[Name::IntervalSeconds.index()..Name::IdleSeconds.index()] {`. The idle numbers are checked
-#                         like the others. Results: I24a and I24b (the exit, the three lines, nothing logged).
+#                         like the others. Results: I24a (the exit, the three lines) and I24b (the exit, the three lines, nothing logged).
 #   ki25-id-in-acted      act: `let _ = self.log(&acted_text(last, released, live.len(), 0));` becomes `let _ = self.log(&format!("{} id={}",
 #                         acted_text(last, released, live.len(), 0), live[0]));`. No line carries a lease ID. Results: I25 (both).
 #   ki26-windows-host-read read_hosts: `if host.platform.is_some() {` becomes `if false {`. A running host off linux/arm64 is
@@ -168,6 +170,11 @@
 #   ki29-warn-outlives-leases  check, step 3: in the block `if live.is_empty() {`, the statement `state.warning = None;` is removed, so the
 #                         block is `return;` alone. A check that finds no live lease forgets the warning (R6 of v1.0-T03). Results: I29
 #                         (the three lines in order; no release before the second warning's acts=; none at the first's).
+#   ki30-acts-without-w   check, step 9: `let acts = up_to_second(deadline.max(at.saturating_add(w_ms)));` becomes `let acts =
+#                         up_to_second(deadline.max(at));`. A warning's acts= is at least W after its line (R8 of v1.0-T03). Results: I3
+#                         (the line's form, its acts= at least W after it).
+#   ki31-link-skipped     read_laptop: `return Err(LINK_FOUND.to_string());` becomes `continue;`. A link under <home>\.claude\projects fails
+#                         the check (R8 of v1.0-T03). Results: I30 (the failed lines; no release, no down; no stand-in started).
 #
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each stopped by a checked PID. The real
@@ -561,7 +568,7 @@ try {
       $d = ((ConvertFrom-IdleTime $w.Acts) - (ConvertFrom-IdleTime $w.Time)).TotalSeconds
       $okLine = $d -ge 30 -and $d -le 33
     }
-    Add-IdleCheck $okLine 'That line is the idle warning with last= the input''s time and acts= at least W after the line' -Plants 'ki04-no-warning' -Why (Get-IdleLogReason)
+    Add-IdleCheck $okLine 'That line is the idle warning with last= the input''s time and acts= at least W after the line' -Plants 'ki04-no-warning', 'ki30-acts-without-w' -Why (Get-IdleLogReason)
     Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'No lease is released and no down -All is run' -Plants 'ki06-act-unwarned' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
     Add-IdleTripwires
   } }
@@ -905,12 +912,14 @@ try {
 
   # I24. The two usage errors of -IdleSeconds: three lines on stderr, exit 2, nothing logged. I24b adds -MaxPasses 1 (check 2 takes the
   # numbers in the table's order, so the message is -IdleSeconds' own), which bounds the run when the error is not given.
+  # Each part asserts the exit code 2 and the three stderr lines, both tagged ki24. Only I24b's "logs nothing" is tagged ki24: with the
+  # plant, I24a's keeper is a plain one-pass run, which logs nothing either, so that check of I24a carries no plant.
   $i24 = @(
-    @{ Id = 'I24a'; Args = @('-SshExe', $stub, '-IdleSeconds', '5'); Message = '-IdleSeconds is for -Watch.'; Text = '-IdleSeconds 5 without -Watch' },
-    @{ Id = 'I24b'; Args = @('-SshExe', $stub, '-Watch', '-MaxPasses', '1', '-IdleSeconds', '0'); Message = '-IdleSeconds ''0'' is not a whole number from 1 to 86400.'; Text = '-Watch -IdleSeconds 0' })
+    @{ Id = 'I24a'; Args = @('-SshExe', $stub, '-IdleSeconds', '5'); Message = '-IdleSeconds is for -Watch.'; Text = '-IdleSeconds 5 without -Watch'; QuietPlants = @(); QuietWhy = 'with ki24 a one-pass run logs nothing either' },
+    @{ Id = 'I24b'; Args = @('-SshExe', $stub, '-Watch', '-MaxPasses', '1', '-IdleSeconds', '0'); Message = '-IdleSeconds ''0'' is not a whole number from 1 to 86400.'; Text = '-Watch -IdleSeconds 0'; QuietPlants = @('ki24-idle-not-watch'); QuietWhy = '' })
   foreach ($c in $i24) {
     if (-not (Test-Selected $c.Id)) { continue }
-    $argv = $c.Args; $message = $c.Message; $text = $c.Text
+    $argv = $c.Args; $message = $c.Message; $text = $c.Text; $quietPlants = $c.QuietPlants; $quietWhy = $c.QuietWhy
     Invoke-IdleCase $c.Id {
       $base = [DateTime]::UtcNow
       Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
@@ -928,7 +937,7 @@ try {
       $outPath = Join-Path $script:caseHome.StateDir 'usage.out'
       $outLen = if (Test-Path -LiteralPath $outPath) { (Get-Item -LiteralPath $outPath).Length } else { 0 }
       $logged = Read-LogLines -IncludeGuard
-      Add-IdleCheck ($outLen -eq 0 -and $logged.Count -eq 0 -and @(Read-IdleLog).Count -eq 0 -and (Test-NoCalls)) "$text logs nothing: no line in either log, nothing on stdout, and no stand-in started" -Plants 'ki24-idle-not-watch' -Why "Log lines: $($logged.Count); idle lines: $(@(Read-IdleLog).Count); stdout bytes: $outLen."
+      Add-IdleCheck ($outLen -eq 0 -and $logged.Count -eq 0 -and @(Read-IdleLog).Count -eq 0 -and (Test-NoCalls)) "$text logs nothing: no line in either log, nothing on stdout, and no stand-in started" -Plants $quietPlants -NoPlant $quietWhy -Why "Log lines: $($logged.Count); idle lines: $(@(Read-IdleLog).Count); stdout bytes: $outLen."
       Add-IdleTripwires
     }
   }
@@ -1078,6 +1087,36 @@ try {
     Add-IdleCheck ((($rel | ForEach-Object { Format-Call $_ }) -join '|') -ceq "cli lease release $(Get-TestId 'b')") 'Only the new lease is released, once: the lease released by hand is not live' -NoPlant 'the plant releases the same lease, sooner' -Why "Release calls: $($rel.Count)."
     $acted = @($entries | Where-Object { $_.Kind -ceq 'acted' })
     Add-IdleCheck ($acted.Count -eq 1 -and $acted[0].Released -eq 1 -and $acted[0].Of -eq 1 -and $acted[0].Down -eq 0) 'The idle acted line says released=1 of=1 down=0' -NoPlant 'the plant writes the same line, sooner' -Why (Get-IdleLogReason)
+    Add-IdleTripwires
+  } }
+
+  # I30. A junction under <home>\.claude\projects, pointing at another folder inside the case's home (R8 of v1.0-T03); input 3 hours ago and
+  # a live lease, so a keeper that skipped the link would warn and then act. A link is never followed and never skipped: every check fails
+  # at step laptop with the link's reason, which names no path, and acts on nothing. The case makes the junction with New-Item and removes
+  # it itself, the link alone, never its target.
+  if (Test-Selected 'I30') { Invoke-IdleCase 'I30' {
+    $base = [DateTime]::UtcNow
+    Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
+    $null = Write-HumanTranscript $base.AddHours(-3)
+    $target = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:caseHome.UserProfile 'link-target')
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    $link = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:caseHome.UserProfile '.claude\projects\proj-link')
+    New-Item -ItemType Junction -Path $link -Target $target | Out-Null
+    try {
+      if (-not ((Get-Item -LiteralPath $link -Force).LinkType -ceq 'Junction')) { throw 'The junction was not made.' }
+      $p = Start-IdleKeeper 8
+      $code = Wait-Watch $p 120
+    } finally {
+      if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link, $false) }
+    }
+    Add-IdleExit $code
+    $entries = @(Get-IdleEntries)
+    $calls = @(Read-IdleCalls)
+    $allFail = $entries.Count -ge 1 -and @($entries | Where-Object { $_.Kind -ceq 'failed' -and $_.Step -ceq 'laptop' -and $_.HostName -ceq '' -and $_.Reason -ceq 'A link was found.' }).Count -eq $entries.Count
+    Add-IdleCheck $allFail 'Every line is idle failed step=laptop reason=A link was found.' -Plants 'ki31-link-skipped' -Why (Get-IdleLogReason)
+    Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'Nothing is released and no host is stopped' -Plants 'ki31-link-skipped' -Why "Releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
+    Add-IdleCheck (Test-NoCalls) 'No stand-in is started' -Plants 'ki31-link-skipped' -Why "Calls recorded: $(Get-CallCount)."
+    Add-IdleCheck ((Test-Path -LiteralPath $target -PathType Container) -and -not (Test-Path -LiteralPath $link)) 'The junction is removed and its target folder is left' -NoPlant 'the case''s own cleanup, which no plant changes' -Why 'The junction or its target is not as the case left it.'
     Add-IdleTripwires
   } }
 } finally {

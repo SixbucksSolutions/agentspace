@@ -862,6 +862,136 @@ fn an_empty_projects_folder_is_no_input() {
     );
 }
 
+/// R8 of v1.0-T03: a junction under `projects`, to a folder outside the home, made with cmd.exe's
+/// `mklink /J`, which needs no privilege. Returns the junction's path.
+#[cfg(windows)]
+fn junction(p: &Place) -> PathBuf {
+    let target = p.root.join("elsewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    let link = p.home.join(".claude").join("projects").join("j");
+    make_junction(&link, &target);
+    link
+}
+
+/// A junction at `link` to the folder `target`, made with cmd.exe's `mklink /J`.
+#[cfg(windows)]
+fn make_junction(link: &Path, target: &Path) {
+    let cmd = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot is set on Windows"))
+        .join("System32")
+        .join("cmd.exe");
+    let made = std::process::Command::new(cmd)
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("cmd.exe can be started");
+    assert!(made.success(), "mklink /J made no junction");
+    assert!(
+        std::fs::symlink_metadata(link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the junction reads as a link"
+    );
+}
+
+/// R9 of v1.0-T03: `<home>\.claude\projects` itself a junction, to a folder outside the home that
+/// holds a transcript with input past T, fails step `laptop` and starts no program: the folder is
+/// never read through, so neither a warning nor a release follows.
+#[cfg(windows)]
+#[test]
+fn a_projects_folder_that_is_a_junction_fails_step_laptop_and_starts_no_program() {
+    let p = place();
+    p.leases();
+    let target = p.root.join("elsewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(
+        target.join("s.jsonl"),
+        format!("{}\n", human_line(now_ms() - 150 * MINUTE)),
+    )
+    .unwrap();
+    std::fs::create_dir_all(p.home.join(".claude")).unwrap();
+    make_junction(&p.home.join(".claude").join("projects"), &target);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=A link was found."]
+    );
+    assert!(w.script.calls().is_empty());
+}
+
+/// R8 of v1.0-T03 (case I30): a junction under `projects` fails step `laptop`, with no path.
+#[cfg(windows)]
+#[test]
+fn a_junction_under_projects_fails_step_laptop() {
+    let p = idle_place();
+    junction(&p);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=A link was found."]
+    );
+}
+
+/// R8 of v1.0-T03 (case I30): and no program is started.
+#[cfg(windows)]
+#[test]
+fn a_junction_under_projects_starts_no_program() {
+    let p = idle_place();
+    junction(&p);
+    let w = World::new();
+    check_once(&p, &w);
+    assert!(w.script.calls().is_empty());
+}
+
+/// R8 of v1.0-T03: a symbolic link to a folder under `projects` fails step `laptop`. Making one
+/// needs Windows' symbolic link privilege or Developer Mode; a test run without either fails here
+/// at the link's creation, never passes without it.
+#[cfg(windows)]
+#[test]
+fn a_symbolic_link_to_a_folder_fails_step_laptop() {
+    let p = idle_place();
+    let target = p.root.join("elsewhere");
+    std::fs::create_dir_all(&target).unwrap();
+    std::os::windows::fs::symlink_dir(&target, p.home.join(".claude").join("projects").join("d"))
+        .expect("a symbolic link to a folder can be made");
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=A link was found."]
+    );
+}
+
+/// R8 of v1.0-T03: a symbolic link to a file, named as a transcript and deeper in the tree, fails
+/// step `laptop`; it is never read through. The same privilege as the folder's is needed.
+#[cfg(windows)]
+#[test]
+fn a_symbolic_link_to_a_file_fails_step_laptop() {
+    let p = idle_place();
+    let target = p.root.join("elsewhere.jsonl");
+    std::fs::write(&target, format!("{}\n", human_line(now_ms() - 5 * MINUTE))).unwrap();
+    let link = p
+        .home
+        .join(".claude")
+        .join("projects")
+        .join("p")
+        .join("link.jsonl");
+    std::os::windows::fs::symlink_file(&target, link)
+        .expect("a symbolic link to a file can be made");
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=A link was found."]
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Step 5: the gate.
 

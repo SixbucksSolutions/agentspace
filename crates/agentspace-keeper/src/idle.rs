@@ -27,8 +27,10 @@
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
 //! a process unless it means to. The real one is [`ProcessIdleRunner`]: it bounds each child and
-//! kills it with its tree at the bound, the tree found by PID and creation time through the
-//! keeper's `Processes`, never by a command line or an image path.
+//! kills it with its tree at the bound, the tree found by parent PID and creation time through the
+//! keeper's `Processes`. Its stop reads the root's command line, which decides nothing
+//! (`AnyCommandLine`), and when that cannot be read only the root is killed. A descendant that
+//! outlives a root which ended within its bound is not killed (#0316).
 //!
 //! **The lines go to `idle.log` in the keeper's state folder (P3)**, never to `board-holder.log`
 //! or stdout, and carry UTC times, counts and project or host names only: never a lease ID, an
@@ -807,14 +809,28 @@ pub(crate) fn latest_in(reader: impl Read) -> io::Result<Option<i64>> {
     }
 }
 
+/// The reason of step `laptop` for a link under `<home>\.claude\projects` (R8 of v1.0-T03).
+const LINK_FOUND: &str = "A link was found.";
+
 /// Terry's latest input on the laptop (P1): every `*.jsonl` under `<home>\.claude\projects`, at any
 /// depth, whose last write is no older than `window_ms` before `now_ms`. A missing folder, a folder
-/// that cannot be listed, or a file in the window that cannot be opened or read is the reason of
-/// step `laptop`; a folder with no human line in the window is no input.
+/// that cannot be listed, a folder that is itself a link, an entry whose type cannot be read, a link
+/// under the folder, or a file in the window that cannot be opened or read is the reason of step
+/// `laptop`; a folder with no human line in the window is no input.
 pub(crate) fn read_laptop(home: &Path, now_ms: i64, window_ms: i64) -> Result<Option<i64>, String> {
     let root = home.join(".claude").join("projects");
     let listed =
         |e: io::Error| format!("The transcripts could not be listed: {}", windows_error(&e));
+    // The folder's own type, read without following it: a folder that is itself a link fails the
+    // step as a link under it does (R9 of v1.0-T03). A missing folder is read_dir's to report.
+    let root_is_link = match fs::symlink_metadata(&root) {
+        Ok(m) => m.file_type().is_symlink(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => return Err(listed(e)),
+    };
+    if root_is_link {
+        return Err(String::from(LINK_FOUND));
+    }
     let top = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -829,10 +845,14 @@ pub(crate) fn read_laptop(home: &Path, now_ms: i64, window_ms: i64) -> Result<Op
     while let Some(entries) = pending.pop() {
         for entry in entries {
             let entry = entry.map_err(listed)?;
-            // A link is not followed, so a loop of links cannot hold the check.
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
+            // An entry whose type cannot be read is one that cannot be listed. A link, a symbolic
+            // link or a junction, to a folder or a file, is never followed and never skipped: it
+            // fails the step, so that the check acts on nothing rather than miss Terry's input
+            // (R8 of v1.0-T03).
+            let kind = entry.file_type().map_err(listed)?;
+            if kind.is_symlink() {
+                return Err(LINK_FOUND.to_string());
+            }
             if kind.is_dir() {
                 pending.push(fs::read_dir(entry.path()).map_err(listed)?);
                 continue;
@@ -850,8 +870,9 @@ pub(crate) fn read_laptop(home: &Path, now_ms: i64, window_ms: i64) -> Result<Op
             }
             let unreadable =
                 |e: io::Error| format!("A transcript could not be read: {}", windows_error(&e));
-            let modified = entry
-                .metadata()
+            // The file's own last write time, not its folder's listing, which NTFS may not have
+            // brought up to date for a file held open (keeper.md, Terry's input).
+            let modified = fs::metadata(entry.path())
                 .and_then(|m| m.modified())
                 .map_err(unreadable)?;
             if modified_ms(modified) < since {

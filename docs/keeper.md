@@ -1972,8 +1972,17 @@ time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and e
   case, in `<home>\.claude\projects` and every folder under it**, where `<home>` is the keeper's
   `USERPROFILE` made full ([Streams and environment](#streams-and-environment)). **A file is read
   only when its last write time is within the window**: after the check's time less the
-  effective threshold ([The threshold](#the-threshold)) and one hour more (pin P1). No other file
-  is opened.
+  effective threshold ([The threshold](#the-threshold)) and one hour more (pin P1). Its last write
+  time is read from the file itself (a handle with no access, sharing read, write and delete),
+  never from its folder's listing; no other file is read.
+- **A link under `<home>\.claude\projects` is never followed and never skipped** (R8 of
+  v1.0-T03). Any symbolic link or junction there, at any depth, to a folder or a file, whatever its
+  name, fails the check at step 4 with `step=laptop reason=A link was found.`, and an entry whose
+  type cannot be read fails it as one that cannot be listed. The check then acts on nothing rather
+  than miss Terry's input, and its `idle failed` line, which the keeper session relays, shows a
+  link Terry made himself. The line names no path. **`<home>\.claude\projects` that is itself a
+  link fails the check the same way** (R9 of v1.0-T03): its own type is read without following it,
+  so nothing is released and `down` does not run.
 - **Each file read is opened sharing read, write and delete**, so a check never blocks Claude Code
   from writing, renaming or deleting a transcript, and is read whole. Nothing in the folder is
   ever written, created or removed.
@@ -1981,7 +1990,8 @@ time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and e
   none when they hold no input line. An existing folder with no input line in the window is no
   input, not an error (pin P1).
 - **The laptop's transcripts cannot be read** when `<home>\.claude\projects` does not exist, when
-  it or a folder under it cannot be listed, or when a file in the window cannot be opened or read;
+  it or a folder under it cannot be listed, when an entry under it is a link or has a type that
+  cannot be read, or when a file in the window cannot be opened or read;
   the check then fails at step 4 with `step=laptop` and starts no program
   ([A check](#a-check); [Its log](#its-log)). So a keeper in a throwaway home with no such folder,
   which every keeper case before #0297 is, acts on nothing and starts nothing (pin P9).
@@ -2096,9 +2106,10 @@ check's one-pass run beside the keeper never reads a transcript or starts a prog
      `backoff` line, already written, is unchanged.
 - **It never comes inside a pass**, never holds or waits for any lock of the keeper's, and never
   delays a host's turn. A check that reaches step 6 holds the loop for one bounded run (pin P0):
-  at most 120 seconds for `status -All`, 150 for each running host, 120 for each live lease's
-  release and 120 for `down -All` ([Its programs](#its-programs)). Step 5's gate keeps that to the
-  last minutes before the deadline.
+  at most each bound, plus the kill of a tree that reaches it (up to 15 seconds): 120 seconds for
+  `status -All`, 150 for each running host, 120 for each live lease's release and 120 for
+  `down -All` ([Its programs](#its-programs)). Step 5's gate keeps that to the last minutes before
+  the deadline.
 - **`-MaxPasses` counts passes alone**, never checks.
 - **The end of the last check and the warning live in the keeper's process alone** (pin P8), as
   the time of the guard's last attempt does. A new keeper starts with neither.
@@ -2246,7 +2257,13 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7):
   fills and stalls it; what a row discards is read and dropped.
 - **Killed with its tree**: at its bound, the program and every process it started, such as the
   AWS CLI or the ProxyCommand, are ended (pin P2), and the step fails as one that passed its
-  bound. A program that ends within its bound leaves nothing the keeper waits on.
+  bound. A program that ends within its bound leaves nothing the keeper waits on. The tree is
+  found by parent PID and creation time; its stop reads the program's command line, which decides
+  nothing, and when that cannot be read only the program itself is killed and its tree is left.
+  **Known gap (#0316, R5 of v1.0-T03):** a process whose parent has already ended, such as a
+  descendant still holding a pipe after the program ended within its bound, cannot be found by
+  parent PID, and is left running; the step still fails as past its bound. A job object per child
+  closes it later.
 - **The crate's own tests show each bound and kill, a `.cmd` run through `cmd.exe`, and the
   panic's catch** (pin P9), through a seam of the keeper's dependencies that runs a program with
   its arguments and bound and returns its exit, stdout and stderr, or an error (pin P7).
@@ -2299,7 +2316,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `turns` | A copy cannot be opened or read | `The milestones copy <name> could not be read: Windows error <n>.` |
 | `turns` | A copy is not valid ([state.md](state.md#the-milestones-copies)) | `The milestones copy <name> is not valid.` |
 | `laptop` | `<home>\.claude\projects` does not exist | `The folder does not exist.` |
-| `laptop` | It, or a folder under it, cannot be listed | `The transcripts could not be listed: Windows error <n>.` |
+| `laptop` | It, or a folder under it, cannot be listed, or an entry under it has a type that cannot be read | `The transcripts could not be listed: Windows error <n>.` |
+| `laptop` | An entry under it, at any depth, is a link: a symbolic link or a junction, to a folder or a file (R8 of v1.0-T03) | `A link was found.` |
 | `laptop` | A transcript in the window cannot be opened or read | `A transcript could not be read: Windows error <n>.` |
 | `status`, `host`, `release`, `down` | The program's seam names no existing file | `The program that <variable> names does not exist.`, `<variable>` being `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` or `AGENTSPACE_IDLE_SSH_CMD` |
 | `status`, `host`, `down` | No seam, and no operator beside the keeper | `The operator program is not installed beside this program.` |
@@ -2359,7 +2377,7 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
   holding the mark or not as the case says, with times relative to the real clock and a last
   write time inside the window. **Turns are the case's own copies in `<state>\milestones\`.**
 - **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -MaxPasses <n>`**, but
-  I28 and I29, which name a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`,
+  I3, I28 and I29, which name a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`,
   sharing read, write and delete.
 - **Every existing keeper case stays inert**, shown by a rerun of every keeper file `git grep -l`
   finds: none has a `<home>\.claude\projects`, so a check with a live lease fails at step 4 and
@@ -2394,6 +2412,7 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 | I27 | `<state>\idle.log` held open by the case sharing nothing for the whole run; input 3 hours ago; a live lease | No `lease release` and no `down` stand-in started: a dropped warning is no warning, and a keeper that cannot write `idle.log` never acts (R4 of v1.0-T03) |
 | I28 | Input 3 hours ago; a live lease; a running turn whose end comes within `W` of the keeper's first check, with `-IdleWarnSeconds` long enough for the case to remove the turn between the warning and its `acts=` (30, say); the case removes the turn's milestones copy once the `idle warning` line is written | No `lease release` stand-in started before the warning's `acts=` time, though the checks after the removal find `D` passed: the warning stands with its `acts=` (R5 of v1.0-T03); the release and `down` come at or after it |
 | I29 | Input 3 hours ago; a live lease; `-IdleWarnSeconds` long enough for the case to act between the warning and its `acts=` (30, say); once the `idle warning` line is written, the case releases every lease by hand (each stored `released`) and leaves it so for at least one check, then adds a new live lease | A second `idle warning` line, written after the new lease, before any `lease release` or `down` stand-in is started, and no `lease release` at the first warning's `acts=`: a check that finds no live lease forgets the warning, so the new lease gets its own warning and its own `W` (R6 of v1.0-T03) |
+| I30 | A junction under `<home>\.claude\projects`, made by the case, pointing at another folder in the case's home; input 3 hours ago; a live lease | `idle failed step=laptop reason=A link was found.`; nothing released or stopped, and no stand-in started (R8 of v1.0-T03) |
 
 **I27, I28 and I29 come from the architect's rulings R4, R5 and R6 of v1.0-T03.** Their plants
 are `ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped,
@@ -2401,6 +2420,11 @@ are `ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped,
 `ki29-warn-outlives-leases`, which keeps the warning through a check that finds no live lease;
 each is one edit to `idle.rs`, and its row is [conformance.md](conformance.md)'s as every case's
 is.
+
+**I30 and two plants come from the architect's ruling R8 of v1.0-T03.** I30's plant is
+`ki31-link-skipped`, which skips a link instead of failing the step. `ki30-acts-without-w`, which
+writes a warning's `acts=` at the deadline without adding `W`, is I3's. Each is one edit to
+`idle.rs`, and its row is [conformance.md](conformance.md)'s.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.
