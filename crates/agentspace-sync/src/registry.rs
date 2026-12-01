@@ -174,7 +174,7 @@ pub(crate) fn set_instance_type(
 
 /// Removes the host `key`'s record's `instance_type`, or sets it, under `hosts.lock`, changing
 /// nothing else in the record (docs/state.md, The instance type; pins P11, P26 and P30). A missing
-/// file starts from the seed document and is written, never from the implied record (pin P31).
+/// file holds no record, so the host has none and nothing is written (D128).
 pub(crate) fn set_instance_type_keyed(
     home: &Path,
     key: &HostKey,

@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..3163ba4 100644
+index 3c76865..8c10950 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -493,8 +493,8 @@ function Invoke-Retirement {
+@@ -510,8 +510,8 @@ function Invoke-Retirement {
        $entriesSame = Test-SameBytes $projectsDisk $projectsOriginal
      }
      if (-not ($hostsBytesOk -and $hostsValid -and $oneFewer -and $noBox -and $othersSame -and $projectsBytesOk -and $projectsValid -and $entryOk -and $entriesSame)) {
@@ -10,6 +10,6 @@ index 908e691..3163ba4 100644
 -      $backProjects = Restore-File $projectsFile $projectsOriginal
 +      $backHosts = $false
 +      $backProjects = $false
-       Write-Output "Check failed (hosts.json as planned: $(Get-YesNo ($hostsBytesOk -and $hostsValid)), one record fewer: $(Get-YesNo $oneFewer), no agentbox record: $(Get-YesNo $noBox), other records unchanged and in order: $(Get-YesNo $othersSame), projects.json as planned: $(Get-YesNo ($projectsBytesOk -and $projectsValid)), swimcoach's entry as meant: $(Get-YesNo $entryOk), other entries unchanged and in order: $(Get-YesNo $entriesSame)). The saved copies were put back: $(Get-YesNo ($backHosts -and $backProjects))."
+       Write-Output "Check failed (hosts.json as planned: $(Get-YesNo ($hostsBytesOk -and $hostsValid)), one record fewer: $(Get-YesNo $oneFewer), no agentbox record: $(Get-YesNo $noBox), other records unchanged and in order: $(Get-YesNo $othersSame), projects.json as planned: $(Get-YesNo ($projectsBytesOk -and $projectsValid)), swimcoach's entry as meant: $(Get-YesNo $entryOk), other entries unchanged and in order: $(Get-YesNo $entriesSame)). The saved copies were put back: $(Get-YesNo ($backHosts -and $backProjects)). $(Get-PutBackWords $adding ($backHosts -and $backProjects))"
        $script:exitCode = 5
        return

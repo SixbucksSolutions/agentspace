@@ -6,6 +6,9 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 #![cfg(windows)]
+// cli.rs and rig.rs each load common/host_given.rs as a module of their own, and this is the one test
+// that uses both; the two copies are the same file and hold no state.
+#![allow(clippy::duplicate_mod)]
 
 #[path = "common/cli.rs"]
 mod cli;
@@ -34,9 +37,10 @@ fn rig_with_a_box() -> Rig {
     rig
 }
 
-/// Asserts the refusal for `args`: the message alone, and the stand-ins never run.
+/// Asserts the refusal for `args`, run exactly as given with no `-Host` added (ruling R4 of
+/// v1.0-T04): the message alone, and the stand-ins never run.
 fn assert_refused(rig: &Rig, args: &[&str], arg: &str) {
-    let out = rig.run(args);
+    let out = rig.run_raw(args);
     rig::assert_fails_with(&out, &cli::gib_not_positive(arg), &format!("{args:?}"));
     assert_eq!(out.err().matches('\n').count(), 1, "{args:?}: one line");
     let calls = rig.calls();
@@ -143,12 +147,12 @@ fn the_refusal_needs_neither_the_home_nor_the_system_folder() {
     let rig = rig_with_a_box();
     for name in ["USERPROFILE", "SystemRoot"] {
         let out = rig
-            .op(&["grow", "-Host", "swimcoach", "-GiB", "0"])
+            .op_raw(&["grow", "-Host", "swimcoach", "-GiB", "0"])
             .env_remove(name)
             .run();
         rig::assert_fails_with(&out, &cli::gib_not_positive("0"), name);
         let out = rig
-            .op(&["grow", "-Host", "swimcoach", "-GiB", "-1"])
+            .op_raw(&["grow", "-Host", "swimcoach", "-GiB", "-1"])
             .env(name, "")
             .run();
         rig::assert_fails_with(&out, &cli::gib_not_positive("-1"), name);
@@ -159,9 +163,9 @@ fn the_refusal_needs_neither_the_home_nor_the_system_folder() {
 #[test]
 fn quiet_does_not_hide_the_refusal() {
     let rig = rig_with_a_box();
-    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "0", "-Quiet"]);
+    let out = rig.run_raw(&["grow", "-Host", "swimcoach", "-GiB", "0", "-Quiet"]);
     rig::assert_fails_with(&out, &cli::gib_not_positive("0"), "-Quiet");
-    let out = rig.run(&["-Quiet", "grow", "-GiB", "-1"]);
+    let out = rig.run_raw(&["-Quiet", "grow", "-GiB", "-1"]);
     rig::assert_fails_with(&out, &cli::gib_not_positive("-1"), "-Quiet first");
     assert!(rig.calls().is_empty());
 }
@@ -211,15 +215,15 @@ fn the_refusal_comes_after_every_other_check_and_before_the_home() {
         ),
     ];
     for (args, message) in cases {
-        let out = rig.run(args);
+        let out = rig.run_raw(args);
         rig::assert_fails_with(&out, message, &format!("{args:?}"));
         assert!(rig.calls().is_empty(), "{args:?}");
     }
     // The form of the value comes first: it is read with the arguments.
-    let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "abc"]);
+    let out = rig.run_raw(&["grow", "-Host", "swimcoach", "-GiB", "abc"]);
     rig::assert_fails_with(&out, &cli::not_a_number("abc"), "a value that is no number");
     // Help wins over the refusal.
-    let out = rig.run(&["grow", "-GiB", "0", "-h"]);
+    let out = rig.run_raw(&["grow", "-GiB", "0", "-h"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(out.out(), cli::help_text("grow"));
     assert_eq!(out.err(), "");

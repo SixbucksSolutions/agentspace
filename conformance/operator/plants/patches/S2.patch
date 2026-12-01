@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..4337b8e 100644
+index 3c76865..afe2cd2 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -438,7 +438,7 @@ function Invoke-Retirement {
+@@ -456,7 +456,7 @@ function Invoke-Retirement {
      if ($records.Count -eq 1) { $from = $item.Start; $to = $item.End + 1 }
      elseif ($boxIndex -lt $records.Count - 1) { $from = $item.Start; $to = $hs.Items[$boxIndex + 1].Start }
      else { $from = $hs.Items[$boxIndex - 1].End + 1; $to = $item.End + 1 }

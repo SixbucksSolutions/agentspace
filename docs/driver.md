@@ -2908,7 +2908,7 @@ build, or depends on a rule that row 1 changes:
   changes by the rule, not only by its seeding, and its new form is Z14's.
 - **C3's first case and C21's `swimcoach` case** have no `hosts.json`, so with pin P2c they are
   unchanged. From v1.0-T04 both change: C3's first case answers `no_capacity`, and C21's
-  `swimcoach` case writes the box's record (D128). Every other case of C1 to C32 either writes no `ready` record, or reaches one only
+  `swimcoach` case plants the box's record in its `hosts.json` (D128). Every other case of C1 to C32 either writes no `ready` record, or reaches one only
   through `get`, `list` or `release`, which v0.09 does not change, or expects an answer that comes
   before the record's type is read (`no_capacity` for a project with no record, `internal` for a
   registry that does not validate).

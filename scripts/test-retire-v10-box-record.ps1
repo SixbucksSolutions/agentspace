@@ -14,7 +14,8 @@
 # agentbox, the old box's, by splicing its bytes out of hosts.json, and adds swimcoach's entry,
 # approving linux/arm64 on 2026-11-30, to projects.json by inserting its bytes, so that swimcoach is
 # an ordinary project. It saves hosts.json.before-box and, when it adds, projects.json.before-box.
-# Exit codes: 0 done, 4 refused with nothing written, 5 a failed read-back with the copies put back.
+# Exit codes: 0 done, 4 refused with nothing written, 5 a failed read-back with the copies put back and kept,
+# and a line that says a rerun needs them removed (ruling R5 of v1.0-T04).
 #
 # A case name that ends in `(plant <id>-<name>)` or `(plants <id>-<name>, ...)` is a case that MUST
 # fail on that plant of the plant table (docs/conformance.md, "v1.0-T04-S01's cases and plants";
@@ -346,8 +347,8 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 try { $r = Invoke-Child $h $scriptPath }
 finally { $heldProv.Dispose() }
 $prov = $clock.Elapsed.TotalSeconds
-Write-Report 'provision-lock-held-exit-4 (plant S9-skip-the-provision-lock-check)' ($r.Code -eq 4) 'the exit code was not 4'
-Write-Report 'provision-lock-held-writes-nothing (plant S9-skip-the-provision-lock-check)' ((Test-SameBytes $beforeHosts (Get-Bytes $h 'hosts.json')) -and (Test-SameBytes $beforeProjects (Get-Bytes $h 'projects.json')) -and (-not (Test-Path -LiteralPath (Get-StatePath $h $hostsCopy))) -and (-not (Test-Path -LiteralPath (Get-StatePath $h $projectsCopy)))) 'a file changed or a copy was made'
+Write-Report 'provision-lock-held-exit-4 (plant S9-skip-provision-lock)' ($r.Code -eq 4) 'the exit code was not 4'
+Write-Report 'provision-lock-held-writes-nothing (plant S9-skip-provision-lock)' ((Test-SameBytes $beforeHosts (Get-Bytes $h 'hosts.json')) -and (Test-SameBytes $beforeProjects (Get-Bytes $h 'projects.json')) -and (-not (Test-Path -LiteralPath (Get-StatePath $h $hostsCopy))) -and (-not (Test-Path -LiteralPath (Get-StatePath $h $projectsCopy)))) 'a file changed or a copy was made'
 Write-Report 'provision-lock-held-does-not-wait' ($prov -lt 25) 'the run waited for the provision lock'
 # A provision.lock that exists and is free is no refusal: the run is done, and the lock file is left as it was.
 $h = New-PlantedHome 'provision-lock-free' (Join-Registry @($box, $arm)) (Join-Projects @($pa))
@@ -371,26 +372,67 @@ Write-Report 'no-other-folder-is-made' ((@(Get-ChildItem -Force -Name -LiteralPa
 
 # --- A read-back that fails, planted in a copy of the script: both files are put back byte for byte ---------------------
 # The plant makes the script write one byte more than it planned to hosts.json; the read-back MUST see it.
-$plantedScript = Join-Path $workRoot 'planted-readback.ps1'
 $src = if (Test-Path -LiteralPath $scriptPath) { [IO.File]::ReadAllText($scriptPath) } else { '' }
 $needle = '$plantReadBack = $false #READBACK-PLANT'
 $hasNeedle = $src.Contains($needle)
 # Ruling R3 (a) of v1.0-T04: the shipped script holds the marker as an inert literal, once, byte for byte, and never
-# set to true. The plant below flips a copy in the work folder and never the file Terry runs.
+# set to true. The plant below flips a copy in the case's throwaway home and never the file Terry runs.
 Write-Report 'shipped-script-holds-the-readback-marker-inert' (([regex]::Matches($src, '(?m)^\s*' + [regex]::Escape($needle) + '\s*$').Count -eq 1) -and ([regex]::Matches($src, '(?m)^\s*\$plantReadBack = \$true').Count -eq 0)) 'the script does not hold the assignment on one line of its own, set to false, or holds a line that sets it to true'
 $h = New-PlantedHome 'readback-failure' (Join-Registry @($box, $arm, $amd)) (Join-Projects @($pa))
+$plantedScript = Join-Path $h 'planted-readback.ps1'
 $beforeHosts = Get-Bytes $h 'hosts.json'
 $beforeProjects = Get-Bytes $h 'projects.json'
+# Ruling R5 of v1.0-T04: the saved copies are kept as the evidence after a failed read-back, and the exit-5 output is
+# ONE line that says, in fixed words, which copies the files were put back to and that a rerun needs them removed.
+$checksLine = 'Check failed (hosts.json as planned: no, one record fewer: yes, no agentbox record: yes, other records unchanged and in order: yes, projects.json as planned: yes, swimcoach''s entry as meant: yes, other entries unchanged and in order: yes). The saved copies were put back: yes.'
+$wantAdded = "$checksLine Both files were put back to the saved copies, hosts.json.before-box and projects.json.before-box. Those two copies are kept, and a rerun is refused until both are removed."
+$wantPresent = "$checksLine Both files were put back: hosts.json to the saved copy, hosts.json.before-box, and projects.json, which the run did not change, to its own bytes. That copy is kept, and a rerun is refused until it is removed."
+function Test-OneLine([string]$Output, [string]$Want) {
+  $lines = @($Output -split "`r?`n" | Where-Object { $_ -ne '' })
+  ($lines.Count -eq 1) -and ($lines[0] -ceq $Want)
+}
 if (-not $hasNeedle) {
-  foreach ($n in @('exit-5', 'puts-both-files-back (plant S6-no-restore)', 'says-the-copies-were-put-back (plant S6-no-restore)')) { Write-Report "readback-failure-$n" $false 'the script has no marker line the test can use to plant a failed read-back' }
+  foreach ($n in @('exit-5', 'puts-both-files-back (plant S6-no-restore)', 'says-the-copies-were-put-back (plant S6-no-restore)', 'keeps-both-saved-copies', 'output-is-the-fixed-line (plants S3-skip-the-add, S6-no-restore)', 'swimcoach-listed-exit-5', 'swimcoach-listed-keeps-the-hosts-copy-alone', 'swimcoach-listed-output-is-the-fixed-line (plants S4-add-when-present, S6-no-restore)')) { Write-Report "readback-failure-$n" $false 'the script has no marker line the test can use to plant a failed read-back' }
 }
 else {
-  [void](New-Item -ItemType Directory -Force -Path $workRoot)
   [IO.File]::WriteAllText($plantedScript, $src.Replace($needle, '$plantReadBack = $true #READBACK-PLANT'), $utf8)
   $r = Invoke-Child $h $plantedScript
   Write-Report 'readback-failure-exit-5' ($r.Code -eq 5) 'the exit code was not 5'
   Write-Report 'readback-failure-puts-both-files-back (plant S6-no-restore)' ((Test-SameBytes $beforeHosts (Get-Bytes $h 'hosts.json')) -and (Test-SameBytes $beforeProjects (Get-Bytes $h 'projects.json'))) 'hosts.json or projects.json is not the original after the failed read-back'
   Write-Report 'readback-failure-says-the-copies-were-put-back (plant S6-no-restore)' ($r.Output -cmatch 'The saved copies were put back: yes') 'the output does not say the saved copies were put back'
+  Write-Report 'readback-failure-keeps-both-saved-copies' ((Test-SameBytes $beforeHosts (Get-Bytes $h $hostsCopy)) -and (Test-SameBytes $beforeProjects (Get-Bytes $h $projectsCopy))) 'a saved copy is missing or is not the original after the failed read-back'
+  Write-Report 'readback-failure-output-is-the-fixed-line (plants S3-skip-the-add, S6-no-restore)' (Test-OneLine $r.Output $wantAdded) 'the output is not the one Check failed line that names both saved copies and says a rerun needs them removed'
+
+  # The same with swimcoach already listed: projects.json had no change and no copy, and the words say so.
+  $h = New-PlantedHome 'readback-failure-swimcoach-listed' (Join-Registry @($arm, $box)) (Join-Projects @($pa, $swimArm))
+  $plantedListed = Join-Path $h 'planted-readback.ps1'
+  [IO.File]::WriteAllText($plantedListed, $src.Replace($needle, '$plantReadBack = $true #READBACK-PLANT'), $utf8)
+  $beforeHosts = Get-Bytes $h 'hosts.json'
+  $r = Invoke-Child $h $plantedListed
+  Write-Report 'readback-failure-swimcoach-listed-exit-5' ($r.Code -eq 5) 'the exit code was not 5'
+  Write-Report 'readback-failure-swimcoach-listed-keeps-the-hosts-copy-alone' ((Test-SameBytes $beforeHosts (Get-Bytes $h $hostsCopy)) -and -not (Test-Path -LiteralPath (Get-StatePath $h $projectsCopy))) 'hosts.json.before-box is missing or differs, or projects.json.before-box was made'
+  Write-Report 'readback-failure-swimcoach-listed-output-is-the-fixed-line (plants S4-add-when-present, S6-no-restore)' (Test-OneLine $r.Output $wantPresent) 'the output is not the one Check failed line that names the hosts copy alone and says a rerun needs it removed'
+}
+
+# --- A temporary file that cannot be written, before any rename: a refusal, exit 4, nothing written ----------------------
+# Planted in a copy of the script in the case's throwaway home: the first write of a <name>.<hex>.tmp fails, which is
+# before the run has renamed anything over a file, so it MUST be refused as nothing written (exit 4, not 5), with no
+# saved copy and no temporary file left.
+$tempNeedle = "  Write-NewFile `$temp `$Bytes`n"
+$srcLf = $src.Replace("`r`n", "`n")
+$h = New-PlantedHome 'temp-write-fails' (Join-Registry @($box, $arm, $amd)) (Join-Projects @($pa))
+$beforeHosts = Get-Bytes $h 'hosts.json'
+$beforeProjects = Get-Bytes $h 'projects.json'
+if (([regex]::Matches($srcLf, [regex]::Escape($tempNeedle))).Count -ne 1) {
+  foreach ($n in @('exit-4', 'says-refused-and-nothing-written', 'writes-nothing')) { Write-Report "temp-write-fails-$n" $false 'the script has no one line that writes the temporary file, for the test to plant a failure in' }
+}
+else {
+  $tempPlanted = Join-Path $h 'planted-temp-write.ps1'
+  [IO.File]::WriteAllText($tempPlanted, $srcLf.Replace($tempNeedle, "  throw [IO.IOException]::new('planted')`n"), $utf8)
+  $r = Invoke-Child $h $tempPlanted
+  Write-Report 'temp-write-fails-exit-4' ($r.Code -eq 4) 'the exit code was not 4'
+  Write-Report 'temp-write-fails-says-refused-and-nothing-written' ($r.Output -cmatch '(?m)^Refused: [^\r\n]+\. Nothing written\.\s*$') 'the output has no Refused line that ends Nothing written'
+  Write-Report 'temp-write-fails-writes-nothing' ((Test-SameBytes $beforeHosts (Get-Bytes $h 'hosts.json')) -and (Test-SameBytes $beforeProjects (Get-Bytes $h 'projects.json')) -and (Test-Names $h @('hosts.json', 'projects.json'))) 'a file changed, or a saved copy or a temporary file was left'
 }
 
 # --- Nothing a run prints holds a planted value, a path or the user's name -----------------------------------------------

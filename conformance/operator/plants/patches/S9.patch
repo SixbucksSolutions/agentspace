@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..67f9f29 100644
+index 3c76865..fd24306 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -408,7 +408,7 @@ function Invoke-Retirement {
+@@ -426,7 +426,7 @@ function Invoke-Retirement {
      if ($why -ne '') { Write-Refusal $why; return }
  
      # Check 6: swimcoach's provision.lock, tried once, with no sharing; a missing one is not held, and is not made.

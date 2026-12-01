@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..a63fb00 100644
+index 3c76865..5dea321 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -428,7 +428,7 @@ function Invoke-Retirement {
+@@ -446,7 +446,7 @@ function Invoke-Retirement {
      $entries = @($list.Entries)
      $present = @($entries | Where-Object { $_.Name -ceq $boxProject })
      if ($present.Count -eq 1 -and -not $present[0].Arm) { Write-Refusal 'projects.json has a swimcoach entry that does not approve linux/arm64'; return }

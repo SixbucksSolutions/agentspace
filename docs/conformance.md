@@ -3778,9 +3778,10 @@ not leftovers.
 - **A case name that ends in `(plant <id>-<name>)` is a case that MUST fail on that plant**, and a
   plant's verdict is `scripts\plant-verdict.ps1`'s: every tagged case fails and no tagged case passes. A
   case with no tag proves no plant. The plants are
-  [`conformance/operator/plants`](../conformance/operator/plants/README.md): one exact edit each,
-  made by `make-plants.ps1` and applied to a `git archive` of the head, never to a worktree. A crate test
-  is read by its name from the masked `cargo test` output.
+  [`conformance/operator/plants`](../conformance/operator/plants/README.md): one fault in one file
+  each, made by one exact edit (R9b by two, in its one file), made by `make-plants.ps1` and applied to
+  a `git archive` of the head, never to a worktree. A crate test is read by its name from the masked
+  `cargo test` output.
 - **`[control]` proves nothing.** The table below was checked rule by rule against the code: for each
   rule, the line its plant breaks is named, and a case is listed against it only when its run passes
   through that line.
@@ -3800,7 +3801,7 @@ not leftovers.
 | `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-host-commands-line.ps1` | The new usage lines and help texts, byte for byte from `crates/agentspace-operator/src/help_text.rs`; the accepted lines are given `-Host swimcoach`, and the system-folder cases are given a host | |
 | `conformance/lease-cli/test-unmet-host-alias-bytes.ps1` (C3), `test-unmet-lease-platform-place.ps1` (M14), `test-unmet-no-capacity.ps1`, `test-unmet-sizes-pending.ps1` (Z15 to Z17) | No hosts.json is `no_capacity` for swimcoach at every size; a listed project over no registry is `pending` and writes its own record alone; swimcoach listed writes the stack `agentspace-host-swimcoach`; the legacy record gives the box's alias bytes and swimcoach's ordinary record gives `HostKeyAlias agentspace-host.swimcoach`; an agentbox record of another project fails the lookup | R2b, R2c, R3, R4, R11 |
 | `conformance/keeper/test-unmet-hosts-pass.ps1` (H2, H2b to H2e, H12), `test-unmet-hosts-watch.ps1` (H15), `test-unmet-platform-holders.ps1` | No registry holds nothing for any lease; the legacy record's holder is `board-holder.json`; swimcoach's ordinary record's is `board-holder.swimcoach.json`, its log `board-holder-ssh.swimcoach.log` and its line `host=swimcoach`; an agentbox record of another platform is not valid | R2b, R3, R10 |
-| `scripts\test-retire-v10-box-record.ps1` (new) | One case for each outcome of pin P7 and ruling R3: the record first, in the middle, last and alone; bytes kept (BOM, CRLF, indentation); the list with entries, empty, with whitespace and with swimcoach already there (the one-line output); every refusal; the 30 s `hosts.lock` wait; the `provision.lock` held and free; `.ssh` untouched; the read-back plant in a copy and the restore; the shipped script's marker inert; the output holding no planted value or path. It runs the script as a child in a throwaway home under `target\writer\homes` and refuses a home equal to the starting profile before any child starts | S1 to S9 |
+| `scripts\test-retire-v10-box-record.ps1` (new) | One case for each outcome of pin P7 and ruling R3: the record first, in the middle, last and alone; bytes kept (BOM, CRLF, indentation); the list with entries, empty, with whitespace and with swimcoach already there (the one-line output); every refusal; the 30 s `hosts.lock` wait; the `provision.lock` held and free; `.ssh` untouched; the read-back plant in a copy, the restore, the saved copies kept, and the exit-5 line that names the copies the files were put back to and says a rerun needs them removed (ruling R5), with swimcoach's entry added and already there; the shipped script's marker inert; the output holding no planted value or path. It runs the script as a child in a throwaway home under `target\writer\homes` and refuses a home equal to the starting profile before any child starts | S1 to S9 |
 
 The crate tests the story adds or changes are in the same plants' names: `host_required.rs` of the
 operator crate (`r1_*`, `r1b_*`, `r3_*`); the hosts crate's `read_registry.rs`, `placement.rs`,
@@ -3825,16 +3826,16 @@ The plants, with the line each breaks and the cases that pass through it:
 | R7 | The template's `HostName` has a default | `infra/agentspace.yaml` | The sync crate's `host_name_has_no_default_and_its_block_is_the_one_the_pins_give` and `embedded.rs` |
 | R8 | A create passes no `HostName` | `deploy.rs`, the box's create | U4's and W9's create cases; the sync crate's exact create call |
 | R9a | A ProxyCommand with no argument reaches a host with no legacy record | `ssh-proxy/src/host.rs`, no argument | The R9a case of `test-unmet-host-proxy-lookup.ps1`; the ssh-proxy crate's no-argument tests |
-| R9b | An alias no lease has reaches the box | `ssh-proxy/src/host.rs`, the lease lookup | The R9b cases of `test-unmet-host-proxy-lookup.ps1` and `test-unmet-proxy-not-ready.ps1` |
+| R9b | An alias no lease has reaches the box | `ssh-proxy/src/host.rs`, two lines, which the plant edits together because either alone leaves the alias refused: `lease_key`'s `None => Err(no_lease_refusal(alias))`, for a lease state file with no record of the alias or no file at all (the plant passes the alias on as no lease, `Ok(None)`), and `choose`'s `let Some(key) = lease else { return Err(no_lease_refusal(alias)) }` (the plant sends no lease to the box, `the_box(hosts).ok_or_else(..)`) | The R9b cases of `test-unmet-host-proxy-lookup.ps1` and `test-unmet-proxy-not-ready.ps1`, each run with the legacy record ready in its registry, so that the plant reaches it; the ssh-proxy crate's tests that fail on it, 13: `host::tests::a_missing_file_is_not_tried_again_and_is_refused`, `host::tests::a_lease_alias_with_no_record_or_no_file_is_refused`, `host::tests::the_lease_alias_is_matched_exactly_and_case_sensitively`, `tests::a_lease_that_is_not_ready_is_refused_before_the_registry_is_read`, `an_alias_that_is_no_records_alias_and_a_missing_file_are_refused`, `a_failure_that_is_not_a_sharing_violation_gets_no_retry`, `a_lease_alias_is_matched_exactly_and_case_sensitively`, `a_lease_alias_with_no_record_is_refused_and_reaches_no_host`, `a_lease_alias_with_no_record_pushes_nothing_since_it_reaches_no_host`, `a_leases_alias_that_is_not_stored_ready_is_found_by_its_built_alias_and_refused`, `good_aliases_pass_the_alias_check_and_are_refused_as_no_lease_has_them`, `agentspace_state_dir_moves_the_lease_state_file_and_nothing_else`, `no_argument_reaches_the_legacy_box_whatever_the_leases_and_agentspace_is_no_lease_alias` |
 | R9c | A lease whose host is not ready reaches the box | `ssh-proxy/src/host.rs`, the host of a ready lease | The R9c cases of `test-unmet-host-proxy-lookup.ps1` and `test-unmet-platform-proxy.ps1` |
 | R10 | swimcoach's key is the box with no legacy record | `keeper/src/hosts.rs`, `is_box_key` | The keeper's H2c; the keeper crate's `an_ordinary_swimcoach_host_is_named_for_its_project_like_any_other` |
 | R11 | A lease alias for swimcoach's ordinary record has the box's lines | `driver-ec2/src/host.rs`, `host_lines` | The lease CLI's C3 third case; the driver's `a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing` |
 | S1 | No check for a second run | The script's check of its copies | The second-run and the two copy-exists cases |
 | S2, S2b | The registry or the list is rewritten compact instead of spliced | The script's writes | The bytes-kept cases |
-| S3 | The add is skipped | The script's add | The add cases |
-| S4 | The add is made when the entry is there | The script's present check | The already-listed cases |
+| S3 | The add is skipped | The script's add | The add cases; the read-back case's exit-5 line |
+| S4 | The add is made when the entry is there | The script's present check | The already-listed cases; the already-listed read-back case's exit-5 line |
 | S5 | The script touches `~/.ssh` | The script's writes | The `.ssh` case |
-| S6 | No restore after a failed read-back | The script's restore | The read-back cases |
+| S6 | No restore after a failed read-back | The script's restore | The read-back cases, the two exit-5 lines included |
 | S7 | A missing `projects.json` is made | The script's check 2 | The missing-list case |
 | S8 | The output names a project | The script's output | The output case |
 | S9 | The check of `provision.lock` is skipped | The script's check 6 | The held-`provision.lock` cases |
@@ -3844,10 +3845,33 @@ The plants, with the line each breaks and the cases that pass through it:
   (the lock's file is made by the first hold and never deleted), and the keeper's rotation of
   `board-holder-ssh.swimcoach.log` as a host's log, since the registry is not read when logs are
   rotated, shown by `each_hosts_holder_log_over_one_mib_is_rotated_after_the_boxs`.
-- **The legacy fixtures that stay on purpose** are the hosts crate's legacy cases, the ssh-proxy's
-  `registry()`, the keeper's `Harness` and `Bin`, the operator rig's `Rig::new`, the proxy conformance
-  files' box record, and the leak lists that name `agentbox` as backend text. A later story removes the
-  legacy code and these with it.
+- **The legacy fixtures that stay on purpose** are these, each a case of the legacy record's behavior
+  (a record of swimcoach's whose stack is `agentbox`, or a step of the box's own deploy), and a later
+  story removes the legacy code and these with it:
+  - Crates this story changed: the hosts crate's legacy cases, the ssh-proxy's `registry()`, the
+    keeper's `Harness` and `Bin`, and the operator rig's `Rig::new`.
+  - Crate tests this story left untouched: the sync crate's `tests/box_targets.rs`, `tests/deploy.rs`,
+    `tests/host_deploy_sized.rs`, `tests/host_sync_all.rs`, `tests/patch_wait_hosts.rs`,
+    `tests/platform_sync.rs`, `tests/provision_resize.rs`, `tests/provision_success.rs`,
+    `tests/platformcalls/mod.rs`'s `BOX_RECORD` and `tests/common/hosts.rs`'s box writer; the
+    operator's `tests/all_hosts.rs` (`BOX_LINE`) and `tests/platform_status_all.rs`; the ssh-proxy's
+    `tests/caller_stderr.rs`; and the box crate's `tests/messages.rs`.
+  - Conformance files this story left untouched: the operator's `host-commands-common.ps1`
+    (`New-HostRecord`'s and `New-StackDoc`'s default stack), `host-provision-common.ps1`
+    (`Get-HpHostsText`'s box record), `host-proxy-common.ps1` (`New-HpHostRecord`'s swimcoach
+    stack), `platform-common.ps1` (`Get-PfStack`), `test-unmet-host-bootstrap-sync-all.ps1`,
+    `test-unmet-host-provision.ps1`, `test-unmet-host-provision-place.ps1`,
+    `test-unmet-host-provision-size.ps1`, `test-unmet-host-provision-success.ps1` and
+    `test-unmet-windows-hosts.ps1`; and the lease CLI's `provision-standin.ps1` (`PvBoxRecord`),
+    `test-plan-sized-for.ps1` and `test-plan-sizes.ps1` (`PlBox`), `test-unmet-sizes-place.ps1`
+    (`SpBox`), `test-plan-turn-ttl.ps1`, `test-stable-alias-lease-commands.ps1` and
+    `test-unmet-pending-due-after-success.ps1`.
+  - The proxy conformance files' box record, and the leak lists that name `agentbox` as backend text
+    (`test-unmet-proxy-connect-time.ps1`, `test-unmet-windows-proxy.ps1` among them).
+
+  The sync crate's `tests/fixtures/template-5d88698.yaml` is not a legacy fixture: it is a historical
+  baseline, kept (pin P1), and `platform_sync_commands.rs`'s check that no call names `agentbox` is a
+  case of the rule, not a fixture.
 
 ## The gaps
 

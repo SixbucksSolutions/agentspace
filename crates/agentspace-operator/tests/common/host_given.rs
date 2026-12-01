@@ -1,15 +1,26 @@
-//! `-Host swimcoach` added to a command line that names a command needing a host and gives none
-//! (D128, the last command-line check). RFC 2119 keywords, and the capitals are load-bearing.
+//! `-Host swimcoach` added to a command line that names a command and no host (D128, the last
+//! command-line check). RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! The cases that show a line is accepted, whatever its command then does, use it, because a line
-//! with no host is refused after every other command-line check, which the cases of
-//! `host_required.rs` show on their own. It leaves a line alone that names `-Host`, `-All`,
-//! `-Platform` (check 4a refuses `-Platform` with no `-Host` first, and a case that shows that is
-//! left to it) or a help flag, and a line whose command is `ca`, `guard`, `provision` or `retire`
-//! (check 4 refuses the last two with no `-Host` first) or none.
+//! **What it does, exactly.** It appends the two words `-Host swimcoach` to the end of the line when
+//! all three of these hold, and returns the line unchanged otherwise:
+//! - The line's command word, its first word that does not start with `-` once the value after each
+//!   of `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform` and `-Confirm` (in any case) is
+//!   skipped, is there and is not `ca`, `guard`, `provision` or `retire` (in any case). A word that is
+//!   no command at all counts as a command here.
+//! - No word of the line is `-Host`, `-All`, `-Platform`, `-h`, `--help` or `-?` (in any case).
+//! - The line's last word is not one of the six valued parameters above, which would take the added
+//!   `-Host` as its value.
+//!
+//! **Who uses it (ruling R4 of v1.0-T04).** `Rig::op` and `Rig::run` (rig.rs) and `host_given`
+//! (cli.rs) apply it, for the cases that show a line is accepted, whatever its command then does:
+//! a line with no host is refused after every other command-line check, which the cases of
+//! `host_required.rs` show on their own. **A case that tests a refusal MUST NOT apply it**: it uses
+//! `Rig::op_raw` or `Rig::run_raw`, or cli.rs's `run` and `assert_failure`, which run the line as
+//! given.
 #![allow(dead_code)]
 
-/// The line with `-Host swimcoach` at its end when the rule above applies, else as it was.
+/// The line with `-Host swimcoach` at its end when the three conditions above hold, else as it
+/// was.
 pub fn host_given_words(words: Vec<String>) -> Vec<String> {
     let valued = [
         "-GiB",

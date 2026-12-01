@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..b581112 100644
+index 3c76865..1c1f5f9 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -501,7 +501,7 @@ function Invoke-Retirement {
+@@ -518,7 +518,7 @@ function Invoke-Retirement {
      }
      $hostPart = "Done. Host records before: $($records.Count). Host records after: $($afterRecords.Count). The agentbox record was removed: yes."
      if ($adding) {

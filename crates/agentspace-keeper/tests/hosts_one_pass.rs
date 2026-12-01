@@ -967,44 +967,40 @@ fn a_hosts_log_is_rotated_even_when_the_registry_cannot_be_read() {
 /// else written to the state folder but the log.
 #[test]
 fn an_upgraded_keeper_keeps_the_box_holder_v006_recorded_and_writes_nothing_to_it() {
-    for registry in [true] {
-        let w = World::new();
-        if registry {
-            w.registry(&[]);
-        }
-        let s = sw(1, FAR);
-        w.set_leases(std::slice::from_ref(&s));
-        w.adopt(None, 4242, &s, None);
-        let bytes = w.record_bytes(None).unwrap();
-        assert_eq!(
-            String::from_utf8(bytes.clone()).unwrap(),
-            World::record_text(4242, &s),
-            "The fixture is v0.06's form"
-        );
-        let modified = std::fs::metadata(w.record_path(None))
+    let w = World::new();
+    w.registry(&[]);
+    let s = sw(1, FAR);
+    w.set_leases(std::slice::from_ref(&s));
+    w.adopt(None, 4242, &s, None);
+    let bytes = w.record_bytes(None).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes.clone()).unwrap(),
+        World::record_text(4242, &s),
+        "The fixture is v0.06's form"
+    );
+    let modified = std::fs::metadata(w.record_path(None))
+        .and_then(|m| m.modified())
+        .unwrap();
+    let ran = w.pass();
+    assert_eq!(ran.exit, 0);
+    assert_lines(&w, &ran, vec![kept(0, BOX, &s, 4242)]);
+    assert_eq!(w.count_prefix("start:"), 0);
+    assert!(w.stops().is_empty());
+    assert_eq!(w.record_bytes(None), Some(bytes));
+    assert_eq!(
+        std::fs::metadata(w.record_path(None))
             .and_then(|m| m.modified())
-            .unwrap();
-        let ran = w.pass();
-        assert_eq!(ran.exit, 0, "registry present: {registry}");
-        assert_lines(&w, &ran, vec![kept(0, BOX, &s, 4242)]);
-        assert_eq!(w.count_prefix("start:"), 0);
-        assert!(w.stops().is_empty());
-        assert_eq!(w.record_bytes(None), Some(bytes));
-        assert_eq!(
-            std::fs::metadata(w.record_path(None))
-                .and_then(|m| m.modified())
-                .unwrap(),
-            modified
-        );
-        assert_eq!(
-            w.state_names(),
-            vec![
-                "board-holder.json".to_string(),
-                "board-holder.log".to_string(),
-                "leases.json".to_string()
-            ]
-        );
-    }
+            .unwrap(),
+        modified
+    );
+    assert_eq!(
+        w.state_names(),
+        vec![
+            "board-holder.json".to_string(),
+            "board-holder.log".to_string(),
+            "leases.json".to_string()
+        ]
+    );
 }
 
 /// An upgraded keeper reads v0.06's record with v0.06's rules: a record whose `lease_id` is in

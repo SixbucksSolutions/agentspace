@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..4be842b 100644
+index 3c76865..fa130c3 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -450,7 +450,7 @@ function Invoke-Retirement {
+@@ -468,7 +468,7 @@ function Invoke-Retirement {
        if ($ps.Open -lt 0 -or $ps.Items.Count -ne $entries.Count) { Write-Refusal 'projects.json could not be read as its entries'; return }
        if ($entries.Count -eq 0) { $at = $ps.Open + 1; $insert = $entryText }
        else { $at = $ps.Items[$entries.Count - 1].End + 1; $insert = ',' + $entryText }

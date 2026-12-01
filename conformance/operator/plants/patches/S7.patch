@@ -1,8 +1,8 @@
 diff --git a/scripts/retire-v10-box-record.ps1 b/scripts/retire-v10-box-record.ps1
-index 908e691..25913dc 100644
+index 3c76865..2ff505f 100644
 --- a/scripts/retire-v10-box-record.ps1
 +++ b/scripts/retire-v10-box-record.ps1
-@@ -380,7 +380,7 @@ function Write-Refusal([string]$Why) {
+@@ -398,7 +398,7 @@ function Write-Refusal([string]$Why) {
  # Checks 1 to 4, made before the lock and again once it is held. Returns the reason, or ''.
  function Test-Files {
    if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'hosts.json is missing or is not a file' }

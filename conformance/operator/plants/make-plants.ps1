@@ -8,21 +8,23 @@
 # Usage: pwsh -NoProfile -File conformance\operator\plants\make-plants.ps1 -Out <folder>
 #          [-Ref <commit>] [-FromWorktree] [-Plants R1,R3,S2]
 #   -Out           A folder outside every worktree and outside %TEMP%. Each plant's file is extracted to
-#                  <Out>\planted-<id>\<path>, the plant's one edit is made in it, and its patch is
+#                  <Out>\planted-<id>\<path>, the plant's edits are made in it, and its patch is
 #                  written to <Out>\patches\<id>.patch.
 #   -Ref           The commit whose tree is planted; HEAD by default.
 #   -FromWorktree  Read each plant's file from the checkout's working tree instead of a commit, for the
 #                  writer's own check before the work is committed. Nothing in the checkout is written.
 #   -Plants        The plants to make; all of them by default.
 #
-# Each plant is one exact edit: its text MUST be found exactly once in its file, and the file MUST
-# change, or the script stops (a plant that changes nothing would read as a pass). It prints one line per
-# plant, naming it and its file relative to the tree, and no other path.
+# Each plant is one fault in one file, made by one exact edit, or by the few its Edits list when the
+# behavior it restores lived in more than one place of that file (R9b): each edit's text MUST be found
+# exactly once in its file, and each MUST change it, or the script stops (a plant that changes nothing
+# would read as a pass). It prints one line per plant, naming it and its file relative to the tree, and
+# no other path.
 param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Ref = 'HEAD',
   [switch]$FromWorktree,
-  [string[]]$Plants = @('R1', 'R1b', 'R2', 'R2b', 'R2c', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9a', 'R9b', 'R9c', 'R10', 'R11', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9')
+  [string[]]$Plants = @('R1', 'R1b', 'R2', 'R2b', 'R2c', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9a', 'R9b', 'R9c', 'R10', 'R11', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -58,8 +60,12 @@ $defs = [ordered]@{
   R8  = @{ File = 'crates/agentspace-sync/src/deploy.rs'; Old = "    if creating {`n        overrides.push(format!(`"HostName={stack}`"));`n    }"; New = "    if false && creating {`n        overrides.push(format!(`"HostName={stack}`"));`n    }" }
   # R9a: no argument and no legacy record reaches a host again, the first record.
   R9a = @{ File = $proxy; Old = "        return the_box(hosts).ok_or_else(|| refusal(NO_ALIAS_REFUSAL.to_string()));`n    };`n    if let Some(rest)"; New = "        return the_box(hosts)`n            .or_else(|| hosts.hosts.first())`n            .ok_or_else(|| refusal(NO_ALIAS_REFUSAL.to_string()));`n    };`n    if let Some(rest)" }
-  # R9b: an alias no lease has reaches the box again.
-  R9b = @{ File = $proxy; Old = "        return Err(no_lease_refusal(alias));`n    };`n    match target_for_keyed"; New = "        return the_box(hosts).ok_or_else(|| no_lease_refusal(alias));`n    };`n    match target_for_keyed" }
+  # R9b: an alias no lease has reaches the box again. The old behavior lived in two places of the one
+  # file, so the plant makes two edits there: lease_key passes the alias on as no lease instead of
+  # refusing it, and choose sends no lease to the box instead of refusing it.
+  R9b = @{ File = $proxy; Edits = @(
+      @{ Old = "            None => Err(no_lease_refusal(alias)),`n        },`n        Err(why) => {"; New = "            None => Ok(None),`n        },`n        Err(why) => {" },
+      @{ Old = "        return Err(no_lease_refusal(alias));`n    };`n    match target_for_keyed"; New = "        return the_box(hosts).ok_or_else(|| no_lease_refusal(alias));`n    };`n    match target_for_keyed" }) }
   # R9c: a lease whose host is not ready reaches the box again.
   R9c = @{ File = $proxy; Old = "        None => Err(no_ready_host_refusal(alias)),"; New = "        None => the_box(hosts).ok_or_else(|| no_ready_host_refusal(alias))," }
   # R10: swimcoach's key is the box in a pass whose registry holds no legacy record.
@@ -90,10 +96,15 @@ foreach ($pl in @($Plants | ForEach-Object { $_ -split ',' })) {
     [IO.File]::WriteAllText($path, ($raw -join "`n") + "`n", $utf8)
   }
   $before = [IO.File]::ReadAllText($path, $utf8) -replace "`r`n", "`n"
-  $count = ([regex]::Matches($before, [regex]::Escape($d.Old))).Count
-  if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
-  $after = $before.Replace($d.Old, $d.New)
-  if ($after -ceq $before) { throw "$pl`: the file did not change." }
+  $edits = if ($d.Edits) { @($d.Edits) } else { @(@{ Old = $d.Old; New = $d.New }) }
+  $after = $before
+  foreach ($e in $edits) {
+    $count = ([regex]::Matches($after, [regex]::Escape($e.Old))).Count
+    if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
+    $changed = $after.Replace($e.Old, $e.New)
+    if ($changed -ceq $after) { throw "$pl`: the file did not change." }
+    $after = $changed
+  }
   $orig = Join-Path $Out "original-$pl"
   [IO.File]::WriteAllText($orig, $before, $utf8)
   [IO.File]::WriteAllText($path, $after, $utf8)

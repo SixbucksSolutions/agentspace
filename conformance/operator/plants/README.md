@@ -12,15 +12,18 @@ plant table, rule by rule, with the cases that hold each plant, is in
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: it is
   applied to a `git archive` of the head extracted outside every worktree, and built with a
   `CARGO_TARGET_DIR` of its own.
-- **`patches\<id>.patch` are the plants, each one edit to one file**, as a diff relative to the tree's
-  root. They apply to the head the story was committed at, and to a later commit only while the edited
-  lines are unchanged there.
+- **`patches\<id>.patch` are the plants, each one fault in one file**, as a diff relative to the tree's
+  root. A plant is one edit, except R9b, which is two edits to the one file: the fall back to the box
+  that it restores lived in two places of `agentspace-ssh-proxy/src/host.rs`, `lease_key`'s refusal of
+  an alias no lease has and `choose`'s branch for no lease, and either edit alone leaves the alias
+  refused. They apply to the head the story was committed at, and to a later commit only while the
+  edited lines are unchanged there.
 - **`make-plants.ps1` rebuilds them** against any commit:
   `pwsh -NoProfile -File conformance\operator\plants\make-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants R1,S2]`.
-  It reads each plant's file from the commit (`git show`), makes the plant's exact edit in a copy under
-  `<folder>\planted-<id>`, stops if the text is not found exactly once or the file does not change, and
-  writes the patch to `<folder>\patches`. A run that stops on a plant means the code moved, and the plant
-  MUST be rewritten for it before its cases' tags are believed.
+  It reads each plant's file from the commit (`git show`), makes the plant's exact edits in a copy under
+  `<folder>\planted-<id>`, stops if an edit's text is not found exactly once or the edit does not change
+  the file, and writes the patch to `<folder>\patches`. A run that stops on a plant means the code
+  moved, and the plant MUST be rewritten for it before its cases' tags are believed.
 - **How a plant is run:** extract the head with `git archive`, apply the patch with `git apply`, build
   and run the cases its table row names, and read the verdict from the run's masked output with
   `scripts\plant-verdict.ps1 -Output <masked file> -Plant <id>`: every tagged case fails and none
@@ -43,8 +46,8 @@ plant table, rule by rule, with the cases that hold each plant, is in
 | R7 | `infra/agentspace.yaml` | The template's `HostName` has the default `agentbox` again |
 | R8 | `agentspace-sync/src/deploy.rs` | A stack the box's deploy creates is passed no `HostName` |
 | R9a | `agentspace-ssh-proxy/src/host.rs` | No argument, with no legacy record, reaches a host |
-| R9b | `agentspace-ssh-proxy/src/host.rs` | An alias no lease has reaches the box |
+| R9b | `agentspace-ssh-proxy/src/host.rs` | An alias no lease has reaches the box: `lease_key` passes it on as no lease, and `choose` sends no lease to the box |
 | R9c | `agentspace-ssh-proxy/src/host.rs` | A lease whose host is not ready reaches the box |
 | R10 | `agentspace-keeper/src/hosts.rs` | swimcoach's key is the box in a pass whose registry holds no legacy record |
 | R11 | `agentspace-driver-ec2/src/host.rs` | A lease alias for swimcoach's ordinary record has the box's lines |
-| S1 to S9 | `scripts/retire-v10-box-record.ps1` | See [conformance.md](../../../docs/conformance.md): the second-run check, the splice, the add, the add when present, the ssh folder, the restore, a missing list, a printed project name, the provision lock |
+| S1 to S9, S2b | `scripts/retire-v10-box-record.ps1` | See [conformance.md](../../../docs/conformance.md): the second-run check, the splice of the registry (S2) and of the list (S2b), the add, the add when present, the ssh folder, the restore, a missing list, a printed project name, the provision lock |

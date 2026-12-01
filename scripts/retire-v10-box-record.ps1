@@ -14,7 +14,7 @@
 # Run: pwsh -NoProfile -File scripts\retire-v10-box-record.ps1
 #
 # Exit codes: 0 done; 4 refused, with nothing written and no saved copy left; 5 a failed read-back,
-# with both saved copies put back.
+# with both saved copies put back and kept.
 #
 # It refuses (exit 4, nothing written, no copy left) when, in this order:
 #   1. hosts.json is missing or is not a file;
@@ -51,7 +51,11 @@
 # Then it reads both back: each file's bytes MUST equal the planned splice and validate again;
 # hosts.json holds one record fewer, no agentbox record, and the other records' compact texts in
 # their old order; projects.json holds one entry more, its last exactly the two members above, and
-# the others unchanged in order. A check that fails puts both saved copies back and exits 5.
+# the others unchanged in order. A check that fails puts both saved copies back and exits 5. The
+# saved copies are then kept as the evidence, so a rerun is refused by checks 3 and 4 until a person
+# has looked and removed them (ruling R5 of v1.0-T04). The exit-5 line MUST say so in fixed words:
+# which copies the files were put back to, that they are kept, and that a rerun is refused until they
+# are removed; when the put-back failed, it MUST NOT say the files were put back.
 # It touches no other file, folder or alias: not ~/.ssh, not known_hosts, not the SSH config. It
 # makes no AWS call and starts no program.
 #
@@ -352,6 +356,17 @@ function ConvertTo-FileBytes([string]$Text, [bool]$Bom) {
 
 function Get-YesNo([bool]$Value) { if ($Value) { 'yes' } else { 'no' } }
 
+# The fixed words of a failed read-back after its put-back (ruling R5 of v1.0-T04): which saved copies
+# the files were put back to, that the copies are kept as the evidence, and that a rerun is refused
+# (checks 3 and 4) until they are removed. They MUST NOT say the files were put back when the put-back
+# failed. projects.json.before-box exists only when the run added the entry.
+function Get-PutBackWords([bool]$Adding, [bool]$Back) {
+  if ($Adding -and $Back) { return 'Both files were put back to the saved copies, hosts.json.before-box and projects.json.before-box. Those two copies are kept, and a rerun is refused until both are removed.' }
+  if ($Adding) { return 'The files were not both put back. The saved copies, hosts.json.before-box and projects.json.before-box, hold both files as they were before the run, and are kept. A rerun is refused until both are removed.' }
+  if ($Back) { return 'Both files were put back: hosts.json to the saved copy, hosts.json.before-box, and projects.json, which the run did not change, to its own bytes. That copy is kept, and a rerun is refused until it is removed.' }
+  'The files were not both put back. The saved copy, hosts.json.before-box, holds hosts.json as it was before the run, and is kept; the run did not change projects.json, so it has no saved copy. A rerun is refused until that copy is removed.'
+}
+
 # Puts saved bytes back over a file, through a temporary file, and says whether it is back.
 function Restore-File([string]$Path, [byte[]]$Original) {
   $restoreTemp = Join-Path $dir ((Split-Path -Leaf $Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
@@ -365,10 +380,13 @@ function Restore-File([string]$Path, [byte[]]$Original) {
 }
 
 # Writes a file through <name>.<hex>.tmp in the same folder, then renames it over the file.
+# The run counts as begun to write only from the first rename: a failure before it, writing the
+# temporary file included, is a refusal (exit 4) with nothing written.
 function Write-OverFile([string]$Path, [byte[]]$Bytes) {
   $temp = Join-Path $dir ((Split-Path -Leaf $Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
   $script:temps.Add($temp)
   Write-NewFile $temp $Bytes
+  $script:moved = $true
   Move-OverFile $temp $Path
 }
 
@@ -391,7 +409,7 @@ function Invoke-Retirement {
   $provision = $null
   $script:temps = [Collections.Generic.List[string]]::new()
   $madeCopies = [Collections.Generic.List[string]]::new()
-  $moved = $false
+  $script:moved = $false
   $hostsOriginal = $null
   $projectsOriginal = $null
   $adding = $false
@@ -464,7 +482,6 @@ function Invoke-Retirement {
     }
 
     # The writes: projects.json first, then hosts.json.
-    $moved = $true
     if ($adding) { Write-OverFile $projectsFile $plannedProjects }
     Write-OverFile $hostsFile $plannedHosts
 
@@ -495,7 +512,7 @@ function Invoke-Retirement {
     if (-not ($hostsBytesOk -and $hostsValid -and $oneFewer -and $noBox -and $othersSame -and $projectsBytesOk -and $projectsValid -and $entryOk -and $entriesSame)) {
       $backHosts = Restore-File $hostsFile $hostsOriginal
       $backProjects = Restore-File $projectsFile $projectsOriginal
-      Write-Output "Check failed (hosts.json as planned: $(Get-YesNo ($hostsBytesOk -and $hostsValid)), one record fewer: $(Get-YesNo $oneFewer), no agentbox record: $(Get-YesNo $noBox), other records unchanged and in order: $(Get-YesNo $othersSame), projects.json as planned: $(Get-YesNo ($projectsBytesOk -and $projectsValid)), swimcoach's entry as meant: $(Get-YesNo $entryOk), other entries unchanged and in order: $(Get-YesNo $entriesSame)). The saved copies were put back: $(Get-YesNo ($backHosts -and $backProjects))."
+      Write-Output "Check failed (hosts.json as planned: $(Get-YesNo ($hostsBytesOk -and $hostsValid)), one record fewer: $(Get-YesNo $oneFewer), no agentbox record: $(Get-YesNo $noBox), other records unchanged and in order: $(Get-YesNo $othersSame), projects.json as planned: $(Get-YesNo ($projectsBytesOk -and $projectsValid)), swimcoach's entry as meant: $(Get-YesNo $entryOk), other entries unchanged and in order: $(Get-YesNo $entriesSame)). The saved copies were put back: $(Get-YesNo ($backHosts -and $backProjects)). $(Get-PutBackWords $adding ($backHosts -and $backProjects))"
       $script:exitCode = 5
       return
     }
@@ -509,10 +526,10 @@ function Invoke-Retirement {
     $script:exitCode = 0
   }
   catch {
-    if ($moved) {
+    if ($script:moved) {
       $backHosts = if ($null -ne $hostsOriginal) { Restore-File $hostsFile $hostsOriginal } else { $false }
       $backProjects = if ($null -ne $projectsOriginal) { Restore-File $projectsFile $projectsOriginal } else { $false }
-      Write-Output "Check failed (the run stopped on an error of type $($_.Exception.GetType().Name) after it began to write). The saved copies were put back: $(Get-YesNo ($backHosts -and $backProjects))."
+      Write-Output "Check failed (the run stopped on an error of type $($_.Exception.GetType().Name) after it began to write). The saved copies were put back: $(Get-YesNo ($backHosts -and $backProjects)). $(Get-PutBackWords $adding ($backHosts -and $backProjects))"
       $script:exitCode = 5
     }
     else {
@@ -521,7 +538,7 @@ function Invoke-Retirement {
   }
   finally {
     # A run that wrote nothing leaves no saved copy of its own making.
-    if (-not $moved) {
+    if (-not $script:moved) {
       foreach ($c in $madeCopies) { if (Test-Path -LiteralPath $c) { Remove-Item -LiteralPath $c -Force -ErrorAction SilentlyContinue } }
     }
     foreach ($t in $script:temps) { if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue } }

@@ -10,6 +10,7 @@
 use agentspace_driver_api::{Context, Driver, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_driver_ec2::Ec2Driver;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -355,14 +356,15 @@ impl Fx {
     }
 
     /// Checks the throwaway root is as `before` found it, and names each file that was added,
-    /// removed or changed, never its bytes. A lock file is left out of the comparison on both
-    /// sides: a lock is a file that is made when it is first taken and never deleted
-    /// (state.md, Concurrency), so reading the registry under `hosts.lock` makes one without
-    /// writing anything.
+    /// removed or changed, never its bytes. `hosts.lock` alone is left out of the comparison on
+    /// both sides: a lock is a file that is made when it is first taken and never deleted
+    /// (state.md, Concurrency), and place reads the registry under `hosts.lock` for every project
+    /// (ruling R3 (b) of v1.0-T04), which makes that file without writing anything. Any other lock
+    /// file, `provision.lock` or `leases.lock` among them, is compared like any file.
     #[track_caller]
     pub fn assert_unchanged(&self, before: &Snapshot, why: &str) {
         let after = self.snapshot();
-        let is_lock = |name: &str| name.ends_with(".lock");
+        let is_lock = |name: &str| Path::new(name).file_name() == Some(OsStr::new("hosts.lock"));
         let mut diffs: Vec<String> = Vec::new();
         for (name, bytes) in after.iter().filter(|(n, _)| !is_lock(n)) {
             match before.get(name) {

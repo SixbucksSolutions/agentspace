@@ -122,6 +122,29 @@ fn place_takes_hosts_lock_for_every_project_and_leaves_its_file() {
     assert!(lock.exists(), "place did not take hosts.lock");
 }
 
+/// Ruling R3 (b) of v1.0-T04, with no registry: before D128 a swimcoach lease with no `hosts.json`
+/// was placed on the seed's box without the lock. Now place takes `hosts.lock` all the same, finds
+/// no record and no entry on the project list for swimcoach, answers `no_capacity`, and writes no
+/// registry.
+#[test]
+fn place_with_no_registry_takes_hosts_lock_answers_no_capacity_and_writes_no_registry() {
+    let fx = Fx::with_ca();
+    let state = fx.home.join(".agentspace");
+    let lock = state.join("hosts.lock");
+    let registry = state.join("hosts.json");
+    assert!(!registry.exists(), "the fixture holds no registry");
+    assert!(!lock.exists(), "the fixture holds no lock file");
+    match fx.place(600) {
+        Ok(Placed::Unsatisfiable { reasons }) => {
+            assert_eq!(reasons.len(), 1, "{reasons:?}");
+            assert_eq!(reasons[0].code, "no_capacity");
+        }
+        other => panic!("Expected no_capacity, got {other:?}"),
+    }
+    assert!(lock.exists(), "place did not take hosts.lock");
+    assert!(!registry.exists(), "place wrote a registry");
+}
+
 #[test]
 fn a_cmd_program_is_run_through_cmd_exe_with_the_system_folder() {
     let fx = Fx::with_ca_proxy(Some("cmd")).with_host();

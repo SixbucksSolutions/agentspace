@@ -1,7 +1,16 @@
 diff --git a/crates/agentspace-ssh-proxy/src/host.rs b/crates/agentspace-ssh-proxy/src/host.rs
-index 8448b62..b3ff45f 100644
+index 8448b62..be2ea20 100644
 --- a/crates/agentspace-ssh-proxy/src/host.rs
 +++ b/crates/agentspace-ssh-proxy/src/host.rs
+@@ -389,7 +389,7 @@ pub fn lease_key(
+     match read_leases(state_dir, say, clock) {
+         Ok(file) => match decide(&file.leases, alias, clock.now())? {
+             Some(key) => Ok(Some(key)),
+-            None => Err(no_lease_refusal(alias)),
++            None => Ok(None),
+         },
+         Err(why) => {
+             say.detail(&format!(
 @@ -437,7 +437,7 @@ pub fn choose<'a>(
          });
      }

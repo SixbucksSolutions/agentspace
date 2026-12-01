@@ -367,16 +367,13 @@ fn assert_line_passes_the_command_line(args: &[&str]) {
 
 #[test]
 fn v0_09_deleted_the_sixth_host_check_deploy_takes_instance_type_for_every_host() {
-    // D67, D71: `deploy -InstanceType <type>` is allowed for every host, the box included. The
-    // box with no `-Host`, and `-Host swimcoach` in every spelling of the box's project, pass the
-    // command line, and the next thing that speaks is the home.
-    assert_line_passes_the_command_line(&[
-        "deploy",
-        "-Host",
-        "swimcoach",
-        "-InstanceType",
-        "m9g.xlarge",
-    ]);
+    // D67, D71: `deploy -InstanceType <type>` is allowed for every host. `-Host swimcoach`, in
+    // every spelling of its project, passes the command line, and the next thing that speaks is
+    // the home; a line with no `-Host` is refused by the last check (D128; host_required.rs).
+    assert_failure(
+        &["deploy", "-InstanceType", "m9g.xlarge"],
+        "agentspace: deploy needs -Host <project>.",
+    );
     assert_line_passes_the_command_line(&[
         "deploy",
         "-Host",
