@@ -1939,7 +1939,7 @@ that old with no newer input (D122, D130), and never before the time its warning
 v1.0-T03). This section is the backstop's whole contract: what counts as Terry's input, where it
 is read, the threshold, when a check runs, its steps, the programs it starts, its log, its
 arguments and its conformance cases. Its rules cite D130 and the spec writer's pins P0 to P11 it
-ruled, as "D130, pin Pn", and the architect's rulings R4 and R5 of v1.0-T03 by name.
+ruled, as "D130, pin Pn", and the architect's rulings R4, R5 and R6 of v1.0-T03 by name.
 - **It MUST NOT act on a guess** (D122). When the laptop's transcripts, a running host's
   transcripts, the lease state file, a milestones copy or AWS cannot be read, the check writes one
   `idle failed` line and acts on nothing ([A check](#a-check)).
@@ -2117,7 +2117,9 @@ against it, as a pass uses its pass time.
    cannot be listed or a copy that cannot be read or is not valid.
 3. **Work out the live leases**: every record stored `ready` whose `expires_at` is strictly after
    `now`, and every record stored `pending`, of any project, in the file's order (pin P6). **With
-   none, the check ends here, with no line and no program started.**
+   none, the check ends here, with no line and no program started.** **A check that finds no live
+   lease MUST forget any warning that stands, as an act does**, since a warning is about the leases
+   it would release, so a lease made later gets its own warning and its own `W` (R6 of v1.0-T03).
 4. **Read the laptop's transcripts** ([Terry's input](#terrys-input)): `step=laptop` when they
    cannot be read, with no program started.
 5. **The gate.** With `W` the value of `-IdleWarnSeconds` and `I` that of `-IdleIntervalSeconds`:
@@ -2149,6 +2151,9 @@ against it, as a pass uses its pass time.
    - **When `D` moves later**, by a newer input or a later turn end, **the warning lapses** and is
      forgotten, and a new one is due at the first check that finds `now >= D - W` for the new `D`
      (pin P6; R5 of v1.0-T03).
+   - **"Later" is measured against the `D` the warning was written for, never against the `D` of
+     the check before, and while the warning stands its `acts=` still decides when step 10 acts**
+     (R6 of v1.0-T03).
    - **When `D` moves earlier**, as when a running turn's milestone is removed or its end passes,
      **the warning stands, with its `acts=` time**, and step 10 waits for that time (R5 of
      v1.0-T03).
@@ -2176,8 +2181,8 @@ against it, as a pass uses its pass time.
     lease made later gets its own warning and at least `W` before it is released (R4 of
     v1.0-T03).
 
-**A step that fails leaves the warning as it was**: a warning stands until it lapses (step 9) or
-an act uses it. **An error that escapes the check, a panic included, is caught** and written as
+**A step that fails leaves the warning as it was**: a warning stands until it lapses (step 9), a
+check finds no live lease (step 3), or an act uses it. **An error that escapes the check, a panic included, is caught** and written as
 `idle failed step=check reason=The check stopped on an error: <error>` (pin P8), and the check
 counts as one for the next due time.
 
@@ -2353,8 +2358,8 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
   holding the mark or not as the case says, with times relative to the real clock and a last
   write time inside the window. **Turns are the case's own copies in `<state>\milestones\`.**
 - **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -MaxPasses <n>`**, but
-  I28, which names a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`, sharing
-  read, write and delete.
+  I28 and I29, which name a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`,
+  sharing read, write and delete.
 - **Every existing keeper case stays inert**, shown by a rerun of every keeper file `git grep -l`
   finds: none has a `<home>\.claude\projects`, so a check with a live lease fails at step 4 and
   starts no program.
@@ -2387,11 +2392,14 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 | I26 | `status -All` says host `p.windows-amd64` is running | `idle failed step=host host=p.windows-amd64`; no ssh to it; nothing released or stopped (R2) |
 | I27 | `<state>\idle.log` held open by the case sharing nothing for the whole run; input 3 hours ago; a live lease | No `lease release` and no `down` stand-in started: a dropped warning is no warning, and a keeper that cannot write `idle.log` never acts (R4 of v1.0-T03) |
 | I28 | Input 3 hours ago; a live lease; a running turn whose end comes within `W` of the keeper's first check, with `-IdleWarnSeconds` long enough for the case to remove the turn between the warning and its `acts=` (30, say); the case removes the turn's milestones copy once the `idle warning` line is written | No `lease release` stand-in started before the warning's `acts=` time, though the checks after the removal find `D` passed: the warning stands with its `acts=` (R5 of v1.0-T03); the release and `down` come at or after it |
+| I29 | Input 3 hours ago; a live lease; `-IdleWarnSeconds` long enough for the case to act between the warning and its `acts=` (30, say); once the `idle warning` line is written, the case releases every lease by hand (each stored `released`) and leaves it so for at least one check, then adds a new live lease | A second `idle warning` line, written after the new lease, before any `lease release` or `down` stand-in is started, and no `lease release` at the first warning's `acts=`: a check that finds no live lease forgets the warning, so the new lease gets its own warning and its own `W` (R6 of v1.0-T03) |
 
-**I27 and I28 come from the architect's rulings R4 and R5 of v1.0-T03.** Their plants are
-`ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped, and
-`ki28-act-before-acts`, which acts at `D` without waiting for the warning's `acts=`; each is one
-edit to `idle.rs`, and its row is [conformance.md](conformance.md)'s as every case's is.
+**I27, I28 and I29 come from the architect's rulings R4, R5 and R6 of v1.0-T03.** Their plants
+are `ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped,
+`ki28-act-before-acts`, which acts at `D` without waiting for the warning's `acts=`, and
+`ki29-warn-outlives-leases`, which keeps the warning through a check that finds no live lease;
+each is one edit to `idle.rs`, and its row is [conformance.md](conformance.md)'s as every case's
+is.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.

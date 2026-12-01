@@ -28,6 +28,8 @@ const NOW: &str = "2026-12-01T12:00:00Z";
 const LEASE_READY: &str = "5c1e0a77-1111-4222-8333-444455556666";
 const LEASE_PENDING: &str = "5c1e0a78-1111-4222-8333-444455556666";
 const LEASE_RELEASED: &str = "5c1e0a79-1111-4222-8333-444455556666";
+/// A lease made after the others were released (R6 of v1.0-T03).
+const LEASE_LATER: &str = "5c1e0a7a-1111-4222-8333-444455556666";
 const ALIAS_READY: &str = "agentspace-demo-5c1e0a77";
 
 const HUMAN: &str = r#""origin":{"kind":"human"}"#;
@@ -1599,6 +1601,38 @@ fn after_an_act_the_warning_is_forgotten() {
         (
             "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z".to_string(),
             2
+        )
+    );
+}
+
+/// R6 of v1.0-T03: a check that finds no live lease forgets the warning, as an act does. A warning
+/// at 12:00 for 12:15; at 12:05 every lease has been released by hand; a lease made after that,
+/// with the input still the 9:30 one, gets a warning of its own at 12:15, for 12:30, and nothing is
+/// released at the first warning's `acts=`.
+#[test]
+fn a_check_with_no_live_lease_forgets_the_warning() {
+    let p = idle_place();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    p.leases_of(&[(LEASE_READY, "released"), (LEASE_PENDING, "released")]);
+    w.clock.advance(5 * MINUTE);
+    check(&p, &w, &mut state);
+    p.leases_of(&[
+        (LEASE_READY, "released"),
+        (LEASE_PENDING, "released"),
+        (LEASE_LATER, "ready"),
+    ]);
+    w.clock.advance(10 * MINUTE);
+    check(&p, &w, &mut state);
+    assert_eq!(
+        (p.lines(), w.script.of("release").len()),
+        (
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z".to_string(),
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:30:00Z".to_string()
+            ],
+            0
         )
     );
 }

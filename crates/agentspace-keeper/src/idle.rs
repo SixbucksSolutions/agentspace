@@ -13,7 +13,7 @@
 //! 1. `leases.json`, read without a lock; not readable or not valid: step `leases`.
 //! 2. The turns, from every `*.json` in `<state folder>\milestones\` (P4): step `turns`.
 //! 3. The live leases: stored `ready` with `expires_at` after now, and stored `pending`. None: the
-//!    check ends, with no line and no program.
+//!    check ends, with no line and no program, and forgets any warning (R6 of v1.0-T03).
 //! 4. Terry's input on the laptop, from `<home>\.claude\projects` (P1): step `laptop`.
 //! 5. The gate: nothing more while the deadline is too far off to warn or act before the next check.
 //! 6. `status -All` (P7.1): step `status`.
@@ -963,7 +963,8 @@ pub(crate) struct IdleOptions {
 /// The warning a check wrote (P6, step 9): the deadline and the latest input it was written for,
 /// and its `acts=` time, whole seconds, as its line gives it. It is kept only once its line is
 /// written (R4 of v1.0-T03), and stands while no newer input is found and the deadline is no later
-/// than its own (R5 of v1.0-T03).
+/// than its own (R5 of v1.0-T03). A check that finds no live lease forgets it, as an act does (R6
+/// of v1.0-T03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Warning {
     deadline_ms: i64,
@@ -1159,9 +1160,12 @@ impl Check<'_> {
             }
         };
 
-        // 3. The live leases. None: nothing, no line, no program.
+        // 3. The live leases. None: nothing, no line, no program, and the warning is forgotten, as
+        // an act forgets it: a warning is about the leases it would release, so a lease made later
+        // gets a warning of its own and its own W (R6 of v1.0-T03).
         let live = live_ids(&leases, now);
         if live.is_empty() {
+            state.warning = None;
             return;
         }
         let running: Vec<Turn> = turns
