@@ -113,6 +113,22 @@ sessions will pass 80%.
 - **Its architect's lease is long-lived** (its D63), so the guard never stops its host; Terry tells
   its keeper when his work sessions start and end (D122).
 
+## The morning of 2026-12-01: start here
+
+- **State at shutdown, 4:27am Eastern:** every host stopped (`status -All`), no live lease, and every
+  watch and the agentspace reporter stopped on Terry's word. T04 (#0306) merged as PR #216 (f2744fb)
+  at 4:26am; main at d1fcc96. v1.0-T01, T02 and T04 are closed; T03 and T05 remain (the architect's
+  handoff, top section).
+- **First, re-arm** the reporter (`report-milestones.ps1 -Watch`, background) and the watches in
+  "Start here" step 2, with the backstop back at 2 hours (D129: T04 has merged).
+- **Then, in D128's order:** build and install main at f2744fb or later (README, "Install it"), sync
+  no host until a lease needs it; Terry runs his hosts.json script; then delete the agentbox stack on
+  his yes (already given, 2026-11-30); then the box's leftover laptop files; then message
+  `swimcoach Agentspace keeper (laptop)` that its host can be made.
+- **Leases from today follow D127:** a resident lease at `s` between turns (no grandfathering).
+- **T04's dev lead may still need archiving** if it was mid-cleanup at shutdown, and its worktree
+  folder `.claude\worktrees\t04-s01` deleted after the archive.
+
 ## The night of 2026-11-30
 
 - **Terry, 9:11pm Eastern: "Let T04 run to completion, give it until 6am unless it lands sooner."**
