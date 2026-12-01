@@ -46,7 +46,7 @@ $ec2Error = 'An error occurred (UnauthorizedOperation) when calling the Describe
 $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $dsc = 'aws ec2 describe-instances'
 $syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done'
+$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
 
 # ---- Seeds -----------------------------------------------------------------------------------------------------
 function Get-SzId([int]$N) { '{0:x8}-0000-4000-8000-{1:x12}' -f $N, $N }

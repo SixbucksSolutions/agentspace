@@ -58,7 +58,7 @@ $stack = 'agentspace-host-agentspace'
 $alias = 'agentspace-host.agentspace'
 $signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
 $boxRecordText = '{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $script:HpBoxId + '"}'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done,place done placed=0,run done'
+$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
 
 # The record of the project at the registry snapshot of call $N.
 function Get-Rec($S, [int]$N) { Get-HpRecordFromText (Get-HpSnapshotText $S $N) 'agentspace' }

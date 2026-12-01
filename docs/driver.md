@@ -1874,7 +1874,8 @@ between them: a `pending` lease released and a new lease placed `ready` at the r
 inside it would be cut by the resize (D68's change notes).
 
 - **A resize runs provision's steps entire** (D71, changing D68's probe): deploy, start and wait,
-  `sync`, `bootstrap`, record, and `place_pending`, as D48's run on a `ready` host already does,
+  `sync`, `bootstrap`, `resync` (a second `sync`, from D132), record, and `place_pending`, as D48's
+  run on a `ready` host already does,
   each step safe to repeat. A faster path is not designed until a live check shows that the time
   matters; D70's checks record it.
 - **A run never takes a `ready` host out of `ready`** (D48): a resize keeps the record `ready`

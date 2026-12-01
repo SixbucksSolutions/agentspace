@@ -66,7 +66,7 @@ $id2 = '22222222-2222-4222-8222-222222222222'
 $idOther = '33333333-3333-4333-8333-333333333333'
 $idReleased = '44444444-4444-4444-8444-444444444444'
 $ttl = 3600
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done'
+$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
 function Get-Alias([string]$Id, [string]$Project = 'agentspace') { "agentspace-$Project-$($Id.Substring(0, 8))" }
 function Get-LeaseDir($H, [string]$Id) { Join-Path $H.UserProfile ".agentspace\leases\$Id" }
 
@@ -201,7 +201,7 @@ Invoke-HpInHome -Name "${drv}: a killed placement's leftover files" -Body {
   if ([Text.Encoding]::UTF8.GetString((Get-HpFileBytes (Join-Path $dir 'id_ed25519-cert.pub'))) -match 'a certificate a killed placement left') { $p.Add('The killed placement''s certificate is still there') }
   $al = Read-AliasLines $h $id1
   if ($al.Count -lt 5) { $p.Add('The lease''s alias file is the killed placement''s, not a new one') }
-  if ((Get-HpLogShape $log) -cne "run begun,deploy done,start done,sync done,bootstrap done,record done,place done placed=2,run done") { $p.Add('The log does not show both leases placed and no failure') }
+  if ((Get-HpLogShape $log) -cne "run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=2,run done") { $p.Add('The log does not show both leases placed and no failure') }
   Write-HpProblems "${drv}: a killed placement's leftover key, certificate and alias file are removed first, and the lease is placed (step 2.4; state.md, The alias file)" $p
 }
 

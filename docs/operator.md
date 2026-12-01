@@ -2359,6 +2359,21 @@ path outside the case's folder, and the step works under `AGENTSPACE_SWAP_ROOT`
 | **The live check** (D127; R3, Q7 and A3): this boot's patch marker read right before the `sync` is asked for, and no `sync` asked for without it; `df` before and after; `sync` printing `(made)`; `/proc/swaps` listing `/swapfile` as a `file` of 2097148 KiB; `stat` reading `2147483648 600`; `systemctl is-enabled swapfile.swap` printing `enabled`; `vm.swappiness` 10; a second `sync` printing `(already there)` with the files' times unchanged | The live check of E1.0-T01-S03, on agentspace's running host after the keeper rebuilds and installs the operator |
 | **"On at every boot"**: `/swapfile` listed again after the host's next start, with no `sync` between | The architect, at agentspace's host's next start; T01 has no resize at its close, so the story's live check leaves this line to the architect (R3, Q7) |
 
+**What E1.0-T05-S02 adds, a new host's 20 GiB root and swap only after the bootstrap, is shown by
+the sync crate's tests and `box/tests`** (D132; #0303). No case reaches AWS or a host. **Each case
+that a plant of the story's table MUST fail carries its tag**, `(plant <id>-<name>)`, in its doc
+comment (Rust) or in a comment of its body (Python), and a plant's verdict is
+`scripts\plant-verdict.ps1`'s over the run's results with the tags put on their lines
+([conformance.md, E1.0-T05-S02's plants](conformance.md#e10-t05-s02s-plants)).
+
+| Behavior | Shown by |
+|---|---|
+| `RootVolumeGiB` defaults to 20, its `MinValue` stays 8, and the baseline's `Default: 8` is the one line of it the template removed | `crates/agentspace-sync/tests/template.rs` (`root_volume_defaults_to_20`, `root_volume_keeps_its_minimum_of_8`, the baseline check), `crates/agentspace-sync/src/embedded.rs`'s carried template, E1.0-T05-S02 |
+| An update passes no `RootVolumeGiB`, on every platform, with or without `-InstanceType` | The update cases of `crates/agentspace-sync/tests/host_deploy.rs`, `tests/platform_deploy.rs` and `src/tests.rs`, each tagged `ds03-update-default` |
+| The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
+| `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
+| `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0 | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), and every test of a run's own lines |
+
 ## Commands
 
 ### The top level
@@ -2699,7 +2714,7 @@ updates" are those two paths for a host that is not the box, swimcoach's ordinar
      `CaPublicKey=<CA key>` (D44; P5 and P8, architect, 2026-11-20, for v0.07-T01), so the stack's
      alarm and tags take the host's name and its first boot trusts the CA before the operator first
      connects. Every other parameter takes the template's default: `InstanceType` `m9g.xlarge` and
-     `RootVolumeGiB` 8 (D46), never the box's values. With `-InstanceType <type>`,
+     `RootVolumeGiB` 20 (D46, as D132 changed it), never the box's values. With `-InstanceType <type>`,
      `InstanceType=<type>` is passed too (architect, 2026-11-20, for v0.07-T01). **`ImageId=<image>`
      follows `CaPublicKey=<CA key>` on every platform**, `linux/arm64`'s included (dev lead,
      2026-11-28, for v1.0-T00, pin L2). **From v0.12, on a platform other than `linux/arm64`,
@@ -2713,7 +2728,11 @@ updates" are those two paths for a host that is not the box, swimcoach's ordinar
    - **A host's stack it updates:** every parameter keeps its previous value, as
      `UsePreviousValue=true` gives it, which `cloudformation deploy` applies to every parameter it
      is not passed: so no parameter is passed at all, and `deploy` reads neither the public key,
-     the file nor the CA. **With `-InstanceType <type>`, `InstanceType=<type>` alone is passed**,
+     the file nor the CA. **An update MUST NOT pass `RootVolumeGiB`, ever** (D132, the architect's
+     pin P2 for v1.0-T05): every grown host's stack still says the 8 it was made with while its
+     volume is larger, and a value passed on an update would replace the instance, whose
+     `BlockDeviceMappings` take it, and destroy its disk; so the template's default of 20 changes no
+     existing stack. **With `-InstanceType <type>`, `InstanceType=<type>` alone is passed**,
      which is the one way such a host changes size (D39, D51, D67). CloudFormation stops and starts
      the instance to change its type, and keeps its disk ([The stack](#the-stack)). A provisioning
      run on a host whose stack exists, a `ready` host's included, takes this path, with the
@@ -3082,7 +3101,12 @@ holds `sync` until a person ends it.
 `install.sh: warning: the swap file is not as pinned: <reason>; the host is usable, and the next sync tries again`,
 and the install still exits 0, so row 4 succeeds and `sync` goes on as for the agent's warning
 ([What sync installs](#what-sync-installs)). `-Quiet` does not withhold it. A host whose root
-filesystem has no room prints it at every `sync` until the host is grown.
+filesystem has no room prints it at every `sync` until the host is grown. **A new host's first
+`sync`, in its provisioning run before the toolchain bootstrap, prints it with the bootstrap's
+reason** (D132): `the toolchain bootstrap has not finished on this host (no
+/var/lib/agentspace/bootstrapped), so nothing was made`, and makes no swap file; the run's
+`resync`, after its bootstrap ([provision](#provision), step 7), makes it. So does any `sync` of a
+host whose bootstrap never finished, until `bootstrap` succeeds there.
 
 **The swap step's worst case on a host that answers is 210 seconds bounded**: `fallocate`, `mkswap`
 and, when it replaces a file of another size, `swapoff`, each under `timeout -k 10 60` (60 seconds,
@@ -3306,6 +3330,14 @@ platform seam](#the-platform-seam): on both Linux platforms the steps below, the
    script installed before it failed stays, and a second run picks up from there.
 5. **Prints `Bootstrapped: <id>`** (architect, 2026-11-20, for v0.07-T01).
 
+**The bootstrap's last act writes its marker, `/var/lib/agentspace/bootstrapped`** (D132, the
+architect's pin P3 for v1.0-T05): `box/bootstrap.sh`'s last command is exactly
+`sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`, an empty file, mode 0644,
+owned by root. **The script runs under `set -euo pipefail`, so a bootstrap that failed leaves no
+marker**, and the next one that succeeds writes it. `install.sh`'s swap step makes no swap file on
+a Linux host without it ([What sync installs](#what-sync-installs)). Nothing else reads it, and
+nothing removes it.
+
 **There is no time limit of the operator's own**: the bootstrap takes about ten minutes on a new
 host (D46), and its ssh is waited for until it exits. **The ssh's stdin is a pipe the operator
 writes and closes**, never the operator's own stdin, so `bootstrap` reads nothing from a person.
@@ -3334,7 +3366,8 @@ operator provision -Host <project> [-Platform <os/arch>] [-Quiet]
 ```
 
 **Makes a project's host, or makes it again: deploys its stack, starts it and waits, runs `sync`
-and `bootstrap`, records it `ready`, and places the project's pending leases** (D46, D48, D55). The
+and `bootstrap`, then `sync` again (`resync`, D132), records it `ready`, and places the project's
+pending leases** (D46, D48, D55). The
 EC2 driver starts it detached when a lease needs a host, as `agentspace-operator provision -Host
 <project>` with no other argument, and from v0.12 with `-Platform <platform>` after it for a host
 not on `linux/arm64` (architect, 2026-11-26, for v0.12-T01, pin P30), and with the environment [Environment
@@ -3377,8 +3410,8 @@ before, and a person runs it the same way. The run finds its instance type itsel
 step, from the project's leases in the lease state file (step 4), and passes it to that step as
 `-InstanceType` only when no live `ready` lease holds the host (D68's change note; architect,
 2026-11-23, for v0.09-T01, pin P2(a)). **A resize runs every step below, entire**, as a run on a
-`ready` host already does (D48, D71): deploy, start, `sync`, `bootstrap`, record and place, each
-safe to repeat. **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
+`ready` host already does (D48, D71): deploy, start, `sync`, `bootstrap`, `resync` (D132), record
+and place, each safe to repeat. **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
 a host is resized with its record `ready`, its project's `pending` leases waiting on the run, and
 a failed deploy leaves the host the type it had, its record with no type, whether the run was to
 pass a type or none (step 4.2; architect, 2026-11-23, for v0.09-T01, pins P26 and P30), the
@@ -3567,7 +3600,17 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the step's line**, `sync done; the patch run failed, see the host's journal` in place of
    `sync done` (architect, 2026-11-21, for v0.08-T01, pin P27), since a detached run's
    warning reaches no one ([Its log](#provision), below).
-7. **Runs `bootstrap`**: every step of [bootstrap](#bootstrap), with `-Host <project>`.
+7. **Runs `bootstrap`**: every step of [bootstrap](#bootstrap), with `-Host <project>`. **Then it
+   runs `resync`: `sync` once more, every step of [sync](#sync) with `-Host <project>`, as `sync
+   -Quiet` runs it** (D132; the architect's ruling Q1 for v1.0-T05), so none of its progress lines
+   or warnings is printed, whatever the run's own `-Quiet` says, while its programs' output passes
+   through to the run's streams as step 6's does. **It is what makes a new host's swap file**:
+   step 6's `sync` ran before the bootstrap's marker existed, so its swap step made nothing
+   ([What sync installs](#what-sync-installs)). It logs `resync done`, or `resync failed` with the
+   failure's message as its reason. **A failed `resync` ends nothing**: the host is usable, the run
+   goes on to step 8 and records it `ready`, it prints no warning of its own, and the run's exit
+   code is what it would have been without it; the next `sync` makes the swap file. A run on a
+   `ready` host, a resize included, runs it too, as it runs every step.
 8. **Records the host `ready`, under `hosts.lock` alone**: `instance_id` the ID step 4 read,
    `last_attempt_at` left as step 3 wrote it, and `state` `ready` for a host that was not `ready`;
    a record that was `ready` keeps `ready`, and only its `instance_id` is updated, when the run
@@ -3657,7 +3700,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
 **A host is `ready` for leases before the sign-ins** (D52): `ready` means a connection is expected
 to succeed (lease-api.md, States), not that an agent can work there yet.
 
-**When step 4, 5, 6 or 7 fails**, the run:
+**When step 4, 5, 6 or 7 fails**, step 7's `resync` excepted (it ends nothing, D132), the run:
 - **Logs `<step> failed` with the step's failure message as its reason** (the step names are below).
 - **Records the failure under `hosts.lock`, for a host that was never `ready`**: `state` `failed`,
   `last_attempt_at` left as step 3 wrote it, and `instance_id` kept when the run learned one (P2).
@@ -3710,7 +3753,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
   keeper's lines.
 - **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, and,
-  from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23). **`success` has one line,
+  from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.0-T05,
+  `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
+  `resync failed reason=<message>`, after which the run goes on (D132; step 7). **`success` has one line,
   `success failed`**, `<time> success failed reason=<why>`, `<why>` the failure message of the
   write of `last_success_at`, written after step 9's lines and before `run done` (step 9, above).
   A write that succeeds has no line, so no log line says that a run recorded its success.
@@ -4288,8 +4333,9 @@ operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
 **Grows its host's root volume by `<n>` GiB (default 2), and the root filesystem with it.** It needs
 `-Host` (D128), and from v0.12 `-Platform` picks the project's host on that platform
 (D91); step 3's remote step below is both Linux platforms' ([The platform
-seam](#the-platform-seam)). A new host's root volume starts at the template's 8 GiB, and grows
-under the same rule as the box's, each host on its own (D46; AGENTS.md, "Growing the box's disk").
+seam](#the-platform-seam)). A new host's root volume starts at the template's 20 GiB, and grows
+under the same rule as the box's, each host on its own (D46, D132; AGENTS.md, "Growing the box's
+disk").
 For a host that is not the box, step 3's ssh goes through the host's alias, after the operator
 makes its key, certificate and alias for it ([How the operator reaches a
 host](#how-the-operator-reaches-a-host)); a failure there fails `grow` with its own message, and the
@@ -6328,6 +6374,10 @@ set a keyword that another drop-in already sets.
   `vm.swappiness` 10** (D127, part 3; E1.0-T01-S03, #0302), after the CloudWatch agent's step,
   whatever its outcome, and before this boot's patch run is started, so the patch run's upgrades
   and any reboot never overlap its making. **Its failure MUST NOT fail the install** (P4; below).
+  **It makes or replaces the file only once the host's toolchain bootstrap has finished** (D132;
+  E1.0-T05-S02, #0303): a new host's first `sync` comes before its bootstrap, whose Rust install
+  would fill a small root with the swap file on it, so that `sync` makes nothing and `provision`'s
+  `resync`, after the bootstrap, makes it ([provision](#provision), step 7).
   - **The size is one constant, `swap_bytes=2147483648`**, assigned once in `install.sh` and never
     changed by the script. **It MUST NOT be derived from the host's memory**: D127, part 1, resizes
     a host at turn boundaries, and a size from memory would remake the file at every `sync` after a
@@ -6352,10 +6402,22 @@ set a keyword that another drop-in already sets.
     `systemctl daemon-reload`, `systemctl enable` or `sysctl -w`, writes nothing, and its line
     ends `(already there)`. So a host already as pinned starts only `systemctl is-enabled` and
     `sysctl -n` (and `stat` and `cmp`, which read).
+  - **Makes and replaces nothing before the bootstrap has finished** (D132, the architect's pin P3
+    for v1.0-T05). Its first act on the way to making or replacing the file, before the unlisted
+    file's `rm`, `df`, `swapoff`, `fallocate` and every write, is `[ -f
+    /var/lib/agentspace/bootstrapped ]`, the marker `box/bootstrap.sh` writes as its last act
+    ([bootstrap](#bootstrap)). **When it is not a regular file, the step stops there** with its
+    warning, the reason `the toolchain bootstrap has not finished on this host (no
+    /var/lib/agentspace/bootstrapped), so nothing was made`, and the install still exits 0. The
+    four readings, the two refusals below (a path that is not a regular file, and another user's
+    file), the `already there` path and the `settings applied` rows come before that test and need
+    no marker, so a host whose bootstrap never finished keeps a listed file as it is and has its
+    settings put right.
   - **Otherwise acts on what it read at the path:**
 
     | At `/swapfile` | What the step does | `<state>` |
     |---|---|---|
+    | Any making or replacing, with no `/var/lib/agentspace/bootstrapped` | Nothing: the warning, and the path left as it is (D132) | The warning |
     | Listed, 2147483648 bytes, mode not 0600 | `chmod 0600 /swapfile` in place, then the unit and the sysctl as needed | `settings applied` |
     | Listed, 2147483648 bytes, mode 0600, the unit or the sysctl not as pinned | The unit or the sysctl put right | `settings applied` |
     | Listed, another size | The disk rule, the listed file's bytes counted as freed; `timeout -k 10 60 swapoff /swapfile`; `rm -f -- /swapfile`; then made | `replaced` |
@@ -6452,6 +6514,8 @@ set a keyword that another drop-in already sets.
     - `/swapfile is not a regular file, so it was left as it is`
     - `/swapfile is owned by user <uid>, not root, and is not on as swap, so it was left as it is`,
       `<uid>` the owner's number as `stat -c '%u'` printed it (R3, A2)
+    - `the toolchain bootstrap has not finished on this host (no /var/lib/agentspace/bootstrapped), so nothing was made`,
+      for a making or replacing on a host with no marker (D132)
     - `rm exited <n> removing /swapfile`, removing a file that is not listed, before `df`
     - `the root filesystem's use could not be read (df exited <n>)`
     - `df printed '<line>' where the root filesystem's used and available bytes were expected`,
@@ -6492,9 +6556,10 @@ set a keyword that another drop-in already sets.
     its `Installed:` line or its warning.
   - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=swap` runs the step
     alone, its line or its warning included, and exits 0 whatever the step did, with no CA check
-    and no other step; and `AGENTSPACE_SWAP_ROOT`, a folder the step puts before each of its four
-    paths, `/swapfile`, `/proc/swaps`, `/etc/systemd/system/swapfile.swap` and
-    `/etc/sysctl.d/60-agentspace-swap.conf`. `df`'s argument stays `/`, the unit's `What=` stays
+    and no other step; and `AGENTSPACE_SWAP_ROOT`, a folder the step puts before each of its five
+    paths, `/swapfile`, `/proc/swaps`, `/etc/systemd/system/swapfile.swap`,
+    `/etc/sysctl.d/60-agentspace-swap.conf` and, from E1.0-T05-S02, the bootstrap's marker
+    `/var/lib/agentspace/bootstrapped` (D132). `df`'s argument stays `/`, the unit's `What=` stays
     `/swapfile`, and the messages name the real paths. Unset or empty, the paths are the host's
     own. No unit, script or file that `sync` installs or runs sets either, and `install.sh`'s
     header comment names both.
@@ -6552,6 +6617,7 @@ E1.0-T01-S03 (#0302) adds it.
 | `/run/agentspace/last-active`, `/run/agentspace/busy` | The idle check | When the box was last active, and the CPU counter at the last check; gone at every boot, so each boot starts a fresh idle window |
 | `/run/agentspace/lease-horizon` | The guard, through Run Command ([guard](#guard)) | The host's lease horizon: one line, the horizon as Unix seconds and an LF, root-owned, mode 0644 (D63). Read by the idle check alone ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)); gone at every boot, so a host just started has none until the next guard run (D57) |
 | `/var/lib/agentspace/last-patch-reboot` | The patch run | Keeps the patch run from rebooting more than once per 15 minutes |
+| `/var/lib/agentspace/bootstrapped` (root's, mode 0644, empty) | `bootstrap`, as its last act | The marker that the toolchain bootstrap finished (D132); `sync`'s swap step makes no swap file without it ([bootstrap](#bootstrap); [What sync installs](#what-sync-installs)). Kept across boots, and never removed |
 | `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward; the patch run starts it |
 | `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the box off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
 | `/etc/agentspace/idle.conf` | `sync` | The idle limits: 60 minutes, and 6 CPU-seconds per 5-minute check; and the horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63) |
@@ -6566,7 +6632,7 @@ E1.0-T01-S03 (#0302) adds it.
 | `/etc/systemd/system/amazon-cloudwatch-agent.service` (enabled, started) | The package; enabled and started by the ctl's `fetch-config -s` at `sync` | Runs the agent, which sends memory, swap and the root filesystem's use to `CWAgent` every 60 seconds |
 | `/etc/agentspace/cloudwatch-agent.json` | `sync`, only after the ctl applied it | The record: a copy of `box/system/cloudwatch-agent.json` as last applied, so the next `sync` leaves an applied config alone ([What sync installs](#what-sync-installs)) |
 | The system user and group `cwagent` | The package, as it installs | The agent's own account, made by its `preinst` |
-| `/swapfile` (root's, mode 0600, 2 GiB, on) | `sync`, when the root filesystem stays at or under 80% used with it | The swap file (D127): 2 GiB of swap behind the host's memory, used only under memory pressure. It counts as used disk ([What sync installs](#what-sync-installs)) |
+| `/swapfile` (root's, mode 0600, 2 GiB, on) | `sync`, once the bootstrap's marker is there and when the root filesystem stays at or under 80% used with it | The swap file (D127): 2 GiB of swap behind the host's memory, used only under memory pressure. It counts as used disk ([What sync installs](#what-sync-installs)) |
 | `/etc/systemd/system/swapfile.swap` (enabled) | `sync`, only after `swapon` succeeded | Turns `/swapfile` on at every boot; a copy of `box/system/swapfile.swap` (D127) |
 | `/etc/sysctl.d/60-agentspace-swap.conf` | `sync` | `vm.swappiness = 10` at every boot; a copy of `box/system/60-agentspace-swap.conf`, which `sync` also applies with `sysctl -w` when the running value is not 10 (D127) |
 | `~/.config/localswim/bot.env` (login user's, mode 0600, folder 0700 when created) | The token push | The board's URL and Bot token, for the wrapper |
@@ -6616,9 +6682,12 @@ configure it.
 **Disk and memory: `sync` makes a 2 GiB swap file at `/swapfile` on every Linux host whose root
 filesystem would stay at or under 80% used with it** (D127; AGENTS.md, "Growing the box's disk").
 It counts as used disk from then on, adds 2 GiB of swap behind the host's memory, used at
-swappiness 10 only under memory pressure, and is turned on at every boot by `swapfile.swap`. A
-fresh host's 8 GiB root usually has no room until it is grown, and each `sync` until then prints
-the step's warning ([What sync installs](#what-sync-installs)).
+swappiness 10 only under memory pressure, and is turned on at every boot by `swapfile.swap`.
+**From D132 it is made only once the host's toolchain bootstrap has finished**: a new host's root
+starts at 20 GiB, its provisioning run's first `sync` prints the step's warning with the
+bootstrap's reason and makes nothing, and the run's `resync` after the bootstrap makes the file.
+A host made at 8 GiB before D132 usually had no room until it was grown, and each `sync` until
+then prints the step's warning ([What sync installs](#what-sync-installs)).
 
 ### Which CloudWatch agent a host gets
 
@@ -7104,8 +7173,10 @@ makes the host trust the CA. The template's story, E0.12-T03-S03 (#0256), builds
 no first-boot file** (#0260), pin P9's `first-boot.ps1` being withdrawn by pin P15.
 - **A new parameter, `HostOs`**, a string with the allowed values `linux` and `windows` and the
   default `linux`, picks the branch: `windows` picks the Windows branch, and `linux` keeps the two
-  branches the template has, byte for byte, under `HasCaPublicKey` as today. **`HostOs` and
-  `RootVolumeGiB` MUST default to what every Linux stack has**, `linux` and `8` (pin P15).
+  branches the template has, byte for byte, under `HasCaPublicKey` as today. **`HostOs` MUST
+  default to `linux` and `RootVolumeGiB` to 20, a new Linux host's root** (pin P15; D132, which
+  made the 8 of pin P15 20; `RootVolumeGiB`'s minimum stays 8, and an update passes neither, so
+  every existing Linux stack keeps its own values).
   **The box's `deploy` and every Linux `deploy` pass no `HostOs`**, so a Linux stack keeps its
   first boot. Until v1.0-T04 that kept `agentbox`'s change set empty, shown live as [The platform
   seam](#the-platform-seam) required of any template change in v0.12; D128 ends that rule. A
@@ -8184,7 +8255,7 @@ never committed (D37; docs/state.md).
 | `ImageId` | EC2 image ID | None (dev lead, 2026-11-28, for v1.0-T00, pin L5; D111). The template's default, a pinned Ubuntu 26.04 LTS arm64 image of one region, is removed | `deploy`, when it creates a stack, on every platform, the box and every `linux/arm64` host included: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L3) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). **The template MUST NOT give it a default**: an image ID exists in one region only, so every stack `deploy` creates is given its platform's image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of another region (D111; pin L5). **The stack parameters file MUST NOT name it** ([deploy](#deploy), step 2; pin L4). |
 | `SubnetId` | Subnet ID | None | The stack parameters file, for the box and for a stack `deploy` creates | A subnet that assigns a public IPv4 address at launch, as a default VPC's do. |
 | `VpcId` | VPC ID | None | The stack parameters file, for the box and for a stack `deploy` creates | The subnet's VPC. |
-| `RootVolumeGiB` | Number, at least 8 | `8` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default stays `8`, every Linux stack's (pin P15) | The image's minimum. Grown later with `grow`. |
+| `RootVolumeGiB` | Number, at least 8 | `20` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default, `8` until D132, is `20`, a new Linux host's root; an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
 | `HostOs` (from v0.12) | String, `linux` or `windows` | `linux` | `deploy`, when it creates a `windows/amd64` stack: `windows`; never passed otherwise, so a Linux stack keeps its first boot (N2; architect, 2026-11-26, for v0.12-T02, pin P15) | Picks the first-boot user data: `windows` the Windows branch ([The template's Windows first boot](#the-templates-windows-first-boot)), `linux` the two branches below, unchanged. A stack parameters file naming it is not valid ([deploy](#deploy), step 2). |
 | `SshPublicKey` | String | None | `deploy`, from `%USERPROFILE%\.ssh\id_ed25519.pub`: at every deploy of the box, and when it creates another host's stack (P13) | Installed for the login user at first boot only ([Q13](#open-questions)). |
 | `HostName` | String | None (D128) | `deploy`, whenever it creates a stack, the box's included: the stack's name | The alarm's name and the `Name` and `project` tags. **The template MUST NOT give it a default** (D128): every stack names its host, and an update passes none, so every stack keeps the value it has (D44; P5, architect, 2026-11-20, for v0.07-T01). |

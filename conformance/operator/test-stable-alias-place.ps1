@@ -54,7 +54,7 @@ $id2 = '22222222-2222-4222-8222-222222222222'
 $idOther = '33333333-3333-4333-8333-333333333333'
 $idReleased = '44444444-4444-4444-8444-444444444444'
 $stableName = 'agentspace-project.agentspace'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done'
+$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
 function Get-LeaseAliasOf([string]$Id, [string]$Project = 'agentspace') { "agentspace-$Project-$($Id.Substring(0, 8))" }
 
 function Get-SeedLeaseRecords {

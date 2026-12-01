@@ -1,0 +1,28 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index cf8874b..bb3f381 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -437,11 +437,6 @@ install_swap() {
+       fi
+     fi
+   else
+-    # D132: nothing is made or replaced before the toolchain bootstrap has finished.
+-    if [ ! -f "$swap_marker" ]; then
+-      swap_warn "the toolchain bootstrap has not finished on this host (no $swap_marker_name), so nothing was made"
+-      return 1
+-    fi
+     if [ "$listed" = yes ] && [ "$present" = yes ]; then
+       state=replaced
+       credit=$size
+@@ -456,6 +451,11 @@ install_swap() {
+         fi
+       fi
+     fi
++    # D132: nothing is made or replaced before the toolchain bootstrap has finished.
++    if [ ! -f "$swap_marker" ]; then
++      swap_warn "the toolchain bootstrap has not finished on this host (no $swap_marker_name), so nothing was made"
++      return 1
++    fi
+     # The small-root-disk rule: made only when the root filesystem stays at or under 80% used.
+     df_out=$(df -B1 --output=used,avail / </dev/null 2>/dev/null) || rc=$?
+     if [ "$rc" -ne 0 ]; then

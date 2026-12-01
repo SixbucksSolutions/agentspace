@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index ae876e3..87d8caa 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -802,10 +802,6 @@ pub(crate) fn run_keyed(
+     // marker is there, makes the swap file on a new host. Its failure is logged as `resync failed`
+     // and changes nothing else: the host is usable, step 8 still records it `ready`, the run's exit
+     // code is what it would have been, and the next `sync` makes the file.
+-    match crate::syncing::sync_key(ctx, ca_env, key, &Quieted(say), aws, remote, seams) {
+-        Ok(_) => log.line("resync", "done", None),
+-        Err(f) => log.failed("resync", &f),
+-    }
+ 
+     // Step 8.
+     record_ready_for(&home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;

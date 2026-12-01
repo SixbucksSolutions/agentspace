@@ -2810,8 +2810,8 @@ class SwapBeforeBootstrap(SwapBase):
                          ([sw_installed("settings applied")], "", 0o600))
 
     def test_a_folder_at_the_marker_is_not_the_marker(self):
-        # (plants ds04-wait-removed, ds08-marker-e) The marker is a regular file; a folder of its
-        # name is not one.
+        # (plants ds04-wait-removed, ds07-wait-stdout, ds08-marker-e) The marker is a regular
+        # file; a folder of its name is not one.
         self.no_marker()
         os.mkdir(self.marker)
         out, err = self.step()
@@ -2819,8 +2819,8 @@ class SwapBeforeBootstrap(SwapBase):
                          ("", [sw_warning(SW_NOT_BOOTSTRAPPED)], SW_READINGS))
 
     def test_the_marker_lets_the_next_run_make_it(self):
-        # (plant ds04-wait-removed) The run before the bootstrap warns; the one after it makes the
-        # file, as provision's resync does (D132).
+        # (plants ds04-wait-removed, ds07-wait-stdout) The run before the bootstrap warns; the one
+        # after it makes the file, as provision's resync does (D132).
         self.no_marker()
         first_out, first_err = self.step()
         self.put_marker()

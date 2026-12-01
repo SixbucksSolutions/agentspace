@@ -374,7 +374,7 @@ fn a_run_resyncs_after_its_bootstrap_and_before_its_record() {
 /// D132, Q1's ruling: a resync that fails is logged `resync failed` with its reason, and changes
 /// nothing else: no warning, step 8 still records the host `ready`, the run places its leases, and
 /// it exits 0. The resync's install is the run's fifth ssh: sync's two, the bootstrap's, then the
-/// resync's removal of the staging folder and its install.
+/// resync's removal of the staging folder and its install. (plant ds12-no-resync)
 #[test]
 fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {

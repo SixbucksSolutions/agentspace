@@ -693,7 +693,7 @@ function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap')
 }
 $pv = 'operator.md#provision'
-$provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done,place done placed=0,run done'
+$provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
 $signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
 function Initialize-ProvisionHome {
   param($H, $S, [object[]]$Get, [switch]$Ready, [string]$Launch = '2020-01-01T00:00:00+00:00')

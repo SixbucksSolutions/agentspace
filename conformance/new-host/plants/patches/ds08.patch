@@ -1,0 +1,13 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index cf8874b..8a3a651 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -438,7 +438,7 @@ install_swap() {
+     fi
+   else
+     # D132: nothing is made or replaced before the toolchain bootstrap has finished.
+-    if [ ! -f "$swap_marker" ]; then
++    if [ ! -e "$swap_marker" ]; then
+       swap_warn "the toolchain bootstrap has not finished on this host (no $swap_marker_name), so nothing was made"
+       return 1
+     fi
