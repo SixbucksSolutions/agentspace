@@ -98,7 +98,9 @@ struct State {
     /// The monotonic time at the end of the keeper's last idle check, `None` before its first, so
     /// a new keeper's first iteration makes one (#0297's pin P8).
     idle_last: Option<Duration>,
-    /// The idle check's warning, between checks (pin P6, step 9).
+    /// The idle check's warning, between checks (pin P6, step 9): kept once its line is written,
+    /// and standing while no newer input is found and the deadline moves no later (R4 and R5 of
+    /// v1.0-T03).
     idle: IdleState,
 }
 

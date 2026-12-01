@@ -19,9 +19,11 @@
 //! 6. `status -All` (P7.1): step `status`.
 //! 7. Each running host, in the file's order: `status -Host` and the ssh read (P2): step `host`.
 //! 8. The deadline `D = max(L + T, latest end of a running turn)` (P4).
-//! 9. A warning, once for each deadline and input.
-//! 10. The act, no sooner than `-IdleWarnSeconds` after the warning: each live lease released, in
-//!     file order, then `down -All -Quiet`, then one `idle acted` line.
+//! 9. A warning, kept only once its line is written (R4 of v1.0-T03), which stands while no newer
+//!    input is found and the deadline moves no later (R5 of v1.0-T03).
+//! 10. The act, at the later of the deadline and the warning's `acts=` (R5 of v1.0-T03), so never
+//!     sooner than `-IdleWarnSeconds` after the warning's line: each live lease released, in file
+//!     order, then `down -All -Quiet`, then one `idle acted` line.
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
 //! a process unless it means to. The real one is [`ProcessIdleRunner`]: it bounds each child and
@@ -522,7 +524,12 @@ fn time_text(ms: i64) -> String {
 
 /// The same, rounded up to the second, for a time the check will not act before.
 fn time_text_up(ms: i64) -> String {
-    agentspace_state::format_time(ms.saturating_add(999).div_euclid(1000))
+    time_text(up_to_second(ms))
+}
+
+/// A time in milliseconds rounded up to the whole second.
+fn up_to_second(ms: i64) -> i64 {
+    ms.saturating_add(999).div_euclid(1000).saturating_mul(1000)
 }
 
 /// A file's last write as milliseconds since the Unix epoch.
@@ -541,7 +548,13 @@ fn modified_ms(t: SystemTime) -> i64 {
 /// write and delete, as `guard.log` is. An open that fails is tried 5 times, 50 ms apart, and then
 /// the line is dropped. Says whether it was written.
 pub(crate) fn write_line(state_dir: &Path, clock: &dyn Clock, text: &str) -> bool {
-    let line = format!("{} {text}\n", time_text(clock.utc_now_ms()));
+    write_line_at(state_dir, clock, clock.utc_now_ms(), text)
+}
+
+/// The same, with the line's time, `at_ms`, read by the caller: the warning reads it first, since
+/// its `acts=` and the `W` it waits count from the line's own time (R4 of v1.0-T03).
+fn write_line_at(state_dir: &Path, clock: &dyn Clock, at_ms: i64, text: &str) -> bool {
+    let line = format!("{} {text}\n", time_text(at_ms));
     let path = state_dir.join(IDLE_LOG);
     let mut tries = 0;
     let mut file = loop {
@@ -947,13 +960,15 @@ pub(crate) struct IdleOptions {
     pub interval_secs: u32,
 }
 
-/// The warning a check wrote, for one deadline and one latest input (P6, step 9). A newer input or
-/// another deadline re-arms it.
+/// The warning a check wrote (P6, step 9): the deadline and the latest input it was written for,
+/// and its `acts=` time, whole seconds, as its line gives it. It is kept only once its line is
+/// written (R4 of v1.0-T03), and stands while no newer input is found and the deadline is no later
+/// than its own (R5 of v1.0-T03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Warning {
     deadline_ms: i64,
     last: Option<i64>,
-    at_ms: i64,
+    acts_ms: i64,
 }
 
 /// The check's state between checks, in the keeper's process alone (P6, step 9).
@@ -1019,6 +1034,10 @@ impl Check<'_> {
 
     fn log(&self, text: &str) -> bool {
         write_line(&self.setup.state_dir, self.deps.clock, text)
+    }
+
+    fn log_at(&self, at_ms: i64, text: &str) -> bool {
+        write_line_at(&self.setup.state_dir, self.deps.clock, at_ms, text)
     }
 
     fn failed(&self, step: Step, host: Option<&str>, reason: &str) {
@@ -1219,32 +1238,41 @@ impl Check<'_> {
         let last = [laptop, hosts_latest].into_iter().flatten().max();
         let deadline = deadline(last, t_ms, turn_end);
 
-        // 9. The warning, once for this deadline and this input. A warning stands while there is no
-        // newer input and the deadline has not moved later: a turn that ends, or a milestone file
-        // that drops one, brings the deadline sooner, and an input that has left the window is
-        // older, not newer; the warning already written covers both. A newer input, or a later
-        // deadline, re-arms it. `None`, no input, is older than any input.
-        let warned = state
+        // 9. The warning (R5 of v1.0-T03). A warning stands while there is no newer input and the
+        // deadline is no later than the one it was written for: a turn that ends, or a milestone
+        // file that drops one, brings the deadline sooner, and an input that has left the window is
+        // older, not newer; the warning already written covers both, with its acts= time. A newer
+        // input, or a later deadline, lapses it, and it is forgotten: a new one is due at the new
+        // deadline less W. `None`, no input, is older than any input.
+        let standing = state
             .warning
             .filter(|w| last <= w.last && deadline <= w.deadline_ms);
-        let Some(warned) = warned else {
+        state.warning = standing;
+        let Some(warned) = standing else {
             if now >= deadline.saturating_sub(w_ms) {
-                let acts = deadline.max(now.saturating_add(w_ms));
-                // A warning counts only once its line is written, so the act never comes before a
-                // warning Terry could see.
-                if self.log(&warning_text(last, acts)) {
+                // The W it waits counts from the line's own time, read as it is written (R4 of
+                // v1.0-T03), and acts= is a whole second, as the line gives it.
+                let at = whole_second(self.now());
+                let acts = up_to_second(deadline.max(at.saturating_add(w_ms)));
+                // A warning counts only once its line is written (R4 of v1.0-T03): a dropped line
+                // is no warning, and the next check tries again, so the act never comes before a
+                // warning Terry could see, and never while idle.log cannot be written.
+                let written = self.log_at(at, &warning_text(last, acts));
+                if written {
                     state.warning = Some(Warning {
                         deadline_ms: deadline,
                         last,
-                        at_ms: now,
+                        acts_ms: acts,
                     });
                 }
             }
             return;
         };
 
-        // 10. The act: the deadline has passed, and the warning is at least W old.
-        if now < deadline || now.saturating_sub(warned.at_ms) < w_ms {
+        // 10. The act, at the later of the deadline and the warning's acts= (R5 of v1.0-T03): never
+        // sooner than the time Terry was told, a deadline that moved earlier included, and so
+        // never sooner than W after the warning's line.
+        if now < deadline.max(warned.acts_ms) {
             return;
         }
         // After a whole act the keeper forgets its warning, so a lease made later gets a warning

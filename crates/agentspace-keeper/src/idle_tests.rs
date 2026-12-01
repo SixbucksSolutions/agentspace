@@ -158,6 +158,8 @@ struct Script {
     down: RefCell<Answer>,
     /// `status -All` panics.
     panics: Cell<bool>,
+    /// How long each run takes on the fake clock, in milliseconds; none by default.
+    run_ms: Cell<i64>,
     calls: RefCell<Vec<Call>>,
 }
 
@@ -170,6 +172,7 @@ impl Script {
             releases: RefCell::new(Vec::new()),
             down: RefCell::new(exit(0)),
             panics: Cell::new(false),
+            run_ms: Cell::new(0),
             calls: RefCell::new(Vec::new()),
         }
     }
@@ -204,6 +207,7 @@ impl IdleRunner for World {
         };
         let kind = call.kind();
         self.script.calls.borrow_mut().push(call);
+        self.clock.advance(self.script.run_ms.get());
         let s = &self.script;
         match kind {
             "status-all" => {
@@ -1365,8 +1369,8 @@ fn a_second_check_before_w_writes_no_second_warning() {
     assert_eq!(p.lines().len(), 1);
 }
 
-/// A warning whose line could not be written is no warning: the act never comes before a warning
-/// Terry could see (the implementer's reading; keeper.md's spec writer reads it the other way).
+/// R4 of v1.0-T03: a warning whose line could not be written is no warning, so a keeper that
+/// cannot write `idle.log` never acts: the act never comes before a warning Terry could see.
 #[test]
 fn a_dropped_warning_does_not_lead_to_an_act() {
     let p = idle_place();
@@ -1725,6 +1729,189 @@ fn a_newer_input_rearms_the_warning() {
     p.transcript("s2.jsonl", &format!("{}\n", human_line(t)), t);
     check(&p, &w, &mut state);
     assert_eq!((p.lines().len(), w.script.of("release").len()), (2, 0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// R4 and R5 of v1.0-T03: when a warning counts, and when it stands.
+
+/// A place with the three leases and one human line at 9:30, in a transcript last written at the
+/// check's time, so the line stays in the window however late a test's checks come.
+fn idle_place_late_file() -> Place {
+    let p = place();
+    p.leases();
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
+    p
+}
+
+/// `idle.log`, made a folder so that no line can be written.
+fn block_log(p: &Place) {
+    std::fs::create_dir_all(p.state.join("idle.log")).unwrap();
+}
+
+/// `idle.log` made writable again.
+fn unblock_log(p: &Place) {
+    std::fs::remove_dir(p.state.join("idle.log")).unwrap();
+}
+
+/// R4: a dropped warning is tried again at the next check, which writes it.
+#[test]
+fn a_dropped_warning_is_written_at_the_next_check() {
+    let p = idle_place();
+    block_log(&p);
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    unblock_log(&p);
+    w.clock.advance(300_000);
+    check(&p, &w, &mut state);
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:20:00Z"]
+    );
+}
+
+/// R4: `W` counts from the first warning line written, not from the check whose line was dropped.
+#[test]
+fn w_counts_from_the_first_warning_line_written() {
+    let p = idle_place();
+    block_log(&p);
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    unblock_log(&p);
+    w.clock.advance(300_000);
+    check(&p, &w, &mut state);
+    // 12:15: `W` after the dropped line, 10 minutes after the written one.
+    w.clock.advance(600_000);
+    check(&p, &w, &mut state);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// R4: the warning's `acts=` counts from the line's own time, read as it is written, not from the
+/// check's time.
+#[test]
+fn a_warnings_acts_counts_from_its_lines_own_time() {
+    let p = idle_place();
+    let w = World::new();
+    // `status -All` takes 2 minutes.
+    w.script.run_ms.set(2 * MINUTE);
+    check_once(&p, &w);
+    assert_eq!(
+        p.log(),
+        "2026-12-01T12:02:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:17:00Z\n"
+    );
+}
+
+/// R4: and the act waits for that `acts=`: a check `W` after the first check's time, but short of
+/// `W` after the line, does not act.
+#[test]
+fn a_warning_waits_w_from_its_lines_own_time() {
+    let p = idle_place();
+    let w = World::new();
+    w.script.run_ms.set(2 * MINUTE);
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    // 12:15 at the next check's start, short of the line's acts= of 12:17.
+    w.clock.advance(13 * MINUTE);
+    check(&p, &w, &mut state);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// R5: with no newer input and the same deadline, the warning stands: a check between writes no
+/// second warning, and the act comes at its `acts=`.
+#[test]
+fn with_no_newer_input_and_the_same_deadline_the_warning_stands() {
+    let p = idle_place();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    w.clock.advance(5 * MINUTE);
+    check(&p, &w, &mut state);
+    w.clock.advance(10 * MINUTE);
+    check(&p, &w, &mut state);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z",
+            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0"
+        ]
+    );
+}
+
+/// R5: a deadline that moves later lapses the warning: a turn ending at 12:51, found at 12:50,
+/// warns anew for 13:05, so the check at 12:55, after that turn's end, does not act on the warning
+/// of 12:00.
+#[test]
+fn a_later_deadline_lapses_the_warning() {
+    let p = idle_place_late_file();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    p.turns(&[("v1.0-T01", now_ms() - HOUR, 111.0 / 60.0)]);
+    w.clock.advance(50 * MINUTE);
+    check(&p, &w, &mut state);
+    w.clock.advance(5 * MINUTE);
+    check(&p, &w, &mut state);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// R5: and a new warning is due at the new deadline less `W`: a turn ending at 13:00 warns again
+/// at 12:45.
+#[test]
+fn a_later_deadline_warns_again_at_its_own_d_less_w() {
+    let p = idle_place_late_file();
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    p.turns(&[("v1.0-T01", now_ms() - HOUR, 2.0)]);
+    w.clock.advance(45 * MINUTE);
+    check(&p, &w, &mut state);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z",
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:00:00Z"
+        ]
+    );
+}
+
+/// R5: a deadline that moves earlier leaves the warning standing with its `acts=`: a turn ending
+/// at 12:10 warns at 12:00 for 12:15; with its milestone removed, the check at 12:05 finds the
+/// deadline passed and still does not act before 12:15.
+#[test]
+fn an_earlier_deadline_does_not_act_before_acts() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T01", now_ms() - 3 * HOUR, 3.0 + 10.0 / 60.0)]);
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    p.turns(&[]);
+    w.clock.advance(5 * MINUTE);
+    check(&p, &w, &mut state);
+    assert!(w.script.of("release").is_empty());
+}
+
+/// R5: and it acts at that `acts=`, with no second warning.
+#[test]
+fn an_earlier_deadline_acts_at_acts() {
+    let p = idle_place();
+    p.turns(&[("v1.0-T01", now_ms() - 3 * HOUR, 3.0 + 10.0 / 60.0)]);
+    let w = World::new();
+    let mut state = IdleState::default();
+    check(&p, &w, &mut state);
+    p.turns(&[]);
+    w.clock.advance(5 * MINUTE);
+    check(&p, &w, &mut state);
+    w.clock.advance(10 * MINUTE);
+    check(&p, &w, &mut state);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z",
+            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0"
+        ]
+    );
 }
 
 /// Case I16: a running turn's later end holds the act.

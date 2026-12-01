@@ -85,11 +85,12 @@ in [decisions.md](decisions.md), cited as `D<n>`.
   P18 ruled every choice this page's drafter made for v0.08's first draft**, and each is cited that
   way, and its pin P19 ruled the two rules added in its review, the start during a wait and the
   bound on the detached start. **The idle backstop's rules (#0297) cite D130 and its pins as
-  "D130, pin Pn"**, and bind as written; the few its spec writer added where D130 and the pins
-  left a point open are marked "spec writer's reading, architect's to confirm" until the
-  architect rules them. No other rule on this page is marked now. **v0.12's rules for a host per
-  project and platform cite the architect's rulings on the dev lead's pins as "architect,
-  2026-11-26, for v0.12-T01, pin Pn"**, and each binds as written.
+  "D130, pin Pn"**, and bind as written. The readings its spec writer added where D130 and the
+  pins left a point open were ruled by the architect's ruling R4 of v1.0-T03, which changed one
+  of them, and each is cited as "R4 of v1.0-T03"; when a warning stands is the ruling R5 of
+  v1.0-T03, cited that way. No rule on this page is marked "architect's to confirm" now.
+  **v0.12's rules for a host per project and platform cite the architect's rulings on the dev
+  lead's pins as "architect, 2026-11-26, for v0.12-T01, pin Pn"**, and each binds as written.
 
 ### Where it runs
 
@@ -1934,10 +1935,11 @@ on several hosts takes the time of each start ([Timings of a start](#timings-of-
 for the threshold, every live lease is released and every running host stopped** (D122, D129,
 D130). The threshold is 2 hours (`-IdleSeconds`), and a running turn's cap holds it off until the
 turn's end (D129). The keeper warns 15 minutes ahead, and acts only once its warning is at least
-that old with no newer input (D122, D130). This section is the backstop's whole contract: what
-counts as Terry's input, where it is read, the threshold, when a check runs, its steps, the
-programs it starts, its log, its arguments and its conformance cases. Its rules cite D130 and the
-spec writer's pins P0 to P11 it ruled, as "D130, pin Pn".
+that old with no newer input (D122, D130), and never before the time its warning announced (R5 of
+v1.0-T03). This section is the backstop's whole contract: what counts as Terry's input, where it
+is read, the threshold, when a check runs, its steps, the programs it starts, its log, its
+arguments and its conformance cases. Its rules cite D130 and the spec writer's pins P0 to P11 it
+ruled, as "D130, pin Pn", and the architect's rulings R4 and R5 of v1.0-T03 by name.
 - **It MUST NOT act on a guess** (D122). When the laptop's transcripts, a running host's
   transcripts, the lease state file, a milestones copy or AWS cannot be read, the check writes one
   `idle failed` line and acts on nothing ([A check](#a-check)).
@@ -1964,8 +1966,8 @@ time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and e
   `YYYY-MM-DDTHH:MM:SS`, optionally a `.` and one to nine digits, then `Z`, naming a real time,
   each occurrence matched by those exact bytes. The time is truncated to the whole second. A line
   that holds the mark and no such time stamp is not an input. (The pin writes the fraction as
-  `[.fff]`; reading it as one to nine digits is the spec writer's reading, architect's to
-  confirm, so that a change in the fraction's length never makes every line no input.)
+  `[.fff]`; it is read as one to nine digits, R4 of v1.0-T03, so that a change in the fraction's
+  length never makes every line no input.)
 - **The laptop's transcripts are every file whose name ends `.jsonl`, compared without regard to
   case, in `<home>\.claude\projects` and every folder under it**, where `<home>` is the keeper's
   `USERPROFILE` made full ([Streams and environment](#streams-and-environment)). **A file is read
@@ -2070,8 +2072,8 @@ D = max(L + T, the latest start + cap_hours of the running turns)
   on Terry's phone"), and the reporter's next pass copies the file without it. Otherwise the turn
   stops counting at its cap.
 - **The effective threshold**, for the transcript window, is the longer of `T` and the longest
-  `cap_hours` of the running turns (pin P1, "the effective threshold (P4) plus 1 hour"; reading
-  the effective threshold that way is the spec writer's reading, architect's to confirm).
+  `cap_hours` of the running turns (pin P1, "the effective threshold (P4) plus 1 hour", read that
+  way by R4 of v1.0-T03).
 
 ### When it runs
 
@@ -2089,8 +2091,8 @@ check's one-pass run beside the keeper never reads a transcript or starts a prog
   2. **During a wait, once: at the moment it falls due, or at the wait's beginning when it is
      already due.** The wait then runs on to the end it had. **A check that runs past that end
      ends the wait when it ends**: the wait never ends sooner for a check, and runs longer only by
-     the check's own overrun, which every step's bound limits (spec writer's reading, architect's
-     to confirm). Its `grace` or `backoff` line, already written, is unchanged.
+     the check's own overrun, which every step's bound limits (R4 of v1.0-T03). Its `grace` or
+     `backoff` line, already written, is unchanged.
 - **It never comes inside a pass**, never holds or waits for any lock of the keeper's, and never
   delays a host's turn. A check that reaches step 6 holds the loop for one bounded run (pin P0):
   at most 120 seconds for `status -All`, 150 for each running host, 120 for each live lease's
@@ -2125,8 +2127,7 @@ against it, as a pass uses its pass time.
    deadline"). A term that is absent (no laptop input, no running turn) is left out; with both
    absent, the gate never ends the check. (Pin P6 writes the gate as "`now < L_laptop + T - W -
    I` and no running turn's end comes later"; a running turn whose end is later only puts the
-   deadline later, so this page reads it as the `max` above: the spec writer's reading,
-   architect's to confirm.)
+   deadline later, so this page reads it as the `max` above, R4 of v1.0-T03.)
 6. **Run `status -All`** ([Its programs](#its-programs)): `step=status` when it cannot be
    started, passes its bound, or exits other than 0, an expired AWS sign-in included.
 7. **Read each running host's input, in `status -All`'s order**
@@ -2134,15 +2135,30 @@ against it, as a pass uses its pass time.
    the check with `step=host host=<host name>`, and the whole check acts on nothing.
 8. **Work out `D`** ([The threshold](#the-threshold)), `L` being the latest of the laptop's and
    the hosts' input.
-9. **Warn when `now >= D - W` and no warning has been written for this `D`**: one `idle warning`
-   line, and the keeper keeps that `D` and the line's `<time>` as its warning. **A warning is for
-   one `D`**: a newer input, or any other change, moves `D`, and the warning kept no longer counts,
-   so the next check that finds `now >= D - W` for the new `D` warns again (pin P6). When `D` has
-   already passed (no input and no running turn), it is the same `D` at every check, and one
-   warning serves it.
-10. **Act only when `now >= D` and the warning kept for this `D` was written at least `W` before
-    `now`** (R2 on OQ4: warn, then act no sooner than `W` later). So the first check that finds the
-    deadline passed warns and never acts in the same check. To act:
+9. **Warn when `now >= D - W` and no warning stands**: one `idle warning` line, whose `<time>` is
+   read as it is written, and the keeper keeps as its warning the `D` and `L` it was written for
+   and its `acts=` time ([Its log](#its-log)).
+   - **A warning counts only once its line is written** (R4 of v1.0-T03). A warning line that is
+     dropped ([Its log](#its-log)) is no warning: the next check that finds `now >= D - W` tries
+     it again, and `W` counts from the first warning line actually written. **So a keeper that can
+     never write `idle.log` never acts**: that is D122's fail-safe, acting on nothing rather than
+     acting unwarned.
+   - **A warning stands while no newer input is found and `D` is no later than the `D` it was
+     written for** (R5 of v1.0-T03). An input older than the warning's `L`, or none, is not newer:
+     an input that has left the window is older.
+   - **When `D` moves later**, by a newer input or a later turn end, **the warning lapses** and is
+     forgotten, and a new one is due at the first check that finds `now >= D - W` for the new `D`
+     (pin P6; R5 of v1.0-T03).
+   - **When `D` moves earlier**, as when a running turn's milestone is removed or its end passes,
+     **the warning stands, with its `acts=` time**, and step 10 waits for that time (R5 of
+     v1.0-T03).
+   - When `D` has already passed (no input and no running turn), it is the same `D` at every check,
+     and one warning serves it.
+10. **Act only when a warning stands and `now` is at or after the later of `D` and the warning's
+    `acts=`** (R5 of v1.0-T03): never sooner than the time Terry was told, a `D` that moved earlier
+    included. Since `acts=` is at least `W` after the warning's line, the act comes no sooner than
+    `W` after it (R2 on OQ4: warn, then act no sooner than `W` later), and the first check that
+    finds the deadline passed warns and never acts in the same check. To act:
     1. **Release each live lease that step 3 found, in the file's order**, one at a time, with
        `"<cli>" lease release <id>`. An exit of 0, or of 3 (`not_found`: the lease is gone,
        [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)), counts as
@@ -2157,11 +2173,11 @@ against it, as a pass uses its pass time.
     on the laptop, the keeper's holder among them, and deletes the alias (D59), which a host
     stopped first would leave to time out. A lease made after step 1 is not released by that
     check; the next check finds it live. **After an act the keeper forgets its warning**, so a
-    lease made later gets its own warning and at least `W` before it is released (spec writer's
-    reading, architect's to confirm).
+    lease made later gets its own warning and at least `W` before it is released (R4 of
+    v1.0-T03).
 
-**A step that fails leaves the warning as it was**: a warning stands until `D` moves or an act
-uses it. **An error that escapes the check, a panic included, is caught** and written as
+**A step that fails leaves the warning as it was**: a warning stands until it lapses (step 9) or
+an act uses it. **An error that escapes the check, a panic included, is caught** and written as
 `idle failed step=check reason=The check stopped on an error: <error>` (pin P8), and the check
 counts as one for the next due time.
 
@@ -2178,8 +2194,8 @@ and the hosts `down -All` stops** (D130, pins P0 and P8).
 - **The keeper never exits for it, and no exit code changes** ([Exit codes](#exit-codes)).
 - **A line that cannot be written is dropped**, after the log's tries ([Its log](#its-log)), and
   what the check did stands: a lease it released stays released, and a host stopped stays
-  stopped. A dropped warning line still counts as the warning, since the keeper keeps it in its
-  process (spec writer's reading, architect's to confirm).
+  stopped. **A dropped warning line is no warning** (R4 of v1.0-T03): the keeper keeps no warning
+  for it, and the next check tries it again ([A check](#a-check), step 9).
 
 ### Its programs
 
@@ -2194,9 +2210,9 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7):
 | 4 | `"<cli>" lease release <id>` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
 | 5 | `"<op>" down -All -Quiet` | Its exit only | 120 seconds |
 
-- **The bounds of rows 1 to 3 are pinned** (pin P2). **Those of rows 4 and 5 are the spec
-  writer's reading, architect's to confirm**: the pins name a bound for each and give no figure,
-  and `down` does not wait for a stop ([operator.md, down](operator.md#down)).
+- **The bounds of rows 1 to 3 are pinned** (pin P2). **Those of rows 4 and 5 are R4 of
+  v1.0-T03's**: the pins name a bound for each and give no figure, and `down` does not wait for a
+  stop ([operator.md, down](operator.md#down)).
 - **`<op>` is the program `AGENTSPACE_IDLE_OPERATOR_CMD` names, when it is set and not empty in
   the keeper's environment, else `agentspace-operator.exe` in the folder the keeper's own
   executable runs from.** `<cli>` is the program `AGENTSPACE_IDLE_LEASE_CMD` names, else
@@ -2219,8 +2235,8 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7):
 - **Each program inherits the keeper's own environment** (pin P7;
   [Streams and environment](#streams-and-environment)). **Its working folder is the home folder,
   its standard input is empty, and it opens no window**: it is created with no console window of
-  its own, since under the installed task the keeper has none to share (spec writer's reading,
-  architect's to confirm). Its stdout and stderr are read through pipes, both at once, so neither
+  its own, since under the installed task the keeper has none to share (R4 of v1.0-T03). Its
+  stdout and stderr are read through pipes, both at once, so neither
   fills and stalls it; what a row discards is read and dropped.
 - **Killed with its tree**: at its bound, the program and every process it started, such as the
   AWS CLI or the ProxyCommand, are ended (pin P2), and the step fails as one that passed its
@@ -2254,14 +2270,15 @@ apart, and a line that still cannot be written is dropped. It is created with it
 - **`last=`** is `L`, Terry's latest input anywhere as the check found it, or `none` when it found
   none.
 - **`acts=`** is the earliest time the backstop may act on this warning: the later of `D` and the
-  line's own `<time>` plus `W`, or, when `D` has already passed, the line's `<time>` plus `W`
-  (spec writer's reading of "acts=", architect's to confirm). The act comes at the first check at
-  or after it.
+  line's own `<time>` plus `W`, rounded up to the whole second, or, when `D` has already passed,
+  the line's `<time>` plus `W` (R4 of v1.0-T03). **It stays the warning's for as long as the
+  warning stands**, a `D` that moves earlier included, and the act comes at the first check at or
+  after the later of it and `D` (R5 of v1.0-T03; [A check](#a-check), step 10).
 - **`released=<n> of=<m>`**: `<m>` is the number of live leases step 3 found, `<n>` the number
   released (exit 0 or 3). An `acted` line is written only when every one was, so they are equal.
 - **`down=<exit>`** is the exit code of `down -All`, in decimal. A non-zero exit fails the check
-  at `step=down` and writes no `acted` line, so an `acted` line carries `down=0` (spec writer's
-  reading, architect's to confirm: the pin writes the field and gives no line for both).
+  at `step=down` and writes no `acted` line, so an `acted` line carries `down=0` (R4 of v1.0-T03:
+  the pin writes the field and gives no line for both).
 - **`<step>`** is one of `leases`, `turns`, `laptop`, `status`, `host`, `release`, `down` and
   `check`, in lowercase. **` host=<host name>`** is written for `step=host` alone.
 - **`<reason>`** runs to the end of the line, under the reason rules of a pass's line
@@ -2293,8 +2310,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
 
 `<command>` is `status -All`, `status -Host`, `ssh`, `lease release` or `down -All`, never a full
 command line, an alias or a lease ID; `<name>` is a copy's file name alone, such as
-`agentspace.json`; `<s>` is the bound in seconds. The texts are this page's (spec writer's
-reading, architect's to confirm, but for those the pins name), and a check SHOULD match a reason
+`agentspace.json`; `<s>` is the bound in seconds. The texts are this page's (R4 of v1.0-T03,
+but for those the pins name), and a check SHOULD match a reason
 only to its first `:`, or to its end where it has none.
 
 **No line carries a lease ID, an alias or a path** (pin P3): times, counts, host names and the
@@ -2335,8 +2352,9 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 - **Transcripts are the case's own**, under `<home>\.claude\projects\<x>\<y>.jsonl`, each line
   holding the mark or not as the case says, with times relative to the real clock and a last
   write time inside the window. **Turns are the case's own copies in `<state>\milestones\`.**
-- **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -MaxPasses <n>`**, and
-  the case reads `<state>\idle.log`, sharing read, write and delete.
+- **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -MaxPasses <n>`**, but
+  I28, which names a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`, sharing
+  read, write and delete.
 - **Every existing keeper case stays inert**, shown by a rerun of every keeper file `git grep -l`
   finds: none has a `<home>\.claude\projects`, so a check with a live lease fails at step 4 and
   starts no program.
@@ -2367,6 +2385,13 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 | I24 | `-IdleSeconds 5` without `-Watch`; `-Watch -IdleSeconds 0` | `-IdleSeconds is for -Watch.` and `-IdleSeconds '0' is not a whole number from 1 to 86400.`, each on stderr with the usage lines, exit 2 and nothing logged |
 | I25 | The `idle.log` lines of I2, I3 and I8 | Each matches its pinned form, and holds no lease ID, alias or path, checked by shape against the lease IDs the case planted |
 | I26 | `status -All` says host `p.windows-amd64` is running | `idle failed step=host host=p.windows-amd64`; no ssh to it; nothing released or stopped (R2) |
+| I27 | `<state>\idle.log` held open by the case sharing nothing for the whole run; input 3 hours ago; a live lease | No `lease release` and no `down` stand-in started: a dropped warning is no warning, and a keeper that cannot write `idle.log` never acts (R4 of v1.0-T03) |
+| I28 | Input 3 hours ago; a live lease; a running turn whose end comes within `W` of the keeper's first check, with `-IdleWarnSeconds` long enough for the case to remove the turn between the warning and its `acts=` (30, say); the case removes the turn's milestones copy once the `idle warning` line is written | No `lease release` stand-in started before the warning's `acts=` time, though the checks after the removal find `D` passed: the warning stands with its `acts=` (R5 of v1.0-T03); the release and `down` come at or after it |
+
+**I27 and I28 come from the architect's rulings R4 and R5 of v1.0-T03.** Their plants are
+`ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped, and
+`ki28-act-before-acts`, which acts at `D` without waiting for the warning's `acts=`; each is one
+edit to `idle.rs`, and its row is [conformance.md](conformance.md)'s as every case's is.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.
