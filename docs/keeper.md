@@ -6,7 +6,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 project's hosts, one for each platform it has (D91), for as long as a lease on that host is ready (D30, D50).** It is written so that the keeper can be rebuilt
 without reading any of its code (D20, D34). It names every argument, decision, timing, lock, log
 line and exit code, the handshake that starts a holder, when and how the keeper starts the guard
-(v0.08, D56), and the logon task that runs the keeper unattended. The reasoning behind each rule is
+(v0.08, D56), the idle backstop it runs between passes (#0297, D130), and the logon task that
+runs the keeper unattended. The reasoning behind each rule is
 in [decisions.md](decisions.md), cited as `D<n>`.
 
 **What it does not own:**
@@ -49,6 +50,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 - [Starting a holder](#starting-a-holder)
 - [Starting the guard](#starting-the-guard) (v0.08, D56)
 - [Watching](#watching) (card #0068)
+- [The idle backstop](#the-idle-backstop) (#0297, D122, D129, D130)
 - [Locks](#locks)
 - [Log lines](#log-lines)
 - [The installed task](#the-installed-task)
@@ -82,9 +84,13 @@ in [decisions.md](decisions.md), cited as `D<n>`.
   the keeper's default guard program, here, and pin P15, in conformance.md. **The architect's pin
   P18 ruled every choice this page's drafter made for v0.08's first draft**, and each is cited that
   way, and its pin P19 ruled the two rules added in its review, the start during a wait and the
-  bound on the detached start. No rule on this page is marked now. **v0.12's rules for a host per
-  project and platform cite the architect's rulings on the dev lead's pins as "architect,
-  2026-11-26, for v0.12-T01, pin Pn"**, and each binds as written.
+  bound on the detached start. **The idle backstop's rules (#0297) cite D130 and its pins as
+  "D130, pin Pn"**, and bind as written. The readings its spec writer added where D130 and the
+  pins left a point open were ruled by the architect's ruling R4 of v1.0-T03, which changed one
+  of them, and each is cited as "R4 of v1.0-T03"; when a warning stands is the ruling R5 of
+  v1.0-T03, cited that way. No rule on this page is marked "architect's to confirm" now.
+  **v0.12's rules for a host per project and platform cite the architect's rulings on the dev
+  lead's pins as "architect, 2026-11-26, for v0.12-T01, pin Pn"**, and each binds as written.
 
 ### Where it runs
 
@@ -99,6 +105,15 @@ in [decisions.md](decisions.md), cited as `D<n>`.
     The keeper starts it as it starts holders, as a separate process that outlives it, and never
     does any of the guard's work itself: it makes no AWS call, connects to no host, stops no
     instance, and never reads what the guard writes ([Starting the guard](#starting-the-guard)).
+  - **The one exception is the idle backstop, from #0297 (D130, which changes D56's wording for
+    it alone).** For the backstop's check, and for nothing else, a keeper starts the operator, the
+    lease CLI and ssh, waits for each, and reads its answer: `status -All`, `status -Host
+    <project> -Quiet`, the read of a running host's transcripts, `lease release <id>` and `down
+    -All -Quiet` ([The idle backstop](#the-idle-backstop)). **It still makes no AWS call and opens
+    no connection of its own**: every AWS call and every connection is one of those programs'.
+    Each of them runs synchronously, bounded and killed with its tree at its bound, at a due point
+    between passes, never inside a pass and never in a one-pass run
+    ([When it runs](#when-it-runs)).
 - **A host's platform is a parameter of the contract (D4).** Nothing here depends on the host's OS,
   with one exception, marked "today's box" where it appears: the default release grace is derived
   from the keepalive settings of today's box's sshd ([Release grace](#release-grace)).
@@ -152,6 +167,9 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 | The guard | `agentspace-operator guard`: one run of the operator's command that stops every host no live lease explains (D56; [operator.md, guard](operator.md#guard)). A keeper starts it, and never runs its logic itself ([Starting the guard](#starting-the-guard)). |
 | The guard's start | A keeper's start of the guard: due at its first iteration and then once every `-GuardIntervalSeconds` (300), never while `guard.lock` is held, through the detached start (D63; [Starting the guard](#starting-the-guard)). |
 | Attempt | Of the guard's start: one that the keeper made or tried and failed. A time the keeper found `guard.lock` held is not an attempt ([When the keeper starts it](#when-the-keeper-starts-it)). |
+| The idle backstop | D122's rule, as D129 changed it, carried into the keeper by D130: when Terry has typed nothing for the threshold, every live lease is released and every running host stopped ([The idle backstop](#the-idle-backstop)). |
+| A check | Of the idle backstop: one run of its steps, due at a keeper's first iteration and then once every `-IdleIntervalSeconds` (300) ([A check](#a-check)). It is not a pass, and a pass is not one. |
+| Terry's input | A complete transcript line that holds the human-origin mark, timed by the latest `timestamp` in it, on the laptop or on a running `linux/arm64` host ([Terry's input](#terrys-input)). |
 
 ### What the keeper does with its files
 
@@ -173,6 +191,13 @@ share modes and access rules. This table says only what the keeper does with it.
 | `board-holder-launcher-errors.log` | Written by the task's launcher, never by the keeper ([The task's launcher](#the-tasks-launcher)). |
 | `guard.lock`, the guard's lock | Beside `hosts.json`, so in `%USERPROFILE%\.agentspace` and never moved by `AGENTSPACE_STATE_DIR` ([state.md, The guard's lock](state.md#the-guards-lock)). A keeper tries it, and closes it at once if it got it, only to learn whether a guard runs, before each attempt of the guard's start. It never holds it beyond that try, its try never creates it or its folder, and it never writes or removes it ([guard.lock: tried, never held](#guardlock-tried-never-held)). A one-pass run never opens it. |
 | `guard.log`, the guard's log | Never opened, read, written or removed by the keeper. The guard writes it ([state.md, The guard's log](state.md#the-guards-log); [operator.md, guard](operator.md#guard)). |
+| `idle.log`, the idle backstop's log | In the state folder. A keeper appends the backstop's lines to it, and never reads, rotates or removes it; a one-pass run never opens it ([Its log](#its-log); [state.md, The keeper's logs](state.md#the-keepers-logs)). |
+| `milestones\`, the milestones copies | A folder in the state folder. A keeper's check lists it and reads every `.json` file in it, sharing read, write and delete, and never writes, creates or removes the folder or a file in it ([The threshold](#the-threshold); [state.md, The milestones copies](state.md#the-milestones-copies)). |
+| Claude Code's transcripts, `<home>\.claude\projects\` | Read by a keeper's check, sharing read, write and delete, and never written, created or removed ([Terry's input](#terrys-input); [state.md, Files agentspace reads and never writes](state.md#files-agentspace-reads-and-never-writes)). `<home>` is the keeper's `USERPROFILE`. |
+
+**The keeper keeps no file for the idle backstop's state either.** The time of its last check and
+its warning live in the keeper's process alone ([A check](#a-check)); `idle.log` is written for
+people and is never read back.
 
 **The keeper keeps no file for the guard's start.** The time of its last attempt lives in the
 keeper's process alone ([When the keeper starts it](#when-the-keeper-starts-it)), and the guard
@@ -370,6 +395,10 @@ keeps one holder running on that host through a ready lease's alias
 - **A keeper starts the guard (D56)**, at its first iteration and then once every 300 seconds,
   never while a guard runs, so that a host no live lease explains is stopped without anyone asking
   ([Starting the guard](#starting-the-guard)). A one-pass run does not.
+- **A keeper runs the idle backstop's check (D122, D129, D130)**, at its first iteration and then
+  once every 300 seconds, between passes: when Terry has typed nothing for the threshold, 2 hours
+  or longer while a turn runs, it warns, and at least 15 minutes later releases every live lease
+  and stops every running host ([The idle backstop](#the-idle-backstop)). A one-pass run does not.
 - **It MUST NOT stop a process it did not start.** A recorded PID is trusted only when the
   process's start time and command line match the record ([Trusting the record](#trusting-the-record)).
 - **The holder MUST outlive whatever started it**: the pass, the keeper, an agent's tool call and
@@ -434,6 +463,9 @@ prints.
 | `-ReleaseGraceSeconds` | 1 to 86400 | `95` | `-Watch` | The wait after a tracked holder ends ([Release grace](#release-grace)). |
 | `-FastFailureSeconds` | 1 to 86400 | `60` | `-Watch` | Hidden, for checks only: how long a tracked holder must have lived to be proven. It is not in the usage text. |
 | `-GuardIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time between two attempts of the guard's start ([When the keeper starts it](#when-the-keeper-starts-it)). It is not in the usage text. D63 pins 300 seconds; the argument exists so a check can see a second attempt without waiting 5 minutes (architect, 2026-11-21, for v0.08-T01, pin P18). |
+| `-IdleSeconds` | 1 to 86400 | `7200` | `-Watch` | The idle backstop's threshold `T`: how long Terry may type nothing before the backstop acts, when no running turn's cap holds it off longer ([The threshold](#the-threshold); D122, D130, pin P5). It is not in the usage text, since the usage lines are pinned byte for byte. |
+| `-IdleIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time from the end of one check of the idle backstop to the start of the next ([When it runs](#when-it-runs); pin P8). It is not in the usage text. |
+| `-IdleWarnSeconds` | 1 to 86400 | `900` | `-Watch` | Hidden, for checks only: `W`, how long before the deadline the backstop warns, and the least time between its warning and its act (D122's 15 minutes; [A check](#a-check); pin P5). It is not in the usage text. |
 
 **A number is a whole number from 1 to 86400**, written in decimal digits only: no sign, no
 blanks, no separators. Leading zeros are allowed.
@@ -503,7 +535,8 @@ gives `Unknown argument '-Bogus'.`, since check 1 ends before check 2 begins.
 
 **Check 2 takes the numbers one at a time, in the argument table's order** (`-IntervalSeconds`,
 `-MaxPasses`, `-BackoffBaseSeconds`, `-BackoffMaxSeconds`, `-ReleaseGraceSeconds`,
-`-FastFailureSeconds`, `-GuardIntervalSeconds`), skipping any not given (B-45). For each, without `-Watch` it reports `is
+`-FastFailureSeconds`, `-GuardIntervalSeconds`, then, from #0297, `-IdleSeconds`,
+`-IdleIntervalSeconds` and `-IdleWarnSeconds`; D130, pin P5), skipping any not given (B-45). For each, without `-Watch` it reports `is
 for -Watch`, and with `-Watch` it checks the value. The first failure is reported. So
 `-IntervalSeconds abc` without `-Watch` gives `-IntervalSeconds is for -Watch.`, and
 `-Watch -MaxPasses abc -IntervalSeconds 0` gives `-IntervalSeconds '0' is not a whole number from 1
@@ -529,6 +562,9 @@ pass ran and logged what happened; the next pass tries again.
 - **The guard's start never changes an exit code**: an attempt that fails is logged and the keeper
   goes on, and what the guard itself does or how it exits is never seen by the keeper
   ([What a failed start changes](#what-a-failed-start-changes)).
+- **The idle backstop never changes an exit code** (D130, pin P0): a check that fails, acts or
+  meets an error writes its line to `idle.log` and the keeper goes on, and no exit code of a
+  program the check runs is ever the keeper's ([What a check changes](#what-a-check-changes)).
 - **An error before the first pass, such as a state folder that cannot be created, ends any run
   with exit 1 and nothing logged**, since there may be nowhere to log. The prototype then prints its
   runtime's error record on stderr; the rewrite SHOULD print one line starting with its own name
@@ -548,6 +584,9 @@ pass ran and logged what happened; the next pass tries again.
 
 - **Every line the keeper logs is also written to stdout**, as it is logged
   ([Log lines](#log-lines)). Usage errors go to stderr only. Nothing else is written to either.
+  **The idle backstop's lines go to `idle.log` alone**, never to stdout or to
+  `board-holder.log` ([Its log](#its-log)), so a check that reads a keeper's stdout or
+  `board-holder.log` line for line sees no line of the backstop's.
   Under the installed task, the keeper's stdout and stderr reach no one, so `board-holder.log` is
   the only record of what it did ([The task's launcher](#the-tasks-launcher)).
 - **The keeper reads no stdin.**
@@ -592,6 +631,11 @@ pass ran and logged what happened; the next pass tries again.
   environment, so a check's keeper starts a guard in the check's home and with the check's stand-ins
   ([The guard's environment](#the-guards-environment)). Nothing of this reaches a holder: the rule
   above binds every holder and its launcher, unchanged.
+- **The idle backstop's programs inherit the keeper's own environment, whole** (D130, pin P7):
+  `status -All`, `status -Host`, the ssh read, `lease release` and `down -All` each run with the
+  variables the keeper has, so a check's keeper runs them in the check's home with the check's
+  stand-ins ([Its programs](#its-programs)). They are neither the holder nor the guard, and
+  outlive nothing: each ends, or is killed, within the check that started it.
 
 ## A pass
 
@@ -642,6 +686,11 @@ action, one line.
 It comes before step 1, or during a keeper's wait, never between step 1 and step 9, so it never
 runs while the pass holds `board-holder.lock`, never delays a host's turn, and never changes the
 pass time. A one-pass run never starts the guard.
+
+**Nor is a check of the idle backstop** ([When it runs](#when-it-runs); D130, pin P8). It comes at
+the same points as the guard's start, after it when both are due, never between step 1 and step
+9, so it never runs while the pass holds `board-holder.lock`, never delays a host's turn, and never
+changes the pass time or what a pass logs. A one-pass run never runs one.
 
 **One host's turn never changes another's.** A turn reads and writes only its own host's record,
 starts and stops only its own host's holder, and gives a holder only its own host's log.
@@ -1285,7 +1334,9 @@ it, how, with what environment, and what the keeper logs.
 
 - **The keeper still never talks to AWS or a host itself** (D56;
   [Where it runs](#where-it-runs)). It starts a program, as it starts holders, and that program
-  does the talking.
+  does the talking. **The guard's start never waits for or reads the guard**; the one place a
+  keeper waits for a program and reads its answer is the idle backstop's check (D130, which
+  changes D56's wording for that check alone; [The idle backstop](#the-idle-backstop)).
 - **Why the keeper** is D56's: only the laptop knows that a lease ended, the keeper already reads
   the lease state file every 30 seconds, and its task already runs at every logon, so the guard
   needs no scheduled task of its own.
@@ -1553,7 +1604,9 @@ or a grace or backoff is about one host's, and applies to each host on its own (
 "backoff and release grace per host"). **With only the box, there is one host's state, and the
 loop is v0.06's step for step**: every look, pass, line and wait is the same, but for the `host=`
 field of [Log lines](#log-lines) and, from v0.08, the guard's start and its lines (step 2;
-[Starting the guard](#starting-the-guard)), which add lines and change no look, pass or wait.
+[Starting the guard](#starting-the-guard)), which add lines and change no look, pass or wait,
+and, from #0297, the idle backstop's check (step 2; [The idle backstop](#the-idle-backstop)), which
+writes to `idle.log` alone and changes no look, pass or line of `board-holder.log`.
 
 1. **The look**, before the pass, at each host on which the keeper tracks a holder, the box first
    and then the others in the order their turns took in the keeper's last pass, which is
@@ -1582,6 +1635,12 @@ field of [Log lines](#log-lines) and, from v0.08, the guard's start and its line
    `-GuardIntervalSeconds`. When it falls due during a wait instead, the keeper makes it there and
    the wait runs on to its end ([When the keeper starts it](#when-the-keeper-starts-it)). It
    changes no host's state, whatever it logs.
+   **Then the idle backstop's check, when it is due** (#0297; D130, pins P0 and P8): due at the
+   first iteration and then once `-IdleIntervalSeconds` have passed since the end of the last
+   check, at the same points as the guard's start, after the guard's start when both are due
+   ([When it runs](#when-it-runs)). It runs synchronously, and its slow steps are bounded
+   ([A check](#a-check)). It changes no host's state, no hold-off and no exit code, whatever it
+   does or logs.
 3. **The pass**, with the pass time taken now ([A pass](#a-pass)). It counts toward `-MaxPasses`
    whether or not it ran to the end. A host whose hold-off is still running gets its turn, but no
    holder is started on it ([The order of a pass](#the-order-of-a-pass)).
@@ -1655,14 +1714,19 @@ and after the pass, always.** Each wait ends when the first of the keeper's host
 own: an error that escapes one is logged as a `failed lease=- alias=- pid=- reason=<text>` line, if
 the log can be written, and the loop goes on. For the guard's start, `<text>` is
 `The guard could not be started: The start stopped on an error: <error>`, and the error counts as
-an attempt ([The keeper's lines for it](#the-keepers-lines-for-it)). **Every iteration MUST wait at least `-IntervalSeconds`, on every
+an attempt ([The keeper's lines for it](#the-keepers-lines-for-it)). The idle backstop's check
+is the exception to where its error goes: an error that escapes it, a panic included, is written
+to `idle.log` as `idle failed step=check reason=The check stopped on an error: <error>`, never to
+`board-holder.log`, and counts as a check ([A check](#a-check)). **Every iteration MUST wait at least `-IntervalSeconds`, on every
 path, the error paths included**, so no failure can make a tight loop (D14). A wait whose line
 cannot be logged still waits its full time.
 
 **The keeper's state lives only in its process.** Each host's count of fast failures, tracked
 holder, proof and hold-off start empty in a new keeper, and so does the time of its last attempt
 of the guard's start, so a new keeper's first iteration starts the guard
-([When the keeper starts it](#when-the-keeper-starts-it)). What a new keeper inherits is the
+([When the keeper starts it](#when-the-keeper-starts-it)). So do the end of its last check of the
+idle backstop and its warning, so a new keeper's first iteration runs a check, and a warning
+written by the keeper before it never counts toward an act ([A check](#a-check)). What a new keeper inherits is the
 records, and its first pass adopts the holder each host's record names, if it is trusted.
 
 ### Fast failures and backoff
@@ -1859,10 +1923,515 @@ pass also logs a line for every other host it acts on.
 | A keeper starts, from v0.08 | `guard started pid=<pid>` before its first pass's lines, then one about every 300 seconds, with no `host=` ([Starting the guard](#starting-the-guard)) |
 | A guard is still running when the start falls due | No line; the start comes at the next point at which no guard holds `guard.lock` |
 | The guard's program is missing, or `guard.lock` cannot be opened | `failed lease=- alias=- pid=- reason=The guard could not be started: ...` about every 300 seconds, and every host's lines as before |
+| From #0297, Terry types nothing for 2 hours while a lease is live and no turn runs | No line in `board-holder.log` for it. In `idle.log`, `idle warning` about 15 minutes before the deadline, then `idle acted` at the first check at least 15 minutes after the warning; then the release ends each holder, and `board-holder.log` shows the grace after each as for any release ([The idle backstop](#the-idle-backstop)) |
 
 **Passes are spaced by the wait plus the pass's own time**, so a keeper notices a holder's end up
 to `-IntervalSeconds` after it, and the grace counts from that notice. A pass that starts holders
 on several hosts takes the time of each start ([Timings of a start](#timings-of-a-start)).
+
+## The idle backstop
+
+**From #0297, a keeper enforces D122's backstop, as D129 changed it: when Terry has typed nothing
+for the threshold, every live lease is released and every running host stopped** (D122, D129,
+D130). The threshold is 2 hours (`-IdleSeconds`), and a running turn's cap holds it off until the
+turn's end (D129). The keeper warns 15 minutes ahead, and acts only once its warning is at least
+that old with no newer input (D122, D130), and never before the time its warning announced (R5 of
+v1.0-T03). This section is the backstop's whole contract: what counts as Terry's input, where it
+is read, the threshold, when a check runs, its steps, the programs it starts, its log, its
+arguments and its conformance cases. Its rules cite D130 and the spec writer's pins P0 to P11 it
+ruled, as "D130, pin Pn", and the architect's rulings R4, R5 and R6 of v1.0-T03 by name.
+- **It MUST NOT act on a guess** (D122). When the laptop's transcripts, a running host's
+  transcripts, the lease state file, a milestones copy or AWS cannot be read, the check writes one
+  `idle failed` line and acts on nothing ([A check](#a-check)).
+- **It pushes nothing to Terry** (D130, R2 on pin P3). Its lines go to `idle.log`, and the
+  keeper session's follower relays them to him (handoff-v1.0-keeper.md, AGENTS.md).
+- **`scripts\terry-idle.ps1`, the architect's interim backstop, is retired at #0297's install**,
+  once the installed keeper's first `idle.log` line is seen (D130, pin P10).
+- **Nothing here changes a pass, a holder, the guard's start, a lock, `board-holder.log` or an exit
+  code** ([What a check changes](#what-a-check-changes)). A one-pass run never runs a check.
+
+### Terry's input
+
+**Terry's input is a complete transcript line that holds the human-origin mark, timed by the latest
+time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and every running host
+([A running host's input](#a-running-hosts-input)).
+- **The mark is the exact bytes `"origin":{"kind":"human"}`**, compared byte for byte, with no
+  other byte between any two of them. A line that holds them anywhere holds the mark. **Text
+  inside a JSON string never matches**, since its quotes are escaped (`\"origin\":...`), so a
+  pasted copy of the mark is not one. A peer session's message, a task notification, a hook's
+  line or a line with no `origin` is not Terry's input (D122).
+- **A line is complete when a line feed ends it.** The last line of a file with no line feed
+  after it is a write in flight, and is ignored, whatever it holds (pin P1).
+- **The line's time is the latest `"timestamp":"<t>"` in it**, where `<t>` is a UTC time
+  `YYYY-MM-DDTHH:MM:SS`, optionally a `.` and one to nine digits, then `Z`, naming a real time,
+  each occurrence matched by those exact bytes. The time is truncated to the whole second. A line
+  that holds the mark and no such time stamp is not an input. (The pin writes the fraction as
+  `[.fff]`; it is read as one to nine digits, R4 of v1.0-T03, so that a change in the fraction's
+  length never makes every line no input.)
+- **The laptop's transcripts are every file whose name ends `.jsonl`, compared without regard to
+  case, in `<home>\.claude\projects` and every folder under it**, where `<home>` is the keeper's
+  `USERPROFILE` made full ([Streams and environment](#streams-and-environment)). **A file is read
+  only when its last write time is within the window**: after the check's time less the
+  effective threshold ([The threshold](#the-threshold)) and one hour more (pin P1). Its last write
+  time is read from the file itself (a handle with no access, sharing read, write and delete),
+  never from its folder's listing; no other file is read.
+- **A link under `<home>\.claude\projects` is never followed and never skipped** (R8 of
+  v1.0-T03). Any symbolic link or junction there, at any depth, to a folder or a file, whatever its
+  name, fails the check at step 4 with `step=laptop reason=A link was found.`, and an entry whose
+  type cannot be read fails it as one that cannot be listed. The check then acts on nothing rather
+  than miss Terry's input, and its `idle failed` line, which the keeper session relays, shows a
+  link Terry made himself. The line names no path. **`<home>\.claude\projects` that is itself a
+  link fails the check the same way** (R9 of v1.0-T03): its own type is read without following it,
+  so nothing is released and `down` does not run.
+- **Each file read is opened sharing read, write and delete**, so a check never blocks Claude Code
+  from writing, renaming or deleting a transcript, and is read whole. Nothing in the folder is
+  ever written, created or removed.
+- **The laptop's input, `L_laptop`, is the latest time of any input line in those files**, or
+  none when they hold no input line. An existing folder with no input line in the window is no
+  input, not an error (pin P1).
+- **The laptop's transcripts cannot be read** when `<home>\.claude\projects` does not exist, when
+  it or a folder under it cannot be listed, when it is a link or an entry under it is one, when an
+  entry under it has a type that cannot be read, or when a file in the window cannot be opened or
+  read;
+  the check then fails at step 4 with `step=laptop` and starts no program
+  ([A check](#a-check); [Its log](#its-log)). So a keeper in a throwaway home with no such folder,
+  which every keeper case before #0297 is, acts on nothing and starts nothing (pin P9).
+- **The risk** (pin P1): the mark is Claude Code's internal format, not a published one. A change
+  to it reads as no input anywhere, so the backstop would warn and then act while Terry is
+  typing. The warning is the guard against that: the keeper session relays it to Terry
+  (handoff-v1.0-keeper.md), and a warning while he works says the mark has changed. The live
+  close shows the mark once (pin P10).
+
+### A running host's input
+
+**Each host that `status -All` says is running is read the way terry-idle read it, through the
+operator's alias** (D130, pin P2, R2). Only those hosts are read; a host that is stopped, or that
+`status -All` does not print, is never reached.
+- **Which hosts are running** comes from `status -All`'s report on stderr
+  ([operator.md, status -All](operator.md#status--all)), read line by line (pin P7): a line
+  matching `^Host {6}(\S+) \(` begins a host's part and gives its host name; within the part, an
+  optional `^Platform  (\S+)` gives its platform; and a line that is exactly `State     running`
+  marks it running. The hosts are taken in the order `status -All` printed them.
+- **A running host off `linux/arm64`**, one whose part holds a `Platform` line, **reads as
+  unreadable** (D130; R2 on pin P2): the check fails at step 7 with `step=host host=<host name>`,
+  starts no program for that host, and acts on nothing while it runs. A Windows remote is carded
+  for later (D130).
+- **For each running `linux/arm64` host, in order** (`<project>` is its host name, which for a
+  `linux/arm64` host is its project; [A host's key and name](#a-hosts-key-and-name)):
+  1. **`"<op>" status -Host <project> -Quiet`**, bounded at 60 seconds, its exit read and its
+     output discarded. It signs the operator's one-hour certificate for that host and writes its
+     alias ([operator.md, How the operator reaches a host](operator.md#how-the-operator-reaches-a-host)).
+     Not started, past its bound, or any exit but 0: the host is unreadable.
+  2. **`"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30
+     agentspace-host.<project> "<remote>"`**, bounded at 90 seconds, its stdout read and its stderr
+     discarded, where `<remote>` is one argument, this text with `<window minutes>` filled in:
+
+     ```
+     find ~/.claude/projects -name '*.jsonl' -mmin -<window minutes> -print0 2>/dev/null | xargs -0 -r grep -h -F '"origin":{"kind":"human"}' | grep -o '"timestamp":"[^"]*Z"' | sort | tail -1; echo read-ok
+     ```
+
+     `<window minutes>` is the window of [Terry's input](#terrys-input) in whole minutes, rounded
+     up. These are the program's arguments, not its command line's bytes: what ssh MUST receive
+     is exactly these eight arguments (three `-o` pairs, the alias and the remote), the last one
+     this text whole, however the start quotes it.
+  3. **Its stdout, split into lines at each line feed**, a carriage return before the line feed
+     dropped and an empty piece after the last line feed ignored, MUST be zero or one line
+     `"timestamp":"<t>"`, with `<t>` in [Terry's input](#terrys-input)'s form, and then a last
+     line `read-ok`. The one time line, if any, is the host's input. Nothing before `read-ok` is
+     readable, and no input on that host (pin P2).
+- **A host is unreadable** when step 1 fails; when ssh cannot be started, passes its bound, or
+  exits other than 0; when its stdout has no `read-ok` line as its last line; or when any other
+  line is not one time stamp of that form. **One unreadable host fails the check at step 7, with
+  that host's name, and no later host is read** ([A check](#a-check)).
+- **The rule is the laptop's, with two differences the remote command makes** (pin P2): a host
+  with no `~/.claude/projects` reads as no input, not as unreadable, and its `grep` reads a last
+  line still being written. Both are as pinned.
+
+### The threshold
+
+**One deadline, `D`, serves every lease and every host** (D129; D130, pin P4):
+
+```
+D = max(L + T, the latest start + cap_hours of the running turns)
+```
+
+- **`T` is `-IdleSeconds`**, 7200 seconds by default ([Its arguments](#its-arguments)).
+- **`L` is Terry's latest input anywhere**: the later of `L_laptop` and every running host's input
+  read in the same check. **With no input anywhere, the term `L + T` has already passed**; with
+  no running turn either, `D` has already passed, and that is one deadline, the same at every
+  check until an input or a turn appears (pin P6, step 8: "no input anywhere = the window has
+  passed").
+- **A running turn** is a milestone whose `name` matches `^v\d+\.\d+-T\d+$`, compared with case,
+  in a milestones copy, with `start <= now < start + cap_hours`, by the wall clock (R2, OQ5), not
+  by the reporter's `active_hours`. Its end is `start + cap_hours`. **A release milestone, such as
+  `v1.0`, MUST NOT count** (pin P4): its cap is a release's budget across days, not a run of
+  agents.
+- **The later turn end wins**, and a turn holds every lease and host, not only its project's
+  (pin P4; D129 covers the hosts the running turn's work needs, and the keeper cannot tell them
+  apart).
+- **The milestones copies are every `.json` file in `<state folder>\milestones\`**, one per
+  project, each a verbatim copy of that project's `milestones.json`; their bytes, validity and
+  read rules are [state.md, The milestones copies](state.md#the-milestones-copies)'s. **A missing
+  folder is no running turn, and 2 hours applies**: that is the normal case, not an error. **A
+  folder that cannot be listed, or a copy that exists and cannot be read or is not valid, fails
+  the check at step 2** with `step=turns`, and nothing is acted on that check (pin P4).
+- **Who writes them** (R2 on pin P4): `scripts\report-milestones.ps1` writes `agentspace.json`
+  atomically at every pass, so agentspace's turns count without a session's help;
+  ItineraryWatch's copy is its own keeper's to write, and until it does, ItineraryWatch's turns
+  do not hold the deadline off.
+- **D129's return to 2 hours when a turn's last PR merges** comes about through the file: the
+  architect removes the turn's milestone when it archives the turn's dev lead (AGENTS.md, "Status
+  on Terry's phone"), and the reporter's next pass copies the file without it. Otherwise the turn
+  stops counting at its cap.
+- **The effective threshold**, for the transcript window, is the longer of `T` and the longest
+  `cap_hours` of the running turns (pin P1, "the effective threshold (P4) plus 1 hour", read that
+  way by R4 of v1.0-T03).
+
+### When it runs
+
+**Only a keeper runs a check; a one-pass run never does** (D130, pin P8), so a person's or a
+check's one-pass run beside the keeper never reads a transcript or starts a program for it.
+- **A check is due at a keeper's first iteration, and after that once `-IdleIntervalSeconds`, 300
+  by default, have passed since the end of the last check**, measured on the clock every other
+  duration of the keeper is measured on ([Times](#times)). A check ends when its line has been
+  written or dropped, or, for a check that writes no line, when its last step ends.
+- **It comes at the guard's start's points** ([When the keeper starts it](#when-the-keeper-starts-it);
+  pin P8), after the guard's start when both are due at one point:
+  1. **Just before each pass**, after the look, any wait after the look and the guard's start, and
+     before the pass time is taken. So the first iteration's check comes before the keeper's
+     first pass, and a keeper run with `-MaxPasses 1` makes one.
+  2. **During a wait, once: at the moment it falls due, or at the wait's beginning when it is
+     already due.** The wait then runs on to the end it had. **A check that runs past that end
+     ends the wait when it ends**: the wait never ends sooner for a check, and runs longer only by
+     the check's own overrun, which every step's bound limits (R4 of v1.0-T03). Its `grace` or
+     `backoff` line, already written, is unchanged.
+- **It never comes inside a pass**, never holds or waits for any lock of the keeper's, and never
+  delays a host's turn. A check that reaches step 6 holds the loop for one bounded run (pin P0):
+  at most each bound, plus the kill of a tree that reaches it (up to 15 seconds): 120 seconds for
+  `status -All`, 150 for each running host, 120 for each live lease's release and 120 for
+  `down -All` ([Its programs](#its-programs)). Step 5's gate keeps that to the last minutes before
+  the deadline.
+- **`-MaxPasses` counts passes alone**, never checks.
+- **The end of the last check and the warning live in the keeper's process alone** (pin P8), as
+  the time of the guard's last attempt does. A new keeper starts with neither.
+
+### A check
+
+**One check, in this order** (D130, pin P6). **Each step that fails writes one `idle failed`
+line and ends the check with nothing done**: no further step, no program started after it, no
+lease released and no host stopped by it ([Its log](#its-log) gives each step's reason). **The
+check's time, `now`, is the current UTC second when step 1 begins**, and every step compares
+against it, as a pass uses its pass time.
+
+1. **Read the lease state file**, `<state folder>\leases.json`, as a pass reads it, without a lock
+   ([Which leases are ready](#which-leases-are-ready); [The order of a pass](#the-order-of-a-pass),
+   step 4). A missing file is no leases. One that cannot be read or is not valid: `step=leases`.
+2. **Read the milestones copies** ([The threshold](#the-threshold)): `step=turns` on a folder that
+   cannot be listed or a copy that cannot be read or is not valid.
+3. **Work out the live leases**: every record stored `ready` whose `expires_at` is strictly after
+   `now`, and every record stored `pending`, of any project, in the file's order (pin P6). **With
+   none, the check ends here, with no line and no program started.** **A check that finds no live
+   lease MUST forget any warning that stands, as an act does**, since a warning is about the leases
+   it would release, so a lease made later gets its own warning and its own `W` (R6 of v1.0-T03).
+4. **Read the laptop's transcripts** ([Terry's input](#terrys-input)): `step=laptop` when they
+   cannot be read, with no program started.
+5. **The gate.** With `W` the value of `-IdleWarnSeconds` and `I` that of `-IdleIntervalSeconds`:
+   **when `now` is earlier than `max(L_laptop + T, the latest end of a running turn) - W - I`,
+   the check ends here, with no line and no program started**, since no warning can fall due
+   before the next check (D130: "A gate keeps the slow reads to the last minutes before the
+   deadline"). A term that is absent (no laptop input, no running turn) is left out; with both
+   absent, the gate never ends the check. (Pin P6 writes the gate as "`now < L_laptop + T - W -
+   I` and no running turn's end comes later"; a running turn whose end is later only puts the
+   deadline later, so this page reads it as the `max` above, R4 of v1.0-T03.)
+6. **Run `status -All`** ([Its programs](#its-programs)): `step=status` when it cannot be
+   started, passes its bound, or exits other than 0, an expired AWS sign-in included.
+7. **Read each running host's input, in `status -All`'s order**
+   ([A running host's input](#a-running-hosts-input)): the first host that is unreadable fails
+   the check with `step=host host=<host name>`, and the whole check acts on nothing.
+8. **Work out `D`** ([The threshold](#the-threshold)), `L` being the latest of the laptop's and
+   the hosts' input.
+9. **Warn when `now >= D - W` and no warning stands**: one `idle warning` line, whose `<time>` is
+   read as it is written, and the keeper keeps as its warning the `D` and `L` it was written for
+   and its `acts=` time ([Its log](#its-log)).
+   - **A warning counts only once its line is written** (R4 of v1.0-T03). A warning line that is
+     dropped ([Its log](#its-log)) is no warning: the next check that finds `now >= D - W` tries
+     it again, and `W` counts from the first warning line actually written. **So a keeper that can
+     never write `idle.log` never acts**: that is D122's fail-safe, acting on nothing rather than
+     acting unwarned.
+   - **A warning stands while no newer input is found and `D` is no later than the `D` it was
+     written for** (R5 of v1.0-T03). An input older than the warning's `L`, or none, is not newer:
+     an input that has left the window is older.
+   - **When `D` moves later**, by a newer input or a later turn end, **the warning lapses** and is
+     forgotten, and a new one is due at the first check that finds `now >= D - W` for the new `D`
+     (pin P6; R5 of v1.0-T03).
+   - **"Later" is measured against the `D` the warning was written for, never against the `D` of
+     the check before, and while the warning stands its `acts=` still decides when step 10 acts**
+     (R6 of v1.0-T03).
+   - **When `D` moves earlier**, as when a running turn's milestone is removed or its end passes,
+     **the warning stands, with its `acts=` time**, and step 10 waits for that time (R5 of
+     v1.0-T03).
+   - When `D` has already passed (no input and no running turn), it is the same `D` at every check,
+     and one warning serves it.
+10. **Act only when a warning stands and `now` is at or after the later of `D` and the warning's
+    `acts=`** (R5 of v1.0-T03): never sooner than the time Terry was told, a `D` that moved earlier
+    included. Since `acts=` is at least `W` after the warning's line, the act comes no sooner than
+    `W` after it (R2 on OQ4: warn, then act no sooner than `W` later), and the first check that
+    finds the deadline passed warns and never acts in the same check. To act:
+    1. **Release each live lease that step 3 found, in the file's order**, one at a time, with
+       `"<cli>" lease release <id>`. An exit of 0, or of 3 (`not_found`: the lease is gone,
+       [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)), counts as
+       released. Any other exit, a release that cannot be started, or one that passes its bound:
+       `step=release`, with no further release and no `down -All` that check; the next check
+       finds what is still live and tries again. **Releases already made stand.**
+    2. **Then `"<op>" down -All -Quiet`**, once, after the last release: `step=down` when it
+       cannot be started, passes its bound, or exits other than 0.
+    3. **Then one `idle acted` line.**
+
+    **Releases come before `down -All`** (pin P6): a release ends the clients of the lease's alias
+    on the laptop, the keeper's holder among them, and deletes the alias (D59), which a host
+    stopped first would leave to time out. A lease made after step 1 is not released by that
+    check; the next check finds it live. **After an act the keeper forgets its warning**, so a
+    lease made later gets its own warning and at least `W` before it is released (R4 of
+    v1.0-T03).
+
+**A step that fails leaves the warning as it was**: a warning stands until it lapses (step 9), a
+check finds no live lease (step 3), or an act uses it. **An error that escapes the check, a panic included, is caught** and written as
+`idle failed step=check reason=The check stopped on an error: <error>` (pin P8), and the check
+counts as one for the next due time.
+
+### What a check changes
+
+**Only what its steps say: its line in `idle.log`, the leases it releases through the lease CLI,
+and the hosts `down -All` stops** (D130, pins P0 and P8).
+- **No host's state in the keeper changes for it**: no tracked holder, proof, count of fast
+  failures, hold-off or record, on any host. A release that ends a holder is a release like any
+  other, and the keeper's next look finds the holder gone and waits the grace
+  ([Release grace](#release-grace)).
+- **No pass or wait changes**, but a wait that a check overruns ([When it runs](#when-it-runs)).
+  No line of `board-holder.log` and nothing on stdout is written for it.
+- **The keeper never exits for it, and no exit code changes** ([Exit codes](#exit-codes)).
+- **A line that cannot be written is dropped**, after the log's tries ([Its log](#its-log)), and
+  what the check did stands: a lease it released stays released, and a host stopped stays
+  stopped. **A dropped warning line is no warning** (R4 of v1.0-T03): the keeper keeps no warning
+  for it, and the next check tries it again ([A check](#a-check), step 9).
+
+### Its programs
+
+**A check starts at most five kinds of program, each synchronously, each bounded, and each killed
+with its whole tree when it passes its bound** (D130, pins P0, P2 and P7):
+
+| # | Command | What the keeper reads | Bound |
+|---|---|---|---|
+| 1 | `"<op>" status -All` | Its exit, and its stderr, where the operator writes its report; stdout discarded | 120 seconds |
+| 2 | `"<op>" status -Host <project> -Quiet` | Its exit only | 60 seconds |
+| 3 | `"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 agentspace-host.<project> "<remote>"` | Its stdout and exit; stderr discarded | 90 seconds |
+| 4 | `"<cli>" lease release <id>` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
+| 5 | `"<op>" down -All -Quiet` | Its exit only | 120 seconds |
+
+- **The bounds of rows 1 to 3 are pinned** (pin P2). **Those of rows 4 and 5 are R4 of
+  v1.0-T03's**: the pins name a bound for each and give no figure, and `down` does not wait for a
+  stop ([operator.md, down](operator.md#down)).
+- **`<op>` is the program `AGENTSPACE_IDLE_OPERATOR_CMD` names, when it is set and not empty in
+  the keeper's environment, else `agentspace-operator.exe` in the folder the keeper's own
+  executable runs from.** `<cli>` is the program `AGENTSPACE_IDLE_LEASE_CMD` names, else
+  `agentspace.exe` there. `<ssh>` is the program `AGENTSPACE_IDLE_SSH_CMD` names, else the
+  keeper's `-SshExe`, given or by default ([Command line](#command-line); pin P7;
+  [operator.md, How each program finds the others](operator.md#how-each-program-finds-the-others)).
+  - **These three seams are the keeper's own variables**, read by no other program as a program
+    to start, and never `AGENTSPACE_OPERATOR_CMD`, which the conformance harness sets to the
+    operator under test. A relative value is made full against the keeper's working folder, as
+    `AGENTSPACE_GUARD_CMD`'s is. Each is passed to the guard as every `AGENTSPACE_*_CMD` seam is
+    ([The guard's environment](#the-guards-environment)).
+  - **Each program is looked for at each check**, so an install that replaces one is used from
+    the next check on. A path that names no existing file is a program that cannot be found, and
+    fails its step.
+- **A `.cmd` or `.bat` program**, its extension compared without regard to case, runs through
+  Windows' command interpreter, `<system folder>\cmd.exe /d /c "<program>" <arguments>`, as the
+  guard's does ([How the keeper starts it](#how-the-keeper-starts-it)); a `SystemRoot` that is
+  unset or empty makes it a program that cannot be found. What the program MUST receive is
+  exactly its arguments above, a path with a space included.
+- **Each program inherits the keeper's own environment** (pin P7;
+  [Streams and environment](#streams-and-environment)). **Its working folder is the home folder,
+  its standard input is empty, and it opens no window**: it is created with no console window of
+  its own, since under the installed task the keeper has none to share (R4 of v1.0-T03). Its
+  stdout and stderr are read through pipes, both at once, so neither
+  fills and stalls it; what a row discards is read and dropped.
+- **Killed with its tree**: at its bound, the program and every process it started, such as the
+  AWS CLI or the ProxyCommand, are ended (pin P2), and the step fails as one that passed its
+  bound. A program that ends within its bound leaves nothing the keeper waits on. The tree is
+  found by parent PID and creation time; its stop reads the program's command line, which decides
+  nothing, and when that cannot be read only the program itself is killed and its tree is left.
+  **Known gap (#0316, R5 of v1.0-T03):** a process whose parent has already ended, such as a
+  descendant still holding a pipe after the program ended within its bound, cannot be found by
+  parent PID, and is left running; the step still fails as past its bound. A job object per child
+  closes it later.
+- **The crate's own tests show each bound and kill, a `.cmd` run through `cmd.exe`, and the
+  panic's catch** (pin P9), through a seam of the keeper's dependencies that runs a program with
+  its arguments and bound and returns its exit, stdout and stderr, or an error (pin P7).
+- **Stand-ins print to the stream the real program prints to** (pin P7): the operator's
+  `status` and `down` lines to stderr, the lease CLI's document to stdout, and ssh's remote output
+  to stdout.
+
+### Its log
+
+**`idle.log`, in the state folder, holds the backstop's lines** (D130; R2 on pin P3). Its bytes,
+sharing, writer and readers are [state.md, The keeper's logs](state.md#the-keepers-logs)'s:
+UTF-8 with no byte order mark, each line ending in one LF, appended whole, as `guard.log`'s are.
+The file is opened for each line, an open that fails is tried up to 5 times 50 milliseconds
+apart, and a line that still cannot be written is dropped. It is created with its first line.
+**Its lines go nowhere else**: not to stdout, `board-holder.log` or `guard.log`.
+
+**Its three lines, pinned byte for byte** (pin P3):
+
+```
+<time> idle warning last=<time|none> acts=<time>
+<time> idle acted last=<time|none> released=<n> of=<m> down=<exit>
+<time> idle failed step=<step>[ host=<host name>] reason=<reason>
+```
+
+- **`<time>` at the start is the current UTC second when the line is written**, in the form
+  `YYYY-MM-DDTHH:MM:SSZ`, as every time in the line is ([Times](#times)).
+- **`last=`** is `L`, Terry's latest input anywhere as the check found it, or `none` when it found
+  none.
+- **`acts=`** is the earliest time the backstop may act on this warning: the later of `D` and the
+  line's own `<time>` plus `W`, rounded up to the whole second, or, when `D` has already passed,
+  the line's `<time>` plus `W` (R4 of v1.0-T03). **It stays the warning's for as long as the
+  warning stands**, a `D` that moves earlier included, and the act comes at the first check at or
+  after the later of it and `D` (R5 of v1.0-T03; [A check](#a-check), step 10).
+- **`released=<n> of=<m>`**: `<m>` is the number of live leases step 3 found, `<n>` the number
+  released (exit 0 or 3). An `acted` line is written only when every one was, so they are equal.
+- **`down=<exit>`** is the exit code of `down -All`, in decimal. A non-zero exit fails the check
+  at `step=down` and writes no `acted` line, so an `acted` line carries `down=0` (R4 of v1.0-T03:
+  the pin writes the field and gives no line for both).
+- **`<step>`** is one of `leases`, `turns`, `laptop`, `status`, `host`, `release`, `down` and
+  `check`, in lowercase. **` host=<host name>`** is written for `step=host` alone.
+- **`<reason>`** runs to the end of the line, under the reason rules of a pass's line
+  ([A pass's line](#a-passs-line)): each run of control characters written as one space, trimmed,
+  an empty one written `Unknown.`. It names no path, and a Windows error is its number alone,
+  never the system's text:
+
+| Step | When | `<reason>` |
+|---|---|---|
+| `leases` | The lease state file cannot be read or is not valid | `Lease state could not be read: <error>`, `<error>` as a pass's line gives it for the same file ([Reasons](#reasons)) |
+| `turns` | `<state folder>\milestones` exists and cannot be listed, a file at its path included | `The milestones folder could not be listed: Windows error <n>.` |
+| `turns` | A copy cannot be opened or read | `The milestones copy <name> could not be read: Windows error <n>.` |
+| `turns` | A copy is not valid ([state.md](state.md#the-milestones-copies)) | `The milestones copy <name> is not valid.` |
+| `laptop` | `<home>\.claude\projects` does not exist | `The folder does not exist.` |
+| `laptop` | It, or a folder under it, cannot be listed, or an entry under it has a type that cannot be read | `The transcripts could not be listed: Windows error <n>.` |
+| `laptop` | It is a link, or an entry under it, at any depth, is one: a symbolic link or a junction, to a folder or a file (R8 and R9 of v1.0-T03) | `A link was found.` |
+| `laptop` | A transcript in the window cannot be opened or read | `A transcript could not be read: Windows error <n>.` |
+| `status`, `host`, `release`, `down` | The program's seam names no existing file | `The program that <variable> names does not exist.`, `<variable>` being `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` or `AGENTSPACE_IDLE_SSH_CMD` |
+| `status`, `host`, `down` | No seam, and no operator beside the keeper | `The operator program is not installed beside this program.` |
+| `release` | No seam, and no lease CLI beside the keeper | `The lease program is not installed beside this program.` |
+| `host` | No seam, and `-SshExe` names no existing file | `The ssh program does not exist.` |
+| `status`, `host`, `release`, `down` | A `.cmd` or `.bat` program, with `SystemRoot` unset or empty | `Windows' command interpreter cannot be found, because SystemRoot is not set.` |
+| `status`, `host`, `release`, `down` | The program could not be started | `<command> could not be started: Windows error <n>.` |
+| `status`, `host`, `release`, `down` | It passed its bound, and was killed with its tree | `<command> did not end within <s> seconds.` |
+| `status`, `host`, `release`, `down` | It exited other than 0 (for a release, other than 0 or 3) | `<command> exited <n>.` |
+| `host` | The host is not `linux/arm64` | `The host is not linux/arm64.` |
+| `host` | ssh's stdout has no `read-ok` as its last line | `The read gave no read-ok line.` |
+| `host` | ssh's stdout holds a line that is neither `read-ok` nor one time stamp | `The read gave a line that is not a time.` |
+| `check` | An error escaped the check, a panic included | `The check stopped on an error: <error>` (pin P8) |
+
+`<command>` is `status -All`, `status -Host`, `ssh`, `lease release` or `down -All`, never a full
+command line, an alias or a lease ID; `<name>` is a copy's file name alone, such as
+`agentspace.json`; `<s>` is the bound in seconds. The texts are this page's (R4 of v1.0-T03,
+but for those the pins name), and a check SHOULD match a reason
+only to its first `:`, or to its end where it has none.
+
+**No line carries a lease ID, an alias or a path** (pin P3): times, counts, host names and the
+reasons above only. **Examples**:
+
+```
+2026-12-01T20:45:02Z idle warning last=2026-12-01T18:59:41Z acts=2026-12-01T21:00:02Z
+2026-12-01T21:00:07Z idle acted last=2026-12-01T18:59:41Z released=2 of=2 down=0
+2026-12-01T21:05:09Z idle failed step=host host=itinerarywatch reason=ssh exited 255.
+2026-12-01T21:10:11Z idle failed step=laptop reason=The folder does not exist.
+```
+
+### Its arguments
+
+**`-IdleSeconds <n>`, `-Watch` only, 7200 by default, is the threshold `T`** (D130, pin P5). Two
+more, hidden and for checks only, are `-IdleIntervalSeconds` (300) and `-IdleWarnSeconds` (900,
+D122's 15 minutes). Each is a whole number from 1 to 86400 under [Command line](#command-line)'s
+grammar, in the argument table, and none is in the usage lines, which stay byte for byte as
+[Usage errors](#usage-errors) gives them. **Their usage checks come after `-GuardIntervalSeconds`
+in check 2**, in that order, with its two messages: `-<Name> is for -Watch.` without `-Watch`,
+and `-<Name> '<value>' is not a whole number from 1 to 86400.` with it.
+
+**The three seams, `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` and
+`AGENTSPACE_IDLE_SSH_CMD`, are environment variables, not arguments** ([Its programs](#its-programs)).
+
+### Its conformance cases
+
+**Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
+keeper, in `conformance/keeper/test-unmet-keeper-idle.ps1`** (D130, pin P9, scoped by R2). Each
+case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its plant and row are
+[conformance.md](conformance.md)'s. How every case runs:
+- **It dot-sources `keeper-common.ps1`, with a throwaway `USERPROFILE` and state folder**, written
+  `<home>` and `<state>`, no host registry, no holder and no stub holder, and a stand-in guard as
+  every keeper case has ([Checking the keeper](#checking-the-keeper)).
+- **The three seams name stand-ins**: each records its arguments to a file of its own in `<home>`,
+  prints what the case scripts to the stream the real program prints to, and exits with the
+  case's code ([Its programs](#its-programs)).
+- **Transcripts are the case's own**, under `<home>\.claude\projects\<x>\<y>.jsonl`, each line
+  holding the mark or not as the case says, with times relative to the real clock and a last
+  write time inside the window. **Turns are the case's own copies in `<state>\milestones\`.**
+- **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -MaxPasses <n>`**, but
+  I3, I28 and I29, which name a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`,
+  sharing read, write and delete.
+- **Every existing keeper case stays inert**, shown by a rerun of every keeper file `git grep -l`
+  finds: none has a `<home>\.claude\projects`, so a check with a live lease fails at step 4 and
+  starts no program.
+
+| # | The case | It shows |
+|---|---|---|
+| I1 | Input 30 minutes ago; a ready lease | No `idle.log` line, and no stand-in started: the gate (step 5) |
+| I2 | Input 3 hours ago; a ready, a pending and a released lease; no host running | An `idle warning` line, then, at least `W` later, exactly the ready and pending leases released, in the file's order, then `down -All -Quiet` once, after the last release; then `idle acted ... released=2 of=2 down=0` |
+| I3 | Input inside the warning window | One `idle warning` line with `acts=`; no release and no `down` |
+| I5 | Input older than `T` at the keeper's first check | An `idle warning` line first, and no release in that check |
+| I6 | Newer lines that are not Terry's (`"origin":{"kind":"peer"}`, and no `origin`), and an older line with the mark, older than `T` | The backstop acts: only the mark counts ([Terry's input](#terrys-input)) |
+| I7 | Laptop input old; `status -All` says host `p` is running; ssh answers a recent time and `read-ok` | No warning and no act; `status -Host p -Quiet` ran before ssh; ssh got exactly the flags of [A running host's input](#a-running-hosts-input) and the alias `agentspace-host.p` |
+| I8 | As I7, but ssh exits 255 | `idle failed step=host host=p`; nothing released or stopped |
+| I10 | `status -All` exits 1 | `idle failed step=status`; nothing released or stopped, and no ssh |
+| I11 | A transcript in the window that the case holds open sharing nothing | `idle failed step=laptop`; no stand-in started |
+| I12 | No `<home>\.claude\projects` folder, and a live lease | `idle failed step=laptop reason=The folder does not exist.`; no stand-in started |
+| I13 | Due to act; the first release exits 1 | `idle failed step=release`; no further release and no `down` |
+| I14 | Due to act; a release exits 3 | It counts as released, and `down -All` runs |
+| I15 | No live lease; input old | No line and no stand-in started (step 3) |
+| I16 | A `vX.Y-T01` turn, started 1 hour ago with a cap of 3.5 hours; input 3 hours ago | No warning and no act |
+| I17 | A turn started 4 hours ago with a cap of 3.5 hours; input 3 hours ago | A warning, then an act: a spent cap holds nothing off |
+| I18 | A release milestone `vX.Y`, cap 40 hours, started 1 hour ago; input old | The backstop acts: a release is not a turn |
+| I19 | Two running turns with different ends | The later end decides: no warning before it less `W` |
+| I20 | A milestones copy that is not JSON | `idle failed step=turns`; nothing released or stopped |
+| I21 | No `<state>\milestones` folder; input old | 2 hours applies, and the backstop acts |
+| I22 | A last line with no line feed holding a newer mark | It is ignored, and the backstop acts on the older input |
+| I23 | A one-pass run, input old and a live lease | No `idle.log` line and no stand-in started |
+| I24 | `-IdleSeconds 5` without `-Watch`; `-Watch -IdleSeconds 0` | `-IdleSeconds is for -Watch.` and `-IdleSeconds '0' is not a whole number from 1 to 86400.`, each on stderr with the usage lines, exit 2 and nothing logged |
+| I25 | The `idle.log` lines of I2, I3 and I8 | Each matches its pinned form, and holds no lease ID, alias or path, checked by shape against the lease IDs the case planted |
+| I26 | `status -All` says host `p.windows-amd64` is running | `idle failed step=host host=p.windows-amd64`; no ssh to it; nothing released or stopped (R2) |
+| I27 | `<state>\idle.log` held open by the case sharing nothing for the whole run; input 3 hours ago; a live lease | No `lease release` and no `down` stand-in started: a dropped warning is no warning, and a keeper that cannot write `idle.log` never acts (R4 of v1.0-T03) |
+| I28 | Input 3 hours ago; a live lease; a running turn whose end comes within `W` of the keeper's first check, with `-IdleWarnSeconds` long enough for the case to remove the turn between the warning and its `acts=` (30, say); the case removes the turn's milestones copy once the `idle warning` line is written | No `lease release` stand-in started before the warning's `acts=` time, though the checks after the removal find `D` passed: the warning stands with its `acts=` (R5 of v1.0-T03); the release and `down` come at or after it |
+| I29 | Input 3 hours ago; a live lease; `-IdleWarnSeconds` long enough for the case to act between the warning and its `acts=` (30, say); once the `idle warning` line is written, the case releases every lease by hand (each stored `released`) and leaves it so for at least one check, then adds a new live lease | A second `idle warning` line, written after the new lease, before any `lease release` or `down` stand-in is started, and no `lease release` at the first warning's `acts=`: a check that finds no live lease forgets the warning, so the new lease gets its own warning and its own `W` (R6 of v1.0-T03) |
+| I30 | A junction under `<home>\.claude\projects`, made by the case, pointing at another folder in the case's home; input 3 hours ago; a live lease | `idle failed step=laptop reason=A link was found.`; nothing released or stopped, and no stand-in started (R8 of v1.0-T03) |
+
+**I27, I28 and I29 come from the architect's rulings R4, R5 and R6 of v1.0-T03.** Their plants
+are `ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped,
+`ki28-act-before-acts`, which acts at `D` without waiting for the warning's `acts=`, and
+`ki29-warn-outlives-leases`, which keeps the warning through a check that finds no live lease;
+each is one edit to `idle.rs`, and its row is [conformance.md](conformance.md)'s as every case's
+is.
+
+**I30 and two plants come from the architect's ruling R8 of v1.0-T03.** I30's plant is
+`ki31-link-skipped`, which skips a link instead of failing the step. `ki30-acts-without-w`, which
+writes a warning's `acts=` at the deadline without adding `W`, is I3's. Each is one edit to
+`idle.rs`, and its row is [conformance.md](conformance.md)'s.
+
+**Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
+whose read gives no `read-ok` line. Their rules above bind all the same.
+
+**What no stand-in can show is live, and is named for the live close** (pin P10): the installed
+keeper's first `idle.log` line, and the mark found in Terry's real transcripts once.
 
 ## Locks
 
@@ -2552,7 +3121,14 @@ page documents:
   ([Streams and environment](#streams-and-environment)).
 - **It controls time with `-Now`** for a one-pass run, and with `-IntervalSeconds`,
   `-BackoffBaseSeconds`, `-BackoffMaxSeconds`, `-ReleaseGraceSeconds`, `-MaxPasses` and the hidden
-  `-FastFailureSeconds` and `-GuardIntervalSeconds` for a keeper.
+  `-FastFailureSeconds` and `-GuardIntervalSeconds` for a keeper, and from #0297 `-IdleSeconds`
+  and the hidden `-IdleIntervalSeconds` and `-IdleWarnSeconds`.
+- **From #0297, a check that gives its keeper a `<home>\.claude\projects` folder MUST set all three
+  idle seams, `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` and
+  `AGENTSPACE_IDLE_SSH_CMD`, to stand-ins** ([Its programs](#its-programs)), or its keeper's check
+  could run the real operator, lease CLI and ssh. A check with no such folder needs none: its
+  keeper's check fails at step 4 before any program ([A check](#a-check)), and every keeper case
+  before #0297 is such a check ([Its conformance cases](#its-conformance-cases)).
 - **From v0.08, every check that runs a keeper (`-Watch`) MUST set `AGENTSPACE_GUARD_CMD` to a
   stand-in**, which touches nothing outside the check's home, and SHOULD set the operator's test
   seam (`AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`) to stand-ins as well. The

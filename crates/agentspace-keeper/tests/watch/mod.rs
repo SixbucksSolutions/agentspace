@@ -502,6 +502,16 @@ impl World {
             args.push("-GuardIntervalSeconds".to_string());
             args.push("86400".to_string());
         }
+        // The idle check (D130) likewise comes once, at the first iteration, so it never splits a
+        // wait of a timeline written before it.
+        if args.iter().any(|a| a.eq_ignore_ascii_case("-Watch"))
+            && !args
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case("-IdleIntervalSeconds"))
+        {
+            args.push("-IdleIntervalSeconds".to_string());
+            args.push("86400".to_string());
+        }
         let mut ran = self.run_args_raw(&args);
         ran.stdout = common::without_guard_lines(&ran.stdout);
         ran

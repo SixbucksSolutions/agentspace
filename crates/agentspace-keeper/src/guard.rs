@@ -15,7 +15,8 @@
 //! builds; it bounds the start at 10 seconds itself (keeper.md, pin P19).
 //!
 //! **The keeper never talks to AWS or a host itself** (keeper.md, Where it runs): it starts a
-//! program and never waits for it, tracks it, reads `guard.log` or learns how it exited.
+//! program and never waits for it, tracks it, reads `guard.log` or learns how it exited. The idle
+//! check is the one exception, and it is `idle`'s, never this module's (D130).
 
 use crate::args::is_batch;
 use agentspace_detach::Detach;
@@ -44,7 +45,7 @@ pub const START_BOUND: Duration = Duration::from_secs(10);
 /// are exactly the `AGENTSPACE_*_CMD` names the specs give, since the keeper cannot list the logon
 /// environment's own (architect, 2026-11-22, for v0.08-T03; keeper.md at 8325a55); a test reads
 /// docs/ and holds the two equal.
-const KNOWN_SEAMS: [&str; 9] = [
+const KNOWN_SEAMS: [&str; 12] = [
     "AGENTSPACE_AWS_CMD",
     "AGENTSPACE_SSH_CMD",
     "AGENTSPACE_SCP_CMD",
@@ -54,6 +55,10 @@ const KNOWN_SEAMS: [&str; 9] = [
     "AGENTSPACE_KEEPER_CMD",
     "AGENTSPACE_PEER_CMD",
     "AGENTSPACE_SSH_PROXY_CMD",
+    // The idle check's three, read by the keeper alone (D130; #0297's pin P7).
+    crate::idle::IDLE_OPERATOR_CMD,
+    crate::idle::IDLE_LEASE_CMD,
+    crate::idle::IDLE_SSH_CMD,
 ];
 
 // The `<why>` texts of keeper.md, The keeper's lines for it, byte for byte. Each names no path.
@@ -282,14 +287,14 @@ pub(crate) struct GuardSetup {
 }
 
 /// A value of the keeper's environment that is set and not empty.
-fn non_empty(var: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<OsString> {
+pub(crate) fn non_empty(var: &dyn Fn(&str) -> Option<OsString>, name: &str) -> Option<OsString> {
     var(name).filter(|v| !v.is_empty())
 }
 
 /// A relative path made full against `cwd`, as agentspace-state makes a relative folder full: a
 /// path with a drive or a root but not both is completed by the system, since joining it would
 /// drop `cwd`.
-fn full(path: PathBuf, cwd: &Path) -> PathBuf {
+pub(crate) fn full(path: PathBuf, cwd: &Path) -> PathBuf {
     if path.is_absolute() {
         return path;
     }

@@ -157,6 +157,7 @@ the conformance file for each of these points passes against it. The last column
 - [The CA](#the-ca)
 - [The push stamp](#the-push-stamp)
 - [The keeper's files](#the-keepers-files), with [another host's holder](#another-hosts-holder)
+  and [the milestones copies](#the-milestones-copies)
 - [The guard's files](#the-guards-files): [the guard's log](#the-guards-log) and
   [the guard's lock](#the-guards-lock)
 - [Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)
@@ -222,8 +223,8 @@ starts; unset or empty means the default. What each means to the lease CLI is
 
 | Variable | Moves | Does not move |
 |---|---|---|
-| `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
-| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)) | The lease folders, the CA, the push stamps (the box's and every host's), the host registry and its lock, the guard's log and lock (D63), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
+| `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 `.claude\projects`, which the keeper's idle backstop reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
+| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)) | The lease folders, the CA, the push stamps (the box's and every host's), the host registry and its lock, the guard's log and lock (D63), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
 | `AGENTSPACE_SSH_DIR` | `config`, its backups, `agentspace.d` and the alias files, for `create` and `release`, and `config`, its backups and `agentspace.d` for the operator; a host's operator alias and its temporary file, for the operator's commands that write it ([A host's operator alias](#a-hosts-operator-alias)); and from v1.0-T00 a project's stable alias and its temporary file, for `create`, `renew`, `release` and a provisioning run's `place_pending` ([A project's stable alias](#a-projects-stable-alias); D118) | The user's `known_hosts`, agentspace's `known_hosts`, and the user's own key; ssh itself reads neither variable |
 | `LOCALAPPDATA` | The localswim receipt, which the operator reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | Anything agentspace writes |
 
@@ -471,6 +472,10 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder-launch.<hex>.json`, `.claim`, `.result.json` | [A holder's launch files](#a-holders-launch-files) | The keeper and its launcher | The same | The keeper, in the same pass; a late launcher's result file never |
 | `<state folder>\board-holder-launch.<hex>.json.<hex>.tmp`, `board-holder-launch.<hex>.result.json.<hex>.tmp` | The launch request's and result's temporary files | The keeper and its launcher | None | At once |
 | `<state folder>\board-holder-launcher-errors.log` | [The task launcher's error log](#the-keepers-logs) | The task's launcher | People | Never |
+| `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, which appends to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
+| `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check, which lists it | Never |
+| `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only | Never by agentspace |
+| `<state folder>\milestones\<project>.json.<hex>.tmp` | A copy's temporary file | Its writer | None | At once |
 | `%USERPROFILE%\.agentspace\bin\` and the programs in it | The install folder ([operator.md, Programs and install layout](operator.md#the-install-folder)), with [the keeper task's launcher](#the-keeper-tasks-launcher) | An install | Whatever runs a program; Task Scheduler, for the task | Never by agentspace, but for the `.old-` files an install renames aside and removes later ([operator.md](operator.md#the-install-folder)) |
 | `%USERPROFILE%\.agentspace\BoardHolderLauncher.exe` | The prototype's task launcher, which the rewrite does not use ([The keeper task's launcher](#the-keeper-tasks-launcher)) | The prototype's keeper install | Task Scheduler, for the prototype's task | The prototype's `-Uninstall`; the rewrite's installer, a real install or `-Uninstall` |
 | `%USERPROFILE%\.ssh\id_ed25519.pub`, `~\.ssh\config`'s `agentspace` entry, `~\.claude\CLAUDE.md`, `~\.aws\`, localswim's receipt and `bot.json` | [Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes) | The user, the AWS CLI, or localswim | The operator; ssh; the AWS CLI | Never |
@@ -3468,7 +3473,9 @@ launch handshake [keeper.md#starting-a-holder](keeper.md#starting-a-holder). Thi
 file as a file: its path, format, bytes, access rules, share modes, writer, reader and lifetime.
 
 **Every keeper file but the task's launcher is in `<state folder>`**, the same folder as the lease
-state file, so `AGENTSPACE_STATE_DIR` moves them with it. The keeper creates the folder if it is
+state file, so `AGENTSPACE_STATE_DIR` moves them with it. From #0297 that includes `idle.log`
+([The keeper's logs](#the-keepers-logs)) and the `milestones\` folder the keeper reads
+([The milestones copies](#the-milestones-copies)). The keeper creates the folder if it is
 missing. **Access rules, for every keeper file:** inherited; the keeper sets none.
 
 **Every JSON file the keeper or its launcher writes:**
@@ -3664,6 +3671,27 @@ read by agentspace.
 | `board-holder-ssh.log` | The holder, through the handle the launcher gives it (stdout and stderr together) | The holder's raw output, in the console's code page | Renamed to `.log.1` by the keeper's rotation ([keeper.md#log-lines](keeper.md#log-lines)) |
 | `board-holder-ssh.log.1` | The rotation | As above | Replaced by the next rotation |
 | `board-holder-launcher-errors.log` | The task's launcher, only when it refuses its arguments or cannot start the keeper | UTF-8 without a BOM, one line per entry, each ending in CR LF | Never removed |
+| `idle.log`, from #0297 | A keeper's idle backstop check alone, never a pass or a one-pass run ([keeper.md, Its log](keeper.md#its-log); D130, pin P3) | UTF-8 without a BOM, one line per entry, each ending in LF, as [the guard's log](#the-guards-log) | Never rotated or removed by agentspace |
+
+**`idle.log` is the guard's log's twin in bytes and sharing** (D130, pin P3), and differs from it
+only in where it is and who writes it:
+- **It is in `<state folder>`**, beside `board-holder.log`, so `AGENTSPACE_STATE_DIR` moves it, as
+  every keeper file; on the laptop under the installed task that is `%USERPROFILE%\.agentspace`,
+  beside `guard.log`.
+- **It is opened for append, sharing read, write and delete, for each line, and each line is
+  written whole in one write at the end of the file**, never found and then written as two steps.
+  An open that fails is tried up to 5 times, 50 milliseconds apart, and then the line is dropped.
+  **A reader SHOULD share the same.**
+- **It is created with its first line**, after the state folder, which the keeper has already
+  created; a keeper that writes no line creates nothing, and a missing file is a log with no
+  lines. It is never created anywhere under the home folder but in the state folder. **A person's
+  follower MAY create it empty** when it is missing, so that it can follow a file that exists
+  (handoff-v1.0-keeper.md); appending to an empty file is the same as creating it.
+- **Read by people, and by the keeper session's follower**, which relays its warnings and failures
+  to Terry ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)). No program of agentspace reads
+  it back, the keeper included, and no conformance case before #0297 reads it.
+- **It MUST NOT hold a lease ID, an alias, a path or a secret**: UTC times, counts, host names and
+  the reasons keeper.md pins only ([keeper.md, Its log](keeper.md#its-log)).
 
 **Share modes:**
 - **`board-holder.log` is opened for append, sharing read and write**, so two writers and any
@@ -3693,6 +3721,54 @@ long, and what a second taker does, is [keeper.md#locks](keeper.md#locks)'s.
   handle when the process ends, however it ends.
 - **The handles MUST NOT be inheritable**, so no child process holds a lock.
 - **A reader of `board-holder-keeper.lock`'s PID opens it for reading, sharing read and write.**
+
+### The milestones copies
+
+**`<state folder>\milestones\` holds one copy of each project's milestone file, which the keeper's
+idle backstop reads to learn which turns are running** (D129; D130, pin P4; R2). What the keeper
+does with a running turn is [keeper.md, The threshold](keeper.md#the-threshold)'s; this section owns
+the folder and its files.
+- **Each copy is `<project>.json`**, a verbatim copy, byte for byte, of that project's
+  `milestones.json` as its writer read it: agentspace's is `agentspace.json`, of
+  `scripts\milestones.json` ([Files in the checkout](#files-in-the-checkout)).
+- **Written by**: agentspace's `scripts\report-milestones.ps1`, at every pass of the reporter, for
+  `agentspace.json` (R2: automatic, never left to a session); another project's keeper for its
+  own, such as ItineraryWatch's, whose copy is its keeper's to write (R2). Until a project writes
+  its copy, its turns do not count. **A copy is replaced atomically**
+  ([Replacing a file](#replacing-a-file)), through `<project>.json.<hex>.tmp` in the same folder,
+  and its writer creates the folder first when it is missing. A writer whose rename fails because
+  the file is in use MAY retry, and MUST stop within 5 seconds, as for the keeper's JSON files.
+  The reporter is a PowerShell script, whose .NET rename is the `MoveFileEx` fallback; its retry
+  covers a keeper's read that holds the file open.
+- **Read by**: a keeper's idle backstop check, and nothing else of agentspace's. **The keeper never
+  writes, creates or removes the folder or any file in it.**
+- **Access rules: inherited.** **Removed by**: nothing in agentspace. A person MAY remove a copy;
+  its project's turns then stop counting.
+
+**The keeper's read rules** (D130, pin P4):
+- **A missing folder is no running turn, and not an error**: 2 hours applies. An empty folder is the
+  same.
+- **The keeper lists the folder itself, not the folders under it, and reads every file whose name
+  ends `.json`, compared without regard to case**, each opened sharing read, write and delete and
+  read whole. A folder under it, and a file with any other name, a writer's `.tmp` file among
+  them, is never read.
+- **A copy is valid** when all of these hold, and only then:
+  1. Its bytes are UTF-8 JSON, with or without one leading byte order mark (R4 of v1.0-T03:
+     a verbatim copy keeps whatever its source has), and the
+     document is an object.
+  2. Its `milestones` member is an array, and each element of it is an object with a string
+     `name`.
+  3. Each element whose `name` matches `^v\d+\.\d+-T\d+$`, compared with case, which is a turn,
+     has a `start` that is a string `YYYY-MM-DDTHH:MM:SS`, optionally a `.` and one to nine
+     digits, then `Z`, naming a real time (RFC 3339 in UTC), and a `cap_hours` that is a JSON
+     number greater than 0. A JSON number is always finite.
+  Every other member, of the document or of an element, is never read: the keeper reads `name`,
+  and for a turn `start` and `cap_hours`, alone. **An element that is not a turn**, a release
+  milestone such as `v1.0` among them, **is never checked beyond its `name`**, and never counts.
+- **A folder that cannot be listed** (a file at its path included), **and a copy that cannot be
+  opened or read, or is not valid, fail the keeper's check** at its step 2, which then acts on
+  nothing ([keeper.md, A check](keeper.md#a-check)). One bad copy fails the check whatever the
+  other copies hold, since a turn in it might hold the deadline off.
 
 ### The keeper task's launcher
 
@@ -3826,7 +3902,8 @@ means a guard is running** (D56, D63). It is held as
 
 ## Files agentspace reads and never writes
 
-**These belong to the user, to ssh, to the AWS CLI or to localswim**, but for the project list,
+**These belong to the user, to ssh, to the AWS CLI, to localswim or, from #0297, to Claude
+Code**, but for the project list,
 which a person writes in agentspace's folder and whose format is this page's
 ([The project list](#the-project-list)). agentspace reads them, or
 starts a program that reads them, and MUST NOT write,
@@ -3843,6 +3920,7 @@ and owns none of their formats but the project list's.
 | `%USERPROFILE%\.ssh\id_ed25519` | The user | `ssh`, through the `agentspace` entry | Logging in to the box as the user, not as a lease |
 | `%USERPROFILE%\.ssh\id_ed25519.pub` | The user | The operator's `deploy` | One line, the user's public key, trimmed ([operator.md](operator.md#deploy)) |
 | `%USERPROFILE%\.claude\CLAUDE.md` | The user | The operator's `sync`, and `provision` through it | Copied to each host as it is, the box included ([operator.md](operator.md#sync); D50) |
+| `%USERPROFILE%\.claude\projects\`, every `*.jsonl` under it | Claude Code, which writes its sessions' transcripts there | The keeper's idle backstop, from #0297 (D130) | Each file's last write time, and its complete lines: a line holding the bytes `"origin":{"kind":"human"}` is Terry's input, timed by the latest `"timestamp"` in it ([keeper.md, Terry's input](keeper.md#terrys-input)). The keeper opens a file sharing read, write and delete, reads only those written within its window, and never writes, creates or removes anything here. The format is Claude Code's internal one, not a published one (pin P1's risk) |
 | `%USERPROFILE%\.aws\` | The user, through the AWS CLI | The AWS CLI that the operator and the ProxyCommand run | The AWS sign-in; agentspace reads nothing in it itself. The AWS CLI finds it through `USERPROFILE`, so moving that variable loses the sign-in ([What moves which files](#what-moves-which-files)) |
 | `%LOCALAPPDATA%\localswim-v2\service.json`, the receipt | localswim: its launcher, `scripts/Start-Localswim.ps1`, which a logon task runs at sign-in, writes the receipt after a cold start (#0194; localswim PR #14) (localswim's `docs/windows-operations.md`, "The receipt") | The operator's token push, in `up` and `sync` | Its `base` and `credential_directory` members. The format is localswim's, and what the push checks in it is [operator.md, The receipt](operator.md#the-receipt)'s |
 | `bot.json` in the folder the receipt's `credential_directory` names | localswim: `New-LocalswimCredentialFolder`, in its `scripts/LocalswimCredential.ps1`, makes it beside the Human credential, `human.json`, at each cold start (localswim's `docs/windows-operations.md`, "The credential files") | The token push, after the receipt | The Bot token in its `token_dpapi_hex` member. The format is localswim's, and what the push checks in it is [operator.md, The Bot credential](operator.md#the-bot-credential)'s |

@@ -15,6 +15,13 @@
 //! time of the last attempt lives in the keeper's process alone. The attempt is never inside a
 //! pass, and changes no host's state.
 //!
+//! **A keeper makes the idle check** (D130; #0297's pin P8): at its first iteration and then once
+//! `-IdleIntervalSeconds` have passed since the end of its last, at the same kinds of point as the
+//! guard's start: just before a pass, after the guard's start, or once in a wait, which then runs
+//! on to the end it had. The time of the last check and its warning live in the keeper's process
+//! alone. The check is never inside a pass, and changes no host's state, hold-off or exit code; a
+//! panic in it is logged to `idle.log` as step `check`.
+//!
 //! **No error ends the loop** (keeper.md, Watching): the look, the guard's start, the pass and the
 //! wait each run on their own, and a panic that escapes one is caught, logged as a keeper's
 //! `failed` line with the matching reason of keeper.md's Reasons, and the loop goes on as for any
@@ -28,6 +35,7 @@ use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
 use crate::hosts::is_box_key;
+use crate::idle::{self, IdleOptions, IdleSetup, IdleState, Step};
 use crate::log::{Logger, pass_line};
 use crate::pass::{Action, PassContext, Tracking, run_pass_hosts};
 use agentspace_hosts::HostKey;
@@ -48,6 +56,8 @@ pub(crate) struct Keeping<'a> {
     pub options: WatchOptions,
     /// The guard's program and environment (keeper.md, Starting the guard).
     pub guard: GuardSetup,
+    /// The idle check's programs and folders (D130; #0297's pin P7).
+    pub idle: IdleSetup,
 }
 
 /// The holder a keeper tracks on a host between passes: one it started, or one it adopted.
@@ -85,6 +95,13 @@ struct State {
     /// before its first, so a new keeper's first iteration starts the guard (keeper.md, When the
     /// keeper starts it).
     guard_last: Option<Duration>,
+    /// The monotonic time at the end of the keeper's last idle check, `None` before its first, so
+    /// a new keeper's first iteration makes one (#0297's pin P8).
+    idle_last: Option<Duration>,
+    /// The idle check's warning, between checks (pin P6, step 9): kept once its line is written,
+    /// and standing while no newer input is found and the deadline moves no later (R4 and R5 of
+    /// v1.0-T03).
+    idle: IdleState,
 }
 
 impl State {
@@ -359,6 +376,8 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         keeper_hosts: Vec::new(),
         has_box: false,
         guard_last: None,
+        idle_last: None,
+        idle: IdleState::default(),
     };
     let mut passes: u32 = 0;
     loop {
@@ -371,6 +390,10 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         // 2. The guard's start, when it is due: just before the pass, after the look and any wait
         // after it, and before the pass time is taken.
         guard_before_pass(keeping, deps, stdout, &mut state);
+
+        // 2a. The idle check, when it is due: just before the pass, after the guard's start
+        // (#0297's pin P8).
+        idle_before_pass(keeping, deps, &mut state);
 
         // 3. The pass, with the pass time taken now. It counts whether or not it ran to the end.
         // The monotonic time is read in the same guard: a holder this pass started or adopted is
@@ -496,6 +519,10 @@ fn wait_after_pass(
 /// the wait's end: at that moment, or at the wait's beginning when it is already due (keeper.md,
 /// When the keeper starts it, point 2). The wait then runs on to the end it had, neither sooner
 /// nor later for it; a start that finds `guard.lock` held is not tried again in the same wait.
+///
+/// The idle check is made the same way, once, when it falls due before the wait's end (#0297's
+/// pin P8); when both fall due at one moment the guard's start comes first. A check that runs past
+/// the wait's end ends the wait there.
 fn wait(
     keeping: &Keeping,
     deps: &Deps,
@@ -506,24 +533,110 @@ fn wait(
 ) {
     let state_dir = keeping.state_dir;
     let end = start.saturating_add(d);
-    let due_at = guard_due_at(keeping, state).max(start);
-    if due_at >= end {
+    let mut guard_done = false;
+    let mut idle_done = false;
+    // The time the last event of this wait began, which stands in for the clock when it cannot be
+    // read after it.
+    let mut at = start;
+    let mut any = false;
+    loop {
+        let guard_at = (!guard_done)
+            .then(|| guard_due_at(keeping, state).max(start))
+            .filter(|t| *t < end);
+        let idle_at = (!idle_done)
+            .then(|| idle_due_at(keeping, state).max(start))
+            .filter(|t| *t < end);
+        let (due_at, is_guard) = match (guard_at, idle_at) {
+            (None, None) => break,
+            (Some(g), Some(i)) if i < g => (i, false),
+            (Some(g), _) => (g, true),
+            (None, Some(i)) => (i, false),
+        };
+        if !any {
+            if due_at > start {
+                sleep(deps, state_dir, stdout, due_at - start);
+            }
+        } else {
+            let t = now(deps, state_dir, stdout).unwrap_or(at);
+            if due_at > t {
+                sleep(deps, state_dir, stdout, due_at - t);
+            }
+        }
+        any = true;
+        at = due_at;
+        if is_guard {
+            guard_attempt(keeping, deps, stdout, state, due_at);
+            guard_done = true;
+        } else {
+            idle_attempt(keeping, deps, state, due_at);
+            idle_done = true;
+        }
+    }
+    if !any {
         sleep(deps, state_dir, stdout, d);
         return;
     }
-    if due_at > start {
-        sleep(deps, state_dir, stdout, due_at - start);
-    }
-    guard_attempt(keeping, deps, stdout, state, due_at);
     // The rest of the wait, to the end it had. A clock that cannot be read here leaves the part of
-    // the wait that was planned after the start, so the wait keeps its floor (D14).
+    // the wait that was planned after the last event, so the wait keeps its floor (D14).
     let rest = match now(deps, state_dir, stdout) {
         Some(t) => end.saturating_sub(t),
-        None => end.saturating_sub(due_at),
+        None => end.saturating_sub(at),
     };
     if !rest.is_zero() {
         sleep(deps, state_dir, stdout, rest);
     }
+}
+
+/// When the idle check is next due, on the keeper's monotonic clock: at once (zero) before the
+/// keeper's first check, then `-IdleIntervalSeconds` after the end of its last (pin P8).
+fn idle_due_at(keeping: &Keeping, state: &State) -> Duration {
+    let interval = Duration::from_secs(u64::from(keeping.options.idle_interval_seconds));
+    state
+        .idle_last
+        .map_or(Duration::ZERO, |last| last.saturating_add(interval))
+}
+
+/// The idle check just before a pass, when it is due (pin P8).
+fn idle_before_pass(keeping: &Keeping, deps: &Deps, state: &mut State) {
+    let due_at = idle_due_at(keeping, state);
+    match guarded(|| deps.clock.monotonic()) {
+        Ok(t) if t >= due_at => idle_attempt(keeping, deps, state, t),
+        Ok(_) => {}
+        // A clock that cannot be read is an error of the check: logged as one, and it counts as a
+        // check, so the next is due `-IdleIntervalSeconds` after the time this one was due.
+        Err(message) => {
+            idle_failed_panic(keeping, deps, &message);
+            state.idle_last = Some(due_at);
+        }
+    }
+}
+
+/// `idle failed step=check reason=The check stopped on an error: <message>`, dropped when it
+/// cannot be logged, a panic while it is logged included (pin P8).
+fn idle_failed_panic(keeping: &Keeping, deps: &Deps, message: &str) {
+    let _ = guarded(|| {
+        idle::write_line(
+            &keeping.idle.state_dir,
+            deps.clock,
+            &idle::failed_text(Step::Check, None, &idle::panic_reason(message)),
+        )
+    });
+}
+
+/// One idle check (D130; #0297's pins P6 and P8). A panic in it is caught and logged as step
+/// `check`. The next check is due `-IdleIntervalSeconds` after its end; `began` stands in for the
+/// end when the clock cannot be read after it. It changes no host's state, hold-off or exit code.
+fn idle_attempt(keeping: &Keeping, deps: &Deps, state: &mut State, began: Duration) {
+    let options = IdleOptions {
+        threshold_secs: keeping.options.idle_seconds,
+        warn_secs: keeping.options.idle_warn_seconds,
+        interval_secs: keeping.options.idle_interval_seconds,
+    };
+    let idle_state = &mut state.idle;
+    if let Err(message) = guarded(|| idle::check(&keeping.idle, deps, options, idle_state)) {
+        idle_failed_panic(keeping, deps, &message);
+    }
+    state.idle_last = Some(guarded(|| deps.clock.monotonic()).unwrap_or(began));
 }
 
 /// When the guard's start is next due, on the keeper's monotonic clock: at once (zero) before the

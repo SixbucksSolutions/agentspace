@@ -12,6 +12,7 @@
 //! | `Matcher` | `agentspace-keeper-files`' `HolderMatcher`, for the system folder Windows reports |
 //! | `Records` | `FileRecords`, the holder record's file |
 //! | `Clock` | the system's |
+//! | `IdleRunner` | `ProcessIdleRunner` over the same `Processes`, which kills a child's tree at its bound (D130) |
 //! | `GuardStarter` | `DetachGuard` over `agentspace-detach`'s `WmiDetach` (Windows; `NoDetach` elsewhere), with the names of the keeper's own environment variables |
 //!
 //! **The launcher role comes first.** The keeper's own program is the launcher a start creates, run
@@ -29,7 +30,7 @@
 
 #![forbid(unsafe_code)]
 
-use agentspace_keeper::{Deps, DetachGuard, Env, FileRecords, PROGRAM, run};
+use agentspace_keeper::{Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, run};
 use agentspace_keeper_api::Clock;
 use agentspace_keeper_files::HolderMatcher;
 use agentspace_launch::{WmiStarter, launcher_request, run_launcher};
@@ -201,6 +202,7 @@ fn keeper(args: &[String]) -> i32 {
     #[cfg(not(windows))]
     let detach = std::sync::Arc::new(agentspace_detach::NoDetach);
     let guard = DetachGuard::new(detach, names);
+    let idle = ProcessIdleRunner::new(&processes);
     let deps = Deps {
         processes: &processes,
         matcher: &matcher,
@@ -209,6 +211,7 @@ fn keeper(args: &[String]) -> i32 {
         clock: &clock,
         records: &records,
         guard: &guard,
+        idle: &idle,
     };
     guarded_run(
         args,
@@ -350,6 +353,22 @@ mod tests {
         }
     }
 
+    /// The idle check's programs for these tests: it starts nothing, and no test here runs a
+    /// keeper.
+    impl agentspace_keeper::IdleRunner for Fake {
+        fn run(
+            &self,
+            _: &Path,
+            _: &[String],
+            _: &Path,
+            _: Duration,
+        ) -> Result<agentspace_keeper::IdleRun, agentspace_keeper::IdleRunError> {
+            Err(agentspace_keeper::IdleRunError::CannotStart(
+                "Not started.".to_string(),
+            ))
+        }
+    }
+
     /// Runs `guarded_run` over the fake in a throwaway home; gives the code, stdout and stderr.
     fn run_fake(fake: &Fake, args: &[&str]) -> (i32, String, String) {
         let dir = tempfile::Builder::new()
@@ -388,6 +407,7 @@ mod tests {
             clock: &clock,
             records: &records,
             guard: fake,
+            idle: fake,
         };
         let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());

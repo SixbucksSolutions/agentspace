@@ -17,11 +17,20 @@ of ItineraryWatch's measured turns. This file stands alone.
    that none is already running (an "Armed" line is a start notice, not a reason to arm another):
    - The board watcher: `C:\Projects\claude-localswim-watcher\watch.ps1 -Board agentspace -Reader
      agentspace`. Re-arm only on "expired".
-   - D122's backstop: `pwsh -NoProfile -File 'C:/Projects/agentspace/scripts/terry-idle.ps1'`. It
-     ends itself after 28 minutes; re-arm each time.
+   - D122's backstop, until #0297's install: `pwsh -NoProfile -File
+     'C:/Projects/agentspace/scripts/terry-idle.ps1'`. It ends itself after 28 minutes; re-arm
+     each time. **From #0297's install the keeper runs the backstop itself** (D130), and this
+     line is replaced by the next one.
+   - The idle backstop's follower, from #0297's install, under a Monitor (below, "When D122's
+     backstop warns or acts"). Re-arm it when it ends.
    - The swimcoach reporter, as a background shell, not a Monitor:
      `pwsh -NoProfile -File C:\Projects\agentspace\scripts\report-milestones.ps1 -Watch`. It MUST
-     be checked running at the session's start, since a laptop restart ends it silently.
+     be checked running at the session's start, since a laptop restart ends it silently. **From
+     #0297 it also keeps `%USERPROFILE%\.agentspace\milestones\agentspace.json` current**, a
+     verbatim copy of `scripts\milestones.json` written at every pass, which the keeper's idle
+     backstop reads for running turns (D130; docs/state.md, "The milestones copies"). A reporter
+     that is not running leaves that copy as it last was, so a turn added since does not hold the
+     backstop off. A copy it could not write is said on its own output, and it goes on.
    - The reporter's watch, under a Monitor: `pwsh -NoProfile -File
      'C:/Projects/agentspace/scripts/watch-reporter.ps1'`, which notifies when the reporter is not
      running (swimcoach's reporting rules, rule 5) and ends itself after 28 minutes; re-arm each time.
@@ -154,6 +163,28 @@ sessions will pass 80%.
   morning.
 
 ## When D122's backstop warns or acts
+
+**From #0297's install the installed keeper runs the backstop, and pushes nothing** (D130; R2 on
+pin P3): its lines go to `idle.log` in `%USERPROFILE%\.agentspace`, and **you MUST follow that
+file under a Monitor and relay its `idle warning` and `idle failed` lines to Terry**, as
+docs/keeper.md, "The idle backstop", says. Arm it once the file exists, creating it empty when it
+is missing (docs/state.md, "The keeper's logs", allows a follower that), since a follower handed a
+missing file exits at once and looks armed:
+
+```
+pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p | Out-Null }; Get-Content -LiteralPath $p -Wait -Tail 0 | Where-Object { $_ -match " idle (warning|failed|acted) " }'
+```
+
+- **On `idle warning`**, push it to Terry, with its `acts=` time as `h:mm` plus `am` or `pm` in
+  the laptop's zone read from the clock, and message every project keeper with a live lease, as
+  for `IDLE WARNING` below. Terry's next message in any session moves the deadline.
+- **On `idle failed`**, tell Terry its `step=` and `reason=`, once for each step and reason in a
+  row: a failure that lasts writes the same line every 5 minutes, and only a change is news. A
+  failed check acts on nothing, so the hosts run on until it clears; `step=status` with an expired
+  sign-in goes to him as `aws login --remote` (AGENTS.md).
+- **On `idle acted`**, do what `IDLE` below says.
+- **Until #0297's install, `scripts\terry-idle.ps1` writes the lines below**, and the two rules
+  that follow apply to them as written.
 
 - **On an `IDLE WARNING` line, push it to Terry and message every project keeper with a live
   lease** (ItineraryWatch's, swimcoach's), so each can tell Terry in its own session. Found

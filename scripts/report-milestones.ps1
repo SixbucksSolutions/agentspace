@@ -12,6 +12,13 @@
 # With -Watch it polls the board every minute and reports a milestone when its lanes changed and 5
 # minutes have passed since its last report, or when 10 minutes have passed regardless. It exits on
 # a swimcoach authentication or config failure (exit 5 or 6), which is Terry's to fix.
+#
+# From #0297 every pass also writes <state folder>\milestones\agentspace.json, a verbatim copy of
+# milestones.json as the pass read it, which the keeper's idle backstop reads for running turns
+# (D130; docs/state.md, "The milestones copies"; docs/keeper.md, "The threshold"). It is written
+# before the board is read, so a pass with no board still writes it. A copy that cannot be written
+# is said on this script's output and MUST NOT stop the reporter. -DryRun writes no copy, as it
+# saves no state.
 param([switch]$Watch, [switch]$DryRun)
 
 $ErrorActionPreference = 'Stop'
@@ -89,8 +96,60 @@ function Get-ClockStamp {
   (Get-Date).ToString('h:mmtt', [Globalization.CultureInfo]::InvariantCulture).ToLowerInvariant()
 }
 function Get-Time($v) { if ($v -is [DateTime]) { $v.ToUniversalTime() } else { ([DateTimeOffset]::Parse("$v")).UtcDateTime } }
+
+# Writes $Bytes, milestones.json as this pass read it, to <state folder>\milestones\agentspace.json,
+# replacing it atomically: a temporary file agentspace.json.<hex>.tmp in the same folder, then one
+# rename over the copy (docs/state.md, "The milestones copies" and "Replacing a file"). The state
+# folder is the keeper's: AGENTSPACE_STATE_DIR when it is set and not empty, else
+# %USERPROFILE%\.agentspace. A rename the keeper's read holds up is tried again every 50 ms for up
+# to 5 seconds. Returns $null when the copy was written, else the reason, which names no path; it
+# never throws.
+function Write-MilestonesCopy([byte[]]$Bytes) {
+  $tmp = $null
+  try {
+    $stateDir = if ([string]::IsNullOrWhiteSpace($env:AGENTSPACE_STATE_DIR)) {
+      if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { return 'USERPROFILE is not set, so there is no state folder.' }
+      Join-Path $env:USERPROFILE '.agentspace'
+    } else { $env:AGENTSPACE_STATE_DIR }
+    $folder = [IO.Path]::GetFullPath((Join-Path $stateDir 'milestones'))
+    [void][IO.Directory]::CreateDirectory($folder)
+    $copy = Join-Path $folder 'agentspace.json'
+    $tmp = Join-Path $folder ('agentspace.json.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    [IO.File]::WriteAllBytes($tmp, $Bytes)
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($true) {
+      try { [IO.File]::Move($tmp, $copy, $true); $tmp = $null; return $null }
+      catch [System.IO.IOException] {
+        # Sharing (32) and lock (33) violations are a reader holding the file; anything else fails at once.
+        # PowerShell wraps a .NET method's exception; the Windows error is the innermost one's.
+        $code = $_.Exception.GetBaseException().HResult -band 0xFFFF
+        if (($code -ne 32 -and $code -ne 33) -or [DateTime]::UtcNow -ge $deadline) { throw }
+        Start-Sleep -Milliseconds 50
+      }
+      catch [System.UnauthorizedAccessException] {
+        if ([DateTime]::UtcNow -ge $deadline) { throw }
+        Start-Sleep -Milliseconds 50
+      }
+    }
+  }
+  catch {
+    $code = $_.Exception.GetBaseException().HResult -band 0xFFFF
+    return "Windows error $code."
+  }
+  finally {
+    if ($tmp) { try { [IO.File]::Delete($tmp) } catch { } }
+  }
+}
+
 while ($true) {
-  $milestones = (Get-Content $Config -Raw | ConvertFrom-Json).milestones
+  # One read of milestones.json serves the pass and the keeper's copy, so the copy is exactly what
+  # this pass reported from.
+  $configBytes = [IO.File]::ReadAllBytes($Config)
+  if (-not $DryRun) {
+    $why = Write-MilestonesCopy $configBytes
+    if ($why) { Write-Output "$(Get-ClockStamp) The milestones copy for the keeper could not be written: $why" }
+  }
+  $milestones = ([Text.Encoding]::UTF8.GetString($configBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json).milestones
   try { $cards = @(Get-Cards) }
   catch [System.IO.IOException] {
     $stamp = Get-ClockStamp

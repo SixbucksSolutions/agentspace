@@ -396,15 +396,37 @@ stopped.**
 - **His input is a message he typed into a Claude Code session**, on the laptop or on a running
   host: a transcript entry whose origin is human. Peer messages, notifications and hooks don't
   count.
-- **The architect MUST keep `scripts\terry-idle.ps1` armed under a Monitor** for as long as its
-  session runs, and re-arm it when it ends its 28-minute window. It warns 15 minutes before it
-  acts, and acts on nothing when it cannot read a running host or reach AWS.
-- **The keeper's own version is #0290**, which makes the rule hold when no architect is running.
 - **A turn's dev lead MAY use the turn's whole time budget without Terry's input** (Terry,
   2026-11-30: "dev lead is allowed to use all five hours of his time, don't shut down in two
-  hours, let it finish first"). While such a turn runs, the keeper arms the backstop with
-  `-IdleHours` set to the turn's cap (5 for v1.0-T04), and returns it to 2 once the turn's PRs
-  merge or its cap is spent. First applied to v1.0-T04 at 8:55pm Eastern that day.
+  hours, let it finish first"; D129). The backstop MUST NOT act on a lease or host before a running
+  turn's cap is spent.
+- **From #0297's install, the installed keeper does it** (D130), at every logon, through
+  `agentspace-keeper -Watch` under its logon task, as
+  [docs/keeper.md, The idle backstop](docs/keeper.md#the-idle-backstop) says:
+  - **Its lines go to `idle.log`** in the keeper's state folder (`%USERPROFILE%\.agentspace` on the
+    laptop): `idle warning`, `idle acted` and `idle failed`, with no lease ID, alias or path.
+  - **The threshold is `-IdleSeconds`, 2 hours by default, held off by every running turn until
+    its cap is spent** (D129, D130): a turn counts from the copies of each project's
+    `milestones.json` in `<state folder>\milestones\`. A release milestone never counts.
+  - **`scripts\report-milestones.ps1` MUST keep `agentspace.json` there current**, which it does
+    at every pass, so the keeper session MUST check the reporter is running at its start, as it
+    already does ("Status on Terry's phone"). A turn stops counting when the architect removes its milestone, or at its
+    cap. ItineraryWatch's copy is its own keeper's to write; until it does, its turns do not hold
+    the deadline off.
+  - **The product pushes nothing to Terry.** The keeper session MUST follow `idle.log` under a
+    Monitor and relay each warning and failure to him
+    ([docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md)).
+  - **It MUST NOT act on a guess**: a laptop transcript, a running host, the lease state file, a
+    milestones copy or AWS that cannot be read writes one `idle failed` line and acts on nothing.
+    A running host off `linux/arm64` reads as unreadable until a Windows remote is built (D130).
+- **Until #0297's install, and history after it:** `scripts\terry-idle.ps1` MUST be kept armed
+  under a Monitor by the keeper session (the architect's until D126), re-armed when it ends its 28-minute
+  window. It warns 15 minutes before it acts, and acts on nothing when it cannot read a running
+  host or reach AWS. While a turn runs it is armed with `-IdleHours` set to the turn's cap (5 for
+  v1.0-T04, first applied at 8:55pm Eastern, 2026-11-30), and returned to 2 once the turn's PRs
+  merge or its cap is spent. **At the install the architect deletes the script**, once the
+  installed keeper's first `idle.log` line is seen (D130, pin P10), and these rules end with it.
+  The keeper's version was first carded as #0290, and is built by #0297.
 
 ## Terry's real files in a review
 
