@@ -104,7 +104,7 @@ fn aws_stand_in(home: &Home) -> PathBuf {
     // box (stack `agentbox`), the host `-Host swimcoach` names in these cases.
     home.file(
         ".agentspace/hosts.json",
-        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n",
+        b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
     );
     home.file(
         "bin/stack.json",

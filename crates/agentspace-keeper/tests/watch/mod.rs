@@ -745,7 +745,11 @@ impl agentspace_keeper::Records for Store {
         common::mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+    fn remove_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Result<(), String> {
         if *host != common::swim_key() {
             return agentspace_keeper::FileRecords::new().remove_host(state_dir, host);
         }

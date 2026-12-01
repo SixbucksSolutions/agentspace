@@ -39,7 +39,7 @@ use hostcalls::setup::*;
 const OLD_SUCCESS: &str = "2026-11-19T00:00:05Z";
 
 /// The box's record as the registry writes it.
-const BOX_RECORD: &str = "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}";
+const BOX_RECORD: &str = "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
 
 /// Seeds `hosts.json` after `prov_rig`: the box, then, for a kind with a record, [`PROJECT`]'s
 /// record as the run before it left it, holding a `last_success_at` at or after its

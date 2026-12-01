@@ -245,31 +245,31 @@ fn unusable_registries() -> Vec<(&'static str, Vec<u8>)> {
         (
             "an instance ID of null",
             raw(
-                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":null}]}"#,
+                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":null}]}"#,
             ),
         ),
         (
             "a member that is not in the schema",
             raw(
-                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","extra":1}]}"#,
+                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","extra":1}]}"#,
             ),
         ),
         (
             "a time that names no real instant",
             raw(
-                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","last_attempt_at":"2026-02-30T00:00:00Z"}]}"#,
+                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","last_attempt_at":"2026-02-30T00:00:00Z"}]}"#,
             ),
         ),
         (
             "a leap second",
             raw(
-                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","last_attempt_at":"2026-06-30T23:59:60Z"}]}"#,
+                r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","last_attempt_at":"2026-06-30T23:59:60Z"}]}"#,
             ),
         ),
         (
             "a member named twice",
             raw(
-                r#"{"version":0,"hosts":[{"project":"swimcoach","project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
+                r#"{"version":0,"hosts":[{"project":"swimcoach","project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#,
             ),
         ),
         (
@@ -288,7 +288,7 @@ fn unusable_registries() -> Vec<(&'static str, Vec<u8>)> {
             b
         }),
         ("bytes that are not UTF-8", {
-            let mut b = br#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#
+            let mut b = br#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#
                 .to_vec();
             b.push(0xFF);
             b
@@ -472,7 +472,7 @@ fn a_record_without_an_instance_id_gets_only_that_member_and_every_other_record_
     let ready = host_rec("agentspace", "ready", Some(OTHER_ID));
     let rig = Rig::standard();
     rig.write_hosts(&[
-        rec("swimcoach", "agentbox", "ready", None),
+        rec("swimcoach", "agentspace-host-swimcoach", "ready", None),
         ready.clone(),
         other.to_string(),
     ]);

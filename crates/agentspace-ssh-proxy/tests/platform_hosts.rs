@@ -254,7 +254,13 @@ fn host_record(
 }
 
 fn box_record() -> String {
-    host_record("swimcoach", None, "agentspace-host-swimcoach", "ready", Some(BOX_ID))
+    host_record(
+        "swimcoach",
+        None,
+        "agentspace-host-swimcoach",
+        "ready",
+        Some(BOX_ID),
+    )
 }
 
 fn arm_host(state: &str, id: Option<&str>) -> String {

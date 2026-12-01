@@ -159,7 +159,7 @@ fn done(result: Result<Outcome, Failure>) -> Result<(), Failure> {
 
 /// The legacy box's record alone, as a registry written before v1.0-T04 holds it (D128).
 const LEGACY_REGISTRY: &[u8] =
-    b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
+    b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n";
 
 fn request(command: Command) -> Request {
     Request {
@@ -340,7 +340,7 @@ fn a_registry_that_is_not_valid_fails_every_host_command_with_its_name_and_no_aw
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             &path,
-            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}",
+            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}",
         )
         .unwrap();
         let failure = rig.run(&request(command)).unwrap_err();
@@ -357,7 +357,7 @@ fn a_registry_that_is_not_valid_fails_every_host_command_with_its_name_and_no_aw
         assert!(rig.reach.calls().is_empty(), "{command:?}");
         assert_eq!(
             std::fs::read(&path).unwrap(),
-            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}"
+            b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}"
         );
     }
 }

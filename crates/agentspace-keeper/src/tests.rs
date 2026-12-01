@@ -287,7 +287,11 @@ impl Starter for World {
 
 /// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for World {
-    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
+    fn read_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Option<HolderRecord> {
         if *host != swim_key() {
             return crate::records::read_file(state_dir, host);
         }
@@ -311,7 +315,11 @@ impl Records for World {
         mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+    fn remove_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Result<(), String> {
         if *host != swim_key() {
             return crate::records::remove_file(state_dir, host);
         }
@@ -341,7 +349,6 @@ fn mirror_record(state_dir: &Path, present: bool) {
         let _ = std::fs::remove_file(path);
     }
 }
-
 
 /// Stdout, which notes each write in the calls so its order against the lock shows.
 struct Out {
@@ -470,7 +477,9 @@ fn line(action: &str, lease: &str, alias: &str, pid: &str) -> String {
 }
 
 fn failed(lease: &str, alias: &str, pid: &str, reason: &str) -> String {
-    format!("{NOW_TEXT} failed lease={lease} alias={alias} pid={pid} host=swimcoach reason={reason}\n")
+    format!(
+        "{NOW_TEXT} failed lease={lease} alias={alias} pid={pid} host=swimcoach reason={reason}\n"
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

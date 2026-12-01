@@ -262,7 +262,11 @@ impl crate::IdleRunner for W {
 
 /// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for W {
-    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
+    fn read_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Option<HolderRecord> {
         if *host != swim_key() {
             return crate::records::read_file(state_dir, host);
         }
@@ -287,7 +291,11 @@ impl Records for W {
         mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+    fn remove_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Result<(), String> {
         if *host != swim_key() {
             return crate::records::remove_file(state_dir, host);
         }
@@ -313,7 +321,6 @@ fn mirror_record(state_dir: &Path, present: bool) {
         let _ = std::fs::remove_file(path);
     }
 }
-
 
 struct Ran {
     code: i32,

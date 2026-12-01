@@ -1742,7 +1742,9 @@ mod tests {
             place(&self.ctx, &r, &self.detach)
         }
         fn hosts_with(&self, records: &[&str]) {
-            let mut all = vec![r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#];
+            let mut all = vec![
+                r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#,
+            ];
             all.extend_from_slice(records);
             self.write(
                 "hosts.json",

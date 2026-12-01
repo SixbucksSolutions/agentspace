@@ -2466,7 +2466,14 @@ mod host_deploy_and_provision {
             let before =
                 std::fs::read(w.home().join(".agentspace").join("stack-parameters.json")).unwrap();
             let aws = ScriptedAws::new(vec![]);
-            person(&w, &aws, &FakeRemote::default(), crate::Target::Host("swimcoach"), None).unwrap();
+            person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap();
             let call = deploy_call(&aws.calls());
             assert!(call.ends_with("VpcId=VPC_X | SubnetId=SUBNET_Y"), "{call}");
             assert!(!call.contains("InstanceType"), "{call}");
@@ -2479,7 +2486,10 @@ mod host_deploy_and_provision {
 
         #[test]
         fn the_boxs_deploy_with_a_type_passes_it_last_for_both_names_of_the_box() {
-            for target in [crate::Target::Host("swimcoach"), crate::Target::Host("swimcoach")] {
+            for target in [
+                crate::Target::Host("swimcoach"),
+                crate::Target::Host("swimcoach"),
+            ] {
                 let w = World::new("sized-box-typed").with_deploy_files();
                 std::fs::write(
                     w.home().join(".agentspace").join("stack-parameters.json"),
@@ -2637,7 +2647,14 @@ mod host_deploy_and_provision {
             let w = World::new("sized-seed-plain").with_deploy_files();
             let before = registry_text(&w);
             let aws = Probe::new(&w, "swimcoach", vec![]);
-            person(&w, &aws, &FakeRemote::default(), crate::Target::Host("swimcoach"), None).unwrap();
+            person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap();
             assert_eq!(aws.at("cloudformation deploy").hosts, before);
             // After a successful deploy the record holds what the stack reports, with the ID.
             let r = record(&w, "swimcoach");
@@ -2846,7 +2863,14 @@ mod host_deploy_and_provision {
                 .unwrap()
                 .unwrap();
             let aws = ScriptedAws::new(vec![]);
-            let f = person(&w, &aws, &FakeRemote::default(), crate::Target::Host("swimcoach"), None).unwrap_err();
+            let f = person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap_err();
             assert!(
                 f.message
                     .contains("is already running; the deploy did not run.")
@@ -2868,7 +2892,14 @@ mod host_deploy_and_provision {
             assert!(!agentspace_hosts::host_run_lock_path(&home(&w), "nothing").exists());
             // A registry that is not valid is reported before the lock too.
             std::fs::write(agentspace_hosts::hosts_path(&home(&w)), "not json").unwrap();
-            let f = person(&w, &aws, &FakeRemote::default(), crate::Target::Host("swimcoach"), None).unwrap_err();
+            let f = person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap_err();
             assert!(f.message.starts_with("agentspace: The host registry "));
             assert!(aws.calls().is_empty());
         }
@@ -2879,7 +2910,14 @@ mod host_deploy_and_provision {
             let path = agentspace_hosts::host_run_lock_path(&home(&w), "swimcoach");
             std::fs::create_dir_all(&path).unwrap();
             let aws = ScriptedAws::new(vec![]);
-            let f = person(&w, &aws, &FakeRemote::default(), crate::Target::Host("swimcoach"), None).unwrap_err();
+            let f = person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap_err();
             assert!(
                 f.message
                     .starts_with(&format!("agentspace: Cannot take {}: ", path.display()))
@@ -2902,7 +2940,14 @@ mod host_deploy_and_provision {
                 calls: Cell::new(0),
                 held: Cell::new(0),
             };
-            person(&w, &aws, &remote, crate::Target::Host("swimcoach"), Some("m9g.2xlarge")).unwrap();
+            person(
+                &w,
+                &aws,
+                &remote,
+                crate::Target::Host("swimcoach"),
+                Some("m9g.2xlarge"),
+            )
+            .unwrap();
             assert!(remote.calls.get() > 0);
             assert_eq!(
                 remote.held.get(),

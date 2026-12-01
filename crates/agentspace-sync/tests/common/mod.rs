@@ -409,7 +409,7 @@ impl Rig {
         rig.write_home(
             ".agentspace/hosts.json",
             format!(
-                "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}}]}}\n"
+                "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}}]}}\n"
             )
             .as_bytes(),
         );

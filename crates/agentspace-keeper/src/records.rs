@@ -110,7 +110,9 @@ mod tests {
     fn a_record_written_is_read_back_and_is_the_files_bytes() {
         let dir = state();
         let records = FileRecords::new();
-        records.write_host(dir.path(), &swim(), &record()).expect("It is written");
+        records
+            .write_host(dir.path(), &swim(), &record())
+            .expect("It is written");
         assert_eq!(records.read_host(dir.path(), &swim()), Some(record()));
         assert_eq!(
             std::fs::read_to_string(file(&dir)).expect("The file is UTF-8"),
@@ -133,7 +135,10 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(names, vec![std::ffi::OsString::from("board-holder.swimcoach.json")]);
+        assert_eq!(
+            names,
+            vec![std::ffi::OsString::from("board-holder.swimcoach.json")]
+        );
     }
 
     /// A keeper-level guard of the replace's wait (state.md, Replacing a file): a reader that holds
@@ -196,7 +201,11 @@ mod tests {
             "{\"pid\":7,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"-bad\"}",
         ] {
             std::fs::write(file(&dir), text).unwrap();
-            assert_eq!(FileRecords::new().read_host(dir.path(), &swim()), None, "For {text:?}");
+            assert_eq!(
+                FileRecords::new().read_host(dir.path(), &swim()),
+                None,
+                "For {text:?}"
+            );
         }
     }
 
@@ -240,7 +249,10 @@ mod tests {
         assert!(!file(&dir).exists());
         assert_eq!(records.remove_host(dir.path(), &swim()), Ok(()));
         // A missing state folder holds no record either.
-        assert_eq!(records.remove_host(&dir.path().join("none"), &swim()), Ok(()));
+        assert_eq!(
+            records.remove_host(&dir.path().join("none"), &swim()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -283,9 +295,7 @@ mod tests {
         let win = HostKey::new("demo", "windows/amd64");
         let mut other = record();
         other.pid = 77;
-        records
-            .write_host(dir.path(), &arm, &record())
-            .unwrap();
+        records.write_host(dir.path(), &arm, &record()).unwrap();
         records.write_host(dir.path(), &win, &other).unwrap();
         let arm_file = dir.path().join("board-holder.demo.json");
         let win_file = dir.path().join("board-holder.demo.windows-amd64.json");
@@ -300,18 +310,13 @@ mod tests {
                 .ends_with(",\"platform\":\"windows/amd64\"}\n")
         );
         assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
-        assert_eq!(
-            records.read_host(dir.path(), &win),
-            Some(other.clone())
-        );
+        assert_eq!(records.read_host(dir.path(), &win), Some(other.clone()));
         records.remove_host(dir.path(), &win).unwrap();
         assert!(!win_file.exists());
         assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
         // swimcoach on another platform is another host.
         let swim_win = HostKey::new("swimcoach", "windows/amd64");
-        records
-            .write_host(dir.path(), &swim_win, &other)
-            .unwrap();
+        records.write_host(dir.path(), &swim_win, &other).unwrap();
         assert!(
             dir.path()
                 .join("board-holder.swimcoach.windows-amd64.json")

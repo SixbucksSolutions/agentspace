@@ -860,7 +860,10 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(text.contains("\nuser ubuntu\n"), "{text}");
-        assert!(text.contains("\nhostkeyalias agentspace-host.p\n"), "{text}");
+        assert!(
+            text.contains("\nhostkeyalias agentspace-host.p\n"),
+            "{text}"
+        );
         assert!(
             text.contains("\nidentityfile C:/Users/x y/%%/id\n"),
             "{text}"

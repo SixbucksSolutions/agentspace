@@ -190,7 +190,12 @@ mod tests {
     #[test]
     fn a_lease_is_on_its_own_platforms_host_and_never_on_another() {
         let hosts = registry_on(&[
-            ("swimcoach", None, "agentspace-host-swimcoach", HostState::Ready),
+            (
+                "swimcoach",
+                None,
+                "agentspace-host-swimcoach",
+                HostState::Ready,
+            ),
             ("demo", None, "agentspace-host-demo", HostState::Ready),
             (
                 "demo",
@@ -223,11 +228,19 @@ mod tests {
             host_of(&hosts, "swimcoach", "windows/amd64"),
             Some(HostKey::new("swimcoach", "windows/amd64"))
         );
-        assert_eq!(host_of(&hosts, "swimcoach", "linux/arm64"), arm("swimcoach"));
+        assert_eq!(
+            host_of(&hosts, "swimcoach", "linux/arm64"),
+            arm("swimcoach")
+        );
         assert_eq!(host_of(&swimcoach_hosts(), "demo", "windows/amd64"), None);
         // A record with an explicit linux/arm64 is the same host as one without the member.
         let explicit = registry_on(&[
-            ("swimcoach", None, "agentspace-host-swimcoach", HostState::Ready),
+            (
+                "swimcoach",
+                None,
+                "agentspace-host-swimcoach",
+                HostState::Ready,
+            ),
             (
                 "demo",
                 Some("linux/arm64"),
@@ -249,7 +262,12 @@ mod tests {
                 "agentspace-linux-amd64-host-q",
                 HostState::Ready,
             ),
-            ("swimcoach", None, "agentspace-host-swimcoach", HostState::Ready),
+            (
+                "swimcoach",
+                None,
+                "agentspace-host-swimcoach",
+                HostState::Ready,
+            ),
             ("p", None, "agentspace-host-p", HostState::Ready),
             ("q", None, "agentspace-host-q", HostState::Creating),
             (

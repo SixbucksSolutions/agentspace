@@ -325,7 +325,10 @@ mod tests {
     fn a_good_cache_makes_no_call() {
         let aws = stack_with(json!([]));
         let file = File(CacheRead::Bytes(cache_bytes(ID)), RefCell::new(Vec::new()));
-        assert_eq!(instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(), ID);
+        assert_eq!(
+            instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(),
+            ID
+        );
         assert!(aws.1.borrow().is_empty());
         assert!(file.1.borrow().is_empty());
     }
@@ -344,7 +347,10 @@ mod tests {
                 {"OutputKey":"InstanceId","OutputValue":ID}
             ]));
             let file = File(read, RefCell::new(Vec::new()));
-            assert_eq!(instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(), ID);
+            assert_eq!(
+                instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(),
+                ID
+            );
             assert_eq!(
                 *aws.1.borrow(),
                 vec!["cloudformation describe-stacks --stack-name agentspace-host-swimcoach"]
@@ -431,7 +437,9 @@ mod tests {
         }
         let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
         assert_eq!(
-            instance_id(&aws, &Denied, "agentspace-host-swimcoach").unwrap_err().message,
+            instance_id(&aws, &Denied, "agentspace-host-swimcoach")
+                .unwrap_err()
+                .message,
             "agentspace: Cannot write x."
         );
     }
@@ -462,7 +470,8 @@ mod tests {
             CallerFailure::CouldNotReach,
         ] {
             let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
-            let failure = instance_id(&aws, &Wrong(caller), "agentspace-host-swimcoach").unwrap_err();
+            let failure =
+                instance_id(&aws, &Wrong(caller), "agentspace-host-swimcoach").unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Cannot write the instance-ID cache x."

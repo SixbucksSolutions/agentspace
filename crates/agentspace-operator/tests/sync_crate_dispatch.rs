@@ -229,9 +229,9 @@ fn sync_for_a_host_stops_at_its_ca_check_whatever_its_state() {
 }
 
 #[test]
-fn sync_without_a_host_and_for_swimcoach_is_the_boxs_sync_and_the_same_command() {
+fn sync_of_swimcoach_in_any_case_checks_the_ca_first_as_any_hosts_sync() {
+    // D128: swimcoach's host is a host like any other; a line with no -Host is host_required.rs's.
     for line in [
-        vec!["sync"],
         vec!["sync", "-Host", "swimcoach"],
         vec!["sync", "-Host", " SwimCoach "],
     ] {
@@ -239,7 +239,7 @@ fn sync_without_a_host_and_for_swimcoach_is_the_boxs_sync_and_the_same_command()
         assert_eq!(
             failure_of(&rig, &line),
             keygen_missing(&rig),
-            "{line:?}: the box's sync checks the CA first, and the rig has no ssh-keygen.exe"
+            "{line:?}: a host's sync checks the CA first, and the rig has no ssh-keygen.exe"
         );
     }
 }
@@ -331,9 +331,9 @@ fn deploy_with_an_instance_type_passes_it_to_the_hosts_existing_stack_and_then_s
 }
 
 #[test]
-fn deploy_without_a_host_and_for_swimcoach_is_the_boxs_deploy_and_the_same_command() {
+fn deploy_of_swimcoach_in_any_case_checks_its_own_stack_first() {
+    // D128: swimcoach's host is a host like any other; a line with no -Host is host_required.rs's.
     for line in [
-        vec!["deploy"],
         vec!["deploy", "-Host", "swimcoach"],
         vec!["deploy", "-Host", "SwimCoach"],
     ] {
@@ -341,7 +341,7 @@ fn deploy_without_a_host_and_for_swimcoach_is_the_boxs_deploy_and_the_same_comma
         assert_eq!(
             last_line_of_failure(&rig, &line),
             NO_STACK_STATUS,
-            "{line:?}: the box's deploy checks its stack first (D111)"
+            "{line:?}: a host's deploy checks its stack first (D111)"
         );
         let calls = rig.calls();
         assert_eq!(

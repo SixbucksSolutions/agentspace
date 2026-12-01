@@ -227,7 +227,7 @@ pub struct Home {
 
 /// The legacy record of the box: stack `agentbox`, which only a registry written before v1.0-T04
 /// holds, and the one `-Host swimcoach` reaches as the box (D128).
-pub const LEGACY_BOX_REGISTRY: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
+pub const LEGACY_BOX_REGISTRY: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n";
 
 const HARNESS_FOLDERS: [&str; 5] = ["profile", "home", "localappdata", "appdata", "systemroot"];
 
@@ -281,7 +281,7 @@ impl Home {
                 .map(|v| v.trim().to_lowercase())
         };
         let mut records = vec![String::from(
-            "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}",
+            "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}",
         )];
         let platform = value_of("-Platform").unwrap_or_else(|| "linux/arm64".to_string());
         if let Some(project) = value_of("-Host")

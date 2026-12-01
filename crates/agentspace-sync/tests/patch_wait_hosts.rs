@@ -110,7 +110,7 @@ fn all_rig() -> Rig {
         ".agentspace/hosts.json",
         format!(
             "{{\"version\":0,\"hosts\":[\
-             {{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}},\
+             {{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}},\
              {{\"project\":\"demo\",\"stack\":\"agentspace-host-demo\",\"state\":\"ready\",\"instance_id\":\"{ID2}\"}},\
              {{\"project\":\"beta\",\"stack\":\"agentspace-host-beta\",\"state\":\"creating\"}},\
              {{\"project\":\"gamma\",\"stack\":\"agentspace-host-gamma\",\"state\":\"failed\",\"last_attempt_at\":\"2026-11-20T10:00:00Z\"}},\

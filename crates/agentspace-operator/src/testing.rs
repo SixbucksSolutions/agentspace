@@ -355,14 +355,7 @@ impl Reach for FakeReach {
             .clone()
             .unwrap_or_else(|| ctx.home.join(".agentspace"))
     }
-    fn push(
-        &self,
-        _ctx: &Context,
-        _say: &dyn Say,
-        instance_id: &str,
-        alias: &str,
-        host: &str,
-    ) {
+    fn push(&self, _ctx: &Context, _say: &dyn Say, instance_id: &str, alias: &str, host: &str) {
         self.calls
             .borrow_mut()
             .push(format!("push {instance_id} {alias} {host}"));

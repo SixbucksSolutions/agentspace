@@ -32,8 +32,8 @@ fn deploy_rig() -> Rig {
     rig.ok(
         "cloudformation-describe-stacks",
         &stack_json(ID).replacen(
-            "\"StackName\":\"agentbox\",",
-            "\"StackName\":\"agentbox\",\"StackStatus\":\"UPDATE_COMPLETE\",",
+            "\"StackName\":\"agentspace-host-swimcoach\",",
+            "\"StackName\":\"agentspace-host-swimcoach\",\"StackStatus\":\"UPDATE_COMPLETE\",",
             1,
         ),
     );

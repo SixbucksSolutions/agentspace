@@ -267,7 +267,7 @@ pub fn rec(project: &str, stack: &str, state: &str, id: Option<&str>) -> String 
 
 /// The box's record: project `swimcoach`, stack `agentbox`, `ready` (D43, D55).
 pub fn box_rec(id: Option<&str>) -> String {
-    rec("swimcoach", "agentbox", "ready", id)
+    rec("swimcoach", "agentspace-host-swimcoach", "ready", id)
 }
 
 /// The record of another host: its stack is `agentspace-host-<project>` (D44).
@@ -349,7 +349,7 @@ pub fn hosts_doc(records: &[String]) -> Vec<u8> {
 /// parameter of `m9g.xlarge`, which `deploy`'s step 5 reads back (P22, P44).
 pub fn stack_json(id: &str) -> String {
     format!(
-        "{{\"Stacks\":[{{\"StackName\":\"agentbox\",\"Parameters\":[{{\"ParameterKey\":\"InstanceType\",\"ParameterValue\":\"m9g.xlarge\"}}],\"Outputs\":[{{\"OutputKey\":\"Other\",\"OutputValue\":\"x\"}},{{\"OutputKey\":\"InstanceId\",\"OutputValue\":\"{id}\"}}]}}]}}"
+        "{{\"Stacks\":[{{\"StackName\":\"agentspace-host-swimcoach\",\"Parameters\":[{{\"ParameterKey\":\"InstanceType\",\"ParameterValue\":\"m9g.xlarge\"}}],\"Outputs\":[{{\"OutputKey\":\"Other\",\"OutputValue\":\"x\"}},{{\"OutputKey\":\"InstanceId\",\"OutputValue\":\"{id}\"}}]}}]}}"
     )
 }
 

@@ -519,4 +519,3 @@ fn with_no_registry_swimcoachs_pending_leases_are_left_alone_and_nothing_is_writ
         "A missing hosts.json stays missing"
     );
 }
-

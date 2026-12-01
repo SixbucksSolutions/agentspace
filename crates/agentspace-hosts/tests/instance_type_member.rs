@@ -238,15 +238,9 @@ fn a_missing_file_is_read_while_the_lock_is_held_too() {
 fn a_file_that_exists_keeps_a_record_with_no_type_without_one() {
     // state.md: "A file that exists keeps its records as they are": a record written before
     // v0.09 has no instance_type, and none is made up for it.
-    for (label, text) in [("full", SAMPLE_FULL)] {
-        let t = TempHome::new();
-        t.put_hosts(text);
-        assert_eq!(
-            read(t.path()).unwrap().hosts[0].instance_type,
-            None,
-            "{label}"
-        );
-    }
+    let t = TempHome::new();
+    t.put_hosts(SAMPLE_FULL);
+    assert_eq!(read(t.path()).unwrap().hosts[0].instance_type, None);
 }
 
 #[test]
@@ -310,7 +304,9 @@ fn writing_swimcoachs_record_alone_is_the_documents_bytes_with_no_type() {
 fn a_file_with_a_record_without_a_type_is_written_back_without_one() {
     // An existing file's untyped record is not given a type by a read and a write.
     let t = TempHome::new();
-    t.put_hosts(&format!("{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD}]}}\n"));
+    t.put_hosts(format!(
+        "{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD}]}}\n"
+    ));
     let guard = lock(t.path()).unwrap();
     let mut h = read(t.path()).unwrap();
     h.hosts.push(host("agentspace", HostState::Creating));
@@ -318,7 +314,10 @@ fn a_file_with_a_record_without_a_type_is_written_back_without_one() {
     drop(guard);
     let text = String::from_utf8(t.hosts_bytes()).unwrap();
     assert!(!text.contains("instance_type"), "{text}");
-    assert!(text.contains("\"stack\":\"agentspace-host-swimcoach\""), "{text}");
+    assert!(
+        text.contains("\"stack\":\"agentspace-host-swimcoach\""),
+        "{text}"
+    );
 }
 
 #[test]

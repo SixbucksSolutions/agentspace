@@ -463,7 +463,11 @@ pub struct Fakes {
 /// swimcoach's host's record is the fake's, in memory; every other host's is its real file, through
 /// the trait's own defaults.
 impl agentspace_keeper::Records for FakeStore {
-    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
+    fn read_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Option<HolderRecord> {
         if *host != swim_key() {
             return agentspace_keeper::FileRecords::new().read_host(state_dir, host);
         }
@@ -482,7 +486,11 @@ impl agentspace_keeper::Records for FakeStore {
         mirror_record(state_dir, self.record.borrow().is_some());
         written
     }
-    fn remove_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> Result<(), String> {
+    fn remove_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Result<(), String> {
         if *host != swim_key() {
             return agentspace_keeper::FileRecords::new().remove_host(state_dir, host);
         }
@@ -508,7 +516,6 @@ pub fn mirror_record(state_dir: &Path, present: bool) {
         let _ = std::fs::remove_file(path);
     }
 }
-
 
 /// The idle check's programs (`Deps::idle`, D130) in every world of these tests: it starts
 /// nothing. No world here has a transcripts folder in its throwaway home, so a check ends at its

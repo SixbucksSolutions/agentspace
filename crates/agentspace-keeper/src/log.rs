@@ -157,7 +157,11 @@ fn open_append(path: &Path) -> io::Result<fs::File> {
 pub(crate) fn rotate_ssh_log(state_dir: &Path, host: &HostKey) -> bool {
     let from = state_dir.join(holder_ssh_log_file_keyed(host));
     let due = fs::metadata(&from).is_ok_and(|m| m.is_file() && m.len() > ROTATE_ABOVE);
-    due && fs::rename(&from, state_dir.join(holder_ssh_log_rotated_file_keyed(host))).is_ok()
+    due && fs::rename(
+        &from,
+        state_dir.join(holder_ssh_log_rotated_file_keyed(host)),
+    )
+    .is_ok()
 }
 
 #[cfg(test)]

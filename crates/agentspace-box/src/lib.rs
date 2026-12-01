@@ -204,8 +204,15 @@ mod tests {
             document: "AWS-RunPowerShellScript",
             fails: true,
         };
-        let failure =
-            start_and_wait_on(&aws, &say, &clock, &cache, "agentspace-host-swimcoach", &failing).unwrap_err();
+        let failure = start_and_wait_on(
+            &aws,
+            &say,
+            &clock,
+            &cache,
+            "agentspace-host-swimcoach",
+            &failing,
+        )
+        .unwrap_err();
         assert_eq!(failure.message, fake::FAILED);
         assert_eq!(cache.0.get(), 0);
         assert!(aws.0.borrow().is_empty());

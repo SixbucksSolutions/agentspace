@@ -27,7 +27,7 @@ const ID3: &str = "i-abcdef12345678901";
 
 /// The five records, in the file's order: the box, two `ready` hosts and two that are not.
 const RECORDS: [(&str, &str, &str); 5] = [
-    ("swimcoach", "agentbox", "ready"),
+    ("swimcoach", "agentspace-host-swimcoach", "ready"),
     ("demo", "agentspace-host-demo", "ready"),
     ("beta", "agentspace-host-beta", "creating"),
     ("gamma", "agentspace-host-gamma", "failed"),
@@ -44,7 +44,7 @@ fn all_rig(go: bool) -> Rig {
         ".agentspace/hosts.json",
         format!(
             "{{\"version\":0,\"hosts\":[\
-             {{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}},\
+             {{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}},\
              {{\"project\":\"demo\",\"stack\":\"agentspace-host-demo\",\"state\":\"ready\",\"instance_id\":\"{ID2}\"}},\
              {{\"project\":\"beta\",\"stack\":\"agentspace-host-beta\",\"state\":\"creating\"}},\
              {{\"project\":\"gamma\",\"stack\":\"agentspace-host-gamma\",\"state\":\"failed\",\"last_attempt_at\":\"2026-11-20T10:00:00Z\"}},\

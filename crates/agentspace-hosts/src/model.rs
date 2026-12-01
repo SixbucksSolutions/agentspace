@@ -385,7 +385,8 @@ mod tests {
         parse(text.as_bytes()).unwrap_err()
     }
 
-    const SWIM: &str = r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#;
+    const SWIM: &str =
+        r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#;
 
     fn doc(records: &[&str]) -> String {
         format!("{{\"version\":0,\"hosts\":[{}]}}", records.join(","))

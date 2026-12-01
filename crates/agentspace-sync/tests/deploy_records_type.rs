@@ -718,7 +718,7 @@ fn a_legacy_record_with_no_type_is_written_back_with_none_before_the_boxs_deploy
         rig.same(
             "The registry when cloudformation deploy starts",
             at_deploy,
-            "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\\n",
+            "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\\n",
         );
         let record = rig.record("swimcoach");
         rig.check(

@@ -684,10 +684,7 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         // for E0.06-T01-S06).
         Started::Failed(reason) => return failed(None, &reason),
     };
-    if let Err(e) = deps
-        .records
-        .write_host(ctx.state_dir, who.key, &holder)
-    {
+    if let Err(e) = deps.records.write_host(ctx.state_dir, who.key, &holder) {
         // An unrecorded holder could never be stopped later, so it is stopped at once. A stop
         // that found `All`, `Gone` or `TreeLeft` counts as the holder gone; after anything else
         // it runs unrecorded (architect, 2026-11-19, for E0.06-T01-S06).

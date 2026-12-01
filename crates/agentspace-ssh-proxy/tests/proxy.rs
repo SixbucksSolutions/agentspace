@@ -435,7 +435,9 @@ fn host(project: &'static str, state: &'static str, id: Option<&'static str>) ->
 /// members in the order project, stack, state, instance_id, then one line feed (state.md).
 fn registry(others: &[HostRec], box_id: Option<&str>) -> String {
     let mut s = String::from("{\"version\":0,\"hosts\":[");
-    s.push_str("{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"");
+    s.push_str(
+        "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"",
+    );
     if let Some(id) = box_id {
         s.push_str(&format!(",\"instance_id\":\"{id}\""));
     }
@@ -1721,7 +1723,8 @@ fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
 /// Registries that are not valid (state.md, The host registry). A reader never reads one as
 /// missing and never repairs it, so each fails the connection and changes nothing.
 fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
-    let box_rec = "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
+    let box_rec =
+        "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
     let wrap = |records: &str| format!("{{\"version\":0,\"hosts\":[{records}]}}").into_bytes();
     vec![
         ("empty", Vec::new()),
@@ -1765,7 +1768,9 @@ fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
         ),
         (
             "bad-state",
-            wrap("{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"stopped\"}"),
+            wrap(
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"stopped\"}",
+            ),
         ),
         (
             "duplicate-member",
@@ -1788,7 +1793,9 @@ fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
         ("two-box-records", wrap(&format!("{box_rec},{box_rec}"))),
         (
             "box-for-another-project",
-            wrap("{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}"),
+            wrap(
+                "{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}",
+            ),
         ),
         (
             "stack-for-another-project",

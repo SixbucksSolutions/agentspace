@@ -714,7 +714,8 @@ mod tests {
 
     #[test]
     fn the_two_owner_marks_never_match_each_other() {
-        let lease_bytes = alias_file_bytes(&lease("agentspace-host.p", "C:/h/known_hosts")).unwrap();
+        let lease_bytes =
+            alias_file_bytes(&lease("agentspace-host.p", "C:/h/known_hosts")).unwrap();
         let host_bytes = host_alias_file_bytes(&host()).unwrap();
         assert_eq!(
             owner_mark(&lease_bytes).as_deref(),

@@ -141,9 +141,7 @@ impl Rig {
     /// Writes `hosts.json` holding `boxed`, which MUST be the box's record (its project is
     /// `swimcoach`; its stack is written as the box's, `agentbox`), then `extra`.
     pub fn seed_hosts_box(&self, boxed: Seed, extra: &[Seed]) {
-        let b = boxed
-            .json()
-            .replace("agentspace-host-swimcoach", "agentbox");
+        let b = boxed.json();
         let mut records = vec![b];
         records.extend(extra.iter().map(Seed::json));
         let text = format!("{{\"version\":0,\"hosts\":[{}]}}\n", records.join(","));

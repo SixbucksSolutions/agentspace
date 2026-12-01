@@ -174,7 +174,7 @@ impl PRec {
 }
 
 /// The box's record, with its instance ID.
-pub const BOX_RECORD: &str = "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-1234567890abcdef0\"}";
+pub const BOX_RECORD: &str = "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-1234567890abcdef0\"}";
 
 impl Rig {
     /// Writes `hosts.json` holding the box's record, then `recs`, in that order (parent only).
