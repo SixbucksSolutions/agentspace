@@ -3,11 +3,11 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # THE ONE-PASS CASES OF A HOST PER PROJECT (v0.07, docs/keeper.md, "Hosts", "The hosts of a pass", and
-# "Conformance cases for a host per project", cases H2 to H8, H12 to H14, H16 and H18, written by
+# "Conformance cases for a host per project", cases H2 to H7, H12 to H14, H16 and H18, written by
 # E0.07-T04-S03, card #0157), and the card's own cases: each host's holder writes its own
 # board-holder-ssh.<project>.log, and a registry that cannot be read gives its two reasons. It
 # checks behavior that v0.06's keeper, which knows one holder, does not have, so it is expected to FAIL
-# against v0.06's keeper in most of its cases (H2, H8 and H18's no-error check may pass there, which is
+# against v0.06's keeper in most of its cases (H2 and H18's no-error check may pass there, which is
 # right); the rewrite's v0.07 keeper MUST pass every line. The cases that need a keeper that watches
 # are in test-unmet-hosts-watch.ps1.
 #
@@ -15,7 +15,7 @@
 # harness) with the keeper's own arguments unchanged: <program> -SshExe <stub> -Now <time>. Each runs
 # with a throwaway USERPROFILE and state folder, a stub -SshExe and a hosts.json the case writes under
 # the throwaway USERPROFILE (never the state folder), or none. <p> is agentspace, a project with a
-# ready record of its own; the box's project is swimcoach. No case needs a real host: a holder's
+# ready record of its own; swimcoach is an ordinary project (D128). No case needs a real host: a holder's
 # connection is a stub's.
 #
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1, and this
