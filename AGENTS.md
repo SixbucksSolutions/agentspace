@@ -16,7 +16,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   v0.12 is installed. **The architect who starts v1.0 (#0053) reads it first; it stands alone**,
   and its "Start here" and "The scope ahead: v1.0" say what comes next. v1.0's turns from T01 on
   MUST NOT be laid out until Terry says so.
-- **Where v1.0 has got to since:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
+- **v1.0 is done:** Terry approved it on 2026-12-02 ("1.0 is approved"), and #0053 and its 15
+  stories are in Completed. Its five turns ran T01 to T05 under D122 to D132; every story is merged
+  and installed, the last being #0308 (68f24ab) at 11:59am Eastern that day. The run records are
+  [docs/runs/v1.0-t02.md](docs/runs/v1.0-t02.md) to [docs/runs/v1.0-t05.md](docs/runs/v1.0-t05.md),
+  and what it left is in Backlog (#0316, #0318 to #0328). What comes after v1.0 MUST NOT be laid
+  out until Terry says so.
+- **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
   v1.0's own layout as three stories, each merged and installed: the move (E1.0-T00-S01, #0279,
