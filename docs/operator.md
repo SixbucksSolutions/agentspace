@@ -2994,7 +2994,7 @@ bounded time is 1,240 seconds (1,030 + 210), plus the agent package's install.
 **Its ssh and scp calls, in order** (B-23, A-30). Each is one process, started as
 [Programs it starts](#programs-it-starts) says (or through [the test seam](#the-test-seam)), with
 exactly these arguments in this order, its stdout and stderr the operator's, and each through the
-`agentspace` alias, so each runs its own nested ProxyCommand. None of rows 1 to 8 sets `BatchMode`; row 9, the push,
+host's alias, `<alias>`, so each runs its own nested ProxyCommand. None of rows 1 to 8 sets `BatchMode`; row 9, the push,
 does ([What the laptop sends](#what-the-laptop-sends)). The local paths
 are full Windows paths, with `%USERPROFILE%` and `<checkout>` written as their values; `<alias>` is the host's alias; `<staging>` is the host's staging folder, `/tmp/agentspace-system` on
 today's box. In the rewrite, rows 2 and 7 name the command's own folder in place of the
