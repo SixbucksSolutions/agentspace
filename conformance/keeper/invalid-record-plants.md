@@ -11,7 +11,7 @@ These are the three plants of `conformance/keeper/test-unmet-invalid-holder-reco
 - **A plant's verdict MUST be read with `scripts\plant-verdict.ps1`** from the run's masked output:
   every check tagged with it fails, and none passes. The tag is in the check's name, in the form
   `(plant <tag>)`.
-- **Every plant is one edit to `cratesgentspace-keeper\src\pass.rs`, in `fn turn`, in its `match` on
+- **Every plant is one edit to `crates\agentspace-keeper\src\pass.rs`, in `fn turn`, in its `match` on
   `deps.records.read_host(...)`** (D134, R1 to R3). The runner MUST make the edit by replacing the quoted
   text, which MUST occur exactly once in the file, with the replacement, and MUST stop with an error when it
   does not occur exactly once or the file does not change.

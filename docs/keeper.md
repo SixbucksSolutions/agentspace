@@ -858,8 +858,8 @@ all of these hold.** The rule is the same for every host's record:
    - **Not readable**: the file could not be read, by an I/O error other than not found, such as a
      sharing violation. **Such a record MUST NOT be removed** (R3), since it may be a valid record
      held open for a moment: the turn goes on as with no holder, and the next pass reads it again.
-   - **A removal of a record that is not valid that fails is not tried again in the pass, and
-     changes neither the turn's line nor the pass's outcome or exit** (R4): the next pass tries
+   - **A removal of a record that is not valid that fails MUST NOT be tried again in the pass, and
+     MUST change neither the turn's line nor the pass's outcome or exit** (R4): the next pass tries
      again. It keeps the removal's "no log line of its own", below.
 2. **A process with the recorded PID is running, and can be opened to query it**: opened with
    only the rights to read its limited information and to wait on it. The right to terminate it is

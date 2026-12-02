@@ -3525,9 +3525,9 @@ strict, as a writer MUST write it.
     of its type or form, its alias is not of the form below, its PID is out of range, or its
     platform is not its file's (above). **A keeper pass MUST remove such a record** in that host's
     turn, and the turn goes on as with no holder (R2). It names no process, so none is opened or
-    stopped. A removal that fails is not tried again in the pass, and changes neither the turn's
-    line nor the pass's outcome or exit; the next pass tries again, and the removal has no log
-    line of its own (R4).
+    stopped. A removal that fails MUST NOT be tried again in the pass, and MUST change neither
+    the turn's line nor the pass's outcome or exit; the next pass tries again, and the removal has
+    no log line of its own (R4).
   - **Not readable**: the file could not be read, by an I/O error other than not found, such as a
     sharing violation. **A keeper pass MUST NOT remove such a record**, since it may be a valid
     record held open for a moment: the turn goes on as with no holder, and the next pass reads it
