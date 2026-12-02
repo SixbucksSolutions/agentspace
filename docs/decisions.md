@@ -6275,6 +6275,9 @@ capitals are load-bearing.
     Manager and Run Command, CloudFormation's update behavior for each property, and anything on a
     host the policy would refuse.
   - **P4:** an update passes the template only, and still never `RootVolumeGiB` (D132).
+  - **operator.md says agents SHOULD still run AWS-reaching tools with
+    `AWS_EC2_METADATA_DISABLED=true`**, as ItineraryWatch's D45 does: the narrowed role still
+    shows the account ID (Q24), and a tool that finds no credentials fails plainly.
   - **The install updates each running host's stack only after a change set shows no replacement
     of the instance.**
   - **P3 ruled (architect, 2026-12-02, on the implementer's pin note):** the inline policy
