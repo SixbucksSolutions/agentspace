@@ -408,14 +408,14 @@ enum Cache {
 // The host registry and the lease state file, as a test writes them (state.md)
 // ---------------------------------------------------------------------------------------------
 
-/// A project that is not the box's, and the instance IDs that tell the hosts apart. None matches
+/// Projects other than swimcoach, and the instance IDs that tell the hosts apart. None matches
 /// the pattern of a real one.
 const PROJ_A: &str = "orchard";
 const PROJ_B: &str = "quarry";
 const ID_C: &str = "i-abcdef12345678901";
 const ID_D: &str = "i-1111111122222222a";
 
-/// One host record that is not the box's: its project, its state, and its instance ID if known.
+/// One host record: its project, its state, and its instance ID if known.
 #[derive(Clone, Copy)]
 struct HostRec {
     project: &'static str,
@@ -905,6 +905,7 @@ fn backend_hits(sb: &Sandbox, text: &str) -> Vec<&'static str> {
         ("session manager", "Session Manager"),
         ("sessionmanager", "Session Manager plugin"),
         ("cloudformation", "CloudFormation"),
+        ("agentspace-host-", "the stack's name"),
         ("m9g", "a machine type"),
         ("ubuntu", "the host's operating system"),
         ("patch", "the patch tool"),
@@ -1932,8 +1933,12 @@ fn swimcoachs_ordinary_host_is_reached_by_its_own_host_alias_and_by_its_lease_al
 
 #[test]
 fn swimcoachs_ordinary_hosts_missing_instance_id_is_read_from_its_own_stack() {
-    // R4: the stack read is agentspace-host-swimcoach (D128).
-    let reg = registry_ordinary(&[host("swimcoach", "ready", None)]);
+    // R4: the stack read is agentspace-host-swimcoach (D128), never another host's, and another
+    // host's record beside it, with its own instance ID, is left as it was.
+    let reg = registry_ordinary(&[
+        host("swimcoach", "ready", None),
+        host(PROJ_A, "ready", Some(ID_C)),
+    ]);
     let o = run(
         Case::seeded("swimcoach-id-from-stack", reg, None).args(&["agentspace-host.swimcoach"])
     );
@@ -1947,7 +1952,12 @@ fn swimcoachs_ordinary_hosts_missing_instance_id_is_read_from_its_own_stack() {
     assert_eq!(o.target().as_deref(), Some(ID_B));
     assert_eq!(
         fs::read(o.sb.hosts_path()).unwrap(),
-        registry_ordinary(&[host("swimcoach", "ready", Some(ID_B))]).into_bytes()
+        registry_ordinary(&[
+            host("swimcoach", "ready", Some(ID_B)),
+            host(PROJ_A, "ready", Some(ID_C)),
+        ])
+        .into_bytes(),
+        "only swimcoach's record gains an ID"
     );
 }
 
@@ -2554,25 +2564,6 @@ fn no_argument_reaches_no_host_whatever_the_leases_and_agentspace_is_no_lease_al
     );
     let o = run(Case::seeded("box-agentspace", two_hosts(), Some(leases)).args(&["agentspace"]));
     assert_refused(&o, &no_lease_line("agentspace"));
-}
-
-#[test]
-fn the_boxs_missing_instance_id_is_read_from_the_box_stack_not_a_hosts() {
-    let reg = registry(&[host(PROJ_A, "ready", Some(ID_C))], None);
-    let o = run(Case::seeded("box-id-from-stack", reg, None));
-    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
-    assert_eq!(
-        o.calls().first().map(String::as_str),
-        Some(
-            "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentspace-host-swimcoach"
-        )
-    );
-    assert_eq!(o.target().as_deref(), Some(ID_B));
-    assert_eq!(
-        fs::read(o.sb.hosts_path()).unwrap(),
-        registry(&[host(PROJ_A, "ready", Some(ID_C))], Some(ID_B)).into_bytes(),
-        "only the box's record gains an ID"
-    );
 }
 
 #[test]
