@@ -301,8 +301,10 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **swimcoach's new host, on Terry's word** (2026-12-01, "Yes, 20 GiB"): its first provisioning
   failed at the toolchain bootstrap, 8 GiB full at 93% with the D127 swap file on it (#0303). The
   keeper grew it 8 to 20 GiB (`grow -Host swimcoach -GiB 12`, checked against `status -Host`
-  first) at 11:35am Eastern: 19G, 6.3G used (34%), below the floor on his word. Until #0303 is
-  fixed, a new host MUST be grown before its bootstrap can finish.
+  first) at 11:35am Eastern: 19G, 6.3G used (34%), below the floor on his word. Until #0303's
+  install, a new host had to be grown before its bootstrap could finish; from it (10:03am Eastern,
+  2026-12-02, D132), a new host starts at 20 GiB and makes its swap file only after the bootstrap,
+  so it is grown only under the rules above.
 - **ItineraryWatch's host, during its v0.6-T01, on Terry's word** (2026-12-01, "Grow to 50 GB"):
   four stories' Rust target folders took it from 31% to 87% in about 25 minutes. The keeper grew it
   34 to 50 GiB (`grow -Host itinerarywatch -GiB 16`, checked against `status -Host` first) at
