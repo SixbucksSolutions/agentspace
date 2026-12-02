@@ -6254,8 +6254,14 @@ plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json). RFC 2119 keyw
 capitals are load-bearing.
 - **One turn, T01, 3 hours, on the laptop with no lease:** #0283 E1.1-T01-S01, #0324
   E1.1-T01-S02 and #0326 E1.1-T01-S03 share no file, so they run side by side. Peak 5 agents with
-  the dev lead. The laptop, because the keeper's crates and conformance lane run on Windows, the
-  reporter reads the laptop's swimcoach and state, and #0283's live checks need the laptop's AWS.
+  the dev lead. The laptop, because #0324's keeper crate and conformance lane run on Windows, and
+  #0326's reporter is a PowerShell script for the laptop's swimcoach and state. **#0283 needs
+  neither**, and its live checks run at the keeper's install, not in the turn (corrected by the
+  architect the same day, on Terry's question).
+- **EC2 is the default where a turn runs, from v1.1's next layout on** (Terry, 2026-12-02, relayed
+  by the keeper: "Leave it, EC2 default going forward"). A story MUST be laid out on the
+  project's host unless it needs Windows or a tool only the laptop has, and its card MUST name
+  what. T01 stays whole on the laptop, as it started.
 - **The size, on Terry's word to assess it after layout:** no lease is asked for T01. The
   architect's resident lease stays `xs` (D131), since it reviews and builds no workspace; a resize
   would also stop and start the host its own session runs on. A turn moved to a host asks its own

@@ -365,6 +365,11 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   size a host for a turn; a resize by hand stays a person's (D67).
 - **A plan whose busiest turn has more than 32 agents answers `plan_too_large`**, and the turn MUST
   be split or brought to Terry before it starts (D75, D81). It replaces D69's limit of 16.
+- **A turn runs on its project's EC2 host by default** (Terry, 2026-12-02: "Leave it, EC2 default
+  going forward"; D134). A story MUST be laid out on the laptop only when it needs Windows or a
+  tool only the laptop has, such as the keeper's crates and conformance or the swimcoach reporter,
+  and its card MUST name what. A live check at an install is the keeper's and does not by itself
+  put a story on the laptop.
 - **Each use is sized for its own peak**: the next lease at a smaller size brings the host back down
   once the larger lease is released. A lease whose sessions run no agents on the host, such as a
   live check from the laptop, asks `--size m`, the default, with no plan.
