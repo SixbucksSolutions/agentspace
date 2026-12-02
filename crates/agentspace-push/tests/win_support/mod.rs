@@ -49,11 +49,10 @@ pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the lo
 pub const NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the host this session.";
 pub const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
 pub const TOOK_TOO_LONG: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the host this session.";
-pub const NO_ZONE: &str =
-    "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
+pub const NO_ZONE: &str = "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
 pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim token is not valid; the board will not work on the host this session.";
 
-/// The warning for a box that did not take the zone it was sent.
+/// The warning for a host that did not take the zone it was sent.
 pub fn zone_not_taken(zone: &str) -> String {
     format!(
         "agentspace: The instance did not take the time zone {zone}; times on the host stay in its own zone."
@@ -535,17 +534,10 @@ impl Rig {
         self.push_for(say, alias, forced, PUSH_HOST)
     }
 
-    /// Runs the push for `host` and gives how long it took. The push's look-up
-    /// of the environment answers from this rig's variables, and the stand-in is started with
-    /// them and in the rig's working folder, so the test process's environment is never read or
-    /// changed.
-    pub fn push_for(
-        &self,
-        say: &FakeSay,
-        alias: &str,
-        forced: bool,
-        host: &str,
-    ) -> Duration {
+    /// Runs the push for `host` and gives how long it took. The push's look-up of the environment
+    /// answers from this rig's variables, and the stand-in is started with them and in the rig's
+    /// working folder, so the test process's environment is never read or changed.
+    pub fn push_for(&self, say: &FakeSay, alias: &str, forced: bool, host: &str) -> Duration {
         let ctx = self.context();
         let (lookup, setup) = self.lookup_and_setup();
         let started = Instant::now();

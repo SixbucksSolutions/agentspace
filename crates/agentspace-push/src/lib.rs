@@ -112,8 +112,7 @@ pub const SENDING: &str = "Sending the localswim Bot token to the instance...";
 /// missing, empty, or holds a CR, an LF or a NUL.
 pub const COULD_NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the host this session.";
 /// A due push with the empty zone.
-pub const NO_ZONE: &str =
-    "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
+pub const NO_ZONE: &str = "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
 /// The ssh ran past the 20 seconds and its tree was stopped.
 pub const TIMED_OUT: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the host this session.";
 /// A non-zero exit, or no first hash line carrying the expected hash.

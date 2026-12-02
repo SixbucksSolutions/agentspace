@@ -43,8 +43,7 @@ pub const STAMP_LA_OTHER_INSTANCE: &str =
 
 pub const SENDING: &str = "Sending the localswim Bot token to the instance...";
 pub const W_COULD_NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the host this session.";
-pub const W_NO_ZONE: &str =
-    "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
+pub const W_NO_ZONE: &str = "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
 pub const W_TIMED_OUT: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the host this session.";
 pub const W_NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the host this session.";
 pub const W_COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
