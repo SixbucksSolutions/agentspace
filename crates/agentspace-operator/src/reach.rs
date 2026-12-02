@@ -129,14 +129,7 @@ impl Reach for SystemReach {
         }
     }
 
-    fn push(
-        &self,
-        ctx: &Context,
-        say: &dyn Say,
-        instance_id: &str,
-        alias: &str,
-        host: Option<&str>,
-    ) {
+    fn push(&self, ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, host: &str) {
         // The push never fails a command, and runs unforced (operator.md, The token push).
         let _ = agentspace_push::push_using_with_host(
             ctx,

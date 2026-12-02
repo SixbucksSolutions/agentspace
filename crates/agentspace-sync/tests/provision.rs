@@ -177,7 +177,7 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
         );
         rig.check(
             rig.read_hosts().hosts[0].project == "swimcoach",
-            "The box's record MUST stay first in the registry",
+            "swimcoach's record MUST stay first in the registry",
         );
 
         // The locks: the run's held at every call, the registry's never.

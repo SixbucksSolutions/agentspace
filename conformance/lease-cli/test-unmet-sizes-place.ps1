@@ -42,8 +42,7 @@
 # and the pending ones in test-unmet-sizes-pending.ps1.
 # Sections enforced: driver.md "On a ready host", "What it supports", "Sizes and instance types", "Where it
 # places a lease" and "Starting a provisioning run"; lease-api.md "Fields", "Size", "States" and "A host's life
-# follows its leases"; state.md "The host registry", "The lease state file" and "A lease alias for a host that is
-# not the box".
+# follows its leases"; state.md "The host registry", "The lease state file" and "A lease alias for a host".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts
 # a real run: every create here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records
@@ -79,8 +78,8 @@ $script:SpProject = 'sizecase'
 $script:SpType = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
 # A made-up instance ID of the form the schema accepts, for a record that must keep its instance_id.
 $script:SpInstanceId = 'i-1234567890abcdef0'
-# The box's record, as a v0.09 deploy leaves it (state.md, "The host registry"), first in every registry written.
-$script:SpBox = '{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}'
+# swimcoach's record, an ordinary host's (D128; state.md, "The host registry"), first in every registry written.
+$script:SpSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'
 # The message of a create with no CA (lease-api.md, "Messages").
 $script:SpNoCaMessage = "agentspace lease create failed: agentspace's certificate authority has not been set up, so no certificate can be issued. Nothing was changed; the operator sets it up."
 
@@ -99,10 +98,10 @@ function New-SpHostRecord {
   return $s + '}'
 }
 
-# The host registry's text: the box's record, then the records given, compact, with one line feed.
+# The host registry's text: swimcoach's record, then the records given, compact, with one line feed.
 function New-SpHostsText {
   param([string[]]$Records = @())
-  return '{"version":0,"hosts":[' + ((@($script:SpBox) + @($Records)) -join ',') + ']}' + "`n"
+  return '{"version":0,"hosts":[' + ((@($script:SpSwimcoach) + @($Records)) -join ',') + ']}' + "`n"
 }
 
 # Writes hosts.json and returns its text. A registry that does not validate is the case's mistake, so it throws.
@@ -217,8 +216,8 @@ function Get-SpStoredProblems {
 function Test-SpNamesNoType { param([string]$Text) $Text -notmatch '(?i)c9g\.|c8a\.|m9g|m8a|xlarge|\.large|instance' }
 
 # The problems with a run that answered ready at $Size: the document, its alias, the stored record and the
-# alias file, which has the host's key lines of a host that is not the box (state.md, "A lease alias for a
-# host that is not the box"), all read from the case's own state folder.
+# alias file, which has the host's key lines (state.md, "A lease alias for a host"), all read from the case's
+# own state folder.
 function Get-SpReadyProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Size, [string]$Project = $script:SpProject)
   $p = [System.Collections.Generic.List[string]]::new()

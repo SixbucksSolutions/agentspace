@@ -112,7 +112,7 @@ try {
     if ($null -ne (Find-LaunchSet @($caught.Keys))) { break }
     # Missed: stop the holder and drop its record, so that the next pass starts one again.
     Stop-RunProcesses
-    $recordPath = Join-Path $stateFull 'board-holder.json'
+    $recordPath = Join-Path $stateFull 'board-holder.swimcoach.json'
     Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $caseHome -Path $recordPath) -ErrorAction SilentlyContinue
   }
 
@@ -131,7 +131,7 @@ try {
 
     Add-Check ($code -eq 0) 'The keeper started with a relative AGENTSPACE_STATE_DIR exits 0' "The exit code was $code."
     $rec = Read-Record
-    Add-Check ([bool]$rec) 'The keeper used the state folder the relative name resolves to: it found the lease there and recorded a holder' 'No board-holder.json was written in the state folder the relative name names.'
+    Add-Check ([bool]$rec) 'The keeper used the state folder the relative name resolves to: it found the lease there and recorded a holder' 'No board-holder.swimcoach.json was written in the state folder the relative name names.'
 
     $reqName = @($caught.Keys | Where-Object { $_ -cmatch '\Aboard-holder-launch\.[0-9a-f]{32}\.json\z' }) | Select-Object -First 1
     Add-Check ([bool]$reqName) 'A launch request board-holder-launch.<id>.json was written while the holder was started' 'No launch request was seen in 4 passes.'
@@ -141,7 +141,7 @@ try {
       $paths = @('log', 'directory', 'result')
       $notFull = @($paths | Where-Object { -not $req -or -not ($req[$_] -is [string]) -or -not [IO.Path]::IsPathRooted($req[$_]) -or $req[$_] -notmatch '\A[A-Za-z]:\\' })
       Add-Check ([bool]$req -and $notFull.Count -eq 0) 'The launch request''s log, directory and result are full paths, never relative' "The request was unreadable, or these fields were not full paths: $($notFull -join ', ')."
-      $expectLog = Join-Path $stateFull 'board-holder-ssh.log'
+      $expectLog = Join-Path $stateFull 'board-holder-ssh.swimcoach.log'
       $expectResult = Join-Path $stateFull ($reqName -replace '\.json$', '.result.json')
       $same = [bool]$req -and
         [string]::Equals([string]$req['log'], $expectLog, [StringComparison]::OrdinalIgnoreCase) -and
@@ -167,5 +167,5 @@ try {
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }
 else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status FAIL -Reason "$leftBehind process(es) of this run were still running after the cleanup." }
 $lp = Get-LogLineProblems
-if ($lp.Checked -gt 0) { Write-ConformanceResult -Name "keeper.md#log-lines: The box's lines that name a holder carry host=swimcoach, and no other box line carries a host= field" -Status $(if ($lp.Problems.Count) { 'FAIL' } else { 'PASS' }) -Reason (ConvertTo-ConformanceMasked ($lp.Problems -join ' ')) }
+if ($lp.Checked -gt 0) { Write-ConformanceResult -Name "keeper.md#log-lines: Every line of swimcoach's host's turn and its hold-offs ends in host=swimcoach, and no skipped line carries a host= field" -Status $(if ($lp.Problems.Count) { 'FAIL' } else { 'PASS' }) -Reason (ConvertTo-ConformanceMasked ($lp.Problems -join ' ')) }
 Exit-ConformanceRun

@@ -19,7 +19,7 @@
 #   1. A host made by the run: place_pending is called after `ready`, places every `pending` lease of the
 #      project (state `ready`, `expires_at` a TTL after the placement, `ssh` the alias and `ubuntu`, no
 #      other member changed), leaves another project's lease and a released one as they were, writes the
-#      key, certificate and alias, the alias in the form for a host that is not the box and with the
+#      key, certificate and alias, the alias in the form for a host and with the
 #      default ProxyCommand line naming agentspace-ssh-proxy.exe beside the run's own executable, and
 #      logs `place done placed=<n>`.
 #   2. A killed placement's leftover files (a key, a certificate and an alias file naming the lease) are
@@ -28,14 +28,10 @@
 #      logged after `place done placed=<n>`, the foreign file untouched, and the others placed.
 #   4. A lease released while the run was working is never placed, and its record is not changed.
 #   5. The operator run from a folder without agentspace-ssh-proxy.exe (the operator alone, copied under
-#      the home). The box's run, the one that reaches step 9 from such a folder, since on a host that is
-#      not the box the run fails before step 9, at step 6's operator alias, which needs the same program
-#      (operator.md, provision, step 9): every lease of the project stays `pending`, each with a
-#      `place failed lease=<id>` line, the call succeeds and the host stays `ready`; with
-#      AGENTSPACE_PROXY_COMMAND set the leases are placed with that line and nothing is looked for; with an
-#      agentspace-ssh-proxy.cmd beside the operator they are placed with the interpreter form. Where a
-#      lease that fails is not the only one of its project (operator.md's "the others placed"), case 3's
-#      foreign alias shows the others being placed.
+#      the home): the run fails before step 9, at step 6's operator alias, which needs the same program
+#      (operator.md, provision, step 9). The box's run, which reached step 9 from such a folder, ended with
+#      D128 (E1.0-T05-S01). Where a lease that fails is not the only one of its project (operator.md's
+#      "the others placed"), case 3's foreign alias shows the others being placed.
 #   6. A call that fails as a whole (the lease state lock held past its 30 seconds): one
 #      `place failed reason=<message>` line, the warning `agentspace: The pending leases of '<project>' could
 #      not be placed: <reason>; the next run places them.`, the host left `ready`, exit 0.
@@ -166,7 +162,7 @@ Invoke-HpInHome -Name "${drv}: a host made by the run" -Body {
     if (-not $al[0].StartsWith("# agentspace lease $i;")) { $p.Add("$($i.Substring(0, 8)): the first line is not the lease's owner mark") }
     if ($al[1] -cne "Host $a") { $p.Add("$($i.Substring(0, 8)): the Host line is not Host <alias>") }
     $hk = [Array]::IndexOf($al, '  HostKeyAlias agentspace-host.agentspace')
-    if ($hk -lt 0) { $p.Add("$($i.Substring(0, 8)): no HostKeyAlias agentspace-host.<project>: the alias is not the form for a host that is not the box") }
+    if ($hk -lt 0) { $p.Add("$($i.Substring(0, 8)): no HostKeyAlias agentspace-host.<project>: the alias is not the form for a host") }
     elseif ($al[$hk + 1] -notmatch '^  UserKnownHostsFile "[^"]+"$') { $p.Add("$($i.Substring(0, 8)): no UserKnownHostsFile line straight after HostKeyAlias") }
     if ($al -cnotcontains '  StrictHostKeyChecking yes') { $p.Add("$($i.Substring(0, 8)): StrictHostKeyChecking is not yes") }
     $pc = @($al | Where-Object { $_ -like '  ProxyCommand *' })
@@ -175,7 +171,7 @@ Invoke-HpInHome -Name "${drv}: a host made by the run" -Body {
   }
   $cfg = Join-Path $h.SshDir 'config'
   if (-not (Test-Path -LiteralPath $cfg -PathType Leaf) -or ([IO.File]::ReadAllText($cfg) -notmatch '(?m)^Include agentspace\.d/\*\r?$')) { $p.Add('The Include line is not in the ssh folder''s config') }
-  Write-HpProblems "${drv}: a placed lease's alias is the form for a host that is not the box, with the default ProxyCommand line naming agentspace-ssh-proxy.exe beside the run's own executable, and the Include line is added (D8, D47; state.md, The alias file)" $p
+  Write-HpProblems "${drv}: a placed lease's alias is the form for a host, with the default ProxyCommand line naming agentspace-ssh-proxy.exe beside the run's own executable, and the Include line is added (D8, D47; state.md, The alias file)" $p
 }
 
 # ---- 2. A killed placement's leftovers ----------------------------------------------------------------------
@@ -263,70 +259,10 @@ Invoke-HpInHome -Name "${drv}: a lease released meanwhile" -Body {
 }
 
 # ---- 5. The operator run from a folder without the ProxyCommand program ----------------------------------------
-# A host that is not the box needs agentspace-ssh-proxy.exe beside the operator for its own alias (step 4 of
-# "How the operator reaches a host", reached in provision's step 6), so a run for it fails before step 9 from
-# such a folder (operator.md, provision, step 9): the box's run is the one that reaches step 9, and its lease
-# aliases name the same program (How each program finds the others).
-$boxProject = 'swimcoach'
-function Get-BoxHome($H, $S) {
-  Initialize-HpHome -H $H
-  $leases = Get-SeedLeases -Project $boxProject
-  Set-HpLeases $H $leases
-  $aws = @{ 'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'UPDATE_COMPLETE' $script:HpBoxId)); 'cloudformation deploy' = @((New-HpStep "deploy-out`n")); 'ec2 describe-instances' = @((New-HpDescribe)) }
-  Set-HpScenario -H $H -S $S -LockProject $boxProject -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
-  $leases
-}
-function Test-FromCopy([string]$Name, [hashtable]$Extra, [string]$Kind) {
-  if ($operatorIsInstalled) { Write-ConformanceResult -Name $Name -Status SKIPPED -Reason $installedReason; return }
-  Invoke-HpInHome -Name $Name -Body {
-    param($h, $s)
-    $seeds = Get-BoxHome $h $s
-    $folder = Join-Path $h.Root 'opcopy'
-    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $folder) | Out-Null
-    $copy = Join-Path $folder 'agentspace-operator.exe'
-    Copy-Item -LiteralPath (Get-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD') -Destination (Assert-ConformancePath -ConformanceHome $h -Path $copy)
-    if ($Kind -eq 'cmd') { Write-HpFile -H $h -Path (Join-Path $folder 'agentspace-ssh-proxy.cmd') -Text "@exit /b 1`r`n" }
-    $saved = [Environment]::GetEnvironmentVariable('AGENTSPACE_OPERATOR_CMD')
-    $t0 = [DateTime]::UtcNow
-    try {
-      [Environment]::SetEnvironmentVariable('AGENTSPACE_OPERATOR_CMD', $copy)
-      $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', $boxProject) -Extra $Extra
-    } finally { [Environment]::SetEnvironmentVariable('AGENTSPACE_OPERATOR_CMD', $saved) }
-    $t1 = [DateTime]::UtcNow
-    $log = Read-HpLog $h $boxProject
-    $lines = Get-HpLines $r.Stderr
-    $byId = @{}; foreach ($x in $seeds) { $byId[$x['id']] = $x }
-    $p = New-HpProblems
-    Add-HpRunProblems $p $r 0
-    if ($null -eq (Get-HpRecord $h $boxProject) -or (Get-HpRecord $h $boxProject)['state'] -cne 'ready') { $p.Add('The host is not left ready') }
-    if ($Kind -eq 'missing') {
-      foreach ($i in $id1, $id2) { Add-UnplacedProblems $p $h $i $byId[$i] "lease $($i.Substring(0, 8))" $boxProject }
-      $shape = Get-HpLogShape $log
-      if ($shape -cne "$startSteps,place done placed=0,place failed,place failed,run done") { $p.Add("The log's lines are not: $startSteps, place done placed=0, then one place failed line for each lease, run done") }
-      else {
-        $pf = @($log.Lines | Where-Object { $_.Step -eq 'place' -and $_.Outcome -eq 'failed' })
-        if ($pf[0].Rest -notmatch "^ lease=$id1 reason=\S.*$" -or $pf[1].Rest -notmatch "^ lease=$id2 reason=\S.*$") { $p.Add('The failed lines are not place failed lease=<id> reason=<message>, in the order the leases were tried') }
-      }
-      if ($lines | Where-Object { $_ -like '*could not be placed*' }) { $p.Add('A warning was printed for leases that failed inside a call that succeeded') }
-    } else {
-      foreach ($i in $id1, $id2) { Add-PlacedProblems $p $h $i $byId[$i] $t0 $t1 $boxProject }
-      if ((Get-HpLogShape $log) -cne "$startSteps,place done placed=2,run done") { $p.Add('The log does not show both leases placed') }
-      foreach ($i in $id1, $id2) {
-        $pc = @(Read-AliasLines $h $i $boxProject | Where-Object { $_ -like '  ProxyCommand *' })
-        $a = Get-Alias $i $boxProject
-        $want = if ($Kind -eq 'override') { '  ProxyCommand ' + $Extra['AGENTSPACE_PROXY_COMMAND'].Replace('%', '%%') }
-        else { '  ProxyCommand ' + (Join-Path $env:SystemRoot 'System32\cmd.exe') + ' /d /c "' + (Join-Path $folder 'agentspace-ssh-proxy.cmd') + '" ' + $a }
-        if ($pc.Count -ne 1 -or -not ($pc[0] -ieq $want)) { $p.Add("$($i.Substring(0, 8)): the ProxyCommand line is not the $(if ($Kind -eq 'override') { 'override, as it was set' } else { 'interpreter form with the .cmd beside the operator' })") }
-      }
-    }
-    Write-HpProblems $Name $p
-  }
-}
-Test-FromCopy "${drv}: a ProxyCommand program missing beside the operator, for the box's run: every lease of the project stays pending, each with its place failed line, the host stays ready" @{} 'missing'
-Test-FromCopy "${drv}: AGENTSPACE_PROXY_COMMAND replaces the whole line, so the program missing beside the operator is not looked for and the leases are placed" @{ AGENTSPACE_PROXY_COMMAND = "$env:ComSpec /d /c exit 1" } 'override'
-Test-FromCopy "${drv}: with no .exe but an agentspace-ssh-proxy.cmd beside the operator the leases are placed with the interpreter form of the line (How each program finds the others)" @{} 'cmd'
-
-$copyCaseName = "${sec}: a run for a host that is not the box, from a folder without agentspace-ssh-proxy.exe"
+# Every host needs agentspace-ssh-proxy.exe beside the operator for its own alias (step 4 of "How the operator
+# reaches a host", reached in provision's step 6), so a run fails before step 9 from such a folder (operator.md,
+# provision, step 9). The box's run, which reached step 9 from such a folder, ended with D128 (E1.0-T05-S01).
+$copyCaseName = "${sec}: a run for a host, from a folder without agentspace-ssh-proxy.exe"
 if ($operatorIsInstalled) { Write-ConformanceResult -Name $copyCaseName -Status SKIPPED -Reason $installedReason }
 else { Invoke-HpInHome -Name $copyCaseName -Body {
   param($h, $s)
@@ -353,7 +289,7 @@ else { Invoke-HpInHome -Name $copyCaseName -Body {
   if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync failed') { $p.Add('The log is not run begun, deploy done, start done, sync failed') }
   $rec = Get-HpRecord $h 'agentspace'
   if ($null -eq $rec -or $rec['state'] -cne 'failed') { $p.Add('The record of a host that was never ready is not failed') }
-  Write-HpProblems "${sec}: for a host that is not the box, a run from a folder without agentspace-ssh-proxy.exe fails at sync with the alias's message, starts no ssh, logs sync failed and records failed (step 6; How the operator reaches a host)" $p
+  Write-HpProblems "${sec}: for a host, a run from a folder without agentspace-ssh-proxy.exe fails at sync with the alias's message, starts no ssh, logs sync failed and records failed (step 6; How the operator reaches a host)" $p
 } }
 
 # ---- 6. The call fails as a whole -------------------------------------------------------------------------------

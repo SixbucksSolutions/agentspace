@@ -900,8 +900,8 @@ try {
         $h = New-CeStand -Lab $lab -Base $base -Case r6 -Name holder -Image 'ssh.exe'
         Start-CeStand -Lab $lab -Stand $h -Line "ssh.exe -N -o ExitOnForwardFailure=yes $($l.Alias)"
         if (-not (Wait-CeStarted -Tops @($h))) { Write-ConformanceResult -Name (Get-CeName $aClients 'R6' 'Setup, the holder stand-in started') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
-        # The keeper's files in the throwaway state folder: the box's holder record and output, which a release
-        # never reads, the record and output of another host's holder, named by the lease's project, `conf`, which
+        # The keeper's files in the throwaway state folder: a leftover v0.06 holder record and output, which no
+        # program reads (D128), the record and output of another host's holder, named by the lease's project, `conf`, which
         # name this lease and the stand-in (state.md, "Another host's holder"), the keeper's log and its two lock
         # files (state.md, "The keeper's lock files").
         $self = Get-CeSelf $h
@@ -934,7 +934,7 @@ try {
         foreach ($k in $files.Keys) { if ((Get-CcFileHash (Join-Path $lab.StateDir $k)) -cne $before[$k]) { $p.Add("$k changed or is gone") } }
         $namesAfter = (Get-CcFileNames $lab.StateDir | Where-Object { $_ -like 'board-holder*' }) -join ','
         if ($namesAfter -cne $namesBefore) { $p.Add('The keeper''s files in the state folder are not the same set') }
-        Add-CeProblemResult -Name (Get-CeName $aClients 'R6' 'The keeper''s files in the throwaway state folder (the box''s and the host conf''s holder records and outputs, the keeper''s log and its two lock files) are byte for byte as they were, and the set of names is the same') -Problems $p
+        Add-CeProblemResult -Name (Get-CeName $aClients 'R6' 'The keeper''s files in the throwaway state folder (a leftover v0.06 holder record and output, the host conf''s holder record and output, the keeper''s log and its two lock files) are byte for byte as they were, and the set of names is the same') -Problems $p
       }
 
       # === R7: a release started as the child of a client =========================================================

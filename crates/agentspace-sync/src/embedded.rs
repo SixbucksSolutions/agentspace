@@ -232,10 +232,6 @@ mod tests {
         let host_name = &text[text.find("  HostName:\n").unwrap()..];
         let host_name = &host_name[..host_name.find("\n  CaPublicKey:\n").unwrap()];
         assert!(!host_name.contains("Default"), "{host_name}");
-        assert!(
-            !text.contains("agentbox"),
-            "No name of the box is left in the template"
-        );
         assert!(!text.contains('\r') && !text.contains('\t'));
     }
 

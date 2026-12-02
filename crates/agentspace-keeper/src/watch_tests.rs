@@ -260,22 +260,65 @@ impl crate::IdleRunner for W {
     }
 }
 
+/// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for W {
-    fn read(&self, _: &Path) -> Option<HolderRecord> {
+    fn read_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Option<HolderRecord> {
+        if *host != swim_key() {
+            return crate::records::read_file(state_dir, host);
+        }
         let n = self.0.reads.get() + 1;
         self.0.reads.set(n);
         if self.0.vanish_from_read.get().is_some_and(|v| n >= v) {
             *self.0.record.borrow_mut() = None;
+            mirror_record(state_dir, false);
         }
         self.0.record.borrow().clone()
     }
-    fn write(&self, _: &Path, record: &HolderRecord) -> Result<(), String> {
+    fn write_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+        record: &HolderRecord,
+    ) -> Result<(), String> {
+        if *host != swim_key() {
+            return crate::records::write_file(state_dir, host, record);
+        }
         *self.0.record.borrow_mut() = Some(record.clone());
+        mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove(&self, _: &Path) -> Result<(), String> {
+    fn remove_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Result<(), String> {
+        if *host != swim_key() {
+            return crate::records::remove_file(state_dir, host);
+        }
         *self.0.record.borrow_mut() = None;
+        mirror_record(state_dir, false);
         Ok(())
+    }
+}
+
+/// swimcoach's `linux/arm64` host, whose holder record this fake keeps in memory (D128).
+fn swim_key() -> agentspace_hosts::HostKey {
+    agentspace_hosts::HostKey::linux_arm64("swimcoach")
+}
+
+/// The fake's record shows in the state folder as an empty `board-holder.swimcoach.json`, so a pass
+/// that lists the folder finds swimcoach's host as it finds a real record (keeper.md, The hosts of
+/// a pass, item 3). Its bytes are never read: the fake answers every read.
+fn mirror_record(state_dir: &Path, present: bool) {
+    let path = state_dir.join("board-holder.swimcoach.json");
+    if present {
+        let _ = std::fs::write(path, b"");
+    } else {
+        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -332,19 +375,21 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         std::fs::create_dir_all(home.join(".agentspace")).unwrap();
         std::fs::write(
             home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"alpha","stack":"agentspace-host-alpha","state":"ready"}]}"#,
         )
         .unwrap();
     } else {
-        // The legacy box's record alone, so the swimcoach lease is on the box (D128).
+        // swimcoach's record alone, so the swimcoach lease is on its host (D128).
         std::fs::create_dir_all(home.join(".agentspace")).unwrap();
         std::fs::write(
             home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#,
         )
         .unwrap();
     }
     std::fs::write(state.join("leases.json"), leases.to_string()).unwrap();
+    // The fake's record shows in the state folder before the first pass lists it.
+    mirror_record(&state, world.record.borrow().is_some());
 
     // Every run of the keeper names a stand-in guard in its throwaway home (AGENTS.md;
     // conformance.md, The harness); the fake guard starts nothing all the same.
@@ -429,7 +474,7 @@ fn a_proven_holder_that_dies_is_followed_by_the_grace_and_a_start() {
             kept(101),
             kept(101),
             kept(101),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             started(102),
             kept(102),
             kept(102),
@@ -453,11 +498,11 @@ fn a_holder_that_keeps_dying_unproven_waits_95_95_120_240_300() {
     assert_eq!(
         waits,
         vec![
-            "grace seconds=95",
-            "grace seconds=95",
-            "backoff seconds=120",
-            "backoff seconds=240",
-            "backoff seconds=300"
+            "grace seconds=95 host=swimcoach",
+            "grace seconds=95 host=swimcoach",
+            "backoff seconds=120 host=swimcoach",
+            "backoff seconds=240 host=swimcoach",
+            "backoff seconds=300 host=swimcoach"
         ]
     );
 }
@@ -503,8 +548,8 @@ fn a_holder_that_is_proven_resets_the_count() {
         .skip_while(|l| !l.contains("pid=102"))
         .filter(|l| l.starts_with("grace") || l.starts_with("backoff"))
         .collect();
-    assert_eq!(after_proven[0], "grace seconds=95");
-    assert_eq!(after_proven[1], "grace seconds=95");
+    assert_eq!(after_proven[0], "grace seconds=95 host=swimcoach");
+    assert_eq!(after_proven[1], "grace seconds=95 host=swimcoach");
 }
 
 #[test]
@@ -519,7 +564,7 @@ fn a_holder_that_ends_between_the_look_and_the_pass_is_lost() {
         vec![
             started(101),
             lost(101),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             started(102),
         ]
     );
@@ -547,7 +592,7 @@ fn a_trusted_holder_the_keeper_did_not_start_is_adopted_with_no_grace_later_than
         vec![
             kept(55),
             kept(55),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             // The record still names the dead holder: untrusted, removed; no tracked holder, so
             // the pass starts one.
             started(101),
@@ -609,7 +654,7 @@ fn every_wait_is_at_least_the_interval_and_the_last_pass_is_not_waited_after() {
 
 /// One host's failures back off on that host alone (keeper.md, Fast failures and backoff; D50):
 /// alpha's backoff grows with alpha's count, carries `host=alpha`, and holds off only alpha's
-/// starts, while the box's holder is kept in a pass every interval.
+/// starts, while swimcoach's holder is kept in a pass every interval.
 #[test]
 fn one_hosts_backoff_holds_off_only_that_host() {
     let w = World::new();
@@ -635,7 +680,7 @@ fn one_hosts_backoff_holds_off_only_that_host() {
             alpha_failed,
         ]
     );
-    // The box has no hold-off, so every wait is the interval.
+    // swimcoach's host has no hold-off, so every wait is the interval.
     assert_eq!(ran.sleeps, vec![30, 30, 30]);
 }
 
@@ -764,7 +809,7 @@ fn a_start_due_in_a_grace_is_made_there_and_the_grace_is_unchanged() {
             kept(101),
             kept(101),
             kept(101),
-            "grace seconds=95".to_string(),
+            "grace seconds=95 host=swimcoach".to_string(),
             guard_started(2),
             started(102),
         ]

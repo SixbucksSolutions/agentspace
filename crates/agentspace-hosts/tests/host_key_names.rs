@@ -194,8 +194,8 @@ fn every_linux_arm64_name_equals_what_todays_function_gives() {
 
 #[test]
 fn swimcoach_on_linux_arm64_is_a_host_like_any_other() {
-    // R4 (D128): swimcoach's linux/arm64 host has the stack every project's has, and no name of
-    // the box. A writer adds its record with this stack; `agentbox` is a legacy record's alone.
+    // R4 (D128): swimcoach's linux/arm64 host has the stack every project's has. A writer adds
+    // its record with this stack, and a record of any other stack is not valid.
     let key = HostKey::linux_arm64("swimcoach");
     assert_eq!(key.stack_name(), "agentspace-host-swimcoach");
     assert_eq!(key.host_name(), "swimcoach");
@@ -211,8 +211,7 @@ fn swimcoach_on_linux_arm64_is_a_host_like_any_other() {
 
 #[test]
 fn swimcoach_on_another_platform_is_a_host_like_any_other() {
-    // state.md, The host registry, rule 3: "A swimcoach host of another platform is a record like
-    // any other project's, with its own stack". Only its linux/arm64 host is the box.
+    // D128: every swimcoach host is a record like any other project's, with its own stack.
     assert_names(
         "swimcoach windows/amd64",
         &HostKey::new("swimcoach", WINDOWS_AMD64),

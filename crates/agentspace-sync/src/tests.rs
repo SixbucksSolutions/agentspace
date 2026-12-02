@@ -18,9 +18,8 @@ use serde_json::{Value, json};
 
 use crate::Seams;
 
-/// `sync` of the box over [`Seams`], as before v1.0-T04: the box is the legacy record, which a
-/// registry written before v1.0-T04 holds (D128), so the home is given that registry first when it
-/// has none.
+/// `sync` of swimcoach's host over [`Seams`]: the home is given swimcoach's record first when it
+/// has no registry (D128).
 fn sync_using(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -29,11 +28,11 @@ fn sync_using(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    hold_the_legacy_box(&ctx.home);
+    hold_swimcoach(&ctx.home);
     crate::sync_target_using(
         ctx,
         ca_env,
-        agentspace_hosts::Target::Box,
+        agentspace_hosts::Target::Host("swimcoach"),
         say,
         aws,
         remote,
@@ -41,7 +40,7 @@ fn sync_using(
     )
 }
 
-/// `deploy` of the box over [`Seams`], as [`sync_using`] is.
+/// `deploy` of swimcoach's host over [`Seams`], as [`sync_using`] is.
 fn deploy_using(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -50,11 +49,11 @@ fn deploy_using(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    hold_the_legacy_box(&ctx.home);
+    hold_swimcoach(&ctx.home);
     crate::deploy_target_sized_using(
         ctx,
         ca_env,
-        agentspace_hosts::Target::Box,
+        agentspace_hosts::Target::Host("swimcoach"),
         None,
         say,
         aws,
@@ -63,14 +62,17 @@ fn deploy_using(
     )
 }
 
-/// Writes the legacy box's registry into `home` when it has no `hosts.json` (D128).
-fn hold_the_legacy_box(home: &Path) {
+/// Writes swimcoach's registry into `home` when it has no `hosts.json` (D128).
+fn hold_swimcoach(home: &Path) {
     let home = std::path::absolute(home).unwrap();
     if !agentspace_hosts::hosts_path(&home).exists() {
         let held = agentspace_hosts::lock(&home).unwrap();
-        agentspace_hosts::write(&home, &legacy_hosts(), &held).unwrap();
+        agentspace_hosts::write(&home, &swimcoach_hosts(), &held).unwrap();
     }
 }
+
+/// The alias every ssh and scp of swimcoach's host goes through (D47, D128).
+const ALIAS: &str = "agentspace-host.swimcoach";
 
 /// A made-up instance ID, outside the identifier scan's pattern.
 pub(crate) const ID: &str = "i-1234567890abcdef0";
@@ -106,6 +108,28 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A CA in `ctx`'s throwaway home, made with the machine's own `ssh-keygen.exe`. A CA that cannot be
+/// made fails the test, its home's path masked.
+fn make_ca(ctx: &Context) {
+    struct Quiet;
+    impl Say for Quiet {
+        fn mode(&self) -> Mode {
+            Mode::Person
+        }
+        fn progress(&self, _: &str, _: Option<CallerLine>) {}
+        fn warning(&self, _: &str) {}
+        fn detail(&self, _: &str) {}
+    }
+    if let Err(failure) = agentspace_ca::ca(ctx, &CaEnv::default(), &Quiet) {
+        panic!(
+            "{}",
+            failure
+                .message
+                .replace(&ctx.home.display().to_string(), "<home>")
+        );
     }
 }
 
@@ -322,7 +346,7 @@ struct World {
     checkout: PathBuf,
     ca: Result<String, Failure>,
     pushed: RefCell<Vec<String>>,
-    /// Each push as `<alias> <project, or <box>>`.
+    /// Each push as `<alias> <host name>`.
     pushes: RefCell<Vec<String>>,
     ca_checked: Cell<bool>,
     clock: FakeClock,
@@ -331,8 +355,14 @@ struct World {
 impl World {
     fn new(name: &str) -> World {
         let dir = Scratch::new(name);
-        let ctx = ctx_in(dir.path());
+        let mut ctx = ctx_in(dir.path());
         std::fs::create_dir_all(&ctx.home).unwrap();
+        // swimcoach's host is signed for as any host is (D128): the machine's own `ssh-keygen.exe`
+        // and a CA made in the throwaway home.
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            ctx.system_root = PathBuf::from(root);
+            make_ca(&ctx);
+        }
         let checkout = dir.path().join("localswim");
         std::fs::create_dir_all(&checkout).unwrap();
         let bin = dir.path().join("bin");
@@ -377,9 +407,9 @@ impl World {
             r#"{"version":0,"parameters":{"VpcId":"VPC_X","SubnetId":"SUBNET_Y"}}"#,
         )
         .unwrap();
-        // The box's deploys find the legacy record, which a registry written before v1.0-T04
-        // holds (D128); a test that writes its own registry replaces it.
-        hold_the_legacy_box(self.home());
+        // swimcoach's deploys find its record (D128); a test that writes its own registry
+        // replaces it.
+        hold_swimcoach(self.home());
         self
     }
 
@@ -389,11 +419,9 @@ impl World {
             self.ca.clone()
         };
         let find_go = || self.go.clone();
-        let push = |_: &Context, _: &dyn Say, id: &str, alias: &str, host: Option<&str>| {
+        let push = |_: &Context, _: &dyn Say, id: &str, alias: &str, host: &str| {
             self.pushed.borrow_mut().push(id.into());
-            self.pushes
-                .borrow_mut()
-                .push(format!("{alias} {}", host.unwrap_or("<box>")));
+            self.pushes.borrow_mut().push(format!("{alias} {host}"));
         };
         // The command's folder is left in place, so a test finds what the command sent.
         f(&Seams {
@@ -404,8 +432,16 @@ impl World {
             push: &push,
             folder: crate::folder::CommandFolder::new(),
             ssh_dir: Some(self.home().join(".ssh")),
-            operator_dir: None,
+            operator_dir: Some(self.operator_program()),
         })
+    }
+
+    /// The running operator's folder, with the ProxyCommand's program the host's alias names.
+    fn operator_program(&self) -> PathBuf {
+        let dir = std::path::absolute(self.dir.path().join("operator-program")).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("agentspace-ssh-proxy.exe"), "x").unwrap();
+        dir
     }
 
     fn sync(&self, say: &FakeSay, aws: &FakeAws, remote: &FakeRemote) -> Result<(), Failure> {
@@ -463,18 +499,18 @@ impl World {
             .join("instance-id.json")
     }
 
-    /// The instance ID the box's record holds, or `None`.
+    /// The instance ID swimcoach's record, the first, holds, or `None`.
     fn box_instance_id(&self) -> Option<String> {
         let home = std::path::absolute(self.home()).unwrap();
         let hosts = agentspace_hosts::read(&home).unwrap();
         hosts.hosts[0].instance_id.clone()
     }
 
-    /// Writes the registry: the box's record, with `box_id` for its instance ID, and `others` after
-    /// it, as `(project, state, instance ID)`.
+    /// Writes the registry: swimcoach's record, with `box_id` for its instance ID, and `others`
+    /// after it, as `(project, state, instance ID)`.
     fn seed_registry(&self, box_id: Option<&str>, others: &[(&str, agentspace_hosts::HostState)]) {
         let home = std::path::absolute(self.home()).unwrap();
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         hosts.hosts[0].instance_id = box_id.map(str::to_string);
         for (project, state) in others {
             hosts.hosts.push(agentspace_hosts::Host {
@@ -497,16 +533,16 @@ impl World {
     fn table(&self) -> Vec<String> {
         let home = std::path::absolute(self.home()).unwrap();
         let op = self.operator();
-        let ssh = "ssh -o ClearAllForwardings=yes agentspace |";
+        let ssh = format!("ssh -o ClearAllForwardings=yes {ALIAS} |");
         let rows = linux_rows();
         vec![
             format!("{ssh} {}", rows.clear_command.as_deref().unwrap()),
             format!(
-                "scp -o ClearAllForwardings=yes -q -r {} agentspace:/tmp/agentspace-system",
+                "scp -o ClearAllForwardings=yes -q -r {} {ALIAS}:/tmp/agentspace-system",
                 op.join("system").display()
             ),
             format!(
-                "scp -o ClearAllForwardings=yes -q {} agentspace:/tmp/agentspace-system/agentspace_ca.pub",
+                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:/tmp/agentspace-system/agentspace_ca.pub",
                 home.join(".agentspace")
                     .join("ca")
                     .join("agentspace_ca.pub")
@@ -515,11 +551,11 @@ impl World {
             format!("{ssh} {}", rows.install_command),
             format!("{ssh} {}", rows.claude_folder_command),
             format!(
-                "scp -o ClearAllForwardings=yes -q {} agentspace:.claude/CLAUDE.md",
+                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.claude/CLAUDE.md",
                 home.join(".claude").join("CLAUDE.md").display()
             ),
             format!(
-                "scp -o ClearAllForwardings=yes -q {} agentspace:/tmp/localswim",
+                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:/tmp/localswim",
                 op.join("localswim-linux-arm64").display()
             ),
             format!("{ssh} {}", rows.localswim_install_command),
@@ -527,13 +563,13 @@ impl World {
     }
 }
 
-/// The seam's `linux/arm64` sync row, whose remote commands `sync` sends to the box.
+/// The seam's `linux/arm64` sync row, whose remote commands `sync` sends to the host.
 fn linux_rows() -> agentspace_operator_api::SyncPlan {
     use agentspace_operator_api::HostPlatform;
     agentspace_platforms::LINUX_ARM64.sync_plan().unwrap()
 }
 
-/// The seam's `linux/arm64` patch question, which `sync`'s patch wait sends to the box.
+/// The seam's `linux/arm64` patch question, which `sync`'s patch wait sends to the host.
 fn linux_question() -> String {
     use agentspace_operator_api::HostPlatform;
     agentspace_platforms::LINUX_ARM64
@@ -552,7 +588,7 @@ const SKIP: &str =
 const CHECKING: &str =
     "progress: Checking that i-1234567890abcdef0 has finished this boot's patch run...";
 const PATCHED: &str = "progress: Patched: i-1234567890abcdef0";
-const PATCH_FAILED: &str = "warning: agentspace: The patch run on i-1234567890abcdef0 failed; sync goes on without it. Check: ssh agentspace journalctl -u agentspace-patch";
+const PATCH_FAILED: &str = "warning: agentspace: The patch run on i-1234567890abcdef0 failed; sync goes on without it. Check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch";
 const PATCHING: &str = "progress: Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...";
 /// The patch wait's three calls, as [`FakeAws`] records them, for one check.
 const PATCH_CHECK: [&str; 3] = [
@@ -607,19 +643,22 @@ fn sync_makes_all_nine_calls_in_order_with_each_steps_message() {
     assert_eq!(
         calls[..3].to_vec(),
         vec![
-            "cloudformation describe-stacks [json] --stack-name | agentbox",
+            "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach",
             "ec2 describe-instances [json] --instance-ids | i-1234567890abcdef0",
             "ec2 describe-instances [json] --instance-ids | i-1234567890abcdef0",
         ]
     );
     assert_eq!(calls.len(), 6);
     assert_eq!(patch_calls(&calls[3..]), PATCH_CHECK.to_vec());
-    // The ID read from the stack is written into the box's record, in a first change that writes
+    // The ID read from the stack is written into swimcoach's record, in a first change that writes
     // `hosts.json`.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
     // The carried box\system, written out just before the copy, in the command's own folder.
     assert!(w.operator().join("system").join("install.sh").is_file());
-    assert_eq!(*w.pushes.borrow(), vec!["agentspace <box>".to_string()]);
+    assert_eq!(
+        *w.pushes.borrow(),
+        vec!["agentspace-host.swimcoach swimcoach".to_string()]
+    );
 }
 
 #[test]
@@ -721,8 +760,8 @@ fn a_program_that_cannot_be_started_fails_with_its_own_message() {
 #[test]
 fn a_failed_ca_check_touches_nothing() {
     let mut w = World::new("sync-ca");
-    // The legacy box's registry, as the box's sync finds it (D128); nothing changes it.
-    hold_the_legacy_box(&w.ctx.home);
+    // swimcoach's registry, as its host's sync finds it (D128); nothing changes it.
+    hold_swimcoach(&w.ctx.home);
     let before = std::fs::read(w.registry()).unwrap();
     w.ca = Err(Failure {
         message: "agentspace: C:\\x does not exist; run ca.".into(),
@@ -742,7 +781,7 @@ fn a_failed_ca_check_touches_nothing() {
 }
 
 #[test]
-fn a_failed_start_and_wait_reaches_no_box() {
+fn a_failed_start_and_wait_reaches_no_host() {
     let w = World::new("sync-wait");
     let aws = FakeAws::default();
     *aws.describe.borrow_mut() = Err(AwsError::SignIn);
@@ -843,7 +882,7 @@ fn a_patch_run_that_never_finishes_fails_sync_at_thirty_minutes_before_row_5() {
     assert_eq!(
         failure.message,
         format!(
-            "agentspace: {ID} did not finish its patch run within 30 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+            "agentspace: {ID} did not finish its patch run within 30 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
         )
     );
     assert_eq!(w.clock.now.get(), Duration::from_secs(30 * 60));
@@ -934,24 +973,24 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     w.deploy(&say, &aws, &remote).unwrap();
     let template = w.operator().join("agentspace.yaml");
     let calls = aws.calls.borrow().clone();
-    // The existence check first, as a host's (D111).
+    // The existence check first, as a host's (D111). The stack exists, so the host's deploy passes
+    // no parameter of its own, as every host's update does (D128).
     assert_eq!(
         calls[0],
-        "cloudformation describe-stacks [json] --stack-name | agentbox"
+        "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach"
     );
     assert_eq!(
         calls[1],
         format!(
-            "cloudformation deploy [pass] --stack-name | agentbox | --template-file | {} | \
+            "cloudformation deploy [pass] --stack-name | agentspace-host-swimcoach | --template-file | {} | \
              --capabilities | CAPABILITY_IAM | --no-fail-on-empty-changeset | --tags | \
-             project=agentbox | --parameter-overrides | SshPublicKey=ssh-ed25519 AAAAkey me@laptop | \
-             VpcId=VPC_X | SubnetId=SUBNET_Y",
+             project=agentspace-host-swimcoach",
             template.display()
         )
     );
     assert_eq!(
         calls[2],
-        "cloudformation describe-stacks [json] --stack-name | agentbox"
+        "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach"
     );
     // The old cache was deleted, so sync read the new one and asked the stack nothing more.
     assert!(calls[3].starts_with("ec2 describe-instances"));
@@ -959,13 +998,13 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     // Then sync's patch wait.
     assert_eq!(patch_calls(&calls[5..]), PATCH_CHECK.to_vec());
     assert!(std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE);
-    // The box's record holds the ID the stack gave, and the retired cache is never written.
+    // swimcoach's record holds the ID the stack gave, and the retired cache is never written.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
     assert!(!w.cache().exists());
     let lines = say.lines();
     assert_eq!(
         lines[0],
-        "progress: Deploying stack 'agentbox' in us-east-2..."
+        "progress: Deploying stack 'agentspace-host-swimcoach' in us-east-2..."
     );
     assert_eq!(lines[1], "progress: Instance: i-1234567890abcdef0");
     assert_eq!(lines[2], READY);
@@ -1016,7 +1055,7 @@ fn a_stack_with_no_instance_id_output_leaves_no_cache() {
         .unwrap_err();
     assert_eq!(
         failure.message,
-        "agentspace: Stack 'agentbox' has no InstanceId output."
+        "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output."
     );
     // The ID was removed before the read, and a failed read writes none.
     assert_eq!(w.box_instance_id(), None);
@@ -1035,66 +1074,6 @@ fn deploy_fails_when_its_sync_fails() {
     assert_eq!(
         failure.message,
         "agentspace: Install on the instance failed."
-    );
-}
-
-/// The box's file failures come after its existence check (D111), and before any other AWS call.
-#[test]
-fn deploys_file_failures_come_after_the_existence_check_alone() {
-    let w = World::new("deploy-files");
-    let key = w.home().join(".ssh").join("id_ed25519.pub");
-    let params = w.home().join(".agentspace").join("stack-parameters.json");
-    let key_abs = std::path::absolute(&key).unwrap();
-    let params_abs = std::path::absolute(&params).unwrap();
-    let run = |w: &World| {
-        let aws = FakeAws::default();
-        let failure = w
-            .deploy(&FakeSay::default(), &aws, &FakeRemote::default())
-            .unwrap_err();
-        assert_eq!(
-            *aws.calls.borrow(),
-            ["cloudformation describe-stacks [json] --stack-name | agentbox"]
-        );
-        failure.message
-    };
-    assert_eq!(
-        run(&w),
-        format!("agentspace: {} does not exist.", key_abs.display())
-    );
-    std::fs::create_dir_all(key.parent().unwrap()).unwrap();
-    std::fs::write(&key, " \r\n\t").unwrap();
-    assert_eq!(
-        run(&w),
-        format!("agentspace: {} is empty.", key_abs.display())
-    );
-    std::fs::write(&key, b"\xff\xfe").unwrap();
-    assert_eq!(
-        run(&w),
-        format!("agentspace: Cannot read {}.", key_abs.display())
-    );
-    std::fs::remove_file(&key).unwrap();
-    std::fs::create_dir(&key).unwrap();
-    assert_eq!(
-        run(&w),
-        format!("agentspace: Cannot read {}.", key_abs.display())
-    );
-    std::fs::remove_dir(&key).unwrap();
-    std::fs::write(&key, "ssh-ed25519 AAAA").unwrap();
-    assert_eq!(
-        run(&w),
-        format!(
-            "agentspace: Missing {}; copy infra\\stack-parameters.example.json and fill it in.",
-            params_abs.display()
-        )
-    );
-    std::fs::create_dir_all(params.parent().unwrap()).unwrap();
-    std::fs::write(&params, r#"{"version":0,"parameters":{"VpcId":""}}"#).unwrap();
-    assert_eq!(
-        run(&w),
-        format!(
-            "agentspace: {} is not a valid stack parameters file: the parameter VpcId is empty.",
-            params_abs.display()
-        )
     );
 }
 
@@ -1155,39 +1134,6 @@ fn the_operators_own_ca_check_runs_first_and_touches_nothing_when_it_fails() {
     assert!(aws.calls.borrow().is_empty());
     assert!(remote.lines().is_empty());
     assert!(say.lines().is_empty());
-    assert!(!asked_for_go);
-}
-
-/// With the operator's own seams, the box's deploy checks its stack (D111), then reads the key
-/// before anything else.
-#[test]
-fn deploy_with_the_operators_own_seams_reads_the_key_after_the_existence_check() {
-    let dir = Scratch::new("own-seams-deploy");
-    let ctx = ctx_in(dir.path());
-    let (aws, remote) = (FakeAws::default(), FakeRemote::default());
-    let (result, asked_for_go) = with_the_operators_seams(&dir, |seams| {
-        deploy_using(
-            &ctx,
-            &CaEnv::default(),
-            &FakeSay::default(),
-            &aws,
-            &remote,
-            seams,
-        )
-    });
-    let key = std::path::absolute(&ctx.home)
-        .unwrap()
-        .join(".ssh")
-        .join("id_ed25519.pub");
-    assert_eq!(
-        result.unwrap_err().message,
-        format!("agentspace: {} does not exist.", key.display())
-    );
-    assert_eq!(
-        *aws.calls.borrow(),
-        ["cloudformation describe-stacks [json] --stack-name | agentbox"]
-    );
-    assert!(remote.lines().is_empty());
     assert!(!asked_for_go);
 }
 
@@ -1292,7 +1238,7 @@ fn no_test_calls_the_pinned_pair_but_the_rigs_guarded_two() {
         assert_eq!(file, "tests/common/mod.rs", "{call}");
         assert!(
             call.ends_with(&format!(
-                "agentspace_sync::{pinned}(&ctx, &ca_env(), Target::Box, say, &run, &run)"
+                "agentspace_sync::{pinned}(&ctx, &ca_env(), Target::Host(\"swimcoach\"), say, &run, &run)"
             )),
             "{call}"
         );
@@ -1540,34 +1486,6 @@ fn a_registry_that_is_not_valid_fails_sync_before_any_program_starts() {
 }
 
 #[test]
-fn the_boxs_record_instance_id_is_used_and_the_box_is_reached_over_agentspace() {
-    let w = World::new("sync-box-record");
-    w.seed_registry(Some(ID), &[]);
-    let (say, aws, remote) = (
-        FakeSay::default(),
-        FakeAws::default(),
-        FakeRemote::default(),
-    );
-    // `-Host swimcoach` is the box in every respect.
-    w.sync_target(Target::Host("swimcoach"), &say, &aws, &remote)
-        .unwrap();
-    // The record held the ID, so the stack was never asked.
-    assert!(
-        aws.calls
-            .borrow()
-            .iter()
-            .all(|c| !c.starts_with("cloudformation"))
-    );
-    assert_eq!(*w.pushes.borrow(), vec!["agentspace <box>".to_string()]);
-    assert!(
-        remote
-            .lines()
-            .iter()
-            .all(|l| !l.contains("agentspace-host"))
-    );
-}
-
-#[test]
 fn sync_all_syncs_ready_hosts_and_skips_the_others_with_their_line() {
     let w = World::new("sync-all-hosts");
     w.seed_registry(None, &[("agentspace", HostState::Creating)]);
@@ -1590,7 +1508,10 @@ fn sync_all_syncs_ready_hosts_and_skips_the_others_with_their_line() {
             "progress: Skipping: the host is creating; its next provisioning run syncs it.",
         ]
     );
-    assert_eq!(*w.pushes.borrow(), vec!["agentspace <box>".to_string()]);
+    assert_eq!(
+        *w.pushes.borrow(),
+        vec!["agentspace-host.swimcoach swimcoach".to_string()]
+    );
     // The skipped host's stack was never asked about.
     assert!(
         aws.calls
@@ -1630,7 +1551,10 @@ fn sync_all_does_not_count_a_failed_patch_run_as_a_failed_host() {
     *aws.answer.borrow_mut() = "failed";
     w.sync_all(&say, &aws, &remote).unwrap();
     assert!(say.lines().contains(&PATCH_FAILED.to_string()));
-    assert_eq!(*w.pushes.borrow(), vec!["agentspace <box>".to_string()]);
+    assert_eq!(
+        *w.pushes.borrow(),
+        vec!["agentspace-host.swimcoach swimcoach".to_string()]
+    );
 }
 
 #[test]
@@ -1642,7 +1566,7 @@ fn the_sign_in_message_at_the_patch_waits_send_ends_sync_all_at_once() {
     let remote = FakeRemote::default();
     let failure = w.sync_all(&FakeSay::default(), &aws, &remote).unwrap_err();
     assert_eq!(failure.message, SIGN_IN_MESSAGE);
-    // The box's rows 1 to 4, and nothing of the next host's.
+    // swimcoach's rows 1 to 4, and nothing of the next host's.
     assert_eq!(remote.lines().len(), 4);
     assert!(
         aws.calls
@@ -1665,10 +1589,10 @@ fn the_sign_in_message_ends_sync_all_at_once() {
 }
 
 #[test]
-fn a_hosts_deadline_hint_names_its_own_alias_and_the_boxs_stays() {
+fn a_hosts_deadline_hint_names_its_own_alias() {
     let w = World::new("sync-hint");
     let places = crate::files::Places::new(&w.ctx);
-    let hosts = legacy_hosts();
+    let hosts = swimcoach_hosts();
     let mut host = hosts.hosts[0].clone();
     let message = "agentspace: i-1234567890abcdef0 was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch";
     let failure = || Failure {
@@ -1676,7 +1600,13 @@ fn a_hosts_deadline_hint_names_its_own_alias_and_the_boxs_stays() {
         caller: CallerFailure::NotReady,
     };
     let plan = crate::syncing::Plan::for_record(&places, &host);
-    assert_eq!(plan.hint(failure()).message, message);
+    assert_eq!(
+        plan.hint(failure()).message,
+        message.replace(
+            "ssh agentspace journalctl",
+            "ssh agentspace-host.swimcoach journalctl"
+        )
+    );
     host.project = "demo".into();
     host.stack = agentspace_hosts::stack_name("demo");
     let plan = crate::syncing::Plan::for_record(&places, &host);
@@ -1713,7 +1643,6 @@ fn a_hosts_plan_and_hint_are_its_platforms() {
         let host = agentspace_hosts::Host::new(&key, agentspace_hosts::HostState::Ready);
         let plan = crate::syncing::Plan::for_record(&places, &host);
         assert_eq!(plan.alias, alias);
-        assert!(!plan.is_box);
         assert_eq!(plan.platform().unwrap().platform(), platform);
         let message = format!(
             "agentspace: i-1234567890abcdef0 was not ready within 15 minutes; check: ssh agentspace {log}"
@@ -1727,11 +1656,10 @@ fn a_hosts_plan_and_hint_are_its_platforms() {
             message.replace("ssh agentspace ", &format!("ssh {alias} "))
         );
     }
-    // swimcoach's linux/amd64 host is not the box.
+    // swimcoach's linux/amd64 host is a host of its own.
     let key = agentspace_hosts::HostKey::new("swimcoach", "linux/amd64");
     let host = agentspace_hosts::Host::new(&key, agentspace_hosts::HostState::Ready);
     let plan = crate::syncing::Plan::for_record(&places, &host);
-    assert!(!plan.is_box);
     assert_eq!(plan.alias, "agentspace-host.swimcoach.linux-amd64");
     // A record of a platform with no seam is refused when its part runs.
     let key = agentspace_hosts::HostKey::new("demo", "windows/arm64");
@@ -1863,7 +1791,7 @@ mod host_deploy_and_provision {
     #[test]
     fn a_missing_stack_is_created_with_the_creation_parameters_alone() {
         let w = with_ca(World::new("host-create").with_deploy_files());
-        // The box's file sizes the box alone: its InstanceType never reaches a new host.
+        // The file's InstanceType never reaches a new host (D67).
         std::fs::write(
             w.home().join(".agentspace").join("stack-parameters.json"),
             r#"{"version":0,"parameters":{"VpcId":"VPC_X","InstanceType":"m9g.4xlarge","SubnetId":"SUBNET_Y"}}"#,
@@ -1917,139 +1845,16 @@ mod host_deploy_and_provision {
         )));
     }
 
-    /// `linux/arm64`'s public image parameter, which the box's and every `linux/arm64` host's
-    /// creating deploy reads (D111).
+    /// `linux/arm64`'s public image parameter, which every `linux/arm64` host's creating deploy
+    /// reads (D111).
     const ARM64_PARAMETER: &str =
         "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 
-    /// The box's existence check and steps 1 to 5, as `deploy` and a provisioning run call them.
-    fn box_stack(
-        w: &World,
-        aws: &ScriptedAws,
-        instance_type: Option<&str>,
-    ) -> Result<String, Failure> {
-        w.run(|seams| {
-            crate::deploy::box_stack(&w.ctx, instance_type, &FakeSay::default(), aws, seams)
-        })
-    }
-
-    /// A box with no stack: the existence check, then the image read, then the deploy.
-    #[test]
-    fn the_boxs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
-        let w = World::new("box-create-calls").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![missing(), outputs()]);
-        box_stack(&w, &aws, None).unwrap();
-        let calls = aws.calls();
-        assert_eq!(
-            calls[..2],
-            [
-                "cloudformation describe-stacks [json] --stack-name | agentbox".to_string(),
-                format!("ssm get-parameter [json] --name | {ARM64_PARAMETER}"),
-            ]
-        );
-    }
-
-    /// A box with no stack is created with the file's members, then its `HostName`, which the
-    /// template no longer defaults (D128), then the image, and no CA key.
-    #[test]
-    fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
-        let w = World::new("box-create-image").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![missing(), outputs()]);
-        box_stack(&w, &aws, None).unwrap();
-        let calls = aws.calls();
-        assert!(
-            calls[2].ends_with(
-                "--tags | project=agentbox | --parameter-overrides | \
-                 SshPublicKey=ssh-ed25519 AAAAkey me@laptop | VpcId=VPC_X | SubnetId=SUBNET_Y | \
-                 HostName=agentbox | ImageId=ami-0a0a0a0a"
-            ),
-            "{}",
-            calls[2]
-        );
-    }
-
-    /// The box's creating deploy makes no CA check and passes no `CaPublicKey`; its `HostName` is
-    /// its own stack's name, once (D128).
-    #[test]
-    fn the_boxs_creating_deploy_makes_no_ca_check() {
-        let w = World::new("box-create-no-ca").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![missing(), outputs()]);
-        box_stack(&w, &aws, None).unwrap();
-        assert!(!w.ca_checked.get());
-        assert!(aws.calls().iter().all(|c| !c.contains("CaPublicKey=")));
-        assert_eq!(aws.calls()[2].matches("HostName=").count(), 1);
-        assert!(aws.calls()[2].contains(" | HostName=agentbox | "));
-    }
-
-    /// With `-InstanceType`, the type is last, after the image.
-    #[test]
-    fn the_boxs_creating_deploy_with_a_type_passes_it_after_the_image() {
-        let w = World::new("box-create-typed").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![missing(), outputs()]);
-        box_stack(&w, &aws, Some("m9g.2xlarge")).unwrap();
-        assert!(
-            aws.calls()[2].ends_with(
-                "SubnetId=SUBNET_Y | HostName=agentbox | ImageId=ami-0a0a0a0a | InstanceType=m9g.2xlarge"
-            )
-        );
-    }
-
-    /// A box whose stack exists is updated as before: no image read and no `ImageId`.
-    #[test]
-    fn the_boxs_updating_deploy_reads_no_image_and_passes_none() {
-        let w = World::new("box-update").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
-        box_stack(&w, &aws, None).unwrap();
-        let calls = aws.calls();
-        assert_eq!(calls.len(), 3, "{calls:?}");
-        assert!(
-            calls[1].ends_with(
-                "--parameter-overrides | SshPublicKey=ssh-ed25519 AAAAkey me@laptop | \
-                 VpcId=VPC_X | SubnetId=SUBNET_Y"
-            ),
-            "{}",
-            calls[1]
-        );
-    }
-
-    /// A box whose stack is `ROLLBACK_COMPLETE` fails at the existence check, naming
-    /// `provision -Host swimcoach`, before anything else.
-    #[test]
-    fn the_boxs_rollback_complete_stack_fails_naming_swimcoach() {
-        let w = World::new("box-rollback").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![status("ROLLBACK_COMPLETE")]);
-        assert_eq!(
-            box_stack(&w, &aws, None).unwrap_err().message,
-            "agentspace: Stack 'agentbox' is ROLLBACK_COMPLETE, which no update can start from. \
-             Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 \
-             --stack-name agentbox', then run 'agentspace-operator provision -Host swimcoach' again."
-        );
-    }
-
-    /// A box whose stack is busy fails at the existence check, before anything else.
-    #[test]
-    fn the_boxs_stack_in_progress_fails_before_anything_else() {
-        let w = World::new("box-busy").with_deploy_files();
-        w.seed_registry(None, &[]);
-        let aws = ScriptedAws::new(vec![status("UPDATE_IN_PROGRESS")]);
-        assert_eq!(
-            box_stack(&w, &aws, None).unwrap_err().message,
-            "agentspace: Stack 'agentbox' is UPDATE_IN_PROGRESS; try again once that operation has finished."
-        );
-        assert_eq!(aws.calls().len(), 1);
-    }
-
-    /// Seeds the box's record and `PROJECT`'s host on `platform`, `creating`.
+    /// Seeds swimcoach's record and `PROJECT`'s host on `platform`, `creating`.
     fn seed_on(w: &World, platform: &str) -> agentspace_hosts::HostKey {
         let key = agentspace_hosts::HostKey::new(PROJECT, platform);
         let home = home(w);
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         hosts
             .hosts
             .push(agentspace_hosts::Host::new(&key, HostState::Creating));
@@ -2236,6 +2041,112 @@ mod host_deploy_and_provision {
         assert_eq!(aws.calls().len(), 1);
     }
 
+    /// swimcoach's existence check, the one call a create's file failures follow (D111, D128).
+    const SWIMCOACH_EXISTENCE: &str =
+        "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach";
+
+    /// A host's create reads the public key, then the parameters file, and each failure of either
+    /// comes after its existence check alone, before any other AWS call or connection (operator.md,
+    /// deploy, steps 1 and 2).
+    #[test]
+    fn deploys_file_failures_come_after_the_existence_check_alone() {
+        let w = World::new("deploy-files");
+        let key = w.home().join(".ssh").join("id_ed25519.pub");
+        let params = w.home().join(".agentspace").join("stack-parameters.json");
+        let key_abs = std::path::absolute(&key).unwrap();
+        let params_abs = std::path::absolute(&params).unwrap();
+        let run = |w: &World| {
+            // swimcoach's host has no stack yet, so its deploy creates one.
+            let aws = ScriptedAws::new(vec![missing()]);
+            let remote = FakeRemote::default();
+            let failure = w
+                .run(|seams| {
+                    deploy_using(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        &FakeSay::default(),
+                        &aws,
+                        &remote,
+                        seams,
+                    )
+                })
+                .unwrap_err();
+            assert_eq!(aws.calls(), [SWIMCOACH_EXISTENCE]);
+            assert!(remote.lines().is_empty());
+            assert!(!w.ca_checked.get());
+            failure.message
+        };
+        assert_eq!(
+            run(&w),
+            format!("agentspace: {} does not exist.", key_abs.display())
+        );
+        std::fs::create_dir_all(key.parent().unwrap()).unwrap();
+        std::fs::write(&key, " \r\n\t").unwrap();
+        assert_eq!(
+            run(&w),
+            format!("agentspace: {} is empty.", key_abs.display())
+        );
+        std::fs::write(&key, b"\xff\xfe").unwrap();
+        assert_eq!(
+            run(&w),
+            format!("agentspace: Cannot read {}.", key_abs.display())
+        );
+        std::fs::remove_file(&key).unwrap();
+        std::fs::create_dir(&key).unwrap();
+        assert_eq!(
+            run(&w),
+            format!("agentspace: Cannot read {}.", key_abs.display())
+        );
+        std::fs::remove_dir(&key).unwrap();
+        std::fs::write(&key, "ssh-ed25519 AAAA").unwrap();
+        assert_eq!(
+            run(&w),
+            format!(
+                "agentspace: Missing {}; copy infra\\stack-parameters.example.json and fill it in.",
+                params_abs.display()
+            )
+        );
+        std::fs::create_dir_all(params.parent().unwrap()).unwrap();
+        std::fs::write(&params, r#"{"version":0,"parameters":{"VpcId":""}}"#).unwrap();
+        assert_eq!(
+            run(&w),
+            format!(
+                "agentspace: {} is not a valid stack parameters file: the parameter VpcId is empty.",
+                params_abs.display()
+            )
+        );
+    }
+
+    /// With the operator's own seams, a host's create checks its stack (D111), then reads the key
+    /// before anything else.
+    #[test]
+    fn deploy_with_the_operators_own_seams_reads_the_key_after_the_existence_check() {
+        let dir = Scratch::new("own-seams-deploy");
+        let ctx = ctx_in(dir.path());
+        let (aws, remote) = (ScriptedAws::new(vec![missing()]), FakeRemote::default());
+        let (result, asked_for_go) = with_the_operators_seams(&dir, |seams| {
+            deploy_using(
+                &ctx,
+                &CaEnv::default(),
+                &FakeSay::default(),
+                &aws,
+                &remote,
+                seams,
+            )
+        });
+        let key = std::path::absolute(&ctx.home)
+            .unwrap()
+            .join(".ssh")
+            .join("id_ed25519.pub");
+        assert_eq!(
+            result.unwrap_err().message,
+            format!("agentspace: {} does not exist.", key.display())
+        );
+        assert_eq!(aws.calls(), [SWIMCOACH_EXISTENCE]);
+        assert!(remote.lines().is_empty());
+        assert!(!asked_for_go);
+    }
+
     #[test]
     fn a_status_no_update_starts_from_fails_before_any_change() {
         let w = World::new("host-rollback");
@@ -2370,8 +2281,8 @@ mod host_deploy_and_provision {
         );
     }
 
-    /// Step 5 on a host that is not the box: the start-and-wait's `journalctl` hint names the
-    /// host's own alias, never the box's (operator.md, From the command line). The fake AWS has no
+    /// Step 5 on a host: the start-and-wait's `journalctl` hint names the host's own alias, never
+    /// the placeholder `agentspace` (operator.md, From the command line). The fake AWS has no
     /// SSM to wait on, so the deadline's words, as `agentspace-box` writes them, arrive here as the
     /// step's failure text.
     #[test]
@@ -2408,7 +2319,7 @@ mod host_deploy_and_provision {
                 crate::provision_using(
                     &w.ctx,
                     &CaEnv::default(),
-                    crate::BOX_PROJECT,
+                    "swimcoach",
                     &say,
                     &aws,
                     &FakeRemote::default(),
@@ -2417,10 +2328,10 @@ mod host_deploy_and_provision {
             })
             .unwrap_err();
         let want = format!(
-            "{ID} did not finish its patch run within 30 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+            "{ID} did not finish its patch run within 30 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
         );
         assert_eq!(f.message, format!("agentspace: {want}"));
-        let path = agentspace_hosts::host_log_path(&home(&w), crate::BOX_PROJECT);
+        let path = agentspace_hosts::host_log_path(&home(&w), "swimcoach");
         let lines: Vec<String> = std::fs::read_to_string(path)
             .unwrap()
             .lines()
@@ -2435,7 +2346,7 @@ mod host_deploy_and_provision {
                 format!("sync failed reason={want}"),
             ]
         );
-        assert_eq!(record(&w, crate::BOX_PROJECT).state, HostState::Ready);
+        assert_eq!(record(&w, "swimcoach").state, HostState::Ready);
         assert!(
             say.lines()
                 .iter()
@@ -2473,7 +2384,7 @@ mod host_deploy_and_provision {
     }
 
     /// The tests of v0.09-T03-S02: the type a deploy records and the one a provisioning run finds,
-    /// the box's sizing, and `deploy`'s lock (operator.md, deploy and provision step 4; D67, D68,
+    /// a host's sizing, and `deploy`'s lock (operator.md, deploy and provision step 4; D67, D68,
     /// D71; pins P5, P11, P22, P23, P24, P26, P30, P32, P34, P35 and P36).
     mod sized {
         use super::*;
@@ -2624,58 +2535,6 @@ mod host_deploy_and_provision {
                 .expect("A cloudformation deploy call")
         }
 
-        // ---- A person's deploy of the box: the file's InstanceType, and -InstanceType ----
-
-        #[test]
-        fn the_boxs_plain_deploy_passes_no_instance_type_whatever_the_file_names() {
-            let w = World::new("sized-box-plain").with_deploy_files();
-            std::fs::write(
-                w.home().join(".agentspace").join("stack-parameters.json"),
-                r#"{"version":0,"parameters":{"VpcId":"VPC_X","InstanceType":"m9g.4xlarge","SubnetId":"SUBNET_Y"}}"#,
-            )
-            .unwrap();
-            let before =
-                std::fs::read(w.home().join(".agentspace").join("stack-parameters.json")).unwrap();
-            let aws = ScriptedAws::new(vec![]);
-            person(&w, &aws, &FakeRemote::default(), crate::Target::Box, None).unwrap();
-            let call = deploy_call(&aws.calls());
-            assert!(call.ends_with("VpcId=VPC_X | SubnetId=SUBNET_Y"), "{call}");
-            assert!(!call.contains("InstanceType"), "{call}");
-            // The file is left byte for byte as it was.
-            assert_eq!(
-                std::fs::read(w.home().join(".agentspace").join("stack-parameters.json")).unwrap(),
-                before
-            );
-        }
-
-        #[test]
-        fn the_boxs_deploy_with_a_type_passes_it_last_for_both_names_of_the_box() {
-            for target in [crate::Target::Box, crate::Target::Host("swimcoach")] {
-                let w = World::new("sized-box-typed").with_deploy_files();
-                std::fs::write(
-                    w.home().join(".agentspace").join("stack-parameters.json"),
-                    r#"{"version":0,"parameters":{"VpcId":"VPC_X","InstanceType":"m9g.4xlarge","SubnetId":"SUBNET_Y"}}"#,
-                )
-                .unwrap();
-                let aws = ScriptedAws::new(vec![]);
-                person(
-                    &w,
-                    &aws,
-                    &FakeRemote::default(),
-                    target,
-                    Some("m9g.2xlarge"),
-                )
-                .unwrap();
-                let call = deploy_call(&aws.calls());
-                // The override is last (pin P32), and the file's own value is never among them.
-                assert!(
-                    call.ends_with("VpcId=VPC_X | SubnetId=SUBNET_Y | InstanceType=m9g.2xlarge"),
-                    "{call}"
-                );
-                assert!(!call.contains("m9g.4xlarge"), "{call}");
-            }
-        }
-
         // ---- Step 4: the removal before the deploy ----
 
         #[test]
@@ -2788,16 +2647,16 @@ mod host_deploy_and_provision {
         }
 
         #[test]
-        fn the_legacy_record_holds_no_type_when_the_stack_changes_and_a_plain_deploy_keeps_it() {
-            // With -InstanceType: the legacy box record, with no type, is on disk when the stack
+        fn a_record_holds_no_type_when_the_stack_changes_and_a_plain_deploy_keeps_it() {
+            // With -InstanceType: swimcoach's record, with no type, is on disk when the stack
             // changes (pins P11 and P31; D128).
             let w = World::new("sized-seed").with_deploy_files();
-            let aws = Probe::new(&w, crate::BOX_PROJECT, vec![]);
+            let aws = Probe::new(&w, "swimcoach", vec![]);
             person(
                 &w,
                 &aws,
                 &FakeRemote::default(),
-                crate::Target::Box,
+                crate::Target::Host("swimcoach"),
                 Some("m9g.2xlarge"),
             )
             .unwrap();
@@ -2807,11 +2666,18 @@ mod host_deploy_and_provision {
             // Without it: the registry is not changed before the stack's deploy.
             let w = World::new("sized-seed-plain").with_deploy_files();
             let before = registry_text(&w);
-            let aws = Probe::new(&w, crate::BOX_PROJECT, vec![]);
-            person(&w, &aws, &FakeRemote::default(), crate::Target::Box, None).unwrap();
+            let aws = Probe::new(&w, "swimcoach", vec![]);
+            person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap();
             assert_eq!(aws.at("cloudformation deploy").hosts, before);
             // After a successful deploy the record holds what the stack reports, with the ID.
-            let r = record(&w, crate::BOX_PROJECT);
+            let r = record(&w, "swimcoach");
             assert_eq!(r.instance_type.as_deref(), Some(STACK_TYPE));
             assert_eq!(r.instance_id.as_deref(), Some(ID));
         }
@@ -2890,19 +2756,19 @@ mod host_deploy_and_provision {
         #[test]
         fn a_deploy_that_cannot_read_the_type_does_not_go_on_to_sync() {
             let w = World::new("sized-no-sync").with_deploy_files();
-            // The existence check finds the box's stack; the read-back gives no type.
+            // The existence check finds swimcoach's stack; the read-back gives no type.
             let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
             *aws.inner.stack.borrow_mut() =
                 json!({"Stacks": [{"Outputs": [{"OutputKey": "InstanceId", "OutputValue": ID}]}]});
             let remote = FakeRemote::default();
-            let f = person(&w, &aws, &remote, crate::Target::Box, None).unwrap_err();
+            let f = person(&w, &aws, &remote, crate::Target::Host("swimcoach"), None).unwrap_err();
             assert_eq!(
                 f.message,
-                "agentspace: Stack 'agentbox' has no InstanceType parameter."
+                "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceType parameter."
             );
             assert!(remote.lines().is_empty());
             assert!(w.pushed.borrow().is_empty());
-            let r = record(&w, crate::BOX_PROJECT);
+            let r = record(&w, "swimcoach");
             assert_eq!(
                 (r.instance_id.as_deref(), r.instance_type),
                 (Some(ID), None)
@@ -2974,7 +2840,7 @@ mod host_deploy_and_provision {
         #[test]
         fn a_held_lock_refuses_every_deploy_before_anything_is_done() {
             let cases: [(crate::Target<'_>, &str); 3] = [
-                (crate::Target::Box, "swimcoach"),
+                (crate::Target::Host("swimcoach"), "swimcoach"),
                 (crate::Target::Host("swimcoach"), "swimcoach"),
                 (crate::Target::Host(PROJECT), PROJECT),
             ];
@@ -3012,12 +2878,19 @@ mod host_deploy_and_provision {
         fn the_lock_comes_before_the_public_key_and_after_the_hosts_lookup() {
             // No id_ed25519.pub in this home: a held lock is reported before the missing key.
             let w = World::new("sized-lock-order");
-            hold_the_legacy_box(w.home());
+            hold_swimcoach(w.home());
             let held = agentspace_hosts::try_run_lock(&home(&w), "swimcoach")
                 .unwrap()
                 .unwrap();
             let aws = ScriptedAws::new(vec![]);
-            let f = person(&w, &aws, &FakeRemote::default(), crate::Target::Box, None).unwrap_err();
+            let f = person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap_err();
             assert!(
                 f.message
                     .contains("is already running; the deploy did not run.")
@@ -3039,7 +2912,14 @@ mod host_deploy_and_provision {
             assert!(!agentspace_hosts::host_run_lock_path(&home(&w), "nothing").exists());
             // A registry that is not valid is reported before the lock too.
             std::fs::write(agentspace_hosts::hosts_path(&home(&w)), "not json").unwrap();
-            let f = person(&w, &aws, &FakeRemote::default(), crate::Target::Box, None).unwrap_err();
+            let f = person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap_err();
             assert!(f.message.starts_with("agentspace: The host registry "));
             assert!(aws.calls().is_empty());
         }
@@ -3050,7 +2930,14 @@ mod host_deploy_and_provision {
             let path = agentspace_hosts::host_run_lock_path(&home(&w), "swimcoach");
             std::fs::create_dir_all(&path).unwrap();
             let aws = ScriptedAws::new(vec![]);
-            let f = person(&w, &aws, &FakeRemote::default(), crate::Target::Box, None).unwrap_err();
+            let f = person(
+                &w,
+                &aws,
+                &FakeRemote::default(),
+                crate::Target::Host("swimcoach"),
+                None,
+            )
+            .unwrap_err();
             assert!(
                 f.message
                     .starts_with(&format!("agentspace: Cannot take {}: ", path.display()))
@@ -3073,7 +2960,14 @@ mod host_deploy_and_provision {
                 calls: Cell::new(0),
                 held: Cell::new(0),
             };
-            person(&w, &aws, &remote, crate::Target::Box, Some("m9g.2xlarge")).unwrap();
+            person(
+                &w,
+                &aws,
+                &remote,
+                crate::Target::Host("swimcoach"),
+                Some("m9g.2xlarge"),
+            )
+            .unwrap();
             assert!(remote.calls.get() > 0);
             assert_eq!(
                 remote.held.get(),
@@ -3345,8 +3239,8 @@ mod host_deploy_and_provision {
         }
 
         #[test]
-        fn a_run_on_the_box_finds_swimcoachs_leases_and_ignores_the_files_type() {
-            let w = World::new("run-box").with_deploy_files();
+        fn a_run_of_swimcoach_finds_its_own_leases_and_ignores_the_files_type() {
+            let w = World::new("run-swimcoach").with_deploy_files();
             std::fs::write(
                 w.home().join(".agentspace").join("stack-parameters.json"),
                 r#"{"version":0,"parameters":{"VpcId":"VPC_X","InstanceType":"m9g.4xlarge","SubnetId":"SUBNET_Y"}}"#,
@@ -3358,14 +3252,15 @@ mod host_deploy_and_provision {
             );
             let aws = ScriptedAws::new(vec![]);
             *aws.inner.describe.borrow_mut() = Err(AwsError::Failed("stop here".into()));
-            run_to_start(&w, crate::BOX_PROJECT, &aws, &no_env).unwrap_err();
+            run_to_start(&w, "swimcoach", &aws, &no_env).unwrap_err();
             let call = deploy_call(&aws.calls());
+            // swimcoach's stack exists, so its lease's type is the one override (D128).
             assert!(
-                call.ends_with("VpcId=VPC_X | SubnetId=SUBNET_Y | InstanceType=m9g.2xlarge"),
+                call.ends_with("| --parameter-overrides | InstanceType=m9g.2xlarge"),
                 "{call}"
             );
             assert!(!call.contains("m9g.4xlarge"));
-            let path = agentspace_hosts::host_log_path(&home(&w), crate::BOX_PROJECT);
+            let path = agentspace_hosts::host_log_path(&home(&w), "swimcoach");
             let text = std::fs::read_to_string(path).unwrap();
             assert!(text.contains(" deploy done type=m9g.2xlarge\n"), "{text}");
         }
@@ -3651,13 +3546,13 @@ mod host_deploy_and_provision {
     }
 }
 
-/// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-fn legacy_hosts() -> agentspace_hosts::Hosts {
+/// swimcoach's ordinary record alone, `ready` (D128).
+fn swimcoach_hosts() -> agentspace_hosts::Hosts {
     agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {
             project: "swimcoach".to_string(),
             platform: None,
-            stack: "agentbox".to_string(),
+            stack: "agentspace-host-swimcoach".to_string(),
             state: agentspace_hosts::HostState::Ready,
             instance_id: None,
             instance_type: None,

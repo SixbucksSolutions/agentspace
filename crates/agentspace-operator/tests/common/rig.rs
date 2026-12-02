@@ -4,7 +4,8 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! **What a rig is.** A folder under the temp folder that holds a home (`USERPROFILE`), a second
-//! home (`HOME`), `LOCALAPPDATA`, `APPDATA`, a `SystemRoot` that holds nothing, a temp folder, a
+//! home (`HOME`), `LOCALAPPDATA`, `APPDATA`, a `SystemRoot` that holds nothing (a signed rig's
+//! holds a copy of `ssh-keygen.exe` alone, [`Rig::signing`]), a temp folder, a
 //! working folder, the stand-ins (in a folder whose name has a space, so every test shows that the
 //! seam's value is taken whole), and the stand-ins' control folder. A run of the operator gets
 //! exactly these, never the test process's own environment.
@@ -40,7 +41,7 @@ use windows_sys::Win32::Security::Cryptography::{
 pub const ID: &str = "i-1234567890abcdef0";
 /// A second one, for a test that needs the cache to say something else than the stack does.
 pub const OTHER_ID: &str = "i-fedcba9876543210f";
-/// A third one, for a test with the box and two more hosts.
+/// A third one, for a test with swimcoach's host and two more hosts.
 pub const THIRD_ID: &str = "i-abcdef1234567890a";
 /// A made-up volume ID.
 pub const VOL: &str = "vol-1234567890abcdef0";
@@ -265,9 +266,10 @@ pub fn rec(project: &str, stack: &str, state: &str, id: Option<&str>) -> String 
     r
 }
 
-/// The box's record: project `swimcoach`, stack `agentbox`, `ready` (D43, D55).
+/// swimcoach's ordinary record: project `swimcoach`, stack `agentspace-host-swimcoach`, `ready`
+/// (D128). The name is the one the cases knew it by when it was the box's.
 pub fn box_rec(id: Option<&str>) -> String {
-    rec("swimcoach", "agentbox", "ready", id)
+    rec("swimcoach", "agentspace-host-swimcoach", "ready", id)
 }
 
 /// The record of another host: its stack is `agentspace-host-<project>` (D44).
@@ -289,8 +291,7 @@ pub fn host_name(project: &str, platform: &str) -> String {
 }
 
 /// A host's stack, by the same page: `agentspace-host-<project>` on `linux/arm64`, and
-/// `agentspace-<os>-<arch>-host-<project>` on every other platform (the box's `agentbox` is
-/// [`box_rec`]'s).
+/// `agentspace-<os>-<arch>-host-<project>` on every other platform.
 pub fn stack_of(project: &str, platform: &str) -> String {
     if platform == "linux/arm64" {
         format!("agentspace-host-{project}")
@@ -349,7 +350,7 @@ pub fn hosts_doc(records: &[String]) -> Vec<u8> {
 /// parameter of `m9g.xlarge`, which `deploy`'s step 5 reads back (P22, P44).
 pub fn stack_json(id: &str) -> String {
     format!(
-        "{{\"Stacks\":[{{\"StackName\":\"agentbox\",\"Parameters\":[{{\"ParameterKey\":\"InstanceType\",\"ParameterValue\":\"m9g.xlarge\"}}],\"Outputs\":[{{\"OutputKey\":\"Other\",\"OutputValue\":\"x\"}},{{\"OutputKey\":\"InstanceId\",\"OutputValue\":\"{id}\"}}]}}]}}"
+        "{{\"Stacks\":[{{\"StackName\":\"agentspace-host-swimcoach\",\"Parameters\":[{{\"ParameterKey\":\"InstanceType\",\"ParameterValue\":\"m9g.xlarge\"}}],\"Outputs\":[{{\"OutputKey\":\"Other\",\"OutputValue\":\"x\"}},{{\"OutputKey\":\"InstanceId\",\"OutputValue\":\"{id}\"}}]}}]}}"
     )
 }
 
@@ -504,13 +505,15 @@ pub struct Rig {
     pub standins: PathBuf,
     pub ctl: PathBuf,
     pub token: String,
+    /// The operator copy with its proxy beside it, once [`Rig::signing`] has made the rig's CA:
+    /// every run then starts it, so a host's signing succeeds.
+    signer: std::cell::RefCell<Option<PathBuf>>,
 }
 
 impl Rig {
-    /// A world whose registry holds the legacy record of the box (stack `agentbox`, which only a
-    /// registry written before v1.0-T04 holds), the host `-Host swimcoach` names in these cases. A
-    /// missing registry reads as no records (D128): [`Rig::bare`] has none, and
-    /// [`Rig::remove_hosts`] takes this one away.
+    /// A world whose registry holds swimcoach's ordinary record ([`box_rec`]), the host
+    /// `-Host swimcoach` names in these cases (D128). A missing registry reads as no records:
+    /// [`Rig::bare`] has none, and [`Rig::remove_hosts`] takes this one away.
     pub fn new() -> Rig {
         let rig = Rig::bare();
         rig.write_hosts(&[box_rec(None)]);
@@ -536,6 +539,7 @@ impl Rig {
             standins: at("stand ins"),
             ctl: at("ctl"),
             token: dummy_token(),
+            signer: std::cell::RefCell::new(None),
             root,
         };
         fs::create_dir_all(rig.ctl.join("resp")).expect("the answers' folder");
@@ -551,11 +555,46 @@ impl Rig {
         let _ = fs::remove_file(self.hosts_path());
     }
 
-    /// A rig whose AWS CLI answers every call the commands make, as a healthy, old, running box.
+    /// A rig whose AWS CLI answers every call the commands make, as a healthy, old, running host.
     pub fn standard() -> Rig {
         let rig = Rig::new();
         rig.standard_answers();
         rig
+    }
+
+    /// [`Rig::standard`] with [`Rig::signing`]: swimcoach's host is signed for, as every host is
+    /// (D128).
+    pub fn signed() -> Rig {
+        let rig = Rig::standard();
+        rig.signing();
+        rig
+    }
+
+    /// Puts a copy of the machine's own `ssh-keygen.exe` in the rig's `SystemRoot`, the one file
+    /// there, which `ca` and every host's signing look for and never run (the keys and the
+    /// certificate are made in the operator's own code); makes the rig's CA with the real `ca`;
+    /// and from then on runs the operator from a copy with its proxy beside it. A command given a
+    /// host then makes the host's key, signs a fresh certificate and writes its alias, against the
+    /// rig's own CA in the throwaway home, as `host_signing.rs` shows. Nothing real is read,
+    /// signed or reached, and the rig's `SystemRoot` still holds no `ssh.exe`. An elevated test
+    /// process makes no CA (`ca` refuses), and the case then fails here, saying so.
+    pub fn signing(&self) {
+        let openssh = self.system_root.join("System32").join("OpenSSH");
+        fs::create_dir_all(&openssh).expect("the rig's OpenSSH folder");
+        let real = Path::new(&std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join("System32")
+            .join("OpenSSH")
+            .join("ssh-keygen.exe");
+        fs::copy(&real, openssh.join("ssh-keygen.exe")).expect("a copy of ssh-keygen.exe");
+        let out = self.op_raw(&["ca"]).run();
+        assert_eq!(
+            out.code,
+            Some(0),
+            "ca MUST make the rig's CA for a signed host; an elevated test process cannot: {:?}",
+            out.err()
+        );
+        let operator = self.operator_with_proxy();
+        *self.signer.borrow_mut() = Some(operator);
     }
 
     pub fn root(&self) -> &Path {
@@ -653,7 +692,7 @@ impl Rig {
         );
     }
 
-    /// The box is in `state`, launched long ago.
+    /// swimcoach's host is in `state`, launched long ago.
     pub fn instance(&self, state: &str) {
         self.ok(
             "ec2-describe-instances",
@@ -705,13 +744,13 @@ impl Rig {
         fs::read(self.hosts_path()).ok()
     }
 
-    /// The registry as the box alone, with `id` as its instance ID: what v0.06's
+    /// The registry as swimcoach's record alone, with `id` as its instance ID: what v0.06's
     /// `write_cache(id)` was, after D45 (the retired cache's members are a record's).
     pub fn write_box_id(&self, id: &str) {
         self.write_hosts(&[box_rec(Some(id))]);
     }
 
-    /// The registry of the box and one more host, each with an instance ID.
+    /// The registry of swimcoach's record and one more host, each with an instance ID.
     pub fn write_box_and(&self, project: &str, state: &str, box_id: &str, id: Option<&str>) {
         self.write_hosts(&[box_rec(Some(box_id)), host_rec(project, state, id)]);
     }
@@ -736,14 +775,16 @@ impl Rig {
             || self.profile.join(".ssh").join("config").exists()
     }
 
-    /// The exact bytes of a registry that holds the box's record with `id`, as a first change
+    /// The exact bytes of a registry that holds swimcoach's record with `id`, as a first change
     /// writes it (state.md: compact JSON, members in the table's order, one LF).
     pub fn hosts_file_box(id: &str) -> Vec<u8> {
         hosts_doc(&[box_rec(Some(id))])
     }
 
+    /// swimcoach's host's push stamp, `hosts\swimcoach\localswim-pushed.json` (docs/state.md, A
+    /// host's push stamp): every host's stamp is its own, and no root stamp is left (D128).
     pub fn stamp_path(&self) -> PathBuf {
-        self.state_dir().join("localswim-pushed.json")
+        self.host_dir("swimcoach").join("localswim-pushed.json")
     }
 
     pub fn stamp_bytes(&self) -> Option<Vec<u8>> {
@@ -760,7 +801,7 @@ impl Rig {
     }
 
     pub fn write_stamp_for(&self, zone: &str) {
-        fs::create_dir_all(self.state_dir()).expect("the state folder");
+        fs::create_dir_all(self.host_dir("swimcoach")).expect("the host's folder");
         fs::write(self.stamp_path(), self.stamp_file(zone)).expect("the stamp");
     }
 
@@ -936,7 +977,7 @@ impl Rig {
             hold_stdin: false,
             real_windows: false,
             default_error_mode: false,
-            exe: None,
+            exe: self.signer.borrow().clone(),
             timeout: Duration::from_secs(90),
         }
     }

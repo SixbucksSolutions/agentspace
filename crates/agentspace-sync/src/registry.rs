@@ -21,8 +21,7 @@ use std::path::{Path, PathBuf};
 
 use agentspace_box::{CacheRead, InstanceIdCache, cache_bytes, parse_cache};
 use agentspace_hosts::{
-    BOX_STACK, Host, HostKey, Hosts, HostsError, Target, host_for, host_for_keyed, hosts_lock_path,
-    hosts_path, is_box,
+    Host, HostKey, Hosts, HostsError, Target, host_for, host_for_keyed, hosts_lock_path, hosts_path,
 };
 use agentspace_operator_api::{CallerFailure, Failure};
 
@@ -103,18 +102,10 @@ pub(crate) fn host_flags(key: &HostKey) -> String {
     }
 }
 
-/// The record `target` names. The box is the record whose stack is `agentbox`, which only a registry
-/// written before v1.0-T04 holds (D128); a project's record is its own, swimcoach's included, and
-/// is the box when its stack is `agentbox`. A project with no record fails with the "has no host"
-/// message.
+/// The record `target` names: a project's record is its own, swimcoach's included (D128). A project
+/// with no record fails with the "has no host" message.
 pub(crate) fn find(hosts: &Hosts, target: Target<'_>) -> Result<Host, Failure> {
     match target {
-        Target::Box => hosts
-            .hosts
-            .iter()
-            .find(|h| h.stack == BOX_STACK)
-            .cloned()
-            .ok_or_else(|| failure("agentspace: The host registry holds no box record.".into())),
         Target::Host(project) => host_for(hosts, project)
             .cloned()
             .ok_or_else(|| no_host_keyed(&HostKey::linux_arm64(project))),
@@ -123,7 +114,7 @@ pub(crate) fn find(hosts: &Hosts, target: Target<'_>) -> Result<Host, Failure> {
 
 /// The record of the host `key` (D91): the record whose project and platform are the key's, and
 /// none is the "has no host" message for that host. A record of the project on another platform
-/// never stands in, and the key never says whether the record is the box's (D128).
+/// never stands in.
 pub(crate) fn find_keyed(hosts: &Hosts, key: &HostKey) -> Result<Host, Failure> {
     match crate::linux_arm64_target(key) {
         Some(target) => find(hosts, target),
@@ -282,11 +273,6 @@ impl InstanceIdCache for RegistryCache {
     }
 }
 
-/// Whether the record is the box's.
-pub(crate) fn is_box_record(host: &Host) -> bool {
-    is_box(host)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,7 +280,7 @@ mod tests {
     use agentspace_hosts::HostState;
 
     fn seeded(dir: &Path) -> Hosts {
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         hosts.hosts.push(Host {
             last_success_at: None,
             platform: None,
@@ -311,12 +297,12 @@ mod tests {
     }
 
     #[test]
-    fn the_box_and_a_host_are_found_and_an_unknown_project_is_refused() {
-        let hosts = legacy_hosts();
-        assert_eq!(find(&hosts, Target::Box).unwrap().project, "swimcoach");
-        assert!(is_box_record(
-            &find(&hosts, Target::Host("swimcoach")).unwrap()
-        ));
+    fn a_host_is_found_and_an_unknown_project_is_refused() {
+        let hosts = swimcoach_hosts();
+        assert_eq!(
+            find(&hosts, Target::Host("swimcoach")).unwrap().stack,
+            "agentspace-host-swimcoach"
+        );
         assert_eq!(
             find(&hosts, Target::Host("nothing")).unwrap_err().message,
             "agentspace: Project 'nothing' has no host; provision -Host nothing makes one."
@@ -398,13 +384,13 @@ mod tests {
         );
     }
 
-    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    fn legacy_hosts() -> agentspace_hosts::Hosts {
+    /// swimcoach's record alone.
+    fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         agentspace_hosts::Hosts {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
-                stack: "agentbox".to_string(),
+                stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,
                 instance_id: None,
                 instance_type: None,

@@ -7,7 +7,8 @@
 //! **Each test runs the real functions against the rig's stand-ins**, and shows the earliest step
 //! of each command at which its target can be seen: the rig has no `ssh-keygen.exe`, so every CA
 //! check fails, and no run gets as far as a host, the real `go` or the localswim checkout (the rig
-//! gives the run no `PATH`). `host_signing.rs` shows the steps after the CA check, with a CA.
+//! gives the run no `PATH`). `host_signing.rs` shows the steps after the CA check, with a CA, and
+//! the bootstrap cases of swimcoach's host run on a signed rig ([`Rig::signing`]).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 #![cfg(windows)]
@@ -65,13 +66,14 @@ fn names(call: &Call, text: &str) -> bool {
 // ---- bootstrap ----
 
 #[test]
-fn bootstrap_of_the_box_starts_it_and_runs_one_ssh_over_the_boxs_alias() {
+fn bootstrap_of_swimcoach_in_any_case_starts_it_signs_and_runs_one_ssh_over_its_own_alias() {
+    // D128: swimcoach's host is a host like any other; a line with no -Host is host_required.rs's.
     for line in [
-        vec!["bootstrap"],
         vec!["bootstrap", "-Host", "swimcoach"],
         vec!["bootstrap", "-Host", " SwimCoach "],
     ] {
         let rig = two_hosts();
+        rig.signing();
         let out = rig.run(&line);
         assert_eq!(out.code, Some(0), "{line:?}: {:?}", out.err());
         assert_eq!(
@@ -84,7 +86,8 @@ fn bootstrap_of_the_box_starts_it_and_runs_one_ssh_over_the_boxs_alias() {
         let ssh = rig.calls_of("ssh");
         assert_eq!(ssh.len(), 1, "{line:?}: one ssh");
         assert!(
-            names(&ssh[0], "ClearAllForwardings=yes") && names(&ssh[0], "agentspace"),
+            names(&ssh[0], "ClearAllForwardings=yes")
+                && names(&ssh[0], "agentspace-host.swimcoach"),
             "{line:?}: {:?}",
             ssh[0].args
         );
@@ -96,15 +99,19 @@ fn bootstrap_of_the_box_starts_it_and_runs_one_ssh_over_the_boxs_alias() {
             rig.calls_of("ec2-describe-instances")
                 .iter()
                 .all(|c| names(c, ID)),
-            "{line:?}: the box's instance"
+            "{line:?}: swimcoach's own instance"
         );
-        assert!(!rig.signed_anything(), "{line:?}: the box is never signed");
+        assert!(
+            rig.host_alias_path("swimcoach").is_file(),
+            "{line:?}: swimcoach's host is signed for, as every host is"
+        );
     }
 }
 
 #[test]
 fn bootstrap_with_quiet_prints_none_of_its_progress() {
     let rig = two_hosts();
+    rig.signing();
     let out = rig.run(&["bootstrap", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), "");
@@ -195,9 +202,9 @@ fn provision_of_a_host_with_a_record_logs_and_deploys_that_hosts_stack_first() {
 }
 
 #[test]
-fn provision_of_the_box_runs_the_boxs_deploy_first() {
-    // The box's deploy step makes the existence check a host's makes (D111), on `agentbox`. The
-    // rig's answer has no StackStatus, so the step fails there.
+fn provision_of_swimcoach_runs_its_own_hosts_deploy_first() {
+    // swimcoach's deploy step makes the existence check every host's makes (D111), on its own
+    // stack (D128). The rig's answer has no StackStatus, so the step fails there.
     let rig = two_hosts();
     assert_eq!(
         last_line_of_failure(&rig, &["provision", "-Host", "swimcoach"]),
@@ -205,11 +212,15 @@ fn provision_of_the_box_runs_the_boxs_deploy_first() {
     );
     assert!(
         rig.host_dir("swimcoach").join("provision.log").is_file(),
-        "the box's log is in hosts\\swimcoach"
+        "swimcoach's log is in hosts\\swimcoach"
     );
     let calls = rig.calls();
     assert_eq!(calls[0].key, "cloudformation-describe-stacks");
-    assert!(names(&calls[0], "agentbox"), "{:?}", calls[0].args);
+    assert!(
+        names(&calls[0], "agentspace-host-swimcoach"),
+        "{:?}",
+        calls[0].args
+    );
 }
 
 // ---- sync ----
@@ -229,9 +240,9 @@ fn sync_for_a_host_stops_at_its_ca_check_whatever_its_state() {
 }
 
 #[test]
-fn sync_without_a_host_and_for_swimcoach_is_the_boxs_sync_and_the_same_command() {
+fn sync_of_swimcoach_in_any_case_checks_the_ca_first_as_any_hosts_sync() {
+    // D128: swimcoach's host is a host like any other; a line with no -Host is host_required.rs's.
     for line in [
-        vec!["sync"],
         vec!["sync", "-Host", "swimcoach"],
         vec!["sync", "-Host", " SwimCoach "],
     ] {
@@ -239,7 +250,7 @@ fn sync_without_a_host_and_for_swimcoach_is_the_boxs_sync_and_the_same_command()
         assert_eq!(
             failure_of(&rig, &line),
             keygen_missing(&rig),
-            "{line:?}: the box's sync checks the CA first, and the rig has no ssh-keygen.exe"
+            "{line:?}: a host's sync checks the CA first, and the rig has no ssh-keygen.exe"
         );
     }
 }
@@ -331,9 +342,9 @@ fn deploy_with_an_instance_type_passes_it_to_the_hosts_existing_stack_and_then_s
 }
 
 #[test]
-fn deploy_without_a_host_and_for_swimcoach_is_the_boxs_deploy_and_the_same_command() {
+fn deploy_of_swimcoach_in_any_case_checks_its_own_stack_first() {
+    // D128: swimcoach's host is a host like any other; a line with no -Host is host_required.rs's.
     for line in [
-        vec!["deploy"],
         vec!["deploy", "-Host", "swimcoach"],
         vec!["deploy", "-Host", "SwimCoach"],
     ] {
@@ -341,7 +352,7 @@ fn deploy_without_a_host_and_for_swimcoach_is_the_boxs_deploy_and_the_same_comma
         assert_eq!(
             last_line_of_failure(&rig, &line),
             NO_STACK_STATUS,
-            "{line:?}: the box's deploy checks its stack first (D111)"
+            "{line:?}: a host's deploy checks its stack first (D111)"
         );
         let calls = rig.calls();
         assert_eq!(
@@ -351,7 +362,7 @@ fn deploy_without_a_host_and_for_swimcoach_is_the_boxs_deploy_and_the_same_comma
         );
         assert_eq!(calls[0].key, "cloudformation-describe-stacks");
         assert!(
-            names(&calls[0], "agentbox"),
+            names(&calls[0], "agentspace-host-swimcoach"),
             "{line:?}: {:?}",
             calls[0].args
         );
@@ -392,7 +403,7 @@ fn sync_all_runs_each_ready_host_and_skips_the_others_by_name() {
     assert_eq!(
         lines,
         [
-            "Host      swimcoach (agentbox), ready",
+            "Host      swimcoach (agentspace-host-swimcoach), ready",
             keygen.as_str(),
             "Host      alpha (agentspace-host-alpha), creating",
             "Skipping: the host is creating; its next provisioning run syncs it.",

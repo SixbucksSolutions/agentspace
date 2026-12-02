@@ -150,16 +150,16 @@ fn open_append(path: &Path) -> io::Result<fs::File> {
     options.open(path)
 }
 
-/// Rotates a host's holder log when it is larger than 1 MiB: renames `board-holder-ssh.log` (the
-/// box, `is_box`) or `board-holder-ssh.<host name>.log` to the same name with `.1`, replacing any
+/// Rotates a host's holder log when it is larger than 1 MiB: renames
+/// `board-holder-ssh.<host name>.log` to the same name with `.1`, replacing any
 /// older one. Says whether it was rotated. A failure to rotate is no rotation, and is not reported
 /// (keeper.md, The holder's log).
-pub(crate) fn rotate_ssh_log(state_dir: &Path, host: &HostKey, is_box: bool) -> bool {
-    let from = state_dir.join(holder_ssh_log_file_keyed(host, is_box));
+pub(crate) fn rotate_ssh_log(state_dir: &Path, host: &HostKey) -> bool {
+    let from = state_dir.join(holder_ssh_log_file_keyed(host));
     let due = fs::metadata(&from).is_ok_and(|m| m.is_file() && m.len() > ROTATE_ABOVE);
     due && fs::rename(
         &from,
-        state_dir.join(holder_ssh_log_rotated_file_keyed(host, is_box)),
+        state_dir.join(holder_ssh_log_rotated_file_keyed(host)),
     )
     .is_ok()
 }

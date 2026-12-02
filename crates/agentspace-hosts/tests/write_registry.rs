@@ -335,8 +335,8 @@ fn a_stack_named_for_another_project_is_refused() {
 }
 
 #[test]
-fn a_registry_without_a_box_record_is_written() {
-    // R2: D128 ends the rule that a registry holds exactly one agentbox record.
+fn a_registry_without_a_swimcoach_record_is_written() {
+    // R2: D128 ends the rule that a registry holds exactly one record of swimcoach.
     let t = TempHome::new();
     write_new(&t, &swimcoach_only()).unwrap();
     write_new(&t, &hosts(vec![])).unwrap();
@@ -349,55 +349,45 @@ fn a_registry_without_a_box_record_is_written() {
 }
 
 #[test]
-fn a_registry_without_a_box_record_is_written_when_no_file_exists_too() {
+fn a_registry_without_a_swimcoach_record_is_written_when_no_file_exists_too() {
     let t = TempHome::new();
     write_new(&t, &hosts(vec![record("agentspace", HostState::Creating)])).unwrap();
     assert!(t.hosts_json().is_file());
 }
 
 #[test]
-fn a_legacy_box_record_is_written_back_as_it_was_and_beside_other_records() {
-    // R2b: the record a registry written before v1.0-T04 holds is kept through a write (D128).
+fn swimcoachs_record_twice_or_on_another_projects_record_is_refused() {
     let t = TempHome::new();
-    write_new(&t, &legacy_only()).unwrap();
-    assert_eq!(t.hosts_bytes(), LEGACY_BOX_ONLY.as_bytes());
-    let h = with_legacy_box(vec![record("agentspace", HostState::Creating)]);
-    write_new(&t, &h).unwrap();
-    assert_eq!(read(t.path()).unwrap(), h);
-}
-
-const LEGACY_BOX_ONLY: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
-
-#[test]
-fn two_agentbox_records_are_refused() {
-    let t = TempHome::new();
-    write_new(&t, &legacy_only()).unwrap();
-    let mut second = legacy_box_host();
+    write_new(&t, &swimcoach_only()).unwrap();
+    let mut second = swimcoach_host();
     second.project = "agentspace".to_string();
-    assert_refused_write("a second agentbox", &t, &with_legacy_box(vec![second]));
     assert_refused_write(
-        "the box twice",
+        "swimcoach's stack on agentspace",
         &t,
-        &with_legacy_box(vec![legacy_box_host()]),
+        &with_swimcoach(vec![second]),
+    );
+    assert_refused_write(
+        "swimcoach twice",
+        &t,
+        &with_swimcoach(vec![swimcoach_host()]),
     );
 }
 
 #[test]
-fn an_agentbox_record_of_another_project_is_refused() {
-    // R2c.
+fn a_bare_stack_is_refused() {
+    // D128: the schema allows no stack but D91's two forms.
     let t = TempHome::new();
-    let mut b = legacy_box_host();
-    b.project = "agentspace".to_string();
-    assert_refused_write("agentbox for agentspace", &t, &hosts(vec![b]));
+    let mut b = swimcoach_host();
+    b.stack = "swimcoach".to_string();
+    assert_refused_write("a bare stack", &t, &hosts(vec![b]));
 }
 
 #[test]
-fn an_agentbox_record_of_another_platform_is_refused() {
-    // R2c.
+fn a_linux_arm64_stack_on_another_platform_is_refused() {
     let t = TempHome::new();
-    let mut b = legacy_box_host();
+    let mut b = swimcoach_host();
     b.platform = Some("windows/amd64".to_string());
-    assert_refused_write("agentbox for windows/amd64", &t, &hosts(vec![b]));
+    assert_refused_write("an arm64 stack on windows/amd64", &t, &hosts(vec![b]));
 }
 
 #[test]
@@ -464,7 +454,7 @@ fn a_bad_project_or_stack_is_refused() {
         "agentspace-host.agentspace",
         "agentspace-host-",
         "other",
-        "Agentbox",
+        "Swimcoach",
     ] {
         let mut r = record("agentspace", HostState::Ready);
         r.stack = stack.to_string();

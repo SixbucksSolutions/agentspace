@@ -133,7 +133,7 @@ function Test-FailedStep($C) {
       if (@($fin.Keys | Where-Object { $_ -notin 'project', 'stack', 'state', 'instance_id', 'instance_type', 'last_attempt_at' }).Count -gt 0) { $p.Add('The record holds another member') }
     }
     $box = Get-HpRecord $h 'swimcoach'
-    if ($null -eq $box -or $box['instance_id'] -cne $script:HpBoxId -or $box['state'] -cne 'ready') { $p.Add('The box''s record changed') }
+    if ($null -eq $box -or $box['instance_id'] -cne $script:HpBoxId -or $box['state'] -cne 'ready') { $p.Add('swimcoach''s record changed') }
     Write-HpProblems "${sec}: $($C.N): $(if ($ready) { 'a ready host is not written at all after step 3, and stays ready' } else { 'a host that was never ready is recorded failed, with last_attempt_at kept and the instance ID if the run learned one' }) (When step 4, 5, 6 or 7 fails)" $p
 
     $p = New-HpProblems

@@ -72,7 +72,7 @@ fn was(n: usize, failed: &[&str]) -> (usize, Vec<String>) {
 /// Checks a lease that was placed: `ready`, with an expiry that is its certificate's valid-before
 /// time, an `ssh` of the alias and `ubuntu`, and every other member as it was.
 #[track_caller]
-fn assert_placed(fx: &Fx, before: &L, t0: i64, t1: i64, other_host: bool) {
+fn assert_placed(fx: &Fx, before: &L, t0: i64, t1: i64) {
     let got = fx.lease_value(&before.id);
     let mut want = as_written(before);
     let alias = alias_for(&before.project, &before.id);
@@ -100,7 +100,7 @@ fn assert_placed(fx: &Fx, before: &L, t0: i64, t1: i64, other_host: bool) {
         fx.lease_files(&before.id),
         ["id_ed25519", "id_ed25519-cert.pub", "id_ed25519.pub"]
     );
-    assert_alias_bytes(fx, &before.id, &before.project, other_host);
+    assert_alias_bytes(fx, &before.id, &before.project);
 }
 
 // ---- What it places -----------------------------------------------------------------------------------------
@@ -128,8 +128,8 @@ fn it_places_every_pending_lease_of_the_project_and_leaves_every_other_record_al
     let t1 = now();
     assert_eq!(outcome(&fx, got), was(2, &[]));
 
-    assert_placed(&fx, &a, t0, t1, true);
-    assert_placed(&fx, &b, t0, t1, true);
+    assert_placed(&fx, &a, t0, t1);
+    assert_placed(&fx, &b, t0, t1);
     for untouched in [&other_project, &other_driver, &no_driver, &released] {
         assert_eq!(
             fx.lease_value(&untouched.id),
@@ -180,26 +180,7 @@ fn a_lease_released_while_pending_is_never_placed() {
     let t1 = now();
     assert_eq!(fx.lease_value(A), as_written(&released));
     assert!(!fx.has_files_of(PROJECT, A));
-    assert_placed(&fx, &pending, t0, t1, true);
-}
-
-#[test]
-fn a_legacy_boxs_pending_leases_are_placed_with_the_boxs_alias() {
-    // A registry written before v1.0-T04 holds the legacy record, stack `agentbox` (D128).
-    let mut fx = Fx::with_ca();
-    fx.state_elsewhere();
-    fx.write_hosts(&[H::legacy_box()]);
-    let before = fx.hosts_bytes();
-    let l = L::pending(A, "swimcoach");
-    fx.write_leases(std::slice::from_ref(&l));
-    let t0 = now();
-    assert_eq!(
-        outcome(&fx, place_pending(&fx.ctx, "swimcoach")),
-        was(1, &[])
-    );
-    let t1 = now();
-    assert_placed(&fx, &l, t0, t1, false);
-    assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
+    assert_placed(&fx, &pending, t0, t1);
 }
 
 #[test]
@@ -217,7 +198,7 @@ fn swimcoachs_pending_leases_are_placed_with_the_ordinary_alias() {
         was(1, &[])
     );
     let t1 = now();
-    assert_placed(&fx, &l, t0, t1, true);
+    assert_placed(&fx, &l, t0, t1);
     assert_eq!(fx.hosts_bytes(), before, "The registry is not written");
 }
 
@@ -247,7 +228,7 @@ fn a_transport_override_is_the_proxy_command_of_the_alias() {
     fx.write_leases(std::slice::from_ref(&l));
     let t0 = now();
     assert_eq!(outcome(&fx, place_pending(&fx.ctx, PROJECT)), was(1, &[]));
-    assert_placed(&fx, &l, t0, now(), true);
+    assert_placed(&fx, &l, t0, now());
 }
 
 #[test]
@@ -351,7 +332,7 @@ fn a_lease_that_fails_stays_pending_and_the_others_are_still_placed() {
             foreign,
             "The foreign file is kept"
         );
-        assert_placed(&fx, &good, t0, t1, true);
+        assert_placed(&fx, &good, t0, t1);
     }
 }
 
@@ -423,7 +404,7 @@ fn a_default_transport_program_that_is_not_there_fails_the_lease() {
     fx.ctx.proxy_override = Some("my-transport --stdio".to_string());
     let t0 = now();
     assert_eq!(outcome(&fx, place_pending(&fx.ctx, PROJECT)), was(1, &[]));
-    assert_placed(&fx, &lease, t0 - 1, now() + 1, true);
+    assert_placed(&fx, &lease, t0 - 1, now() + 1);
 }
 
 #[test]
@@ -461,7 +442,7 @@ fn a_killed_placements_leftovers_are_removed_first_and_the_lease_is_placed() {
             was(1, &[]),
             "alias left {leave_alias}"
         );
-        assert_placed(&fx, &l, t0, now(), true);
+        assert_placed(&fx, &l, t0, now());
         assert_ne!(
             fs::read(fx.lease_dir(A).join("id_ed25519")).unwrap(),
             b"stale key",
@@ -500,7 +481,7 @@ fn removing_a_killed_placements_leftovers_ends_nothing_and_logs_nothing() {
 
     let t0 = now();
     assert_eq!(outcome(&fx, place_pending(&fx.ctx, PROJECT)), was(1, &[]));
-    assert_placed(&fx, &l, t0, now(), true);
+    assert_placed(&fx, &l, t0, now());
     assert_ne!(
         fs::read(fx.lease_dir(&id).join("id_ed25519")).unwrap(),
         b"stale key",
@@ -570,7 +551,7 @@ fn it_waits_for_the_lease_state_lock_and_then_places() {
         waited >= Duration::from_millis(1000),
         "It waited for the lock: {waited:?}"
     );
-    assert_placed(&fx, &l, t0, now(), true);
+    assert_placed(&fx, &l, t0, now());
 }
 
 #[test]
@@ -667,10 +648,7 @@ fn killed_after_the_key(fx: &Fx, project: &str, how_far: u8) {
 #[test]
 fn releasing_a_pending_lease_after_a_killed_placement_leaves_nothing() {
     for (project, host, how_far) in [
-        ("swimcoach", Some(H::legacy_box()), 0u8),
-        ("swimcoach", Some(H::legacy_box()), 1),
-        ("swimcoach", Some(H::legacy_box()), 2),
-        ("swimcoach", Some(H::ready("swimcoach")), 0),
+        ("swimcoach", Some(H::ready("swimcoach")), 0u8),
         ("swimcoach", Some(H::ready("swimcoach")), 1),
         ("swimcoach", Some(H::ready("swimcoach")), 2),
         (PROJECT, Some(H::ready(PROJECT)), 0),

@@ -1,7 +1,7 @@
 //! The operator's certificate for a host, read with the real `ssh-keygen -L` (E0.07-T03-S03).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. operator.md, The test seam, "Not
-//! covered": `ssh-keygen` has no variable, so a test of a host that is not the box runs the real
+//! covered": `ssh-keygen` has no variable, so a test of a host runs the real
 //! `ssh-keygen.exe`, against the throwaway CA in the throwaway home. Here it only reads a file of
 //! the throwaway home; it signs nothing and reaches no host.
 #![allow(dead_code)]

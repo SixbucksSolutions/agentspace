@@ -1,4 +1,4 @@
-//! `deploy -Host` for a host that is not the box: creating its stack, updating it, the registry's
+//! `deploy -Host` for a host other than swimcoach's: creating its stack, updating it, the registry's
 //! `instance_id`, and the operator's folder of the command's own (docs/operator.md, deploy; Which
 //! host a command acts on; Calls by command; The stack; The operator's folder, one per command;
 //! docs/state.md, The host registry).
@@ -117,7 +117,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         );
         rig.check(
             rig.record("swimcoach").instance_id.is_none(),
-            "The box's record MUST be left as it was",
+            "swimcoach's record MUST be left as it was",
         );
 
         // Its sync, over the host's alias, writing into the same folder the template is in.

@@ -1,13 +1,11 @@
-//! How the operator reaches a host that is not the box (docs/operator.md, How the operator reaches a
-//! host; docs/state.md, A host's folder, The operator's key and certificate, A host's operator
-//! alias; D47, D55).
+//! How the operator reaches a host (docs/operator.md, How the operator reaches a host;
+//! docs/state.md, A host's folder, The operator's key and certificate, A host's operator alias;
+//! D47, D55).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **The box is reached through the user's own `agentspace` entry**, and nothing here runs for it:
-//!   no key, certificate or alias is written for the box.
-//! - **[`prepare`] runs once per command for a host that is not the box, after the CA check and
-//!   before the command's first ssh or scp to it**, in this order: the operator's key for the host,
+//! - **[`prepare`] runs once per command for a host, after the CA check and before the command's
+//!   first ssh or scp to it**, in this order: the operator's key for the host,
 //!   made when `id_ed25519` is missing and while `hosts.lock` is held; a fresh one-hour certificate
 //!   signed with the CA; the host's operator alias, written only when missing or different, after
 //!   the `Include` line.
@@ -237,7 +235,7 @@ mod tests {
         let clock = SystemClock::new();
         let find_go = || None;
         let ca_check = |_: &Context, _: &CaEnv| Ok(String::new());
-        let push = |_: &Context, _: &dyn Say, _: &str, _: &str, _: Option<&str>| {};
+        let push = |_: &Context, _: &dyn Say, _: &str, _: &str, _: &str| {};
         run(&Seams {
             clock: &clock,
             ca_check: &ca_check,

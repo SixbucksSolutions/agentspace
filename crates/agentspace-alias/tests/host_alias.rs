@@ -1,8 +1,7 @@
-//! Another host's lease alias and a host's operator alias, byte for byte (docs/state.md, "A lease
-//! alias for a host that is not the box" and "A host's operator alias", E0.07-T02-S03, #0148).
+//! A host's lease alias and its operator alias, byte for byte (docs/state.md, "A lease alias for a
+//! host" and "A host's operator alias", E0.07-T02-S03, #0148).
 //!
-//! RFC 2119 keywords, and the capitals are load-bearing. The box's own lease alias keeps v0.06's
-//! bytes, which `alias.rs` pins with the two new fields set to `agentspace` and `None`.
+//! RFC 2119 keywords, and the capitals are load-bearing.
 
 use agentspace_alias::*;
 
@@ -19,7 +18,7 @@ const HOST_CERT: &str = "C:/Users/someone/.agentspace/hosts/examplehost/id_ed255
 
 const BAD_VALUES: [&str; 5] = ["a\nb", "a\rb", "a\r\nb", "\n", "x\n"];
 
-/// A lease on a host that is not the box, as `create` and `place_pending` build its alias.
+/// A lease on a host, as `create` and `place_pending` build its alias.
 fn other_host_lease<'a>(
     proxy: &'a str,
     key: &'a str,
@@ -34,7 +33,7 @@ fn other_host_lease<'a>(
         key_path: key,
         cert_path: cert,
         host_key_alias: "agentspace-host.examplehost",
-        known_hosts: Some(known_hosts),
+        known_hosts,
         proxy_command: proxy,
     }
 }
@@ -95,35 +94,6 @@ fn another_hosts_lease_alias_is_the_state_md_block_byte_for_byte() {
 }
 
 #[test]
-fn another_hosts_lease_alias_is_the_boxs_block_with_two_changed_lines() {
-    // The one change from the box's alias is `HostKeyAlias` and the line straight after it.
-    let key = lease_key("id_ed25519");
-    let cert = lease_key("id_ed25519-cert.pub");
-    let other =
-        text(alias_file_bytes(&other_host_lease(PROXY_LEASE, &key, &cert, KNOWN_HOSTS)).unwrap());
-    let mut boxs = other_host_lease(PROXY_LEASE, &key, &cert, KNOWN_HOSTS);
-    boxs.host_key_alias = "agentspace";
-    boxs.known_hosts = None;
-    let boxs = text(alias_file_bytes(&boxs).unwrap());
-    let other_lines: Vec<&str> = other.lines().collect();
-    let box_lines: Vec<&str> = boxs.lines().collect();
-    assert_eq!(box_lines.len(), 13);
-    assert_eq!(other_lines.len(), 14);
-    assert!(!boxs.contains("UserKnownHostsFile"), "{boxs}");
-    // The box's alias, with its HostKeyAlias line replaced by the two, is the other host's.
-    let mut want: Vec<String> = Vec::new();
-    for l in &box_lines {
-        if *l == "  HostKeyAlias agentspace" {
-            want.push("  HostKeyAlias agentspace-host.examplehost".to_string());
-            want.push(format!("  UserKnownHostsFile \"{KNOWN_HOSTS}\""));
-        } else {
-            want.push((*l).to_string());
-        }
-    }
-    assert_eq!(other_lines, want);
-}
-
-#[test]
 fn another_hosts_lease_alias_keeps_the_form_rules() {
     let key = lease_key("id_ed25519");
     let cert = lease_key("id_ed25519-cert.pub");
@@ -138,7 +108,7 @@ fn another_hosts_lease_alias_keeps_the_form_rules() {
     for l in &lines[2..] {
         assert!(l.starts_with("  ") && !l.starts_with("   "), "{l:?}");
     }
-    // The lease's owner mark is the same as the box's.
+    // The lease's owner mark is its own lease's.
     assert_eq!(owner_mark(t.as_bytes()).as_deref(), Some(ID));
 }
 
@@ -457,7 +427,7 @@ fn doc_block(heading: &str, first_line: &str) -> String {
 #[test]
 fn state_md_other_host_lease_block_is_what_the_test_transcribes() {
     let template = doc_block(
-        "### A lease alias for a host that is not the box",
+        "### A lease alias for a host\n",
         "# agentspace lease <id>; <comment>\n",
     );
     let want = template
@@ -495,7 +465,7 @@ fn state_md_host_block_is_what_the_test_transcribes() {
 
 // ---------- A host of another platform (v0.12, D91; state.md pins P7 and P12) ----------
 //
-// state.md, A lease alias for a host that is not the box: `HostKeyAlias agentspace-host.<host
+// state.md, A lease alias for a host: `HostKeyAlias agentspace-host.<host
 // name>`, where `<host name>` is `<project>.<os>-<arch>` for a host of a platform other than
 // `linux/arm64`, and `<user>` is the lease's `ssh.user` (`agent` on `windows/amd64`). The lease's
 // alias, its `Host` line and its file's name stay `agentspace-<project>-<first 8 hex digits>`.
@@ -545,7 +515,7 @@ fn a_lease_on_a_windows_host_names_the_hosts_key_by_its_host_name_byte_for_byte(
 #[test]
 fn state_md_other_host_lease_block_with_a_windows_host_name_is_that_block() {
     let template = doc_block(
-        "### A lease alias for a host that is not the box",
+        "### A lease alias for a host\n",
         "# agentspace lease <id>; <comment>\n",
     );
     let want = template

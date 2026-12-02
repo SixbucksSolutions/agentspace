@@ -48,7 +48,7 @@ fn a_host_made_of_whitespace_alone_is_not_a_project_name() {
 #[test]
 fn a_host_accepts_the_lease_clis_forms_in_any_case_with_surrounding_whitespace() {
     // A line that passes every check reaches the registry lookup, which fails in the throwaway
-    // home for a project that is not the box's: the first message that is not a usage error.
+    // home for a project that is not swimcoach's: the first message that is not a usage error.
     let thirty_two = "a".repeat(32);
     for good in [
         "a",
@@ -65,7 +65,7 @@ fn a_host_accepts_the_lease_clis_forms_in_any_case_with_surrounding_whitespace()
         let normalized = good.trim().to_lowercase();
         assert_failure(&["status", "-Host", good], &no_host(&normalized));
     }
-    // And the box's own project is found in the seed, so it reaches the command itself.
+    // And swimcoach's project is found in the seed, so it reaches the command itself.
     assert_reaches_command(&["status", "-Host", "swimcoach"], "status");
     assert_reaches_command(&["down", "-Host", " SwimCoach "], "down");
 }
@@ -393,7 +393,7 @@ fn v0_09_deleted_the_sixth_host_check_deploy_takes_instance_type_for_every_host(
     // In any order, in any case, and with `-Quiet`.
     assert_line_passes_the_command_line(&["-InstanceType", "m7i.metal-24xl", "deploy"]);
     assert_line_passes_the_command_line(&["-quiet", "DEPLOY", "-instancetype", "m9g.2xlarge"]);
-    // A host that is not the box passes as before: the lookup then speaks.
+    // A host the seed does not hold passes as before: the lookup then speaks.
     assert_failure(
         &[
             "deploy",

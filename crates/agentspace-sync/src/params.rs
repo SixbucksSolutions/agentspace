@@ -14,7 +14,7 @@
 //! **A file that names `SshPublicKey`, or names any member twice, MUST NOT be taken as valid**
 //! (operator.md, deploy, step 2; architect, 2026-11-19, for E0.06-T03-S02): `deploy` sets
 //! `SshPublicKey` itself from the user's public key, and a file that could override it would put
-//! another key on the box with no word said. The reason names the member. A JSON reader keeps the
+//! another key on a host with no word said. The reason names the member. A JSON reader keeps the
 //! last of two members of one name, so the repeat is looked for in the text itself.
 //!
 //! **A file that names `ImageId` MUST NOT be taken as valid either** (D111): `deploy` sets it
@@ -39,19 +39,19 @@ const MAX_NAME: usize = 255;
 const DEPLOYS_OWN_PARAMETER: &str = "SshPublicKey";
 /// The stack parameters `deploy` sets itself, which the file MUST NOT name either (operator.md,
 /// deploy, step 2): `HostName`, the stack's own name, which `deploy` passes whenever it creates a
-/// stack, the legacy `agentbox` stack's included, since the template gives it no default (D128);
+/// stack, since the template gives it no default (D128);
 /// `CaPublicKey`; and from v0.12 `HostOs`, which `deploy` passes when it creates a
 /// `windows/amd64` stack (operator.md, The template's Windows first boot; N2; pin P15 of
 /// v0.12-T02).
 const DEPLOYS_OWN_FOR_A_HOST: [&str; 3] = ["HostName", "CaPublicKey", "HostOs"];
-/// The stack parameter `deploy` sets itself when it creates a stack, the box's included, from its
+/// The stack parameter `deploy` sets itself when it creates a stack, from its
 /// platform's public image parameter (D111), which the file MUST NOT name: an image ID exists in
 /// one region only, and a stack's image MUST NOT change on a live stack.
 const DEPLOYS_OWN_AT_CREATION: &str = "ImageId";
 
 /// The member no program reads (operator.md, deploy, step 2; D67, D71): the file is still checked
 /// as a whole, but its `InstanceType` is not passed to any stack and not read for any use, so a
-/// size a lease set is never put back by the box's next plain `deploy`.
+/// size a lease set is never put back by a host's next `deploy`.
 pub(crate) const UNREAD: &str = "InstanceType";
 
 /// Reads and checks the file at `path`, returning its parameters as `(name, value)` in the file's
@@ -132,7 +132,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Vec<(String, String)>, String> {
         }
         // Architect's to confirm: the reason's wording.
         return Err(format!(
-            "it names the parameter {name}, which deploy sets itself for a host that is not the box"
+            "it names the parameter {name}, which deploy sets itself for a host"
         ));
     }
     Ok(out)
@@ -467,17 +467,14 @@ mod tests {
     }
 
     /// `deploy` sets `HostName`, `CaPublicKey` and, for a `windows/amd64` stack it creates,
-    /// `HostOs` itself for a host, and on the box any would change its change set, so a file that
-    /// names any of them is refused.
+    /// `HostOs` itself for a host, so a file that names any of them is refused.
     #[test]
     fn a_file_that_names_host_name_ca_public_key_or_host_os_is_refused() {
         for name in ["HostName", "CaPublicKey", "HostOs"] {
             let text = format!(r#"{{"version":0,"parameters":{{"VpcId":"v","{name}":"x"}}}}"#);
             assert_eq!(
                 reason(&text),
-                format!(
-                    "it names the parameter {name}, which deploy sets itself for a host that is not the box"
-                )
+                format!("it names the parameter {name}, which deploy sets itself for a host")
             );
         }
         assert!(
@@ -488,8 +485,8 @@ mod tests {
         );
     }
 
-    /// `deploy` sets `ImageId` itself when it creates a stack, the box's included (D111), so a
-    /// file that names it is refused with its own reason.
+    /// `deploy` sets `ImageId` itself when it creates a stack (D111), so a file that names it is
+    /// refused with its own reason.
     #[test]
     fn a_file_that_names_image_id_is_refused() {
         let text = r#"{"version":0,"parameters":{"VpcId":"v","ImageId":"ami-0a0a0a0a"}}"#;
@@ -505,7 +502,7 @@ mod tests {
         let text = r#"{"version":0,"parameters":{"HostName":"h","ImageId":"ami-0a0a0a0a"}}"#;
         assert_eq!(
             reason(text),
-            "it names the parameter HostName, which deploy sets itself for a host that is not the box"
+            "it names the parameter HostName, which deploy sets itself for a host"
         );
     }
 

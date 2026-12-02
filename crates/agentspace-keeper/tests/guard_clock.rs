@@ -84,6 +84,21 @@ fn no_leases(w: &World) {
     w.set_leases(vec![]);
 }
 
+/// The PID of the holder [`one_kept_holder`] adopts.
+const HELD: u32 = 77;
+
+/// A holder the keeper did not start, recorded on swimcoach's host and running through the world's
+/// ready lease, so every pass takes swimcoach's turn and logs its `kept` line (D128: a pass with no
+/// host logs no line, so a test that reads each pass's line needs a host in every pass).
+fn one_kept_holder(w: &World) {
+    w.adopt(HELD, ID_A, None);
+}
+
+/// The line each pass of a world with [`one_kept_holder`] logs.
+fn pass_kept(t: i64) -> String {
+    kept(t, ID_A, HELD)
+}
+
 fn guard_times(raw: &str) -> Vec<String> {
     guard_lines(raw)
         .iter()
@@ -128,19 +143,19 @@ fn guard_cmd_is(w: &World, program: &Path) {
 
 /// G1, on the fake clock. The first iteration starts the guard, before the first pass is taken:
 /// one `guard started` line with the process ID the start returned and no `host=`, then the
-/// pass's `idle`; one start; the stand-in guard of the throwaway home never ran; exit 0.
+/// pass's line; one start; the stand-in guard of the throwaway home never ran; exit 0.
 #[test]
 fn the_guard_is_started_at_the_first_iteration_before_the_pass() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
     assert_eq!(
         w.log_raw(),
-        format!("{}{}", guard_started_line(&at(0), FIRST_PID), idle(0)),
+        format!("{}{}", guard_started_line(&at(0), FIRST_PID), pass_kept(0)),
         "A guard started line with the pid, then the pass's"
     );
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     assert_eq!(w.guard.starts().len(), 1);
     assert!(
         common::guard_runs_in(&w.home).is_empty(),
@@ -153,10 +168,10 @@ fn the_guard_is_started_at_the_first_iteration_before_the_pass() {
 #[test]
 fn the_guard_is_not_started_again_299_seconds_after_the_first_attempt() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&["-IntervalSeconds", "299", "-MaxPasses", "2"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0), idle(299)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0), pass_kept(299)]);
     assert_eq!(w.guard.starts().len(), 1);
 }
 
@@ -165,10 +180,10 @@ fn the_guard_is_not_started_again_299_seconds_after_the_first_attempt() {
 #[test]
 fn the_guard_is_started_again_300_seconds_after_the_first_attempt() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&["-IntervalSeconds", "300", "-MaxPasses", "2"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0), g(300), idle(300)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0), g(300), pass_kept(300)]);
     assert_eq!(w.guard.starts().len(), 2);
 }
 
@@ -176,13 +191,13 @@ fn the_guard_is_started_again_300_seconds_after_the_first_attempt() {
 #[test]
 fn between_attempts_no_start_is_made_in_the_passes_before_the_interval() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&["-IntervalSeconds", "100", "-MaxPasses", "4"]);
     assert_eq!(ran.exit, 0);
     assert_eq!(guard_times(&w.log_raw()), vec![at(0), at(300)]);
     assert_eq!(
         w.log(),
-        [idle(0), idle(100), idle(200), idle(300)].concat(),
+        [pass_kept(0), pass_kept(100), pass_kept(200), pass_kept(300)].concat(),
         "Every pass's line"
     );
     assert_eq!(w.guard.starts().len(), 2);
@@ -193,7 +208,7 @@ fn between_attempts_no_start_is_made_in_the_passes_before_the_interval() {
 #[test]
 fn the_guard_interval_is_the_argument_and_counts_from_the_last_attempt() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&[
         "-IntervalSeconds",
         "7",
@@ -213,7 +228,7 @@ fn the_guard_interval_is_the_argument_and_counts_from_the_last_attempt() {
 #[test]
 fn a_start_that_falls_due_in_a_wait_is_made_there_and_the_wait_ends_when_it_would() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&[
         "-IntervalSeconds",
         "20",
@@ -223,7 +238,7 @@ fn a_start_that_falls_due_in_a_wait_is_made_there_and_the_wait_ends_when_it_woul
         "2",
     ]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0), g(12), idle(20)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0), g(12), pass_kept(20)]);
     assert_eq!(
         w.sleeps_secs().iter().sum::<u64>(),
         20,
@@ -339,7 +354,7 @@ fn an_unproven_holder_ended_by_a_release_is_a_fast_failure_with_the_guard_runnin
 fn a_held_guard_lock_is_not_an_attempt_and_the_start_stays_due() {
     use std::os::windows::fs::OpenOptionsExt;
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.use_real_lock();
     std::fs::create_dir_all(w.home.join(".agentspace")).unwrap();
     let lock = std::fs::OpenOptions::new()
@@ -359,13 +374,13 @@ fn a_held_guard_lock_is_not_an_attempt_and_the_start_stays_due() {
     assert_eq!(ran.exit, 0);
     let shaped = shape(&w.log_raw());
     assert_eq!(shaped.len(), 4, "{shaped:?}");
-    assert_eq!(shaped[0], idle(0), "No line while the lock is held");
-    assert_eq!(shaped[1], idle(1), "The passes go on");
+    assert_eq!(shaped[0], pass_kept(0), "No line while the lock is held");
+    assert_eq!(shaped[1], pass_kept(1), "The passes go on");
     assert!(
         shaped[2] == g(1) || shaped[2] == g(2),
         "The start comes once the lock is free and no later than before the third pass: {shaped:?}"
     );
-    assert_eq!(shaped[3], idle(2));
+    assert_eq!(shaped[3], pass_kept(2));
     assert_eq!(w.guard.starts().len(), 1);
     assert!(
         !w.guard.tries().is_empty() && w.guard.tries().iter().all(|h| same(h, &w.home)),
@@ -383,7 +398,7 @@ fn a_held_guard_lock_is_not_an_attempt_and_the_start_stays_due() {
 #[test]
 fn a_start_found_held_is_tried_again_at_the_next_point_it_may() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.script_locks(vec![
         LockStep::Answer(GuardLockTry::Held),
         LockStep::Answer(GuardLockTry::Held),
@@ -391,7 +406,11 @@ fn a_start_found_held_is_tried_again_at_the_next_point_it_may() {
     ]);
     let ran = w.run_guard(&["-IntervalSeconds", "10", "-MaxPasses", "3"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![idle(0), idle(10), g(10), idle(20)]);
+    assert_shape(
+        &w,
+        &ran,
+        vec![pass_kept(0), pass_kept(10), g(10), pass_kept(20)],
+    );
     assert_eq!(w.guard.tries().len(), 4, "{:?}", w.guard.tries());
     assert_eq!(w.guard.starts().len(), 1);
 }
@@ -400,7 +419,7 @@ fn a_start_found_held_is_tried_again_at_the_next_point_it_may() {
 #[test]
 fn a_keeper_whose_lock_is_always_held_starts_no_guard_and_logs_no_guard_line() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.script_locks(
         (0..20)
             .map(|_| LockStep::Answer(GuardLockTry::Held))
@@ -410,7 +429,7 @@ fn a_keeper_whose_lock_is_always_held_starts_no_guard_and_logs_no_guard_line() {
     assert_eq!(ran.exit, 0);
     assert_eq!(
         w.log_raw(),
-        [idle(0), idle(30), idle(60), idle(90)].concat()
+        [pass_kept(0), pass_kept(30), pass_kept(60), pass_kept(90)].concat()
     );
     assert!(w.guard.starts().is_empty());
 }
@@ -421,7 +440,7 @@ fn a_keeper_whose_lock_is_always_held_starts_no_guard_and_logs_no_guard_line() {
 #[test]
 fn a_guard_lock_that_cannot_be_opened_fails_the_attempt() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.use_real_lock();
     std::fs::create_dir_all(w.home.join(".agentspace").join("guard.lock")).unwrap();
     let ran = w.run_guard(&[
@@ -452,7 +471,7 @@ fn a_guard_lock_that_cannot_be_opened_fails_the_attempt() {
     assert_eq!(times, vec![at(0), at(5)]);
     assert_eq!(
         w.log(),
-        (0..7).map(idle).collect::<Vec<_>>().concat(),
+        (0..7).map(pass_kept).collect::<Vec<_>>().concat(),
         "Every pass's lines as without the failure"
     );
     assert!(w.guard.starts().is_empty());
@@ -463,7 +482,7 @@ fn a_guard_lock_that_cannot_be_opened_fails_the_attempt() {
 #[test]
 fn a_lock_that_cannot_be_opened_is_never_taken_for_a_free_one() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard
         .script_locks(vec![LockStep::Answer(GuardLockTry::Failed(Some(5)))]);
     let ran = w.run_guard(&["-MaxPasses", "1"]);
@@ -473,7 +492,7 @@ fn a_lock_that_cannot_be_opened_is_never_taken_for_a_free_one() {
         &ran,
         vec![
             gf(0, "guard.lock could not be opened: Windows error 5."),
-            idle(0),
+            pass_kept(0),
         ],
     );
     assert!(w.guard.starts().is_empty());
@@ -503,13 +522,13 @@ fn the_try_creates_neither_the_agentspace_folder_nor_the_lock() {
 #[test]
 fn the_try_makes_no_lock_in_an_existing_folder() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.use_real_lock();
     let dir = w.home.join(".agentspace");
     std::fs::create_dir_all(&dir).unwrap();
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     assert!(!dir.join("guard.lock").exists(), "A guard.lock was made");
 }
 
@@ -519,7 +538,7 @@ fn the_try_makes_no_lock_in_an_existing_folder() {
 fn a_free_lock_is_closed_and_left_as_it_was() {
     use std::os::windows::fs::OpenOptionsExt;
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.use_real_lock();
     let dir = w.home.join(".agentspace");
     std::fs::create_dir_all(&dir).unwrap();
@@ -527,7 +546,7 @@ fn a_free_lock_is_closed_and_left_as_it_was() {
     std::fs::write(&lock, b"").unwrap();
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     let again = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -543,7 +562,7 @@ fn a_free_lock_is_closed_and_left_as_it_was() {
 #[test]
 fn the_lock_is_tried_once_per_attempt_under_the_keepers_home() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&["-IntervalSeconds", "300", "-MaxPasses", "2"]);
     assert_eq!(ran.exit, 0);
     let tries = w.guard.tries();
@@ -559,7 +578,7 @@ fn the_lock_is_tried_once_per_attempt_under_the_keepers_home() {
 #[test]
 fn the_lock_is_under_the_home_and_a_relative_home_is_made_full() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.set_var("USERPROFILE", "home");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
@@ -621,7 +640,7 @@ fn a_failed_start_does_not_change_the_lines_of_a_pass_that_starts_a_holder() {
 #[test]
 fn a_failure_that_lasts_writes_one_line_every_interval() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     guard_cmd_is(&w, &w.home.join("no-such-guard.cmd"));
     let ran = w.run_guard(&[
         "-IntervalSeconds",
@@ -649,7 +668,7 @@ fn a_failure_that_lasts_writes_one_line_every_interval() {
 #[test]
 fn a_guard_line_that_cannot_be_logged_leaves_the_attempt_standing() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     // A folder where the log file goes: every write of a line fails.
     std::fs::create_dir_all(w.state.join("board-holder.log")).unwrap();
     let ran = w.run_guard(&[
@@ -673,7 +692,7 @@ fn a_guard_line_that_cannot_be_logged_leaves_the_attempt_standing() {
 #[test]
 fn a_detached_start_that_fails_gives_its_own_error_in_the_line() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let error = "Win32_Process.Create returned 9: the path was not found.";
     w.guard
         .script_starts(vec![StartStep::Answer(Err(error.to_string()))]);
@@ -709,7 +728,7 @@ fn a_detached_start_that_fails_gives_its_own_error_in_the_line() {
 #[test]
 fn a_call_that_reached_its_bound_is_a_failed_start_with_the_bounds_text() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard.script_starts(vec![StartStep::Answer(Err(
         "The call did not return within 10 seconds.".to_string(),
     ))]);
@@ -723,7 +742,7 @@ fn a_call_that_reached_its_bound_is_a_failed_start_with_the_bounds_text() {
                 0,
                 "The detached start failed: The call did not return within 10 seconds.",
             ),
-            idle(0),
+            pass_kept(0),
         ],
     );
 }
@@ -733,7 +752,7 @@ fn a_call_that_reached_its_bound_is_a_failed_start_with_the_bounds_text() {
 #[test]
 fn a_panic_in_the_start_is_a_failed_attempt_and_the_loop_goes_on() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard
         .script_starts(vec![StartStep::Panic("The fake start broke.".to_string())]);
     let ran = w.run_guard(&["-MaxPasses", "2"]);
@@ -743,8 +762,8 @@ fn a_panic_in_the_start_is_a_failed_attempt_and_the_loop_goes_on() {
         &ran,
         vec![
             gf(0, "The start stopped on an error: The fake start broke."),
-            idle(0),
-            idle(30),
+            pass_kept(0),
+            pass_kept(30),
         ],
     );
     assert_eq!(w.guard.starts().len(), 1, "An attempt, not retried");
@@ -758,7 +777,10 @@ fn a_panic_in_the_start_is_a_failed_attempt_and_the_loop_goes_on() {
 #[test]
 fn a_clock_that_panics_before_a_pass_counts_as_an_attempt_that_delays_the_next() {
     let w = World::new();
-    no_leases(&w);
+    // A lease state that is not JSON gives every pass its own `failed` line with no host and no
+    // holder to look at, so the next read of the clock after a wait is the guard's (D128: a pass
+    // with no host logs no line).
+    w.set_leases_raw(b"not json\n");
     // The second wait of 30 seconds ends at 60, and the next read of the clock is the one just
     // before the pass.
     w.on("sleep:30", 2, |w| {
@@ -766,19 +788,20 @@ fn a_clock_that_panics_before_a_pass_counts_as_an_attempt_that_delays_the_next()
     });
     let ran = w.run_guard(&["-GuardIntervalSeconds", "60", "-MaxPasses", "4"]);
     assert_eq!(ran.exit, 0);
+    let unread = "Lease state could not be read: the state file is not valid";
     assert_shape(
         &w,
         &ran,
         vec![
             g(0),
-            idle(0),
-            idle(30),
+            failed(0, unread),
+            failed(30, unread),
             gf(
                 60,
                 "The start stopped on an error: The fake monotonic clock broke.",
             ),
-            idle(60),
-            idle(90),
+            failed(60, unread),
+            failed(90, unread),
         ],
     );
     assert_eq!(
@@ -792,7 +815,7 @@ fn a_clock_that_panics_before_a_pass_counts_as_an_attempt_that_delays_the_next()
 #[test]
 fn a_panic_in_the_lock_try_is_a_failed_attempt_and_the_loop_goes_on() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.guard
         .script_locks(vec![LockStep::Panic("The fake try broke.".to_string())]);
     let ran = w.run_guard(&["-MaxPasses", "2"]);
@@ -802,8 +825,8 @@ fn a_panic_in_the_lock_try_is_a_failed_attempt_and_the_loop_goes_on() {
         &ran,
         vec![
             gf(0, "The start stopped on an error: The fake try broke."),
-            idle(0),
-            idle(30),
+            pass_kept(0),
+            pass_kept(30),
         ],
     );
     assert!(w.guard.starts().is_empty());
@@ -816,11 +839,11 @@ fn a_panic_in_the_lock_try_is_a_failed_attempt_and_the_loop_goes_on() {
 #[test]
 fn with_no_guard_program_and_no_operator_beside_the_keeper_the_start_fails() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.unset_var("AGENTSPACE_GUARD_CMD");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![gf(0, NOT_INSTALLED), idle(0)]);
+    assert_shape(&w, &ran, vec![gf(0, NOT_INSTALLED), pass_kept(0)]);
     assert!(w.guard.starts().is_empty());
 }
 
@@ -829,11 +852,11 @@ fn with_no_guard_program_and_no_operator_beside_the_keeper_the_start_fails() {
 #[test]
 fn an_empty_guard_program_variable_is_an_unset_one() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.set_var("AGENTSPACE_GUARD_CMD", "");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![gf(0, NOT_INSTALLED), idle(0)]);
+    assert_shape(&w, &ran, vec![gf(0, NOT_INSTALLED), pass_kept(0)]);
     assert!(w.guard.starts().is_empty());
 }
 
@@ -842,12 +865,12 @@ fn an_empty_guard_program_variable_is_an_unset_one() {
 #[test]
 fn with_no_guard_program_the_operator_beside_the_keeper_is_started_with_the_one_argument() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.unset_var("AGENTSPACE_GUARD_CMD");
     let operator = operator_beside(&w);
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     let starts = w.guard.starts();
     assert_eq!(starts.len(), 1);
     assert!(same(&starts[0].program, &operator), "The program");
@@ -860,13 +883,13 @@ fn with_no_guard_program_the_operator_beside_the_keeper_is_started_with_the_one_
 #[test]
 fn a_named_guard_program_is_used_in_place_of_the_operator_beside_the_keeper() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     operator_beside(&w);
     let program = stub_program(&w.home.join("a-guard.exe"));
     guard_cmd_is(&w, &program);
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     let starts = w.guard.starts();
     assert!(same(&starts[0].program, &program));
     assert_eq!(starts[0].args, vec!["guard".to_string()]);
@@ -878,7 +901,7 @@ fn a_named_guard_program_is_used_in_place_of_the_operator_beside_the_keeper() {
 #[test]
 fn an_operator_installed_after_a_failed_attempt_is_used_at_the_next_one() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.unset_var("AGENTSPACE_GUARD_CMD");
     let operator = w.own_exe.with_file_name("agentspace-operator.exe");
     let to = operator.clone();
@@ -894,7 +917,11 @@ fn an_operator_installed_after_a_failed_attempt_is_used_at_the_next_one() {
         "2",
     ]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![gf(0, NOT_INSTALLED), idle(0), g(5), idle(5)]);
+    assert_shape(
+        &w,
+        &ran,
+        vec![gf(0, NOT_INSTALLED), pass_kept(0), g(5), pass_kept(5)],
+    );
     assert!(same(&w.guard.starts()[0].program, &operator));
 }
 
@@ -904,12 +931,12 @@ fn an_operator_installed_after_a_failed_attempt_is_used_at_the_next_one() {
 #[test]
 fn a_relative_guard_program_is_made_full_against_the_keepers_working_folder() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let program = stub_program(&w.root().join("rel").join("guard.exe"));
     w.set_var("AGENTSPACE_GUARD_CMD", r"rel\guard.exe");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     let starts = w.guard.starts();
     assert!(same(&starts[0].program, &program), "The program is full");
     assert!(same(&starts[0].cwd, &w.home), "The working folder");
@@ -924,13 +951,13 @@ fn a_relative_guard_program_is_made_full_against_the_keepers_working_folder() {
 #[test]
 fn a_guard_program_that_is_a_folder_is_a_program_that_cannot_be_found() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let folder = w.home.join("a-folder.cmd");
     std::fs::create_dir_all(&folder).unwrap();
     guard_cmd_is(&w, &folder);
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![gf(0, MISSING), idle(0)]);
+    assert_shape(&w, &ran, vec![gf(0, MISSING), pass_kept(0)]);
     assert!(w.guard.starts().is_empty());
 }
 
@@ -946,12 +973,12 @@ fn a_batch_guard_is_run_through_the_command_interpreter_with_the_one_argument_af
         "guard standin.Bat",
     ] {
         let w = World::new();
-        no_leases(&w);
+        one_kept_holder(&w);
         let program = stub_program(&w.home.join("a folder").join(name));
         guard_cmd_is(&w, &program);
         let ran = w.run_guard(&["-MaxPasses", "1"]);
         assert_eq!(ran.exit, 0, "{name}");
-        assert_shape(&w, &ran, vec![g(0), idle(0)]);
+        assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
         let starts = w.guard.starts();
         assert_eq!(starts.len(), 1, "{name}");
         assert!(
@@ -979,7 +1006,7 @@ fn a_batch_guard_with_no_system_root_cannot_be_found() {
         ("guard-standin.Bat", Some("")),
     ] {
         let w = World::new();
-        no_leases(&w);
+        one_kept_holder(&w);
         let program = stub_program(&w.home.join(name));
         guard_cmd_is(&w, &program);
         match system_root {
@@ -988,7 +1015,7 @@ fn a_batch_guard_with_no_system_root_cannot_be_found() {
         }
         let ran = w.run_guard(&["-MaxPasses", "1"]);
         assert_eq!(ran.exit, 0, "{name}");
-        assert_shape(&w, &ran, vec![gf(0, NO_SYSTEM_ROOT), idle(0)]);
+        assert_shape(&w, &ran, vec![gf(0, NO_SYSTEM_ROOT), pass_kept(0)]);
         assert!(w.guard.starts().is_empty(), "{name}");
     }
 }
@@ -998,13 +1025,13 @@ fn a_batch_guard_with_no_system_root_cannot_be_found() {
 #[test]
 fn an_executable_guard_does_not_need_the_system_root() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let program = stub_program(&w.home.join("guard-program.exe"));
     guard_cmd_is(&w, &program);
     w.unset_var("SystemRoot");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
-    assert_shape(&w, &ran, vec![g(0), idle(0)]);
+    assert_shape(&w, &ran, vec![g(0), pass_kept(0)]);
     assert!(same(&w.guard.starts()[0].program, &program));
 }
 
@@ -1018,7 +1045,7 @@ fn an_executable_guard_does_not_need_the_system_root() {
 #[test]
 fn the_guard_is_given_the_keepers_home_folders_proxy_and_seams_and_nothing_else() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let proxy = r"C:\fake\proxy.cmd -W %h:%p";
     w.set_var("AGENTSPACE_STATE_DIR", "rel-state");
     w.set_var("AGENTSPACE_SSH_DIR", "rel-ssh");
@@ -1074,7 +1101,7 @@ fn the_guard_is_given_the_keepers_home_folders_proxy_and_seams_and_nothing_else(
 #[test]
 fn what_the_keeper_does_not_have_is_removed_from_the_guards_environment() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     for name in [
         "AGENTSPACE_AWS_CMD",
         "AGENTSPACE_SSH_CMD",
@@ -1106,7 +1133,7 @@ fn what_the_keeper_does_not_have_is_removed_from_the_guards_environment() {
 fn the_start_seam_is_told_the_names_of_the_keepers_variables() {
     use agentspace_keeper::GuardStarter;
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.set_var("AGENTSPACE_SOMETHING_CMD", "x");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
@@ -1128,7 +1155,7 @@ fn the_start_seam_is_told_the_names_of_the_keepers_variables() {
 #[test]
 fn the_start_is_never_inside_a_pass() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let seen: Rc<RefCell<Vec<(&'static str, usize)>>> = Rc::new(RefCell::new(Vec::new()));
     for nth in 1..=4 {
         for (event, label) in [("lock:pass", "lock"), ("release:pass", "release")] {
@@ -1170,7 +1197,7 @@ fn the_start_is_never_inside_a_pass() {
 #[test]
 fn a_skipped_pass_still_has_its_start() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.pass_modes.borrow_mut().push_back(PassMode::Skipped);
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
@@ -1183,7 +1210,7 @@ fn a_skipped_pass_still_has_its_start() {
 #[test]
 fn a_keeper_that_finds_another_running_starts_no_guard() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     *w.keeper_mode.borrow_mut() = KeeperMode::Busy(Some(4242));
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 0);
@@ -1198,7 +1225,7 @@ fn a_keeper_that_finds_another_running_starts_no_guard() {
 #[test]
 fn a_keeper_that_cannot_take_its_lock_starts_no_guard() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     *w.keeper_mode.borrow_mut() = KeeperMode::Failed("boom".to_string());
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 1);
@@ -1214,7 +1241,7 @@ fn a_keeper_that_cannot_take_its_lock_starts_no_guard() {
 #[test]
 fn a_keeper_with_no_home_folder_starts_no_guard() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     w.unset_var("USERPROFILE");
     let ran = w.run_guard(&["-MaxPasses", "1"]);
     assert_eq!(ran.exit, 1);
@@ -1254,7 +1281,7 @@ fn a_one_pass_run_never_tries_the_lock_or_starts_a_guard() {
 #[test]
 fn a_pass_is_not_an_attempt() {
     let w = World::new();
-    no_leases(&w);
+    one_kept_holder(&w);
     let ran = w.run_guard(&["-IntervalSeconds", "1", "-MaxPasses", "6"]);
     assert_eq!(ran.exit, 0);
     assert_eq!(

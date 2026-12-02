@@ -1,7 +1,7 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of `deploy`'s steps 4 to 6 for a host and for the box (docs/operator.md, "deploy",
+# Conformance check of `deploy`'s steps 4 to 6 for a host, swimcoach's included (docs/operator.md, "deploy",
 # "The host registry, as the operator uses it", "Laptop files", "The test seam"; docs/state.md, "The
 # host registry", "The instance ID", "The host registry lock"; D45, D49, D55). Card #0156
 # (E0.07-T04-S02): the registry's removal and write of the instance ID, `Instance: <id>`, a registry
@@ -89,42 +89,27 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
     Set-HostsRecords $recOld
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))) }
   }
-  foreach ($line in @(,@('deploy', '-Host', 'swimcoach'))) {
-    Test-HostCase "${d}: $($line -join ' ') writes the new instance ID into the box's record and prints Instance: <id>; the box's deploy makes the existence check first, which finds the stack and so reads no image" ([string[]]$line) @{
-      Exit = 0; StderrLines = @("Deploying stack 'agentbox' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
-      Calls = 'any'
-      Check = { param($run, $started)
-        $c = @(Get-AwsCalls)
-        # The spec fixes SshPublicKey first and no order for the file's members (operator.md, Calls by command), so they compare as a set.
-        $wantCalls = @((Get-CallStack 'agentbox'), (Get-CallStack 'agentbox'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
-        if ($c.Count -ne 8) { "The AWS CLI was called $($c.Count) times, not 8: the existence check, the deploy, the read of the stack, sync's two reads of the instance and its patch wait's three calls" }
-        else {
-          $da = @($c[1].a)
-          $oi = [array]::IndexOf($da, '--parameter-overrides')
-          if ($oi -lt 1) { 'The box''s deploy passed no --parameter-overrides' }
-          else {
-            if (-not (Test-CallMatch (Get-DeployCall 'agentbox' @()) @($da[0..($oi - 1)]))) { 'The first call is not the box''s cloudformation deploy up to --parameter-overrides' }
-            $ov = @($da[($oi + 1)..($da.Count - 1)])
-            if ($ov[0] -cnotmatch '^SshPublicKey=') { 'The first override is not SshPublicKey=<the public key>' }
-            if ((@($ov | Select-Object -Skip 1 | Sort-Object) -join '|') -cne ((@("SubnetId=$($fx.SubnetValue)", "VpcId=$($fx.VpcValue)") | Sort-Object) -join '|')) { 'The other overrides are not every member of the file, and nothing else' }
-          }
-          if (-not (Test-CallMatch $wantCalls[0] @($c[0].a))) { 'AWS CLI call 1 is not the existence check of agentbox' }
-          for ($k = 1; $k -lt 7; $k++) { if (-not (Test-CallMatch $wantCalls[$k] @($c[$k + 1].a))) { "AWS CLI call $($k + 2) is not the one the box's deploy makes there" } }
-        }
-        if ($c.Count -ge 3) {
-          if ((Get-RecordMember ([string]$c[1].hosts) 'swimcoach' 'instance_id') -cne $script:IdBox) { 'The box''s old instance ID was removed before cloudformation deploy had run' }
-          if ($null -ne (Get-RecordMember ([string]$c[2].hosts) 'swimcoach' 'instance_id')) { 'The box''s record still held an instance ID when the stack''s output was read' }
-        }
-        & $registryIs @((New-BoxRecord $script:IdNew)) 'the box''s record holding the stack''s InstanceId output' } } -Setup {
-      Set-HostsRecords @((New-BoxRecord))
-      Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew))) })
-    }
+  # swimcoach's host is a host like any other (D128): its stack that exists is updated with no parameter, and step 5
+  # removes its old instance ID before the stack is read, then writes the stack's.
+  $swStack = 'agentspace-host-swimcoach'
+  Test-HostCase "${d}: deploy -Host swimcoach writes the new instance ID into swimcoach's record and prints Instance: <id>; the existence check finds the stack, so no image is read" @('deploy', '-Host', 'swimcoach') @{
+    Exit = 0; StderrLines = @("Deploying stack '$swStack' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
+    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+    Check = { param($run, $started)
+      $c = @(Get-AwsCalls)
+      if ($c.Count -ge 3) {
+        if ((Get-RecordMember ([string]$c[1].hosts) 'swimcoach' 'instance_id') -cne $script:IdBox) { 'swimcoach''s old instance ID was removed before cloudformation deploy had run' }
+        if ($null -ne (Get-RecordMember ([string]$c[2].hosts) 'swimcoach' 'instance_id')) { 'swimcoach''s record still held an instance ID when the stack''s output was read' }
+      }
+      & $registryIs @((New-BoxRecord $script:IdNew)) 'swimcoach''s record holding the stack''s InstanceId output' } } -Setup {
+    Set-HostsRecords @((New-BoxRecord))
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew))) })
   }
   Test-HostCase "${d}: with no host registry at all, a deploy of swimcoach is refused with the no-host message: no AWS call, and no hosts.json is written (plant R3-missing-file-is-empty)" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.`n"; Calls = @(); SshCalls = @(); ScpCalls = @()
     Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written by a refused deploy' } } } -Setup {
     Remove-HomePath $fx.HostsFile
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew))) })
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew))) })
   }
   Test-HostCase "${d}: a registry that cannot be written fails the removal with Cannot write <path>., and nothing after it runs (a read-only hosts.json)" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = @((Get-CallStack $stack), (Get-DeployCall $stack))

@@ -56,7 +56,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   function Test-Usage([string]$Name, [AllowEmptyString()][string[]]$Arguments, [string]$Message, [scriptblock]$Setup = {}, [hashtable]$Environment = @{}) {
     Test-HostCase $Name $Arguments @{ Exit = 1; Stderr = "$Message`n"; Calls = @() } -Setup $Setup -Environment $Environment
   }
-  # The registry of the cases that look a host up: the legacy record of the box (stack agentbox) and one more host, so a project the cases
+  # The registry of the cases that look a host up: swimcoach's record (an ordinary host, D128) and one more host, so a project the cases
   # name is found or is not, never read as missing.
   $twoHosts = { Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA)) }
   $invalidRegistry = { Set-HostsFile ([Text.Encoding]::UTF8.GetBytes('not json {')) }
@@ -187,7 +187,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   Test-Usage "${gd}: 5 reads no file: guard -InstanceType m9g.xlarge with a host registry that is not valid reports the usage error" @('guard', '-InstanceType', 'm9g.xlarge') $m5 -Setup $invalidRegistry
 
   # ---- guard -GiB is checked for form and its value ignored (Command line, -GiB; the parameter table) ----
-  # The home is one in which the guard does one quick and certain thing: the registry holds the box's
+  # The home is one in which the guard does one quick and certain thing: the registry holds swimcoach's
   # record with an instance ID, the lease state file holds no lease, and the stand-in AWS CLI answers
   # the one `ec2 describe-instances` with that instance stopped. A stopped host is decided as nothing,
   # so the run makes the one call, prints its closing line and exits 0. A plain guard is the control: the
@@ -300,7 +300,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-line.ps1' -Body {
   }
   Test-HostCase "${r}: the refusal names the project as normalized, whatever case it was given" @('down', '-Host', 'NoBody') @{
     Exit = 1; Stderr = ((& $noHost 'nobody') + "`n"); Calls = @() } -Setup $twoHosts
-  Test-HostCase "${r}: swimcoach has a record in a valid registry, the legacy one with stack agentbox, so -Host swimcoach is not refused (down)" @('down', '-Host', 'swimcoach') @{
+  Test-HostCase "${r}: swimcoach has a record in a valid registry, its ordinary one with stack agentspace-host-swimcoach, so -Host swimcoach is not refused (down)" @('down', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = "Stopping $script:IdBox.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdBox") } -Setup $twoHosts
   Test-HostCase "${r}: a record is acted on whatever its state: a creating host's down" @('down', '-Host', 'agentspace') @{
     Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @("ec2 stop-instances --region us-east-2 --output json --instance-ids $script:IdA") } -Setup {

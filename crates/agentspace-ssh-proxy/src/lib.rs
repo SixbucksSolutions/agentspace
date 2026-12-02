@@ -16,8 +16,7 @@
 //!    it, before anything starts.
 //! 2. Puts the Session Manager plugin's folder and the AWS CLI's folder first on `PATH`, in that
 //!    order ([`proxy_path`]).
-//! 3. Finds the host from the argument ([`host`]: no argument is the box's record while the
-//!    registry holds one, a record written before v1.0-T04, and is refused otherwise, D128;
+//! 3. Finds the host from the argument ([`host`]: no argument is refused, D128;
 //!    `agentspace-host.<host name>` is that host, by its project and platform; a lease alias is
 //!    looked up in the lease state file, read without its lock, and then the `ready` host of its
 //!    record's project on its record's platform; an alias no lease record has, a lease alias whose
@@ -69,7 +68,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use agentspace_box::{SystemClock, start_and_wait_on};
-use agentspace_hosts::{Host, host_for_keyed, is_box};
+use agentspace_hosts::{Host, host_for_keyed};
 use agentspace_operator::{Parsed, Printer, context_from, diagnostic_from, parse};
 use agentspace_operator_api::{CallerFailure, Context, Failure, HostPlatform, Mode, Say};
 use agentspace_push::{Lookup, SshStderr, StderrSink, push_to_host_using};
@@ -262,21 +261,14 @@ fn up(
     if !ctx.nested {
         let lookup_env = Arc::clone(env);
         let lookup: Arc<Lookup> = Arc::new(move |name| lookup_env.get(name));
-        // The box's push is `None`, v0.06's stamp; every other host has a stamp of its own, under
-        // its host name, which carries its platform (D50, D91).
+        // Every host has a stamp of its own, under its host name, which carries its platform (D50,
+        // D91, D128).
         let push_host = push_host_name(host);
         // The push never fails a command; a panic in it is the "Could not send" warning, which
         // `push_to_host_using` says itself.
-        let _ = push_to_host_using(
-            ctx,
-            say,
-            &id,
-            alias,
-            false,
-            push_host.as_deref(),
-            lookup,
-            &|ssh| ssh.with_stderr(push_stderr.clone()),
-        );
+        let _ = push_to_host_using(ctx, say, &id, alias, false, &push_host, lookup, &|ssh| {
+            ssh.with_stderr(push_stderr.clone())
+        });
     }
     Ok(id)
 }
@@ -317,17 +309,12 @@ pub fn platform_of(host: &Host) -> Result<&'static dyn HostPlatform, Failure> {
     })
 }
 
-/// The host name the push to `host` keeps its stamp under: `None` for the box, whose stamp is
-/// v0.06's, and the host's folder name otherwise, `<project>` on `linux/arm64` and
-/// `<project>.<os>-<arch>` on any other platform (D50, D91; pin P3 of v0.12-T03). So two hosts of
-/// one project on two platforms never share a stamp.
-pub fn push_host_name(host: &Host) -> Option<String> {
-    (!is_box(host)).then(|| host.key().folder_name())
+/// The host name the push to `host` keeps its stamp under: the host's folder name, `<project>` on
+/// `linux/arm64` and `<project>.<os>-<arch>` on any other platform (D50, D91, D128; pin P3 of
+/// v0.12-T03). So two hosts of one project on two platforms never share a stamp.
+pub fn push_host_name(host: &Host) -> String {
+    host.key().folder_name()
 }
-
-/// The alias the push to the box uses when the ProxyCommand was given no argument: the user's own
-/// `agentspace` entry, which reaches the box's record alone (D128).
-const BOX_ALIAS: &str = "agentspace";
 
 /// Steps 1 to 6. `Ok` is the exit code, which is the tunnel's.
 fn proxy(
@@ -365,7 +352,8 @@ fn proxy(
     let read_id = up(
         &ctx,
         say,
-        alias.as_deref().unwrap_or(BOX_ALIAS),
+        // `find_host` refuses no argument (D128), so the alias is always given here.
+        alias.as_deref().unwrap_or_default(),
         &found,
         seam,
         &env,
@@ -758,7 +746,7 @@ mod tests {
     }
 
     fn two_platforms() -> Hosts {
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         for platform in ["windows/amd64", "linux/arm64"] {
             hosts.hosts.push(agentspace_hosts::Host::new(
                 &HostKey::new("agentspace", platform),
@@ -790,22 +778,15 @@ mod tests {
         // Each host's push keeps its own stamp, under its own host name.
         let windows = &hosts.hosts[1];
         let linux = &hosts.hosts[2];
-        assert_eq!(
-            push_host_name(windows).as_deref(),
-            Some("agentspace.windows-amd64")
-        );
-        assert_eq!(push_host_name(linux).as_deref(), Some("agentspace"));
-        assert_eq!(
-            push_host_name(&hosts.hosts[0]),
-            None,
-            "The box's is v0.06's"
-        );
+        assert_eq!(push_host_name(windows), "agentspace.windows-amd64");
+        assert_eq!(push_host_name(linux), "agentspace");
+        assert_eq!(push_host_name(&hosts.hosts[0]), "swimcoach");
     }
 
     #[test]
     fn a_ready_windows_lease_with_no_ready_windows_host_is_refused_with_its_one_line() {
         let leases = [ready_on("windows/amd64", "0e1e2e3e")];
-        let mut hosts = legacy_hosts();
+        let mut hosts = swimcoach_hosts();
         hosts.hosts.push(agentspace_hosts::Host::new(
             &HostKey::linux_arm64("agentspace"),
             HostState::Ready,
@@ -1023,13 +1004,13 @@ mod tests {
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
     }
 
-    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    fn legacy_hosts() -> agentspace_hosts::Hosts {
+    /// swimcoach's record alone.
+    fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         agentspace_hosts::Hosts {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
-                stack: "agentbox".to_string(),
+                stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,
                 instance_id: None,
                 instance_type: None,

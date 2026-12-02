@@ -10,12 +10,12 @@ mod impl_support;
 
 use agentspace_push::{
     COULD_NOT_READ, COULD_NOT_SEND, DpapiUnprotect, NO_ZONE, NOT_CONFIRMED, Outcome, SENDING,
-    Seams, SystemFiles, SystemSsh, TIMED_OUT, Unprotect, push_using, push_using_with, push_with,
+    Seams, SystemFiles, SystemSsh, TIMED_OUT, Unprotect, push_using_with_host, push_with_host,
     ssh_args, zone_not_taken,
 };
 use impl_support::{
-    ALIAS, CONTENT, INSTANCE, Lines, Sandbox, TOKEN, end_own_process, ended_within, protect,
-    remote_command, utf16le,
+    ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox, TOKEN, end_own_process, ended_within,
+    protect, remote_command, utf16le,
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -40,10 +40,11 @@ fn rig() -> Sandbox {
     sb
 }
 
-/// The push, over the sandbox's seam variables, with its ssh in a throwaway folder and home.
+/// The push to [`PUSH_HOST`], over the sandbox's seam variables, with its ssh in a throwaway folder
+/// and home.
 fn push(sb: &Sandbox, zone: Option<&str>, forced: bool) -> (Outcome, Lines) {
     let say = Lines::default();
-    let outcome = push_using_with(
+    let outcome = push_using_with_host(
         &sb.context(),
         &say,
         INSTANCE,
@@ -52,6 +53,7 @@ fn push(sb: &Sandbox, zone: Option<&str>, forced: bool) -> (Outcome, Lines) {
         sb.lookup(zone),
         // The stand-in runs in a throwaway working folder, with a throwaway home.
         &|ssh| ssh.with_command_setup(sb.setup()),
+        PUSH_HOST,
     );
     (outcome, say)
 }
@@ -113,7 +115,7 @@ fn a_first_push_sends_the_content_and_writes_the_stamp() {
     );
 
     // The stamp's folder holds the stamp alone: no temporary file is left.
-    let names: Vec<_> = std::fs::read_dir(sb.home.join(".agentspace"))
+    let names: Vec<_> = std::fs::read_dir(sb.stamp_path().parent().unwrap())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
@@ -211,7 +213,7 @@ fn with_no_override_the_zone_is_the_laptops_own_from_the_system() {
 fn a_box_that_does_not_confirm_leaves_the_stamp_as_it_was() {
     let sb = rig();
     let old = b"{\"version\":0,\"stamp\":\"OLD\"}".to_vec();
-    std::fs::create_dir_all(sb.home.join(".agentspace")).unwrap();
+    std::fs::create_dir_all(sb.stamp_path().parent().unwrap()).unwrap();
     std::fs::write(sb.stamp_path(), &old).unwrap();
     for mode in ["exit 255", "exit 1", "noread-exit"] {
         sb.mode(mode);
@@ -250,7 +252,16 @@ fn an_ssh_that_cannot_be_started_warns_could_not_send_and_never_falls_back() {
     let missing = sb.root.join("no such ssh.cmd").into_os_string();
     let lookup: Arc<agentspace_push::Lookup> =
         Arc::new(move |name: &str| (name == "AGENTSPACE_SSH_CMD").then(|| missing.clone()));
-    let outcome = push_using(&sb.context(), &say, INSTANCE, ALIAS, false, lookup);
+    let outcome = push_using_with_host(
+        &sb.context(),
+        &say,
+        INSTANCE,
+        ALIAS,
+        false,
+        lookup,
+        &|ssh| ssh,
+        PUSH_HOST,
+    );
     assert_eq!(outcome, Outcome::CouldNotSend);
     assert_eq!(
         say.printed().last().map(String::as_str),
@@ -278,18 +289,20 @@ fn nothing_is_read_or_started_for_a_nested_up_and_sync_pushes_whatever_nested_sa
     let mut ctx = sb.context();
     ctx.nested = true;
     let say = Lines::default();
-    let outcome = push_using(
+    let outcome = push_using_with_host(
         &ctx,
         &say,
         INSTANCE,
         ALIAS,
         false,
         sb.lookup(Some(NEW_YORK)),
+        &|ssh| ssh,
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::Nested);
     assert!(say.printed().is_empty());
     assert_eq!(sb.calls(), 0);
-    let outcome = push_using_with(
+    let outcome = push_using_with_host(
         &ctx,
         &say,
         INSTANCE,
@@ -297,6 +310,7 @@ fn nothing_is_read_or_started_for_a_nested_up_and_sync_pushes_whatever_nested_sa
         true,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::Pushed);
 }
@@ -352,7 +366,15 @@ fn a_hung_ssh_is_stopped_with_its_tree_and_the_push_warns_and_records_nothing() 
         ssh: &ssh,
         zone: &zone,
     };
-    let outcome = push_with(&sb.context(), &say, INSTANCE, ALIAS, false, &seams);
+    let outcome = push_with_host(
+        &sb.context(),
+        &say,
+        INSTANCE,
+        ALIAS,
+        false,
+        &seams,
+        PUSH_HOST,
+    );
     let pids: Vec<impl_support::Proc> = ["ps", "grand", "parent"]
         .into_iter()
         .filter_map(|kind| sb.pid(kind, 1))

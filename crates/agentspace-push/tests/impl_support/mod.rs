@@ -42,6 +42,10 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 
+/// The host the sandbox's pushes are to: swimcoach's ordinary host, whose stamp is its own folder's
+/// (D128).
+pub const PUSH_HOST: &str = "swimcoach";
+
 pub const INSTANCE: &str = "i-0123456789abcdef0";
 pub const BASE: &str = "http://127.0.0.1:8811";
 /// A dummy token, not a real one.
@@ -321,8 +325,13 @@ impl Sandbox {
         .expect("bot.json");
     }
 
+    /// [`PUSH_HOST`]'s stamp, in its own folder (D128: no push has v0.06's root stamp).
     pub fn stamp_path(&self) -> PathBuf {
-        self.home.join(".agentspace").join("localswim-pushed.json")
+        self.home
+            .join(".agentspace")
+            .join("hosts")
+            .join(PUSH_HOST)
+            .join("localswim-pushed.json")
     }
 }
 

@@ -13,7 +13,8 @@ mod rig;
 
 use rig::*;
 
-/// The box, a host being made with no instance yet, a ready host and a failed one that has one.
+/// swimcoach's host, a host being made with no instance yet, a ready host and a failed one that
+/// has one.
 fn four_hosts() -> Rig {
     let rig = Rig::standard();
     rig.write_hosts(&[
@@ -42,7 +43,7 @@ fn no_leases_file(rig: &Rig) -> String {
     )
 }
 
-const BOX_LINE: &str = "Host      swimcoach (agentbox), ready\n";
+const SWIMCOACH_LINE: &str = "Host      swimcoach (agentspace-host-swimcoach), ready\n";
 const ALPHA_LINE: &str = "Host      alpha (agentspace-host-alpha), creating\n";
 const AGENTSPACE_LINE: &str = "Host      agentspace (agentspace-host-agentspace), ready\n";
 const ZETA_LINE: &str = "Host      zeta (agentspace-host-zeta), failed\n";
@@ -58,7 +59,7 @@ fn status_all_reports_every_host_in_the_registrys_order_after_its_host_line() {
     assert_eq!(
         out.err(),
         format!(
-            "{BOX_LINE}{}{ALPHA_LINE}Instance  none recorded\n{AGENTSPACE_LINE}{}{ZETA_LINE}{}{}",
+            "{SWIMCOACH_LINE}{}{ALPHA_LINE}Instance  none recorded\n{AGENTSPACE_LINE}{}{ZETA_LINE}{}{}",
             status_lines(ID),
             status_lines(OTHER_ID),
             status_lines(THIRD_ID),
@@ -128,13 +129,17 @@ fn status_all_signs_nothing_and_writes_no_alias_for_any_host() {
 }
 
 #[test]
-fn status_all_over_a_missing_registry_is_the_box_alone() {
+fn status_all_over_one_record_without_an_instance_id_reads_its_stack_and_writes_the_id() {
     let rig = Rig::standard();
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err(),
-        format!("{BOX_LINE}{}{}", status_lines(ID), no_leases_file(&rig))
+        format!(
+            "{SWIMCOACH_LINE}{}{}",
+            status_lines(ID),
+            no_leases_file(&rig)
+        )
     );
     assert_eq!(
         rig.keys()[0],
@@ -158,7 +163,7 @@ fn a_ready_record_without_an_instance_id_is_read_from_its_stack_and_a_creating_o
     assert_eq!(
         out.err(),
         format!(
-            "{BOX_LINE}{}Host      beta (agentspace-host-beta), ready\n{}{ALPHA_LINE}Instance  none recorded\n{ZETA_LINE}Instance  none recorded\n{}",
+            "{SWIMCOACH_LINE}{}Host      beta (agentspace-host-beta), ready\n{}{ALPHA_LINE}Instance  none recorded\n{ZETA_LINE}Instance  none recorded\n{}",
             status_lines(ID),
             status_lines(ID),
             no_leases_file(&rig)
@@ -205,7 +210,7 @@ fn a_failure_on_one_host_ends_that_hosts_part_and_the_command_goes_on() {
     assert_eq!(
         out.err(),
         format!(
-            "{BOX_LINE}{}{AGENTSPACE_LINE}agentspace: An error occurred (InvalidInstanceID.NotFound): no such instance\n{ZETA_LINE}{}{}agentspace: 1 of 3 hosts failed.\n",
+            "{SWIMCOACH_LINE}{}{AGENTSPACE_LINE}agentspace: An error occurred (InvalidInstanceID.NotFound): no such instance\n{ZETA_LINE}{}{}agentspace: 1 of 3 hosts failed.\n",
             status_lines(ID),
             status_lines(THIRD_ID),
             no_leases_file(&rig)
@@ -269,7 +274,7 @@ fn down_all_stops_every_host_that_holds_an_instance_in_the_registrys_order() {
     assert_eq!(
         out.err(),
         format!(
-            "{BOX_LINE}Stopping {ID}.\n{ALPHA_LINE}Skipping: no instance is recorded for this host.\n{AGENTSPACE_LINE}Stopping {OTHER_ID}.\n{ZETA_LINE}Stopping {THIRD_ID}.\n"
+            "{SWIMCOACH_LINE}Stopping {ID}.\n{ALPHA_LINE}Skipping: no instance is recorded for this host.\n{AGENTSPACE_LINE}Stopping {OTHER_ID}.\n{ZETA_LINE}Stopping {THIRD_ID}.\n"
         )
     );
     assert_eq!(
@@ -298,7 +303,7 @@ fn down_all_with_quiet_prints_the_host_lines_alone_and_still_stops_every_host() 
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
         out.err(),
-        format!("{BOX_LINE}{ALPHA_LINE}{AGENTSPACE_LINE}{ZETA_LINE}"),
+        format!("{SWIMCOACH_LINE}{ALPHA_LINE}{AGENTSPACE_LINE}{ZETA_LINE}"),
         "the Host lines print whatever -Quiet says; the progress lines do not"
     );
     assert_eq!(rig.calls_of("ec2-stop-instances").len(), 3);
@@ -349,7 +354,7 @@ fn down_all_goes_on_past_a_failed_stop_and_counts_it() {
     assert_eq!(
         out.err(),
         format!(
-            "{BOX_LINE}Stopping {ID}.\n{ALPHA_LINE}Skipping: no instance is recorded for this host.\n{AGENTSPACE_LINE}agentspace: An error occurred (UnauthorizedOperation): no\n{ZETA_LINE}Stopping {THIRD_ID}.\nagentspace: 1 of 4 hosts failed.\n"
+            "{SWIMCOACH_LINE}Stopping {ID}.\n{ALPHA_LINE}Skipping: no instance is recorded for this host.\n{AGENTSPACE_LINE}agentspace: An error occurred (UnauthorizedOperation): no\n{ZETA_LINE}Stopping {THIRD_ID}.\nagentspace: 1 of 4 hosts failed.\n"
         )
     );
     assert_eq!(out.code, Some(1));
@@ -361,10 +366,10 @@ fn down_all_goes_on_past_a_failed_stop_and_counts_it() {
 }
 
 #[test]
-fn a_registry_of_one_host_with_all_is_the_box_alone() {
+fn a_registry_of_one_host_with_all_is_that_host_alone() {
     let rig = Rig::standard();
     rig.write_box_id(ID);
     let out = rig.run(&["down", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
-    assert_eq!(out.err(), format!("{BOX_LINE}Stopping {ID}.\n"));
+    assert_eq!(out.err(), format!("{SWIMCOACH_LINE}Stopping {ID}.\n"));
 }

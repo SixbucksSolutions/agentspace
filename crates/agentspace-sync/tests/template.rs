@@ -6,10 +6,10 @@
 //! RFC 2119 keywords, and the capitals are load-bearing. Every check is a text check of the
 //! template as it is in the repository: no CloudFormation, no AWS and no program is run.
 //!
-//! - **`HostOs` defaults to what `agentbox` has, and `RootVolumeGiB` to 20 with its minimum still
-//!   8** (D132), and every other parameter, resource and property stays, so `agentbox`'s change set
-//!   stays empty (D44): an update passes no `RootVolumeGiB`, so a stack keeps its own value. The live
-//!   change set is the change-set checker's, not a test's.
+//! - **`HostOs` defaults to what a stack made before it has, and `RootVolumeGiB` to 20 with its
+//!   minimum still 8** (D132), and every other parameter, resource and property stays, so such a
+//!   stack's change set stays empty (D44): an update passes no `RootVolumeGiB`, so a stack keeps its
+//!   own value. The live change set is the change-set checker's, not a test's.
 //! - **One change to that rule, D120's and not D44's** (D121, Q6): the role's one inline statement
 //!   for the CloudWatch agent (E1.0-T00-S03, #0287). The first `deploy` of each stack after that
 //!   install changes the role's `Policies` alone, modified in place with no replacement and nothing
@@ -114,26 +114,28 @@ fn every_other_parameters_type_and_default_is_what_it_was() {
             assert_eq!(
                 member(&now, key),
                 member(&before, key),
-                "Parameter {name}'s {key} MUST be what it was: agentbox's change set stays empty"
+                "Parameter {name}'s {key} MUST be what it was: an older stack's change set stays empty"
             );
         }
     }
 }
 
 /// R7 (D128): `HostName` has no default, so a create that passes none fails, and the baseline's
-/// default, `agentbox`, is gone from it. The block is the one the pins give, byte for byte.
+/// default, the retired host's name, is gone from it. The block is the one the pins give, byte
+/// for byte.
 #[test]
 fn host_name_has_no_default_and_its_block_is_the_one_the_pins_give() {
     let (t, b) = (template(), baseline());
-    assert_eq!(
-        member(&parameter(&b, "HostName"), "Default").as_deref(),
-        Some("agentbox"),
-        "The baseline's HostName had the default, so the check below can find one"
+    let old = member(&parameter(&b, "HostName"), "Default")
+        .expect("The baseline's HostName had a default, so the check below can find one");
+    assert!(
+        !old.is_empty() && b.contains(&format!("Default: {old}")),
+        "The baseline's default is found as a line of it"
     );
     assert_eq!(member(&parameter(&t, "HostName"), "Default"), None);
     assert!(
-        !t.contains("Default: agentbox"),
-        "No default of agentbox is left in the template"
+        !t.contains(&format!("Default: {old}")),
+        "No default of the baseline's HostName is left in the template"
     );
     let block = "  HostName:\n    Type: String\n    Description: >-\n      The name this host's resources carry: the alarm's name and the Name and project tags.\n      It has no default; agentspace-operator deploy passes the stack's name when it creates\n      the stack, and an update keeps the value the stack has.\n";
     assert!(
@@ -230,19 +232,21 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     let mut now = t.lines();
     // And for `HostName`'s default, which D128 removes (`host_name_has_no_default_and_its_block_is_the_one_the_pins_give`),
     // and `RootVolumeGiB`'s default of 8, which D132 makes 20 (`root_volume_defaults_to_20`).
+    let old_host_name = member(&parameter(&baseline(), "HostName"), "Default")
+        .expect("The baseline's HostName had a default");
     let removed = [
-        "    Default: ami-0f53b75f24b254b9d",
-        "    Default: agentbox",
-        "    Default: 8",
+        "    Default: ami-0f53b75f24b254b9d".to_string(),
+        format!("    Default: {old_host_name}"),
+        "    Default: 8".to_string(),
     ];
     let kept = kept_baseline_lines(&baseline());
-    for line in removed {
+    for line in &removed {
         assert_eq!(kept.iter().filter(|l| *l == line).count(), 1, "{line}");
     }
-    for line in kept.into_iter().filter(|l| !removed.contains(&l.as_str())) {
+    for line in kept.into_iter().filter(|l| !removed.contains(l)) {
         assert!(
             now.any(|l| l == line),
-            "A line of the baseline template is gone or moved, so agentbox's change set may not be empty: {line:?}"
+            "A line of the baseline template is gone or moved, so an older stack's change set may not be empty: {line:?}"
         );
     }
 }

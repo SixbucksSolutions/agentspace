@@ -172,7 +172,7 @@ pub fn run(
                 let env = Env::snapshot(lookup);
                 let ca_env = env.ca_env();
                 // A person's command: what `ec2 wait instance-stopped` writes to stderr passes
-                // through (operator.md, Starting the box and waiting for it, step 1).
+                // through (operator.md, Starting a host and waiting for it, step 1).
                 let runner = agentspace_run::Runner::with_lookup(context.clone(), env.lookup())
                     .passing_ignored_stderr();
                 let reach = SystemReach::new(env);
@@ -247,11 +247,11 @@ mod tests {
     fn go_isolated(line: &[&str], name: &str) -> (i32, String, String, String) {
         let home = crate::testing::TempHome::new(name);
         let userprofile = home.path().join("home");
-        // The legacy box's registry, so `-Host swimcoach` names a host (D128).
+        // swimcoach's registry, so `-Host swimcoach` names a host (D128).
         std::fs::create_dir_all(userprofile.join(".agentspace")).unwrap();
         std::fs::write(
             userprofile.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#,
         )
         .unwrap();
         let missing = home.path().join("no-such-program");

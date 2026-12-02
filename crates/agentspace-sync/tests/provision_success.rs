@@ -38,10 +38,11 @@ use hostcalls::setup::*;
 /// says its last run succeeded, which step 3 of a new run MUST remove.
 const OLD_SUCCESS: &str = "2026-11-19T00:00:05Z";
 
-/// The box's record as the registry writes it.
-const BOX_RECORD: &str = "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}";
+/// swimcoach's record as the registry writes it.
+const BOX_RECORD: &str =
+    "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
 
-/// Seeds `hosts.json` after `prov_rig`: the box, then, for a kind with a record, [`PROJECT`]'s
+/// Seeds `hosts.json` after `prov_rig`: swimcoach's, then, for a kind with a record, [`PROJECT`]'s
 /// record as the run before it left it, holding a `last_success_at` at or after its
 /// `last_attempt_at`, as a record does that was last written by a run that succeeded.
 fn seed_with_success(rig: &Rig, kind: Kind) {
@@ -229,7 +230,7 @@ fn success_case(kind: Kind) {
         );
         rig.check(
             rig.record("swimcoach") == box_before,
-            "The box's record MUST be left as it was",
+            "swimcoach's record MUST be left as it was",
         );
         rig.check(
             matches!(

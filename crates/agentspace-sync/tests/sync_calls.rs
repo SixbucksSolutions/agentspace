@@ -49,7 +49,7 @@ fn sync_makes_its_calls_in_order_with_their_arguments() {
 }
 
 #[test]
-fn sync_starts_the_box_before_it_touches_it() {
+fn sync_starts_the_host_before_it_touches_it() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.run(|rig| {
@@ -240,7 +240,7 @@ fn the_pinned_sync_is_that_sync_and_skips_the_cli_when_no_go_is_on_path() {
     // The pinned entry point itself, which finds `go` on `PATH` and builds from the spec's fixed
     // folder. It runs only where no `go` can be found (the rig refuses otherwise), so it skips the
     // build without looking at that folder; everything else is the same sync: the real CA check,
-    // the start-and-wait, the calls in order, and the forced push over `agentspace`.
+    // the start-and-wait, the calls in order, and the forced push over the host's own alias.
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_claude_md();
@@ -271,9 +271,9 @@ fn the_pinned_sync_is_that_sync_and_skips_the_cli_when_no_go_is_on_path() {
                         "ClearAllForwardings=yes",
                         "-o",
                         "BatchMode=yes",
-                        "agentspace",
+                        "agentspace-host.swimcoach",
                     ])[..],
-            "The pinned sync's last call MUST be the push's ssh over `agentspace`",
+            "The pinned sync's last call MUST be the push's ssh over `agentspace-host.swimcoach`",
         );
         rig.check(log.calls("go").is_empty(), "No go was on PATH, so none ran");
         rig.check(
@@ -455,8 +455,8 @@ fn sync_pushes_the_token_forced_as_its_last_call() {
                 && last.args[1] == "ClearAllForwardings=yes"
                 && last.args[2] == "-o"
                 && last.args[3] == "BatchMode=yes"
-                && last.args[4] == "agentspace",
-            "The push MUST be `ssh -o ClearAllForwardings=yes -o BatchMode=yes agentspace <remote command>`",
+                && last.args[4] == "agentspace-host.swimcoach",
+            "The push MUST be `ssh -o ClearAllForwardings=yes -o BatchMode=yes agentspace-host.swimcoach <remote command>`",
         );
         rig.check(
             last.args[5].contains(ZONE) && !last.args[5].contains(TOKEN),
@@ -494,11 +494,11 @@ fn sync_pushes_the_token_forced_as_its_last_call() {
 }
 
 #[test]
-fn a_push_that_the_box_does_not_confirm_warns_and_does_not_fail_sync() {
+fn a_push_that_the_host_does_not_confirm_warns_and_does_not_fail_sync() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.enable_push();
-    // The box prints no hash line.
+    // The host prints no hash line.
     rig.rule("ssh", 0, "BatchMode=yes", 0, "", "");
     rig.run(|rig| {
         let say = rig.say();

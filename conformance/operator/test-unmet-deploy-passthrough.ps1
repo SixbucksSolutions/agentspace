@@ -40,20 +40,20 @@
 $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#deploy'
 $deadlineSeconds = 60
-$deploying = "Deploying stack 'agentbox' in us-east-2..."
+$swStack = 'agentspace-host-swimcoach'
+$deploying = "Deploying stack '$swStack' in us-east-2..."
 $deployFailed = 'agentspace: Stack deploy failed; see the stack events in the console.'
 $keyLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example'
 $paramsJson = '{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE"}}'
 # What the real CLI prints to stdout during a deploy that has nothing to change.
-$cliStdout = "`nWaiting for changeset to be created..`n`nNo changes to deploy. Stack agentbox is up to date`n"
+$cliStdout = "`nWaiting for changeset to be created..`n`nNo changes to deploy. Stack $swStack is up to date`n"
 $cliStderr = "A line on the CLI's stderr`n"
-# From v1.0-T00 the box's deploy reads its stack's state first, as a host's does (docs/operator.md,
-# deploy; dev lead, 2026-11-28, pin L3), so the stand-in's answer holds a StackStatus an update can
-# start from, and describe-stacks is the first call of every case that gets as far as it.
+# A host's deploy reads its stack's state first (docs/operator.md, deploy), so the stand-in's answer holds a
+# StackStatus an update can start from, and describe-stacks is the first call of every case that gets as far as it.
 # A stack with no InstanceId output, so that step 5 fails with the spec's message and sync is never
 # reached (docs/operator.md, Laptop files, the instance-ID cache).
-$noOutputs = '{"Stacks":[{"StackName":"agentbox","StackStatus":"CREATE_COMPLETE","Outputs":[]}]}'
-$noInstanceId = "agentspace: Stack 'agentbox' has no InstanceId output."
+$noOutputs = '{"Stacks":[{"StackName":"' + $swStack + '","StackStatus":"CREATE_COMPLETE","Outputs":[]}]}'
+$noInstanceId = "agentspace: Stack '$swStack' has no InstanceId output."
 
 # The aws stand-in: a PowerShell 7 script that a .cmd starts, so that it sees its arguments as a
 # program would. It logs each call's first two arguments, then answers from files beside it, named
@@ -100,9 +100,9 @@ try {
     $stateDir = Join-Path $h.UserProfile '.agentspace'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $stateDir) | Out-Null
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $stateDir 'stack-parameters.json')), $paramsJson)
-    # A missing registry reads as no records (D128), so the home holds the legacy record of the box (stack agentbox,
-    # which only a registry written before v1.0-T04 holds), the host `-Host swimcoach` names in these cases.
-    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $stateDir 'hosts.json')), '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}' + "`n")
+    # A missing registry reads as no records (D128), so the home holds swimcoach's ordinary record, the host
+    # `-Host swimcoach` names in these cases.
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $stateDir 'hosts.json')), '{"version":0,"hosts":[{"project":"swimcoach","stack":"' + $swStack + '","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n")
 
     function Reset-Case {
       if (Test-Path -LiteralPath $keysLog) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $keysLog) -Force }
@@ -177,7 +177,7 @@ try {
 
       Test-Case "${sec}: a failed deploy whose CLI wrote to stdout passes it through and ends with step 4's failure (#0139)" {
         Set-Answer 'cloudformation-deploy' -Out "`nWaiting for changeset to be created..`n" -Err "An error occurred (ValidationError) when calling the CreateChangeSet operation`n" -Code 255
-        # The existence check's answer: a stack an update can start from (dev lead, 2026-11-28, pin L3).
+        # The existence check's answer: a stack an update can start from.
         Set-Answer 'cloudformation-describe-stacks' -Out $noOutputs -Code 0
       } @{ Exit = 1; Stdout = "`nWaiting for changeset to be created..`n"; Last = $deployFailed; Has = 'An error occurred (ValidationError) when calling the CreateChangeSet operation'; Keys = @('cloudformation-describe-stacks', 'cloudformation-deploy') }
     }

@@ -4,17 +4,17 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
-//!   CA check before the host is touched, the operator's key, certificate and alias for a host that
-//!   is not the box, the start-and-wait, then the nine calls of its table in that order, each with
+//!   CA check before the host is touched, the operator's key, certificate and alias for the host,
+//!   the start-and-wait, then the nine calls of its table in that order, each with
 //!   its step's message, the first failure ending the command with nothing after it run.
 //! - **Every step a platform supplies is its seam's** (operator.md, The platform seam, the sync
 //!   row): the host's files and staging folder, the clear, install and folder commands, `CLAUDE.md`'s
 //!   path, the localswim CLI's target, staging path and install, and the patch wait's document,
 //!   question and messages. On both Linux platforms those are today's, byte for byte. A platform
 //!   whose sync row fails ends the host's part with that failure before the CA check.
-//! - **Every connection goes through the host's alias**: `agentspace` for the box, exactly as in
-//!   v0.06, and `agentspace-host.<host name>` for every other host, with that host's push stamp,
-//!   in the host's folder named by its host name (D91; pin P3 of v0.12-T03).
+//! - **Every connection goes through the host's alias**: `agentspace-host.<host name>`, with that
+//!   host's push stamp, in the host's folder named by its host name (D91; pin P3 of v0.12-T03;
+//!   D128).
 //! - **The host is looked up once, as the command starts**, before any program starts: a registry
 //!   that cannot be read, or a host with no record, fails the command at once.
 //! - **`sync -All` acts on every record in file order, every platform's**, prints
@@ -39,7 +39,7 @@ use agentspace_operator_api::{
 use crate::files::{self, Places};
 use crate::patch_wait::{self, PatchOutcome};
 use crate::registry::{self, RegistryCache};
-use crate::{ALIAS, Seams, check, go, host, scp, ssh_to, step_failed, text};
+use crate::{Seams, check, go, host, scp, ssh_to, step_failed, text};
 
 /// The message of a localswim build that failed.
 const BUILD_FAILED: &str = "agentspace: Building the localswim CLI failed.";
@@ -49,9 +49,7 @@ pub(crate) struct Plan {
     pub(crate) host: Host,
     /// The host's key: its project and its record's platform.
     pub(crate) key: HostKey,
-    /// Whether the host is the box, which is reached through the user's own `agentspace` entry.
-    pub(crate) is_box: bool,
-    /// The alias every ssh and scp goes through.
+    /// The alias every ssh and scp goes through: the host's operator alias (D47, D91, D128).
     pub(crate) alias: String,
     pub(crate) cache: RegistryCache,
     /// The host's platform seam, or `None` for a record whose platform agentspace has no seam for.
@@ -60,18 +58,12 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn for_record(places: &Places, host: &Host) -> Plan {
-        let is_box = registry::is_box_record(host);
         let key = host.key();
         Plan {
-            alias: if is_box {
-                ALIAS.to_string()
-            } else {
-                key.operator_alias()
-            },
+            alias: key.operator_alias(),
             cache: RegistryCache::new(places.home(), host),
             host: host.clone(),
             key,
-            is_box,
             seam: agentspace_platforms::for_platform(host.platform()),
         }
     }
@@ -84,18 +76,14 @@ impl Plan {
         }
     }
 
-    /// The host's folder name, which its push stamp is under: `None` for the box, whose stamp is
-    /// v0.06's, and the host's name for every other host (D91; pin P3 of v0.12-T03).
-    fn push_host(&self) -> Option<String> {
-        (!self.is_box).then(|| self.key.host_name())
+    /// The host's folder name, which its push stamp is under (D91; pin P3 of v0.12-T03).
+    fn push_host(&self) -> String {
+        self.key.host_name()
     }
 
-    /// Start-and-wait's failure names `ssh agentspace <log command>` in its hint, which is the
-    /// box's; a host's names its own alias (operator.md, From the command line).
+    /// Start-and-wait's failure names the host's own alias in its hint (operator.md, From the
+    /// command line).
     pub(crate) fn hint(&self, failure: Failure) -> Failure {
-        if self.is_box {
-            return failure;
-        }
         // A record whose platform has no seam never reaches the start-and-wait.
         match self.seam {
             Some(seam) => hint_for(&self.alias, seam, failure),
@@ -104,10 +92,10 @@ impl Plan {
     }
 }
 
-/// A start-and-wait failure of a host that is not the box: its hint, `ssh agentspace <log
-/// command>` with the platform's log command, names `alias`, the host's own, where `agentspace-box`
-/// words it for the box (operator.md, From the command line; The platform seam, the patch messages
-/// row).
+/// A start-and-wait failure of a host: its hint, `ssh <alias> <log command>` with the platform's
+/// log command, names `alias`, the host's own, in place of the placeholder `agentspace` that
+/// `agentspace-box` words it with (operator.md, From the command line; The platform seam, the patch
+/// messages row).
 pub(crate) fn hint_for(alias: &str, platform: &dyn HostPlatform, failure: Failure) -> Failure {
     let log_command = platform.patch_messages().log_command;
     Failure {
@@ -307,12 +295,9 @@ fn run(
     // never becomes a host's trusted CA (D17).
     let fingerprint = (seams.ca_check)(ctx, ca_env)?;
 
-    // Between steps 1 and 2, for a host that is not the box: the operator's key, certificate and
-    // alias (operator.md, sync and How the operator reaches a host), whatever the platform's rows
-    // then give.
-    if !plan.is_box {
-        host::prepare_keyed(ctx, places, &plan.key, platform, seams)?;
-    }
+    // Between steps 1 and 2: the operator's key, certificate and alias (operator.md, sync and How
+    // the operator reaches a host), whatever the platform's rows then give.
+    host::prepare_keyed(ctx, places, &plan.key, platform, seams)?;
 
     // The platform's rows are read before the host is started: a row that fails ends the part
     // before any AWS call, ssh or scp.
@@ -388,7 +373,7 @@ fn run(
     // Step 8: the push over the host's alias, forced, with the host's own stamp. It never fails
     // `sync`.
     let push_host = plan.push_host();
-    (seams.push)(ctx, say, &instance_id, alias, push_host.as_deref());
+    (seams.push)(ctx, say, &instance_id, alias, &push_host);
     Ok(outcome)
 }
 

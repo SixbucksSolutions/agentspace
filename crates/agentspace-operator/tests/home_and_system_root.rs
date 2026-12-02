@@ -230,8 +230,8 @@ fn the_host_checks_need_neither_and_run_before_the_home() {
 }
 
 #[test]
-fn deploy_instance_type_for_the_box_passes_the_command_line_and_needs_the_home() {
-    // v0.09 deleted the sixth host check (D67, D71): the box's `deploy -InstanceType` is no usage
+fn deploy_instance_type_for_swimcoach_passes_the_command_line_and_needs_the_home() {
+    // v0.09 deleted the sixth host check (D67, D71): swimcoach's `deploy -InstanceType` is no usage
     // error, so with the home or the system folder lost the home speaks, as for any `deploy`.
     for line in [
         "deploy -InstanceType m9g.xlarge",

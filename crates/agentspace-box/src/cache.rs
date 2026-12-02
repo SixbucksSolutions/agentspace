@@ -115,7 +115,7 @@ pub fn cache_unreadable(path: &Path) -> Failure {
 }
 
 /// The stack's `InstanceId` output: `cloudformation describe-stacks --stack-name <stack>`
-/// (JSON), `stack` being a host's stack name, `agentbox` for the box or
+/// (JSON), `stack` being a host's stack name, `agentspace-host-swimcoach` for the box or
 /// `agentspace-host-<project>` for any other (operator.md, The stack; D44, D55), and in `Stacks[0].Outputs` the element whose `OutputKey` is `InstanceId`, its
 /// `OutputValue` (operator.md, Calls by command).
 ///
@@ -316,7 +316,7 @@ mod tests {
 
     fn stack_with(outputs: Value) -> Stack {
         Stack(
-            Ok(json!({"Stacks":[{"StackName":"agentbox","Outputs":outputs}]})),
+            Ok(json!({"Stacks":[{"StackName":"agentspace-host-swimcoach","Outputs":outputs}]})),
             RefCell::new(Vec::new()),
         )
     }
@@ -325,7 +325,10 @@ mod tests {
     fn a_good_cache_makes_no_call() {
         let aws = stack_with(json!([]));
         let file = File(CacheRead::Bytes(cache_bytes(ID)), RefCell::new(Vec::new()));
-        assert_eq!(instance_id(&aws, &file, "agentbox").unwrap(), ID);
+        assert_eq!(
+            instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(),
+            ID
+        );
         assert!(aws.1.borrow().is_empty());
         assert!(file.1.borrow().is_empty());
     }
@@ -344,10 +347,13 @@ mod tests {
                 {"OutputKey":"InstanceId","OutputValue":ID}
             ]));
             let file = File(read, RefCell::new(Vec::new()));
-            assert_eq!(instance_id(&aws, &file, "agentbox").unwrap(), ID);
+            assert_eq!(
+                instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(),
+                ID
+            );
             assert_eq!(
                 *aws.1.borrow(),
-                vec!["cloudformation describe-stacks --stack-name agentbox"]
+                vec!["cloudformation describe-stacks --stack-name agentspace-host-swimcoach"]
             );
             assert_eq!(*file.1.borrow(), vec![cache_bytes(ID)]);
         }
@@ -357,7 +363,7 @@ mod tests {
     fn an_unopenable_cache_fails_with_no_call() {
         let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
         let file = File(CacheRead::Unopenable, RefCell::new(Vec::new()));
-        let failure = instance_id(&aws, &file, "agentbox").unwrap_err();
+        let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
         assert_eq!(
             failure,
             cache_unreadable(Path::new("/tmp/home/.agentspace/instance-id.json"))
@@ -380,10 +386,10 @@ mod tests {
         ] {
             let aws = Stack(Ok(answer), RefCell::new(Vec::new()));
             let file = File(CacheRead::Missing, RefCell::new(Vec::new()));
-            let failure = instance_id(&aws, &file, "agentbox").unwrap_err();
+            let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
             assert_eq!(
                 failure.message,
-                "agentspace: Stack 'agentbox' has no InstanceId output."
+                "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output."
             );
             assert_eq!(failure.caller, CallerFailure::CouldNotReach);
             assert!(file.1.borrow().is_empty());
@@ -394,21 +400,21 @@ mod tests {
     fn a_failed_describe_stacks_fails_under_aws_failures() {
         let aws = Stack(
             Err(AwsError::Failed(
-                "Stack with id agentbox does not exist".into(),
+                "Stack with id agentspace-host-swimcoach does not exist".into(),
             )),
             RefCell::new(Vec::new()),
         );
         let file = File(CacheRead::Missing, RefCell::new(Vec::new()));
-        let failure = instance_id(&aws, &file, "agentbox").unwrap_err();
+        let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
         assert_eq!(
             failure.message,
-            "agentspace: Stack with id agentbox does not exist"
+            "agentspace: Stack with id agentspace-host-swimcoach does not exist"
         );
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
         assert!(file.1.borrow().is_empty());
 
         let aws = Stack(Err(AwsError::SignIn), RefCell::new(Vec::new()));
-        let failure = instance_id(&aws, &file, "agentbox").unwrap_err();
+        let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
         assert_eq!(failure.caller, CallerFailure::Same);
     }
 
@@ -431,7 +437,9 @@ mod tests {
         }
         let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
         assert_eq!(
-            instance_id(&aws, &Denied, "agentbox").unwrap_err().message,
+            instance_id(&aws, &Denied, "agentspace-host-swimcoach")
+                .unwrap_err()
+                .message,
             "agentspace: Cannot write x."
         );
     }
@@ -462,7 +470,8 @@ mod tests {
             CallerFailure::CouldNotReach,
         ] {
             let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
-            let failure = instance_id(&aws, &Wrong(caller), "agentbox").unwrap_err();
+            let failure =
+                instance_id(&aws, &Wrong(caller), "agentspace-host-swimcoach").unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Cannot write the instance-ID cache x."

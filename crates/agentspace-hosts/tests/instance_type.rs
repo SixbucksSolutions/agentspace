@@ -22,8 +22,8 @@ fn set_type(home: &Path, project: &str, instance_type: Option<&str>) -> Result<(
     agentspace_hosts::set_instance_type(home, project, instance_type)
 }
 
-/// Four records of every shape the setter MUST leave alone: the box with an ID and a time and no
-/// type; a ready host with a type; a creating host with none; a failed host with a type.
+/// Four records of every shape the setter MUST leave alone: swimcoach's with an ID and a time and
+/// no type; a ready host with a type; a creating host with none; a failed host with a type.
 const FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"last_attempt_at\":\"2026-11-24T18:30:00Z\"},{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0fedcba9876543210\",\"instance_type\":\"m9g.large\",\"last_attempt_at\":\"2026-11-24T19:05:42Z\"},{\"project\":\"example-two\",\"stack\":\"agentspace-host-example-two\",\"state\":\"creating\",\"last_attempt_at\":\"2026-11-24T19:06:00Z\"},{\"project\":\"failed-one\",\"stack\":\"agentspace-host-failed-one\",\"state\":\"failed\",\"instance_id\":\"i-0123456789abcdef1\",\"instance_type\":\"c7g.large\",\"last_attempt_at\":\"2026-11-24T19:10:00Z\"}]}\n";
 
 fn put_file() -> TempHome {
@@ -161,20 +161,6 @@ fn it_writes_a_loosely_written_file_back_compact_with_the_one_change() {
     );
 }
 
-#[test]
-fn a_legacy_box_record_keeps_its_stack_when_its_type_is_set() {
-    // R2b: the record a registry written before v1.0-T04 holds is changed as any record is.
-    let t = TempHome::new();
-    t.put_hosts(LEGACY_BOX_FILE);
-    set_type(t.path(), "swimcoach", Some("m9g.2xlarge")).unwrap();
-    assert_eq!(
-        String::from_utf8(t.hosts_bytes()).unwrap(),
-        "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_type\":\"m9g.2xlarge\"}]}\n"
-    );
-}
-
-const LEGACY_BOX_FILE: &str = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n";
-
 // --- A type that is not of the member's form is refused ---------------------------------------
 
 #[test]
@@ -221,9 +207,8 @@ fn it_refuses_a_project_with_no_record_and_writes_nothing() {
     // state.md does not name the setter's refusal in so many words; it is read from "Who writes
     // it" (line 863: "one given -Host for a project with no record fails, writing nothing"),
     // from the setter's step list (983-985: "changing that record's instance_type and no other
-    // member") and from "Its states" (line 936: the only record agentspace adds with the stack
-    // agentbox is the legacy box's, which no writer adds, and every record it adds comes from the
-    // driver or `provision`).
+    // member") and from "Its states" (every record agentspace adds comes from the driver or
+    // `provision`).
     // Pin P38 names it of both setters: `Unwritable(NoSuchRecord)`, nothing written.
     let t = put_file();
     for ty in [Some("m9g.large"), None] {
@@ -277,7 +262,7 @@ fn it_refuses_a_file_that_is_not_valid_and_repairs_nothing() {
         "not json".to_string(),
         FILE.replace("\"m9g.large\"", "\"M9G.LARGE\""),
         FILE.replace("\"instance_type\":\"c7g.large\"", "\"instance_type\":null"),
-        "{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}".to_string(),
+        "{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"other\",\"state\":\"ready\"}]}".to_string(),
     ] {
         let t = TempHome::new();
         t.put_hosts(&bytes);
@@ -325,7 +310,7 @@ fn a_folder_at_the_locks_path_fails_at_once_and_is_never_reported_busy() {
 
 #[test]
 fn with_no_file_swimcoach_has_no_record_and_every_setter_call_is_refused_and_writes_nothing() {
-    // R3: D128 ends the seed, so a missing file holds no record of the box or of swimcoach, and
+    // R3: D128 ends the seed, so a missing file holds no record of swimcoach, and
     // no setter makes one. Removal, a set, and the implied default of old all fail alike.
     let t = TempHome::new();
     assert!(!t.state().exists());

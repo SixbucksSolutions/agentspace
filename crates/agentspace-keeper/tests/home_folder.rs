@@ -133,6 +133,7 @@ fn in_process_an_unset_or_empty_userprofile_calls_no_trait_and_logs_nothing() {
 #[test]
 fn the_state_folder_is_the_variable_when_set_and_not_empty() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     let r = h.pass(NOW);
     assert_eq!(r.exit, 0);
     assert_eq!(
@@ -158,6 +159,10 @@ fn with_the_variable_unset_or_empty_the_state_folder_is_dot_agentspace_under_the
             h.vars.remove("AGENTSPACE_STATE_DIR");
         }
         let expected = h.home.join(".agentspace");
+        // swimcoach's host is in the pass by its record in that folder, which names no trusted
+        // holder (D128).
+        h.stale(9, ID_A);
+        mirror_record(&expected, true);
         let r = h.pass(NOW);
         assert_eq!(r.exit, 0, "stderr was {:?}", r.stderr);
         assert_eq!(
@@ -180,12 +185,13 @@ fn the_keeper_creates_the_state_folder_when_it_is_missing() {
         "AGENTSPACE_STATE_DIR".into(),
         nested.to_string_lossy().into_owned(),
     );
+    assert!(!nested.exists());
     let r = h.pass(NOW);
     assert_eq!(r.exit, 0, "stderr was {:?}", r.stderr);
-    assert_eq!(
-        std::fs::read_to_string(nested.join("board-holder.log")).unwrap(),
-        idle_line(NOW)
-    );
+    assert!(nested.is_dir(), "The state folder was made");
+    // A new state folder holds no record and no lease state, so no host is in the pass, which
+    // logs no line (D128).
+    assert!(!nested.join("board-holder.log").exists());
 }
 
 #[test]

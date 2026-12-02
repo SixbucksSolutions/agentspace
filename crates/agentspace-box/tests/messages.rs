@@ -39,7 +39,7 @@ fn the_backend_scan_finds_what_it_is_meant_to_find() {
         "The AWS CLI said".to_string(),
         "SSM agent".to_string(),
         "CloudFormation stack".to_string(),
-        "Stack agentbox".to_string(),
+        "Stack agentspace-host-swimcoach".to_string(),
         "The box is m9g.xlarge".to_string(),
         "Volume vol-0123456789abcdef0".to_string(),
         "State: shutting-down".to_string(),

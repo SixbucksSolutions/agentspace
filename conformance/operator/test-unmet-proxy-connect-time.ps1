@@ -11,7 +11,8 @@
 # result line. The result lines still say FAIL: nothing turns a FAIL into a pass. Every other file in
 # conformance/operator/ passes against the prototype.
 #
-# What it does: runs the ProxyCommand twice, with AGENTSPACE_AWS_CMD naming a stand-in `aws` that
+# What it does: runs the ProxyCommand twice, given swimcoach's host alias, agentspace-host.swimcoach
+# (an ordinary host, D128), with AGENTSPACE_AWS_CMD naming a stand-in `aws` that
 # the check writes into its throwaway home. The stand-in logs every call it gets, and prints canned
 # output:
 #   success path: it reports a made-up instance that is running and launched long ago, so `up`
@@ -63,7 +64,8 @@ $backend = [ordered]@{
   'a region name'            = '\b[a-z]{2}(-[a-z]+)+-\d\b'
   'a machine type'           = '\b[a-z]\d+[a-z]*\.(nano|micro|small|medium|\d*xlarge)\b'
   'a cloud state name'       = '\b(pending|stopping|stopped|shutting-down|terminated)\b'
-  'a cloud or tool name'     = '\b(EC2|AWS|SSM|CloudFormation|Session Manager|agentbox|Ubuntu)\b'
+  'a cloud or tool name'     = '\b(EC2|AWS|SSM|CloudFormation|Session Manager|Ubuntu)\b'
+  "the host's stack name"    = 'agentspace-host-'
   "the stand-in's own text"  = [regex]::Escape($marker)
 }
 $record = '(At line:\d+|CategoryInfo|FullyQualifiedErrorId|Traceback \(most recent|Unhandled exception|\bException\b)'
@@ -92,8 +94,10 @@ try {
   } elseif (-not (Get-ConformanceProgram -Variable 'AGENTSPACE_SSH_PROXY_CMD')) {
     foreach ($p in 'success', 'failure') { Write-ConformanceResult -Name "${section}: $($nameOf[$p]) names no backend" -Status FAIL -Reason 'Neither AGENTSPACE_SSH_PROXY_CMD nor its default names a program' }
   } else {
-    # The box's record in the host registry, holding its instance ID (state.md, hosts.json; D45).
-    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $fakeId + '"}]}'))
+    # swimcoach's record in the host registry, holding its instance ID (state.md, hosts.json; D45), reached by
+    # its host alias: the ProxyCommand refuses no argument (D128).
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $fakeId + '"}]}'))
+    $hostAlias = @('agentspace-host.swimcoach')
 
     # The stand-ins, in the home. They log the service and operation of every call, and no more.
     $dir = Join-Path $h.Root 'standins'
@@ -133,7 +137,7 @@ try {
     foreach ($p in 'success', 'failure') {
       $standin = if ($p -eq 'success') { $awsOk } else { $awsFail }
       $log = if ($p -eq 'success') { $logOk } else { $logFail }
-      $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_SSH_PROXY_CMD' -ConformanceHome $h -TimeoutSeconds 120 `
+      $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_SSH_PROXY_CMD' -ConformanceHome $h -Arguments $hostAlias -TimeoutSeconds 120 `
         -Environment ($sshEnv + @{ AGENTSPACE_AWS_CMD = $standin; AGENTSPACE_NESTED = '1' })
       $label = $nameOf[$p]
 
@@ -185,7 +189,7 @@ try {
         else { Write-ConformanceResult -Name $name -Status FAIL -Reason ('Stderr holds ' + ($hits -join ', ')) }
 
         # The diagnostic setting MAY add backend text, and MUST change nothing else.
-        $d = Invoke-ConformanceProgram -Variable 'AGENTSPACE_SSH_PROXY_CMD' -ConformanceHome $h -TimeoutSeconds 120 `
+        $d = Invoke-ConformanceProgram -Variable 'AGENTSPACE_SSH_PROXY_CMD' -ConformanceHome $h -Arguments $hostAlias -TimeoutSeconds 120 `
           -Environment ($sshEnv + @{ AGENTSPACE_AWS_CMD = $standin; AGENTSPACE_NESTED = '1'; AGENTSPACE_DIAGNOSTIC = '1' })
         $name = "${section}: AGENTSPACE_DIAGNOSTIC changes neither the exit code nor stdout"
         if (-not $d.TimedOut -and $d.ExitCode -eq $r.ExitCode -and $d.Stdout.Length -eq 0) { Write-ConformanceResult -Name $name -Status PASS }

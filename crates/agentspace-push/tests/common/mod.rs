@@ -397,6 +397,10 @@ impl agentspace_push::SshRun for FakeSsh {
     }
 }
 
+/// The host every push of these tests is to: swimcoach's ordinary host, whose stamp is its own
+/// folder's (D128).
+pub const PUSH_HOST: &str = "swimcoach";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cmd {
     Up,
@@ -425,7 +429,8 @@ fn call_push(
         ssh,
         zone: &zone_fn,
     };
-    let outcome = agentspace_push::push_with(ctx, say, &s.instance, &s.alias, forced, &seams);
+    let outcome =
+        agentspace_push::push_with_host(ctx, say, &s.instance, &s.alias, forced, &seams, PUSH_HOST);
     format!("{outcome:?}")
 }
 
@@ -575,8 +580,12 @@ impl Env {
     pub fn stamp_dir(&self) -> PathBuf {
         self.home().join(".agentspace")
     }
+    /// [`PUSH_HOST`]'s stamp, in its own folder (D128: no push has v0.06's root stamp).
     pub fn stamp_path(&self) -> PathBuf {
-        self.stamp_dir().join("localswim-pushed.json")
+        self.stamp_dir()
+            .join("hosts")
+            .join(PUSH_HOST)
+            .join("localswim-pushed.json")
     }
     /// The credential folder as the receipt names it, ending in `/`, which both Windows and
     /// Linux read as a separator.

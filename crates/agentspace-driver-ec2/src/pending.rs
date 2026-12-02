@@ -41,7 +41,7 @@ use agentspace_driver_api::{Context, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_hosts::{self as hosts, HostKey, HostState, HostsError};
 use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 
-use crate::host::{holds_host, host_lines, registry_why};
+use crate::host::{holds_host, registry_why};
 use crate::ops::{self, HostLines};
 use crate::sizes::{SIZES, is_mapped_on, is_runs, meets_on};
 use crate::text::{failure, no_capacity_at_size, with_leftovers};
@@ -169,7 +169,7 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
         return Ok(PendingPlaced::default());
     };
     let key_name = key.host_key_name();
-    let host = host_lines(&record, &key_name);
+    let host = HostLines(&key_name);
     // The type step 1 read, kept for the whole call, judged in the platform's column alone (pin
     // P28). A record with none meets nothing.
     let instance_type = record.instance_type;
@@ -372,7 +372,7 @@ mod tests {
         fs::write(
             c.home.join(".agentspace").join("hosts.json"),
             format!(
-                r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentbox","state":"ready"}},{{"project":"other","stack":"agentspace-host-other","state":"ready","instance_type":"m9g.xlarge"}},{{"project":"other","platform":"linux/amd64","stack":"agentspace-linux-amd64-host-other","state":"ready"{member}}}]}}"#
+                r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}},{{"project":"other","stack":"agentspace-host-other","state":"ready","instance_type":"m9g.xlarge"}},{{"project":"other","platform":"linux/amd64","stack":"agentspace-linux-amd64-host-other","state":"ready"{member}}}]}}"#
             ),
         )
         .unwrap();
@@ -590,7 +590,7 @@ mod tests {
         fs::write(
             c.home.join(".agentspace").join("hosts.json"),
             format!(
-                r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentbox","state":"ready"}},{{"project":"other","stack":"agentspace-host-other","state":"ready"{member}}}]}}"#
+                r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}},{{"project":"other","stack":"agentspace-host-other","state":"ready"{member}}}]}}"#
             ),
         )
         .unwrap();
@@ -835,7 +835,7 @@ mod tests {
         assert_eq!(place_pending(&c, "other"), Ok(PendingPlaced::default()));
         fs::write(
             c.home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"},{"project":"other","stack":"agentspace-host-other","state":"creating"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"other","stack":"agentspace-host-other","state":"creating"}]}"#,
         )
         .unwrap();
         assert_eq!(place_pending(&c, "other"), Ok(PendingPlaced::default()));
@@ -859,7 +859,7 @@ mod tests {
     fn a_state_file_that_is_not_valid_fails_the_call_and_is_not_written() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        legacy_box(&c);
+        swimcoach_host(&c);
         fs::create_dir_all(&c.state_dir).unwrap();
         fs::write(c.state_dir.join("leases.json"), "{").unwrap();
         let f = place_pending(&c, "swimcoach").unwrap_err();
@@ -877,7 +877,7 @@ mod tests {
         // never written. The loop ends, so each lease was tried once.
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        legacy_box(&c);
+        swimcoach_host(&c);
         let path = write_state(
             &c,
             &[
@@ -895,7 +895,7 @@ mod tests {
         let before = fs::read(&path).unwrap();
         let done = place_pending(&c, "swimcoach").unwrap();
         assert_eq!(done.placed, 0);
-        // The legacy box's record, at `m9g.xlarge`, meets `m`: both are tried, and fail.
+        // swimcoach's record, at `m9g.xlarge`, meets `m`: both are tried, and fail.
         assert_eq!(kinds(&done), [("failed", A), ("failed", B)]);
         assert_eq!(fs::read(&path).unwrap(), before);
     }
@@ -905,7 +905,7 @@ mod tests {
         // No CA, so the lease fails at issue; its leftovers went first all the same.
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        legacy_box(&c);
+        swimcoach_host(&c);
         write_state(&c, &[pending(A, "swimcoach", Some("ec2"))]);
         let folder = c.home.join(".agentspace").join("leases").join(A);
         fs::create_dir_all(&folder).unwrap();
@@ -926,7 +926,7 @@ mod tests {
     fn a_foreign_alias_at_the_leases_place_is_a_failure_of_that_lease_and_is_kept() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        legacy_box(&c);
+        swimcoach_host(&c);
         write_state(&c, &[pending(A, "swimcoach", Some("ec2"))]);
         let aliases = c.ssh_dir.join("agentspace.d");
         fs::create_dir_all(&aliases).unwrap();
@@ -940,13 +940,12 @@ mod tests {
         assert!(alias.exists());
     }
 
-    /// The legacy box's record alone, at `m9g.xlarge`, as a registry written before v1.0-T04 holds
-    /// it (D128).
-    fn legacy_box(c: &Context) {
+    /// swimcoach's record alone, `ready` at `m9g.xlarge`.
+    fn swimcoach_host(c: &Context) {
         fs::create_dir_all(c.home.join(".agentspace")).unwrap();
         fs::write(
             c.home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}]}"#,
         )
         .unwrap();
     }

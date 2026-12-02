@@ -96,12 +96,12 @@ function Get-PhHostName([string]$Project, [string]$Platform = 'linux/arm64') {
 }
 
 # A record of the host registry (state.md, "The host registry"): platform after project and before stack, for a host
-# that is not linux/arm64 or when -Explicit asks for it; the box's stack is agentbox, a linux/arm64 host's
-# agentspace-host-<project>, any other's agentspace-<os>-<arch>-host-<project>.
+# that is not linux/arm64 or when -Explicit asks for it; a linux/arm64 host's stack is agentspace-host-<project>,
+# swimcoach's included (D128), any other's agentspace-<os>-<arch>-host-<project>.
 function New-PhRecord([string]$Project, [string]$Platform = 'linux/arm64', [string]$State = 'ready', [switch]$Explicit) {
   $record = [ordered]@{ project = $Project }
   if ($Platform -cne 'linux/arm64' -or $Explicit) { $record['platform'] = $Platform }
-  $record['stack'] = if ($Platform -ceq 'linux/arm64') { if (Test-IsLegacyBox $Project) { 'agentbox' } else { "agentspace-host-$Project" } } else { 'agentspace-' + $Platform.Replace('/', '-') + "-host-$Project" }
+  $record['stack'] = if ($Platform -ceq 'linux/arm64') { "agentspace-host-$Project" } else { 'agentspace-' + $Platform.Replace('/', '-') + "-host-$Project" }
   $record['state'] = $State
   $record
 }
@@ -140,7 +140,7 @@ function Start-PhHolder([string]$Project, [string]$Platform, [string]$Tag, [stri
   $proc
 }
 
-# The names of every holder record of a host that is not the box, as the state folder holds them: board-holder.<name>.json,
+# The names of every holder record of a host, as the state folder holds them: board-holder.<name>.json,
 # where <name> is a project or a project, a dot and more.
 function Get-PhRecordNames { @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder\.[a-z0-9.-]+\.json\z' }) }
 
@@ -187,7 +187,7 @@ try {
     $recWin = Read-HostRecord $hostWin
     $log = Read-LogLines
     $started = @(Select-ActionLines $log 'started')
-    Add-HostCheck ($log.Count -eq 3 -and $started.Count -eq 2 -and (Test-IdleLine $log[0])) 'The box''s turn comes first and logs idle with no host, and two started lines follow it, and nothing else' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 2 -and $started.Count -eq 2) 'Two started lines, and nothing else: swimcoach''s host, with nothing to do, takes no turn (D128)' "Log: $($log -join ' | ')"
     Add-HostCheck ($started.Count -ge 1 -and $null -ne $recArm -and (Test-HostLine $started[0] 'started' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recArm['pid']) $pProject)) 'The first started line is the linux/arm64 host''s, through its own lease, ending in host=agentspace' "Started lines: $($started -join ' | ')"
     Add-HostCheck ($started.Count -ge 2 -and $null -ne $recWin -and (Test-HostLine $started[1] 'started' (Get-HostLeaseId 'c2') (Get-HostAlias $pProject 'c2') ([string]$recWin['pid']) $hostWin)) 'The second started line is the windows/amd64 host''s, through its own lease, ending in host=agentspace.windows-amd64' "Started lines: $($started -join ' | ')"
     Add-HostCheck ($null -ne $recArm -and $recArm['lease_id'] -ceq (Get-HostLeaseId 'c1') -and -not $recArm.ContainsKey('platform')) 'board-holder.agentspace.json names the linux/arm64 lease and holds no platform member' 'The record is absent, names another lease, or holds a platform member.'
@@ -197,12 +197,12 @@ try {
     $cmdArm = if ($recArm) { Get-CommandLine (ConvertTo-RecordRoot $recArm) } else { '' }
     $cmdWin = if ($recWin) { Get-CommandLine (ConvertTo-RecordRoot $recWin) } else { '' }
     Add-HostCheck ($null -ne $recArm -and $null -ne $recWin -and [int]$recArm['pid'] -ne [int]$recWin['pid'] -and (Test-Alive ([int]$recArm['pid'])) -and (Test-Alive ([int]$recWin['pid'])) -and $cmdArm.Contains((Get-HostAlias $pProject 'c1')) -and -not $cmdArm.Contains((Get-HostAlias $pProject 'c2')) -and $cmdWin.Contains((Get-HostAlias $pProject 'c2')) -and -not $cmdWin.Contains((Get-HostAlias $pProject 'c1'))) 'Two different holders run, each for its own host''s lease and never the other''s' "Linux/arm64 holder: $cmdArm; windows/amd64 holder: $cmdWin"
-    Add-HostCheck ((Get-HolderProcesses).Count -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) 'Two holders only, and no box record' "Holders found: $((Get-HolderProcesses).Count)."
+    Add-HostCheck ((Get-HolderProcesses).Count -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) 'Two holders only, and no v0.06 board-holder.json' "Holders found: $((Get-HolderProcesses).Count)."
   } }
 
   # H20. The turns follow the registry's file order, and no sorted order.
   if (Test-Selected 'H20') { Invoke-HostCase 'H20' 'keeper.md#the-hosts-of-a-pass' {
-    # In file order after the box's: <q> linux/amd64, <p> linux/arm64, <q> linux/arm64, <p> linux/amd64. <p> (agentspace) is before <q> (zeta) in ordinal order.
+    # In file order after swimcoach's: <q> linux/amd64, <p> linux/arm64, <q> linux/arm64, <p> linux/amd64. <p> (agentspace) is before <q> (zeta) in ordinal order.
     Write-Registry @((New-PhRecord $boxProject), (New-PhRecord $qProject $phLinux), (New-PhRecord $pProject), (New-PhRecord $qProject), (New-PhRecord $pProject $phLinux))
     # The leases are written in the reverse of the registry's order, so that a keeper that took its turns in the
     # lease state's order, or in any sorted order, gives another order than the one wanted.
@@ -213,7 +213,7 @@ try {
     Add-HostCheck ($pass.Code -eq 0) 'The pass exits 0' "The exit code was $($pass.Code)."
     Add-HostCheck $pass.Complete 'Four starts are made, each with its request, claim and result seen' "Starts seen: $(@($pass.Tokens).Count), in $($pass.Attempts) passes."
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 5 -and (Test-IdleLine $log[0])) 'The box''s turn comes first, and logs idle with no host' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 4) 'Four lines, the started ones: swimcoach''s host, with nothing to do, takes no turn (D128)' "Log: $($log -join ' | ')"
     $wanted = @('zeta.linux-amd64', 'agentspace', 'zeta', 'agentspace.linux-amd64')
     $hosts = @(Get-PhActionHosts $log 'started')
     Add-HostCheck (($hosts -join ',') -ceq ($wanted -join ',')) 'The started lines'' host= fields read zeta.linux-amd64, agentspace, zeta, agentspace.linux-amd64, in that order: the registry''s file order, never a sorted one' "The host= fields, in the order logged: $($hosts -join ', ')"
@@ -228,7 +228,7 @@ try {
     Add-HostCheck $okLines 'Each started line names its own host''s lease, alias and holder, the one its record names' "Started lines: $($started -join ' | ')"
   } }
 
-  # H21. A lease whose platform's host is not ready is on no host, never the box.
+  # H21. A lease whose platform's host is not ready is on no host, never another host.
   if (Test-Selected 'H21') { Invoke-HostCase 'H21' 'keeper.md#which-host-a-lease-is-on' {
     Write-Registry @((New-PhRecord $boxProject), (New-PhRecord $pProject), (New-PhRecord $pProject $phLinux 'creating'))
     # The linux/amd64 lease expires later: a keeper that put it on a host would choose it.
@@ -237,14 +237,14 @@ try {
     Add-HostCheck ($code -eq 0) 'The pass exits 0' "The exit code was $code."
     $recArm = Read-HostRecord $pProject
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 2 -and (Test-IdleLine $log[0]) -and $null -ne $recArm -and (Test-HostLine $log[1] 'started' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recArm['pid']) $pProject)) 'The box''s idle line, then one started line for the linux/arm64 host through the linux/arm64 lease' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 1 -and $null -ne $recArm -and (Test-HostLine $log[0] 'started' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recArm['pid']) $pProject)) 'One started line, for the linux/arm64 host through the linux/arm64 lease, and nothing else (D128)' "Log: $($log -join ' | ')"
     Add-HostCheck ($null -ne $recArm -and $recArm['lease_id'] -ceq (Get-HostLeaseId 'c1')) 'board-holder.agentspace.json names the linux/arm64 lease' 'The record is absent or names another lease.'
-    Add-HostCheck (-not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) 'The linux/amd64 lease is not on the box: the box has no record' 'board-holder.json was written.'
+    Add-HostCheck (-not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')) -and -not (Test-Path -LiteralPath (Get-HostRecordPath $boxProject))) 'The linux/amd64 lease is on no host: swimcoach has no record, and no v0.06 board-holder.json is written' 'A record was written.'
     Add-HostCheck (@($log | Where-Object { $_ -cmatch 'amd64' }).Count -eq 0 -and @(Get-StateNames | Where-Object { $_ -cmatch 'amd64' }).Count -eq 0) 'No line, record or log of agentspace.linux-amd64 appears' "State folder: $((Get-StateNames) -join ', '). Log: $($log -join ' | ')"
     Add-HostCheck ((Get-HolderProcesses).Count -eq 1) 'One holder only' "Holders found: $((Get-HolderProcesses).Count)."
   } }
 
-  # H22. With no registry, a lease of a platform other than linux/arm64 is on no host: the box does not take it.
+  # H22. With no registry, a lease of a platform other than linux/arm64 is on no host, and no other host takes it.
   if (Test-Selected 'H22') { Invoke-HostCase 'H22' 'keeper.md#which-host-a-lease-is-on' {
     foreach ($platform in $phWin, $phLinux) {
       Reset-PhState
@@ -255,16 +255,16 @@ try {
       Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
       $log = Read-LogLines
       Add-HostCheck ($log.Count -eq 0) "$label`: The pass has no host, takes no turn and logs no line (D128)" "Log: $($log -join ' | ')"
-      # The legacy record of the box alone: the box takes a turn and logs its idle line, and still not the lease.
+      # swimcoach's record alone: no host takes a turn, and the lease of another project is on no host (D128).
       Reset-PhState
       Write-Registry @((New-PhRecord $boxProject))
       Write-Leases @((New-PhLease $pProject $platform 'c1' '2026-11-17T13:00:00Z'))
-      $label = "A $platform lease with a registry that holds the legacy box alone"
+      $label = "A $platform lease with a registry that holds swimcoach's host alone"
       $code = Invoke-Keeper $now
       Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
       $log = Read-LogLines
-      Add-HostCheck ($log.Count -eq 1 -and (Test-IdleLine $log[0])) "$label`: The pass logs only the box's idle lease=- alias=- pid=-" "Log: $($log -join ' | ')"
-      Add-HostCheck ((Get-HolderProcesses).Count -eq 0 -and @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder.*\.json\z' }).Count -eq 0) "$label`: No holder is started and no holder record appears, the box's and agentspace.$($platform.Replace('/', '-'))'s included" "State folder: $((Get-StateNames) -join ', '). Holders found: $((Get-HolderProcesses).Count)."
+      Add-HostCheck ($log.Count -eq 0) "$label`: The pass takes no turn and logs no line (D128)" "Log: $($log -join ' | ')"
+      Add-HostCheck ((Get-HolderProcesses).Count -eq 0 -and @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder.*\.json\z' }).Count -eq 0) "$label`: No holder is started and no holder record appears, swimcoach's and agentspace.$($platform.Replace('/', '-'))'s included" "State folder: $((Get-StateNames) -join ', '). Holders found: $((Get-HolderProcesses).Count)."
     }
   } }
 
@@ -285,10 +285,10 @@ try {
       $gone = Wait-Until { -not (Test-Alive $holdWin.Pid) } 30
     } finally { Stop-Watch $proc }
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -ge 4 -and (Test-IdleLine $log[0]) -and (Test-HostLine $log[1] 'kept' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$holdArm.Pid) $pProject)) 'The first pass''s turns come in the registry''s order: the box''s idle, then kept for the linux/arm64 holder, host=agentspace' "Log: $(($log | Select-Object -First 4) -join ' | ')"
-    Add-HostCheck ($log.Count -ge 4 -and (Test-HostLine $log[2] 'stopped' (Get-HostLeaseId 'c2') (Get-HostAlias $pProject 'c2') ([string]$holdWin.Pid) $hostWin)) 'The same pass logs stopped for the windows/amd64 holder, ending in host=agentspace.windows-amd64' "Log: $(($log | Select-Object -First 4) -join ' | ')"
+    Add-HostCheck ($log.Count -ge 3 -and (Test-HostLine $log[0] 'kept' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$holdArm.Pid) $pProject)) 'The first pass''s turns come in the registry''s order: kept for the linux/arm64 holder, host=agentspace, first, swimcoach''s host having no turn (D128)' "Log: $(($log | Select-Object -First 4) -join ' | ')"
+    Add-HostCheck ($log.Count -ge 3 -and (Test-HostLine $log[1] 'stopped' (Get-HostLeaseId 'c2') (Get-HostAlias $pProject 'c2') ([string]$holdWin.Pid) $hostWin)) 'The same pass logs stopped for the windows/amd64 holder, ending in host=agentspace.windows-amd64' "Log: $(($log | Select-Object -First 4) -join ' | ')"
     $g = @(Get-HostGraces $log $hostWin)
-    Add-HostCheck ($graced -and $g[0] -ge ($graceSeconds - 2) -and $g[0] -le $graceSeconds -and $log.Count -ge 4 -and $log[3] -cmatch ($logTime + 'grace seconds=\d+ host=agentspace\.windows-amd64\z')) "The keeper then logs grace seconds=$graceSeconds less rounding, with host=agentspace.windows-amd64" "Grace lines for the windows/amd64 host: $($g -join ','). Log: $(($log | Select-Object -First 5) -join ' | ')"
+    Add-HostCheck ($graced -and $g[0] -ge ($graceSeconds - 2) -and $g[0] -le $graceSeconds -and $log.Count -ge 3 -and $log[2] -cmatch ($logTime + 'grace seconds=\d+ host=agentspace\.windows-amd64\z')) "The keeper then logs grace seconds=$graceSeconds less rounding, with host=agentspace.windows-amd64" "Grace lines for the windows/amd64 host: $($g -join ','). Log: $(($log | Select-Object -First 5) -join ' | ')"
     Add-HostCheck (@(Get-HostGraces $log '').Count -eq 0 -and @(Get-HostGraces $log $pProject).Count -eq 0) 'No other host has a grace line' "Grace lines: $(@($log | Where-Object { $_ -cmatch ' grace seconds=' }) -join ' | ')"
     Add-HostCheck ($gone -and -not (Test-Path -LiteralPath (Get-HostRecordPath $hostWin))) 'The record board-holder.agentspace.windows-amd64.json is removed and the stub''s process is gone' 'The record is still there, or the stub is still running.'
     Add-HostCheck ((Test-TreeAlive $holdArm) -and [IO.File]::ReadAllText($recArmPath) -ceq $recArmBefore) 'The linux/arm64 holder is still running and its record is unchanged' 'It was stopped or its record changed.'
@@ -308,7 +308,7 @@ try {
       $label = "$fileName"
       Add-HostCheck ($code -eq 0) "$label`: The pass exits 0" "The exit code was $code."
       $log = Read-LogLines
-      Add-HostCheck ($log.Count -eq 1 -and (Test-IdleLine $log[0])) "$label`: One idle line is logged, with no host, and no line names the file or its holder" "Log: $($log -join ' | ')"
+      Add-HostCheck ($log.Count -eq 0) "$label`: No line is logged: the file is no host's record, so no host is in the pass, and no line names the file or its holder (D128)" "Log: $($log -join ' | ')"
       Add-HostCheck ((Test-Path -LiteralPath $stray) -and [IO.File]::ReadAllText($stray) -ceq $before) "$label`: The file is not removed or changed" 'The file was removed or changed.'
       Add-HostCheck (Test-TreeAlive $holdStray) "$label`: The process it names is left running" 'The process was stopped.'
     }
@@ -326,12 +326,12 @@ try {
     Add-HostCheck ($code -eq 0) 'The pass exits 0' "The exit code was $code."
     $recNew = Read-HostRecord $hostWin
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 2 -and (Test-IdleLine $log[0]) -and $null -ne $recNew -and (Test-HostLine $log[1] 'started' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recNew['pid']) $hostWin)) 'The box''s idle line, then a started line for the windows/amd64 host: the holder is not kept' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 1 -and $null -ne $recNew -and (Test-HostLine $log[0] 'started' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recNew['pid']) $hostWin)) 'One started line, for the windows/amd64 host: the holder is not kept (D128: swimcoach''s host takes no turn)' "Log: $($log -join ' | ')"
     Add-HostCheck ($null -ne $recNew -and [int]$recNew['pid'] -ne $oldPid -and $recNew['platform'] -ceq $phWin) 'The record is now the new holder''s, with platform windows/amd64' 'The record is the old one, or absent, or holds another platform.'
     Add-HostCheck (Test-TreeAlive $holdOld) 'The stub the untrusted record named is left running' 'It was stopped.'
   } }
 
-  # H26. The box's project's other platform has its own record, never read as the box's.
+  # H26. swimcoach's linux/arm64 and windows/amd64 hosts each have their own record, never read as the other's.
   if (Test-Selected 'H26') { Invoke-HostCase 'H26' 'keeper.md#the-hosts-of-a-pass' {
     $hostWin = Get-PhHostName $boxProject $phWin
     Write-Registry @((New-PhRecord $boxProject), (New-PhRecord $boxProject $phWin))
@@ -345,7 +345,7 @@ try {
     $code = Invoke-Keeper $now
     Add-HostCheck ($code -eq 0) 'The pass exits 0' "The exit code was $code."
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 2 -and (Test-HostLine $log[0] 'kept' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$holdBox.Pid) $boxProject)) 'The box''s turn keeps the holder board-holder.json names, ending in host=swimcoach' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 2 -and (Test-HostLine $log[0] 'kept' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$holdBox.Pid) $boxProject)) 'swimcoach''s linux/arm64 host''s turn keeps the holder board-holder.swimcoach.json names, ending in host=swimcoach' "Log: $($log -join ' | ')"
     Add-HostCheck ($log.Count -eq 2 -and (Test-HostLine $log[1] 'kept' (Get-HostLeaseId 'b2') (Get-HostAlias $boxProject 'b2') ([string]$holdWin.Pid) $hostWin)) 'The other host''s turn keeps the holder board-holder.swimcoach.windows-amd64.json names, ending in host=swimcoach.windows-amd64' "Log: $($log -join ' | ')"
     Add-HostCheck ((Test-TreeAlive $holdBox) -and (Test-TreeAlive $holdWin) -and [IO.File]::ReadAllText($pathBox) -ceq $beforeBox -and [IO.File]::ReadAllText($pathWin) -ceq $beforeWin) 'Both holders are still running and both records are unchanged' 'A holder was stopped or a record changed.'
   } }
@@ -374,12 +374,12 @@ try {
     $wantedHosts = @('agentspace', 'agentspace-x', 'agentspace.linux-amd64', 'agentspace.windows-amd64', 'agentspace2')
     $rotated = @(Select-ActionLines $log 'rotated')
     $hostsRotated = @(Get-PhActionHosts $log 'rotated')
-    Add-HostCheck ($rotated.Count -eq 6 -and $rotated[0] -cmatch ($logTime + 'rotated lease=- alias=- pid=-\z') -and ($hostsRotated[1..5] -join ',') -ceq ($wantedHosts -join ',')) 'The box''s rotated line (no host) comes first, then rotated host=agentspace, agentspace-x, agentspace.linux-amd64, agentspace.windows-amd64 and agentspace2, in the ordinal order of the host names' "Rotated lines: $($rotated -join ' | ')"
-    $allOk = $rotated.Count -eq 6
+    Add-HostCheck ($rotated.Count -eq 5 -and ($hostsRotated -join ',') -ceq ($wantedHosts -join ',')) 'Rotated host=agentspace, agentspace-x, agentspace.linux-amd64, agentspace.windows-amd64 and agentspace2, in the ordinal order of the host names, and no rotated line without a host (D128)' "Rotated lines: $($rotated -join ' | ')"
+    $allOk = $rotated.Count -eq 5
     foreach ($wantedHost in $wantedHosts) {
       if (-not ($rotated | Where-Object { $_ -cmatch ($logTime + 'rotated lease=- alias=- pid=- host=' + [regex]::Escape($wantedHost) + '\z') })) { $allOk = $false }
     }
-    Add-HostCheck ($allOk -and $log.Count -eq 7 -and $rotated.Count -eq 6 -and (Test-IdleLine $log[6])) 'Each rotated line reads rotated lease=- alias=- pid=- host=<host name>, and the box''s idle line follows them' "Log: $($log -join ' | ')"
+    Add-HostCheck ($allOk -and $log.Count -eq 5) 'Each rotated line reads rotated lease=- alias=- pid=- host=<host name>, and the pass, with no host, logs nothing else (D128)' "Log: $($log -join ' | ')"
     $old = [IO.FileInfo]::new((Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.agentspace.windows-amd64.log.1'))
     Add-HostCheck ($old.Exists -and $old.Length -eq $big -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.agentspace.windows-amd64.log'))) 'board-holder-ssh.agentspace.windows-amd64.log is renamed to board-holder-ssh.agentspace.windows-amd64.log.1, whole' 'The log was not renamed.'
     $renamedOk = $true
@@ -387,8 +387,9 @@ try {
       $info = [IO.FileInfo]::new((Join-Path $env:AGENTSPACE_STATE_DIR "board-holder-ssh.$name.log.1"))
       if (-not ($info.Exists -and $info.Length -eq $big -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR "board-holder-ssh.$name.log")))) { $renamedOk = $false }
     }
-    $boxOld = [IO.FileInfo]::new((Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.log.1'))
-    Add-HostCheck ($renamedOk -and $boxOld.Exists -and $boxOld.Length -eq $big) 'Every other host''s log, and the box''s, is renamed to its .log.1, whole' 'A log was not renamed.'
+    Add-HostCheck $renamedOk 'Every other host''s log is renamed to its .log.1, whole' 'A log was not renamed.'
+    $leftover = [IO.FileInfo]::new((Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.log'))
+    Add-HostCheck ($leftover.Exists -and $leftover.Length -eq $big -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.log.1'))) 'v0.06''s board-holder-ssh.log is no host''s: it is not rotated, and is left whole (D128)' 'It was rotated or changed.'
     $leftOk = $true
     foreach ($name in "$pProject.linux-arm64", "$pProject.windows-arm64") {
       $info = [IO.FileInfo]::new((Join-Path $env:AGENTSPACE_STATE_DIR "board-holder-ssh.$name.log"))
@@ -460,10 +461,10 @@ try {
       $fieldsOk = @(Get-PhLineHosts $log).Count -eq 3 -and @(Get-PhLineHosts $log | Where-Object { $_ -cnotmatch $projectPattern }).Count -eq 0
       Add-HostCheck $fieldsOk "$label`: Every host= field is a project and nothing else" "Log: $($log -join ' | ')"
       $recordNames = @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder.*\.json\z' } | Sort-Object)
-      $recordsOk = ($recordNames -join ',') -ceq 'board-holder.agentspace.json,board-holder.json,board-holder.zeta.json'
+      $recordsOk = ($recordNames -join ',') -ceq 'board-holder.agentspace.json,board-holder.swimcoach.json,board-holder.zeta.json'
       foreach ($recordName in $recordNames) { if (-not (Test-PhV011Record ([IO.File]::ReadAllText((Join-Path $env:AGENTSPACE_STATE_DIR $recordName))))) { $recordsOk = $false } }
       Add-HostCheck $recordsOk "$label`: The records are v0.11's three files, and none holds a platform member" "State folder: $((Get-StateNames) -join ', ')"
-      Add-HostCheck ((Test-RequestLog (Get-CapturedRequest $pass 0) 'board-holder-ssh.log') -and (Test-RequestLog (Get-CapturedRequest $pass 1) 'board-holder-ssh.agentspace.log') -and (Test-RequestLog (Get-CapturedRequest $pass 2) 'board-holder-ssh.zeta.log')) "$label`: Each launch request's log is its project's: board-holder-ssh.log, board-holder-ssh.agentspace.log, board-holder-ssh.zeta.log" 'A request names another log, or one was not seen.'
+      Add-HostCheck ((Test-RequestLog (Get-CapturedRequest $pass 0) 'board-holder-ssh.swimcoach.log') -and (Test-RequestLog (Get-CapturedRequest $pass 1) 'board-holder-ssh.agentspace.log') -and (Test-RequestLog (Get-CapturedRequest $pass 2) 'board-holder-ssh.zeta.log')) "$label`: Each launch request's log is its project's: board-holder-ssh.swimcoach.log, board-holder-ssh.agentspace.log, board-holder-ssh.zeta.log" 'A request names another log, or one was not seen.'
       # A second pass keeps all three.
       $mark = $log.Count
       $before = @($recordNames | ForEach-Object { [IO.File]::ReadAllText((Join-Path $env:AGENTSPACE_STATE_DIR $_)) })

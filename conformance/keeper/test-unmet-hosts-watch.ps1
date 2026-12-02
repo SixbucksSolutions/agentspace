@@ -94,16 +94,16 @@ function Invoke-LostCase([string]$Id, [string]$LostProject, [string]$LostTag, [s
       if (-not $three) { return }
       $lostPid = [string]$recLost['pid']
       $keptPid = [string]$recKept['pid']
-      $lostHostField = if ($LostProject -ceq $boxProject) { $boxProject } else { $LostProject }
-      # The box's turn comes first, then agentspace's. The grace line is the keeper's, and carries host= for a host that is not the box.
+      # swimcoach's turn comes first, the registry's first host, then agentspace's. The grace line is the keeper's, and carries the
+      # host's host= field, swimcoach's included (D128).
       $lostFirst = $LostProject -ceq $boxProject
       $iLost = if ($lostFirst) { 0 } else { 1 }
       $iKept = if ($lostFirst) { 1 } else { 0 }
       Add-HostCheck (Test-HostLine $after[$iLost] 'lost' (Get-HostLeaseId $LostTag) (Get-HostAlias $LostProject $LostTag) $lostPid $LostProject) "The pass logs lost for the tracked holder on $LostProject, with its lease, alias and PID, ending in host=$LostProject" "Line: $($after[$iLost])"
       Add-HostCheck (Test-HostLine $after[$iKept] 'kept' (Get-HostLeaseId $KeptTag) (Get-HostAlias $KeptProject $KeptTag) $keptPid $KeptProject) "The same pass keeps the holder on $KeptProject, ending in host=$KeptProject" "Line: $($after[$iKept])"
-      $graceRx = $logTime + 'grace seconds=(\d+)' + $(if ($LostProject -ceq $boxProject) { '\z' } else { ' host=' + [regex]::Escape($LostProject) + '\z' })
+      $graceRx = $logTime + 'grace seconds=(\d+) host=' + [regex]::Escape($LostProject) + '\z'
       $g = if ($after[2] -cmatch $graceRx) { [int]$Matches[1] } else { -1 }
-      Add-HostCheck ($g -ge ($graceSeconds - 2) -and $g -le $graceSeconds) "The grace line says grace seconds=$graceSeconds less rounding$(if ($LostProject -cne $boxProject) { ', with host=' + $LostProject } else { ', with no host field, as for the box' })" "Line: $($after[2])"
+      Add-HostCheck ($g -ge ($graceSeconds - 2) -and $g -le $graceSeconds) "The grace line says grace seconds=$graceSeconds less rounding, with host=$LostProject" "Line: $($after[2])"
       Add-HostCheck (@($after[0..2] | Where-Object { $_ -cmatch ' started ' }).Count -eq 0) 'That pass starts no holder' "Lines: $($after[0..2] -join ' | ')"
       Add-HostCheck ((Test-Alive ([int]$recLost['pid']))) 'The process of the host whose record went is left running' 'It was stopped.'
       Add-HostCheck ((Test-Alive ([int]$recKept['pid'])) -and [IO.File]::ReadAllText($keptRecordPath) -ceq $keptRecordBefore) 'The other host''s holder is running and its record is unchanged' 'It was stopped or changed.'
@@ -115,10 +115,10 @@ function Invoke-LostCase([string]$Id, [string]$LostProject, [string]$LostTag, [s
 }
 
 try {
-  # H9. <p>'s stub exits at once, the box's stays alive: <p> backs off alone. keeper.md's H9 row: <p>'s fast failures, each either a
+  # H9. <p>'s stub exits at once, swimcoach's stays alive: <p> backs off alone. keeper.md's H9 row: <p>'s fast failures, each either a
   # failed ... host=<p> line or a started ... host=<p> line whose holder a later look finds gone (step 7 of The handshake: a holder that
   # exits a moment after the start's check is recorded; architect, 2026-11-21, for v0.07-T04), with backoff seconds=<n> host=<p> growing
-  # per <p>'s count, while the box's holder is kept in a pass every -IntervalSeconds; no box line waits on <p>'s backoff.
+  # per <p>'s count, while swimcoach's holder is kept in a pass every -IntervalSeconds; no swimcoach line waits on <p>'s backoff.
   if (Test-Selected 'H9') { Invoke-HostCase 'H9' 'keeper.md#fast-failures-and-backoff' {
     Write-Registry @((New-HostRecord $boxProject), (New-HostRecord $pProject))
     Write-Leases @((New-HostLease $boxProject 'b1' $farFuture), (New-HostLease $pProject 'c1' $farFuture))
@@ -131,7 +131,7 @@ try {
     $b = @(Get-HostBackoffs $log $pProject)
     Add-HostCheck $got 'The keeper logs three backoff lines for agentspace' "Backoff lines seen for agentspace: $($b.Count). The log ends: $(($log | Select-Object -Last 4) -join ' | ')"
     Add-HostCheck ($b.Count -ge 3 -and (($b[0..2]) -join ',') -ceq '2,4,8') "agentspace's backoff lines say seconds 2, 4, 8 (got $($b -join ','))"
-    Add-HostCheck (@($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }).Count -eq @($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=\d+ host=agentspace\z' }).Count) 'Every backoff and grace line is agentspace''s: none is the box''s' "Lines: $(@($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }) -join ' | ')"
+    Add-HostCheck (@($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }).Count -eq @($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=\d+ host=agentspace\z' }).Count) 'Every backoff and grace line is agentspace''s: none is swimcoach''s' "Lines: $(@($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }) -join ' | ')"
     # The stand-in exits at once, which a start meets in one of two ways that keeper.md's H9 row allows: the keeper's one look finds it gone (a failed line),
     # or it dies a moment after that look, is recorded, and is found gone by a later look (a started line; step 7 of The handshake). Each is one fast failure
     # on agentspace alone, and each is followed by that host's next backoff line, so the lines of agentspace's turns before each of the first three backoff
@@ -152,16 +152,16 @@ try {
     Add-HostCheck (@(Get-HolderProcesses | Where-Object { ([string]$_.CommandLine).Contains((Get-HostAlias $pProject 'c1')) }).Count -eq 0) 'No holder is left running on agentspace'
     $boxStarted = @($log | Where-Object { $_ -cmatch ' started ' -and $_ -cmatch ' host=swimcoach' })
     $recB = Read-HostRecord $boxProject
-    Add-HostCheck ($boxStarted.Count -eq 1 -and $null -ne $recB -and (Test-HostLine $boxStarted[0] 'started' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$recB['pid']) $boxProject)) 'The box''s holder is started once' "Box started lines: $($boxStarted.Count)."
-    Add-HostCheck ($null -ne $recB -and (Test-Alive ([int]$recB['pid']))) 'The box''s holder is still running' 'It is not.'
+    Add-HostCheck ($boxStarted.Count -eq 1 -and $null -ne $recB -and (Test-HostLine $boxStarted[0] 'started' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$recB['pid']) $boxProject)) 'swimcoach''s holder is started once' "swimcoach started lines: $($boxStarted.Count)."
+    Add-HostCheck ($null -ne $recB -and (Test-Alive ([int]$recB['pid']))) 'swimcoach''s holder is still running' 'It is not.'
     # Between the keeper's second and third backoff line for agentspace its hold-off is 4 seconds, and the keeper's interval is 1:
-    # the box's turn goes on in every pass.
+    # swimcoach's turn goes on in every pass.
     $bIdx = @(0..([Math]::Max($log.Count, 1) - 1) | Where-Object { $_ -lt $log.Count -and $log[$_] -cmatch ' backoff seconds=\d+ host=agentspace\z' })
     $between = if ($bIdx.Count -ge 3 -and $null -ne $recB) { @($log[($bIdx[1] + 1)..($bIdx[2] - 1)] | Where-Object { Test-HostLine $_ 'kept' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$recB['pid']) $boxProject }) } else { @() }
-    Add-HostCheck ($between.Count -ge 2) 'The box''s kept lines go on every interval while agentspace waits out its backoff: at least 2 between its second and third backoff line' "Kept lines between them: $($between.Count)."
+    Add-HostCheck ($between.Count -ge 2) 'swimcoach''s kept lines go on every interval while agentspace waits out its backoff: at least 2 between its second and third backoff line' "Kept lines between them: $($between.Count)."
   } }
 
-  # H10. <p>'s holder is stopped while the box's lease stays ready: <p> waits out a grace alone.
+  # H10. <p>'s holder is stopped while swimcoach's lease stays ready: <p> waits out a grace alone.
   if (Test-Selected 'H10') { Invoke-HostCase 'H10' 'keeper.md#the-keepers-wait' {
     Write-Registry @((New-HostRecord $boxProject), (New-HostRecord $pProject))
     Write-Leases @((New-HostLease $boxProject 'b1' $farFuture), (New-HostLease $pProject 'c1' $farFuture))
@@ -181,7 +181,7 @@ try {
     Add-HostCheck ($iStop -ge 0 -and $null -ne $recP -and (Test-HostLine $log[$iStop] 'stopped' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recP['pid']) $pProject)) 'The pass that finds the lease released logs stopped for agentspace, ending in host=agentspace' "Log: $(($log | Select-Object -Last 6) -join ' | ')"
     $g = @(Get-HostGraces $log $pProject)
     Add-HostCheck ($g.Count -ge 1 -and $g[0] -ge ($graceSeconds - 2) -and $g[0] -le $graceSeconds) "The keeper logs grace seconds=$graceSeconds less rounding, with host=agentspace" "Grace lines for agentspace: $($g -join ',')"
-    Add-HostCheck (@(Get-HostGraces $log '').Count -eq 0 -and @(Get-HostBackoffs $log '').Count -eq 0) 'The box has no grace or backoff line' 'A box line was logged.'
+    Add-HostCheck (@(Get-HostGraces $log $boxProject).Count -eq 0 -and @(Get-HostBackoffs $log $boxProject).Count -eq 0 -and @(Get-HostGraces $log '').Count -eq 0 -and @(Get-HostBackoffs $log '').Count -eq 0) 'swimcoach has no grace or backoff line, and no hold-off line lacks a host' 'Such a line was logged.'
     Add-HostCheck $restarted 'agentspace gets a new holder through its other ready lease' "Started lines for agentspace: $(@($log | Where-Object { $_ -cmatch ' started ' -and $_ -cmatch ' host=agentspace\z' }).Count)."
     if ($restarted) {
       $iGrace = Get-FirstLineIndex $log ' grace seconds=\d+ host=agentspace\z'
@@ -190,23 +190,23 @@ try {
       Add-HostCheck ($gap -ge ($graceSeconds - 2)) "No holder starts on agentspace until its grace has run: the start is at least $graceSeconds seconds, less rounding, after the grace line" "The start came $gap seconds after the grace line."
       # keeper.md, The keeper's wait: the start comes at the first pass after the grace. The bound is the grace,
       # plus one -IntervalSeconds for the pass that falls just short of the grace's end, plus a slack of 10 seconds:
-      # 2 for the log's whole-second times (one rounding at each of the two lines), and the rest for the box's turn
+      # 2 for the log's whole-second times (one rounding at each of the two lines), and the rest for swimcoach's turn
       # and the start's own handshake, which come before the started line in a pass, and a loaded machine.
       $slackSeconds = 10
       Add-HostCheck ($gap -le ($graceSeconds + $intervalSeconds + $slackSeconds)) "agentspace's holder is restarted at the first pass after its grace: no later than the grace, one interval and $slackSeconds seconds of slack after the grace line" "The start came $gap seconds after the grace line, later than $($graceSeconds + $intervalSeconds + $slackSeconds)."
       Add-HostCheck (Test-HostLine $log[$startIdx] 'started' (Get-HostLeaseId 'c2') (Get-HostAlias $pProject 'c2') ([string](Read-HostRecord $pProject)['pid']) $pProject) 'The new holder goes through the other ready lease' "Line: $($log[$startIdx])"
       $keptBetween = @($log[($iStop + 1)..($startIdx - 1)] | Where-Object { $_ -cmatch ' kept ' -and $_ -cmatch ' host=swimcoach\z' })
-      Add-HostCheck ($keptBetween.Count -ge 4) 'The box''s kept lines go on, every interval, while agentspace waits: at least 4 before agentspace''s start' "Box kept lines between the stop and the start: $($keptBetween.Count)."
+      Add-HostCheck ($keptBetween.Count -ge 4) 'swimcoach''s kept lines go on, every interval, while agentspace waits: at least 4 before agentspace''s start' "swimcoach kept lines between the stop and the start: $($keptBetween.Count)."
     }
-    Add-HostCheck (@($log | Where-Object { $_ -cmatch ' started ' -and $_ -cmatch ' host=swimcoach' }).Count -eq 1) 'The box''s holder is started once and never again' 'It was started again.'
+    Add-HostCheck (@($log | Where-Object { $_ -cmatch ' started ' -and $_ -cmatch ' host=swimcoach' }).Count -eq 1) 'swimcoach''s holder is started once and never again' 'It was started again.'
   } }
 
   # H11. One host's record is removed between a keeper's look and its pass: lost for that host, the other's holder kept in the same pass.
   if (Test-Selected 'H11a') { Invoke-LostCase 'H11a' $pProject 'c1' $boxProject 'b1' }
   if (Test-Selected 'H11b') { Invoke-LostCase 'H11b' $boxProject 'b1' $pProject 'c1' }
 
-  # H15. Upgrade: v0.06's holder, recorded in v0.06's form, with the registry that holds the box's legacy record (stack
-  # agentbox, which only a registry written before v1.0-T04 holds), is adopted by a keeper's first pass.
+  # H15. Upgrade: a holder recorded in v0.06's form, in swimcoach's host's record (D128), is adopted by a keeper's
+  # first pass.
   if (Test-Selected 'H15') { Invoke-HostCase 'H15' 'keeper.md#stopping-and-starting-the-keeper' {
     Write-Registry @((New-HostRecord $boxProject))
     Write-Leases @((New-HostLease $boxProject 'b1' $farFuture))
@@ -224,33 +224,34 @@ try {
       $afterFirst = [IO.File]::ReadAllText($recordPath)
       # The keeper adopted the holder, so its end is a tracked holder's end, which the keeper's next look meets with the release grace.
       Stop-OwnTree -Roots $h.Process
-      $graced = Wait-Until { @(Get-HostGraces (Read-LogLines) '').Count -ge 1 } 60 $proc
+      $graced = Wait-Until { @(Get-HostGraces (Read-LogLines) $boxProject).Count -ge 1 } 60 $proc
     } finally { if ($proc) { Stop-Watch $proc }; $smp.Stop() }
     $log = Read-LogLines
     Add-HostCheck $kept 'The keeper''s first pass keeps the holder' "Log: $($log -join ' | ')"
-    Add-HostCheck ($firstLog.Count -ge 1 -and (Test-HostLine $firstLog[0] 'kept' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$h.Pid) $boxProject)) 'Its first line is kept ... host=swimcoach, naming the holder v0.06 started' "Line: $(if ($firstLog.Count) { $firstLog[0] } else { 'none' })"
+    Add-HostCheck ($firstLog.Count -ge 1 -and (Test-HostLine $firstLog[0] 'kept' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$h.Pid) $boxProject)) 'Its first line is kept ... host=swimcoach, naming the holder the keeper did not start' "Line: $(if ($firstLog.Count) { $firstLog[0] } else { 'none' })"
     Add-HostCheck (@($log | Where-Object { $_ -cmatch ' started ' }).Count -eq 0) 'No holder is started' "Log: $($log -join ' | ')"
     Add-HostCheck (@($smp.Tokens).Count -eq 0) 'No launch file appears: there is no new start' "Starts seen: $(@($smp.Tokens).Count)."
-    Add-HostCheck ($afterFirst -ceq $before) 'The record is unchanged' 'The keeper rewrote board-holder.json.'
-    Add-HostCheck ((Get-OtherRecordNames).Count -eq 0 -and @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder-ssh\.[a-z0-9-]+\.log' }).Count -eq 0) 'No other host''s record or log appears' "Found: $((Get-OtherRecordNames) -join ', ')"
-    $g = @(Get-HostGraces $log '')
-    Add-HostCheck ($graced -and $g[0] -ge ($graceSeconds - 2) -and $g[0] -le $graceSeconds) "The keeper tracks the adopted holder: when it ends, the keeper's next line is the release grace, grace seconds=$graceSeconds less rounding, with no host field" "Grace lines: $($g -join ','). The log ends: $(($log | Select-Object -Last 3) -join ' | ')"
+    Add-HostCheck ($afterFirst -ceq $before) 'The record is unchanged' 'The keeper rewrote board-holder.swimcoach.json.'
+    $others = @(Get-OtherRecordNames | Where-Object { $_ -cne "board-holder.$boxProject.json" })
+    Add-HostCheck ($others.Count -eq 0 -and @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder-ssh\.[a-z0-9-]+\.log' -and $_ -cnotlike "board-holder-ssh.$boxProject.log*" }).Count -eq 0) 'No other host''s record or log appears' "Found: $($others -join ', ')"
+    $g = @(Get-HostGraces $log $boxProject)
+    Add-HostCheck ($graced -and $g[0] -ge ($graceSeconds - 2) -and $g[0] -le $graceSeconds) "The keeper tracks the adopted holder: when it ends, the keeper's next line is the release grace, grace seconds=$graceSeconds less rounding, with host=swimcoach (D128)" "Grace lines: $($g -join ','). The log ends: $(($log | Select-Object -Last 3) -join ' | ')"
     Add-HostCheck (@($log | Where-Object { $_ -cmatch ' started ' }).Count -eq 0) 'No holder is started before the grace has run' "Log: $($log -join ' | ')"
   } }
 
-  # H17. With the box and <p> both ready and nothing to do, a pass logs the box's idle line alone.
+  # H17. With swimcoach and <p> both ready and nothing to do, no host is in a pass, so no pass logs a line (D128).
   if (Test-Selected 'H17') { Invoke-HostCase 'H17' 'keeper.md#idle' {
     Write-Registry @((New-HostRecord $boxProject), (New-HostRecord $pProject))
     Write-Leases @()
     $code = Invoke-Keeper $now
     Add-HostCheck ($code -eq 0) 'The one-pass run exits 0' "The exit code was $code."
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 1 -and (Test-IdleLine $log[0])) 'The one-pass run logs exactly one line, the box''s idle lease=- alias=- pid=-, with no host field' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 0) 'The one-pass run logs no line: no host is in the pass (D128)' "Log: $($log -join ' | ')"
     $proc = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '3') $stub
     $wcode = Wait-Watch $proc 120
     Add-HostCheck ($wcode -eq 0) 'The keeper ends after 3 passes with exit 0' "The exit code was $wcode."
     $log = Read-LogLines
-    Add-HostCheck ($log.Count -eq 4 -and @($log | Where-Object { Test-IdleLine $_ }).Count -eq 4) 'Each of the keeper''s 3 passes logs exactly the box''s idle line: no host field, no grace or backoff line, and no line for agentspace' "Log: $($log -join ' | ')"
+    Add-HostCheck ($log.Count -eq 0) 'None of the keeper''s 3 passes logs a line: no idle line, no grace or backoff line, and no line for agentspace or swimcoach (D128)' "Log: $($log -join ' | ')"
     Add-HostCheck ((Get-OtherRecordNames).Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')) -and @(Get-StateNames | Where-Object { $_ -like 'board-holder-ssh*' }).Count -eq 0) 'No record and no holder log is written for any host' "State folder: $((Get-StateNames) -join ', ')"
   } }
 } finally {

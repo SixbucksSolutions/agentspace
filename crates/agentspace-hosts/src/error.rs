@@ -26,9 +26,6 @@ pub enum Invalid {
     /// with `<p>` other than a `linux/arm64` record's project, or for a record of another platform,
     /// anything but `agentspace-<os>-<arch>-host-<project>` of its own.
     StackOfAnotherProject,
-    /// The registry holds a record whose stack is `agentbox` whose project is not `swimcoach` or
-    /// whose platform is not `linux/arm64` (docs/state.md, rule 3; D128).
-    BoxRecord,
     /// Two approvals of one entry of the project list name one `platform` (pin P4 of v0.12-T01).
     /// A reader treats the file as one that fails its schema.
     RepeatedPlatform,
@@ -50,9 +47,6 @@ impl fmt::Display for Invalid {
             Invalid::RepeatedProject => "two records share a project and a platform",
             Invalid::StackOfAnotherProject => {
                 "a stack names a project or a platform other than its record's"
-            }
-            Invalid::BoxRecord => {
-                "a record with the stack agentbox is not swimcoach's linux/arm64 host"
             }
             Invalid::RepeatedPlatform => "two approvals of one entry share a platform",
             Invalid::TimeNamesNoInstant => "a time names no real instant",

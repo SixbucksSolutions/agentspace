@@ -23,7 +23,15 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-const IDLE_TAIL: &str = " idle lease=- alias=- pid=-\n";
+/// The end of each pass's line in a case that reads one line per pass: a lease state that is not
+/// JSON gives every pass its own `failed` line, since a pass with no host logs none (D128).
+const PASS_TAIL: &str = " failed lease=- alias=- pid=- reason=Lease state could not be read: the state file is not valid\n";
+
+/// Writes a lease state that is not JSON, so every pass logs its `failed` line ([`PASS_TAIL`]).
+fn every_pass_logs_a_line(b: &Bin) {
+    std::fs::create_dir_all(&b.state).unwrap();
+    std::fs::write(b.state.join("leases.json"), b"not json\n").unwrap();
+}
 
 /// `-Watch -SshExe <the stub>` and `extra`.
 fn keeper(b: &Bin, extra: &[&str]) -> BinRan {
@@ -37,9 +45,9 @@ fn lines_of(text: &str) -> Vec<String> {
     text.split_inclusive('\n').map(str::to_string).collect()
 }
 
-fn idle_count(text: &str) -> usize {
+fn pass_count(text: &str) -> usize {
     text.split_inclusive('\n')
-        .filter(|l| l.ends_with(IDLE_TAIL))
+        .filter(|l| l.ends_with(PASS_TAIL))
         .count()
 }
 
@@ -83,11 +91,12 @@ fn unix_seconds() -> i64 {
 // ---- G1: the first iteration ----
 
 /// G1. The first iteration of a keeper starts the guard before its first pass: one `guard started`
-/// line with no `host=`, before the pass's `idle` line; the stand-in ran once, with exactly the
+/// line with no `host=`, before the pass's line; the stand-in ran once, with exactly the
 /// one argument `guard`, in the working folder `<home>`; exit 0. The line is also on stdout.
 #[test]
 fn the_first_iteration_starts_the_guard_before_the_first_pass() {
     let b = Bin::new();
+    every_pass_logs_a_line(&b);
     let r = keeper(&b, &["-MaxPasses", "1"]);
     assert_eq!(r.status, Some(0), "{}", r.stderr);
     assert_eq!(r.stderr, "");
@@ -95,7 +104,7 @@ fn the_first_iteration_starts_the_guard_before_the_first_pass() {
     assert_eq!(lines.len(), 2, "A guard line and the pass's: {lines:?}");
     let time = guard_started_time(&lines[0]);
     assert!(
-        lines[1].ends_with(IDLE_TAIL),
+        lines[1].ends_with(PASS_TAIL),
         "The second line is the pass's: {:?}",
         lines[1]
     );
@@ -154,10 +163,11 @@ fn the_started_line_names_the_process_by_its_decimal_pid() {
 #[test]
 fn a_keeper_starts_one_guard_in_five_passes_a_second_apart() {
     let b = Bin::new();
+    every_pass_logs_a_line(&b);
     let r = keeper(&b, &["-IntervalSeconds", "1", "-MaxPasses", "5"]);
     assert_eq!(r.status, Some(0), "{}", r.stderr);
     assert_eq!(guard_lines(&r.stdout).len(), 1, "{}", r.stdout);
-    assert_eq!(idle_count(&r.stdout), 5);
+    assert_eq!(pass_count(&r.stdout), 5);
     wait_for_runs(&b.standin_dir(), 1);
     settle_runs(&b.standin_dir(), 1);
 }
@@ -167,6 +177,7 @@ fn a_keeper_starts_one_guard_in_five_passes_a_second_apart() {
 #[test]
 fn a_short_guard_interval_starts_the_guard_again_no_sooner_than_it_says() {
     let b = Bin::new();
+    every_pass_logs_a_line(&b);
     let r = keeper(
         &b,
         &[
@@ -191,7 +202,7 @@ fn a_short_guard_interval_starts_the_guard_again_no_sooner_than_it_says() {
             "Two starts closer than 3 seconds: {times:?}"
         );
     }
-    assert_eq!(idle_count(&r.stdout), 11, "Every pass logged its line");
+    assert_eq!(pass_count(&r.stdout), 11, "Every pass logged its line");
     wait_for_runs(&b.standin_dir(), starts.len());
     settle_runs(&b.standin_dir(), starts.len());
 }
@@ -204,6 +215,7 @@ fn a_short_guard_interval_starts_the_guard_again_no_sooner_than_it_says() {
 #[test]
 fn a_held_guard_lock_delays_the_start_until_it_is_free() {
     let b = Bin::new();
+    every_pass_logs_a_line(&b);
     let lock = hold_sharing_nothing(&lock_path(&b));
     // The lock is closed once the keeper's log shows two passes, so that the passes are seen to go
     // on while it is held, however slowly the program starts.
@@ -212,7 +224,7 @@ fn a_held_guard_lock_delays_the_start_until_it_is_free() {
         let deadline = Instant::now() + Duration::from_secs(40);
         loop {
             let seen = std::fs::read_to_string(&log).unwrap_or_default();
-            if idle_count(&seen) >= 2 || Instant::now() > deadline {
+            if pass_count(&seen) >= 2 || Instant::now() > deadline {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -249,7 +261,7 @@ fn a_held_guard_lock_delays_the_start_until_it_is_free() {
         1,
         "One start, never one per pass"
     );
-    assert_eq!(idle_count(&r.stdout), 6, "The passes went on");
+    assert_eq!(pass_count(&r.stdout), 6, "The passes went on");
     wait_for_runs(&b.standin_dir(), 1);
     settle_runs(&b.standin_dir(), 1);
 }
@@ -261,6 +273,7 @@ fn a_held_guard_lock_delays_the_start_until_it_is_free() {
 #[test]
 fn a_lock_that_cannot_be_opened_fails_the_attempt_once_per_interval() {
     let b = Bin::new();
+    every_pass_logs_a_line(&b);
     std::fs::create_dir_all(lock_path(&b)).unwrap();
     let r = keeper(
         &b,
@@ -298,14 +311,14 @@ fn a_lock_that_cannot_be_opened_fails_the_attempt_once_per_interval() {
         .collect();
     assert!(times[1] - times[0] >= 5, "Closer than 5 seconds: {times:?}");
     assert_eq!(
-        idle_count(&r.stdout),
+        pass_count(&r.stdout),
         7,
         "Every pass's line is as without it"
     );
     assert_eq!(
         lines_of(&r.stdout)
             .iter()
-            .filter(|l| !is_guard_line(l) && !l.ends_with(IDLE_TAIL))
+            .filter(|l| !is_guard_line(l) && !l.ends_with(PASS_TAIL))
             .count(),
         0,
         "No other line"
@@ -377,6 +390,7 @@ fn a_free_lock_is_closed_before_the_guard_starts_and_never_written() {
 #[test]
 fn a_guard_program_that_does_not_exist_fails_the_attempt_and_the_keeper_goes_on() {
     let mut b = Bin::new();
+    every_pass_logs_a_line(&b);
     let missing = b.full(&["home", "no-such-guard.cmd"]);
     b.set("AGENTSPACE_GUARD_CMD", &missing);
     let r = keeper(&b, &["-IntervalSeconds", "1", "-MaxPasses", "3"]);
@@ -392,7 +406,7 @@ fn a_guard_program_that_does_not_exist_fails_the_attempt_and_the_keeper_goes_on(
         !fails[0].contains(&*b.home.to_string_lossy()),
         "The line names a path"
     );
-    assert_eq!(idle_count(&r.stdout), 3, "Every pass logged its line");
+    assert_eq!(pass_count(&r.stdout), 3, "Every pass logged its line");
     assert_eq!(lines_of(&r.stdout).len(), 4, "No other line: {}", r.stdout);
 }
 
@@ -534,6 +548,7 @@ fn a_variable_the_keeper_does_not_have_is_not_in_the_guards_environment() {
 #[test]
 fn the_guard_outlives_its_keeper_and_holds_none_of_its_handles() {
     let b = Bin::new();
+    every_pass_logs_a_line(&b);
     let dir = b.standin_dir();
     let staying = StayingGuard::new(&dir);
     let started = Instant::now();
@@ -569,7 +584,7 @@ fn the_guard_outlives_its_keeper_and_holds_none_of_its_handles() {
         second.stdout
     );
     assert_eq!(
-        idle_count(&second.stdout),
+        pass_count(&second.stdout),
         1,
         "The second keeper ran a pass"
     );
@@ -584,12 +599,13 @@ fn the_guard_outlives_its_keeper_and_holds_none_of_its_handles() {
 #[test]
 fn a_one_pass_run_starts_no_guard() {
     let b = Bin::new();
+    b.stale_record();
     let ssh = b.ssh.to_string_lossy().into_owned();
     let r = b.run(&["-SshExe", &ssh, "-Now", "2026-11-19T12:00:00Z"]);
     assert_eq!(r.status, Some(0), "{}", r.stderr);
     assert_eq!(
         r.stdout,
-        "2026-11-19T12:00:00Z idle lease=- alias=- pid=-\n"
+        "2026-11-19T12:00:00Z idle lease=- alias=- pid=- host=swimcoach\n"
     );
     settle_runs(&b.standin_dir(), 0);
     assert!(

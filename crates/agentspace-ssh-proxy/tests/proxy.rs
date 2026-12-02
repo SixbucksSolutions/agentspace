@@ -117,8 +117,9 @@ impl Sandbox {
         self.state_dir().join("hosts").join(project)
     }
 
+    /// swimcoach's host's push stamp, which the case of no argument named before D128.
     fn box_stamp_path(&self) -> PathBuf {
-        self.state_dir().join("localswim-pushed.json")
+        self.host_stamp_path("swimcoach")
     }
 
     fn host_stamp_path(&self, project: &str) -> PathBuf {
@@ -192,7 +193,7 @@ impl Default for Aws {
     }
 }
 
-const ERR_TEXT: &str = "An error occurred (AccessDenied) when calling the DescribeInstances operation: User is not authorized in us-east-2 for EC2 Session Manager CloudFormation agentbox i-1234567890abcdef0";
+const ERR_TEXT: &str = "An error occurred (AccessDenied) when calling the DescribeInstances operation: User is not authorized in us-east-2 for EC2 Session Manager CloudFormation agentspace-host-swimcoach i-1234567890abcdef0";
 
 fn fail(service: &'static str, op: &'static str, code: i32, stderr: &'static str) -> Option<Fail> {
     Some(Fail {
@@ -393,8 +394,7 @@ enum Cache {
     Valid(&'static str),
     /// These raw bytes as the registry file.
     Raw(Vec<u8>),
-    /// A registry whose legacy box record (stack `agentbox`) holds no instance ID, so the box's
-    /// stack is read for it.
+    /// A registry whose swimcoach record holds no instance ID, so its stack is read for it.
     Missing,
     /// A state folder with no registry file, which reads as no records (D128).
     NoFile,
@@ -408,14 +408,14 @@ enum Cache {
 // The host registry and the lease state file, as a test writes them (state.md)
 // ---------------------------------------------------------------------------------------------
 
-/// A project that is not the box's, and the instance IDs that tell the hosts apart. None matches
+/// Projects other than swimcoach, and the instance IDs that tell the hosts apart. None matches
 /// the pattern of a real one.
 const PROJ_A: &str = "orchard";
 const PROJ_B: &str = "quarry";
 const ID_C: &str = "i-abcdef12345678901";
 const ID_D: &str = "i-1111111122222222a";
 
-/// One host record that is not the box's: its project, its state, and its instance ID if known.
+/// One host record: its project, its state, and its instance ID if known.
 #[derive(Clone, Copy)]
 struct HostRec {
     project: &'static str,
@@ -431,12 +431,13 @@ fn host(project: &'static str, state: &'static str, id: Option<&'static str>) ->
     }
 }
 
-/// The registry as agentspace writes it: compact JSON, the legacy record of the box first (stack
-/// `agentbox`, which only a registry written before v1.0-T04 holds, D128), each record's members in
-/// the order project, stack, state, instance_id, then one line feed (state.md).
+/// The registry as agentspace writes it: compact JSON, swimcoach's record first, each record's
+/// members in the order project, stack, state, instance_id, then one line feed (state.md).
 fn registry(others: &[HostRec], box_id: Option<&str>) -> String {
     let mut s = String::from("{\"version\":0,\"hosts\":[");
-    s.push_str("{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"");
+    s.push_str(
+        "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"",
+    );
     if let Some(id) = box_id {
         s.push_str(&format!(",\"instance_id\":\"{id}\""));
     }
@@ -529,6 +530,8 @@ type Setup = Box<dyn FnOnce(&Sandbox)>;
 struct Case {
     name: String,
     args: Vec<OsString>,
+    /// The case runs with no argument at all, which reaches no host (D128).
+    no_argument: bool,
     aws: Aws,
     cache: Cache,
     env: Vec<(String, String)>,
@@ -547,6 +550,7 @@ impl Case {
         Case {
             name: name.to_string(),
             args: Vec::new(),
+            no_argument: false,
             aws: Aws::default(),
             cache: Cache::Valid(ID_A),
             env: Vec::new(),
@@ -652,6 +656,10 @@ fn run(mut c: Case) -> Out {
     });
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentspace-ssh-proxy"));
+    // A case of no argument reaches swimcoach's host by its operator alias (D128).
+    if c.args.is_empty() && !c.no_argument {
+        c.args = vec![OsString::from("agentspace-host.swimcoach")];
+    }
     cmd.args(&c.args)
         .env_clear()
         .current_dir(&sb.work)
@@ -897,7 +905,7 @@ fn backend_hits(sb: &Sandbox, text: &str) -> Vec<&'static str> {
         ("session manager", "Session Manager"),
         ("sessionmanager", "Session Manager plugin"),
         ("cloudformation", "CloudFormation"),
-        ("agentbox", "the stack's name"),
+        ("agentspace-host-", "the stack's name"),
         ("m9g", "a machine type"),
         ("ubuntu", "the host's operating system"),
         ("patch", "the patch tool"),
@@ -1703,7 +1711,7 @@ fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
     let mut raw = vec![0xEF, 0xBB, 0xBF];
     raw.extend_from_slice(
         format!(
-            "  \r\n {{ \"version\" : 0 ,\r\n \"hosts\" : [ {{ \"state\":\"ready\", \"stack\":\"agentbox\", \"project\":\"swimcoach\", \"instance_id\" : \"{ID_B}\" }} ] }}\r\n\r\n"
+            "  \r\n {{ \"version\" : 0 ,\r\n \"hosts\" : [ {{ \"state\":\"ready\", \"stack\":\"agentspace-host-swimcoach\", \"project\":\"swimcoach\", \"instance_id\" : \"{ID_B}\" }} ] }}\r\n\r\n"
         )
         .as_bytes(),
     );
@@ -1716,7 +1724,8 @@ fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
 /// Registries that are not valid (state.md, The host registry). A reader never reads one as
 /// missing and never repairs it, so each fails the connection and changes nothing.
 fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
-    let box_rec = "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}";
+    let box_rec =
+        "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}";
     let wrap = |records: &str| format!("{{\"version\":0,\"hosts\":[{records}]}}").into_bytes();
     vec![
         ("empty", Vec::new()),
@@ -1731,41 +1740,43 @@ fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
         (
             "record-extra",
             wrap(
-                "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"extra\":1}",
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"extra\":1}",
             ),
         ),
         (
             "null-id",
             wrap(
-                "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":null}",
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":null}",
             ),
         ),
         (
             "short-id",
             wrap(
-                "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"i-123\"}",
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"i-123\"}",
             ),
         ),
         (
             "upper-id",
             wrap(
-                "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"I-1234567890ABCDEF0\"}",
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"I-1234567890ABCDEF0\"}",
             ),
         ),
         (
             "newline-id",
             wrap(&format!(
-                "{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID_A}\\n\"}}"
+                "{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID_A}\\n\"}}"
             )),
         ),
         (
             "bad-state",
-            wrap("{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"stopped\"}"),
+            wrap(
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"stopped\"}",
+            ),
         ),
         (
             "duplicate-member",
             wrap(
-                "{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"state\":\"ready\"}",
+                "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"state\":\"ready\"}",
             ),
         ),
         (
@@ -1777,13 +1788,15 @@ fn invalid_registries() -> Vec<(&'static str, Vec<u8>)> {
         (
             "box-record-on-another-platform",
             wrap(
-                "{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"agentbox\",\"state\":\"ready\"}",
+                "{\"project\":\"swimcoach\",\"platform\":\"windows/amd64\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}",
             ),
         ),
         ("two-box-records", wrap(&format!("{box_rec},{box_rec}"))),
         (
             "box-for-another-project",
-            wrap("{\"project\":\"other\",\"stack\":\"agentbox\",\"state\":\"ready\"}"),
+            wrap(
+                "{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}",
+            ),
         ),
         (
             "stack-for-another-project",
@@ -1862,15 +1875,16 @@ fn a_registry_that_is_not_valid_fails_the_connection_and_is_never_repaired() {
     }
 }
 
-/// The line for a ProxyCommand with no argument and no legacy record of the box (D128).
+/// The line for a ProxyCommand with no argument (D128).
 const NO_ARGUMENT: &str = "agentspace: No host or lease alias was given; no connection was opened.";
 
 #[test]
 fn with_a_missing_registry_no_argument_is_refused_and_nothing_is_made() {
-    // R3 and R9a: a missing hosts.json reads as no records, so there is no legacy record of the
-    // box for a ProxyCommand with no argument to reach (D128).
+    // R3 and R9a: no argument reaches no host, with a missing hosts.json too (D128).
     for (i, cache) in [Cache::NoFile, Cache::NoDir].into_iter().enumerate() {
-        let o = run(Case::new(&format!("registry-missing-{i}")).cache(cache));
+        let mut c = Case::new(&format!("registry-missing-{i}")).cache(cache);
+        c.no_argument = true;
+        let o = run(c);
         assert_refused(&o, NO_ARGUMENT);
         assert!(
             !o.sb.hosts_path().exists(),
@@ -1890,7 +1904,9 @@ fn with_no_legacy_record_no_argument_is_refused_whatever_the_other_hosts() {
     .into_iter()
     .enumerate()
     {
-        let o = run(Case::seeded(&format!("noarg-nolegacy-{i}"), reg, None));
+        let mut c = Case::seeded(&format!("noarg-nolegacy-{i}"), reg, None);
+        c.no_argument = true;
+        let o = run(c);
         assert_refused(&o, NO_ARGUMENT);
     }
 }
@@ -1917,8 +1933,12 @@ fn swimcoachs_ordinary_host_is_reached_by_its_own_host_alias_and_by_its_lease_al
 
 #[test]
 fn swimcoachs_ordinary_hosts_missing_instance_id_is_read_from_its_own_stack() {
-    // R4: the stack read is agentspace-host-swimcoach, never agentbox (D128).
-    let reg = registry_ordinary(&[host("swimcoach", "ready", None)]);
+    // R4: the stack read is agentspace-host-swimcoach (D128), never another host's, and another
+    // host's record beside it, with its own instance ID, is left as it was.
+    let reg = registry_ordinary(&[
+        host("swimcoach", "ready", None),
+        host(PROJ_A, "ready", Some(ID_C)),
+    ]);
     let o = run(
         Case::seeded("swimcoach-id-from-stack", reg, None).args(&["agentspace-host.swimcoach"])
     );
@@ -1932,7 +1952,12 @@ fn swimcoachs_ordinary_hosts_missing_instance_id_is_read_from_its_own_stack() {
     assert_eq!(o.target().as_deref(), Some(ID_B));
     assert_eq!(
         fs::read(o.sb.hosts_path()).unwrap(),
-        registry_ordinary(&[host("swimcoach", "ready", Some(ID_B))]).into_bytes()
+        registry_ordinary(&[
+            host("swimcoach", "ready", Some(ID_B)),
+            host(PROJ_A, "ready", Some(ID_C)),
+        ])
+        .into_bytes(),
+        "only swimcoach's record gains an ID"
     );
 }
 
@@ -2012,10 +2037,10 @@ fn a_registry_that_cannot_be_opened_is_the_could_not_reach_line_with_no_path() {
 #[test]
 fn a_hosts_missing_instance_id_is_read_from_its_stack_and_written_into_its_record_alone() {
     let before = format!(
-        "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}},{{\"project\":\"{PROJ_A}\",\"stack\":\"agentspace-host-{PROJ_A}\",\"state\":\"ready\"}},{{\"project\":\"{PROJ_B}\",\"stack\":\"agentspace-host-{PROJ_B}\",\"state\":\"creating\",\"last_attempt_at\":\"2026-01-01T00:00:00Z\"}}]}}\n"
+        "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}},{{\"project\":\"{PROJ_A}\",\"stack\":\"agentspace-host-{PROJ_A}\",\"state\":\"ready\"}},{{\"project\":\"{PROJ_B}\",\"stack\":\"agentspace-host-{PROJ_B}\",\"state\":\"creating\",\"last_attempt_at\":\"2026-01-01T00:00:00Z\"}}]}}\n"
     );
     let after = format!(
-        "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}},{{\"project\":\"{PROJ_A}\",\"stack\":\"agentspace-host-{PROJ_A}\",\"state\":\"ready\",\"instance_id\":\"{ID_B}\"}},{{\"project\":\"{PROJ_B}\",\"stack\":\"agentspace-host-{PROJ_B}\",\"state\":\"creating\",\"last_attempt_at\":\"2026-01-01T00:00:00Z\"}}]}}\n"
+        "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}},{{\"project\":\"{PROJ_A}\",\"stack\":\"agentspace-host-{PROJ_A}\",\"state\":\"ready\",\"instance_id\":\"{ID_B}\"}},{{\"project\":\"{PROJ_B}\",\"stack\":\"agentspace-host-{PROJ_B}\",\"state\":\"creating\",\"last_attempt_at\":\"2026-01-01T00:00:00Z\"}}]}}\n"
     );
     let o = run(Case::seeded("host-id-from-stack", before, None)
         .args(&[&format!("agentspace-host.{PROJ_A}")]));
@@ -2087,7 +2112,6 @@ fn assert_names_no_host(o: &Out) {
         PROJ_B,
         "swimcoach",
         "agentspace-host",
-        "agentbox",
         ID_A,
         ID_B,
         ID_C,
@@ -2527,33 +2551,19 @@ impl Case {
 }
 
 #[test]
-fn no_argument_reaches_the_legacy_box_whatever_the_leases_and_agentspace_is_no_lease_alias() {
-    // R9a: Terry's `agentspace` entry passes no argument and reaches the legacy record while one
-    // exists (D128). The argument `agentspace` is a lease alias like any other and no lease has it.
+fn no_argument_reaches_no_host_whatever_the_leases_and_agentspace_is_no_lease_alias() {
+    // R9a: no argument reaches no host, whatever the registry and the leases hold (D128). The
+    // argument `agentspace` is a lease alias like any other and no lease has it.
     let leases = lease_file(&[ready_lease(PROJ_A, "aaaaaaaa", LEASE_FUTURE)]);
-    let o = run(Case::seeded("box-noarg", two_hosts(), Some(leases.clone())));
-    assert_reached(&o, ID_A, &[ID_B, ID_C, ID_D]);
+    let mut c = Case::seeded("box-noarg", two_hosts(), Some(leases.clone()));
+    c.no_argument = true;
+    let o = run(c);
+    assert_refused(
+        &o,
+        "agentspace: No host or lease alias was given; no connection was opened.",
+    );
     let o = run(Case::seeded("box-agentspace", two_hosts(), Some(leases)).args(&["agentspace"]));
     assert_refused(&o, &no_lease_line("agentspace"));
-}
-
-#[test]
-fn the_boxs_missing_instance_id_is_read_from_the_box_stack_not_a_hosts() {
-    let reg = registry(&[host(PROJ_A, "ready", Some(ID_C))], None);
-    let o = run(Case::seeded("box-id-from-stack", reg, None));
-    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
-    assert_eq!(
-        o.calls().first().map(String::as_str),
-        Some(
-            "cloudformation describe-stacks --region us-east-2 --output json --stack-name agentbox"
-        )
-    );
-    assert_eq!(o.target().as_deref(), Some(ID_B));
-    assert_eq!(
-        fs::read(o.sb.hosts_path()).unwrap(),
-        registry(&[host(PROJ_A, "ready", Some(ID_C))], Some(ID_B)).into_bytes(),
-        "only the box's record gains an ID"
-    );
 }
 
 #[test]
@@ -2858,7 +2868,10 @@ fn ssh_calls(o: &Out) -> Vec<String> {
 
 #[test]
 fn the_push_runs_over_the_alias_and_warns_in_the_callers_words() {
-    for (i, (args, alias)) in [(vec![], "agentspace")].into_iter().enumerate() {
+    for (i, (args, alias)) in [(vec![], "agentspace-host.swimcoach")]
+        .into_iter()
+        .enumerate()
+    {
         let mut c = Case::new(&format!("push-{i}"))
             .args(&args)
             .env(POSIX_A, "1");
@@ -3127,7 +3140,7 @@ fn the_boxs_connection_reads_and_writes_the_boxs_stamp_alone() {
     assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
     assert_stderr_is(&o, &[READY]);
     assert_eq!(o.target().as_deref(), Some(ID_A));
-    assert_pushed_over(&o, "agentspace");
+    assert_pushed_over(&o, "agentspace-host.swimcoach");
     assert_stamp(&o, StampAt::TheBox, Some(stamp_file(ID_A)));
     assert_stamp(&o, StampAt::Host(PROJ_A), Some(stamp_file(ID_A)));
 

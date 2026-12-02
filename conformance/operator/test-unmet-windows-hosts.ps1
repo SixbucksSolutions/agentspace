@@ -220,10 +220,10 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
   Test-HostCase "${s22}: W22 status -Host <project> -Platform linux/arm64 prints no Platform line, the five lines of v0.11" @('status', '-Host', $project, '-Platform', 'linux/arm64') @{
     Exit = 0; Stderr = (Get-StatusLines $idA); Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA)) } -Setup $seedThree
   $soon = (Get-WnNow).AddHours(2)
-  Test-HostCase "${s22}: W22 status -All over the box and the project's three hosts prints Platform for the Windows and linux/amd64 hosts alone, each Host line naming its host name, each Leases count that platform's live leases alone, in the file's order" @('status', '-All') @{
+  Test-HostCase "${s22}: W22 status -All over swimcoach's host and the project's three hosts prints Platform for the Windows and linux/amd64 hosts alone, each Host line naming its host name, each Leases count that platform's live leases alone, in the file's order" @('status', '-All') @{
     Exit = 0
     Stderr = (Join-Lines @(
-        'Host      swimcoach (agentbox), ready'
+        'Host      swimcoach (agentspace-host-swimcoach), ready'
         (Get-StatusLines $script:IdBox).TrimEnd("`n")
         'Leases    1 live'
         "Host      $hostW ($stackW), ready"

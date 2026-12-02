@@ -323,7 +323,7 @@ fn step_1_a_ca_in_a_git_working_tree_fails_as_ca_fails_it() {
 // ---------------------------------------------------------------- Step 2: start and wait
 
 #[test]
-fn step_2_an_expired_sign_in_fails_with_the_sign_in_message_before_the_box_is_touched() {
+fn step_2_an_expired_sign_in_fails_with_the_sign_in_message_before_the_host_is_touched() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.rule(
@@ -350,7 +350,7 @@ fn step_2_an_expired_sign_in_fails_with_the_sign_in_message_before_the_box_is_to
 }
 
 #[test]
-fn step_2_an_instance_in_another_state_fails_without_touching_the_box() {
+fn step_2_an_instance_in_another_state_fails_without_touching_the_host() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.rule(

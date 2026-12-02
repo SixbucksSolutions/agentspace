@@ -30,9 +30,8 @@
 #      line last; every ssh and scp naming agentspace-host.<project>; one operator\<hex>\ folder for
 #      the deploy and the sync, named to the stand-ins and removed at the end; provision.lock held at
 #      every call and released at the end; -Quiet.
-#   2. `provision -Host swimcoach`: the box's own deploy, the alias `agentspace`, the record `ready`
-#      throughout, no sign-in line, no key, certificate or alias; and a project list that is not valid
-#      never failing it.
+#   2. The box's own `provision -Host swimcoach` cases ended with D128 (E1.0-T05-S01): swimcoach's host
+#      is a host like any other, and sections 3 and 4 cover a run for any host with a record.
 #   3. A run for a project with a record, whatever the project list holds: a `failed` record goes to
 #      `creating` and on to `ready`; a project list that is not valid does not stop it.
 #   4. The ready-host rule: a `ready` record only has `last_attempt_at` written at the run's start, is
@@ -57,12 +56,11 @@ $hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
 $stack = 'agentspace-host-agentspace'
 $alias = 'agentspace-host.agentspace'
 $signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
-$boxRecordText = '{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $script:HpBoxId + '"}'
 $startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
 
 # The record of the project at the registry snapshot of call $N.
 function Get-Rec($S, [int]$N) { Get-HpRecordFromText (Get-HpSnapshotText $S $N) 'agentspace' }
-function Get-BoxRec($S, [int]$N) { Get-HpRecordFromText (Get-HpSnapshotText $S $N) 'swimcoach' }
+function Get-SwRec($S, [int]$N) { Get-HpRecordFromText (Get-HpSnapshotText $S $N) 'swimcoach' }
 # The first call of a name, as the stand-in saw it.
 function Find-Call($Calls, [string]$Name) { @($Calls | Where-Object { (Get-HpCallName $_) -eq $Name }) | Select-Object -First 1 }
 # What a record holds, as one comparable text: the members in the table's order.
@@ -127,7 +125,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     if (-not $rec1.ContainsKey('last_attempt_at') -or -not (Test-HpTimeBetween $rec1['last_attempt_at'] $t0 $t1)) { $p.Add('last_attempt_at is missing, not in the UTC form, or not the time of the run''s start') }
     if (($rec1.Keys | Sort-Object) -join ',' -cne 'last_attempt_at,project,stack,state') { $p.Add('The record holds members other than project, stack, state and last_attempt_at') }
   }
-  if ((Get-HpSnapshotText $s $first['n']) -and (Get-BoxRec $s $first['n'])['instance_id'] -cne $script:HpBoxId) { $p.Add('The box''s record changed') }
+  if ((Get-HpSnapshotText $s $first['n']) -and (Get-SwRec $s $first['n'])['instance_id'] -cne $script:HpBoxId) { $p.Add('swimcoach''s record changed') }
   Write-HpProblems "${sec}: step 3 adds the record {project, stack agentspace-host-<project>, state creating} with last_attempt_at set to the run's start, before any call (step 3; D44, D55)" $p
   $la = if ($rec1) { $rec1['last_attempt_at'] } else { '' }
 
@@ -279,78 +277,6 @@ Invoke-HpInHome -Name "${sec}: -Quiet" -Body {
   if ($r.Stdout -cne "deploy-out`nbootstrap-out`n") { $p.Add('-Quiet changed what the steps pass through to stdout') }
   if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add('-Quiet changed the log''s lines') }
   Write-HpProblems "${sec}: -Quiet quiets every step, the sign-in line included, and changes neither the log nor what the programs pass through (Stdout, Stderr, Its log)" $p
-}
-
-# ---- 2. provision -Host swimcoach ---------------------------------------------------------------------
-Invoke-HpInHome -Name "${sec}: provision -Host swimcoach" -NeedsLocalswim -Body {
-  param($h, $s)
-  # The project list is not valid: it is read only for a project with no record, so it never fails the box's run.
-  Initialize-HpHome -H $h -ProjectsText 'this is not json {'
-  New-HpFakeLocalswim -H $h | Out-Null
-  $aws = @{
-    'cloudformation describe-stacks' = @((New-HpStack 'agentbox' 'UPDATE_COMPLETE' $script:HpBoxId))
-    'cloudformation deploy' = @((New-HpStep "deploy-out`n"))
-    'ec2 describe-instances' = @((New-HpDescribe))
-  }
-  Set-HpScenario -H $h -S $s -LockProject 'swimcoach' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
-  $t0 = [DateTime]::UtcNow
-  $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'swimcoach') -WithGo
-  $t1 = [DateTime]::UtcNow
-  $calls = @(Get-HpCalls $s)
-  $log = Read-HpLog $h 'swimcoach'
-  $lines = Get-HpLines $r.Stderr
-
-  $p = New-HpProblems
-  Add-HpRunProblems $p $r 0
-  if ($r.Stdout -cne "deploy-out`nbootstrap-out`n") { $p.Add('Stdout is not the deploy''s and the bootstrap''s stdout') }
-  Write-HpProblems "${sec}: provision -Host swimcoach provisions the box, exit 0, though the project list is not valid (step 1: the list is read only when there is no record; P14)" $p
-
-  $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('go', 'scp', 'ssh:sync', 'ssh:push')
-  $got = Get-HpSequence $calls
-  $p = New-HpProblems
-  if (($got -join ',') -cne ($want -join ',')) { $p.Add("The calls are not the box's own deploy (its existence check first, which finds the stack, so no image is read), the instance ID read, the start, sync with its patch wait, the start and bootstrap, then the resync's start and sync: $($got.Count) calls") }
-  foreach ($m in (Get-HpPatchWaitProblems $calls $script:HpBoxId -Deploy Update -Waits 2)) { $p.Add($m) }
-  Add-AliasProblems $p $calls 'agentspace'
-  Write-HpProblems "${sec}: for the box the deploy step is the box's own deploy with its existence check, and every ssh and scp names the alias agentspace (provision; step 4; pin L3)" $p
-
-  $deploy = Find-Call $calls 'aws cloudformation deploy'
-  $p = New-HpProblems
-  if ($deploy) {
-    $ov = @($deploy['a'])
-    $i = [Array]::IndexOf($ov, '--parameter-overrides')
-    $tail = if ($i -ge 0) { @($ov[($i + 1)..($ov.Count - 1)]) } else { @() }
-    # The box's deploy never reads or passes the file's InstanceType (D67; docs/operator.md, deploy); no lease here asks for one.
-    $want = @("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', 'RootVolumeGiB=64')
-    if ((($tail | Sort-Object) -join '|') -cne (($want | Sort-Object) -join '|')) { $p.Add('The box''s deploy does not pass SshPublicKey and every member of stack-parameters.json but InstanceType, and nothing else') }
-    if ($ov -match '^(HostName|CaPublicKey)=') { $p.Add('The box''s deploy passes HostName or CaPublicKey') }
-  } else { $p.Add('No cloudformation deploy was made') }
-  Write-HpProblems "${sec}: the box's provision passes every member of stack-parameters.json but InstanceType and neither HostName nor CaPublicKey (provision; deploy, step 4)" $p
-
-  if ($calls.Count -eq 0) { Write-ConformanceResult -Name "${sec}: the box's record, its log and its files" -Status FAIL -Reason 'No stand-in was started, so the run never reached a step'; return }
-  $p = New-HpProblems
-  foreach ($c in $calls) {
-    $sn = Get-HpSnapshotText $s $c['n']
-    $rc = if ($sn) { Get-HpRecordFromText $sn 'swimcoach' } else { $null }
-    if ($sn -and ($null -eq $rc -or $rc['state'] -cne 'ready')) { $p.Add("The box's record is not ready at call $($c['n'])"); break }
-  }
-  $rc1 =Get-BoxRec $s $calls[0]['n']
-  if ($null -eq $rc1 -or -not $rc1.ContainsKey('last_attempt_at') -or -not (Test-HpTimeBetween $rc1['last_attempt_at'] $t0 $t1)) { $p.Add('The box''s record has no last_attempt_at of the run''s start at its first call') }
-  elseif ($rc1['instance_id'] -cne $script:HpBoxId) { $p.Add('Step 3 wrote more than last_attempt_at into a ready record') }
-  $fin = Get-HpRecordFromText ([IO.File]::ReadAllText((Get-HpHostsFile $h))) 'swimcoach'
-  if ($null -eq $fin -or $fin['state'] -cne 'ready' -or $fin['instance_id'] -cne $script:HpBoxId -or $fin['last_attempt_at'] -cne $rc1['last_attempt_at']) { $p.Add('The box''s final record is not ready, with its instance ID and the run''s last_attempt_at') }
-  Write-HpProblems "${sec}: the box's record stays ready throughout, written at the start with last_attempt_at alone (step 3; P3)" $p
-
-  $p = New-HpProblems
-  if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add("The log of hosts\swimcoach is not: $startSteps") }
-  if ($lines | Where-Object { $_ -like 'Sign in on this host*' }) { $p.Add('The sign-in line was printed for the box') }
-  if ($lines.Count -eq 0 -or $lines[-1] -cne 'Recorded the host of ''swimcoach'' as ready.') { $p.Add('The last line of stderr is not Recorded the host of ''swimcoach'' as ready.') }
-  Write-HpProblems "${sec}: the box's run logs in hosts\swimcoach\, ends with no sign-in line, and its last line is the record's (step 10: never for the box)" $p
-
-  $p = New-HpProblems
-  if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'swimcoach') 'id_ed25519')) { $p.Add('A key was made for the box') }
-  if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'swimcoach') 'id_ed25519-cert.pub')) { $p.Add('A certificate was signed for the box') }
-  if (Test-Path -LiteralPath (Join-Path $h.SshDir 'agentspace.d') -PathType Container) { if (@(Get-ChildItem -LiteralPath (Join-Path $h.SshDir 'agentspace.d') -Force).Count -gt 0) { $p.Add('An alias was written for the box') } }
-  Write-HpProblems "${sec}: the operator writes no key, certificate or alias for the box (How the operator reaches a host; -Host swimcoach)" $p
 }
 
 # ---- 3. A run for a project with a record, a project list that is not valid -----------------------------

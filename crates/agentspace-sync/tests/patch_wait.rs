@@ -1,4 +1,5 @@
-//! `sync`'s patch wait, for the box (docs/operator.md, sync, step 5 and the table of its calls;
+//! `sync`'s patch wait, for swimcoach's host, a host like any other (D128; docs/operator.md, sync,
+//! step 5 and the table of its calls;
 //! The patch wait; What up waits for; Calls by command; AWS failures; D61's changes; E0.08-T03-S05,
 //! #0181).
 //!
@@ -23,10 +24,10 @@ use common::*;
 use waitcalls::*;
 
 const FIVE: Duration = Duration::from_secs(5);
-const ALIAS: &str = "agentspace";
+const ALIAS: &str = "agentspace-host.swimcoach";
 
-/// A throwaway home for the box's `sync`: a CA and a `CLAUDE.md`, so rows 5 and 6 run, and no `go`,
-/// so the localswim CLI is skipped.
+/// A throwaway home for swimcoach's `sync`: a CA and a `CLAUDE.md`, so rows 5 and 6 run, and no
+/// `go`, so the localswim CLI is skipped.
 fn box_rig() -> Rig {
     let rig = Rig::new(false);
     rig.make_ca();
@@ -52,7 +53,7 @@ fn names(items: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_wait_runs_after_row_4_and_before_row_5_with_its_calls_in_order() {
-    // The box was launched long ago (the stand-in's launch time is in 2020): `up`'s start asks
+    // The host was launched long ago (the stand-in's launch time is in 2020): `up`'s start asks
     // nothing of it, and the wait asks all the same.
     let rig = box_rig();
     rig.script_checks(ID, &[Check::Answer("patched")]);
@@ -129,7 +130,10 @@ fn a_host_that_has_finished_its_patch_run_is_not_waited_for() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let log = rig.log();
         rig.check(
             clock.sleeps().is_empty(),
@@ -165,7 +169,10 @@ fn pending_then_patched_prints_the_patching_message_once_and_patched() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let log = rig.log();
         let want = expected(
             rig,
@@ -215,7 +222,10 @@ fn a_reboot_in_the_middle_of_the_wait_is_waited_through() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let log = rig.log();
         let want = expected(
             rig,
@@ -258,7 +268,10 @@ fn keeps_waiting(first: Check) {
     rig.run(move |rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let log = rig.log();
         let want = expected(
             rig,
@@ -336,7 +349,7 @@ fn twenty_polls_without_an_end_keep_it_waiting() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock), "sync");
         let log = rig.log();
         let want = expected(
             rig,
@@ -391,7 +404,7 @@ fn a_failed_answer_after_pending_ends_the_wait_with_one_warning_and_sync_goes_on
         let say = rig.say();
         let clock = FakeClock::new();
         rig.succeeded(
-            rig.do_sync_clocked(&say, Target::Box, &clock),
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
             "A failed patch run MUST NOT fail sync",
         );
         let log = rig.log();
@@ -438,7 +451,10 @@ fn a_failed_answer_as_the_first_answer_ends_the_wait_at_once() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let log = rig.log();
         let want = expected(
             rig,
@@ -457,7 +473,7 @@ fn a_failed_answer_as_the_first_answer_ends_the_wait_at_once() {
             "A first answer of `failed` ends the wait with no pause",
         );
         rig.same_list(
-            "The warning, once, with the box's alias",
+            "The warning, once, with the host's alias",
             &say.warnings(),
             &[failed_warning_text(ID, ALIAS)],
         );
@@ -481,7 +497,10 @@ fn a_failed_answer_after_a_reboot_ends_the_wait_too() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let log = rig.log();
         let want = expected(
             rig,
@@ -581,7 +600,10 @@ fn an_expired_sign_in_in_the_middle_of_the_wait_fails_sync_at_once_too() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        let f = rig.failure(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        let f = rig.failure(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         rig.same("The failure message", &f.message, SIGN_IN_MESSAGE);
         let log = rig.log();
         rig.same_list(
@@ -651,7 +673,10 @@ fn a_failed_describe_instance_information_in_the_middle_of_the_wait_fails_sync()
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        let f = rig.failure(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        let f = rig.failure(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         rig.same(
             "The failure message",
             &f.message,
@@ -675,7 +700,7 @@ fn a_refused_send_command_that_is_not_a_sign_in_failure_is_a_check_not_ready() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock), "sync");
         let log = rig.log();
         let want = expected(
             rig,
@@ -704,7 +729,7 @@ fn a_send_answer_is_not_ready(answer: &'static str) {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock), "sync");
         let log = rig.log();
         let want = expected(
             rig,
@@ -760,7 +785,7 @@ fn a_poll_answer_is_not_ready(answer: &'static str) {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock), "sync");
         let want = expected(
             rig,
             Want::new()
@@ -801,7 +826,10 @@ fn an_agent_with_an_empty_list_is_not_online() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(rig.do_sync_clocked(&say, Target::Box, &clock), "sync");
+        rig.succeeded(
+            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            "sync",
+        );
         let want = expected(
             rig,
             Want::new()

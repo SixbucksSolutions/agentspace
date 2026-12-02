@@ -296,11 +296,12 @@ function New-HpNoStack([string]$Stack) {
 }
 
 # ---- Seeding the home ------------------------------------------------------------------------------
-# The host registry as a writer writes it (docs/state.md, The host registry): the box's record first,
-# each record's members in the table's order, compact, UTF-8 without a byte order mark, one LF.
+# The host registry as a writer writes it (docs/state.md, The host registry): swimcoach's ordinary
+# record first (D128), each record's members in the table's order, compact, UTF-8 without a byte order
+# mark, one LF.
 function Get-HpHostsText {
   param([string]$BoxId = '', [string[]]$Records = @(), [string]$BoxLastAttempt = '', [switch]$NoInstanceType)
-  $box = '{"project":"swimcoach","stack":"agentbox","state":"ready"' + $(if ($BoxId) { ',"instance_id":"' + $BoxId + '"' } else { '' }) + $(if (-not $NoInstanceType) { ',"instance_type":"m9g.xlarge"' } else { '' }) + $(if ($BoxLastAttempt) { ',"last_attempt_at":"' + $BoxLastAttempt + '"' } else { '' }) + '}'
+  $box = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"' + $(if ($BoxId) { ',"instance_id":"' + $BoxId + '"' } else { '' }) + $(if (-not $NoInstanceType) { ',"instance_type":"m9g.xlarge"' } else { '' }) + $(if ($BoxLastAttempt) { ',"last_attempt_at":"' + $BoxLastAttempt + '"' } else { '' }) + '}'
   '{"version":0,"hosts":[' + ((@($box) + $Records) -join ',') + ']}' + "`n"
 }
 function New-HpRecord([string]$Project, [string]$State, [string]$Id = '', [string]$LastAttempt = '', [switch]$NoInstanceType) {
@@ -583,7 +584,7 @@ function Hold-HpLock {
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Split-Path -Parent $Path)) | Out-Null
   [IO.File]::Open((Assert-ConformancePath -ConformanceHome $H -Path $Path), 'OpenOrCreate', 'ReadWrite', 'None')
 }
-# The AWS answers of a healthy run for a host that is not the box: the stack's existence check and its
+# The AWS answers of a healthy run for a host: the stack's existence check and its
 # InstanceId output, the deploy (which writes a marker to stdout), and a running instance launched long ago.
 function Get-HpHostAws {
   param([string]$Project = 'agentspace', [string]$Id = $script:HpHostId, [switch]$Exists, [string]$Status = 'UPDATE_COMPLETE')

@@ -30,53 +30,28 @@ installed programs ([Build](#build), [Install it](#install-it)).
 | Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host: `agentspace-host-<project>` on `linux/arm64`, swimcoach's included |
 
 **The box ends** ([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)):
-swimcoach's host becomes `agentspace-host-swimcoach`, an ordinary project host. A stack cannot be
-renamed, so the old `agentbox` stack is deleted once Terry's `scripts\retire-v10-box-record.ps1`
-has removed its record from `hosts.json` and added swimcoach's entry to `projects.json`. Until
-then, a registry that still holds the `agentbox` record keeps the box's behaviour below.
+swimcoach's host is `agentspace-host-swimcoach`, an ordinary project host, and no program reads
+the old box's record, its stack or its files.
 
 ## Use it
 
 ```bat
-ssh agentspace
+ssh agentspace-project.<project>
 ```
 
-The `agentspace` entry in `%USERPROFILE%\.ssh\config` runs `agentspace-ssh-proxy.exe`, which starts
-the instance if it is stopped, waits until its boot-time patch run has finished, and tunnels SSH
-through Session Manager. The first connection after a stop takes under a minute, longer when a
-new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH connections can use
-the same host name.
+A project's stable alias, `agentspace-project.<project>`, reaches that project's host under its
+`ready` lease that expires last ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias);
+D118): swimcoach's is `agentspace-project.swimcoach`. Its ProxyCommand, `agentspace-ssh-proxy.exe`,
+starts the instance if it is stopped, waits until its boot-time patch run has finished, and
+tunnels SSH through Session Manager. The first connection after a stop takes under a minute,
+longer when a new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH
+connections can use the same host name. The operator reaches a host over its operator alias,
+`agentspace-host.<project>` ([A host's life](#a-hosts-life)).
 
-**This entry reaches the box alone, and only while `hosts.json` holds the box's `agentbox` record**
-([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)).
-Once Terry's `scripts\retire-v10-box-record.ps1` has removed that record, `agentspace-ssh-proxy.exe`
-with no argument refuses the connection, and swimcoach's host, `agentspace-host-swimcoach`, is
-reached through its stable alias, `ssh agentspace-project.swimcoach` (D118). The entry is Terry's
-to remove; agentspace never changes it.
-
-**Once v0.08 is installed, the box is guarded like every host** (D56; Terry, 2026-11-21): a
-connection through this entry holds no lease, so work done through it is done under a live
-swimcoach lease ([A host's life](#a-hosts-life)), or the guard stops the box within 25 minutes of
-the later of its launch and its project's last lease end, sessions and all.
-
-The whole entry, since it lives outside this repo:
-
-```
-Host agentspace
-  User ubuntu
-  IdentityFile ~/.ssh/id_ed25519
-  ProxyCommand "C:\Users\<you>\.agentspace\bin\agentspace-ssh-proxy.exe"
-  StrictHostKeyChecking accept-new
-  ServerAliveInterval 30
-  ServerAliveCountMax 4
-  RemoteForward 127.0.0.1:8811 127.0.0.1:8811
-  RemoteForward 127.0.0.1:53147 127.0.0.1:53147
-```
-
-The `ProxyCommand` line is the full path of the installed program in double quotes, with your
-profile folder's value written out in place of `C:\Users\<you>` and no alias, since ssh expands no
-environment variable in a ProxyCommand
-([operator.md, ProxyCommand lines already on the laptop](docs/operator.md#proxycommand-lines-already-on-the-laptop)).
+**Every connection is made under a live lease of the host's project** (D56; Terry, 2026-11-21), or
+the guard stops the host within 25 minutes of the later of its launch and its project's last lease
+end, sessions and all ([A host's life](#a-hosts-life)). `agentspace-ssh-proxy.exe` given no
+argument refuses the connection (D128).
 
 **The programs are the installed Rust programs** (D28, D37), kept in `%USERPROFILE%\.agentspace\bin`.
 A person builds and installs them as [Build](#build) and [Install it](#install-it) below say.
@@ -93,7 +68,7 @@ agentspace-operator ca
 
 The commands are the operator's ([docs/operator.md, Command line](docs/operator.md#command-line)).
 Every command but `ca` and `guard` names its host with `-Host`, or every host with `-All` where
-`-All` applies; from v1.0-T04 none acts on the box by default
+`-All` applies, and none acts on a host it was not given
 ([D128](docs/decisions.md#d128-the-box-ends-swimcoachs-host-becomes-agentspace-host-swimcoach-an-ordinary-project-host)).
 `agentspace-operator` runs once the install folder is on the user's `PATH`, which is persistent
 configuration on Terry's laptop and so takes his yes ([Install it](#install-it), step 4). Until
@@ -141,9 +116,9 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
   ([operator.md, deploy](docs/operator.md#deploy)). `deploy` fails before it calls AWS when the
   file is missing or not valid. **Every host is in us-east-2, so the file's `VpcId` and `SubnetId`
   MUST name a VPC and a subnet there** (D107, D111). **The file MUST NOT name `ImageId`**:
-  `deploy` gives every stack it creates its platform's image, the box's included, and the
+  `deploy` gives every stack it creates its platform's image, and the
   template has no default image (dev lead, 2026-11-28, for v1.0-T00, pins L4 and L5). **Once v0.09 is installed, `deploy -InstanceType <type>` sizes
-  every host, the box included** (D67), and the file's `InstanceType`, if it has one, is ignored:
+  every host** (D67), and the file's `InstanceType`, if it has one, is ignored:
   it is not passed, and a plain `deploy` keeps the host's type. A lease's `--size` normally sizes
   a host, through its provisioning run, and every `deploy` records the stack's type in
   `hosts.json` ([state.md, The instance type](docs/state.md#the-instance-type)). **The first
@@ -235,7 +210,7 @@ Include agentspace.d/*
   (2026-11-20). The line MUST NOT use ssh's `%n` token, because the Claude desktop app runs the
   ProxyCommand line through its own proxy (D12) and nothing shows that it expands tokens.
   `agentspace-ssh-proxy.exe` runs `up` for the alias (`up -Alias <alias>`), so the token push rides
-  the lease's own key and certificate, not Terry's `agentspace` entry. An alias MUST match
+  the lease's own key and certificate. An alias MUST match
   `^[A-Za-z0-9._-]+\z`, case sensitive, and MUST NOT start with `-`, since it is on a command line;
   the alias names the CLI generates always do, and it refuses one that does not. A project name
   MUST be ASCII. That check is the gate: the ProxyCommand passes its argument on as it is, because
@@ -319,7 +294,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)):
    - **The stable alias is `agentspace-project.<project>`** for a `linux/arm64` lease, and
      `agentspace-project.<project>.<os>-<arch>` for another platform, as in
-     `agentspace-project.agentspace.windows-amd64`. The box's is `agentspace-project.swimcoach`.
+     `agentspace-project.agentspace.windows-amd64`. swimcoach's is `agentspace-project.swimcoach`.
      `ssh agentspace-project.<project>` works as `ssh <alias>` does, from a terminal too.
    - **It points at the project's ready lease on that platform that expires last**, the newest of
      them on a tie, and the lease CLI moves it whenever that can change: when a lease is created
@@ -656,7 +631,7 @@ Three things stop a host:
   record and its laptop files. **The volume, and everything on it, is gone for good**
   ([D104](docs/decisions.md#d104-a-host-is-retired-by-the-operator-and-v012-gains-t06-and-t07-for-the-clean-windows-rerun);
   [operator.md, retire](docs/operator.md#retire)). It refuses a host with a live lease of its
-  project on its platform, and from v1.0-T04 no longer refuses the box by its name (D128). **An
+  project on its platform, and refuses no host by its name (D128). **An
   agent MUST NOT run it for any host but a test host without Terry's yes for that host** (D104),
   and no agentspace program runs it.
 - **Each guard run sends every running host its lease horizon, or its launch time when that is
@@ -692,8 +667,7 @@ Three things stop a host:
   `sync`, `grow` or `bootstrap` run by a person, and any direct session. Without one, the guard
   stops the host within 25 minutes of the later of its launch and its project's last lease end,
   whatever is running there.
-- **Every host is guarded, the box included** (Terry, 2026-11-21). Direct work on the box through
-  his own `agentspace` entry is done under a swimcoach lease, as on any host.
+- **Every host is guarded alike** (Terry, 2026-11-21), swimcoach's included (D128).
 
 ### Memory in the console
 
@@ -961,7 +935,7 @@ Linux procedure:
 
 Terry's localswim board (`127.0.0.1:8811`) and the localpost queue behind its watcher
 (`127.0.0.1:53147`) run on the laptop. The two `RemoteForward` lines lend them to the box: while
-an `ssh agentspace` connection is open, both answer at the same addresses on the box's loopback,
+an `ssh agentspace-project.<project>` connection is open, both answer at the same addresses on the host's loopback,
 so agents there use the board exactly as they would on the laptop. The board stays on the laptop
 because the box is stopped most of the time, and a tunnel held open to a board on the box would
 keep it from ever stopping (Terry, 2026-11-16).
@@ -991,10 +965,9 @@ wrapper (`box/system/localswim`, installed to `/usr/local/bin`) around the real 
   it is kept on the laptop except a SHA-256 of what was last sent, in `%USERPROFILE%\.agentspace`.
 - **The push rides the alias the caller connected with** (card #0057). A lease alias's
   ProxyCommand runs `agentspace-ssh-proxy.exe <alias>`, which runs `up -Alias <alias>`, so the push
-  uses that lease's key and certificate. Terry's `agentspace` entry has no argument and still
-  works while `hosts.json` holds the box's record: `agentspace-ssh-proxy.exe` runs `up` and the
-  push goes over `agentspace`, as before, and `sync -Host swimcoach` pushes over `agentspace` for
-  the box. Every other host's push goes over its own alias, `agentspace-host.<project>` (D128). The push's ssh runs with `BatchMode=yes`, so an alias that
+  uses that lease's key and certificate. An operator command's push goes over its host's own
+  alias, `agentspace-host.<project>`, and the ProxyCommand given no alias refuses the connection
+  (D128). The push's ssh runs with `BatchMode=yes`, so an alias that
   resolves to an unknown host fails at once rather than waiting on a prompt.
 - **A send is recorded only once the box confirms it.** The box reads two lines, writes them to
   a temporary file, renames it over `bot.env` and sends back the file's SHA-256, which `up`
@@ -1183,7 +1156,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
 
 ```bat
-ssh agentspace "bash -s" < box\bootstrap.sh
+ssh agentspace-project.<project> "bash -s" < box\bootstrap.sh
 ```
 
 ### Signing the tools in
@@ -1196,7 +1169,7 @@ Each tool is signed in once per instance, by Terry, at the box's shell prompt.
   open its URL in the laptop browser:
 
   ```bat
-  ssh -L 1455:localhost:1455 agentspace
+  ssh -L 1455:localhost:1455 agentspace-project.<project>
   ```
 
   Device-code sign-in (`codex login --device-auth`) SHOULD NOT be used: it needs a ChatGPT
@@ -1207,8 +1180,8 @@ Each tool is signed in once per instance, by Terry, at the box's shell prompt.
 ## Logs
 
 ```bat
-ssh agentspace journalctl -u agentspace-idle --since -1h
-ssh agentspace journalctl -u agentspace-patch -b
+ssh agentspace-project.<project> journalctl -u agentspace-idle --since -1h
+ssh agentspace-project.<project> journalctl -u agentspace-patch -b
 ```
 
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
@@ -1223,8 +1196,8 @@ sshd logs the key ID of every certificate login, and a lease's key ID is its lea
 list the last hour's logins and refusals, or those of one lease:
 
 ```bat
-ssh agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
-ssh agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
+ssh agentspace-project.<project> "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
+ssh agentspace-project.<project> "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
 ```
 
 - A lease login reads `Accepted publickey for ubuntu from 127.0.0.1 port ... ssh2: ED25519-CERT

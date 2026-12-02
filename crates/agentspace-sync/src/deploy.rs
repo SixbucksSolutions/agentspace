@@ -1,19 +1,14 @@
 //! `deploy`'s stack steps (docs/operator.md, deploy, steps 1 to 5; The stack; Calls by command):
-//! the box's, as before v0.07 but for where its instance ID is kept, and a host's, with its
-//! existence check, its creation parameters and its update with every previous value.
+//! a host's, with its existence check, its creation parameters and its update with every previous
+//! value.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **The box's stack MUST be deployed with `SshPublicKey` and every member of
-//!   `stack-parameters.json` but `InstanceType`, and never `HostName` or `CaPublicKey`**, so its
-//!   change set stays empty (D44; P5). **The box's stack gets the existence check a host's does**
-//!   (D111): a stack it creates is also passed `ImageId=<image>` after the file's members, read
-//!   once from `linux/arm64`'s public parameter, and a stack it updates is passed no `ImageId`. **No host is sized by that file** (D67, D71; pin P6): the
-//!   file's `InstanceType` is never read, and `InstanceType=<type>` is passed, last, only when
-//!   `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
-//! - **A host is never sized by the box's parameters** (P13; D55): a stack `deploy` creates takes
-//!   only `SubnetId` and `VpcId` from the file, and a stack it updates is passed no parameter at
-//!   all, so every one keeps its previous value, but `InstanceType` when a type is given.
+//! - **No host is sized by `stack-parameters.json`** (P13; D55, D67, D71; pin P6): a stack
+//!   `deploy` creates takes only `SubnetId` and `VpcId` from the file, and a stack it updates is
+//!   passed no parameter at all, so every one keeps its previous value, but `InstanceType` when a
+//!   type is given. The file's `InstanceType` is never read, and `InstanceType=<type>` is passed
+//!   only when `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
 //! - **`CaPublicKey` MUST carry the CA's public key without its comment** (P8): the comment holds
 //!   the computer's name, and a stack parameter is kept and shown by CloudFormation.
 //! - **The existence check's failures come before any call that changes anything.**
@@ -84,73 +79,6 @@ pub(crate) fn change_record(
     Ok(())
 }
 
-/// The box's existence check and steps 1 to 5 (operator.md, deploy), for the record whose stack is
-/// `agentbox`, which only a registry written before v1.0-T04 holds (D128): the existence check, as
-/// a host's, the `ROLLBACK_COMPLETE` message naming `provision -Host swimcoach`; the public key,
-/// every member of the stack parameters file but `InstanceType`; for a stack it creates, the image
-/// read once from `linux/arm64`'s public parameter (D111), with no CA check or `CaPublicKey`; the
-/// removal of the record's type when `instance_type` is given; the deploy of `agentbox` with
-/// `SshPublicKey`, the file's members in the file's order, then, only for a stack it creates,
-/// `HostName=agentbox` and `ImageId=<image>`, since the template's `HostName` has no default
-/// (D128), then `InstanceType=<type>` last; and the instance ID and type written into the box's
-/// record. `instance_type` is `-InstanceType`'s value, or a provisioning run's (D67,
-/// D71; pins P6 and P32). Returns the instance ID.
-pub(crate) fn box_stack(
-    ctx: &Context,
-    instance_type: Option<&str>,
-    say: &dyn Say,
-    aws: &dyn Aws,
-    seams: &Seams,
-) -> Result<String, Failure> {
-    let places = Places::new(ctx);
-    let home = full_home(ctx);
-    let stack = agentspace_hosts::BOX_STACK;
-    let box_key = HostKey::linux_arm64(crate::BOX_PROJECT);
-
-    // The existence check, as a host's, before step 1 (D111).
-    let existence = existence(aws, stack, crate::BOX_PROJECT)?;
-    let creating = matches!(existence, Existence::Create);
-
-    // Steps 1 and 2: the public key and the stack parameters. The parameters come without the
-    // file's `InstanceType`, which no program reads (D67).
-    let key = read_public_key(&places)?;
-    let parameters = params::read(&places.stack_parameters())?;
-
-    // Then, for a stack it creates, `linux/arm64`'s image, read once, now (D111).
-    let image = match existence {
-        Existence::Create => match agentspace_platforms::LINUX_ARM64.image_parameter() {
-            Some(parameter) => Some(read_image(aws, parameter)?),
-            None => None,
-        },
-        Existence::Update => None,
-    };
-
-    // Step 4's removal, then steps 3 and 4.
-    remove_type_before_deploy(&home, &box_key, instance_type)?;
-    say.progress(&format!("Deploying stack '{stack}' in {REGION}..."), None);
-    let mut overrides = vec![format!("SshPublicKey={key}")];
-    overrides.extend(
-        parameters
-            .iter()
-            .map(|(name, value)| format!("{name}={value}")),
-    );
-    // A stack it creates names its host, after the file's members and before the image (D128).
-    if creating {
-        overrides.push(format!("HostName={stack}"));
-    }
-    if let Some(image) = image {
-        overrides.push(format!("ImageId={image}"));
-    }
-    // The override's place is last (pin P32).
-    if let Some(t) = instance_type {
-        overrides.push(format!("InstanceType={t}"));
-    }
-    run_deploy(&places, stack, Some(&overrides), aws, seams)?;
-
-    // Step 5.
-    refresh_instance(ctx, &box_key, stack, say, aws)
-}
-
 /// Step 4's first act: with an `InstanceType` to pass, the record's `instance_type` is removed
 /// under `hosts.lock`, whatever it held, before `cloudformation deploy` and before any AWS call
 /// that changes anything (D67's change note; pin P11). A record that holds none is left as it is,
@@ -193,8 +121,8 @@ pub(crate) fn host_stack(
     )
 }
 
-/// A host's existence check and steps 1 to 5 (operator.md, deploy), for the host `key`, which is
-/// not the box, on `platform`, its seam. `instance_type` is `-InstanceType`'s value, or a
+/// A host's existence check and steps 1 to 5 (operator.md, deploy), for the host `key`, on
+/// `platform`, its seam. `instance_type` is `-InstanceType`'s value, or a
 /// provisioning run's. Returns the instance ID.
 ///
 /// **A stack it creates on a platform whose seam names an image parameter** reads the image with

@@ -1,4 +1,4 @@
-//! `sync`'s patch wait for a host that is not the box, for `sync -All`, and in `provision` and
+//! `sync`'s patch wait for a host other than swimcoach's, for `sync -All`, and in `provision` and
 //! `deploy`, whose step 6 is `sync` (docs/operator.md, The patch wait; sync; Every host at once;
 //! provision, steps 6 and 10 and Its log; deploy, step 6; AWS failures; Calls by command; D61's
 //! changes; E0.08-T03-S05, #0181).
@@ -6,8 +6,8 @@
 //! RFC 2119 keywords, and the capitals are load-bearing. Written from docs/operator.md alone. Each
 //! test runs the crate's hidden functions in a child of the test binary, under a throwaway home with
 //! a throwaway CA, with stand-ins for the AWS CLI, ssh and scp, and a script of the wait's checks
-//! for the stand-in `aws` (`waitcalls`). The box's own wait is in `patch_wait`, and the 30-minute
-//! bound in `patch_wait_deadline`.
+//! for the stand-in `aws` (`waitcalls`). swimcoach's host's wait is in `patch_wait`, and the
+//! 30-minute bound in `patch_wait_deadline`.
 #![cfg(windows)]
 
 mod common;
@@ -74,7 +74,7 @@ fn a_failed_answer_names_the_hosts_alias_in_its_warning_and_sync_goes_on() {
 }
 
 #[test]
-fn a_host_that_is_not_the_box_gets_the_same_wait() {
+fn another_host_gets_the_same_wait() {
     let rig = sync_rig(false);
     rig.with_claude_md();
     let checks = [Check::Answer("pending"), Check::Answer("patched")];
@@ -101,7 +101,7 @@ fn a_host_that_is_not_the_box_gets_the_same_wait() {
 
 // ---------------------------------------------------------------- sync -All
 
-/// The five records, in the file's order: the box, two `ready` hosts and two that are not.
+/// The five records, in the file's order: swimcoach's, two `ready` hosts and two that are not.
 fn all_rig() -> Rig {
     let rig = Rig::new(false);
     rig.make_ca();
@@ -110,7 +110,7 @@ fn all_rig() -> Rig {
         ".agentspace/hosts.json",
         format!(
             "{{\"version\":0,\"hosts\":[\
-             {{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}},\
+             {{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}},\
              {{\"project\":\"demo\",\"stack\":\"agentspace-host-demo\",\"state\":\"ready\",\"instance_id\":\"{ID2}\"}},\
              {{\"project\":\"beta\",\"stack\":\"agentspace-host-beta\",\"state\":\"creating\"}},\
              {{\"project\":\"gamma\",\"stack\":\"agentspace-host-gamma\",\"state\":\"failed\",\"last_attempt_at\":\"2026-11-20T10:00:00Z\"}},\
@@ -451,7 +451,7 @@ fn deploys_step_6_makes_the_waits_calls_after_its_install() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
-    // sync starts the box the new stack's output names, `ID2`.
+    // sync starts the host the new stack's output names, `ID2`.
     rig.script_checks(ID2, &[Check::Answer("patched")]);
     rig.run(|rig| {
         let say = rig.say();

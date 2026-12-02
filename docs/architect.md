@@ -583,7 +583,7 @@ deliberately red tests green.** A dev lead's brief carries these.
   and `us-west`, so a leaked `us-east-2` would have passed them. The review found them. A value is
   matched by its shape, and the matcher is proven on a planted value before its "none" is believed.
 - **A card that tells a script to change Terry's state names the spec sections for that file.** The
-  card said "remove the `agentbox` record", which state.md's registry rule 3 forbids; the script
+  card said "remove the box's record", which state.md's registry rule 3 forbids; the script
   writer found it by reading the spec, and P11 reset the record to the seed instead.
 - **A story that adds a call to a service names every call counter and stand-in of that service as
   in its scope.** Three conformance cases predated the box's new `describe-stacks` and every host's

@@ -345,7 +345,6 @@ fn key_text(key: &HostKey) -> String {
 
 fn target_text(target: Target<'_>) -> String {
     match target {
-        Target::Box => "box".to_string(),
         Target::Host(project) => format!("host:{project}"),
     }
 }
@@ -356,18 +355,10 @@ impl Reach for FakeReach {
             .clone()
             .unwrap_or_else(|| ctx.home.join(".agentspace"))
     }
-    fn push(
-        &self,
-        _ctx: &Context,
-        _say: &dyn Say,
-        instance_id: &str,
-        alias: &str,
-        host: Option<&str>,
-    ) {
-        self.calls.borrow_mut().push(format!(
-            "push {instance_id} {alias} {}",
-            host.unwrap_or("-")
-        ));
+    fn push(&self, _ctx: &Context, _say: &dyn Say, instance_id: &str, alias: &str, host: &str) {
+        self.calls
+            .borrow_mut()
+            .push(format!("push {instance_id} {alias} {host}"));
     }
     fn ca(&self, _ctx: &Context, _env: &CaEnv, _say: &dyn Say) -> Result<(), Failure> {
         self.record("ca")

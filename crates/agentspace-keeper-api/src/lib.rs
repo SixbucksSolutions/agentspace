@@ -12,7 +12,8 @@ use std::any::Any;
 use std::path::Path;
 use std::time::Duration;
 
-/// `<state folder>\board-holder.json` (docs/state.md, The holder record).
+/// `<state folder>\board-holder.<host name>.json`, one for each host: `board-holder.<project>.json`
+/// for a `linux/arm64` host (docs/state.md, The holder record; D128).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HolderRecord {
     pub pid: u32,

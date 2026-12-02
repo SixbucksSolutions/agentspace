@@ -27,8 +27,8 @@
 #   M13  A project list that cannot be read, with a host on one platform: the default platform answers ready, while
 #        create --platform linux/amd64 fails with internal, records no lease and leaves the registry as it was.
 #   M14  With no hosts.json and no projects.json, create --platform linux/amd64 for swimcoach answers v0.07's
-#        no_capacity message, and leaves hosts.json absent, while a create with the default platform answers ready
-#        with v0.06's alias bytes.
+#        no_capacity message, and leaves hosts.json absent, and a create with the default platform answers
+#        no_capacity too, since a missing registry reads as no records (D128).
 # A stand-in that MUST NOT start is watched once, after a home's last create, and its problems join the last check that home reports,
 # so that no result line passes only because a build started nothing, as v0.11 starts nothing for a platform it refuses.
 # Sections enforced: driver.md "Where it places a lease" and "Starting a provisioning run"; lease-api.md "Fields";
@@ -60,39 +60,6 @@ function Get-PlRefusedProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)]$Before, [Parameter(Mandatory)][string]$Message, [Parameter(Mandatory)][string]$Platform)
   $p = Get-LpUnsatProblems -Run $Run -Project $script:PlProject -Codes @('no_capacity') -Messages @($Message) -Platform $Platform -ProfileName $script:LpPlatform[$Platform].Profile
   foreach ($x in (Get-LpChangeProblems -Before $Before -After (Get-LpSnapshot $Lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
-  return , $p
-}
-
-# The problems with the box's alias file for a ready lease of $Alias and $Id: v0.06's bytes, exactly as state.md, "The alias
-# file", gives them for a lease on the box: UTF-8 with no byte order mark and no CR, the owner mark naming the lease, then
-# every line of the block, User ubuntu and HostKeyAlias agentspace among them, and no UserKnownHostsFile. Each path is built as
-# the program is told to write it: the home as text, `\` as `/` and `%` as `%%`. Never quotes the file.
-function Get-PlBoxAliasProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Alias)
-  $p = [System.Collections.Generic.List[string]]::new()
-  $utf8 = [Text.UTF8Encoding]::new($false)
-  $leaseDir = Get-CcLeaseDir $Lab $Id
-  $key = (Join-Path $leaseDir 'id_ed25519').Replace('\', '/').Replace('%', '%%')
-  $cert = (Join-Path $leaseDir 'id_ed25519-cert.pub').Replace('\', '/').Replace('%', '%%')
-  $want = (@("Host $Alias", '  User ubuntu', "  IdentityFile `"$key`"", "  CertificateFile `"$cert`"", '  IdentitiesOnly yes', '  HostKeyAlias agentspace',
-      '  StrictHostKeyChecking yes', "  ProxyCommand $($script:CcProxy.Replace('%', '%%'))", '  ServerAliveInterval 30', '  ServerAliveCountMax 4',
-      '  RemoteForward 127.0.0.1:8811 127.0.0.1:8811', '  RemoteForward 127.0.0.1:53147 127.0.0.1:53147') -join "`n") + "`n"
-  $path = Get-CcAliasPath $Lab $Alias
-  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $p.Add('There is no alias file for the lease'); return , $p }
-  $bytes = [IO.File]::ReadAllBytes($path)
-  if (Get-ConformanceHasBom $bytes) { $p.Add('The alias file starts with a byte order mark') }
-  if ($bytes -contains 13) { $p.Add('The alias file holds a CR') }
-  $nl = [Array]::IndexOf($bytes, [byte]10)
-  if ($nl -lt 0) { $p.Add('The alias file holds no LF'); return , $p }
-  if ($utf8.GetString($bytes, 0, $nl) -cnotmatch "\A# agentspace lease $([regex]::Escape($Id)); [^\r\n]+\z") { $p.Add('The first line is not the owner mark naming the lease, a semicolon and a comment') }
-  $rest = $utf8.GetString($bytes, $nl + 1, $bytes.Length - $nl - 1)
-  if ($rest -cne $want) {
-    $gotLines = @($rest -split "`n")
-    $wantLines = @($want -split "`n")
-    $at = 0
-    while ($at -lt $gotLines.Count -and $at -lt $wantLines.Count -and $gotLines[$at] -ceq $wantLines[$at]) { $at++ }
-    $p.Add("The lines after the owner mark are not v0.06's, first differing at the file's line $($at + 2)")
-  }
   return , $p
 }
 
@@ -187,7 +154,7 @@ foreach ($plat in 'windows/amd64', 'linux/amd64') {
     else {
       $time = [string]$rec['last_attempt_at']
       if (-not (Test-PvTimeBetween -Time $time -Before $start -After $end)) { $p.Add('last_attempt_at is not within the command''s run') }
-      # The file is the box's record, the arm64 record as it was, and the new record last: nothing before it moved.
+      # The file is swimcoach's record, the arm64 record as it was, and the new record last: nothing before it moved.
       $new = New-LpHostRecord -Project $script:PlProject -Platform $sub.Platform -State 'creating' -LastAttemptAt $time
       foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected (New-LpHostsText -Records @($armRecord, $new)))) { $p.Add($x) }
     }
@@ -275,20 +242,6 @@ Use-PvLab -Name "M14 ($where): With no hosts.json and no projects.json," -Body {
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
   if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
   $results['a create for swimcoach with the default platform and no hosts.json answers no_capacity too, leaves hosts.json absent and starts nothing (plant R3-missing-file-is-empty)'] = $p
-  # A registry written before v1.0-T04 holds the legacy record of the box, typed: the lease is ready with v0.06's alias bytes.
-  Write-PvText -Lab $lab -Path (Get-PvHostsPath $lab) -Text ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n")
-  $hostsBefore = Get-PvHostsHash $lab
-  $run = Invoke-LpCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
-  $p = [System.Collections.Generic.List[string]]::new()
-  foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
-  if ($run.Json -is [hashtable] -and $run.Json['state'] -ceq 'ready' -and $run.Json['ssh'] -is [hashtable]) {
-    if ($run.Json['platform'] -cne $script:PlArm -or $run.Json['profile'] -cne 'agent-linux' -or $run.Json['ssh']['user'] -cne 'ubuntu') { $p.Add('The lease is not linux/arm64 with agent-linux and ubuntu') }
-    $alias = [string]$run.Json['ssh']['host_alias']
-    if ($alias -cnotmatch '\Aagentspace-swimcoach-[0-9a-f]{8}\z') { $p.Add('The host alias is not the project''s form') }
-    else { foreach ($x in (Get-PlBoxAliasProblems -Lab $lab -Id ([string]$run.Json['id']) -Alias $alias)) { $p.Add($x) } }
-  } else { $p.Add('The create did not answer ready') }
-  if ((Get-PvHostsHash $lab) -cne $hostsBefore) { $p.Add('hosts.json changed') }
-  $results['a create for swimcoach with the default platform and the legacy record of the box answers ready with v0.06''s alias bytes, as Z15, and leaves hosts.json as it was (plant R2b-legacy-read)'] = $p
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refusal.Add($x) }
   return $results
 }

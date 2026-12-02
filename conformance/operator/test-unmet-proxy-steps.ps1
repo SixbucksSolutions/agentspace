@@ -18,7 +18,7 @@
 # What it does, when the seam is met: it writes into a throwaway home the instance-ID cache and a
 # stand-in `aws` that reports a running instance launched long ago, logs every call's full arguments
 # and its PATH, copies its stdin to a file, writes a marker line to stdout for a tunnel call, and exits
-# 7 for it. It runs the ProxyCommand with and without an alias, and once with an `aws` whose every call
+# 7 for it. It runs the ProxyCommand with swimcoach's host alias, and once with an `aws` whose every call
 # fails.
 #
 # SAFETY. The program under test can call the real AWS CLI when the seam is not met. The harness
@@ -40,9 +40,9 @@ $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#the-proxycommand'
 $seamSec = 'operator.md#the-test-seam'
 $fakeId = 'i-' + ('0' * 17)
-# D128 ends the fall back to the box for an argument no lease has: the steps are shown with no argument, which reaches
-# the legacy record of the box that the home's registry holds.
-$alias = 'conformance-proxy-alias'
+# The ProxyCommand refuses no argument and an alias no lease has (D128): the steps are shown with swimcoach's host
+# alias, which reaches swimcoach's record, an ordinary host's, that the home's registry holds.
+$hostArg = @('agentspace-host.swimcoach')
 $sessionFolder = 'C:\Program Files\Amazon\SessionManagerPlugin\bin'
 $awsFolder = 'C:\Program Files\Amazon\AWSCLIV2'
 
@@ -78,7 +78,7 @@ try {
   } elseif (-not $program) {
     Write-ConformanceResult -Name $nameA -Status FAIL -Reason 'Neither AGENTSPACE_SSH_PROXY_CMD nor its default names a program'
   } else {
-    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $fakeId + '"}]}'))
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $fakeId + '"}]}'))
     $awsOk = New-OperatorStandIn -ConformanceHome $h -Name 'aws-ok' -Body @(
       'echo %*>>"%~dp0aws-ok-full.log"',
       'echo %PATH%>>"%~dp0aws-ok-path.log"',
@@ -106,7 +106,7 @@ try {
     }
 
     # ---- The success path, with an alias ----
-    $r = Invoke-Proxy $awsOk @() 'ssh-bytes-from-client'
+    $r = Invoke-Proxy $awsOk $hostArg 'ssh-bytes-from-client'
     $full = @(Get-Lines (Join-Path $standins 'aws-ok-full.log'))
     if ($full.Count -eq 0) {
       Write-ConformanceResult -Name $nameA -Status FAIL -Reason 'seam not met (AGENTSPACE_AWS_CMD was not used)'
@@ -162,19 +162,9 @@ try {
       if ($sshCalls -gt 0 -or $scpCalls -gt 0) { $p.Add('ssh or scp was started, and a nested up pushes nothing') }
       Write-Problems "${seamSec}: With AGENTSPACE_NESTED set the ProxyCommand starts neither ssh nor scp" $p
 
-      # ---- Without an alias, the same steps ----
-      Remove-StandInLogs $h $standins
-      $r = Invoke-Proxy $awsOk @() 'ssh-bytes-from-client'
-      $full = @(Get-Lines (Join-Path $standins 'aws-ok-full.log'))
-      $tunnel = @($full | Where-Object { $_ -match '^\s*ssm\s+start-session\b' })
-      $p = Get-Problems $r 7
-      if ($tunnel.Count -ne 1) { $p.Add('The tunnel was not started exactly once') }
-      elseif ($tunnel[0] -notmatch [regex]::Escape("--target $fakeId ")) { $p.Add('The tunnel is not for the cached instance') }
-      Write-Problems "${sec}: With no alias the ProxyCommand runs up and the tunnel the same way, and exits with the tunnel's code" $p
-
       # ---- A failed up: exit 1, no tunnel ----
       Remove-StandInLogs $h $standins
-      $r = Invoke-Proxy $awsFail @()
+      $r = Invoke-Proxy $awsFail $hostArg
       $failCalls = @(Get-Lines (Join-Path $standins 'aws-fail-full.log'))
       $p = Get-Problems $r 1
       if ($failCalls.Count -eq 0) { $p.Add('The failing stand-in was never called, so up did not run') }
@@ -187,7 +177,7 @@ try {
         'echo %*>>"%~dp0aws-signin-full.log"',
         'echo Unable to locate credentials. You can configure credentials by running "aws login". 1>&2',
         'exit /b 255')
-      $r = Invoke-Proxy $awsSignIn @()
+      $r = Invoke-Proxy $awsSignIn $hostArg
       $signLines = @($r.Stderr -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
       $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
       $p = Get-Problems $r 1

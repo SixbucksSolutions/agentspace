@@ -9,8 +9,9 @@
 //!
 //! **What it uses of the crate.** Only `agentspace_keeper::{run, Env, Deps, FileRecords}`. The
 //! holder records are the real files, through `FileRecords`, so that a record's file name is
-//! observed, never assumed: a host's record is `board-holder.<project>.json` and the box's is
-//! `board-holder.json` (docs/state.md, Another host's holder). The host registry is a real
+//! observed, never assumed: a host's record is `board-holder.<host name>.json`, swimcoach's
+//! included, and v0.06's `board-holder.json` is no host's (docs/state.md, Another host's holder;
+//! D128). The host registry is a real
 //! `hosts.json` under the throwaway `USERPROFILE`'s `.agentspace`, which `AGENTSPACE_STATE_DIR`
 //! never moves (keeper.md, Hosts). The holders' processes, the matcher, the starter, the locks
 //! and the clock are fakes of the pinned traits.
@@ -54,8 +55,9 @@ use tempfile::TempDir;
 pub const NOW: &str = "2026-11-19T12:00:00Z";
 /// An expiry no timeline reaches.
 pub const FAR: &str = "2030-01-01T00:00:00Z";
-/// The box's project (D43, D55).
-pub const BOX: &str = "swimcoach";
+/// swimcoach, whose ordinary host is the first record of every registry `World::registry`,
+/// `World::registry_states` and `World::registry_hosts` write (D128).
+pub const SWIM: &str = "swimcoach";
 /// The creation time every made-up holder process has.
 pub const STARTED_AT: &str = "2026-11-19T11:30:00.123Z";
 
@@ -196,8 +198,8 @@ pub enum Behavior {
 pub struct StartSeen {
     pub lease_id: String,
     pub alias: String,
-    /// The request's holder log: `None` for the box's `board-holder-ssh.log`, or the full path of
-    /// another host's log.
+    /// The request's holder log: the full path of its host's log, or `None` for a request that
+    /// names none.
     pub log: Option<PathBuf>,
     /// The holder records that were in the state folder when the start began, by file name.
     pub records_then: Vec<String>,
@@ -346,8 +348,8 @@ impl World {
         self.agentspace_dir().join("hosts.json")
     }
 
-    /// A registry with these projects, all `ready`, and no legacy record of the box (D128): each is
-    /// an ordinary host, `agentspace-host-<project>`, swimcoach's included.
+    /// A registry with these projects alone, all `ready`, in this file order: each is an ordinary
+    /// host, `agentspace-host-<project>`, swimcoach's included (D128).
     pub fn registry_ordinary(&self, projects: &[&str]) {
         let records: Vec<_> = projects
             .iter()
@@ -364,16 +366,22 @@ impl World {
         self.registry_raw(&bytes);
     }
 
-    /// A registry with the legacy record of the box (stack `agentbox`, which only a registry
-    /// written before v1.0-T04 holds, D128) and each of these projects, all `ready`.
+    /// A registry with swimcoach's ordinary host first (`agentspace-host-swimcoach`, D128), then
+    /// each of these projects, all `ready`.
     pub fn registry(&self, projects: &[&str]) {
         let states: Vec<(&str, &str)> = projects.iter().map(|p| (*p, "ready")).collect();
         self.registry_states(&states);
     }
 
-    /// A registry with the legacy record of the box (`ready`) and these projects in these states.
+    /// swimcoach's ordinary host's record, `ready` (D128).
+    fn swimcoach_record() -> Value {
+        json!({"project": SWIM, "stack": "agentspace-host-swimcoach", "state": "ready"})
+    }
+
+    /// A registry with swimcoach's ordinary host first (`ready`), then these projects in these
+    /// states.
     pub fn registry_states(&self, hosts: &[(&str, &str)]) {
-        let mut records = vec![json!({"project": BOX, "stack": "agentbox", "state": "ready"})];
+        let mut records = vec![World::swimcoach_record()];
         for (project, state) in hosts {
             records.push(json!({
                 "project": project,
@@ -386,13 +394,13 @@ impl World {
         self.registry_raw(&bytes);
     }
 
-    /// A registry with the box (`ready`) and these hosts, each as `(project, platform, state)`,
-    /// in this file order (keeper.md, A host's key and name; state.md, A host's platform and
-    /// names). A `linux/arm64` record has no `platform` member and the stack
+    /// A registry with swimcoach's ordinary host first (`ready`), then these hosts, each as
+    /// `(project, platform, state)`, in this file order (keeper.md, A host's key and name; state.md,
+    /// A host's platform and names). A `linux/arm64` record has no `platform` member and the stack
     /// `agentspace-host-<p>`; a host of any other platform has the member and the stack
     /// `agentspace-<os>-<arch>-host-<p>` (D91).
     pub fn registry_hosts(&self, hosts: &[(&str, &str, &str)]) {
-        let mut records = vec![json!({"project": BOX, "stack": "agentbox", "state": "ready"})];
+        let mut records = vec![World::swimcoach_record()];
         for (project, platform, state) in hosts {
             if *platform == "linux/arm64" {
                 records.push(json!({
@@ -422,22 +430,19 @@ impl World {
         std::fs::write(self.registry_path(), bytes).unwrap();
     }
 
-    /// The file name of a host's record: `board-holder.json` for the box (`None`), else
-    /// `board-holder.<project>.json` (docs/state.md, Another host's holder).
-    pub fn record_name(project: Option<&str>) -> String {
-        match project {
-            None => "board-holder.json".to_string(),
-            Some(p) => format!("board-holder.{p}.json"),
-        }
+    /// The file name of a host's record, by its host name: `board-holder.<host name>.json`,
+    /// swimcoach's included (docs/state.md, Another host's holder; D128).
+    pub fn record_name(host: &str) -> String {
+        format!("board-holder.{host}.json")
     }
 
-    pub fn record_path(&self, project: Option<&str>) -> PathBuf {
-        self.state.join(World::record_name(project))
+    pub fn record_path(&self, host: &str) -> PathBuf {
+        self.state.join(World::record_name(host))
     }
 
     /// The bytes of a host's record file, `None` when there is none.
-    pub fn record_bytes(&self, project: Option<&str>) -> Option<Vec<u8>> {
-        std::fs::read(self.record_path(project)).ok()
+    pub fn record_bytes(&self, host: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.record_path(host)).ok()
     }
 
     /// A record file as v0.06 wrote it (compact JSON, one LF), through the real reader's rules.
@@ -449,11 +454,11 @@ impl World {
         )
     }
 
-    /// A holder the keeper did not start: its record in the host's file (`None`: the box's) and
+    /// A holder the keeper did not start: its record in the file of the host named `project` and
     /// its process running as the holder that record names, born now.
     pub fn adopt(
         &self,
-        project: Option<&str>,
+        project: &str,
         pid: u32,
         lease: &Lease,
         lifetime: Option<Duration>,
@@ -480,12 +485,11 @@ impl World {
     }
 
     /// A holder the keeper did not start, as `adopt` makes one, with `text` as the record file
-    /// named for `host`: a host name, where `None` is the box's `board-holder.json`, `Some("p")`
-    /// is `board-holder.p.json` and `Some("p.windows-amd64")` is
+    /// named for `host`, a host name: `"p"` is `board-holder.p.json` and `"p.windows-amd64"` is
     /// `board-holder.p.windows-amd64.json`.
     pub fn adopt_text(
         &self,
-        host: Option<&str>,
+        host: &str,
         pid: u32,
         lease: &Lease,
         lifetime: Option<Duration>,
@@ -530,8 +534,8 @@ impl World {
         names
     }
 
-    /// The names of the holder records in the state folder, sorted: `board-holder.json` and
-    /// every `board-holder.<project>.json`.
+    /// The names of the holder records in the state folder, sorted: every
+    /// `board-holder.<host name>.json`, and a `board-holder.json` were one there.
     pub fn record_names(&self) -> Vec<String> {
         self.state_names()
             .into_iter()
@@ -927,16 +931,8 @@ impl Clock for Clk {
 // Expected lines (keeper.md, Log lines)
 // ---------------------------------------------------------------------------------------------
 
-/// The ` host=<project>` field a line carries, or nothing.
-fn host_field(host: Option<&str>) -> String {
-    match host {
-        Some(p) => format!(" host={p}"),
-        None => String::new(),
-    }
-}
-
 /// A line that names a holder: `<time> <action> lease=<id> alias=<alias> pid=<pid> host=<project>`.
-/// `host` is the host's project, the box's `swimcoach` included.
+/// `host` is the host's name, swimcoach's included.
 pub fn holder_line(t: i64, action: &str, host: &str, lease: &Lease, pid: u32) -> String {
     format!(
         "{} {action} lease={} alias={} pid={pid} host={host}\n",
@@ -982,46 +978,42 @@ pub fn failed_stop(t: i64, host: &str, lease: &Lease, pid: u32, reason: &str) ->
     )
 }
 
-/// `idle`: the box's has no host field, another host's has one.
-pub fn idle(t: i64, host: Option<&str>) -> String {
-    format!("{} idle lease=- alias=- pid=-{}\n", at(t), host_field(host))
+/// A host's `idle`, with its `host=` field, swimcoach's included (keeper.md, A pass's line; D128).
+pub fn idle(t: i64, host: &str) -> String {
+    format!("{} idle lease=- alias=- pid=- host={host}\n", at(t))
 }
 
-/// `rotated`: the box's has no host field, another host's has one.
-pub fn rotated(t: i64, host: Option<&str>) -> String {
+/// A host's `rotated`, with its `host=` field, swimcoach's included (D128).
+pub fn rotated(t: i64, host: &str) -> String {
+    format!("{} rotated lease=- alias=- pid=- host={host}\n", at(t))
+}
+
+/// An error of one host's turn: `failed lease=- alias=- pid=- host=<host name> reason=<reason>`
+/// (keeper.md, A pass's line; D128).
+pub fn failed_turn(t: i64, host: &str, reason: &str) -> String {
     format!(
-        "{} rotated lease=- alias=- pid=-{}\n",
-        at(t),
-        host_field(host)
+        "{} failed lease=- alias=- pid=- host={host} reason={reason}\n",
+        at(t)
     )
 }
 
-/// An error of one host's turn: `failed lease=- alias=- pid=- [host=<project> ]reason=<reason>`.
-/// The box's turn has no host field (keeper.md, A pass's line).
-pub fn failed_turn(t: i64, host: Option<&str>, reason: &str) -> String {
-    format!(
-        "{} failed lease=- alias=- pid=-{} reason={reason}\n",
-        at(t),
-        host_field(host)
-    )
+/// A host's grace, with its `host=` field, swimcoach's included (keeper.md, A keeper's own lines;
+/// D128).
+pub fn grace(t: i64, secs: u64, host: &str) -> String {
+    format!("{} grace seconds={secs} host={host}\n", at(t))
 }
 
-pub fn grace(t: i64, secs: u64, host: Option<&str>) -> String {
-    format!("{} grace seconds={secs}{}\n", at(t), host_field(host))
-}
-
-pub fn backoff(t: i64, secs: u64, host: Option<&str>) -> String {
-    format!("{} backoff seconds={secs}{}\n", at(t), host_field(host))
+/// A host's backoff, with its `host=` field, swimcoach's included (D128).
+pub fn backoff(t: i64, secs: u64, host: &str) -> String {
+    format!("{} backoff seconds={secs} host={host}\n", at(t))
 }
 
 /// The reason of a start whose holder exited at once, as keeper.md's table gives it, naming the
-/// log of the host the start was on (`None`: the box's `board-holder-ssh.log`).
-pub fn exited_at_once(host: Option<&str>) -> String {
-    let log = match host {
-        None => "board-holder-ssh.log".to_string(),
-        Some(p) => format!("board-holder-ssh.{p}.log"),
-    };
-    format!("The holder could not be started: The holder exited at once; see {log}.")
+/// log of the host the start was on, `board-holder-ssh.<host name>.log`.
+pub fn exited_at_once(host: &str) -> String {
+    format!(
+        "The holder could not be started: The holder exited at once; see board-holder-ssh.{host}.log."
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

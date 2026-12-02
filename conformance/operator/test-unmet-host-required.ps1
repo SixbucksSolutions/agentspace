@@ -1,14 +1,15 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check that the seven commands that took the box when no -Host was given now refuse, and of
-# what follows from there being no box: a missing registry reads as no records, -Host swimcoach is an
-# ordinary host unless the registry holds the legacy record of the box, and the ordinary host has
-# swimcoach's own stack, alias, folder and stamp (docs/operator.md, "Command line", "Which host a command
-# acts on", "The host registry as the operator uses it"; docs/state.md, "The host registry", rule 3,
-# "A missing file"; D128). Card #0306 (E1.0-T04-S01), against pins P2 and P4 and the architect's ruling
-# R2 on them. Its plants are in docs/conformance.md, "v1.0-T04-S01's cases and plants"; a case name ends
-# in `(plant <id>-<name>)` when it MUST fail on that plant, and scripts\plant-verdict.ps1 reads the tag.
+# Conformance check that the seven commands that took a default host when no -Host was given now refuse,
+# and of what follows from there being no default host: a missing registry reads as no records, and
+# -Host swimcoach is an ordinary host with swimcoach's own stack, alias, folder and stamp
+# (docs/operator.md, "Command line", "Which host a command acts on", "The host registry as the operator
+# uses it"; docs/state.md, "The host registry", "A missing file"; D128). Card #0306 (E1.0-T04-S01),
+# against pins P2 and P4 and the architect's ruling R2 on them; its legacy-record cases were removed by
+# #0308 (E1.0-T05-S01). Its plants are in docs/conformance.md, "v1.0-T04-S01's cases and plants"; a case
+# name ends in `(plant <id>-<name>)` when it MUST fail on that plant, and scripts\plant-verdict.ps1 reads
+# the tag.
 #
 # What it does: it runs the operator inside a throwaway home with stand-ins for `aws`, `ssh` and `scp`
 # that log every call (conformance/operator/host-commands-common.ps1), and checks for each case the
@@ -18,7 +19,7 @@
 # Cases:
 #   R1   Each of deploy, up, sync, bootstrap, down, status and grow, given no -Host, is refused with its
 #        own message, exit 1, nothing else on stderr or stdout, no AWS CLI, ssh or scp call, no file
-#        written, whatever the registry holds (the legacy record of the box and a host; no registry; a
+#        written, whatever the registry holds (swimcoach's record and a host; no registry; a
 #        registry that is not valid, which it never reads); with -Quiet or its other flags it is refused
 #        the same.
 #   R1b  The check comes after every other command-line check, so each of them keeps its message when
@@ -31,8 +32,6 @@
 #   R4   Swimcoach's ordinary record is a host like any other: up -Host swimcoach pushes over
 #        agentspace-host.swimcoach, with the stamp in its own folder, after signing for it; the
 #        alias, key and certificate are the host's own.
-#   R2b  The legacy record, stack agentbox, still makes -Host swimcoach the box: the alias agentspace, no
-#        signing, the stamp at the root.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -72,8 +71,8 @@ $platformNeedsHost = 'agentspace: -Platform needs -Host <project>.'
 Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
   param($fx)
   $idBox = $script:IdBox; $idA = $script:IdA; $idNew = $script:IdNew
-  $legacyAndHost = { Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA)) }
-  $legacyAndHostBytes = Get-HostsBytes @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $idA))
+  $twoHosts = { Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA)) }
+  $twoHostsBytes = Get-HostsBytes @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $idA))
   $invalidRegistry = { Set-HostsFile ([Text.Encoding]::UTF8.GetBytes('not json {')) }
   $noRegistry = { Remove-HomePath $fx.HostsFile }
   # A refusal: exit 1, the message alone on stderr, nothing on stdout, no AWS CLI, ssh or scp call, and
@@ -95,7 +94,7 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
   # ============ R1: no -Host, so no box ============
   $r1 = 'operator.md#command-line: no -Host'
   foreach ($cmd in $needs.Keys) {
-    Test-Needs "${r1}: $cmd with no -Host is refused with its own message, whatever the registry holds, and starts and writes nothing (plant R1-no-box-default)" @($cmd) $needs[$cmd] $legacyAndHost $legacyAndHostBytes
+    Test-Needs "${r1}: $cmd with no -Host is refused with its own message, whatever the registry holds, and starts and writes nothing (plant R1-no-box-default)" @($cmd) $needs[$cmd] $twoHosts $twoHostsBytes
   }
   foreach ($cmd in $needs.Keys) {
     Test-Needs "${r1}: $cmd with no -Host reads no file: with a registry that is not valid it is refused with the same message (plant R1-no-box-default)" @($cmd) $needs[$cmd] $invalidRegistry ([Text.Encoding]::UTF8.GetBytes('not json {'))
@@ -116,7 +115,7 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
       @('-Quiet before the command: -Quiet status', @('-Quiet', 'status'), 'status'),
       @('the command in capitals: DOWN', @('DOWN'), 'down')
     )) {
-    Test-Needs "${r1}: $($case[0]) is refused with the command's message (plant R1-no-box-default)" ([string[]]$case[1]) $needs[$case[2]] $legacyAndHost $legacyAndHostBytes
+    Test-Needs "${r1}: $($case[0]) is refused with the command's message (plant R1-no-box-default)" ([string[]]$case[1]) $needs[$case[2]] $twoHosts $twoHostsBytes
   }
 
   # ============ R1b: the check comes last of the command-line checks ============
@@ -146,12 +145,12 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
     $tag = if ($moves) { ' (plant R1b-check-moved-first)' }
     elseif ($formCheck) { ' (no plant: a value''s form is refused while the values are read, before every check R1b moves)' }
     else { '' }
-    Test-Needs "${r1b}: $($case[0]), though no -Host is given$tag" ([string[]]$case[1]) $case[2] $legacyAndHost $legacyAndHostBytes
+    Test-Needs "${r1b}: $($case[0]), though no -Host is given$tag" ([string[]]$case[1]) $case[2] $twoHosts $twoHostsBytes
   }
   # Help is asked first, so a command with no -Host and --help prints its help and exits 0.
   Test-HostCase "${r1b}: help comes before the check: status --help prints status's help with no -Host" @('status', '--help') @{
     Exit = 0; Calls = @(); StdoutAny = $true
-    Check = { param($run, $started) if (-not $run.Stdout.StartsWith('Usage: agentspace-operator status ')) { 'Stdout is not the status help' } } } -Setup $legacyAndHost
+    Check = { param($run, $started) if (-not $run.Stdout.StartsWith('Usage: agentspace-operator status ')) { 'Stdout is not the status help' } } } -Setup $twoHosts
 
   # ============ R3: -All on no records acts on no host ============
   $r3 = 'operator.md#status'
@@ -192,7 +191,7 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
     [string]$d.stamp
   }
   function Get-WantStamp([string]$Id) { (Get-Sha256Hex ($Id + "`n" + $zone + "`n" + $content)).ToUpperInvariant() }
-  Test-HostCase "${r4}: up -Host swimcoach of swimcoach's ordinary record pushes over agentspace-host.swimcoach, after the key, the certificate and the alias were written, with the stamp in hosts\swimcoach (plant R5-alias-agentspace)" @('up', '-Host', 'swimcoach') @{
+  Test-HostCase "${r4}: up -Host swimcoach of swimcoach's ordinary record pushes over agentspace-host.swimcoach, after the key, the certificate and the alias were written, with the stamp in hosts\swimcoach" @('up', '-Host', 'swimcoach') @{
     Exit = 0; StderrLines = @("Ready: $idA"); Calls = @((Get-CallDescribe $idA), (Get-CallDescribe $idA))
     SshCalls = @(, @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', 'agentspace-host.swimcoach', 're:.'))
     Check = { param($run, $started)
@@ -200,7 +199,7 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
       $ssh = @(Get-SshCalls)
       if ($ssh.Count -eq 1 -and (@($ssh[0].aliases) -cnotcontains 'agentspace-host.swimcoach' -or @($ssh[0].certs) -cnotcontains 'swimcoach')) { 'The push started before swimcoach''s own alias and certificate were written' }
       if ((Get-StampOf (Get-HostFiles 'swimcoach').Stamp) -cne (Get-WantStamp $script:IdA)) { 'The host''s stamp is not the SHA-256 of its instance ID, the zone and the content, in uppercase hex' }
-      if (Test-Path -LiteralPath (Join-Path $fx.Agentspace 'localswim-pushed.json')) { 'A stamp was written at the root, where the legacy box''s is' }
+      if (Test-Path -LiteralPath (Join-Path $fx.Agentspace 'localswim-pushed.json')) { 'A stamp was written at the root of the state folder, not in the host''s own folder' }
       if (@(Get-ChildItem -LiteralPath $fx.AliasDir -Name -ErrorAction SilentlyContinue) -ccontains 'agentspace') { 'An alias named agentspace was written' }
     } } -Setup $ordinary -Environment $env1
   Test-HostCase "${r4}: up -Host swimcoach -Alias lease-1.test pushes over the alias given, with swimcoach's own stamp" @('up', '-Host', 'swimcoach', '-Alias', 'lease-1.test') @{
@@ -212,26 +211,14 @@ Invoke-HostFile -FileName 'test-unmet-host-required.ps1' -Push -Body {
   Test-HostCase "${r4}: status -Host swimcoach of the ordinary record reports its instance and signs for it" @('status', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = (Get-StatusLines $idA); Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA))
     Check = { param($run, $started) Get-SignProblems 'swimcoach' } } -Setup $ordinary
-  Test-HostCase "${r4}: deploy -Host swimcoach of a stack that does not exist makes agentspace-host-swimcoach, never agentbox" @('deploy', '-Host', 'swimcoach') @{
+  Test-HostCase "${r4}: deploy -Host swimcoach of a stack that does not exist makes agentspace-host-swimcoach, and no call names another stack" @('deploy', '-Host', 'swimcoach') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started)
       $calls = @(Get-AwsCalls)
       if ($calls.Count -lt 1 -or $calls[0].Text -cne (Get-CallStack 'agentspace-host-swimcoach')) { 'The first call is not the existence check of agentspace-host-swimcoach' }
-      if (@($calls | Where-Object { $_.Text -match 'agentbox' }).Count -gt 0) { 'A call names agentbox' } } } -Setup {
+      if (@($calls | Where-Object { $_.Text -cmatch '(--stack-name|StackName=) ?(?!agentspace-host-swimcoach(\s|$))\S' }).Count -gt 0) { 'A call names a stack other than agentspace-host-swimcoach' } } } -Setup {
     Set-HostsRecords @((New-HostRecord -Project 'swimcoach' -Stack 'agentspace-host-swimcoach'))
     Set-AwsScenario @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step '' 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-swimcoach does not exist' 254) }
   }
-
-  # ============ R2b: the legacy record keeps the box ============
-  $r2b = 'operator.md#up'
-  Test-HostCase "${r2b}: up -Host swimcoach of the legacy record pushes over the alias agentspace with the box's stamp at the root, and signs nothing (plant R2b-legacy-read)" @('up', '-Host', 'swimcoach') @{
-    Exit = 0; Calls = @((Get-CallDescribe $idBox), (Get-CallDescribe $idBox))
-    SshCalls = @(, @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', 'agentspace', 're:.'))
-    Check = { param($run, $started)
-      if ((Get-StampOf (Join-Path $fx.Agentspace 'localswim-pushed.json')) -cne (Get-WantStamp $script:IdBox)) { 'The legacy box''s stamp is not the expected one' }
-      foreach ($m in (Get-NothingSignedProblems)) { $m } } } -Setup {
-    Set-HostsRecords @((New-BoxRecord))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:IdBox)
-  } -Environment $env1
 }
 Exit-ConformanceRun

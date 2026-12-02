@@ -9,7 +9,7 @@
 #
 #   W30  A `ready` lease on `windows/amd64` reaches the Windows record's instance whatever the project's other
 #        records are, through the tunnel `AWS-StartSSHSession` on port 22; with no `ready` Windows record it is
-#        refused and never sent to the box; `agentspace-host.<project>.windows-amd64` reaches the record whatever
+#        refused and never sent to another host; `agentspace-host.<project>.windows-amd64` reaches the record whatever
 #        its state; `windows-arm64` and a name in capitals fail as a failed lookup does; a connection's writes
 #        are that host's.
 #   W31  The token push to a Windows host: the token on the ssh's stdin alone, the remote step an encoded
@@ -86,7 +86,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-proxy.ps1' -Push -Body {
   $stackW = Get-WnStack $project $wn
   $aliasW = Get-WnAlias $project $wn
   $hostW = Get-WnHostName $project $wn
-  $others = @($idA, $idL, $script:IdBox, (Get-WnStack $project 'linux/arm64'), (Get-WnStack $project 'linux/amd64'), 'agentbox')
+  $others = @($idA, $idL, $script:IdBox, (Get-WnStack $project 'linux/arm64'), (Get-WnStack $project 'linux/amd64'), 'agentspace-host-swimcoach')
   $couldNotReach = 'agentspace: Could not reach the host. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.'
   $soon = (Get-WnNow).AddHours(3)
   $push = @{ AGENTSPACE_NESTED = $null; AGENTSPACE_TIMEZONE = 'Mountain Standard Time' }
@@ -152,7 +152,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-proxy.ps1' -Push -Body {
   } -Check { param($run, $started) & $reached $run $idW }
   foreach ($case in @(@('no record on the platform', @{ NoWin = $true }), @('a creating record', @{ WinState = 'creating' }), @('a failed record', @{ WinState = 'failed' }))) {
     $label = $case[0]; $args1 = $case[1]
-    Test-WnProxyCase -Name "${s30}: W30 a ready lease on windows/amd64 with $label is refused and never sent to the box: exit 1, nothing on stdout, one line, no AWS call and no tunnel" -Arguments @($leaseAlias) -Exit 1 -Setup {
+    Test-WnProxyCase -Name "${s30}: W30 a ready lease on windows/amd64 with $label is refused and never sent to another host: exit 1, nothing on stdout, one line, no AWS call and no tunnel" -Arguments @($leaseAlias) -Exit 1 -Setup {
       & $seed @args1
       Set-WnLeases @($leaseW)
     } -Check { param($run, $started) & $refused $run $leaseAlias }

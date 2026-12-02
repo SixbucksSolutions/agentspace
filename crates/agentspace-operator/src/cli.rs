@@ -8,7 +8,7 @@
 //! with v0.12's checks 1a, 3a and 4a each right after the check it mirrors (D91; pin P39 and P55 of
 //! v0.12-T01), and v0.12-T06's `retire` form of check 4 and its checks 6 and 7 (D104); then `grow`'s
 //! `-GiB` check; then `retire`'s own check, the confirmation (operator.md, retire, its command line;
-//! pins P1, P2, P3 and P21 of v0.12-T06; its check of the box ended with D128); then the last check,
+//! pins P1, P2, P3 and P21 of v0.12-T06); then the last check,
 //! a command that needs `-Host`, or `-Host` or `-All`, and was given neither (D128).
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
@@ -1010,7 +1010,7 @@ mod tests {
     }
 
     /// v0.09 deleted the sixth host check (D67, D71): `deploy -InstanceType` is read for every
-    /// host, the box included, with `-Host swimcoach` or with no `-Host`.
+    /// host, `-Host swimcoach` included; with no `-Host` the last check refuses the line (D128).
     #[test]
     fn deploy_instance_type_is_accepted_for_every_host_the_box_included() {
         // With no -Host, the line is refused by the last check (D128).

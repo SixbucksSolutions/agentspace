@@ -34,8 +34,8 @@ fn the_extractor_finds_every_level_in_the_doc() {
     assert!(help_text("top").contains("-InstanceType <type>"));
     assert!(help_text("bootstrap").starts_with("Usage: agentspace-operator bootstrap "));
     assert!(help_text("provision").starts_with("Usage: agentspace-operator provision -Host "));
-    // v0.09's deploy and top-level help: `-InstanceType` is for every host. From D128 the box is no
-    // host with a name of its own in the help, which says "the host".
+    // v0.09's deploy and top-level help: `-InstanceType` is for every host, and the help says "the
+    // host" (D128).
     assert!(
         help_text("deploy")
             .contains("-InstanceType <type>  The instance type to give the host, such as")

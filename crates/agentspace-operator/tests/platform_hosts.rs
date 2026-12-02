@@ -6,10 +6,10 @@
 //! and scp, in a throwaway home with a seeded host registry, and reads which instance, stack,
 //! record and folder each step was given.
 //!
-//! The rig's `SystemRoot` holds nothing, so the signing that every command given `-Host` does for
-//! a host that is not the box fails at its first check, `ssh-keygen.exe` missing, after the work
-//! the command does itself; that failure is what these tests read to show the order. The cases
-//! where signing succeeds are `platform_signing.rs`'s.
+//! The rig's `SystemRoot` holds nothing, so the signing that every command given `-Host` does
+//! fails at its first check, `ssh-keygen.exe` missing, after the work the command does itself;
+//! that failure is what these tests read to show the order. A case that needs signing to succeed
+//! signs for the rig first ([`Rig::signing`]); the signing itself is `platform_signing.rs`'s.
 //!
 //! A case asserts the operator's own output and which host, record and platform each step was
 //! given, never a Windows host's own steps, which are the Windows spec's.
@@ -22,7 +22,7 @@ mod rig;
 
 use rig::*;
 
-/// One host of `agentspace` on each of the three platforms, after the box, in this file's order.
+/// One host of `agentspace` on each of the three platforms, after swimcoach's, in this file's order.
 /// Each has its own instance ID, so a step that named the wrong host shows in the call's argument.
 fn three_platforms() -> Rig {
     let rig = Rig::standard();
@@ -158,8 +158,7 @@ fn down_with_quiet_and_a_platform_stops_the_host_and_still_prints_the_failure() 
 }
 
 #[test]
-fn down_of_the_box_and_of_swimcoachs_arm64_host_is_the_same_command_whatever_platform_is_beside_it()
-{
+fn down_of_swimcoachs_arm64_host_is_the_same_command_whatever_platform_is_beside_it() {
     for args in [
         vec!["down", "-Host", "swimcoach"],
         vec!["down", "-Host", "swimcoach", "-Platform", "linux/arm64"],
@@ -172,6 +171,7 @@ fn down_of_the_box_and_of_swimcoachs_arm64_host_is_the_same_command_whatever_pla
         ],
     ] {
         let rig = three_platforms();
+        rig.signing();
         let out = rig.run(&args);
         assert_eq!(out.code, Some(0), "{args:?}: {:?}", out.err());
         assert_eq!(out.err(), format!("Stopping {ID}.\n"), "{args:?}");
@@ -180,7 +180,10 @@ fn down_of_the_box_and_of_swimcoachs_arm64_host_is_the_same_command_whatever_pla
             aws_args("ec2", "stop-instances", &["--instance-ids", ID]),
             "{args:?}"
         );
-        assert!(!rig.signed_anything(), "{args:?}: the box needs no key");
+        assert!(
+            rig.host_alias_path("swimcoach").is_file(),
+            "{args:?}: swimcoach's linux/arm64 host is signed for by its own alias (D128)"
+        );
     }
 }
 
@@ -464,7 +467,7 @@ fn a_host_on_another_platform_never_stands_in_for_the_one_asked_for() {
 }
 
 #[test]
-fn a_project_with_a_host_on_no_platform_but_the_box_is_refused_with_v007s_message_unchanged() {
+fn a_project_with_a_host_on_no_platform_is_refused_with_v007s_message_unchanged() {
     let rig = Rig::standard();
     let before = rig.hosts_bytes();
     let out = rig.run(&["status", "-Host", "nosuch"]);
@@ -476,9 +479,9 @@ fn a_project_with_a_host_on_no_platform_but_the_box_is_refused_with_v007s_messag
 }
 
 #[test]
-fn swimcoachs_host_on_another_platform_is_a_host_like_any_other_and_never_the_box() {
-    // Only swimcoach's `linux/arm64` host is the box. Its `linux/amd64` host has its own record and
-    // stack, is signed for like any host that is not the box, and with no record is refused.
+fn swimcoachs_host_on_another_platform_is_a_host_of_its_own_and_never_its_arm64_host() {
+    // swimcoach's `linux/amd64` host has its own record and stack, apart from its `linux/arm64`
+    // host's, is signed for like any host, and with no record is refused (D128).
     let rig = Rig::standard();
     rig.write_hosts(&[
         box_rec(Some(ID)),
@@ -488,25 +491,29 @@ fn swimcoachs_host_on_another_platform_is_a_host_like_any_other_and_never_the_bo
     assert_eq!(
         rig.calls()[0].args,
         aws_args("ec2", "stop-instances", &["--instance-ids", THIRD_ID]),
-        "its own instance, never the box's"
+        "its own instance, never its linux/arm64 host's"
     );
     assert_eq!(
         out.err_lines(),
         [format!("Stopping {THIRD_ID}."), keygen_missing(&rig)],
-        "it is signed for, as the box never is"
+        "it is signed for, as every host is"
     );
     assert!(!any_call_names(&rig, ID));
 
-    // The box with no record of swimcoach on that platform: nothing stands in for it.
+    // swimcoach's linux/arm64 record alone, with no record on that platform: nothing stands in for
+    // it.
     let rig = Rig::standard();
     rig.write_hosts(&[box_rec(Some(ID))]);
     let out = rig.run(&["status", "-Host", "swimcoach", "-Platform", "linux/amd64"]);
     assert_fails_with(
         &out,
         &no_host_on("swimcoach", "linux/amd64"),
-        "swimcoach on linux/amd64, with only the box",
+        "swimcoach on linux/amd64, with only its linux/arm64 host",
     );
-    assert!(rig.calls().is_empty(), "the box's instance is never asked");
+    assert!(
+        rig.calls().is_empty(),
+        "its linux/arm64 host's instance is never asked"
+    );
 }
 
 // ---- -Platform linux/arm64 is no -Platform in every respect ----

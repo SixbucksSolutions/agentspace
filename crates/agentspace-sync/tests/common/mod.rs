@@ -404,15 +404,18 @@ impl Rig {
             )
             .unwrap();
         }
-        // The box's record, with a made-up instance ID: from v0.07 the registry holds it, where
-        // the retired instance-ID cache did (operator.md, The test seam, step 2).
+        // swimcoach's ordinary record, with a made-up instance ID: from v0.07 the registry holds
+        // it, where the retired instance-ID cache did (operator.md, The test seam, step 2).
         rig.write_home(
             ".agentspace/hosts.json",
             format!(
-                "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}}]}}\n"
+                "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID}\"}}]}}\n"
             )
             .as_bytes(),
         );
+        // swimcoach's host is a host like any other (D128): its alias names the proxy found
+        // beside the running program, so the child runs from a copy with one beside it.
+        rig.beside_operator(true);
         rig
     }
 
@@ -590,7 +593,7 @@ impl Rig {
     }
 
     /// The localswim receipt and a dummy credential under the rig's `LOCALAPPDATA`, and an ssh
-    /// stand-in that confirms the push as the box would.
+    /// stand-in that confirms the push as a host would.
     pub fn enable_push(&self) {
         self.use_lad.set(true);
         let content = format!("LOCALSWIM_URL={BASE}\nLOCALSWIM_TOKEN={TOKEN}\n");
@@ -827,9 +830,9 @@ impl Rig {
         self.go.then(|| self.exe("go"))
     }
 
-    /// `sync` as the operator runs it for the legacy record of the box, but for `go` and the
-    /// localswim folder, which are the rig's: the crate's `sync_target_using` with `Target::Box`,
-    /// with its own clock, CA check and push. There is no sync with no target (D128).
+    /// `sync` as the operator runs it for swimcoach's host, but for `go` and the localswim folder,
+    /// which are the rig's: the crate's `sync_target_using` with `Target::Host("swimcoach")`, with
+    /// its own clock, CA check and push. There is no sync with no target (D128).
     pub fn do_sync(&self, say: &RecSay) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
@@ -838,7 +841,7 @@ impl Rig {
             agentspace_sync::sync_target_using(
                 &ctx,
                 &ca_env(),
-                agentspace_hosts::Target::Box,
+                agentspace_hosts::Target::Host("swimcoach"),
                 say,
                 &run,
                 &run,
@@ -856,7 +859,7 @@ impl Rig {
             agentspace_sync::deploy_target_sized_using(
                 &ctx,
                 &ca_env(),
-                agentspace_hosts::Target::Box,
+                agentspace_hosts::Target::Host("swimcoach"),
                 None,
                 say,
                 &run,
@@ -896,7 +899,7 @@ impl Rig {
         self.refuse_unless_no_go_can_be_found();
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
-        agentspace_sync::sync(&ctx, &ca_env(), Target::Box, say, &run, &run)
+        agentspace_sync::sync(&ctx, &ca_env(), Target::Host("swimcoach"), say, &run, &run)
     }
 
     /// The pinned `deploy` itself, where no `go` can be found.
@@ -904,7 +907,7 @@ impl Rig {
         self.refuse_unless_no_go_can_be_found();
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
-        agentspace_sync::deploy(&ctx, &ca_env(), Target::Box, say, &run, &run)
+        agentspace_sync::deploy(&ctx, &ca_env(), Target::Host("swimcoach"), say, &run, &run)
     }
 
     // ---- Reading what happened
@@ -1111,7 +1114,7 @@ pub fn json_stack(id: &str) -> String {
 /// `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z`, that is no real image.
 pub const DEFAULT_IMAGE: &str = "ami-0d0d0d0d";
 
-/// The `linux/arm64` image parameter, which the box's and every `linux/arm64` host's creating
+/// The `linux/arm64` image parameter, which every `linux/arm64` host's creating
 /// `deploy` reads (D111).
 pub const ARM64_PARAMETER: &str =
     "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";

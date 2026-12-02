@@ -12,6 +12,26 @@ const _: () = assert!(DUMMY_TOKEN.len() == 43 && OTHER_TOKEN.len() == 43);
 const URL: &str = "http://127.0.0.1:8811";
 const ID: &str = "i-0123456789abcdef0";
 const ZONE: &str = "America/New_York";
+/// The host every push of these tests is to unless a test names another: swimcoach's ordinary
+/// host, whose stamp is its own folder's (D128: no push has v0.06's root stamp).
+const HOST: &str = "swimcoach";
+
+/// [`HOST`]'s stamp.
+fn stamp_path(c: &Context) -> PathBuf {
+    stamp_path_for(c, HOST)
+}
+
+/// One push to [`HOST`] with these seams.
+fn push_with(
+    ctx: &Context,
+    say: &dyn Say,
+    instance_id: &str,
+    alias: &str,
+    forced: bool,
+    seams: &Seams,
+) -> Outcome {
+    push_with_host(ctx, say, instance_id, alias, forced, seams, HOST)
+}
 
 /// The push's remote half for `zone` on today's box: the `linux/arm64` row of the seam,
 /// `remote_command(push_script(zone))`, which the push sends on both Linux platforms (operator.md,
@@ -1404,7 +1424,7 @@ impl SshRun for WindowsSsh {
 fn push_to(
     disk: &Disk,
     ssh: &dyn SshRun,
-    host: Option<&str>,
+    host: &str,
     platform: &dyn HostPlatform,
     windows_zone: Option<&str>,
 ) -> (Outcome, Vec<String>, usize) {
@@ -1450,7 +1470,7 @@ fn a_host_name_is_a_project_or_a_project_and_a_supported_name_part() {
     ] {
         assert_eq!(parse_host_name(name), Some((project, platform)), "{name}");
         assert!(host_name_is_valid(name), "{name}");
-        assert_eq!(host_platform(Some(name)), Some(platform), "{name}");
+        assert_eq!(host_platform(name), Some(platform), "{name}");
     }
     // `linux/arm64` never appears in a name, and a name part is compared exactly.
     for bad in [
@@ -1473,31 +1493,24 @@ fn a_host_name_is_a_project_or_a_project_and_a_supported_name_part() {
     ] {
         assert_eq!(parse_host_name(bad), None, "{bad:?}");
         assert!(!host_name_is_valid(bad), "{bad:?}");
-        assert_eq!(host_platform(Some(bad)), None, "{bad:?}");
+        assert_eq!(host_platform(bad), None, "{bad:?}");
     }
     let longest = "a".repeat(32);
     assert!(host_name_is_valid(&format!("{longest}.windows-amd64")));
     assert!(!host_name_is_valid(&format!("{longest}a.windows-amd64")));
-    assert_eq!(host_platform(None), Some("linux/arm64"));
 }
 
 #[test]
 fn two_hosts_of_one_project_on_two_platforms_keep_two_stamps() {
     let disk = laptop(DUMMY_TOKEN);
     let linux = FakeSsh::new(Reply::Honest);
-    let (outcome, _, _) = push_to(
-        &disk,
-        &linux,
-        Some("p"),
-        &agentspace_platforms::LINUX_ARM64,
-        None,
-    );
+    let (outcome, _, _) = push_to(&disk, &linux, "p", &agentspace_platforms::LINUX_ARM64, None);
     assert_eq!(outcome, Outcome::Pushed);
     let windows = WindowsSsh::new(Some(WINDOWS_ZONE));
     let (outcome, _, _) = push_to(
         &disk,
         &windows,
-        Some("p.windows-amd64"),
+        "p.windows-amd64",
         &StandInWindows::default(),
         Some(WINDOWS_ZONE),
     );
@@ -1520,7 +1533,7 @@ fn two_hosts_of_one_project_on_two_platforms_keep_two_stamps() {
     let (again, _, _) = push_to(
         &disk,
         &FakeSsh::new(Reply::Honest),
-        Some("p"),
+        "p",
         &agentspace_platforms::LINUX_ARM64,
         None,
     );
@@ -1535,7 +1548,7 @@ fn a_windows_host_takes_its_rows_zone_and_remote_half() {
     let (outcome, said, asked) = push_to(
         &disk,
         &ssh,
-        Some("p.windows-amd64"),
+        "p.windows-amd64",
         &platform,
         Some(WINDOWS_ZONE),
     );
@@ -1555,7 +1568,7 @@ fn a_windows_host_takes_its_rows_zone_and_remote_half() {
     assert_eq!(
         *disk.writes.borrow(),
         [(
-            stamp_path_for(&ctx(), Some("p.windows-amd64")),
+            stamp_path_for(&ctx(), "p.windows-amd64"),
             stamp_of(WINDOWS_ZONE)
         )]
     );
@@ -1569,7 +1582,7 @@ fn a_linux_host_of_the_same_project_keeps_todays_command_and_its_iana_zone() {
     ] {
         let disk = laptop(DUMMY_TOKEN);
         let ssh = FakeSsh::new(Reply::Honest);
-        let (outcome, said, asked) = push_to(&disk, &ssh, Some(host), platform, Some(WINDOWS_ZONE));
+        let (outcome, said, asked) = push_to(&disk, &ssh, host, platform, Some(WINDOWS_ZONE));
         assert_eq!(outcome, Outcome::Pushed, "{host}");
         assert_eq!(said, [SENDING], "{host}");
         assert_eq!(
@@ -1579,7 +1592,7 @@ fn a_linux_host_of_the_same_project_keeps_todays_command_and_its_iana_zone() {
         assert_eq!(ssh.calls.borrow()[0].0[5], remote_command(ZONE), "{host}");
         assert_eq!(
             *disk.writes.borrow(),
-            [(stamp_path_for(&ctx(), Some(host)), stamp_of(ZONE))],
+            [(stamp_path_for(&ctx(), host), stamp_of(ZONE))],
             "{host}"
         );
     }
@@ -1592,7 +1605,7 @@ fn a_windows_zone_the_row_refuses_is_the_empty_zone() {
     let (outcome, said, _) = push_to(
         &disk,
         &ssh,
-        Some("p.windows-amd64"),
+        "p.windows-amd64",
         &StandInWindows::default(),
         None,
     );
@@ -1601,10 +1614,7 @@ fn a_windows_zone_the_row_refuses_is_the_empty_zone() {
     assert_eq!(ssh.calls.borrow()[0][5], stand_in_command(""));
     assert_eq!(
         *disk.writes.borrow(),
-        [(
-            stamp_path_for(&ctx(), Some("p.windows-amd64")),
-            stamp_of("")
-        )]
+        [(stamp_path_for(&ctx(), "p.windows-amd64"), stamp_of(""))]
     );
 }
 
@@ -1619,7 +1629,7 @@ fn a_windows_remote_half_that_cannot_be_made_warns_could_not_send() {
     let (outcome, said, _) = push_to(
         &disk,
         &ssh,
-        Some("p.windows-amd64"),
+        "p.windows-amd64",
         &platform,
         Some(WINDOWS_ZONE),
     );
@@ -1632,11 +1642,10 @@ fn a_windows_remote_half_that_cannot_be_made_warns_could_not_send() {
 #[test]
 fn a_platform_that_is_not_the_hosts_own_is_refused_before_anything_is_read() {
     let windows = StandInWindows::default();
-    let cases: [(Option<&str>, &dyn HostPlatform); 4] = [
-        (Some("p.windows-amd64"), &agentspace_platforms::LINUX_ARM64),
-        (Some("p"), &windows),
-        (None, &windows),
-        (Some("p.linux-amd64"), &agentspace_platforms::LINUX_ARM64),
+    let cases: [(&str, &dyn HostPlatform); 3] = [
+        ("p.windows-amd64", &agentspace_platforms::LINUX_ARM64),
+        ("p", &windows),
+        ("p.linux-amd64", &agentspace_platforms::LINUX_ARM64),
     ];
     for (host, platform) in cases {
         let disk = laptop(DUMMY_TOKEN);
@@ -1652,10 +1661,9 @@ fn a_platform_that_is_not_the_hosts_own_is_refused_before_anything_is_read() {
 #[test]
 fn the_named_hosts_platform_decides_whether_the_windows_zone_is_asked() {
     for (host, asks) in [
-        (None, false),
-        (Some("p"), false),
-        (Some("p.linux-amd64"), false),
-        (Some("p.windows-amd64"), true),
+        ("p", false),
+        ("p.linux-amd64", false),
+        ("p.windows-amd64", true),
     ] {
         let disk = laptop(DUMMY_TOKEN);
         let ssh = FakeSsh::new(Reply::Honest);
@@ -1706,7 +1714,7 @@ fn the_named_hosts_platform_decides_whether_the_windows_zone_is_asked() {
         "agentspace",
         false,
         &seams,
-        Some("p.linux-arm64"),
+        "p.linux-arm64",
     );
     assert_eq!(outcome, Outcome::BadAlias);
     assert_eq!(say.lines(), [BAD_HOST]);

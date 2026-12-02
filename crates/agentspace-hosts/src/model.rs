@@ -2,18 +2,10 @@
 
 use crate::error::Invalid;
 use crate::json;
-use crate::key::{HostKey, LINUX_ARM64, STACK_PREFIX};
+use crate::key::{HostKey, LINUX_ARM64};
 use agentspace_state::{parse_time, validate_schema};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
-
-/// The project of the one record that MAY have the stack `agentbox`: the box's, which only a registry
-/// written before v1.0-T04 holds (D43, D55, D128; docs/state.md, rule 3).
-pub(crate) const BOX_PROJECT: &str = "swimcoach";
-/// The box's CloudFormation stack (D44): the stack of a record written before v1.0-T04, which is read
-/// as the box until Terry's `scripts\retire-v10-box-record.ps1` removes it (D128). No writer adds a
-/// record with it.
-pub const BOX_STACK: &str = "agentbox";
 
 /// The schema's name in agentspace-state.
 const SCHEMA: &str = "hosts.state";
@@ -63,8 +55,7 @@ pub struct Host {
     /// `linux/arm64` host and the platform for any other. [`Host::platform`] reads it.
     pub platform: Option<String>,
     /// The host's CloudFormation stack: `agentspace-host-<project>`, from v0.12
-    /// `agentspace-<os>-<arch>-host-<project>` for a host of another platform (D44, D91), or
-    /// `agentbox` for the box's record, which only a registry written before v1.0-T04 holds (D128).
+    /// `agentspace-<os>-<arch>-host-<project>` for a host of another platform (D44, D91).
     pub stack: String,
     pub state: HostState,
     /// The host's EC2 instance ID, cached from its stack's `InstanceId` output.
@@ -127,10 +118,7 @@ pub struct Hosts {
 /// Where a lease's connection goes (docs/state.md, Which host a connection reaches).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target<'a> {
-    /// The box: the `ready` record whose stack is `agentbox`, which only a registry written before
-    /// v1.0-T04 holds (D128).
-    Box,
-    /// The `ready` host of this project, whose record is an ordinary one.
+    /// The `ready` host of this project.
     Host(&'a str),
 }
 
@@ -145,12 +133,6 @@ pub fn stack_name(project: &str) -> String {
 /// [`HostKey::operator_alias`] of [`HostKey::linux_arm64`].
 pub fn host_alias(project: &str) -> String {
     HostKey::linux_arm64(project).operator_alias()
-}
-
-/// Whether the record is the box's: the record whose stack is `agentbox` (D55), which only a registry
-/// written before v1.0-T04 holds (D128).
-pub fn is_box(host: &Host) -> bool {
-    host.stack == BOX_STACK
 }
 
 /// The record of `project`'s `linux/arm64` host, whatever its state: [`host_for_keyed`] of
@@ -173,13 +155,11 @@ pub fn target_for<'a>(hosts: &'a Hosts, project: &str) -> Option<Target<'a>> {
 }
 
 /// Where a connection for a `ready` lease of the host `key` goes (docs/state.md, "Which host a
-/// connection reaches"; D91, D128): `Some(Target::Host(project))` when the key's record is `ready`
-/// and ordinary, `Some(Target::Box)` when it is `ready` and the box's record (a registry written
-/// before v1.0-T04), and `None` otherwise, on every platform: a project with no record, or with a
-/// record that is not `ready`, reaches no host, and its lease is refused with no tunnel.
+/// connection reaches"; D91, D128): `Some(Target::Host(project))` when the key's record is `ready`,
+/// and `None` otherwise, on every platform: a project with no record, or with a record that is not
+/// `ready`, reaches no host, and its lease is refused with no tunnel.
 pub fn target_for_keyed<'a>(hosts: &'a Hosts, key: &HostKey) -> Option<Target<'a>> {
     match host_for_keyed(hosts, key) {
-        Some(host) if host.state == HostState::Ready && is_box(host) => Some(Target::Box),
         Some(host) if host.state == HostState::Ready => Some(Target::Host(&host.project)),
         _ => None,
     }
@@ -232,11 +212,9 @@ fn record_from(v: &Value) -> Result<Host, Invalid> {
 /// 1. Two records share a project and a platform, a record without `platform` counting as
 ///    `linux/arm64`, so an explicit `linux/arm64` and an absent one share it (pin P16).
 /// 2. A record's stack is not D91's name for its own project and platform: on `linux/arm64`,
-///    `agentspace-host-<p>` with `<p>` other than its project (`agentbox` is rule 3's), and on any
-///    other platform, anything but `agentspace-<os>-<arch>-host-<project>` of its own.
-/// 3. A record whose stack is `agentbox` whose project is not `swimcoach` or whose platform is not
-///    `linux/arm64` (D128): such a record is valid only as swimcoach's `linux/arm64` record, and
-///    rule 1 allows at most one. A registry with none is valid.
+///    `agentspace-host-<p>` with `<p>` other than its project, and on any other platform, anything
+///    but `agentspace-<os>-<arch>-host-<project>` of its own. The schema allows no other form of
+///    stack (D128), so the rule is equality with [`HostKey::stack_name`].
 fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
     let mut seen = HashSet::new();
     if !hosts
@@ -245,23 +223,8 @@ fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
     {
         return Err(Invalid::RepeatedProject);
     }
-    for h in hosts {
-        let stack_is_its_own = if h.platform() == LINUX_ARM64 {
-            h.stack
-                .strip_prefix(STACK_PREFIX)
-                .is_none_or(|p| p == h.project)
-        } else {
-            h.stack == h.key().stack_name()
-        };
-        if !stack_is_its_own {
-            return Err(Invalid::StackOfAnotherProject);
-        }
-    }
-    if hosts
-        .iter()
-        .any(|h| h.stack == BOX_STACK && (h.project != BOX_PROJECT || h.platform() != LINUX_ARM64))
-    {
-        return Err(Invalid::BoxRecord);
+    if hosts.iter().any(|h| h.stack != h.key().stack_name()) {
+        return Err(Invalid::StackOfAnotherProject);
     }
     if hosts.iter().any(|h| {
         [&h.last_attempt_at, &h.last_success_at]
@@ -277,8 +240,7 @@ fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
 /// JSON whitespace are accepted; bytes that are not UTF-8, a document that fails its schema (a
 /// `version` other than 0 and a `null` member among them), an object naming a member twice, two
 /// records of one project and platform, a stack that is not D91's name for its record's project and
-/// platform, a record with the stack `agentbox` that is not swimcoach's `linux/arm64` record, and a
-/// time that names no real instant each make it not valid. A record's `platform` is read as stored and never normalized.
+/// platform, and a time that names no real instant each make it not valid. A record's `platform` is read as stored and never normalized.
 pub fn parse(bytes: &[u8]) -> Result<Hosts, Invalid> {
     let doc = json::parse(bytes)?;
     if validate_schema(SCHEMA, &doc) != Some(true) {
@@ -356,15 +318,19 @@ mod tests {
         }
     }
 
-    /// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
-    fn legacy() -> Hosts {
+    /// swimcoach's record alone.
+    fn one() -> Hosts {
         Hosts {
-            hosts: vec![host(BOX_PROJECT, BOX_STACK, HostState::Ready)],
+            hosts: vec![host(
+                "swimcoach",
+                "agentspace-host-swimcoach",
+                HostState::Ready,
+            )],
         }
     }
 
     fn two() -> Hosts {
-        let mut hosts = legacy();
+        let mut hosts = one();
         hosts.hosts.push(Host {
             instance_id: Some("i-1234567890abcdef0".to_string()),
             last_attempt_at: Some("2026-11-20T19:05:42Z".to_string()),
@@ -375,14 +341,10 @@ mod tests {
 
     #[test]
     fn the_names_are_the_pinned_forms() {
-        assert_eq!(BOX_PROJECT, "swimcoach");
-        assert_eq!(BOX_STACK, "agentbox");
         assert_eq!(stack_name("agentspace"), "agentspace-host-agentspace");
         assert_eq!(host_alias("agentspace"), "agentspace-host.agentspace");
         assert_eq!(stack_name("swimcoach"), "agentspace-host-swimcoach");
         assert_eq!(host_alias("swimcoach"), "agentspace-host.swimcoach");
-        assert!(is_box(&legacy().hosts[0]));
-        assert!(!is_box(&two().hosts[1]));
     }
 
     #[test]
@@ -393,13 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn the_legacy_box_record_serializes_to_its_bytes_and_reads_back() {
-        let bytes = serialize(&legacy()).unwrap();
+    fn one_record_serializes_to_its_bytes_and_reads_back() {
+        let bytes = serialize(&one()).unwrap();
         assert_eq!(
             bytes,
-            b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"}]}\n"
+            b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n"
         );
-        assert_eq!(parse(&bytes).unwrap(), legacy());
+        assert_eq!(parse(&bytes).unwrap(), one());
     }
 
     #[test]
@@ -415,15 +377,16 @@ mod tests {
 
     #[test]
     fn version_written_as_a_float_is_accepted_and_member_order_does_not_matter() {
-        let text = br#"{"hosts":[{"state":"ready","stack":"agentbox","project":"swimcoach"}],"version":0.0}"#;
-        assert_eq!(parse(text).unwrap(), legacy());
+        let text = br#"{"hosts":[{"state":"ready","stack":"agentspace-host-swimcoach","project":"swimcoach"}],"version":0.0}"#;
+        assert_eq!(parse(text).unwrap(), one());
     }
 
     fn refused(text: &str) -> Invalid {
         parse(text.as_bytes()).unwrap_err()
     }
 
-    const BOX: &str = r#"{"project":"swimcoach","stack":"agentbox","state":"ready"}"#;
+    const SWIM: &str =
+        r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#;
 
     fn doc(records: &[&str]) -> String {
         format!("{{\"version\":0,\"hosts\":[{}]}}", records.join(","))
@@ -433,19 +396,15 @@ mod tests {
     fn each_rule_beyond_the_schema_is_refused() {
         // Rule 1: two records share a project.
         let a = r#"{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready"}"#;
-        assert_eq!(refused(&doc(&[BOX, a, a])), Invalid::RepeatedProject);
+        assert_eq!(refused(&doc(&[SWIM, a, a])), Invalid::RepeatedProject);
         // Rule 2: a stack of another project.
         let b = r#"{"project":"agentspace","stack":"agentspace-host-swimcoach","state":"ready"}"#;
-        assert_eq!(refused(&doc(&[BOX, b])), Invalid::StackOfAnotherProject);
-        // Rule 3 (D128): a registry with no box record is valid, and a box of another project is not.
+        assert_eq!(refused(&doc(&[SWIM, b])), Invalid::StackOfAnotherProject);
+        // A registry of one record, or of none, is valid (D128).
         assert_eq!(parse(doc(&[a]).as_bytes()).unwrap().hosts.len(), 1);
         assert_eq!(parse(doc(&[]).as_bytes()).unwrap(), Hosts::default());
-        let box2 = r#"{"project":"other","stack":"agentbox","state":"ready"}"#;
-        assert_eq!(refused(&doc(&[BOX, box2])), Invalid::BoxRecord);
-        assert_eq!(refused(&doc(&[box2])), Invalid::BoxRecord);
-        assert_eq!(refused(&doc(&[a, box2])), Invalid::BoxRecord);
-        // Two box records are two records of one key.
-        assert_eq!(refused(&doc(&[BOX, BOX])), Invalid::RepeatedProject);
+        // Two equal records are two records of one key.
+        assert_eq!(refused(&doc(&[SWIM, SWIM])), Invalid::RepeatedProject);
         // A time that matches its pattern and names no instant. A leap second, `:60`, does not
         // match the pattern, so the schema refuses it.
         for t in ["2026-02-30T00:00:00Z", "2026-04-31T00:00:00Z"] {
@@ -453,7 +412,7 @@ mod tests {
                 r#"{{"project":"agentspace","stack":"agentspace-host-agentspace","state":"creating","last_attempt_at":"{t}"}}"#
             );
             assert_eq!(
-                refused(&doc(&[BOX, &r])),
+                refused(&doc(&[SWIM, &r])),
                 Invalid::TimeNamesNoInstant,
                 "{t}"
             );
@@ -465,12 +424,12 @@ mod tests {
         for text in [
             r#"{"version":1,"hosts":[]}"#,
             r#"[{"project":"swimcoach"}]"#,
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":null}]}"#,
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","region":"x"}]}"#,
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"i-0123"}]}"#,
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"stopped"}]}"#,
-            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","last_attempt_at":"2026-11-20T11:30:00-08:00"}]}"#,
-            r#"{"version":0,"hosts":[{"project":"Swimcoach","stack":"agentbox","state":"ready"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":null}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","region":"x"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"i-0123"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"stopped"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","last_attempt_at":"2026-11-20T11:30:00-08:00"}]}"#,
+            r#"{"version":0,"hosts":[{"project":"Swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#,
         ] {
             assert_eq!(refused(text), Invalid::Schema, "{text}");
         }
@@ -478,7 +437,7 @@ mod tests {
 
     fn typed(instance_type: &str) -> String {
         format!(
-            r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":{instance_type}}}]}}"#
+            r#"{{"version":0,"hosts":[{{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":{instance_type}}}]}}"#
         )
     }
 
@@ -487,7 +446,7 @@ mod tests {
         let hosts = parse(typed(r#""m9g.2xlarge""#).as_bytes()).unwrap();
         assert_eq!(hosts.hosts[0].instance_type.as_deref(), Some("m9g.2xlarge"));
         assert_eq!(
-            parse(doc(&[BOX]).as_bytes()).unwrap().hosts[0].instance_type,
+            parse(doc(&[SWIM]).as_bytes()).unwrap().hosts[0].instance_type,
             None
         );
         // The forms of EC2's types that the pattern allows.
@@ -539,7 +498,7 @@ mod tests {
         // Only that record has the member, and a record without one is written as before v0.09.
         assert_eq!(text.matches("instance_type").count(), 1);
         assert!(text.starts_with(
-            "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\"},"
+            "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"},"
         ));
         assert_eq!(parse(text.as_bytes()).unwrap(), hosts);
     }
@@ -582,13 +541,13 @@ mod tests {
             r#""2026-11-20T23:59:60Z""#,
             r#""""#,
         ] {
-            assert_eq!(refused(&doc(&[BOX, &rec(bad)])), Invalid::Schema, "{bad}");
+            assert_eq!(refused(&doc(&[SWIM, &rec(bad)])), Invalid::Schema, "{bad}");
         }
         assert_eq!(
-            refused(&doc(&[BOX, &rec(r#""2026-02-30T00:00:00Z""#)])),
+            refused(&doc(&[SWIM, &rec(r#""2026-02-30T00:00:00Z""#)])),
             Invalid::TimeNamesNoInstant
         );
-        let ok = parse(doc(&[BOX, &rec(r#""2026-11-20T19:07:00Z""#)]).as_bytes()).unwrap();
+        let ok = parse(doc(&[SWIM, &rec(r#""2026-11-20T19:07:00Z""#)]).as_bytes()).unwrap();
         assert_eq!(
             ok.hosts[1].last_success_at.as_deref(),
             Some("2026-11-20T19:07:00Z")
@@ -646,12 +605,12 @@ mod tests {
     #[test]
     fn a_leap_second_is_refused_by_the_schema() {
         let r = r#"{"project":"agentspace","stack":"agentspace-host-agentspace","state":"creating","last_attempt_at":"2026-11-20T23:59:60Z"}"#;
-        assert_eq!(refused(&doc(&[BOX, r])), Invalid::Schema);
+        assert_eq!(refused(&doc(&[SWIM, r])), Invalid::Schema);
     }
 
     #[test]
     fn an_object_naming_a_member_twice_is_refused() {
-        let text = r#"{"version":0,"hosts":[{"project":"swimcoach","project":"swimcoach","stack":"agentbox","state":"ready"}]}"#;
+        let text = r#"{"version":0,"hosts":[{"project":"swimcoach","project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}"#;
         assert_eq!(refused(text), Invalid::RepeatedMember);
     }
 
@@ -667,9 +626,15 @@ mod tests {
         hosts.hosts[1].project = "Bad Name".to_string();
         assert!(serialize(&hosts).is_err());
         let mut hosts = two();
-        hosts.hosts[1].stack = BOX_STACK.to_string();
-        assert_eq!(serialize(&hosts).unwrap_err(), Invalid::BoxRecord);
-        // Removing the box's record leaves a valid registry (D128).
+        hosts.hosts[1].stack = "agentspace-host-swimcoach".to_string();
+        assert_eq!(
+            serialize(&hosts).unwrap_err(),
+            Invalid::StackOfAnotherProject
+        );
+        let mut hosts = two();
+        hosts.hosts[1].stack = "agentspace".to_string();
+        assert_eq!(serialize(&hosts).unwrap_err(), Invalid::Schema);
+        // Removing a record leaves a valid registry (D128).
         let mut hosts = two();
         hosts.hosts.remove(0);
         assert!(serialize(&hosts).is_ok());
@@ -692,22 +657,18 @@ mod tests {
             target_for(&hosts, "agentspace"),
             Some(Target::Host("agentspace"))
         );
-        // The legacy box record, ready, is still the box (D128, A').
-        assert_eq!(target_for(&hosts, "swimcoach"), Some(Target::Box));
+        // swimcoach's record is a host like any other (D128).
+        assert_eq!(
+            target_for(&hosts, "swimcoach"),
+            Some(Target::Host("swimcoach"))
+        );
         assert_eq!(target_for(&hosts, "creating-one"), None);
         assert_eq!(target_for(&hosts, "failed-one"), None);
         assert_eq!(target_for(&hosts, "no-record"), None);
-        // A legacy box record that is not ready reaches nothing.
+        // A record that is not ready reaches nothing.
         let mut stopped = hosts.clone();
         stopped.hosts[0].state = HostState::Failed;
         assert_eq!(target_for(&stopped, "swimcoach"), None);
-        // swimcoach's ordinary record is a host like any other.
-        let mut ordinary = hosts.clone();
-        ordinary.hosts[0].stack = "agentspace-host-swimcoach".to_string();
-        assert_eq!(
-            target_for(&ordinary, "swimcoach"),
-            Some(Target::Host("swimcoach"))
-        );
         assert_eq!(
             host_for(&hosts, "failed-one").unwrap().state,
             HostState::Failed
@@ -724,7 +685,7 @@ mod tests {
 
     #[test]
     fn a_record_of_another_platform_is_read_and_written_back_byte_for_byte() {
-        let text = format!("{}\n", doc(&[BOX, ARM, WIN]));
+        let text = format!("{}\n", doc(&[SWIM, ARM, WIN]));
         let hosts = parse(text.as_bytes()).unwrap();
         assert_eq!(hosts.hosts[1].platform, None);
         assert_eq!(hosts.hosts[1].platform(), "linux/arm64");
@@ -739,7 +700,7 @@ mod tests {
     #[test]
     fn a_written_linux_arm64_is_kept_exactly_as_read() {
         let written = r#"{"project":"agentspace","platform":"linux/arm64","stack":"agentspace-host-agentspace","state":"ready"}"#;
-        let text = format!("{}\n", doc(&[BOX, written]));
+        let text = format!("{}\n", doc(&[SWIM, written]));
         let hosts = parse(text.as_bytes()).unwrap();
         assert_eq!(hosts.hosts[1].platform.as_deref(), Some("linux/arm64"));
         assert_eq!(serialize(&hosts).unwrap(), text.as_bytes());
@@ -751,16 +712,16 @@ mod tests {
     #[test]
     fn rule_one_is_keyed_by_project_and_platform() {
         // Two platforms of one project are two hosts.
-        assert!(parse(doc(&[BOX, ARM, WIN]).as_bytes()).is_ok());
-        assert_eq!(refused(&doc(&[BOX, WIN, WIN])), Invalid::RepeatedProject);
+        assert!(parse(doc(&[SWIM, ARM, WIN]).as_bytes()).is_ok());
+        assert_eq!(refused(&doc(&[SWIM, WIN, WIN])), Invalid::RepeatedProject);
         let written = r#"{"project":"agentspace","platform":"linux/arm64","stack":"agentspace-host-agentspace","state":"ready"}"#;
         assert_eq!(
-            refused(&doc(&[BOX, ARM, written])),
+            refused(&doc(&[SWIM, ARM, written])),
             Invalid::RepeatedProject
         );
         // A second windows record of one project with another stack is still the same key.
         let win2 = r#"{"project":"agentspace","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace","state":"failed"}"#;
-        assert_eq!(refused(&doc(&[BOX, WIN, win2])), Invalid::RepeatedProject);
+        assert_eq!(refused(&doc(&[SWIM, WIN, win2])), Invalid::RepeatedProject);
     }
 
     #[test]
@@ -773,48 +734,44 @@ mod tests {
             r#"{"project":"agentspace","platform":"windows/amd64","stack":"agentspace-windows-x86-host-agentspace","state":"ready"}"#,
         ] {
             assert_eq!(
-                refused(&doc(&[BOX, bad])),
+                refused(&doc(&[SWIM, bad])),
                 Invalid::StackOfAnotherProject,
                 "{bad}"
             );
         }
         // A platform agentspace does not support is valid when its stack is its own.
         let other = r#"{"project":"example-one","platform":"example/one","stack":"agentspace-example-one-host-example-one","state":"failed"}"#;
-        assert!(parse(doc(&[BOX, other]).as_bytes()).is_ok());
+        assert!(parse(doc(&[SWIM, other]).as_bytes()).is_ok());
     }
 
     #[test]
-    fn rule_three_wants_the_box_on_linux_arm64() {
-        let written = r#"{"project":"swimcoach","platform":"linux/arm64","stack":"agentbox","state":"ready"}"#;
-        assert!(parse(doc(&[written]).as_bytes()).is_ok());
-        // Swimcoach on another platform is a record like any other project's.
+    fn a_stack_of_no_d91_form_is_refused_by_the_schema() {
+        // swimcoach's records are like any other project's (D128).
         let win = r#"{"project":"swimcoach","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-swimcoach","state":"ready"}"#;
-        assert!(parse(doc(&[BOX, win]).as_bytes()).is_ok());
+        assert!(parse(doc(&[SWIM, win]).as_bytes()).is_ok());
         assert!(parse(doc(&[win]).as_bytes()).is_ok());
-        // swimcoach's ordinary linux/arm64 record, and the box's, are one key.
-        let ordinary =
-            r#"{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}"#;
-        assert!(parse(doc(&[ordinary, win]).as_bytes()).is_ok());
-        assert_eq!(refused(&doc(&[BOX, ordinary])), Invalid::RepeatedProject);
-        // agentbox on swimcoach's other platform, or another project's linux/arm64, is not valid.
-        let other = r#"{"project":"agentspace","stack":"agentbox","state":"ready"}"#;
-        assert_eq!(refused(&doc(&[other])), Invalid::BoxRecord);
-        assert!(parse(
-            r#"{"version":0,"hosts":[{"project":"swimcoach","platform":"windows/amd64","stack":"agentbox","state":"ready"}]}"#
-                .as_bytes()
-        )
-        .is_err());
+        let written = r#"{"project":"swimcoach","platform":"linux/arm64","stack":"agentspace-host-swimcoach","state":"ready"}"#;
+        assert_eq!(refused(&doc(&[SWIM, written])), Invalid::RepeatedProject);
+        // A stack of neither of D91's forms is not valid, on any platform and for any project.
+        for bad in [
+            r#"{"project":"swimcoach","stack":"swimcoach","state":"ready"}"#,
+            r#"{"project":"swimcoach","platform":"linux/arm64","stack":"agentspace","state":"ready"}"#,
+            r#"{"project":"agentspace","stack":"agentspace","state":"ready"}"#,
+            r#"{"project":"swimcoach","platform":"windows/amd64","stack":"swimcoach","state":"ready"}"#,
+        ] {
+            assert_eq!(refused(&doc(&[bad])), Invalid::Schema, "{bad}");
+        }
     }
 
     #[test]
     fn the_keyed_lookups_never_cross_platforms() {
-        let hosts = parse(doc(&[BOX, WIN]).as_bytes()).unwrap();
+        let hosts = parse(doc(&[SWIM, WIN]).as_bytes()).unwrap();
         // agentspace has no linux/arm64 record: its linux/arm64 lease reaches nothing (D128).
         assert!(host_for(&hosts, "agentspace").is_none());
         assert_eq!(target_for(&hosts, "agentspace"), None);
         let win = HostKey::new("agentspace", "windows/amd64");
         assert_eq!(host_for_keyed(&hosts, &win), Some(&hosts.hosts[1]));
-        // A creating windows host is no target, and nothing falls back to the box.
+        // A creating windows host is no target, and nothing falls back to another host.
         assert_eq!(target_for_keyed(&hosts, &win), None);
         let mut ready = hosts.clone();
         ready.hosts[1].state = HostState::Ready;
@@ -842,7 +799,7 @@ mod tests {
         );
         assert_eq!(win.platform.as_deref(), Some("windows/amd64"));
         assert_eq!(win.stack, "agentspace-windows-amd64-host-agentspace");
-        let mut hosts = legacy();
+        let mut hosts = one();
         hosts.hosts.push(arm);
         hosts.hosts.push(win);
         assert_eq!(
@@ -850,7 +807,7 @@ mod tests {
             format!(
                 "{}\n",
                 doc(&[
-                    BOX,
+                    SWIM,
                     r#"{"project":"agentspace","stack":"agentspace-host-agentspace","state":"creating"}"#,
                     WIN
                 ])
@@ -859,7 +816,6 @@ mod tests {
         // swimcoach's record a writer adds is an ordinary one (D128).
         let swim = Host::new(&HostKey::linux_arm64("swimcoach"), HostState::Ready);
         assert_eq!(swim.stack, "agentspace-host-swimcoach");
-        assert!(!is_box(&swim));
     }
 
     #[test]
@@ -876,7 +832,7 @@ mod tests {
             let r = format!(
                 r#"{{"project":"agentspace","platform":{p},"stack":"agentspace-linux-amd64-host-agentspace","state":"ready"}}"#
             );
-            assert_eq!(refused(&doc(&[BOX, &r])), Invalid::Schema, "{p}");
+            assert_eq!(refused(&doc(&[SWIM, &r])), Invalid::Schema, "{p}");
         }
     }
 
@@ -893,18 +849,17 @@ mod tests {
         };
     }
 
-    const VALID_SAMPLES: [(&str, &str); 8] = [
+    const VALID_SAMPLES: [(&str, &str); 7] = [
         sample!("hosts.state.creating-and-failed.json"),
         sample!("hosts.state.full.json"),
         sample!("hosts.state.instance-type-on-one.json"),
         sample!("hosts.state.instance-type.json"),
         sample!("hosts.state.last-success.json"),
-        sample!("hosts.state.legacy-box.json"),
         sample!("hosts.state.platform-linux-arm64-written.json"),
         sample!("hosts.state.platforms.json"),
     ];
 
-    const INVALID_SAMPLES: [(&str, &str); 26] = [
+    const INVALID_SAMPLES: [(&str, &str); 25] = [
         sample!("invalid/hosts.state.bad-instance-id.json"),
         sample!("invalid/hosts.state.bare-array.json"),
         sample!("invalid/hosts.state.extra-member.json"),
@@ -924,7 +879,6 @@ mod tests {
         sample!("invalid/hosts.state.platform-arm64-with-other-stack.json"),
         sample!("invalid/hosts.state.platform-null.json"),
         sample!("invalid/hosts.state.platform-uppercase.json"),
-        sample!("invalid/hosts.state.platform-windows-agentbox.json"),
         sample!("invalid/hosts.state.platform-with-variant.json"),
         sample!("invalid/hosts.state.stack-of-other-name.json"),
         sample!("invalid/hosts.state.time-with-offset.json"),

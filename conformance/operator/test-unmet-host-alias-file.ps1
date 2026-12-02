@@ -151,7 +151,7 @@ try {
     $p = New-HpProblems
     if ((Get-HpBytesHash $knownHosts) -cne $khHash) { $p.Add('agentspace''s known_hosts changed') }
     if (Test-Path -LiteralPath $userKnownHosts) { $p.Add('The user''s known_hosts was made') }
-    Write-HpProblems "${hostsSec}: The operator never writes agentspace's known_hosts, and never the user's for a host that is not the box" $p
+    Write-HpProblems "${hostsSec}: The operator never writes agentspace's known_hosts, and never the user's for a host" $p
     Remove-HpPath $h $knownHosts
     Reset-Ssh
     $r = Invoke-Alias

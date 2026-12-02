@@ -13,12 +13,12 @@
 //!   commands for a host named by its [`HostKey`] (D91, D101; the dev lead's pin P2 for
 //!   E0.12-T03-S03), on every supported platform, each step a platform supplies taken from the
 //!   platform seam through `agentspace_platforms::for_platform` (operator.md, The platform seam).
-//!   A `linux/arm64` key is today's command for `Target::Host(<project>)`, byte for byte; whether
-//!   the host is the box is its record's to say, never the key's (D128). Each has a hidden `<name>_using` twin over `Seams`.
+//!   A `linux/arm64` key is today's command for `Target::Host(<project>)`, byte for byte,
+//!   swimcoach's included (D128). Each has a hidden `<name>_using` twin over `Seams`.
 //!   The functions that take a [`Target`] or a project keep their signatures, and mean
 //!   `linux/arm64`.
-//! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams` (until v1.0-T04
-//!   also `sync_using` and `deploy_using` for the box, removed by D128), and `Seams::real_except_go`, which
+//! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams`, and
+//!   `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
 //!   folder of the test's: hidden from the docs, for tests alone, since `go`, the localswim
 //!   checkout, the clock, the CA check and the push have no variable in the test seam
@@ -26,8 +26,8 @@
 //!
 //! # Rules
 //!
-//! - **`sync`'s order decides what reaches the box, and MUST be operator.md's steps 1 to 8**: the
-//!   CA check before the box is touched, the start-and-wait, then the nine calls of its table in
+//! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
+//!   CA check before the host is touched, the start-and-wait, then the nine calls of its table in
 //!   that order, each with its step's message, the first failure ending the command with nothing
 //!   after it run. **Between rows 4 and 5 it waits for the host's patch run** (`patch_wait.rs`;
 //!   The patch wait): `patched` goes on, `failed` warns and goes on, and the 30-minute deadline
@@ -41,16 +41,15 @@
 //! - **Every program this crate starts gets its environment through `agentspace-run`'s
 //!   `prepare_child_env`**: the AWS CLI, ssh and scp through the pinned [`Aws`] and [`Remote`],
 //!   `go` through this crate's build, and the push's ssh through `agentspace-push`.
-//! - **`sync` and `bootstrap` reach a host that is not the box over its own alias**,
+//! - **`sync` and `bootstrap` reach a host over its own alias**,
 //!   `agentspace-host.<host name>`, written with the operator's key and a fresh one-hour
-//!   certificate whose principal is the platform's login user (`host.rs`), and reach the box over
-//!   `agentspace`, as in v0.06. **`sync_all`** is `sync -All`
-//!   (`syncing.rs`). Each command writes what it sends into a folder of its own under the
-//!   operator's, removed as the command ends (`folder.rs`).
+//!   certificate whose principal is the platform's login user (`host.rs`). **`sync_all`** is
+//!   `sync -All` (`syncing.rs`). Each command writes what it sends into a folder of its own under
+//!   the operator's, removed as the command ends (`folder.rs`).
 //! - **Every `deploy` that is not a provisioning run's own deploy step MUST take its host's
 //!   `provision.lock` without waiting and hold it for its whole life, `sync` included, and MUST
-//!   refuse before any AWS call while another holds it** (D67's change note; pin P34). It is the
-//!   box's `hosts\swimcoach\provision.lock` for the box. A run's deploy step takes nothing more.
+//!   refuse before any AWS call while another holds it** (D67's change note; pin P34). A run's
+//!   deploy step takes nothing more.
 //! - **The library reads no environment variable but `PATH`, only to find `go`,
 //!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`provision`] alone,
 //!   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` for its last
@@ -95,14 +94,10 @@ pub use agentspace_hosts::Target;
 
 use agentspace_hosts::HostKey;
 
-/// The ssh host alias every connection of `sync` goes through (operator.md, The `agentspace` SSH
-/// entry).
-const ALIAS: &str = "agentspace";
-
 /// A forced push: the context, where to speak, the instance ID, the alias to push over and the
-/// host's project (`None` for the box).
+/// host's folder name, under which its stamp is kept (D50, D91, D128).
 #[doc(hidden)]
-pub type PushFn<'a> = dyn Fn(&Context, &dyn Say, &str, &str, Option<&str>) + 'a;
+pub type PushFn<'a> = dyn Fn(&Context, &dyn Say, &str, &str, &str) + 'a;
 
 /// What `sync` and `deploy` use that the test seam does not cover. The pinned entry points use
 /// the real ones.
@@ -117,7 +112,7 @@ pub struct Seams<'a> {
     /// The localswim checkout, `C:\Projects\localswim`.
     pub localswim_checkout: PathBuf,
     /// `sync`'s step 8: the forced push over a host's alias, for an instance ID, an alias and the
-    /// host's project (`None` for the box, whose stamp is v0.06's).
+    /// host's project.
     pub push: &'a PushFn<'a>,
     /// The command's own folder under the operator's, `operator\<hex>\`, made on first use and
     /// removed as the command ends (operator.md, The operator's folder, one per command). Every
@@ -135,7 +130,7 @@ fn real_find_go() -> Option<PathBuf> {
     go::find_on_path(std::env::var_os("PATH"))
 }
 
-fn real_push(ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, host: Option<&str>) {
+fn real_push(ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, host: &str) {
     agentspace_push::push_to_host(ctx, say, instance_id, alias, true, host);
 }
 
@@ -200,14 +195,13 @@ impl Seams<'_> {
     }
 }
 
-/// `operator sync` (docs/operator.md, sync): checks the CA, starts the box and waits for it,
+/// `operator sync` (docs/operator.md, sync): checks the CA, starts the host and waits for it,
 /// installs `box\system` and the CA's public key, copies `CLAUDE.md`, builds and installs the
 /// localswim CLI when the laptop can, and pushes the token, forced.
 ///
-/// `target` names the host (D49). The pin before v0.07-T03 (architect, 2026-11-20, D55) added it:
-/// [`Target::Box`] is today's behavior, over the `agentspace` alias. A host is reached over its own
-/// alias, `agentspace-host.<project>`, which `sync` writes with the operator's key and a fresh
-/// certificate, and its push uses that host's own stamp (operator.md, sync).
+/// `target` names the host (D49). A host is reached over its own alias,
+/// `agentspace-host.<project>`, which `sync` writes with the operator's key and a fresh
+/// certificate, and its push uses that host's own stamp (operator.md, sync; D128).
 pub fn sync(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -247,8 +241,7 @@ pub fn sync_all_using(
     syncing::sync_all(ctx, ca_env, say, aws, remote, seams)
 }
 
-/// [`sync`] for `target` over [`Seams`]. [`Target::Box`] is the box's record, which only a registry
-/// written before v1.0-T04 holds (D128).
+/// [`sync`] for `target` over [`Seams`].
 #[doc(hidden)]
 pub fn sync_target_using(
     ctx: &Context,
@@ -280,10 +273,10 @@ pub fn deploy(
 }
 
 /// `operator deploy [-Host <project>] [-InstanceType <type>]` (docs/operator.md, deploy):
-/// [`deploy`], with `instance_type` the value of `-InstanceType`, which every host takes, the box
-/// included (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P5, which deleted v0.07's refusal
-/// for the box). Every `deploy` takes its host's `provision.lock` without waiting and holds it for
-/// its life, and refuses before any AWS call while another holds it (pin P34). Public API
+/// [`deploy`], with `instance_type` the value of `-InstanceType`, which every host takes (D67, D71;
+/// architect, 2026-11-23, for v0.09-T01, pin P5). Every `deploy` takes its host's
+/// `provision.lock` without waiting and holds it for its life, and refuses before any AWS call
+/// while another holds it (pin P34). Public API
 /// confirmed by the architect, 2026-11-21, for v0.07-T03, since the pinned [`deploy`] has no way to
 /// pass `-InstanceType`.
 pub fn deploy_with_instance_type(
@@ -300,8 +293,7 @@ pub fn deploy_with_instance_type(
     })
 }
 
-/// [`deploy`] for `target` over [`Seams`]. [`Target::Box`] is the box's record, as for
-/// [`sync_target_using`].
+/// [`deploy`] for `target` over [`Seams`].
 #[doc(hidden)]
 pub fn deploy_target_using(
     ctx: &Context,
@@ -328,7 +320,7 @@ pub fn deploy_target_sized_using(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    // The target's `linux/arm64` key: the box's is swimcoach's, whose record is the box's.
+    // The target's `linux/arm64` key, swimcoach's included (D128).
     deploy_keyed_using(
         ctx,
         ca_env,
@@ -440,22 +432,15 @@ pub(crate) fn seam_for(platform: &str) -> Result<&'static dyn HostPlatform, Fail
     })
 }
 
-/// The [`Target`] of a `linux/arm64` key, `Target::Host(<project>)`, swimcoach's included, or
-/// `None` for a key on any other platform. Whether the host is the box is its record's to say,
-/// never the key's (D128): [`registry::find_keyed`] finds the record, and the box is the one whose
-/// stack is `agentbox`.
+/// The [`Target`] of a `linux/arm64` key, `Target::Host(<project>)`, swimcoach's included (D128),
+/// or `None` for a key on any other platform.
 pub(crate) fn linux_arm64_target(key: &HostKey) -> Option<Target<'_>> {
     key.is_linux_arm64().then_some(Target::Host(&key.project))
 }
 
-/// The project of the box's record: rule 3 makes the one record whose stack is `agentbox`
-/// swimcoach's `linux/arm64` record, which only a registry written before v1.0-T04 holds (D128).
-pub(crate) const BOX_PROJECT: &str = "swimcoach";
-
-/// The `linux/arm64` key a [`Target`] names: the box's record is swimcoach's (rule 3).
+/// The `linux/arm64` key a [`Target`] names.
 pub(crate) fn key_of(target: Target<'_>) -> HostKey {
     match target {
-        Target::Box => HostKey::linux_arm64(BOX_PROJECT),
         Target::Host(project) => HostKey::linux_arm64(project),
     }
 }
@@ -526,20 +511,13 @@ pub fn deploy_keyed_using(
     // The host is looked up first (a registry that is not valid, or a host with no record, is
     // refused before anything), then its `provision.lock` is tried without waiting and held for the
     // whole life of this `deploy`, its `sync` step included (operator.md, deploy; D67's change
-    // note; pin P34). The record says whether the host is the box (D128); the box's lock is
-    // `hosts\swimcoach\provision.lock`, as swimcoach's ordinary host's is.
+    // note; pin P34).
     let home = deploy::full_home(ctx);
     let hosts = deploy::read_hosts(&home)?;
-    let record = registry::find_keyed(&hosts, key)?;
-    let is_box = registry::is_box_record(&record);
+    registry::find_keyed(&hosts, key)?;
     let _held = provision::take_person_lock_keyed(&home, key)?;
-    if is_box {
-        // Steps 1 to 5, then step 6: sync, as if run with deploy's own -Quiet; its failure is
-        // deploy's.
-        deploy::box_stack(ctx, instance_type, say, aws, seams)?;
-    } else {
-        deploy::host_stack_keyed(ctx, ca_env, key, platform, instance_type, say, aws, seams)?;
-    }
+    // Steps 1 to 5, then step 6: sync, as if run with deploy's own -Quiet; its failure is deploy's.
+    deploy::host_stack_keyed(ctx, ca_env, key, platform, instance_type, say, aws, seams)?;
     sync_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
 }
 
@@ -777,7 +755,6 @@ mod keyed_tests {
 
     #[test]
     fn a_linux_arm64_key_names_todays_target() {
-        // A key is never the box: its record says so (D128).
         assert_eq!(
             linux_arm64_target(&HostKey::linux_arm64("swimcoach")),
             Some(Target::Host("swimcoach"))
@@ -793,7 +770,10 @@ mod keyed_tests {
             );
             assert_eq!(linux_arm64_target(&HostKey::new("demo", platform)), None);
         }
-        assert_eq!(key_of(Target::Box), HostKey::linux_arm64("swimcoach"));
+        assert_eq!(
+            key_of(Target::Host("swimcoach")),
+            HostKey::linux_arm64("swimcoach")
+        );
         assert_eq!(key_of(Target::Host("demo")), HostKey::linux_arm64("demo"));
     }
 
@@ -854,21 +834,21 @@ mod keyed_tests {
             Some(agentspace_platforms::NOT_BUILT)
         );
 
-        // The box and another project differ, so each comparison above names its own target.
-        let the_box = outcome(&dir, |c, s, a, r, seams| {
-            sync_target_using(c, &ca, Target::Box, s, a, r, seams)
+        // Two projects differ, so each comparison above names its own target.
+        let swimcoach = outcome(&dir, |c, s, a, r, seams| {
+            sync_target_using(c, &ca, Target::Host("swimcoach"), s, a, r, seams)
         });
         let other = outcome(&dir, |c, s, a, r, seams| {
             sync_target_using(c, &ca, Target::Host("demo"), s, a, r, seams)
         });
-        assert_ne!(the_box, other);
+        assert_ne!(swimcoach, other);
     }
 
-    /// A key on another platform reads its own record and no other: with only the box's record,
-    /// swimcoach's and demo's `linux/amd64` and `windows/amd64` hosts have none, and each command
-    /// but `provision` fails with the "has no host" message naming the host by its host name and
-    /// its `provision` command with `-Platform`, before any call, ssh, scp or line (operator.md,
-    /// From the command line; Messages). The box's record never stands in for one.
+    /// A key on another platform reads its own record and no other: with no `hosts.json`, which
+    /// reads as no hosts (D128), swimcoach's and demo's `linux/amd64` and `windows/amd64` hosts
+    /// have none, and each command but `provision` fails with the "has no host" message naming the
+    /// host by its host name and its `provision` command with `-Platform`, before any call, ssh,
+    /// scp or line (operator.md, From the command line; Messages).
     #[test]
     fn a_key_on_another_platform_has_its_own_record_and_names_its_host() {
         let scratch = Scratch::new("keyed-no-record");

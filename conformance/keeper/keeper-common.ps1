@@ -347,16 +347,16 @@ function Write-Leases($Records) {
 
 function Format-Utc([DateTime]$Time) { $Time.ToUniversalTime().ToString("yyyy-MM-dd\THH:mm:ss.fff\Z", $ci) }
 
-function Write-Record([int]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias) {
+function Write-Record([long]$ProcessId, [string]$StartedAt, [string]$LeaseId, [string]$Alias) {
   $text = [ordered]@{ pid = $ProcessId; process_started_at = $StartedAt; lease_id = $LeaseId; alias = $Alias } | ConvertTo-Json -Compress
-  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')), $text + "`n")
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json')), $text + "`n")
 }
 
-# The box's holder record, as a hashtable, or $null. A record that names a PID and its creation time is
+# swimcoach's host's holder record (D128), as a hashtable, or $null. A record that names a PID and its creation time is
 # also kept as one of the run's roots (Register-RecordRoot), so that its holder is found and stopped
 # even after the record is gone.
 function Read-Record {
-  $p = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+  $p = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
   if (-not (Test-Path -LiteralPath $p)) { return $null }
   $r = try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
   Register-RecordRoot $r
@@ -917,7 +917,8 @@ function Get-ActionTimes($Log, [string]$Action) {
 
 # The n of every "grace seconds=<n>" line, in order.
 function Get-GraceSeconds($Log) {
-  @($Log | ForEach-Object { if ($_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ grace seconds=(\d+)\z') { [int]$Matches[1] } })
+  # swimcoach's host's grace lines, which carry its host= field (D128).
+  @($Log | ForEach-Object { if ($_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ grace seconds=(\d+) host=swimcoach\z') { [int]$Matches[1] } })
 }
 
 # Stops a keeper the check started, once the case has seen what it needs.
@@ -976,8 +977,7 @@ function Find-LaunchSet([string[]]$Names) {
 }
 
 # The registry modes (keeper.md, "Conformance cases for a host per project", H1). Every v0.06 case of
-# the keeper runs with a registry that holds the legacy record of the box alone (stack agentbox, which
-# only a registry written before v1.0-T04 holds, D128), written by the case into
+# the keeper runs with a registry that holds swimcoach's record alone (D128), written by the case into
 # <USERPROFILE>\.agentspace\hosts.json of its throwaway home (-Registry Box). A missing registry reads as
 # no records from v1.0-T04, so the keeper holds nothing and a v0.06 case has nothing to show with none
 # (-Registry None, which writes no registry, is left for a case that shows exactly that). -Registry Both,
@@ -985,7 +985,7 @@ function Find-LaunchSet([string[]]$Names) {
 # with " [H1 registry=Box]", after the name (and after the reason of a FAIL or SKIPPED line), so that a
 # name still starts with the spec section it enforces (conformance.md, the result-name rule).
 $script:registryMode = 'None'
-$script:boxRegistryJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready"}]}'
+$script:boxRegistryJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}]}'
 
 # Called by each keeper file right after it dot-sources this one, with the file's own -Registry, its
 # $PSCommandPath and its $PSBoundParameters. For None or Box it sets the mode and returns; for Both it
@@ -1013,7 +1013,7 @@ function Initialize-KeeperRegistryMode([string]$Registry, [string]$File, [hashta
   exit $code
 }
 
-# With -Registry Box, writes the registry holding the box's record alone into the case's home, at the
+# With -Registry Box, writes the registry holding swimcoach's ordinary record alone (D128) into the case's home, at the
 # path the keeper reads (keeper.md, Hosts). Each write is checked at the call.
 function Write-CaseRegistry($CaseHome) {
   if ($script:registryMode -ne 'Box') { return }
@@ -1022,10 +1022,12 @@ function Write-CaseRegistry($CaseHome) {
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $dir 'hosts.json')), $script:boxRegistryJson + "`n")
 }
 
-# The box's log lines, line for line as v0.06 wrote them, but for " host=swimcoach" after pid=<pid> on
-# the lines that name a holder (started, kept, stopped, lost, and a failed that names a lease), whatever
-# the registry mode (keeper.md, Log lines; H1, H15). Every line Read-LogLines returns is registered, and
-# each file reports the problems at its end through Get-LogLineProblems.
+# swimcoach's host's log lines, line for line as v0.06 wrote the box's, but for " host=swimcoach" at the
+# end of every line of its turn (started, kept, stopped, lost, idle, rotated, and a failed that names a
+# lease) and of its backoff and grace lines, whatever the registry mode (keeper.md, Log lines; D128). A
+# line of the whole pass (skipped) carries none, and a failed line with lease=- MAY carry it, since it is
+# a turn's when it does. Every line Read-LogLines returns is registered, and each file reports the
+# problems at its end through Get-LogLineProblems.
 $script:logLinesChecked = 0
 $script:logLineProblems = [System.Collections.Generic.List[string]]::new()
 $script:logLinesSeen = [System.Collections.Generic.HashSet[string]]::new()
@@ -1037,11 +1039,12 @@ function Register-LogLines($Lines) {
     $action = $Matches[1]
     $body = ($l -split ' reason=', 2)[0]
     $script:logLinesChecked++
-    $names = $action -in 'started', 'kept', 'stopped', 'lost' -or ($action -eq 'failed' -and $body -notmatch ' lease=- ')
+    $turn = $action -in 'started', 'kept', 'stopped', 'lost', 'idle', 'rotated' -or ($action -eq 'failed' -and $body -notmatch ' lease=- ')
+    $holdOff = $action -in 'backoff', 'grace'
     $hasHost = $body -match ' host='
-    $isBox = $body -match ' pid=\S+ host=swimcoach$'
-    if ($names -and -not $isBox) { $script:logLineProblems.Add("A $action line that names a holder lacks its final host=swimcoach.") }
-    elseif (-not $names -and $hasHost) { $script:logLineProblems.Add("A $action line that names no holder carries a host= field.") }
+    $ends = if ($holdOff) { $body -match ' seconds=\d+ host=swimcoach$' } else { $body -match ' pid=\S+ host=swimcoach$' }
+    if (($turn -or $holdOff) -and -not $ends) { $script:logLineProblems.Add("A $action line of swimcoach's host lacks its final host=swimcoach.") }
+    elseif ($action -eq 'skipped' -and $hasHost) { $script:logLineProblems.Add('A skipped line, a line of the whole pass, carries a host= field.') }
   }
 }
 

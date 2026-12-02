@@ -2,7 +2,6 @@
 //! The holder record; Another host's holder; Replacing a file).
 
 use crate::Records;
-use crate::hosts::box_key;
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::HolderRecord;
 use agentspace_keeper_files::{
@@ -12,9 +11,8 @@ use agentspace_state::write_atomically;
 use std::io::ErrorKind;
 use std::path::Path;
 
-/// The real [`Records`]: `<state folder>\board-holder.json` for the box, and
-/// `<state folder>\board-holder.<host name>.json` for another host, each in the same form
-/// (state.md, Another host's holder; pin P12).
+/// The real [`Records`]: `<state folder>\board-holder.<host name>.json` for each host (state.md,
+/// Another host's holder; pin P12; D128).
 ///
 /// - **A read is the tolerant one of state.md**: a record that is missing, cannot be read, cannot
 ///   be parsed, or whose members do not have their forms is no record (`None`), and so is one
@@ -39,23 +37,12 @@ impl FileRecords {
     }
 }
 
-impl Records for FileRecords {
-    fn read(&self, state_dir: &Path) -> Option<HolderRecord> {
-        read_file(state_dir, &box_key(), true)
-    }
-
-    fn write(&self, state_dir: &Path, record: &HolderRecord) -> Result<(), String> {
-        write_file(state_dir, &box_key(), true, record)
-    }
-
-    fn remove(&self, state_dir: &Path) -> Result<(), String> {
-        remove_file(state_dir, &box_key(), true)
-    }
-}
+/// Every method is the trait's default, the host's real file.
+impl Records for FileRecords {}
 
 /// A host's record file, read tolerantly, as the record of a host of `host`'s platform.
-pub(crate) fn read_file(state_dir: &Path, host: &HostKey, is_box: bool) -> Option<HolderRecord> {
-    let bytes = std::fs::read(state_dir.join(holder_record_file_keyed(host, is_box))).ok()?;
+pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> Option<HolderRecord> {
+    let bytes = std::fs::read(state_dir.join(holder_record_file_keyed(host))).ok()?;
     parse_holder_record_keyed(&bytes, host)
 }
 
@@ -63,20 +50,16 @@ pub(crate) fn read_file(state_dir: &Path, host: &HostKey, is_box: bool) -> Optio
 pub(crate) fn write_file(
     state_dir: &Path,
     host: &HostKey,
-    is_box: bool,
     record: &HolderRecord,
 ) -> Result<(), String> {
     let bytes = serialize_holder_record_keyed(record, host).map_err(|e| e.0)?;
-    write_atomically(
-        &state_dir.join(holder_record_file_keyed(host, is_box)),
-        &bytes,
-    )
-    .map_err(|e| e.to_string())
+    write_atomically(&state_dir.join(holder_record_file_keyed(host)), &bytes)
+        .map_err(|e| e.to_string())
 }
 
 /// Removes a host's record file; one already gone is `Ok`.
-pub(crate) fn remove_file(state_dir: &Path, host: &HostKey, is_box: bool) -> Result<(), String> {
-    match std::fs::remove_file(state_dir.join(holder_record_file_keyed(host, is_box))) {
+pub(crate) fn remove_file(state_dir: &Path, host: &HostKey) -> Result<(), String> {
+    match std::fs::remove_file(state_dir.join(holder_record_file_keyed(host))) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.to_string()),
@@ -108,22 +91,29 @@ mod tests {
             .expect("A throwaway folder can be made")
     }
 
+    /// swimcoach's `linux/arm64` host, an ordinary host (D128).
+    fn swim() -> HostKey {
+        HostKey::linux_arm64("swimcoach")
+    }
+
     fn file(dir: &tempfile::TempDir) -> std::path::PathBuf {
-        dir.path().join("board-holder.json")
+        dir.path().join("board-holder.swimcoach.json")
     }
 
     #[test]
     fn a_missing_record_is_no_record() {
         let dir = state();
-        assert_eq!(FileRecords::new().read(dir.path()), None);
+        assert_eq!(FileRecords::new().read_host(dir.path(), &swim()), None);
     }
 
     #[test]
     fn a_record_written_is_read_back_and_is_the_files_bytes() {
         let dir = state();
         let records = FileRecords::new();
-        records.write(dir.path(), &record()).expect("It is written");
-        assert_eq!(records.read(dir.path()), Some(record()));
+        records
+            .write_host(dir.path(), &swim(), &record())
+            .expect("It is written");
+        assert_eq!(records.read_host(dir.path(), &swim()), Some(record()));
         assert_eq!(
             std::fs::read_to_string(file(&dir)).expect("The file is UTF-8"),
             "{\"pid\":4242,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\
@@ -136,16 +126,19 @@ mod tests {
     fn a_write_replaces_the_record_and_leaves_no_other_file() {
         let dir = state();
         let records = FileRecords::new();
-        records.write(dir.path(), &record()).unwrap();
+        records.write_host(dir.path(), &swim(), &record()).unwrap();
         let mut second = record();
         second.pid = 77;
-        records.write(dir.path(), &second).unwrap();
-        assert_eq!(records.read(dir.path()), Some(second));
+        records.write_host(dir.path(), &swim(), &second).unwrap();
+        assert_eq!(records.read_host(dir.path(), &swim()), Some(second));
         let names: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        assert_eq!(names, vec![std::ffi::OsString::from("board-holder.json")]);
+        assert_eq!(
+            names,
+            vec![std::ffi::OsString::from("board-holder.swimcoach.json")]
+        );
     }
 
     /// A keeper-level guard of the replace's wait (state.md, Replacing a file): a reader that holds
@@ -159,7 +152,7 @@ mod tests {
         const FILE_SHARE_READ: u32 = 1;
         let dir = state();
         let records = FileRecords::new();
-        records.write(dir.path(), &record()).unwrap();
+        records.write_host(dir.path(), &swim(), &record()).unwrap();
         // Open for reading, sharing read only: a replace of the file fails while this is open.
         let held = std::fs::OpenOptions::new()
             .read(true)
@@ -179,18 +172,18 @@ mod tests {
         second.pid = 77;
         // The handle is open before this point, and the hold is timed from just before the write.
         ready.wait();
-        let written = records.write(dir.path(), &second);
+        let written = records.write_host(dir.path(), &swim(), &second);
         release.join().expect("The releasing thread finishes");
         let names: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(
-            (written, records.read(dir.path()), names),
+            (written, records.read_host(dir.path(), &swim()), names),
             (
                 Ok(()),
                 Some(second),
-                vec![std::ffi::OsString::from("board-holder.json")]
+                vec![std::ffi::OsString::from("board-holder.swimcoach.json")]
             )
         );
     }
@@ -208,7 +201,11 @@ mod tests {
             "{\"pid\":7,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"-bad\"}",
         ] {
             std::fs::write(file(&dir), text).unwrap();
-            assert_eq!(FileRecords::new().read(dir.path()), None, "For {text:?}");
+            assert_eq!(
+                FileRecords::new().read_host(dir.path(), &swim()),
+                None,
+                "For {text:?}"
+            );
         }
     }
 
@@ -217,7 +214,7 @@ mod tests {
         // A folder where the file belongs cannot be read as a file.
         let dir = state();
         std::fs::create_dir(file(&dir)).unwrap();
-        assert_eq!(FileRecords::new().read(dir.path()), None);
+        assert_eq!(FileRecords::new().read_host(dir.path(), &swim()), None);
     }
 
     #[test]
@@ -226,7 +223,7 @@ mod tests {
         let mut bad = record();
         bad.alias = "plain".to_string();
         let error = FileRecords::new()
-            .write(dir.path(), &bad)
+            .write_host(dir.path(), &swim(), &bad)
             .expect_err("The schema refuses it");
         assert!(!error.is_empty());
         assert!(!file(&dir).exists());
@@ -237,7 +234,7 @@ mod tests {
         let dir = state();
         let missing = dir.path().join("none");
         let error = FileRecords::new()
-            .write(&missing, &record())
+            .write_host(&missing, &swim(), &record())
             .expect_err("The folder is missing");
         assert!(!error.is_empty());
         assert!(!missing.exists());
@@ -247,12 +244,15 @@ mod tests {
     fn a_removal_removes_the_record_and_one_already_gone_is_ok() {
         let dir = state();
         let records = FileRecords::new();
-        records.write(dir.path(), &record()).unwrap();
-        assert_eq!(records.remove(dir.path()), Ok(()));
+        records.write_host(dir.path(), &swim(), &record()).unwrap();
+        assert_eq!(records.remove_host(dir.path(), &swim()), Ok(()));
         assert!(!file(&dir).exists());
-        assert_eq!(records.remove(dir.path()), Ok(()));
+        assert_eq!(records.remove_host(dir.path(), &swim()), Ok(()));
         // A missing state folder holds no record either.
-        assert_eq!(records.remove(&dir.path().join("none")), Ok(()));
+        assert_eq!(
+            records.remove_host(&dir.path().join("none"), &swim()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -261,28 +261,27 @@ mod tests {
         let dir = state();
         std::fs::create_dir(file(&dir)).unwrap();
         let error = FileRecords::new()
-            .remove(dir.path())
+            .remove_host(dir.path(), &swim())
             .expect_err("A folder is not a record");
         assert!(!error.is_empty());
         assert!(file(&dir).is_dir());
     }
 
     #[test]
-    fn another_hosts_record_is_its_own_file_and_leaves_the_boxs_alone() {
+    fn another_hosts_record_is_its_own_file_and_leaves_swimcoachs_alone() {
         let dir = state();
         let records = FileRecords::new();
         let demo = HostKey::linux_arm64("demo");
         records
-            .write_host(dir.path(), &demo, false, &record())
+            .write_host(dir.path(), &demo, &record())
             .expect("It is written");
         assert!(dir.path().join("board-holder.demo.json").is_file());
         assert!(!file(&dir).exists());
-        assert_eq!(records.read_host(dir.path(), &demo, false), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &box_key(), true), None);
-        assert_eq!(records.read(dir.path()), None);
-        assert_eq!(records.remove_host(dir.path(), &demo, false), Ok(()));
+        assert_eq!(records.read_host(dir.path(), &demo), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &swim()), None);
+        assert_eq!(records.remove_host(dir.path(), &demo), Ok(()));
         assert!(!dir.path().join("board-holder.demo.json").exists());
-        assert_eq!(records.remove_host(dir.path(), &demo, false), Ok(()));
+        assert_eq!(records.remove_host(dir.path(), &demo), Ok(()));
     }
 
     /// keeper.md, A host's key and name: two hosts of one project have two records, and a host of
@@ -296,10 +295,8 @@ mod tests {
         let win = HostKey::new("demo", "windows/amd64");
         let mut other = record();
         other.pid = 77;
-        records
-            .write_host(dir.path(), &arm, false, &record())
-            .unwrap();
-        records.write_host(dir.path(), &win, false, &other).unwrap();
+        records.write_host(dir.path(), &arm, &record()).unwrap();
+        records.write_host(dir.path(), &win, &other).unwrap();
         let arm_file = dir.path().join("board-holder.demo.json");
         let win_file = dir.path().join("board-holder.demo.windows-amd64.json");
         assert!(
@@ -312,25 +309,20 @@ mod tests {
                 .unwrap()
                 .ends_with(",\"platform\":\"windows/amd64\"}\n")
         );
-        assert_eq!(records.read_host(dir.path(), &arm, false), Some(record()));
-        assert_eq!(
-            records.read_host(dir.path(), &win, false),
-            Some(other.clone())
-        );
-        records.remove_host(dir.path(), &win, false).unwrap();
+        assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &win), Some(other.clone()));
+        records.remove_host(dir.path(), &win).unwrap();
         assert!(!win_file.exists());
-        assert_eq!(records.read_host(dir.path(), &arm, false), Some(record()));
-        // The box's project on another platform is another host, never the box.
+        assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
+        // swimcoach on another platform is another host.
         let swim_win = HostKey::new("swimcoach", "windows/amd64");
-        records
-            .write_host(dir.path(), &swim_win, false, &other)
-            .unwrap();
+        records.write_host(dir.path(), &swim_win, &other).unwrap();
         assert!(
             dir.path()
                 .join("board-holder.swimcoach.windows-amd64.json")
                 .is_file()
         );
-        assert_eq!(records.read(dir.path()), None);
+        assert_eq!(records.read_host(dir.path(), &swim()), None);
     }
 
     /// keeper.md, Trusting the record, item 1: a record whose platform is not its file's host's is
@@ -346,22 +338,22 @@ mod tests {
         std::fs::write(file(&dir), old).unwrap();
         std::fs::write(dir.path().join("board-holder.demo.windows-amd64.json"), old).unwrap();
         assert_eq!(
-            records.read_host(dir.path(), &HostKey::linux_arm64("demo"), false),
+            records.read_host(dir.path(), &HostKey::linux_arm64("demo")),
             Some(record())
         );
-        assert_eq!(records.read(dir.path()), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &win, false), None);
+        assert_eq!(records.read_host(dir.path(), &swim()), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &win), None);
         let amd = old.replace("}\n", ",\"platform\":\"linux/amd64\"}\n");
         std::fs::write(
             dir.path().join("board-holder.demo.windows-amd64.json"),
             &amd,
         )
         .unwrap();
-        assert_eq!(records.read_host(dir.path(), &win, false), None);
+        assert_eq!(records.read_host(dir.path(), &win), None);
         let explicit = old.replace("}\n", ",\"platform\":\"linux/arm64\"}\n");
         std::fs::write(dir.path().join("board-holder.demo.json"), &explicit).unwrap();
         assert_eq!(
-            records.read_host(dir.path(), &HostKey::linux_arm64("demo"), false),
+            records.read_host(dir.path(), &HostKey::linux_arm64("demo")),
             Some(record())
         );
     }

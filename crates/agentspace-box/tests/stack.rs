@@ -15,7 +15,7 @@ const INFO: &str = "ssm describe-instance-information";
 const SEND: &str = "ssm send-command";
 const POLL: &str = "ssm get-command-invocation";
 
-/// A host that is not the box (D44: `agentspace-host-<project>`).
+/// A host (D44: `agentspace-host-<project>`).
 const HOST_STACK: &str = "agentspace-host-agentspace";
 const SWIMCOACH_STACK: &str = "agentspace-host-swimcoach";
 

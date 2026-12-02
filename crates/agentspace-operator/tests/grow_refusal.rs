@@ -30,9 +30,10 @@ const REFUSED: [&str; 9] = [
     "-100",
 ];
 
-/// A rig whose answers would let `grow` go on if it ever asked: a running box with a volume of 8.
+/// A rig whose answers would let `grow` go on if it ever asked: swimcoach's running host, signed
+/// for as every host is (D128), with a volume of 8.
 fn rig_with_a_box() -> Rig {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     rig
 }
@@ -136,7 +137,7 @@ fn with_host_no_key_certificate_or_alias_is_written() {
         assert!(!rig.host_alias_path("agentspace").exists(), "-GiB {gib}");
         assert_eq!(rig.hosts_bytes(), before, "-GiB {gib}");
     }
-    // -Host swimcoach names the box and is refused the same way.
+    // -Host swimcoach names swimcoach's host and is refused the same way.
     assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", "0"], "0");
 }
 

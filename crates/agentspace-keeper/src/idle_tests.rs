@@ -267,13 +267,18 @@ impl Locks for World {
 }
 
 impl Records for World {
-    fn read(&self, _: &Path) -> Option<HolderRecord> {
+    fn read_host(&self, _: &Path, _: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
         None
     }
-    fn write(&self, _: &Path, _: &HolderRecord) -> Result<(), String> {
+    fn write_host(
+        &self,
+        _: &Path,
+        _: &agentspace_hosts::HostKey,
+        _: &HolderRecord,
+    ) -> Result<(), String> {
         Ok(())
     }
-    fn remove(&self, _: &Path) -> Result<(), String> {
+    fn remove_host(&self, _: &Path, _: &agentspace_hosts::HostKey) -> Result<(), String> {
         Ok(())
     }
 }

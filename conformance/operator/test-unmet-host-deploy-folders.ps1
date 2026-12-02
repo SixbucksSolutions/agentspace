@@ -48,9 +48,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $stack" = @($StackSteps) } $More)
     Set-Marker
   }
-  function Set-BoxFullFlow {
+  # swimcoach's host, a host like any other (D128), whose stack exists.
+  $swStack = 'agentspace-host-swimcoach'
+  function Set-SwFullFlow {
     Set-HostsRecords @((New-BoxRecord))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew))) })
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew))) })
     Set-Marker
   }
   function Set-SyncFlow {
@@ -102,8 +104,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
   $d = 'operator.md#the-operators-folder-one-per-command'
   Test-HostCase "${d}: deploy -Host <project> writes agentspace.yaml into a new 32-hex folder of the operator's folder before cloudformation deploy reads it, its sync step copies system from the same folder, and the folder is removed as the command ends" @('deploy', '-Host', 'agentspace') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $true } } -Setup { Set-FullFlow }
-  Test-HostCase "${d}: the box's deploy writes its template into such a folder too, and removes it" @('deploy', '-Host', 'swimcoach') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $true } } -Setup { Set-BoxFullFlow }
+  Test-HostCase "${d}: deploy -Host swimcoach writes its template into such a folder too, and removes it" @('deploy', '-Host', 'swimcoach') @{
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $true $true } } -Setup { Set-SwFullFlow }
   Test-HostCase "${d}: a failed cloudformation deploy leaves no folder: it is removed as the command ends, whether it succeeded or failed" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started) & $folderProblems $true $false } } -Setup {
@@ -137,7 +139,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
   $s = 'operator.md#the-operators-folder-one-per-command'
   Test-HostCase "${s}: sync -Host <project> writes box/system into a new 32-hex folder of the operator's folder before it copies it, and removes the folder as the command ends" @('sync', '-Host', 'agentspace') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup { Set-SyncFlow }
-  Test-HostCase "${s}: the box's sync does the same" @('sync', '-Host', 'swimcoach') @{
+  Test-HostCase "${s}: sync -Host swimcoach does the same" @('sync', '-Host', 'swimcoach') @{
     Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup { Set-SyncFlow }
   Test-HostCase "${s}: a sync that fails (the copy of box/system fails) removes its folder too" @('sync', '-Host', 'agentspace') @{
     Exit = 1; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'; Check = { param($run, $started) & $folderProblems $false $true } } -Setup {
@@ -182,10 +184,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-folders.ps1' -Body {
     Set-AwsScenario @{ "cloudformation describe-stacks $stack" = @((New-Step (New-StackDoc -StackName $stack -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }
     & $operatorIsAFile
   }
-  Test-HostCase "${w}: the box's deploy with such a file fails the same way, after its existence check (dev lead, 2026-11-28, for v1.0-T00, pin L3), with no cloudformation deploy call" @('deploy', '-Host', 'swimcoach') @{
-    Exit = 1; Calls = @((Get-CallStack 'agentbox')); Check = { param($run, $started) & $cannotWrite $run } } -Setup {
+  Test-HostCase "${w}: deploy -Host swimcoach, a host like any other (D128), with such a file fails the same way, after its existence check, with no cloudformation deploy call" @('deploy', '-Host', 'swimcoach') @{
+    Exit = 1; Calls = @((Get-CallStack $swStack)); Check = { param($run, $started) & $cannotWrite $run } } -Setup {
     Set-HostsRecords @((New-BoxRecord))
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @((New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }
+    Set-AwsScenario @{ "cloudformation describe-stacks $swStack" = @((New-Step (New-StackDoc -StackName $swStack -Id $script:IdNew -Status 'UPDATE_COMPLETE'))) }
     & $operatorIsAFile
   }
   Test-HostCase "${w}: sync -Host <project> with such a file fails the same way, and copies nothing" @('sync', '-Host', 'agentspace') @{

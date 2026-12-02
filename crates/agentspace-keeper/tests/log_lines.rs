@@ -79,11 +79,13 @@ fn the_stopped_example_is_what_a_stop_writes() {
 
 #[test]
 fn the_idle_and_skipped_examples_are_what_those_passes_write() {
+    // swimcoach's host is in the pass by a record that names no trusted holder (D128).
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.pass("2026-11-18T06:01:36Z");
     assert_eq!(
         h.log_bytes(),
-        b"2026-11-18T06:01:36Z idle lease=- alias=- pid=-\n"
+        b"2026-11-18T06:01:36Z idle lease=- alias=- pid=- host=swimcoach\n"
     );
 
     let h = Harness::new();
@@ -98,11 +100,12 @@ fn the_idle_and_skipped_examples_are_what_those_passes_write() {
 #[test]
 fn the_rotated_line_is_the_time_and_dashes() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     std::fs::write(h.ssh_log_path(), vec![b'x'; 1_048_577]).unwrap();
     h.pass(NOW);
     assert_eq!(
         h.log_bytes(),
-        b"2026-11-19T12:00:00Z rotated lease=- alias=- pid=-\n2026-11-19T12:00:00Z idle lease=- alias=- pid=-\n"
+        b"2026-11-19T12:00:00Z rotated lease=- alias=- pid=- host=swimcoach\n2026-11-19T12:00:00Z idle lease=- alias=- pid=- host=swimcoach\n"
     );
 }
 
@@ -128,17 +131,21 @@ fn the_file_is_utf8_without_a_byte_order_mark_with_lf_line_endings() {
 
 #[test]
 fn lines_are_appended_never_rewritten() {
+    // A holder kept in both passes gives each its line (D128: a pass with no host logs none).
     let h = Harness::new();
+    h.write_leases(vec![ready(ID_A, LATER)]);
+    h.trust(&holder_for(4242, ID_A));
     let old = "2026-11-18T05:07:00Z idle lease=- alias=- pid=-\nsome older line\n";
     std::fs::write(h.log_path(), old).unwrap();
     h.pass("2026-11-19T12:00:00Z");
     h.pass("2026-11-19T12:00:30Z");
+    let kept = |time: &str| line(time, "kept", ID_A, &alias_of(ID_A), "4242", None);
     assert_eq!(
         h.log(),
         format!(
             "{old}{}{}",
-            idle_line("2026-11-19T12:00:00Z"),
-            idle_line("2026-11-19T12:00:30Z")
+            kept("2026-11-19T12:00:00Z"),
+            kept("2026-11-19T12:00:30Z")
         )
     );
 }
@@ -146,15 +153,28 @@ fn lines_are_appended_never_rewritten() {
 #[test]
 fn the_log_is_opened_for_each_line_so_a_log_that_was_removed_comes_back() {
     let h = Harness::new();
+    h.write_leases(vec![ready(ID_A, LATER)]);
+    h.trust(&holder_for(4242, ID_A));
     h.pass("2026-11-19T12:00:00Z");
     std::fs::remove_file(h.log_path()).unwrap();
     h.pass("2026-11-19T12:00:30Z");
-    assert_eq!(h.log(), idle_line("2026-11-19T12:00:30Z"));
+    assert_eq!(
+        h.log(),
+        line(
+            "2026-11-19T12:00:30Z",
+            "kept",
+            ID_A,
+            &alias_of(ID_A),
+            "4242",
+            None
+        )
+    );
 }
 
 #[test]
 fn the_log_is_never_rotated_whatever_its_size() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     let old = "x".repeat(1_100_000) + "\n";
     std::fs::write(h.log_path(), &old).unwrap();
     h.pass(NOW);
@@ -193,10 +213,12 @@ fn a_pass_writes_one_action_line_and_at_most_one_rotated_line_before_it() {
 #[test]
 fn the_time_is_the_whole_second_in_utc_with_a_z() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.fakes.clock.set_ms(ms_of(2026, 1, 2, 3, 4, 5) + 999);
     h.pass_on_clock();
     assert_eq!(h.log(), idle_line("2026-01-02T03:04:05Z"));
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.fakes.clock.set_ms(ms_of(2026, 12, 31, 23, 59, 59));
     h.pass_on_clock();
     assert_eq!(h.log(), idle_line("2026-12-31T23:59:59Z"));
@@ -309,6 +331,7 @@ fn a_skipped_line_is_a_passs_own_line_so_losing_it_exits_1() {
 #[test]
 fn an_idle_line_that_cannot_be_logged_exits_1() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     make_log_unwritable(&h);
     let ran = h.pass(NOW);
     assert_eq!(ran.exit, 1);

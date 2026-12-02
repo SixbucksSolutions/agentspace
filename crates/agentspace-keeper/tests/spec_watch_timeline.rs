@@ -103,9 +103,10 @@ fn the_look_queries_the_tracked_holder_before_each_pass() {
     }
 }
 
-/// The lease is released or expires: `stopped`, then `grace seconds=95`, then `idle`.
+/// The lease is released or expires: `stopped`, then `grace seconds=95`, then a pass that logs no
+/// line, since swimcoach's host has no record, no ready lease and no tracked holder (D128).
 #[test]
-fn an_expiring_lease_gives_stopped_then_grace_then_idle() {
+fn an_expiring_lease_gives_stopped_then_grace_then_a_pass_with_no_line() {
     let w = World::new();
     w.set_leases(vec![ready(ID_A, "2026-11-19T12:01:00Z")]);
     w.adopt(100, ID_A, None);
@@ -121,9 +122,9 @@ fn an_expiring_lease_gives_stopped_then_grace_then_idle() {
             kept(30, ID_A, 100),
             stopped(60, ID_A, 100),
             grace(60, 95),
-            idle(155),
         ],
     );
+    assert_eq!(w.count("lock:pass"), 4, "The pass after the grace ran");
     assert_eq!(w.sleeps_secs(), vec![30, 30, 95]);
     assert_eq!(w.stops().len(), 1);
     assert_eq!(w.count_prefix("start:"), 0);
@@ -172,13 +173,11 @@ fn a_released_lease_gives_stopped_then_grace() {
     assert_lines(
         &w,
         &ran,
-        vec![
-            kept(0, ID_A, 100),
-            stopped(30, ID_A, 100),
-            grace(30, 95),
-            idle(125),
-        ],
+        vec![kept(0, ID_A, 100), stopped(30, ID_A, 100), grace(30, 95)],
     );
+    // The pass after the grace has no host to take a turn for, and logs no line (D128).
+    assert_eq!(w.count("lock:pass"), 3, "The pass after the grace ran");
+    assert_eq!(w.sleeps_secs(), vec![30, 95]);
 }
 
 /// The holder is killed: within an interval the look finds it gone and the keeper waits the grace
@@ -204,7 +203,11 @@ fn a_killed_holder_gives_grace_at_the_next_look_then_started() {
     assert_eq!(w.sleeps_secs(), vec![30, 30, 95]);
     // The grace is logged, then waited in full, and nothing is started before it has passed.
     let sleeps = w.sleeps();
-    assert!(sleeps[2].last_line.ends_with(" grace seconds=95"));
+    assert!(
+        sleeps[2]
+            .last_line
+            .ends_with(" grace seconds=95 host=swimcoach")
+    );
     let start = w.mono_of(&format!("start:{ID_A}"), 1);
     assert!(
         start >= sleeps[2].at + secs(95),
@@ -293,7 +296,11 @@ fn a_holder_that_exits_at_once_gives_failed_then_backoff_30() {
         ],
     );
     assert_eq!(w.sleeps_secs(), vec![30]);
-    assert!(w.sleeps()[0].last_line.ends_with(" backoff seconds=30"));
+    assert!(
+        w.sleeps()[0]
+            .last_line
+            .ends_with(" backoff seconds=30 host=swimcoach")
+    );
 }
 
 /// Another connection holds the forwards: a `failed` line after each start, with `backoff` waits
@@ -351,7 +358,7 @@ fn a_new_keeper_keeps_the_holder_the_last_one_started() {
     assert_eq!(
         w.starts().len(),
         1,
-        "No new holder, and no new login on the box"
+        "No new holder, and no new login on the host"
     );
     assert_eq!(w.sleeps_secs(), vec![30]);
     assert_eq!(w.count("lock:keeper"), 2);
@@ -401,5 +408,9 @@ fn a_new_keeper_starts_with_no_count_of_fast_failures() {
     let second = w.run(&["-MaxPasses", "2"]);
     assert_eq!(second.exit, 0);
     assert_eq!(w.sleeps_secs(), vec![30, 60, 30]);
-    assert!(second.stdout.contains(" backoff seconds=30\n"));
+    assert!(
+        second
+            .stdout
+            .contains(" backoff seconds=30 host=swimcoach\n")
+    );
 }

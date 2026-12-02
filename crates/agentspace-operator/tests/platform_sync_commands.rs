@@ -24,7 +24,7 @@ use rig::*;
 const AMD64: &str = "linux/amd64";
 const WINDOWS: &str = "windows/amd64";
 
-/// One host of `agentspace` on each of the three platforms, after the box.
+/// One host of `agentspace` on each of the three platforms, after swimcoach's.
 fn three_platforms() -> Rig {
     let rig = Rig::standard();
     rig.write_hosts(&[
@@ -285,7 +285,7 @@ fn bootstrap_starts_the_instance_of_the_host_on_the_platform_it_is_given() {
 }
 
 #[test]
-fn the_stack_of_swimcoachs_other_platform_host_is_its_own_and_never_agentbox() {
+fn the_stack_of_swimcoachs_other_platform_host_is_its_own_and_never_its_arm64_hosts() {
     let rig = Rig::standard();
     rig.write_hosts(&[
         box_rec(Some(ID)),
@@ -304,8 +304,8 @@ fn the_stack_of_swimcoachs_other_platform_host_is_its_own_and_never_agentbox() {
         calls[0].args
     );
     assert!(
-        !calls.iter().any(|c| names(c, "agentbox")),
-        "the box's stack is never named"
+        !calls.iter().any(|c| names(c, "agentspace-host-swimcoach")),
+        "its linux/arm64 host's stack is never named"
     );
     assert!(
         rig.state_dir()
@@ -317,7 +317,7 @@ fn the_stack_of_swimcoachs_other_platform_host_is_its_own_and_never_agentbox() {
     );
     assert!(
         !rig.state_dir().join("hosts").join("swimcoach").exists(),
-        "the box's folder is never made for it"
+        "its linux/arm64 host's folder is never made for it"
     );
 }
 

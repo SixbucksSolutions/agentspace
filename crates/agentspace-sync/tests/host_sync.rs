@@ -1,4 +1,4 @@
-//! `sync -Host` for a host that is not the box: its calls over the host's alias, its folder of its
+//! `sync -Host` for a host other than swimcoach's: its calls over the host's alias, its folder of its
 //! own, its instance ID from the registry, and its push stamp (docs/operator.md, sync; How the
 //! operator reaches a host; Which host a command acts on; The operator's folder, one per command;
 //! The token push; docs/state.md, A host's folder and A host's push stamp).
@@ -255,8 +255,8 @@ fn the_token_push_goes_over_the_hosts_alias_and_writes_that_hosts_stamp() {
             "A confirmed push MUST write the host's own stamp, hosts\\<project>\\localswim-pushed.json",
         );
         rig.check(
-            !agentspace_push::stamp_path(&rig.ctx()).exists(),
-            "A host's push MUST NOT write the box's stamp",
+            !rig.home.join(".agentspace").join("localswim-pushed.json").exists(),
+            "A host's push MUST NOT write v0.06's root stamp",
         );
         rig.check(say.warnings().is_empty(), "A confirmed push prints no warning");
 

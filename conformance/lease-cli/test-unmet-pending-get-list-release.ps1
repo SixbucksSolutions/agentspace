@@ -92,7 +92,7 @@ function New-PgHostRecord {
   param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$State, [string]$LastAttemptAt = '', [string]$InstanceId = '')
   $r = [ordered]@{
     project = $Project
-    stack = $(if ($Project -ceq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" })
+    stack = "agentspace-host-$Project"
     state = $State
   }
   if ($InstanceId) { $r['instance_id'] = $InstanceId }
@@ -319,14 +319,14 @@ function Lock-PgFile {
 $lab = $null
 try {
   $lab = New-ConformanceHome
-  $box = New-PgHostRecord 'swimcoach' 'ready'
+  $scRec = New-PgHostRecord 'swimcoach' 'ready'
   $hostsPath = Join-Path $lab.UserProfile '.agentspace\hosts.json'
 
   # ---- C11 and C12: a get of a pending lease on a ready host ------------------------------------------------
   foreach ($v in @(@{ Name = 'absent'; Minutes = $null }, @{ Name = '10 minutes old'; Minutes = -10 })) {
     $at = if ($null -eq $v.Minutes) { '' } else { Get-PgTime $v.Minutes }
     $pending = New-PgPending 'agentspace'
-    Set-PgScenario $lab @($box, (New-PgHostRecord 'agentspace' 'ready' $at)) $null @($pending)
+    Set-PgScenario $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' $at)) $null @($pending)
     $snap = Get-PgSnapshot $lab
     $si = New-PgStandIn $lab
     $g = Invoke-PgLease $lab @('get', $pending['id']) $si.Cmd
@@ -342,7 +342,7 @@ try {
       if ($null -eq $hostsAfter -or -not $hostsAfter.Valid) { return 'hosts.json is missing or does not validate against its schema.' }
       $recs = @($hostsAfter.Doc['hosts'])
       if ($recs.Count -ne 2) { return "hosts.json holds $($recs.Count) records, not 2." }
-      if ((ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $box)) { return 'The box''s record changed.' }
+      if ((ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $scRec)) { return 'swimcoach''s record changed.' }
       $r = $recs[1]
       if ($r['project'] -cne 'agentspace' -or $r['stack'] -cne 'agentspace-host-agentspace' -or $r['state'] -cne 'ready') { return 'The record''s project, stack or state is not as it was.' }
       if (-not (Test-PgWithin $r['last_attempt_at'] $g.Before $g.After)) { return 'last_attempt_at is not a time within the command''s run.' }
@@ -380,7 +380,7 @@ try {
 
   # C11, the other half: a get that starts nothing also leaves the file alone and prints the lease as stored.
   $pending = New-PgPending 'agentspace'
-  Set-PgScenario $lab @($box, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -1))) $null @($pending)
+  Set-PgScenario $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -1))) $null @($pending)
   $snap = Get-PgSnapshot $lab
   $si = New-PgStandIn $lab
   $g = Invoke-PgLease $lab @('get', $pending['id']) $si.Cmd
@@ -396,15 +396,14 @@ try {
   # ---- C13: a get never fails and never waits over the host files ----------------------------------------------
   $c13 = @(
     @{ Name = 'hosts.json is not JSON, and the project is listed'; Hosts = '{"version":0,"hosts":['; Projects = ('{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20"}]}' + "`n"); Provision = 'standin'; Lock = $false },
-    @{ Name = 'hosts.json holds a record whose stack is agentbox that is not swimcoach''s, which is not valid (rule 3)'; Hosts = '{"version":0,"hosts":[{"project":"agentspace","stack":"agentbox","state":"ready"}]}'; Projects = $null; Provision = 'standin'; Lock = $false },
     @{ Name = 'AGENTSPACE_PROVISION_CMD names no file, with a run due'; Hosts = 'creating'; Projects = $null; Provision = 'missing'; Lock = $false },
     @{ Name = 'the check holds hosts.lock, with a run due'; Hosts = 'ready'; Projects = $null; Provision = 'standin'; Lock = $true },
     @{ Name = 'projects.json is not valid, and the project has no record'; Hosts = $null; Projects = '{"version":0,"projects":['; Provision = 'standin'; Lock = $false })
   foreach ($c in $c13) {
     $pending = New-PgPending 'agentspace'
     Set-PgScenario $lab $null $null @($pending)
-    if ($c.Hosts -ceq 'creating') { Write-PgHosts $lab @($box, (New-PgHostRecord 'agentspace' 'creating' (Get-PgTime -10))) }
-    elseif ($c.Hosts -ceq 'ready') { Write-PgHosts $lab @($box, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10))) }
+    if ($c.Hosts -ceq 'creating') { Write-PgHosts $lab @($scRec, (New-PgHostRecord 'agentspace' 'creating' (Get-PgTime -10))) }
+    elseif ($c.Hosts -ceq 'ready') { Write-PgHosts $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10))) }
     elseif ($c.Hosts) { Write-PgFile $lab (Join-Path $lab.UserProfile '.agentspace\hosts.json') $c.Hosts }
     if ($c.Projects) { Write-PgFile $lab (Join-Path $lab.UserProfile '.agentspace\projects.json') $c.Projects }
     $snap = Get-PgSnapshot $lab
@@ -449,7 +448,7 @@ try {
   $readyId = [guid]::NewGuid().ToString()
   $readyRec = [ordered]@{ id = $readyId; project = 'swimcoach'; state = 'ready'; platform = 'linux/arm64'; profile = 'agent-linux'; size = 'm'; ttl_seconds = 28800
     created_at = (Get-PgTime -30); expires_at = (Get-PgTime 600); ssh = [ordered]@{ host_alias = "agentspace-swimcoach-$($readyId.Substring(0, 8))"; user = 'ubuntu' }; driver = 'ec2' }
-  Set-PgScenario $lab @($box, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10)), (New-PgHostRecord 'beta' 'creating' (Get-PgTime -10))) @('alpha') @($pReady, $pList, $pCreating, $released, $unsat, $readyRec)
+  Set-PgScenario $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10)), (New-PgHostRecord 'beta' 'creating' (Get-PgTime -10))) @('alpha') @($pReady, $pList, $pCreating, $released, $unsat, $readyRec)
   $snap = Get-PgSnapshot $lab
   $si = New-PgStandIn $lab
   $l1 = Invoke-PgLease $lab @('list') $si.Cmd
@@ -467,8 +466,8 @@ try {
 
   # ---- C15: release of a pending lease ------------------------------------------------------------------------------
   $c15 = @(
-    @{ Name = 'a host that is creating, with a run due'; Hosts = @($box, (New-PgHostRecord 'agentspace' 'creating' (Get-PgTime -10))); Projects = $null; Raw = $false },
-    @{ Name = 'a ready host, with no last_attempt_at'; Hosts = @($box, (New-PgHostRecord 'agentspace' 'ready')); Projects = $null; Raw = $false },
+    @{ Name = 'a host that is creating, with a run due'; Hosts = @($scRec, (New-PgHostRecord 'agentspace' 'creating' (Get-PgTime -10))); Projects = $null; Raw = $false },
+    @{ Name = 'a ready host, with no last_attempt_at'; Hosts = @($scRec, (New-PgHostRecord 'agentspace' 'ready')); Projects = $null; Raw = $false },
     @{ Name = 'a listed project with no record and no hosts.json'; Hosts = $null; Projects = @('agentspace'); Raw = $false },
     @{ Name = 'a hosts.json and a projects.json that are not valid, which release never reads'; Hosts = '{"version":0,"hosts":['; Projects = '{"version":0,"projects":['; Raw = $true })
   foreach ($c in $c15) {
@@ -505,7 +504,7 @@ try {
   # ---- C19: a ready record's state is never changed by the driver ----------------------------------------------------
   $ready = New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10) 'i-1234567890abcdef0'
   $pending = New-PgPending 'agentspace'
-  Set-PgScenario $lab @($box, $ready) $null @($pending)
+  Set-PgScenario $lab @($scRec, $ready) $null @($pending)
   $si = New-PgStandIn $lab
   $g = Invoke-PgLease $lab @('get', $pending['id']) $si.Cmd
   $starts = Wait-PgStart $si
@@ -515,7 +514,7 @@ try {
     if ($null -eq $hostsAfter -or -not $hostsAfter.Valid) { return 'hosts.json is missing or does not validate against its schema.' }
     $recs = @($hostsAfter.Doc['hosts'])
     if ($recs.Count -ne 2) { return "hosts.json holds $($recs.Count) records, not 2." }
-    if ((ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $box)) { return 'The box''s record changed.' }
+    if ((ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $scRec)) { return 'swimcoach''s record changed.' }
     $r = $recs[1]
     if ($r['state'] -cne 'ready') { return 'The record''s state is no longer ready.' }
     if ($r['instance_id'] -cne 'i-1234567890abcdef0') { return 'The record''s instance_id changed.' }
@@ -527,7 +526,7 @@ try {
   }
   # A due run whose program cannot be found writes nothing at all: the record is as it was.
   $pending = New-PgPending 'agentspace'
-  Set-PgScenario $lab @($box, $ready) $null @($pending)
+  Set-PgScenario $lab @($scRec, $ready) $null @($pending)
   $snap = Get-PgSnapshot $lab
   $si = New-PgStandIn $lab
   $g = Invoke-PgLease $lab @('get', $pending['id']) (Join-Path $lab.Root 'standins\no-such-file\provision.cmd')
@@ -543,7 +542,7 @@ try {
   # ---- C25: a get of a pending lease whose project has no record -----------------------------------------------------
   foreach ($v in @(
       @{ Name = 'with no hosts.json'; Hosts = $null },
-      @{ Name = 'with a hosts.json that holds the box''s record alone'; Hosts = @($box) })) {
+      @{ Name = 'with a hosts.json that holds swimcoach''s record alone'; Hosts = @($scRec) })) {
     $pending = New-PgPending 'agentspace'
     Set-PgScenario $lab $v.Hosts @('agentspace') @($pending)
     $snap = Get-PgSnapshot $lab
@@ -551,14 +550,14 @@ try {
     $g = Invoke-PgLease $lab @('get', $pending['id']) $si.Cmd
     $starts = Wait-PgStart $si
     $hostsAfter = Read-PgHosts $lab
-    Test-Cc "C25 ($startingRun): A get of a pending lease of a listed project with no record, $($v.Name), adds the record creating, after the box's when the registry holds it and alone when it holds none (D128), and starts the stand-in once" {
+    Test-Cc "C25 ($startingRun): A get of a pending lease of a listed project with no record, $($v.Name), adds the record creating, after swimcoach's when the registry holds it and alone when it holds none (D128), and starts the stand-in once" {
       $q = Get-PgOnceProblems $starts 'agentspace'
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       if ($null -eq $hostsAfter -or -not $hostsAfter.Valid) { return 'hosts.json is missing or does not validate against its schema.' }
       $recs = @($hostsAfter.Doc['hosts'])
       $wantCount = if ($v.Hosts) { 2 } else { 1 }
       if ($recs.Count -ne $wantCount) { return "hosts.json holds $($recs.Count) records, not $wantCount." }
-      if ($v.Hosts -and (ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $box)) { return 'The first record is not the box''s, as it was.' }
+      if ($v.Hosts -and (ConvertTo-CcCanonical $recs[0]) -cne (ConvertTo-CcCanonical $scRec)) { return 'The first record is not swimcoach''s, as it was.' }
       $r = $recs[$recs.Count - 1]
       if ($r['project'] -cne 'agentspace' -or $r['stack'] -cne 'agentspace-host-agentspace' -or $r['state'] -cne 'creating') { return 'The added record is not agentspace, agentspace-host-agentspace, creating.' }
       if (-not (Test-PgWithin $r['last_attempt_at'] $g.Before $g.After)) { return 'The added record''s last_attempt_at is not a time within the command''s run.' }
@@ -594,7 +593,7 @@ try {
   # ---- C26: a pending record with no driver, or one the CLI does not have --------------------------------------------
   foreach ($d in @(@{ Name = 'no driver'; Driver = '' }, @{ Name = 'a driver the CLI does not have'; Driver = 'zq-conformance-driver-x9' })) {
     foreach ($s in @(
-        @{ Name = 'a ready host whose run would be due'; Hosts = @($box, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10))); Projects = $null },
+        @{ Name = 'a ready host whose run would be due'; Hosts = @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -10))); Projects = $null },
         @{ Name = 'a listed project with no hosts.json'; Hosts = $null; Projects = @('agentspace') })) {
       $pending = New-PgPending 'agentspace' $d.Driver
       Set-PgScenario $lab $s.Hosts $s.Projects @($pending)
@@ -631,7 +630,7 @@ try {
   # Another lease's files, which a release MUST NOT touch.
   $other = New-PgPending 'agentspace'
   $pending = New-PgPending 'agentspace'
-  Set-PgScenario $lab @($box, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -1))) $null @($pending, $other)
+  Set-PgScenario $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -1))) $null @($pending, $other)
   $aliasName = Write-PgLeftovers $lab $pending['id'] 'agentspace' (& $ownMark $pending['id'])
   $otherAlias = Write-PgLeftovers $lab $other['id'] 'agentspace' (& $ownMark $other['id'])
   $aliasPath = Get-CcAliasPath $lab $aliasName
@@ -669,7 +668,7 @@ try {
       @{ Name = 'has no owner mark'; Text = "# A person's own file, which agentspace never wrote`nHost mine`n  User me`n"; OtherLease = $false },
       @{ Name = 'has the owner mark of another lease'; Text = $null; OtherLease = $true })) {
     $pending = New-PgPending 'agentspace'
-    Set-PgScenario $lab @($box, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -1))) $null @($pending)
+    Set-PgScenario $lab @($scRec, (New-PgHostRecord 'agentspace' 'ready' (Get-PgTime -1))) $null @($pending)
     $text = if ($f.OtherLease) { & $ownMark ([guid]::NewGuid().ToString()) } else { $f.Text }
     $aliasName = Write-PgLeftovers $lab $pending['id'] 'agentspace' $text
     $aliasPath = Get-CcAliasPath $lab $aliasName

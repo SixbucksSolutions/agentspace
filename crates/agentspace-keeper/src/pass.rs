@@ -4,8 +4,7 @@
 use crate::Deps;
 use crate::args::check_ssh_exe;
 use crate::hosts::{
-    box_key, has_box, host_of, is_box_key, list_state_folder, read_registry, record_hosts,
-    ssh_log_hosts, turn_order,
+    host_of, list_state_folder, read_registry, record_hosts, ssh_log_hosts, turn_order,
 };
 use crate::log::{Logger, pass_line, pass_line_host, rotate_ssh_log};
 use agentspace_hosts::HostKey;
@@ -30,11 +29,11 @@ pub struct PassContext<'a> {
     pub own_exe: &'a Path,
     /// `-Now`, as a Unix time in whole seconds; `None` takes the current UTC second.
     pub now: Option<i64>,
-    /// The holder a keeper tracks on the box (keeper.md, Watching): its PID, creation time, lease
-    /// ID and alias, as the keeper holds them. `None` in a one-pass run, which tracks nothing. A
-    /// keeper's own loop gives the pass every host's tracked holder through the crate's own
-    /// entry, and this field then goes unused.
-    pub tracked: Option<&'a HolderRecord>,
+    /// A holder a keeper tracks on one host (keeper.md, Watching): the host's key, and the
+    /// holder's PID, creation time, lease ID and alias, as the keeper holds them. `None` in a
+    /// one-pass run, which tracks nothing. A keeper's own loop gives the pass every host's tracked
+    /// holder through the crate's own entry, and this field then goes unused.
+    pub tracked: Option<(&'a HostKey, &'a HolderRecord)>,
 }
 
 /// What a pass, or one host's turn, did, by its action line, for the exit code and for a keeper's
@@ -67,8 +66,8 @@ pub enum Action {
 /// The outcome of a pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassReport {
-    /// What the pass did: the box's turn, or, when the pass took no turn, the pass's own line
-    /// (`skipped`, or `failed`).
+    /// What the pass did: its first host's turn, or, when the pass took no turn, the pass's own
+    /// line (`skipped`, or `failed`), or `idle` for a pass with no host.
     pub action: Action,
     /// The one-pass run's exit code (keeper.md, Exit codes): 0 when the pass ran or was skipped,
     /// 1 when the lease state or the host registry could not be read, the pass or any host's turn
@@ -86,21 +85,18 @@ pub(crate) struct Turn {
 /// A pass, whole: what a keeper's loop reads from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Passed {
-    /// The pass's own action when it took no turn, else the box's turn's.
+    /// The pass's own action when it took no turn, else its first host's turn's.
     pub action: Action,
-    /// Every host's turn, in order, the box's first. Empty when the pass took none.
+    /// Every host's turn, in order. Empty when the pass took none.
     pub turns: Vec<Turn>,
     /// The hosts of the pass (keeper.md, The hosts of a pass), or `None` when it took no turn.
     pub hosts: Option<Vec<HostKey>>,
-    /// Whether the pass's registry held the box's record, the one whose stack is `agentbox`
-    /// (D128). `false` when the pass took no turn.
-    pub has_box: bool,
     pub exit_code: i32,
 }
 
 /// What a keeper gives its pass: the holder it tracks on each host, and whether a host's
 /// hold-off is running (keeper.md, Watching). A one-pass run gives nothing. A host is keyed by its
-/// project and its platform (D91), the box by [`box_key`].
+/// project and its platform (D91).
 pub(crate) struct Tracking<'a> {
     pub tracked: &'a HashMap<HostKey, HolderRecord>,
     pub held_off: &'a dyn Fn(&HostKey) -> bool,
@@ -120,11 +116,11 @@ struct PassTime {
 }
 
 /// Runs one pass (keeper.md, The order of a pass), logging its lines to `board-holder.log` in
-/// the state folder and to `stdout`. `ctx.tracked`, when given, is the holder tracked on the box.
+/// the state folder and to `stdout`. `ctx.tracked`, when given, is a holder tracked on its host.
 pub fn run_pass(ctx: &PassContext, deps: &Deps, stdout: &mut dyn Write) -> PassReport {
     let mut tracked = HashMap::new();
-    if let Some(t) = ctx.tracked {
-        tracked.insert(box_key(), t.clone());
+    if let Some((host, t)) = ctx.tracked {
+        tracked.insert(host.clone(), t.clone());
     }
     let never = |_: &HostKey| false;
     let keeping = Tracking {
@@ -192,7 +188,6 @@ fn whole(action: Action, exit_code: i32, line: &str, time: &str, log: &mut Logge
         action,
         turns: Vec::new(),
         hosts: None,
-        has_box: false,
         exit_code,
     }
 }
@@ -233,16 +228,12 @@ fn locked_pass(
         );
     }
 
-    // Step 3: the holders' logs, the box's first, then each other host's found by listing the
-    // state folder, in the ordinal order of their host names, since the registry is not read yet
-    // (keeper.md, The holder's log; pin P46). A failure to rotate, to list, or to log the rotation
-    // does not stop the pass.
-    if rotate_ssh_log(ctx.state_dir, &box_key(), true) {
-        let _ = log.log(&pass_line(time, "rotated", "", "", "", None));
-    }
+    // Step 3: the holders' logs, each host's found by listing the state folder, in the ordinal
+    // order of their host names, since the registry is not read yet (keeper.md, The holder's log;
+    // pin P46). A failure to rotate, to list, or to log the rotation does not stop the pass.
     if let Ok(names) = list_state_folder(ctx.state_dir) {
         for host in ssh_log_hosts(&names) {
-            if rotate_ssh_log(ctx.state_dir, &host, false) {
+            if rotate_ssh_log(ctx.state_dir, &host) {
                 let _ = log.log(&pass_line_host(
                     time,
                     "rotated",
@@ -311,22 +302,20 @@ fn locked_pass(
         })
         .collect();
 
-    // Step 7: the hosts of the pass. The box always, while the registry holds its record (D128);
-    // each host a ready lease is on; each other host whose record is in the state folder; and each
-    // host a keeper tracks a holder on. The box's turn comes first, then the registry's hosts in
-    // its file order, then the others in the ordinal order of their host names (pin P46).
+    // Step 7: the hosts of the pass: each host a ready lease is on; each host whose record is in the
+    // state folder; and each host a keeper tracks a holder on. The registry's hosts come first, in
+    // its file order, then the others in the ordinal order of their host names (pin P46; D128).
     let names = match list_state_folder(ctx.state_dir) {
         Ok(names) => names,
         Err(e) => return fail(pass_error(time, &e), log),
     };
-    let has_box = has_box(&registry);
     let mut wanted: Vec<HostKey> = ready.iter().map(|(h, _)| h.clone()).collect();
-    wanted.extend(record_hosts(&names, has_box));
+    wanted.extend(record_hosts(&names));
     wanted.extend(keeping.tracked.keys().cloned());
     let hosts = turn_order(&registry, &wanted);
 
-    // Step 8: each host's turn, one at a time, the box's first. A turn that fails, or meets an
-    // error, ends only that turn.
+    // Step 8: each host's turn, one at a time. A turn that fails, or meets an error, ends only
+    // that turn.
     let mut turns = Vec::new();
     let mut exit_code = 0;
     for host in &hosts {
@@ -335,7 +324,7 @@ fn locked_pass(
             .filter(|(h, _)| h == host)
             .map(|(_, l)| l)
             .collect();
-        let who = Who::of(host, is_box_key(host, has_box));
+        let who = Who::of(host);
         let tracked = keeping.tracked.get(host);
         let outcome = turn(
             ctx,
@@ -353,11 +342,11 @@ fn locked_pass(
             && let Err(e) = log.log(line)
         {
             // A turn whose line was dropped ends as a turn that met an error: it tries once to
-            // log that, with the host's `host=` field for a host that is not the box, and the
-            // pass goes on (keeper.md, Log lines). What the turn did stands.
+            // log that, with the host's `host=` field, and the pass goes on (keeper.md, Log
+            // lines). What the turn did stands.
             let reason =
                 format!("The pass stopped on an error: board-holder.log could not be written: {e}");
-            let _ = log.log(&who.line(time, "failed", "", "", "", false, Some(&reason)));
+            let _ = log.log(&who.line(time, "failed", "", "", "", Some(&reason)));
             exit_code = 1;
         }
         turns.push(Turn {
@@ -373,7 +362,6 @@ fn locked_pass(
         action,
         turns,
         hosts: Some(hosts),
-        has_box,
         exit_code,
     }
 }
@@ -382,24 +370,18 @@ fn locked_pass(
 /// name (keeper.md, A host's key and name; pin P12).
 struct Who<'a> {
     key: &'a HostKey,
-    /// Whether the host is the box: the registry's record of its key is the one whose stack is
-    /// `agentbox` (D128).
-    is_box: bool,
     name: String,
 }
 
 impl<'a> Who<'a> {
-    fn of(key: &'a HostKey, is_box: bool) -> Who<'a> {
+    fn of(key: &'a HostKey) -> Who<'a> {
         Who {
             key,
-            is_box,
             name: key.host_name(),
         }
     }
 
-    /// A line of this host's turn (keeper.md, A pass's line): `host=<host name>` on every line of
-    /// a host that is not the box, and on the box's lines that name a holder only.
-    #[allow(clippy::too_many_arguments)]
+    /// A line of this host's turn (keeper.md, A pass's line): `host=<host name>` on every line.
     fn line(
         &self,
         time: &str,
@@ -407,11 +389,9 @@ impl<'a> Who<'a> {
         lease: &str,
         alias: &str,
         pid: &str,
-        names_holder: bool,
         reason: Option<&str>,
     ) -> String {
-        let host = (!self.is_box || names_holder).then_some(self.name.as_str());
-        pass_line_host(time, action, lease, alias, pid, host, reason)
+        pass_line_host(time, action, lease, alias, pid, Some(&self.name), reason)
     }
 
     fn holder_line(
@@ -427,7 +407,6 @@ impl<'a> Who<'a> {
             &r.lease_id,
             &r.alias,
             &r.pid.to_string(),
-            true,
             reason,
         )
     }
@@ -445,13 +424,13 @@ fn turn(
     held_off: bool,
 ) -> Outcome {
     // Step 8.1: a record that names no trusted holder is removed, and its process left alone.
-    let trusted = match deps.records.read_host(ctx.state_dir, who.key, who.is_box) {
+    let trusted = match deps.records.read_host(ctx.state_dir, who.key) {
         None => None,
         Some(record) => {
             if is_trusted(&record, ctx.ssh_exe, deps) {
                 Some(record)
             } else {
-                if let Err(e) = deps.records.remove_host(ctx.state_dir, who.key, who.is_box) {
+                if let Err(e) = deps.records.remove_host(ctx.state_dir, who.key) {
                     // An untrusted record that cannot be removed is an error the pass does not
                     // handle: it ends this host's turn with this line, and the run exits 1
                     // (keeper.md, Exit codes; The order of a pass).
@@ -464,7 +443,6 @@ fn turn(
                             "",
                             "",
                             "",
-                            false,
                             Some(&format!(
                                 "The pass stopped on an error: The record could not be removed: {e}"
                             )),
@@ -504,7 +482,7 @@ fn turn(
         None => Outcome {
             action: Action::Idle,
             exit_code: 0,
-            line: Some(who.line(time, "idle", "", "", "", false, None)),
+            line: Some(who.line(time, "idle", "", "", "", None)),
         },
         // A host in a keeper's hold-off starts nothing, and its turn logs no line.
         Some(_) if held_off => Outcome {
@@ -604,7 +582,7 @@ fn stop(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, record: HolderRec
         // After a stop a failed removal is not reported, and the line stays as it is: the next
         // pass removes the record, which then names no running holder (keeper.md, Exit codes;
         // architect, 2026-11-19, for E0.06-T01-S06).
-        let _ = deps.records.remove_host(ctx.state_dir, who.key, who.is_box);
+        let _ = deps.records.remove_host(ctx.state_dir, who.key);
     }
     match reason {
         None => Outcome {
@@ -680,7 +658,6 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
             lease.id,
             lease.alias,
             &pid.map(|p| p.to_string()).unwrap_or_default(),
-            true,
             Some(reason),
         )),
     };
@@ -688,13 +665,9 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         return failed(None, &format!("The holder could not be started: {why}"));
     }
     // The holder's log is its host's (keeper.md, The handshake, steps 1 and 7; architect,
-    // 2026-11-21, for v0.07-T03): another host's start MUST name
-    // `board-holder-ssh.<host name>.log` in the state folder (pin P12), and the box's MUST name
-    // none, so its request is v0.06's byte for byte.
-    let host_log = (!who.is_box).then(|| {
-        ctx.state_dir
-            .join(holder_ssh_log_file_keyed(who.key, false))
-    });
+    // 2026-11-21, for v0.07-T03): every host's start MUST name `board-holder-ssh.<host name>.log`
+    // in the state folder (pin P12; D128).
+    let host_log = Some(ctx.state_dir.join(holder_ssh_log_file_keyed(who.key)));
     let req = StartRequest {
         state_dir: ctx.state_dir,
         profile: ctx.profile,
@@ -711,10 +684,7 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         // for E0.06-T01-S06).
         Started::Failed(reason) => return failed(None, &reason),
     };
-    if let Err(e) = deps
-        .records
-        .write_host(ctx.state_dir, who.key, who.is_box, &holder)
-    {
+    if let Err(e) = deps.records.write_host(ctx.state_dir, who.key, &holder) {
         // An unrecorded holder could never be stopped later, so it is stopped at once. A stop
         // that found `All`, `Gone` or `TreeLeft` counts as the holder gone; after anything else
         // it runs unrecorded (architect, 2026-11-19, for E0.06-T01-S06).
@@ -740,7 +710,6 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
             lease.id,
             lease.alias,
             &holder.pid.to_string(),
-            true,
             None,
         )),
         action: Action::Started(holder),

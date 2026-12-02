@@ -23,7 +23,7 @@
 #   status  The five lines for each state and each Session Manager answer; the root volume found by
 #           its device name; -Quiet; every call's failure, answers that are not JSON, members that
 #           are missing or of another form, and a member that the command does not read.
-#   grow    The calls and messages for a stopped box, a running box and a box in another state; the
+#   grow    The calls and messages for a stopped host, a running host and a host in another state; the
 #           10-second wait and the one ssh with its arguments; the ssh's streams passed through;
 #           a failed online grow (D36); a refused volume change; -Quiet; the -GiB values; the
 #           refusals of grow's arguments; the same AWS failures.
@@ -56,7 +56,7 @@ $growWaitSeconds = 10
 # ones marked JSON, --output json, in the order the spec fixes. Each is written here as its arguments
 # separated by one space, and is compared with the stand-in's logged argument list element by element
 # (none of the spec's arguments holds a space), so where an argument begins and ends counts. ----
-$cStack = 'cloudformation describe-stacks --region us-east-2 --output json --stack-name agentbox'
+$cStack = 'cloudformation describe-stacks --region us-east-2 --output json --stack-name agentspace-host-swimcoach'
 $cDescribeInstances = "ec2 describe-instances --region us-east-2 --output json --instance-ids $id"
 $cDescribeVolumes = "ec2 describe-volumes --region us-east-2 --output json --volume-ids $vol"
 $cSsm = "ssm describe-instance-information --region us-east-2 --output json --filters Key=InstanceIds,Values=$id"
@@ -135,7 +135,7 @@ $stopDoc = ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Stopping
 $modifyDoc = ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ VolumeModification = [ordered]@{ VolumeId = $vol; ModificationState = 'modifying' } })
 function New-StackDoc([string[]]$OutputKeys = @('InstanceId'), [string]$Value = $id) {
   $outs = @(foreach ($k in $OutputKeys) { [ordered]@{ OutputKey = $k; OutputValue = $(if ($k -eq 'InstanceId') { $Value } else { 'unrelated' }) } })
-  ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Stacks = @([ordered]@{ StackName = 'agentbox'; Outputs = $outs }) })
+  ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Stacks = @([ordered]@{ StackName = 'agentspace-host-swimcoach'; Outputs = $outs }) })
 }
 
 # ---- The sign-in failure's texts, each of which the operator's test (docs/operator.md, "AWS
@@ -173,10 +173,11 @@ try {
     $env0 = @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_SSH_CMD = $ssh; AGENTSPACE_SCP_CMD = $trip['AGENTSPACE_SCP_CMD'] }
     $scpLog = Join-Path $standins 'scp-tripwire-calls.log'
     $ansDir = Join-Path $standins 'ans'
-    # The host registry (docs/state.md, The host registry; D45): hosts.json, whose box record holds the
-    # instance ID, replaces the retired instance-ID cache, instance-id.json, which no v0.07 program reads.
+    # The host registry (docs/state.md, The host registry; D45): hosts.json, whose record of swimcoach's
+    # host (D128, an ordinary host) holds the instance ID, replaces the retired instance-ID cache,
+    # instance-id.json, which no v0.07 program reads.
     $hostsFile = Join-Path $h.UserProfile '.agentspace\hosts.json'
-    $hostsJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $id + '"}]}' + "`n"
+    $hostsJson = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $id + '"}]}' + "`n"
     $retiredFile = Join-Path $h.UserProfile '.agentspace\instance-id.json'
     $retiredJson = '{"version":0,"instance_id":"' + $retiredId + '"}'
 
@@ -190,7 +191,7 @@ try {
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $p) -Recurse -Force }
         New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $p) | Out-Null
       }
-      # The registry of every case holds the box's record with the made-up instance ID, unless the case
+      # The registry of every case holds swimcoach's record with the made-up instance ID, unless the case
       # replaces it; the retired cache is absent unless the case writes it.
       foreach ($f in $hostsFile, $retiredFile) {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $f) -Recurse -Force }
@@ -203,7 +204,7 @@ try {
       if ($null -ne $Err) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.err")), $Err) }
       if ($null -ne $Code) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $ansDir "$Key.code")), [string]$Code) }
     }
-    # The answers of a healthy box: every call succeeds with a document of the form the spec reads.
+    # The answers of a healthy host: every call succeeds with a document of the form the spec reads.
     function Set-Healthy {
       param([string]$State = 'running', [string]$Ping = 'Online', [long]$Size = 20, [switch]$RootFirst)
       Set-Answer 'ec2-describe-instances' -Out (New-InstanceDoc -State $State -RootFirst:$RootFirst)
@@ -365,21 +366,21 @@ try {
         Set-Answer 'ec2-stop-instances' -Err $otherAwsText -Code 254
       }
 
-      # ---- The host registry's record of the box, as down reads and writes its instance ID ----
+      # ---- The host registry's record of swimcoach's host, as down reads and writes its instance ID ----
       # Cases written from operator.md, "The host registry, as the operator uses it", "Laptop files" and
-      # state.md, "The host registry" and "The instance ID" (D45): a missing hosts.json reads as the box's
-      # record alone and the first change writes it; a file that is not valid fails the command and is
-      # never repaired; a record's instance ID is cached from its stack's InstanceId output.
+      # state.md, "The host registry" and "The instance ID" (D45, D128): a missing hosts.json reads as no
+      # records and nothing writes it; a file that is not valid fails the command and is never repaired; a
+      # record's instance ID is cached from its stack's InstanceId output.
       $hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
       $st = 'state.md#the-host-registry'
       $ls = 'operator.md#laptop-files'
       $stackCalls = @($cStack, $cStop)
       $otherCreating = '{"project":"other","stack":"agentspace-host-other","state":"creating","last_attempt_at":"2026-01-01T00:00:00Z"}'
       $otherReady = '{"project":"another","stack":"agentspace-host-another","state":"ready","instance_id":"' + $otherId + '"}'
-      # What a valid registry reads and a writer writes (state.md, Its bytes): the box's record first, each
+      # What a valid registry reads and a writer writes (state.md, Its bytes): swimcoach's record first, each
       # record's members in the table's order, compact, one LF at the end. -Records are other records, as text.
       function Get-HostsBytes([string]$BoxId = $null, [string[]]$Records = @()) {
-        $box = '{"project":"swimcoach","stack":"agentbox","state":"ready"' + $(if ($BoxId) { ',"instance_id":"' + $BoxId + '"' } else { '' }) + '}'
+        $box = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"' + $(if ($BoxId) { ',"instance_id":"' + $BoxId + '"' } else { '' }) + '}'
         [Text.Encoding]::UTF8.GetBytes('{"version":0,"hosts":[' + ((@($box) + $Records) -join ',') + ']}' + "`n")
       }
       # Two byte arrays are the same bytes, an empty one or $null included.
@@ -398,9 +399,9 @@ try {
         if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'No hosts.json was written' }
         if (-not (Compare-Bytes ([IO.File]::ReadAllBytes($hostsFile)) $Want)) { return "hosts.json is not $What, as UTF-8 without a byte order mark, compact, with one LF at the end" }
       }
-      $boxIdCheck = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id) "the box's record holding the stack's InstanceId output and nothing else" }
+      $boxIdCheck = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id) "swimcoach's record holding the stack's InstanceId output and nothing else" }
       $noHostsWritten = { param($r, $t) if (Test-Path -LiteralPath $hostsFile) { 'A hosts.json was written' } }
-      # The legacy record of the box with no ID, which a command that fails before any change leaves as it was.
+      # swimcoach's record with no ID, which a command that fails before any change leaves as it was.
       $hostsUnchanged = { param($r, $t) if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'The registry is gone' }; if (-not (Compare-Bytes ([IO.File]::ReadAllBytes($hostsFile)) (Get-HostsBytes))) { 'The registry was changed' } }
 
       # A missing file reads as a registry with no records (D128, which ends D45's seed): no project has a
@@ -411,27 +412,27 @@ try {
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc @('Other', 'InstanceId'))
         Remove-HostsFile
       }
-      Test-Case "${st}: a read never changes the registry, so a command that fails before any change leaves the legacy record as it was (the stack has no InstanceId output)" @('down', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @($cStack)
+      Test-Case "${st}: a read never changes the registry, so a command that fails before any change leaves swimcoach's record as it was (the stack has no InstanceId output)" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.`n"; Calls = @($cStack)
         Check = { param($r, $t) if (-not (Test-Path -LiteralPath $hostsFile -PathType Leaf)) { return 'The registry is gone' }; if (-not (Compare-Bytes ([IO.File]::ReadAllBytes($hostsFile)) (Get-HostsBytes))) { 'The registry was changed' } } } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc @('Other'))
         Set-HostsFile (Get-HostsBytes)
       }
-      Test-Case "${hr}: the box's record without an instance ID has it read from the stack and written into that record, changing nothing else" @('down', '-Host', 'swimcoach') @{
+      Test-Case "${hr}: swimcoach's record without an instance ID has it read from the stack and written into that record, changing nothing else" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls; Check = $boxIdCheck } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc)
         Set-HostsFile (Get-HostsBytes)
       }
-      Test-Case "${hr}: the write of the box's instance ID leaves every other record's members and values as they were read, and the order of the records" @('down', '-Host', 'swimcoach') @{
+      Test-Case "${hr}: the write of swimcoach's instance ID leaves every other record's members and values as they were read, and the order of the records" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls
-        Check = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id -Records @($otherCreating, $otherReady)) "the box's record with its instance ID and both other records as they were" } } -Setup {
+        Check = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id -Records @($otherCreating, $otherReady)) "swimcoach's record with its instance ID and both other records as they were" } } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc)
         Set-HostsFile (Get-HostsBytes -Records @($otherCreating, $otherReady))
       }
-      Test-Case "${hr}: a record that holds its instance ID is read without a call to the stack, and without a write, and another host's ID is not the box's (no -Host acts on the box)" @('down', '-Host', 'swimcoach') @{
+      Test-Case "${hr}: a record that holds its instance ID is read without a call to the stack, and without a write, and another host's ID is not swimcoach's" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop)
         Check = { param($r, $t) & $wantsBytes (Get-HostsBytes -BoxId $id -Records @($otherReady)) 'the file as it was' } } -Setup {
         Set-Healthy
@@ -440,10 +441,10 @@ try {
       Test-Case "${st}: a reader accepts a leading byte order mark and any amount of JSON whitespace (Its bytes)" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = @($cStop) } -Setup {
         Set-Healthy
-        $pretty = "`r`n  {`r`n    `"version`" : 0 ,`r`n    `"hosts`" : [ { `"project`" : `"swimcoach`" , `"stack`" : `"agentbox`" , `"state`" : `"ready`" , `"instance_id`" : `"$id`" } ]`r`n  }`r`n"
+        $pretty = "`r`n  {`r`n    `"version`" : 0 ,`r`n    `"hosts`" : [ { `"project`" : `"swimcoach`" , `"stack`" : `"agentspace-host-swimcoach`" , `"state`" : `"ready`" , `"instance_id`" : `"$id`" } ]`r`n  }`r`n"
         Set-HostsFile ([byte[]](@(0xEF, 0xBB, 0xBF) + [Text.Encoding]::UTF8.GetBytes($pretty)))
       }
-      Test-Case "${ls}: the retired instance-ID cache is not read, written or removed, and nothing migrates from it: with the box's record holding no ID, down reads the stack" @('down', '-Host', 'swimcoach') @{
+      Test-Case "${ls}: the retired instance-ID cache is not read, written or removed, and nothing migrates from it: with swimcoach's record holding no ID, down reads the stack" @('down', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = "Stopping $id.`n"; Calls = $stackCalls
         Check = {
           param($r, $t)
@@ -456,16 +457,16 @@ try {
         Set-HostsFile (Get-HostsBytes)
         [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path $retiredFile), $retiredJson)
       }
-      Test-Case "${hr}: an InstanceId output that is not an instance ID fails with Stack 'agentbox' has no InstanceId output. and leaves the registry as it was" @('down', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
+      Test-Case "${hr}: an InstanceId output that is not an instance ID fails with Stack 'agentspace-host-swimcoach' has no InstanceId output. and leaves the registry as it was" @('down', '-Host', 'swimcoach') @{
+        Exit = 1; Stderr = "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
         Set-Healthy
         Set-Answer 'cloudformation-describe-stacks' -Out (New-StackDoc -Value 'not an instance')
         Set-HostsFile (Get-HostsBytes)
       }
       Test-Case "${hr}: a stack that does not exist fails with agentspace: and the CLI's error text, nothing is stopped and nothing is written" @('down', '-Host', 'swimcoach') @{
-        Exit = 1; Stderr = "agentspace: An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentbox does not exist`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
+        Exit = 1; Stderr = "agentspace: An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-swimcoach does not exist`n"; Calls = @($cStack); Check = $hostsUnchanged } -Setup {
         Set-Healthy
-        Set-Answer 'cloudformation-describe-stacks' -Err 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentbox does not exist' -Code 254
+        Set-Answer 'cloudformation-describe-stacks' -Err 'An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id agentspace-host-swimcoach does not exist' -Code 254
         Set-HostsFile (Get-HostsBytes)
       }
       Test-Case "${hr}: an answer of cloudformation describe-stacks that is not JSON fails with Unexpected answer from cloudformation describe-stacks: not JSON., and nothing is written" @('down', '-Host', 'swimcoach') @{
@@ -489,22 +490,19 @@ try {
         if ($m.Groups[1].Value -ine $hostsFile -and $m.Groups[1].Value -ine $longForm) { return 'The path in the message is not the registry''s full path' }
         if ($m.Groups[2].Value.Trim() -eq '') { return 'The message gives no reason' }
       }
-      $box = '{"project":"swimcoach","stack":"agentbox","state":"ready"}'
+      $box = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}'
       $notValid = @(
         @{ N = 'empty'; T = '' }
         @{ N = 'only whitespace'; T = "  `n" }
         @{ N = 'not JSON'; T = 'not json {' }
         @{ N = 'JSON that does not match its schema (no hosts)'; T = '{"version":0}' }
         @{ N = 'of a version other than 0'; T = '{"version":1,"hosts":[' + $box + ']}' }
-        # A registry with no record of the box is valid (rule 3, D128), so it is not among these.
-        @{ N = 'holding two records whose stack is agentbox (rule 3)'; T = '{"version":0,"hosts":[' + $box + ',' + $box + ']}' }
-        @{ N = 'holding an agentbox record whose project is not swimcoach (rule 3)'; T = '{"version":0,"hosts":[{"project":"other","stack":"agentbox","state":"ready"}]}' }
         @{ N = 'holding two records for one project (rule 1)'; T = '{"version":0,"hosts":[' + $box + ',' + $otherCreating + ',' + $otherCreating + ']}' }
         @{ N = 'holding a record whose stack names another project than its own (rule 2)'; T = '{"version":0,"hosts":[' + $box + ',{"project":"other","stack":"agentspace-host-swimcoach","state":"creating"}]}' }
-        @{ N = 'holding a null instance_id, which is never accepted'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":null}]}' }
-        @{ N = 'holding an instance_id that is not an instance ID'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"not an instance"}]}' }
-        @{ N = 'holding a member the record does not have'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","note":"x"}]}' }
-        @{ N = 'holding a record that names one member twice'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","state":"ready"}]}' }
+        @{ N = 'holding a null instance_id, which is never accepted'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":null}]}' }
+        @{ N = 'holding an instance_id that is not an instance ID'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"not an instance"}]}' }
+        @{ N = 'holding a member the record does not have'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","note":"x"}]}' }
+        @{ N = 'holding a record that names one member twice'; T = '{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","state":"ready"}]}' }
         @{ N = 'holding a last_attempt_at that names no real instant'; T = '{"version":0,"hosts":[' + $box + ',{"project":"other","stack":"agentspace-host-other","state":"creating","last_attempt_at":"2026-02-30T00:00:00Z"}]}' }
         @{ N = 'bytes that are not valid UTF-8'; B = [byte[]](0x7B, 0xFF, 0xFE, 0x7D) }
       )
@@ -543,17 +541,17 @@ try {
       }
       $callsRunning = @($cDescribeInstances, $cDescribeVolumes, $cSsm)
       $callsNoSsm = @($cDescribeInstances, $cDescribeVolumes)
-      Test-Case "${s}: a running box whose agent is Online prints the five lines on stderr, SSM online, with nothing on stdout, exit 0" @('status', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a running host whose agent is Online prints the five lines on stderr, SSM online, with nothing on stdout, exit 0" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
       Test-Case "${s}: the calls are describe-instances, describe-volumes for the root volume, then ssm describe-instance-information" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Calls = $callsRunning }
-      Test-Case "${s}: a running box whose agent is not Online (ConnectionLost) shows SSM not yet" @('status', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a running host whose agent is not Online (ConnectionLost) shows SSM not yet" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines -Ssm 'not yet'); Calls = $callsRunning } -Setup { Set-Healthy -Ping 'ConnectionLost' }
-      Test-Case "${s}: a running box with an empty InstanceInformationList shows SSM not yet" @('status', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a running host with an empty InstanceInformationList shows SSM not yet" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines -Ssm 'not yet'); Calls = $callsRunning } -Setup { Set-Healthy -Ping 'none' }
       foreach ($state in 'stopped', 'pending', 'stopping', 'shutting-down', 'terminated') {
         $stateName = $state
-        Test-Case "${s}: a $state box shows SSM - and asks Session Manager nothing" @('status', '-Host', 'swimcoach') @{
+        Test-Case "${s}: a $state host shows SSM - and asks Session Manager nothing" @('status', '-Host', 'swimcoach') @{
           Exit = 0; Stderr = (& $statusLines -State $stateName -Ssm '-'); Calls = $callsNoSsm } -Setup { Set-Healthy -State $stateName -Ping 'Online' }
       }
       Test-Case "${s}: the type line is the instance type, and the disk line the root volume's size and ID" @('status', '-Host', 'swimcoach') @{
@@ -567,8 +565,8 @@ try {
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning } -Setup { Set-Healthy -RootFirst }
       Test-Case "${s}: -Quiet still prints the five lines" @('status', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning }
-      Test-Case "${s}: never starts the box, and starts no ssh" @('status', '-Host', 'swimcoach') @{
-        Exit = 0; Calls = $callsRunning; Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|stop-instances|modify-volume' }).Count -gt 0) { 'A call that changes the box was made' } } }
+      Test-Case "${s}: never starts the host, and starts no ssh" @('status', '-Host', 'swimcoach') @{
+        Exit = 0; Calls = $callsRunning; Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|stop-instances|modify-volume' }).Count -gt 0) { 'A call that changes the host was made' } } }
       Test-Case "${s}: a launch time that is missing does not fail it, since it does not read LaunchTime (AWS side, FB-08)" @('status', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (& $statusLines); Calls = $callsRunning } -Setup {
         Set-Healthy
@@ -680,11 +678,11 @@ try {
       $dfOut = "Filesystem      Size  Used Avail Use% Mounted on`n/dev/root        22G  6.1G   16G  28% /`n"
       $remoteErr = "remote-step-stderr-line`n"
 
-      Test-Case "${s}: a stopped box has its volume read and changed by the default 2 GiB, and prints that it grows its filesystem at next boot" @('grow', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a stopped host has its volume read and changed by the default 2 GiB, and prints that it grows its filesystem at next boot" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls) } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: a stopped box starts no ssh and does not start the box" @('grow', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a stopped host starts no ssh and does not start the host" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Calls = (& $growCalls); SshCalls = 0
-        Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|ssm' }).Count -gt 0) { 'The box was started or asked about' } } } -Setup { Set-Healthy -State 'stopped' }
+        Check = { param($r, $t) if ((@(Get-AwsCalls) | Where-Object { $_.Text -match 'start-instances|ssm' }).Count -gt 0) { 'The host was started or asked about' } } } -Setup { Set-Healthy -State 'stopped' }
       Test-Case "${s}: -GiB 5 adds 5 to the size the volume has" @('grow', '-Host', 'swimcoach', '-GiB', '5') @{
         Exit = 0; Stderr = (Join-Lines @((& $growMsg1 -To 25), $boot)); Calls = (& $growCalls -To 25) } -Setup { Set-Healthy -State 'stopped' }
       Test-Case "${s}: <new> is the volume's own size plus <n>, not a fixed size (a 31 GiB volume grows to 33)" @('grow', '-Host', 'swimcoach') @{
@@ -695,17 +693,17 @@ try {
         Exit = 1; Stderr = "agentspace: -GiB MUST be 1 or more for grow, not '-1'.`n"; Calls = @() }
       Test-Case "${s}: the parameter names are matched without regard to case (-gib, -QUIET)" @('grow', '-Host', 'swimcoach', '-gib', '4', '-QUIET') @{
         Exit = 0; Stderr = ''; Calls = (& $growCalls -To 24) } -Setup { Set-Healthy -State 'stopped' }
-      Test-Case "${s}: -Quiet prints no progress message on a stopped box, and still changes the volume" @('grow', '-Host', 'swimcoach', '-Quiet') @{
+      Test-Case "${s}: -Quiet prints no progress message on a stopped host, and still changes the volume" @('grow', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stderr = ''; Calls = (& $growCalls) } -Setup { Set-Healthy -State 'stopped' }
       foreach ($state in 'stopping', 'pending') {
         $stateName = $state
-        Test-Case "${s}: a $state box is not running, so it prints that it grows at next boot and starts no ssh" @('grow', '-Host', 'swimcoach') @{
+        Test-Case "${s}: a $state host is not running, so it prints that it grows at next boot and starts no ssh" @('grow', '-Host', 'swimcoach') @{
           Exit = 0; Stderr = (Join-Lines @((& $growMsg1), $boot)); Calls = (& $growCalls); SshCalls = 0 } -Setup { Set-Healthy -State $stateName }
       }
 
-      # ---- A running box: the online grow ----
+      # ---- A running host: the online grow ----
       $okStreams = { Set-Healthy; Set-Answer 'ssh' -Out $dfOut -Err $remoteErr -Code 0 }
-      Test-Case "${s}: a running box prints Growing the filesystem online..., waits $growWaitSeconds seconds, starts one ssh, and passes its stdout and stderr through, exit 0" @('grow', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a running host prints Growing the filesystem online..., waits $growWaitSeconds seconds, starts one ssh, and passes its stdout and stderr through, exit 0" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stdout = $dfOut; Stderr = (Join-Lines @((& $growMsg1), $online, 'remote-step-stderr-line')); Calls = (& $growCalls); SshCalls = 1
         Check = {
           param($r, $t)
@@ -719,20 +717,20 @@ try {
           $gap = ([DateTime]::new([long]$times[0], [DateTimeKind]::Utc) - [DateTime]::new($modify[0].Ticks, [DateTimeKind]::Utc)).TotalSeconds
           if ($gap -lt ($growWaitSeconds - 0.1)) { 'The ssh started less than 10 seconds after the modify-volume call' }
         } } -Setup $okStreams
-      Test-Case "${s}: the ssh is ssh -o ClearAllForwardings=yes agentspace <remote command>, the command one last argument" @('grow', '-Host', 'swimcoach') @{
+      Test-Case "${s}: the ssh is ssh -o ClearAllForwardings=yes agentspace-host.swimcoach <remote command>, the host's own alias, the command one last argument" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stdout = $dfOut; Calls = (& $growCalls); SshCalls = 1
         Check = {
           param($r, $t)
           $a = @(ConvertFrom-Json -InputObject (@(Get-SshCalls))[0])
           if ($a.Count -ne 4) { return "The ssh got $($a.Count) arguments, not 4" }
-          if ($a[0] -cne '-o' -or $a[1] -cne 'ClearAllForwardings=yes' -or $a[2] -cne 'agentspace') { return 'The first three ssh arguments are not -o ClearAllForwardings=yes agentspace' }
+          if ($a[0] -cne '-o' -or $a[1] -cne 'ClearAllForwardings=yes' -or $a[2] -cne 'agentspace-host.swimcoach') { return 'The first three ssh arguments are not -o ClearAllForwardings=yes agentspace-host.swimcoach' }
           if ([string]::IsNullOrWhiteSpace($a[3])) { return 'The remote command is empty' }
           if ($a[3] -match '[%"\x00-\x1f\x7f]') { return 'The remote command holds a percent sign, a double quote or a control character (gap FA-15)' }
           if ($a[3].EndsWith('\')) { return 'The remote command ends in a backslash (gap FA-15)' }
         } } -Setup $okStreams
-      Test-Case "${s}: a running box makes no call to start the box, and no scp" @('grow', '-Host', 'swimcoach') @{
+      Test-Case "${s}: a running host makes no call to start the host, and no scp" @('grow', '-Host', 'swimcoach') @{
         Exit = 0; Stdout = $dfOut; Calls = (& $growCalls); SshCalls = 1 } -Setup $okStreams
-      Test-Case "${s}: -GiB 4 on a running box asks EC2 for the size plus 4 and prints it in both messages" @('grow', '-Host', 'swimcoach', '-GiB', '4') @{
+      Test-Case "${s}: -GiB 4 on a running host asks EC2 for the size plus 4 and prints it in both messages" @('grow', '-Host', 'swimcoach', '-GiB', '4') @{
         Exit = 0; Stdout = $dfOut; Stderr = (Join-Lines @((& $growMsg1 -To 24), $online, 'remote-step-stderr-line')); Calls = (& $growCalls -To 24); SshCalls = 1 } -Setup $okStreams
       Test-Case "${s}: -Quiet prints no progress message, and still passes the ssh's output through" @('grow', '-Host', 'swimcoach', '-Quiet') @{
         Exit = 0; Stdout = $dfOut; Stderr = 'remote-step-stderr-line' + "`n"; Calls = (& $growCalls); SshCalls = 1 } -Setup $okStreams

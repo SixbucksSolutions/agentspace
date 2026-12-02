@@ -102,10 +102,6 @@ fn swimcoachs_record_is_its_linux_arm64_host_alone() {
     let b = host_for_keyed(&h, &HostKey::linux_arm64("swimcoach")).unwrap();
     assert_eq!(b.stack, "agentspace-host-swimcoach");
     assert!(host_for_keyed(&h, &HostKey::new("swimcoach", "windows/amd64")).is_none());
-    // The legacy record of the box is found by the same key (D128).
-    let legacy = legacy_only();
-    let b = host_for_keyed(&legacy, &HostKey::linux_arm64("swimcoach")).unwrap();
-    assert_eq!(b.stack, "agentbox");
 }
 
 #[test]
@@ -143,11 +139,10 @@ fn the_keyed_find_follows_a_file_read_from_the_disk() {
 // --- target_for_keyed -------------------------------------------------------------------------
 
 // state.md, Which host a connection reaches, pin P13 (T01) as D128 changed it: a lease reaches the
-// host of its project on its platform when that record is `ready`; **there is no fallback to the
-// box on any platform**, and a lease whose project has no `ready` record on its platform reaches no
-// host. So the keyed target answers `Some(Target::Host(..))` for a ready ordinary record,
-// `Some(Target::Box)` for a ready legacy record of the box, and `None` for a platform with no host
-// to reach.
+// host of its project on its platform when that record is `ready`; **there is no fallback to
+// another host on any platform**, and a lease whose project has no `ready` record on its platform
+// reaches no host. So the keyed target answers `Some(Target::Host(..))` for a ready record, and
+// `None` for a platform with no host to reach.
 
 #[test]
 fn a_ready_host_on_the_platform_is_the_target() {
@@ -156,18 +151,18 @@ fn a_ready_host_on_the_platform_is_the_target() {
 }
 
 #[test]
-fn a_host_not_ready_on_another_platform_reaches_no_host_and_not_the_box() {
+fn a_host_not_ready_on_another_platform_reaches_no_host() {
     for state in [HostState::Creating, HostState::Failed] {
         let h = with_swimcoach(vec![windows(state)]);
         assert!(
             target_for_keyed(&h, &win_key()).is_none(),
-            "{state:?}: the box serves linux/arm64 alone"
+            "{state:?}: swimcoach's host serves its own lease alone"
         );
     }
 }
 
 #[test]
-fn a_platform_with_no_record_reaches_no_host_and_not_the_box() {
+fn a_platform_with_no_record_reaches_no_host() {
     let h = with_swimcoach(vec![host("agentspace", HostState::Ready)]);
     assert!(target_for_keyed(&h, &win_key()).is_none());
     assert!(target_for_keyed(&h, &amd64_key()).is_none());
@@ -190,14 +185,14 @@ fn a_ready_host_on_another_platform_is_not_the_target() {
 }
 
 #[test]
-fn a_linux_arm64_host_not_ready_reaches_no_host_and_not_the_box() {
-    // R9c: D128 ends the fallback to the box on `linux/arm64` too, with a legacy record present.
+fn a_linux_arm64_host_not_ready_reaches_no_host() {
+    // R9c: D128 ends the fallback on `linux/arm64` too, with another project's record present.
     for state in [HostState::Creating, HostState::Failed] {
-        let h = with_legacy_box(vec![host("agentspace", state)]);
+        let h = with_swimcoach(vec![host("agentspace", state)]);
         assert_eq!(target_for_keyed(&h, &arm64_key()), None, "{state:?}");
     }
     assert_eq!(
-        target_for_keyed(&legacy_only(), &arm64_key()),
+        target_for_keyed(&swimcoach_only(), &arm64_key()),
         None,
         "No record"
     );
@@ -218,11 +213,7 @@ fn the_arm64_hosts_target_names_the_project_as_before() {
 }
 
 #[test]
-fn the_legacy_box_is_the_target_of_its_own_linux_arm64_key_and_an_ordinary_swimcoach_is_a_host() {
-    assert_eq!(
-        target_for_keyed(&legacy_only(), &HostKey::linux_arm64("swimcoach")),
-        Some(Target::Box)
-    );
+fn swimcoachs_linux_arm64_record_is_a_host_like_any_other() {
     assert_eq!(
         target_for_keyed(&swimcoach_only(), &HostKey::linux_arm64("swimcoach")),
         Some(Target::Host("swimcoach"))
@@ -272,24 +263,14 @@ fn target_for_a_project_means_its_linux_arm64_host() {
 }
 
 #[test]
-fn the_legacy_box_is_still_found_by_its_stack_beside_hosts_of_other_platforms() {
-    let h = with_legacy_box(vec![on(
-        "swimcoach",
-        "windows/amd64",
-        "agentspace-windows-amd64-host-swimcoach",
-        HostState::Ready,
-    )]);
-    assert!(agentspace_hosts::is_box(&h.hosts[0]));
-    assert!(!agentspace_hosts::is_box(&h.hosts[1]));
-    assert_eq!(target_for(&h, "swimcoach"), Some(Target::Box));
-    // R4: with no legacy record, swimcoach's linux/arm64 record is an ordinary host.
+fn swimcoachs_linux_arm64_host_is_found_beside_its_hosts_of_other_platforms() {
+    // R4: swimcoach's linux/arm64 record is an ordinary host (D128).
     let h = with_swimcoach(vec![on(
         "swimcoach",
         "windows/amd64",
         "agentspace-windows-amd64-host-swimcoach",
         HostState::Ready,
     )]);
-    assert!(!agentspace_hosts::is_box(&h.hosts[0]));
     assert_eq!(target_for(&h, "swimcoach"), Some(Target::Host("swimcoach")));
 }
 

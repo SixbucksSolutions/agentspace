@@ -66,12 +66,19 @@ fn a_record_whose_every_check_holds_is_trusted() {
 
 #[test]
 fn no_record_means_no_query_and_goes_on_as_with_no_holder() {
+    // swimcoach's host is in the pass by its ready lease (D128), and with no record its turn goes on
+    // as with no holder: it starts one.
     let h = Harness::new();
+    h.write_leases(vec![ready(ID_A, LATER)]);
+    h.start_echo(4242);
     h.pass(NOW);
     let e = h.events();
     assert!(!has_prefix(&e, "query:"), "{e:?}");
     assert!(!has_prefix(&e, "stop:"), "{e:?}");
-    assert_eq!(h.log(), idle_line(NOW));
+    assert_eq!(
+        h.log(),
+        line(NOW, "started", ID_A, &alias_of(ID_A), "4242", None)
+    );
 }
 
 #[test]

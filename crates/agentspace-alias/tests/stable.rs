@@ -69,8 +69,8 @@ impl Home {
             user: "ubuntu",
             key_path: "C:/h/.agentspace/leases/x/id_ed25519",
             cert_path: "C:/h/.agentspace/leases/x/id_ed25519-cert.pub",
-            host_key_alias: "agentspace",
-            known_hosts: None,
+            host_key_alias: "agentspace-host.swimcoach",
+            known_hosts: "C:/h/.agentspace/known_hosts",
             proxy_command: &proxy,
         })
         .unwrap();
@@ -160,9 +160,9 @@ fn another_platforms_name_carries_its_os_and_arch() {
     );
 }
 
-/// Plant pl07-arm64-name: the box's stable alias is `agentspace-project.swimcoach`.
+/// Plant pl07-arm64-name: swimcoach's stable alias is `agentspace-project.swimcoach`.
 #[test]
-fn the_boxs_stable_alias_is_agentspace_project_swimcoach() {
+fn swimcoachs_stable_alias_is_agentspace_project_swimcoach() {
     let h = Home::new("box");
     h.put_lease(A, "swimcoach");
     let alias = lease_alias("swimcoach", A);

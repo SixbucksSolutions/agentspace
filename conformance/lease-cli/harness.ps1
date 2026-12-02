@@ -370,8 +370,7 @@ function Assert-ConformancePath {
 #
 # - Each name is normalized as the contract normalizes a project (trimmed, lower case) and MUST match
 #   the contract's pattern, or this throws, since it is the check's mistake and not the program's.
-# - Swimcoach is a project like any other (D128): its record is `agentspace-host-swimcoach`, and a
-#   case about the legacy record of the box, stack `agentbox`, writes that record itself. A project
+# - Swimcoach is a project like any other (D128): its record is `agentspace-host-swimcoach`. A project
 #   that already has a record keeps it as it is, whatever its state, so a case that seeded a
 #   `creating` record of its own is never undone.
 # - When nothing is added the file is not written. When it is, the whole document is written as

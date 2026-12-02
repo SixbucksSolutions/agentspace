@@ -46,7 +46,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-hosts.ps1' -Push -Body {
   $armStack = 'agentspace-host-agentspace'
   $ampStack = 'agentspace-linux-amd64-host-agentspace'
   $armStamp = '{"stamp":"arm64 host''s own, never written by an amd64 command"}'
-  # Records in the order of creation: the box, then the project's arm64 host, then its amd64 host.
+  # Records in the order of creation: swimcoach's host, then the project's arm64 host, then its amd64 host.
   $recordsTwo = {
     @((New-BoxRecord), (New-PfRecord -Project 'agentspace' -InstanceId $script:IdA), (New-PfRecord -Project 'agentspace' -Platform 'linux/amd64' -InstanceId $script:IdB))
   }
@@ -56,7 +56,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-hosts.ps1' -Push -Body {
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA -State $State) (Get-HealthyAnswers -Id $script:IdB -State $State) (Get-HealthyAnswers -Id $script:IdBox -State $State) @{
         "cloudformation describe-stacks $armStack" = @(New-Step (New-StackDoc -StackName $armStack -Id $script:IdA))
         "cloudformation describe-stacks $ampStack" = @(New-Step (New-StackDoc -StackName $ampStack -Id $script:IdB))
-        'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox))
+        'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdBox))
       })
     # The arm64 host's stamp and its folder, as a host that was pushed to before: left as they were.
     $dir = (Get-PfFiles 'agentspace').Dir
@@ -84,7 +84,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-hosts.ps1' -Push -Body {
     Test-PfRun "${s}: W6: $($c1.N) -Host <project> -Platform linux/amd64 makes every call with the amd64 host's values alone: its stack, instance ID, alias, folder, key and certificate with the key ID operator-<project>.linux-amd64, and leaves the arm64 host's stamp and files as they were" (@($c1.A) + @('-Host', 'agentspace', '-Platform', 'linux/amd64')) -Check { param($run, $started)
         $t = & $allText
         if (-not ($t -match [regex]::Escape($script:IdB) -or $t -match [regex]::Escape($ampStack))) { 'No call names the amd64 host''s instance or stack' }
-        foreach ($bad in @($script:IdA, (Get-VolumeOf $script:IdA), $armStack, "stack-name agentbox")) { if ($t.Contains($bad)) { 'A call carries the arm64 record''s value' ; break } }
+        foreach ($bad in @($script:IdA, (Get-VolumeOf $script:IdA), $armStack, "stack-name agentspace-host-swimcoach")) { if ($t.Contains($bad)) { 'A call carries the arm64 record''s or another host''s value' ; break } }
         if ($t -cmatch $armAlias) { 'A call carries the arm64 host''s alias' }
         if (@(Get-SshCalls).Count -gt 0 -and -not ($t -match [regex]::Escape('agentspace-host.agentspace.linux-amd64'))) { 'An ssh call does not name the amd64 host''s alias, agentspace-host.agentspace.linux-amd64' }
         Get-PfSignProblems 'agentspace' 'linux/amd64'
@@ -109,12 +109,12 @@ Invoke-HostFile -FileName 'test-unmet-platform-hosts.ps1' -Push -Body {
     Exit = 0; Stderr = "Stopping $idB.`n"; Calls = @((Get-CallStop $idB)) } -Setup { Set-TwoHosts }
   Test-HostCase "${s}: W6: grow -Host <project> -Platform linux/amd64 -GiB 4 changes the amd64 host's volume alone" @('grow', '-Host', 'agentspace', '-Platform', 'linux/amd64', '-GiB', '4') @{
     Exit = 0; Calls = @((Get-CallDescribe $idB), (Get-CallVolumes $idB), (Get-CallModify $idB 24)) } -Setup { Set-TwoHosts 'stopped' }
-  Test-HostCase "${s}: W6: -Host swimcoach -Platform linux/amd64 names swimcoach's own amd64 host, never agentbox: its stack is agentspace-linux-amd64-host-swimcoach" @('status', '-Host', 'swimcoach', '-Platform', 'linux/amd64') @{
+  Test-HostCase "${s}: W6: -Host swimcoach -Platform linux/amd64 names swimcoach's own amd64 host, never its arm64 host: its stack is agentspace-linux-amd64-host-swimcoach" @('status', '-Host', 'swimcoach', '-Platform', 'linux/amd64') @{
     Exit = 0; Stderr = ("Platform  linux/amd64`n" + (Get-StatusLines $idC)); Calls = @((Get-CallDescribe $idC), (Get-CallVolumes $idC), (Get-CallSsm $idC))
     Check = { param($run, $started)
       Get-PfSignProblems 'swimcoach' 'linux/amd64'
       $t = & $allText
-      if ($t.Contains($script:IdBox) -or $t.Contains('agentbox')) { 'A call names the box' }
+      if ($t.Contains($script:IdBox) -or $t.Contains('agentspace-host-swimcoach')) { 'A call names swimcoach''s arm64 host' }
     } } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-PfRecord -Project 'swimcoach' -Platform 'linux/amd64' -InstanceId $script:IdC))
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdC) (Get-HealthyAnswers -Id $script:IdBox))

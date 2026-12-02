@@ -38,9 +38,9 @@ use tempfile::TempDir;
 /// An expiry no timeline reaches.
 pub const FAR: &str = "2030-01-01T00:00:00Z";
 
-/// The reason of a start whose holder exited at once, as keeper.md's table gives its start.
-pub const EXITED_AT_ONCE: &str =
-    "The holder could not be started: The holder exited at once; see board-holder-ssh.log.";
+/// The reason of a start whose holder exited at once, as keeper.md's table gives its start, on
+/// swimcoach's host, whose log is `board-holder-ssh.swimcoach.log` (D128).
+pub const EXITED_AT_ONCE: &str = "The holder could not be started: The holder exited at once; see board-holder-ssh.swimcoach.log.";
 
 /// `NOW` plus `secs` seconds, in the form of a log line's time.
 pub fn at(secs: i64) -> String {
@@ -150,7 +150,7 @@ impl World {
         World::build(false)
     }
 
-    fn build(with_box: bool) -> Rc<World> {
+    fn build(with_registry: bool) -> Rc<World> {
         let tmp = tempfile::Builder::new()
             .prefix("agentspace-keeper-watch-")
             .tempdir()
@@ -164,8 +164,8 @@ impl World {
         let state = root.join("state");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&state).unwrap();
-        if with_box {
-            common::write_legacy_registry(&home);
+        if with_registry {
+            common::write_swimcoach_registry(&home);
         }
         let ssh = root.join("ssh-stub");
         std::fs::write(&ssh, b"stub").unwrap();
@@ -537,6 +537,10 @@ impl World {
         let locks = Lock(self.clone());
         let clock = Clk(self.clone());
         let records = Store(self.clone());
+        // The fake's record shows in the state folder before the first pass lists it.
+        if self.state.is_dir() {
+            common::mirror_record(&self.state, self.record.borrow().is_some());
+        }
         let vars = self.vars.borrow().clone();
         self.guard.set_names(vars.keys());
         let ran = common::keeper_run(
@@ -711,25 +715,50 @@ impl Clock for Clk {
     }
 }
 
+/// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl agentspace_keeper::Records for Store {
-    fn read(&self, _state_dir: &Path) -> Option<HolderRecord> {
+    fn read_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Option<HolderRecord> {
+        if *host != common::swim_key() {
+            return agentspace_keeper::FileRecords::new().read_host(state_dir, host);
+        }
         self.0.note("store:read");
         self.0.record.borrow().clone()
     }
-    fn write(&self, _state_dir: &Path, record: &HolderRecord) -> Result<(), String> {
+    fn write_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+        record: &HolderRecord,
+    ) -> Result<(), String> {
+        if *host != common::swim_key() {
+            return agentspace_keeper::FileRecords::new().write_host(state_dir, host, record);
+        }
         self.0.note("store:write");
         if let Some(e) = self.0.write_error.borrow().clone() {
             return Err(e);
         }
         *self.0.record.borrow_mut() = Some(record.clone());
+        common::mirror_record(state_dir, true);
         Ok(())
     }
-    fn remove(&self, _state_dir: &Path) -> Result<(), String> {
+    fn remove_host(
+        &self,
+        state_dir: &Path,
+        host: &agentspace_hosts::HostKey,
+    ) -> Result<(), String> {
+        if *host != common::swim_key() {
+            return agentspace_keeper::FileRecords::new().remove_host(state_dir, host);
+        }
         self.0.note("store:remove");
         if let Some(e) = self.0.remove_error.borrow().clone() {
             return Err(e);
         }
         *self.0.record.borrow_mut() = None;
+        common::mirror_record(state_dir, false);
         Ok(())
     }
 }
@@ -786,6 +815,7 @@ pub fn lost(t: i64, lease: &str, pid: u32) -> String {
     )
 }
 
+/// swimcoach's host's `idle`, with its `host=` field (D128).
 pub fn idle(t: i64) -> String {
     common::idle_line(&at(t))
 }
@@ -797,6 +827,12 @@ pub fn skipped(t: i64) -> String {
 /// A pass's own error: `failed lease=- alias=- pid=- reason=<reason>`.
 pub fn failed(t: i64, reason: &str) -> String {
     common::failed_line(&at(t), reason)
+}
+
+/// An error that ends swimcoach's host's turn: `failed lease=- alias=- pid=- host=swimcoach
+/// reason=<reason>` (D128).
+pub fn failed_turn(t: i64, reason: &str) -> String {
+    common::turn_failed_line(&at(t), reason)
 }
 
 /// A failed start of `lease` with no holder.
@@ -811,12 +847,14 @@ pub fn failed_start(t: i64, lease: &str, reason: &str) -> String {
     )
 }
 
+/// swimcoach's host's grace, with its `host=` field (keeper.md, A keeper's own lines; D128).
 pub fn grace(t: i64, secs: u64) -> String {
-    format!("{} grace seconds={secs}\n", at(t))
+    format!("{} grace seconds={secs} host=swimcoach\n", at(t))
 }
 
+/// swimcoach's host's backoff, with its `host=` field (D128).
 pub fn backoff(t: i64, secs: u64) -> String {
-    format!("{} backoff seconds={secs}\n", at(t))
+    format!("{} backoff seconds={secs} host=swimcoach\n", at(t))
 }
 
 pub fn another_keeper(t: i64, pid: Option<u32>) -> String {

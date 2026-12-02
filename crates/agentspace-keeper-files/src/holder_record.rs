@@ -1,5 +1,5 @@
-//! The holder record, `<state folder>\board-holder.json` for the box, and a file of the same form
-//! for each other host (state.md, The holder record; Another host's holder).
+//! The holder record, `<state folder>\board-holder.<host name>.json` for each host (state.md, The
+//! holder record; Another host's holder).
 //!
 //! RFC 2119 keywords in this module's comments, and the capitals are load-bearing.
 
@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The highest PID a record names (state.md, The holder record).
 const MAX_PID: u64 = 2_147_483_647;
 
-/// The record's bytes for a `linux/arm64` host, the box's included: what
+/// The record's bytes for a `linux/arm64` host: what
 /// [`serialize_holder_record_keyed`] gives for a `linux/arm64` host, so with no `platform` member
 /// and byte for byte what v0.11 wrote (state.md, The holder record; pin P16).
 pub fn serialize_holder_record(record: &HolderRecord) -> Result<Vec<u8>, NotValid> {
@@ -94,8 +94,8 @@ pub(crate) fn is_alias(s: &str) -> bool {
 /// `lease_id` as stored, for the keeper to compare without regard to ASCII case (state.md, The
 /// holder record; architect, 2026-11-19, for E0.06-T01-S07).
 ///
-/// **It reads the record of a `linux/arm64` host**, as `board-holder.json` and
-/// `board-holder.<project>.json` are (state.md, The holder record): it is what
+/// **It reads the record of a `linux/arm64` host**, as `board-holder.<project>.json` is
+/// (state.md, The holder record; D128): it is what
 /// [`parse_holder_record_keyed`] gives for a `linux/arm64` host, so a record written before v0.12,
 /// with no `platform`, is read as `linux/arm64`'s, and one whose `platform` names another platform
 /// is no record.

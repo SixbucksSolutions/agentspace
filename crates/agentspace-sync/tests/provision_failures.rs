@@ -143,7 +143,7 @@ fn failure_case(step: Step, kind: Kind) {
         );
         rig.check(
             rig.record("swimcoach") == box_before,
-            "The box's record MUST be left as it was",
+            "swimcoach's record MUST be left as it was",
         );
 
         // What the run did not do after the failure, and what it released.

@@ -7,7 +7,7 @@
 #
 # What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that
 # log every call and answer from files beside them (conformance/operator/host-commands-common.ps1), over
-# a host registry of six records in an order that is not alphabetical: the box, a ready host, a creating
+# a host registry of six records in an order that is not alphabetical: swimcoach's, a ready host, a creating
 # host and a failed host with no instance ID, a ready host with none (read from its stack), and a creating
 # host with one. Each case checks the AWS CLI calls in order, the stderr exactly, the exit code, and the
 # registry's bytes.
@@ -16,7 +16,7 @@
 # `Stopping <id>.` or the skip line (down); -Quiet, which keeps the Host lines and status's report; a
 # ready record's instance ID read from its stack and written into that record alone; going on past a
 # failed host and the closing count; #0034's sign-in message ending the command at once; a missing
-# registry as the box's record alone; and nothing signed and no alias written, with no CA in the home.
+# registry as no records (D128); and nothing signed and no alias written, with no CA in the home.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -36,7 +36,7 @@ $denied = 'An error occurred (UnauthorizedOperation) when calling the DescribeVo
 $stopDenied = 'An error occurred (UnauthorizedOperation) when calling the StopInstances operation: You are not authorized to perform this operation.'
 
 function Get-HostLine([string]$Project, [string]$State) {
-  $stack = if ($Project -eq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" }
+  $stack = "agentspace-host-$Project"
   "Host      $Project ($stack), $State"
 }
 
@@ -103,7 +103,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
     Exit = 0; Stderr = (Join-Lines @($leasesMissing)); Calls = @()
     Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written' }; $run.Stdout } } -Setup {
     Remove-HomePath $fx.HostsFile
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox) @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox)) })
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox) @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdBox)) })
   }
   Test-HostCase "${e}: status -All goes on past a failed host: its failure line follows its Host line, no report is printed for it, the next hosts are reported, then agentspace: 1 of 6 hosts failed., exit 1" @('status', '-All') @{
     Exit = 1
@@ -182,7 +182,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
     Exit = 0; Stderr = ''; Calls = @()
     Check = { param($run, $started) if (Test-Path -LiteralPath $fx.HostsFile) { 'A hosts.json was written' }; $run.Stdout } } -Setup {
     Remove-HomePath $fx.HostsFile
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox)) }
+    Set-AwsScenario @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdBox)) }
   }
   Test-HostCase "${e}: down -All goes on past a failed host and ends with agentspace: 1 of 6 hosts failed., exit 1" @('down', '-All') @{
     Exit = 1

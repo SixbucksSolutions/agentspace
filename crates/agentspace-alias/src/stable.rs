@@ -38,7 +38,7 @@ pub const STABLE_ALIAS_COMMENT: &str = "written by agentspace; it follows the pr
 const MARK_PREFIX: &str = "# agentspace project alias ";
 
 /// The platform every name leaves out: the stable alias of a `linux/arm64` lease is
-/// `agentspace-project.<project>`, so the box's is `agentspace-project.swimcoach` (D118).
+/// `agentspace-project.<project>`, so swimcoach's is `agentspace-project.swimcoach` (D118).
 const NAMELESS_PLATFORM: &str = "linux/arm64";
 
 /// The name of a project's stable alias for a platform, which is also its `Host` name and its file's

@@ -86,18 +86,12 @@ fn proxy_command(ctx: &Context, alias: &str, system_root: Option<&str>) -> Resul
 }
 
 /// Which host a lease is placed on, for the host key lines of its alias (docs/state.md, "The alias
-/// file" and "A lease alias for a host that is not the box"; D47, D91).
+/// file"; D47, D91, D128): `HostKeyAlias <host-key name>`, then `UserKnownHostsFile` naming
+/// agentspace's own `known_hosts` by its full path. The name is the host's own, from
+/// `agentspace_hosts::HostKey::host_key_name`: `agentspace-host.<project>` on `linux/arm64`, and
+/// `agentspace-host.<project>.<os>-<arch>` on any other platform (pins P7 and P12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostLines<'a> {
-    /// The box: `HostKeyAlias agentspace` and no `UserKnownHostsFile` line, so its lease aliases
-    /// keep v0.06's bytes exactly.
-    Box,
-    /// Any other host: `HostKeyAlias <host-key name>`, then `UserKnownHostsFile` naming
-    /// agentspace's own `known_hosts` by its full path. The name is the host's own, from
-    /// `agentspace_hosts::HostKey::host_key_name`: `agentspace-host.<project>` on `linux/arm64`, and
-    /// `agentspace-host.<project>.<os>-<arch>` on any other platform (pins P7 and P12).
-    Other(&'a str),
-}
+pub struct HostLines<'a>(pub &'a str);
 
 /// The alias file's bytes for a lease, or the message of the failure that stops the place.
 fn alias_bytes(
@@ -112,10 +106,8 @@ fn alias_bytes(
     let home = home.to_string_lossy();
     let key_path = lease_file_text(&home, req.id, "id_ed25519");
     let cert_path = lease_file_text(&home, req.id, "id_ed25519-cert.pub");
-    let (host_key_alias, known_hosts) = match host {
-        HostLines::Box => ("agentspace", None),
-        HostLines::Other(name) => (name, Some(known_hosts_text(&home))),
-    };
+    let HostLines(host_key_alias) = host;
+    let known_hosts = known_hosts_text(&home);
     alias_file_bytes(&AliasFile {
         id: req.id,
         comment: COMMENT,
@@ -125,7 +117,7 @@ fn alias_bytes(
         key_path: &key_path,
         cert_path: &cert_path,
         host_key_alias,
-        known_hosts: known_hosts.as_deref(),
+        known_hosts: &known_hosts,
         proxy_command: &proxy,
     })
     .map_err(|e| alias_setup_failed(&e.0))
@@ -503,7 +495,7 @@ mod tests {
             &req(ID),
             "agentspace-swim-3f2a9c1e",
             None,
-            HostLines::Box,
+            HostLines("agentspace-host.swim"),
         )
         .unwrap_err();
         assert_eq!(
@@ -521,7 +513,7 @@ mod tests {
             &req(ID),
             "agentspace-swim-3f2a9c1e",
             None,
-            HostLines::Box,
+            HostLines("agentspace-host.swim"),
         )
         .unwrap();
         let text = String::from_utf8(bytes).unwrap();
@@ -529,8 +521,7 @@ mod tests {
         assert!(text.contains("\n  User ubuntu\n"));
         assert!(text.contains("\n  ProxyCommand proxy 100%%\n"));
         assert!(text.contains(&format!("/.agentspace/leases/{ID}/id_ed25519\"")));
-        assert!(text.contains("\n  HostKeyAlias agentspace\n  StrictHostKeyChecking yes\n"));
-        assert!(!text.contains("UserKnownHostsFile"));
+        assert!(text.contains("\n  HostKeyAlias agentspace-host.swim\n  UserKnownHostsFile \""));
     }
 
     #[test]
@@ -542,7 +533,7 @@ mod tests {
             &req(ID),
             "agentspace-swim-3f2a9c1e",
             None,
-            HostLines::Other("agentspace-host.swim"),
+            HostLines("agentspace-host.swim"),
         )
         .unwrap();
         let text = String::from_utf8(bytes).unwrap();
@@ -562,7 +553,7 @@ mod tests {
                 &r,
                 "agentspace-swim-3f2a9c1e",
                 None,
-                HostLines::Other("agentspace-host.swim.windows-amd64"),
+                HostLines("agentspace-host.swim.windows-amd64"),
             )
             .unwrap();
             let text = String::from_utf8(bytes).unwrap();
@@ -579,7 +570,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path(), Some("p"));
         fs::create_dir_all(&c.home).unwrap();
-        let f = issue_ready(&c, &req(ID), HostLines::Box).unwrap_err();
+        let f = issue_ready(&c, &req(ID), HostLines("agentspace-host.swim")).unwrap_err();
         assert_eq!(
             f.message,
             "agentspace's certificate authority has not been set up, so no certificate can be issued. Nothing was changed; the operator sets it up."

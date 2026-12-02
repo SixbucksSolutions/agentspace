@@ -42,7 +42,7 @@ fn with_platform(json_value: &str) -> Vec<u8> {
 // ---- A host's files are named by its host name ----
 
 /// state.md, A host's platform and names: a `linux/arm64` host's files keep every v0.11 name, byte
-/// for byte, whatever the project, and the legacy box's, which the caller flags, keeps v0.06's.
+/// for byte, whatever the project.
 #[test]
 fn a_linux_arm64_hosts_files_keep_their_v011_names() {
     assert_eq!(
@@ -58,20 +58,10 @@ fn a_linux_arm64_hosts_files_keep_their_v011_names() {
         host_files(&key("my-project", ARM))[0],
         "board-holder.my-project.json"
     );
-    // The box is the host the caller says is the legacy record's (D128); its names are v0.06's.
-    assert_eq!(
-        box_files(&key("swimcoach", ARM)),
-        [
-            "board-holder.json",
-            "board-holder.json.ab12.tmp",
-            "board-holder-ssh.log",
-            "board-holder-ssh.log.1"
-        ]
-    );
 }
 
-/// R10 (D128): swimcoach's `linux/arm64` host with an ordinary record is a host like any other, so
-/// its files are named for its project, never the box's.
+/// R10 (D128): swimcoach's `linux/arm64` host is a host like any other, so its files are named for
+/// its project.
 #[test]
 fn swimcoachs_ordinary_host_is_named_by_its_project_like_any_other() {
     assert_eq!(
@@ -119,11 +109,10 @@ fn a_host_of_another_platform_is_named_by_its_project_and_platform() {
     );
 }
 
-/// state.md, Another host's holder: the box's files, `board-holder.json` and its log, are
-/// swimcoach's `linux/arm64` host's alone. Swimcoach's host on another platform is another host
-/// and has `board-holder.swimcoach.windows-amd64.json`, never the box's file.
+/// state.md, Another host's holder: swimcoach's host on another platform is another host and has
+/// `board-holder.swimcoach.windows-amd64.json`.
 #[test]
-fn the_boxs_project_on_another_platform_has_its_own_files_never_the_boxs() {
+fn swimcoach_on_another_platform_has_its_own_files() {
     assert_eq!(
         host_files(&key("swimcoach", WIN)),
         [
@@ -214,7 +203,7 @@ fn a_record_files_name_is_a_host_at_the_bounds_of_a_project() {
 /// keeper.md, The hosts of a pass, item 3, and H24: a name is no host's record when its platform
 /// part is `linux-arm64` (never written: no `linux/arm64` name carries one), is an unsupported
 /// platform, carries more after it, or is empty or malformed, and when the project is not a
-/// normalized project. The box's own `board-holder.json` has no host name.
+/// normalized project. v0.06's `board-holder.json` has no host name (D128).
 #[test]
 fn a_name_that_is_no_hosts_record_gives_no_host() {
     let too_long = "a".repeat(33);
@@ -242,7 +231,7 @@ fn a_name_that_is_no_hosts_record_gives_no_host() {
 }
 
 /// keeper.md, The holder's log: another host's log is `board-holder-ssh.<host name>.log`, found
-/// as a record's name is, so the platform part is read the same way and the box's
+/// as a record's name is, so the platform part is read the same way and v0.06's
 /// `board-holder-ssh.log` has no host name.
 #[test]
 fn a_log_files_name_gives_its_host_as_a_records_does() {
@@ -295,8 +284,8 @@ fn each_hosts_file_names_read_back_as_that_host() {
 fn a_linux_arm64_hosts_record_is_v011s_bytes() {
     let bytes = holder_record_bytes_for(&good_record(), &key("demo", ARM)).unwrap();
     assert_eq!(bytes, V011_RECORD.as_bytes());
-    let boxs = holder_record_bytes_for(&good_record(), &key("swimcoach", ARM)).unwrap();
-    assert_eq!(boxs, V011_RECORD.as_bytes());
+    let swim = holder_record_bytes_for(&good_record(), &key("swimcoach", ARM)).unwrap();
+    assert_eq!(swim, V011_RECORD.as_bytes());
 }
 
 /// state.md, The holder record: a writer writes `platform` for a host of any other platform,
@@ -348,8 +337,8 @@ fn a_writer_refuses_a_platform_the_schema_refuses() {
 // ---- The reader: a record is a record of its own host's platform ----
 
 /// state.md, The holder record, and keeper.md, A host's key and name: a record written before
-/// v0.12 has no `platform`, and is read as `linux/arm64`'s. It is a record for the box and for
-/// every `linux/arm64` host, and for no host of another platform.
+/// v0.12 has no `platform`, and is read as `linux/arm64`'s. It is a record for every `linux/arm64`
+/// host, and for no host of another platform.
 #[test]
 fn a_record_written_before_v012_is_read_as_linux_arm64s() {
     assert_eq!(

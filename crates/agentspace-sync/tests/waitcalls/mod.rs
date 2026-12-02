@@ -270,7 +270,7 @@ pub fn patched(id: &str) -> String {
 }
 
 /// The warning of a patch run that failed (operator.md, The patch wait, step 4), as `Say::warning`
-/// is given it. `alias` is `agentspace` for the box.
+/// is given it. `alias` is the host's own alias, `agentspace-host.<host name>` (D128).
 pub fn failed_warning_text(id: &str, alias: &str) -> String {
     format!(
         "agentspace: The patch run on {id} failed; sync goes on without it. Check: ssh {alias} journalctl -u agentspace-patch"

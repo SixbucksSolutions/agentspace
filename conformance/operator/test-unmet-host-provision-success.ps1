@@ -17,7 +17,7 @@
 #
 # Rows of the v0.10 table, and the results that show them:
 #   1. Step 3 removing `last_success_at` (the `step 3` results): a record seeded with one, `creating`, `failed` or
-#      `ready`, and the box's, is read at the stand-in's first call, which every case makes fail at once: the file
+#      `ready`, and swimcoach's, is read at the stand-in's first call, which every case makes fail at once: the file
 #      MUST be the seed with `last_attempt_at` the run's start, `state` as step 3 sets it, `last_success_at`
 #      removed and every other member and record as it was, byte for byte; a new record is added with
 #      `last_attempt_at` and no `last_success_at`. The seeds hold no `instance_type`, so step 4.2's removal
@@ -69,7 +69,7 @@ $hookRule = @{ kind = 'ssh'; class = 'bootstrap'; out = "bootstrap-out`n"; hook 
 # One record as the registry's writer writes it: the members in the table's order (docs/state.md).
 function New-SRec {
   param([string]$Project, [string]$State, [string]$Id = '', [string]$Type = '', [string]$Attempt = '', [string]$Success = '')
-  $st = if ($Project -ceq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" }
+  $st = "agentspace-host-$Project"
   '{"project":"' + $Project + '","stack":"' + $st + '","state":"' + $State + '"' +
   $(if ($Id) { ',"instance_id":"' + $Id + '"' } else { '' }) +
   $(if ($Type) { ',"instance_type":"' + $Type + '"' } else { '' }) +
@@ -93,7 +93,7 @@ function New-SReadyLease([string]$Id) {
   $r['ssh'] = [ordered]@{ host_alias = (Get-SAlias $Id); user = 'ubuntu' }
   $r
 }
-# The home of a run: the box's record and $Records, the leases, the stand-ins' answers and rules.
+# The home of a run: swimcoach's record and $Records, the leases, the stand-ins' answers and rules.
 function Initialize-SHome {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [string[]]$Records = @(), $Leases = @(), [Parameter(Mandatory)][hashtable]$Aws, $Rules = @(), [string]$Project = 'agentspace', [switch]$NoBox)
   $all = if ($NoBox) { @($Records) } else { @((Get-SBox)) + @($Records) }
@@ -232,7 +232,7 @@ function Test-StepThree($C) {
 Test-StepThree @{ N = 'a creating record that held last_success_at'; Project = 'agentspace'; Record = (New-SRec 'agentspace' 'creating' '' '' $oldAttempt $oldSuccess); State = 'creating'; Id = '' }
 Test-StepThree @{ N = 'a failed record that held last_success_at'; Project = 'agentspace'; Record = (New-SRec 'agentspace' 'failed' $script:HpHostId '' $oldAttempt $oldSuccess); State = 'creating'; Id = $script:HpHostId }
 Test-StepThree @{ N = 'a ready record that held last_success_at, which stays ready'; Project = 'agentspace'; Record = (New-SRec 'agentspace' 'ready' $script:HpHostId '' $oldAttempt $oldSuccess); State = 'ready'; Id = $script:HpHostId }
-Test-StepThree @{ N = 'the box''s ready record that held last_success_at'; Project = 'swimcoach'; Record = (New-SRec 'swimcoach' 'ready' $script:HpBoxId '' $oldAttempt $oldSuccess); State = 'ready'; Id = $script:HpBoxId }
+Test-StepThree @{ N = 'swimcoach''s ready record that held last_success_at, a host like any other (D128)'; Project = 'swimcoach'; Record = (New-SRec 'swimcoach' 'ready' $script:HpBoxId '' $oldAttempt $oldSuccess); State = 'ready'; Id = $script:HpBoxId }
 Test-StepThree @{ N = 'a new record is added with last_attempt_at and no last_success_at'; Project = 'agentspace'; Record = $null; State = 'creating'; Id = '' }
 
 # ---- 2. The write after a successful run -------------------------------------------------------------------
@@ -329,7 +329,7 @@ function Test-PlainSuccess($C) {
       $lsAt = ConvertFrom-HpTime $ls; $laAt = ConvertFrom-HpTime $la
       if ($lsAt -and $laAt -and $lsAt -lt $laAt) { $p.Add('last_success_at is before last_attempt_at') }
       $want = New-SDoc @((Get-SBox), (New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $la $ls))
-      if (-not (Test-HpSameBytes (Get-SBytes $want) (Get-HpFileBytes (Get-HpHostsFile $h)))) { $p.Add('The registry is not the box''s record as it was and the host''s: ready, its instance ID and type, last_attempt_at, then last_success_at, in the writer''s bytes') }
+      if (-not (Test-HpSameBytes (Get-SBytes $want) (Get-HpFileBytes (Get-HpHostsFile $h)))) { $p.Add('The registry is not swimcoach''s record as it was and the host''s: ready, its instance ID and type, last_attempt_at, then last_success_at, in the writer''s bytes') }
     }
     $i = 0
     foreach ($e in @($C.Rest)) {

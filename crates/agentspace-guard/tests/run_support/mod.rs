@@ -127,12 +127,6 @@ pub fn swimcoach_host(instance_id: Option<&str>) -> Value {
     ready_host("swimcoach", instance_id)
 }
 
-/// The legacy record of the box, stack `agentbox`, which only a registry written before v1.0-T04
-/// holds (D128).
-pub fn legacy_box_host(instance_id: Option<&str>) -> Value {
-    host("swimcoach", "agentbox", "ready", instance_id)
-}
-
 /// A `ready` record of the host of `project`.
 pub fn ready_host(project: &str, instance_id: Option<&str>) -> Value {
     host(project, &stack_of(project), "ready", instance_id)

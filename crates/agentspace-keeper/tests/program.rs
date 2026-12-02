@@ -112,7 +112,7 @@ fn the_launcher_role_answers_a_request_whose_deadline_has_passed() {
         command_line: format!("\"{}\" -N demo", bin.ssh.display()),
         log: bin
             .state
-            .join("board-holder-ssh.log")
+            .join("board-holder-ssh.swimcoach.log")
             .to_string_lossy()
             .into_owned(),
         directory: bin.home.to_string_lossy().into_owned(),
@@ -139,14 +139,16 @@ fn the_launcher_role_answers_a_request_whose_deadline_has_passed() {
 }
 
 /// A one-pass run over the real parts: the lock is taken for real, the pass logs, and the line is
-/// also written to stdout.
+/// also written to stdout. swimcoach's host is in the pass by a record that names no running holder
+/// (D128).
 #[cfg(windows)]
 #[test]
 fn a_pass_over_the_real_parts_logs_idle_and_takes_the_pass_lock() {
     let bin = Bin::new();
+    bin.stale_record();
     let ran = bin.run(&["-Now", "2026-11-19T12:00:00Z"]);
     assert_eq!(ran.status, Some(0), "{}", ran.stderr);
-    let line = "2026-11-19T12:00:00Z idle lease=- alias=- pid=-\n";
+    let line = "2026-11-19T12:00:00Z idle lease=- alias=- pid=- host=swimcoach\n";
     assert_eq!(ran.stdout, line);
     assert_eq!(ran.stderr, "");
     assert_eq!(
@@ -171,6 +173,7 @@ fn a_failed_write_to_stdout_or_stderr_is_no_error() {
     use std::os::windows::fs::OpenOptionsExt;
     let bin = Bin::new();
     std::fs::create_dir_all(&bin.state).unwrap();
+    bin.stale_record();
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -202,17 +205,22 @@ fn a_failed_write_to_stdout_or_stderr_is_no_error() {
     assert_eq!(status.code(), Some(0), "A dead stdout is no error");
     let log = std::fs::read_to_string(bin.state.join("board-holder.log"))
         .expect("The log was written whatever stdout did");
-    assert_eq!(log, "2026-11-19T12:00:00Z idle lease=- alias=- pid=-\n");
+    assert_eq!(
+        log,
+        "2026-11-19T12:00:00Z idle lease=- alias=- pid=- host=swimcoach\n"
+    );
 }
 
 /// The same for a keeper: every pass logs its line, and `-MaxPasses` ends it with exit 0, with
-/// both pipes dead from before its first write.
+/// both pipes dead from before its first write. A lease state that is not JSON gives every pass its
+/// own `failed` line, since a pass with no host logs none (D128).
 #[cfg(windows)]
 #[test]
 fn a_keeper_with_dead_pipes_runs_its_passes() {
     use std::os::windows::fs::OpenOptionsExt;
     let bin = Bin::new();
     std::fs::create_dir_all(&bin.state).unwrap();
+    std::fs::write(bin.state.join("leases.json"), b"not json\n").unwrap();
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -244,7 +252,10 @@ fn a_keeper_with_dead_pipes_runs_its_passes() {
     let log = std::fs::read_to_string(bin.state.join("board-holder.log"))
         .expect("The log was written whatever stdout did");
     assert_eq!(
-        log.lines().filter(|l| l.contains(" idle ")).count(),
+        log.lines()
+            .filter(|l| l
+                .contains(" failed lease=- alias=- pid=- reason=Lease state could not be read: "))
+            .count(),
         2,
         "Both passes logged their line"
     );
@@ -254,6 +265,7 @@ fn a_keeper_with_dead_pipes_runs_its_passes() {
 #[test]
 fn a_one_pass_run_with_null_handles_ends_0_and_logs() {
     let bin = Bin::new();
+    bin.stale_record();
     let mut cmd = Command::new(BIN);
     cmd.args(["-Now", "2026-11-19T12:00:00Z"])
         .arg("-SshExe")
@@ -280,6 +292,7 @@ fn a_one_pass_run_with_null_handles_ends_0_and_logs() {
 #[test]
 fn a_log_that_cannot_be_written_is_exit_1() {
     let bin = Bin::new();
+    bin.stale_record();
     std::fs::create_dir_all(bin.state.join("board-holder.log")).unwrap();
     let ran = bin.run(&["-Now", "2026-11-19T12:00:00Z"]);
     assert_eq!(ran.status, Some(1));

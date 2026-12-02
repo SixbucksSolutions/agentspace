@@ -13,8 +13,6 @@ const SAMPLE_WITH_TYPES: &str =
 const SAMPLE_TYPE_ON_ONE: &str =
     include_str!("../../../schemas/state/samples/hosts.state.instance-type-on-one.json");
 const SAMPLE_FULL: &str = include_str!("../../../schemas/state/samples/hosts.state.full.json");
-const SAMPLE_LEGACY: &str =
-    include_str!("../../../schemas/state/samples/hosts.state.legacy-box.json");
 
 const INVALID_TYPE_SAMPLES: &[(&str, &str)] = &[
     (
@@ -73,7 +71,7 @@ fn assert_refused(label: &str, bytes: impl AsRef<[u8]>) {
     );
 }
 
-/// A document of the box's record and one more, whose `instance_type` member is `member`: the
+/// A document of swimcoach's record and one more, whose `instance_type` member is `member`: the
 /// JSON text of its value, such as `"m9g.xlarge"` with its quotes, or `4`.
 fn doc_with_type(member: &str) -> String {
     doc_with(&format!(
@@ -98,7 +96,7 @@ fn a_record_with_an_instance_type_reads_it_as_the_string_stored() {
     let h = read_text(&doc_with_type("\"m9g.2xlarge\"")).unwrap();
     assert_eq!(h.hosts.len(), 2);
     assert_eq!(h.hosts[1].instance_type.as_deref(), Some("m9g.2xlarge"));
-    // The box's record in the same file has no member and reads without one (pin P12's "no type").
+    // swimcoach's record in the same file has no member and reads without one (pin P12's "no type").
     assert_eq!(h.hosts[0].instance_type, None);
 }
 
@@ -211,7 +209,7 @@ fn a_type_the_driver_does_not_know_is_still_valid_in_the_file() {
 
 #[test]
 fn a_reader_that_finds_no_file_reads_no_records_and_no_type_and_creates_no_file() {
-    // R3: no record of the box, or of swimcoach, is made up, so no type is implied for one.
+    // R3: no record of swimcoach is made up, so no type is implied for one.
     let t = TempHome::new();
     let h = read(t.path()).unwrap();
     assert_eq!(h, empty());
@@ -240,15 +238,9 @@ fn a_missing_file_is_read_while_the_lock_is_held_too() {
 fn a_file_that_exists_keeps_a_record_with_no_type_without_one() {
     // state.md: "A file that exists keeps its records as they are": a record written before
     // v0.09 has no instance_type, and none is made up for it.
-    for (label, text) in [("legacy", SAMPLE_LEGACY), ("full", SAMPLE_FULL)] {
-        let t = TempHome::new();
-        t.put_hosts(text);
-        assert_eq!(
-            read(t.path()).unwrap().hosts[0].instance_type,
-            None,
-            "{label}"
-        );
-    }
+    let t = TempHome::new();
+    t.put_hosts(SAMPLE_FULL);
+    assert_eq!(read(t.path()).unwrap().hosts[0].instance_type, None);
 }
 
 #[test]
@@ -295,7 +287,7 @@ fn a_write_that_finds_no_file_writes_the_new_record_alone_with_no_type() {
         "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"creating\"}]}\n"
     );
     assert!(!text.contains("instance_type"));
-    assert!(!text.contains("agentbox"));
+    assert!(!text.contains("swimcoach"));
 }
 
 #[test]
@@ -309,10 +301,12 @@ fn writing_swimcoachs_record_alone_is_the_documents_bytes_with_no_type() {
 }
 
 #[test]
-fn a_file_with_a_legacy_box_record_without_a_type_is_written_back_without_one() {
-    // An existing file's untyped box is not given a type by a read and a write.
+fn a_file_with_a_record_without_a_type_is_written_back_without_one() {
+    // An existing file's untyped record is not given a type by a read and a write.
     let t = TempHome::new();
-    t.put_hosts(SAMPLE_LEGACY);
+    t.put_hosts(format!(
+        "{{\"version\":0,\"hosts\":[{SWIMCOACH_RECORD}]}}\n"
+    ));
     let guard = lock(t.path()).unwrap();
     let mut h = read(t.path()).unwrap();
     h.hosts.push(host("agentspace", HostState::Creating));
@@ -320,7 +314,10 @@ fn a_file_with_a_legacy_box_record_without_a_type_is_written_back_without_one() 
     drop(guard);
     let text = String::from_utf8(t.hosts_bytes()).unwrap();
     assert!(!text.contains("instance_type"), "{text}");
-    assert!(text.contains("\"stack\":\"agentbox\""), "{text}");
+    assert!(
+        text.contains("\"stack\":\"agentspace-host-swimcoach\""),
+        "{text}"
+    );
 }
 
 #[test]
@@ -483,7 +480,7 @@ fn a_type_that_is_not_a_string_makes_the_file_not_valid() {
 #[test]
 fn null_is_never_accepted_for_the_type_on_any_record() {
     assert_refused(
-        "null on the box",
+        "null on swimcoach's record",
         "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_type\":null}]}",
     );
 }
@@ -552,9 +549,9 @@ fn a_type_named_twice_makes_the_file_not_valid() {
 }
 
 #[test]
-fn an_invalid_record_in_the_box_makes_the_file_not_valid_too() {
+fn an_invalid_type_on_swimcoachs_record_makes_the_file_not_valid_too() {
     assert_refused(
-        "bad type on the box",
+        "bad type on swimcoach's record",
         "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_type\":\"M9G.XLARGE\"}]}",
     );
 }

@@ -1,9 +1,13 @@
-//! The rotation of `board-holder-ssh.log` (docs/keeper.md, Log lines: The holder's log).
+//! The rotation of a host's holder log, here swimcoach's `board-holder-ssh.swimcoach.log`
+//! (docs/keeper.md, Log lines: The holder's log; D128).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. **At the start of every
-//! pass that holds `board-holder.lock`, before the lease state is read, a `board-holder-ssh.log`
-//! larger than 1 MiB (1,048,576 bytes) is renamed to `board-holder-ssh.log.1`, replacing any older
-//! one, and the pass logs `<time> rotated lease=- alias=- pid=-`.** A failure to rotate, or to log
+//! pass that holds `board-holder.lock`, before the lease state is read, a
+//! `board-holder-ssh.<host name>.log` larger than 1 MiB (1,048,576 bytes) is renamed to the same
+//! name with `.1`, replacing any older one, and the pass logs
+//! `<time> rotated lease=- alias=- pid=- host=<host name>`.** A pass whose line a test reads has
+//! swimcoach's host in it by a record that names no trusted holder (`Harness::stale`), since a
+//! pass with no host logs no line of its own. A failure to rotate, or to log
 //! the rotation, MUST NOT stop the pass, and is not logged.
 
 mod common;
@@ -24,6 +28,7 @@ fn make(h: &Harness, bytes: usize) {
 #[test]
 fn a_log_larger_than_one_mib_is_renamed_and_the_rotation_is_logged() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     let big: Vec<u8> = (0..MIB + 1).map(|i| (i % 251) as u8).collect();
     std::fs::write(h.ssh_log_path(), &big).unwrap();
     let before = h.log_bytes();
@@ -45,6 +50,7 @@ fn a_log_larger_than_one_mib_is_renamed_and_the_rotation_is_logged() {
 #[test]
 fn the_limit_is_strictly_larger_than_1_048_576_bytes() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     make(&h, MIB);
     h.pass(NOW);
     assert!(
@@ -66,6 +72,7 @@ fn the_limit_is_strictly_larger_than_1_048_576_bytes() {
 #[test]
 fn a_small_or_missing_log_is_left_alone_and_nothing_is_logged_for_it() {
     let h = Harness::new();
+    h.stale(9, ID_A);
     h.pass(NOW);
     assert_eq!(h.log(), idle_line(NOW));
     std::fs::write(h.ssh_log_path(), b"ssh: some output\n").unwrap();
@@ -160,11 +167,12 @@ fn a_rotation_is_logged_once_the_next_pass_finds_a_small_or_missing_log() {
 
 #[test]
 fn a_failure_to_rotate_does_not_stop_the_pass_and_is_not_logged() {
-    // A folder, with a file in it, where `board-holder-ssh.log.1` belongs: the rename fails.
+    // A folder, with a file in it, where the `.log.1` belongs: the rename fails.
     let h = Harness::new();
     std::fs::create_dir_all(h.ssh_log_1_path()).unwrap();
     std::fs::write(h.ssh_log_1_path().join("keep"), b"x").unwrap();
     make(&h, MIB + 1);
+    h.stale(9, ID_A);
     let before = h.log_bytes();
     let ran = h.pass(NOW);
     assert_eq!(ran.exit, 0, "stderr was {:?}", ran.stderr);

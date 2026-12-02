@@ -74,8 +74,10 @@ fn a_pass_that_panics_is_logged_and_the_keeper_goes_on() {
 /// A panic whose payload is neither a `&str` nor a `String` is logged with a fixed text.
 #[test]
 fn a_panic_with_no_message_is_logged_with_a_fixed_text() {
+    // A holder kept through the ready lease gives each pass after the first its line (D128: a
+    // pass with no host logs none).
     let w = World::new();
-    w.set_leases(vec![]);
+    w.adopt(100, ID_A, None);
     w.on("lock:pass", 1, |_| std::panic::panic_any(42_u8));
     let ran = w.run(&["-MaxPasses", "2"]);
     assert_eq!(ran.exit, 0);
@@ -87,7 +89,7 @@ fn a_panic_with_no_message_is_logged_with_a_fixed_text() {
                 0,
                 "The pass stopped on an error: The panic carried no message.",
             ),
-            idle(30),
+            kept(30, ID_A, 100),
         ],
     );
     assert_eq!(w.sleeps_secs(), vec![30]);
@@ -97,8 +99,9 @@ fn a_panic_with_no_message_is_logged_with_a_fixed_text() {
 /// next pass. The fake clock moved nothing for the sleep that panicked.
 #[test]
 fn a_wait_that_panics_is_logged_and_the_keeper_goes_on() {
+    // A holder kept through the ready lease gives every pass its line (D128).
     let w = World::new();
-    w.set_leases(vec![]);
+    w.adopt(100, ID_A, None);
     w.on("sleep:30", 1, |_| panic!("The fake sleep broke."));
     let ran = w.run(&["-MaxPasses", "3"]);
     assert_eq!(ran.exit, 0);
@@ -106,10 +109,10 @@ fn a_wait_that_panics_is_logged_and_the_keeper_goes_on() {
         &w,
         &ran,
         vec![
-            idle(0),
+            kept(0, ID_A, 100),
             failed(0, "The wait stopped on an error: The fake sleep broke."),
-            idle(0),
-            idle(30),
+            kept(0, ID_A, 100),
+            kept(30, ID_A, 100),
         ],
     );
     assert_eq!(w.count("lock:pass"), 3);

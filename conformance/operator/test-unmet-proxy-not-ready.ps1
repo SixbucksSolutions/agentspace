@@ -20,8 +20,8 @@
 #   - a `ready` lease still connecting (found by the alias built from its record and by its stored alias); a
 #     `ready` lease of a host that is not `ready` or has no record refused with the line that says it has no
 #     ready host on its platform, and an alias that is no record's, `agentspace`, and a missing lease state
-#     file refused with the line that says no lease has the alias: D128 ends the fall back to the box, ruling R2
-#     of v1.0-T04; the ProxyCommand never writes the lease state file or takes its lock;
+#     file refused with the line that says no lease has the alias (D128); the ProxyCommand never writes the
+#     lease state file or takes its lock;
 #   - a lease state file that cannot be read or is not valid (not JSON, version 1, two records with one id, a
 #     record that does not fit its schema, a folder at the path) refusing every argument, whatever its form, with
 #     the line saying the lease records could not be read; with AGENTSPACE_DIAGNOSTIC set, the line naming the
@@ -136,7 +136,7 @@ function Get-NrLineProblems([string]$Line, [string]$State, [string]$Alias, $H) {
   if ($Line -match '(?i)[0-9a-f]{8}-[0-9a-f]{4}-') { $p.Add('The line holds a lease ID') }
   if ($bare -match '(?i)[0-9a-f]{9,}') { $p.Add('The line holds more than 8 hex digits of an ID') }
   if ($Line -match '[A-Za-z]:[\\/]|\\\\|\.json|\.lock|leases' -or $Line.Contains([string]$H.Root) -or $Line.Contains([string]$H.UserProfile)) { $p.Add('The line holds a path or a file name') }
-  if ($Line -match '(?i)\b(EC2|AWS|SSM|CloudFormation|Session Manager)\b|agentbox|agentspace-host|\b(us|eu|ap|ca|sa|me|af|il|mx|cn)-[a-z]+-\d\b|m9g|\bi-[0-9a-f]{8,}|\b(running|stopped|stopping|terminated|shutting-down)\b') { $p.Add('The line holds backend text') }
+  if ($Line -match '(?i)\b(EC2|AWS|SSM|CloudFormation|Session Manager)\b|agentspace-host|\b(us|eu|ap|ca|sa|me|af|il|mx|cn)-[a-z]+-\d\b|m9g|\bi-[0-9a-f]{8,}|\b(running|stopped|stopping|terminated|shutting-down)\b') { $p.Add('The line holds backend text') }
   , $p
 }
 # A refusal run (exit 1, nothing on stdout, one line on stderr, or with -FileLine the retry lines and one line
@@ -265,14 +265,14 @@ try {
       @{ N = 'a ready lease given the alias built from its record, whose stored ssh.host_alias is another, reaches its ready host'; A = (Get-NrAlias 'other' $id[11]); Want = $HpIdOther },
       @{ N = 'a ready lease given its stored ssh.host_alias, which is not the built alias, reaches its ready host'; A = $storedEleven; Want = $HpIdOther }
     )
-    # D128 ends the fall back to the box (ruling R2 of v1.0-T04): each of these reached the box before and is refused now.
+    # Each of these is refused (D128), and reaches no host.
     $noHostWords = @('has no ready host on its platform', 'no connection was opened')
     $noLeaseWords = @('No lease has the alias', 'no connection was opened', 'agentspace lease list')
     $fallbacks = @(
-      @{ N = 'a ready lease of a host that is not ready'; A = (Get-NrAlias 'third' $id[12]); Words = $noHostWords + @((Get-NrAlias 'third' $id[12])); Tag = 'R9c-not-ready-reaches-the-box' },
-      @{ N = 'a ready lease of a project with no host record'; A = (Get-NrAlias 'ghost' $id[13]); Words = $noHostWords + @((Get-NrAlias 'ghost' $id[13])); Tag = 'R9c-not-ready-reaches-the-box' },
-      @{ N = 'a lease alias that is no record''s alias'; A = 'agentspace-nope-12345678'; Words = $noLeaseWords + @('agentspace-nope-12345678'); Tag = 'R9b-no-lease-reaches-the-box' },
-      @{ N = 'the argument agentspace'; A = 'agentspace'; Words = $noLeaseWords; Tag = 'R9b-no-lease-reaches-the-box' }
+      @{ N = 'a ready lease of a host that is not ready'; A = (Get-NrAlias 'third' $id[12]); Words = $noHostWords + @((Get-NrAlias 'third' $id[12])) },
+      @{ N = 'a ready lease of a project with no host record'; A = (Get-NrAlias 'ghost' $id[13]); Words = $noHostWords + @((Get-NrAlias 'ghost' $id[13])) },
+      @{ N = 'a lease alias that is no record''s alias'; A = 'agentspace-nope-12345678'; Words = $noLeaseWords + @('agentspace-nope-12345678') },
+      @{ N = 'the argument agentspace'; A = 'agentspace'; Words = $noLeaseWords }
     )
     $all = @($refusals | ForEach-Object { $_.Rec }) + @(
       (New-NrRecord $id[10] 'other' 'ready' $future),
@@ -303,7 +303,7 @@ try {
     }
     Set-HpRegistry $h $registry
 
-    # ---- A ready lease still connects; what reached the box before is refused ----
+    # ---- A ready lease still connects; a lease with no ready host, and an alias no lease has, are refused ----
     foreach ($c in $controls) {
       Clear-HpLogs $h $S
       $r = Invoke-HpProxy $h $S @($c.A)
@@ -312,7 +312,7 @@ try {
     foreach ($c in $fallbacks) {
       $snapFallback = Get-NrSnapshot $h
       $r = Invoke-NrRefused $h $S $c.A
-      Write-HpProblems "${fromSec}: $($c.N) is refused, never sent to the box: exit 1, one line, no tunnel, no AWS call, no file changed (plant $($c.Tag))" (Get-NrOtherRefusalProblems $r $S $h $snapFallback $c.Words)
+      Write-HpProblems "${fromSec}: $($c.N) is refused, never sent to another host: exit 1, one line, no tunnel, no AWS call, no file changed" (Get-NrOtherRefusalProblems $r $S $h $snapFallback $c.Words)
     }
     $p = New-HpProblems
     if ((Get-HpBytesHash $leasesPath) -cne $leasesHash) { $p.Add('The lease state file changed') }
@@ -321,7 +321,7 @@ try {
     Remove-HpPath $h $leasesPath
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @($alias10)
-    Write-HpProblems "${fromSec}: No lease state file means no lease has the alias: a lease alias is refused, never sent to the box (plant R9b-no-lease-reaches-the-box)" (Get-NrOtherRefusalProblems $r $S $h $null $noLeaseWords)
+    Write-HpProblems "${fromSec}: No lease state file means no lease has the alias: a lease alias is refused, never sent to another host" (Get-NrOtherRefusalProblems $r $S $h $null $noLeaseWords)
 
     # ---- A lease state file that cannot be read or is not valid (pin P21) ----
     $rec10 = New-NrRecord $id[10] 'other' 'ready' $future

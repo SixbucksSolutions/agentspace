@@ -16,7 +16,7 @@
 # horizon), the case accepts every second from the run's start to its end.
 #
 # Cases: an explained host untouched; a pending lease explaining its host; an unexplained host not yet
-# due, logged with its stop time; the decision over eight hosts (the box among them) with each lease
+# due, logged with its stop time; the decision over eight hosts (swimcoach's among them) with each lease
 # state and each end, the stops, the sends, the log and the progress lines in the registry's order;
 # hosts that are not running; a running host with no usable LaunchTime; an instance missing from the
 # answer; a registry record with no instance ID, read from its stack; no host with an ID; the describe
@@ -83,14 +83,14 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   $sLock = 'state.md#the-guards-lock'
   $sLog = 'state.md#the-guards-log'
   $sLive = 'state.md#live-leases-and-the-lease-horizon'
-  # The box, stopped and so left alone, is in every registry the cases write: it is the registry's first record.
+  # swimcoach's host, stopped and so left alone, is in every registry the cases write: it is the registry's first record.
   $boxStopped = New-GdInstance -Id $idBox -State 'stopped'
   $rec = { param([string]$Project, [string]$Id) New-HostRecord -Project $Project -InstanceId $Id }
   $reasonOf = { param([string]$Line) $Line -replace '^agentspace: ', '' }
 
   # ============ Explained, and pending ============
   $cA = @{ Box = (Get-GdAhead 90 11); Low = (Get-GdAhead 120 22); High = (Get-GdAhead 180 33) }
-  Test-GuardCase -Name "${g}: a host a live lease explains is untouched: no stop, no log line, and its horizon is the latest live expires_at (the box by swimcoach's lease, agentspace's host by the later of its two ready leases with a pending one beside them)" -Expect @{
+  Test-GuardCase -Name "${g}: a host a live lease explains is untouched: no stop, no log line, and its horizon is the latest live expires_at (swimcoach's host by swimcoach's lease, agentspace's host by the later of its two ready leases with a pending one beside them)" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdClosing 3 2 0 0)))
     Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-GdCallSend $idBox), (Get-GdCallSend $i1))
@@ -130,7 +130,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   }
 
   # ============ The decision over eight hosts ============
-  # Registry order: box, zeta, delta, agentspace, gamma, theta, epsilon, eta. Every instance's id is in the filter in that order.
+  # Registry order: swimcoach, zeta, delta, agentspace, gamma, theta, epsilon, eta. Every instance's id is in the filter in that order.
   $cD = [ordered]@{
     Box = (Get-GdAgo 180 11); Zeta = (Get-GdAgo 8 21); Delta = (Get-GdAgo 25 43); Gamma = (Get-GdAgo 120 17)
     EpsExpired = (Get-GdAgo 20 5); EpsReleased = (Get-GdAgo 5 9); EpsEnd = (Get-GdAgo 30 52)
@@ -239,11 +239,11 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: with no host holding an ID, and the one stack read failing, no describe call is made and the host's part fails; a creating record with none is skipped" -Expect @{
     Exit = 1
     Stderr = (Join-Lines @((Get-GdHostFailure 'swimcoach' $noStack), (Get-GdClosing 2 0 0 0), (Get-GdFailedCount 1 2)))
-    Calls = @(, (Get-CallStack 'agentbox'))
+    Calls = @(, (Get-CallStack 'agentspace-host-swimcoach'))
     Check = { param($run, $started) Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineFailed 'swimcoach' 'instance' $noStack)) } } -Setup {
     Set-HostsRecords @((New-HostRecord -Project 'swimcoach'), (New-HostRecord -Project 'bravo' -State 'creating'))
     Set-GdLeases @()
-    Set-GdAws -More @{ 'cloudformation describe-stacks agentbox' = @(New-Step '' $noStack 254) }
+    Set-GdAws -More @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step '' $noStack 254) }
   }
 
   # ============ The describe call fails ============
@@ -352,23 +352,10 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
       if (Test-Path -LiteralPath $hostsPath) { 'hosts.json was written' } } } -Setup {
     Remove-HomePath $fx.HostsFile
     Set-GdLeases @()
-    Set-GdAws -Instance @((New-GdInstance -Id $idBox -Launch $cM.Launch)) -More @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $idBox)) }
-  }
-  # Rule 3 (state.md, the registry): a registry that holds no record of the box is valid, and the
-  # guard works on the hosts it holds. (plant R2-old-rule-3)
-  Test-GuardCase -Name "${g}: a host registry that holds no record of the box is valid: the guard reads the one host it holds, stops it when due, and makes no read of the agentbox stack (plant R2-old-rule-3)" -Expect @{
-    Exit = 0
-    Stderr = (Join-Lines @((Get-GdProgressStopping 'alpha' $i1), (Get-GdClosing 1 1 1 0)))
-    Calls = @((Get-GdCallDescribe @($i1)), (Get-CallStop $i1))
-    Check = { param($run, $started)
-      Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped 'alpha' $cM.Launch)) } } -Setup {
-    Set-HostsRecords @((& $rec 'alpha' $i1))
-    Set-GdLeases @()
-    Set-GdAws -Instance @((New-GdInstance -Id $i1 -Launch $cM.Launch)) -More @{ 'cloudformation describe-stacks agentspace-host-alpha' = @(New-Step (New-StackDoc -StackName 'agentspace-host-alpha' -Id $i1)) }
+    Set-GdAws -Instance @((New-GdInstance -Id $idBox -Launch $cM.Launch)) -More @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $idBox)) }
   }
   $registryBad = [ordered]@{
     'not JSON' = { Set-HostsFile ([Text.Encoding]::UTF8.GetBytes('{"version":0,"hosts":[')) }
-    'a record whose stack is agentbox that is not swimcoach''s linux/arm64 record' = { Set-HostsRecords @((New-HostRecord -Project 'alpha' -Stack 'agentbox')) }
     'two records for one project' = { Set-HostsRecords @((New-BoxRecord $idBox), (& $rec 'alpha' $i1), (& $rec 'alpha' $i2)) }
   }
   foreach ($variant in $registryBad.Keys) {

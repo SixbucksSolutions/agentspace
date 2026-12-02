@@ -210,12 +210,15 @@ try {
     $recs = @((New-ReleasedRecord 'a' '2026-11-17T20:00:00Z'))
     if ($script:mut) { $recs += New-ReadyRecord 'b' '2026-11-17T13:00:00Z' }
     Write-Leases $recs
+    # swimcoach's host is in the pass by a record that names no running holder (D128: a pass with no host
+    # logs no line): a valid PID no process has, the largest multiple of 4 the record allows, created in 2000.
+    Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a')
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Idle: The pass exits 0' "The exit code was $code."
     Write-Result ((Get-HolderProcesses).Count -eq 0) 'Idle: No holder is started'
-    Write-Result ($null -eq (Read-Record)) 'Idle: No record is written'
+    Write-Result ($null -eq (Read-Record)) 'Idle: No record is written, and the one that names no holder is removed'
     $log = Read-LogLines
-    Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=-\z') 'Idle: One idle line is logged, naming no holder'
+    Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=- host=swimcoach\z') 'Idle: One idle line is logged, naming no holder, with host=swimcoach'
   }
 
   # Start, and the holder's output.
@@ -238,9 +241,9 @@ try {
     Write-Result ($cl.Contains($stub) -and $cl -cmatch $tail) 'Start: The holder runs -SshExe -N -o ExitOnForwardFailure=yes <alias>' "The holder's command line is '$cl'."
     $log = Read-LogLines
     Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'started' (Get-TestId 'a') (Get-TestAlias 'a') $recPid)) 'Start: One started line is logged with the lease, alias and PID'
-    $sshLog = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.log'
+    $sshLog = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.swimcoach.log'
     $hasOut = Wait-Until { (Test-Path -LiteralPath $sshLog) -and ((Get-Content -LiteralPath $sshLog -Raw) -match 'stub-started') } 30
-    Write-Result $hasOut 'Start: The holder''s output is appended to board-holder-ssh.log' 'The log never held the stub''s line.'
+    Write-Result $hasOut 'Start: The holder''s output is appended to board-holder-ssh.swimcoach.log' 'The log never held the stub''s line.'
   }
 
   # Keep.
@@ -355,7 +358,7 @@ try {
     Write-Result ((Get-HolderProcesses).Count -eq 1) 'Reused PID, lease released: No holder is started'
     Write-Result ($null -eq (Read-Record)) 'Reused PID, lease released: The record that does not name the process is removed'
     $log = Read-LogLines
-    Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=-\z') 'Reused PID, lease released: The pass is idle'
+    Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=- host=swimcoach\z') 'Reused PID, lease released: The pass is idle, with host=swimcoach'
   }
 
   # The start time matches but the command line does not.
@@ -368,14 +371,17 @@ try {
     Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Command line differs: The process with the matching start time but another command line is still alive'
     Write-Result ($null -eq (Read-Record)) 'Command line differs: The record that does not name the process is removed'
     $log = Read-LogLines
-    Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=-\z') 'Command line differs: The pass is idle'
+    Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=- host=swimcoach\z') 'Command line differs: The pass is idle, with host=swimcoach'
   }
 
   # A process the keeper did not start, naming the lease alias, no record: lease released.
   Invoke-Case 'Foreign process, lease released' 'keeper.md#trusting-the-record' {
     Write-Leases @((New-ReleasedRecord 'a' '2026-11-17T13:00:00Z'))
     $f = Start-Stub (Get-TestAlias 'a')
+    # swimcoach's host is in the pass by a record that names no running holder (D128: a pass with no
+    # host logs no line). The mutant's record names the foreign process instead.
     if ($script:mut) { Write-Record $f.Pid $f.Started (Get-TestId 'a') (Get-TestAlias 'a') }
+    else { Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a') }
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Foreign process, lease released: The pass exits 0' "The exit code was $code."
     Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Foreign process, lease released: The foreign process and its child are still alive'
@@ -432,7 +438,7 @@ try {
   Invoke-Case 'Unreadable lease state, holder running' 'keeper.md#the-order-of-a-pass' {
     Write-Leases @((New-ReadyRecord 'a' '2026-11-17T13:00:00Z'))
     $h = Start-TrustedHolder 'a'
-    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
     $before = [IO.File]::ReadAllText($recordPath)
     if ($script:mut) { Write-Leases @((New-ReleasedRecord 'a' '2026-11-17T13:00:00Z')) }
     else { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'leases.json')), '{ this is not json') }
@@ -451,7 +457,7 @@ try {
   Invoke-Case 'Holder that cannot be opened is kept' 'keeper.md#stopping-a-holder' {
     Write-Leases @((New-ReleasedRecord 'a' '2026-11-17T13:00:00Z'))
     $h = Start-TrustedHolder 'a'
-    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
     $before = [IO.File]::ReadAllText($recordPath)
     if (-not $script:mut) {
       try { Lock-Process $h } catch { Write-Skipped 'Holder that cannot be opened is kept' "The stub's access control list could not be set: $($_.Exception.Message)"; return }
@@ -496,22 +502,22 @@ try {
     Write-Result ([bool]($errText -match 'Usage:')) 'Bad -Now: The usage lines are written to stderr'
   }
 
-  # Rotation: a board-holder-ssh.log just over 1 MiB is renamed to board-holder-ssh.log.1 by the
-  # next pass, which logs one rotated line, and the holder it starts writes a new, small log.
-  Invoke-Case 'Rotation of board-holder-ssh.log' 'keeper.md#the-holders-log' {
+  # Rotation: swimcoach's host's board-holder-ssh.swimcoach.log just over 1 MiB is renamed to its .log.1
+  # by the next pass, which logs one rotated line, and the holder it starts writes a new, small log (D128).
+  Invoke-Case 'Rotation of board-holder-ssh.swimcoach.log' 'keeper.md#the-holders-log' {
     Write-Leases @((New-ReadyRecord 'a' '2026-11-17T13:00:00Z'))
-    $sshLog = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.log'
+    $sshLog = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.swimcoach.log'
     $size = if ($script:mut) { 1MB - 100 } else { 1MB + 100 }
     $fs = [IO.File]::Create((Assert-ConformancePath -ConformanceHome $runHome -Path $sshLog))
     try { $fs.SetLength($size) } finally { $fs.Dispose() }
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Rotation: The pass exits 0' "The exit code was $code."
     $old = [IO.FileInfo]::new("$sshLog.1")
-    Write-Result ($old.Exists -and $old.Length -eq $size) 'Rotation: The old log is now board-holder-ssh.log.1, whole'
+    Write-Result ($old.Exists -and $old.Length -eq $size) 'Rotation: The old log is now board-holder-ssh.swimcoach.log.1, whole'
     $small = Wait-Until { $f = [IO.FileInfo]::new($sshLog); $f.Exists -and $f.Length -lt 4096 -and ((Get-Content -LiteralPath $sshLog -Raw) -match 'stub-started') } 30
-    Write-Result $small 'Rotation: The new holder writes a new board-holder-ssh.log, under 4 KB'
-    $rotated = @(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ rotated lease=- alias=- pid=-\z' })
-    Write-Result ($rotated.Count -eq 1) "Rotation: One line ""rotated lease=- alias=- pid=-"" is logged (got $($rotated.Count))"
+    Write-Result $small 'Rotation: The new holder writes a new board-holder-ssh.swimcoach.log, under 4 KB'
+    $rotated = @(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ rotated lease=- alias=- pid=- host=swimcoach\z' })
+    Write-Result ($rotated.Count -eq 1) "Rotation: One line ""rotated lease=- alias=- pid=- host=swimcoach"" is logged (got $($rotated.Count))"
   }
 
   # The JSON files a pass writes, checked against the state schemas (state.md, Q13). The launch
@@ -535,13 +541,13 @@ try {
       if ($haveAll -or $script:mut) { break }
       # Missed: stop the holder and drop its record, so that the next pass starts one again.
       Stop-RunProcesses
-      Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')) -ErrorAction SilentlyContinue
+      Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json')) -ErrorAction SilentlyContinue
     }
     Write-Result ($code -eq 0) 'The pass that wrote the files exits 0' "The exit code was $code."
 
-    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
     $recordBytes = if (Test-Path -LiteralPath $recordPath) { [IO.File]::ReadAllBytes($recordPath) } else { $null }
-    Write-Result ($null -ne $recordBytes) 'The holder record board-holder.json was written' 'The pass wrote no board-holder.json.'
+    Write-Result ($null -ne $recordBytes) 'The holder record board-holder.swimcoach.json was written' 'The pass wrote no board-holder.swimcoach.json.'
     if ($null -ne $recordBytes) {
       Write-Result ((Test-Document ([Text.UTF8Encoding]::new($false).GetString($recordBytes)) (Join-Path $schemaDir 'board-holder.state.schema.json')) -eq 'valid') 'The holder record matches board-holder.state.schema.json' "The result was: $(Test-Document ([Text.UTF8Encoding]::new($false).GetString($recordBytes)) (Join-Path $schemaDir 'board-holder.state.schema.json'))."
       Write-Result (Test-KeeperJsonBytes $recordBytes) 'The holder record is UTF-8 without a byte order mark, compact, with one line feed at the end'
@@ -568,7 +574,7 @@ try {
       Write-Result (Test-KeeperJsonBytes $caught[$reqName]) 'The launch request is UTF-8 without a byte order mark, compact, with one line feed at the end'
       $req = Read-CapturedJson $caught[$reqName]
       $ok = [bool]$req -and
-        [string]::Equals($req['log'], (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.log'), [StringComparison]::OrdinalIgnoreCase) -and
+        [string]::Equals($req['log'], (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.swimcoach.log'), [StringComparison]::OrdinalIgnoreCase) -and
         [string]::Equals($req['directory'], $env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase) -and
         [string]::Equals($req['result'], (Join-Path $env:AGENTSPACE_STATE_DIR ($reqName -replace '\.json$', '.result.json')), [StringComparison]::OrdinalIgnoreCase)
       Write-Result $ok 'The launch request names full paths: the holder''s log, the home folder as the working folder, and its own result file' "The request is: $reqText"
@@ -668,25 +674,29 @@ try {
     Write-Result ($code -eq 0) "Watch log held: The loop ends on its own with exit 0 (got $code)"
     $n = Get-StartCount
     Write-Result ($n -eq 8) "Watch log held: All 8 passes ran, one try each (tries $n)"
-    Write-Result (@(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ backoff seconds=\d+\z' }).Count -ge 1) 'Watch log held: Backoff lines are logged once the log is free'
+    Write-Result (@(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ backoff seconds=\d+ host=swimcoach\z' }).Count -ge 1) 'Watch log held: Backoff lines are logged once the log is free'
   }
 
   # -Watch, -MaxPasses: the process ends by itself after that many passes.
   Invoke-Case 'Watch: MaxPasses ends the loop' 'keeper.md#command-line' {
-    Write-Leases @((New-ReleasedRecord 'a' $farFuture))
+    # A lease state that is not JSON gives every pass its own failed line, since a pass with no host logs
+    # none (D128).
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'leases.json')), '{ this is not json')
     $max = if ($script:mut) { '2' } else { '3' }
     $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', $max) $stub
     $code = Wait-Watch $p 240
     Write-Result ($code -eq 0) 'Watch MaxPasses: The process exits 0 on its own' "The exit code was $code."
     $log = Read-LogLines
-    $idle = @($log | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle(\s|\z)' })
-    Write-Result ($idle.Count -eq 3) "Watch MaxPasses: Exactly 3 passes ran, 3 idle lines (got $($idle.Count))"
+    $passes = @($log | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ failed lease=- alias=- pid=- reason=Lease state could not be read: ' })
+    Write-Result ($passes.Count -eq 3) "Watch MaxPasses: Exactly 3 passes ran, 3 failed lines of the unreadable lease state (got $($passes.Count))"
     Write-Result ((Get-HolderProcesses).Count -eq 0) 'Watch MaxPasses: No holder is started'
   }
 
   # -Watch, no tight loop: passes are IntervalSeconds apart, and a failing holder's starts are further apart.
   Invoke-Case 'Watch: passes are spaced' 'keeper.md#watching' {
-    Write-Leases @((New-ReleasedRecord 'a' $farFuture))
+    # A lease state that is not JSON gives every pass its own timed line, since a pass with no host logs
+    # none (D128).
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'leases.json')), '{ this is not json')
     $interval = 2
     $max = if ($script:mut) { '1' } else { '4' }
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -721,6 +731,9 @@ try {
   # -Watch, lock busy: the pass is logged as skipped, and the loop carries on once the lock is free.
   Invoke-Case 'Watch: a locked pass is skipped and the loop carries on' 'keeper.md#locks' {
     Write-Leases @((New-ReleasedRecord 'a' $farFuture))
+    # swimcoach's host is in the first pass that takes the lock by a record that names no running holder
+    # (D128: a pass with no host logs no line), and that pass logs its idle line.
+    Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a')
     $lockPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.lock'
     $held = $null
     if (-not $script:mut) { $held = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $runHome -Path $lockPath), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
@@ -798,7 +811,7 @@ try {
       if ($l -cmatch ' started ') { $seenStarts++; continue }
       if ($seenStarts -eq 1 -and $l -cmatch ' (grace|backoff) seconds=') { $between += $l }
     }
-    Write-Result ($between.Count -eq 1 -and $between[0] -cmatch ' grace seconds=10$') "Watch grace: Grace and backoff are not added, the one wait between the starts is ""grace seconds=10"" (got $($between -join ' | '))"
+    Write-Result ($between.Count -eq 1 -and $between[0] -cmatch ' grace seconds=10 host=swimcoach$') "Watch grace: Grace and backoff are not added, the one wait between the starts is ""grace seconds=10"" (got $($between -join ' | '))"
     Write-Result (-not ($log -cmatch ' backoff seconds=')) 'Watch grace: No backoff line is logged'
     $g = @(Get-GraceSeconds $log)
     Write-Result ($g.Count -ge 1 -and $g[0] -ge 8 -and $g[0] -le 10) "Watch grace: A ""grace seconds=<n>"" line is logged for the wait, with n about the grace, 10 (got $($g -join ','))"
@@ -918,13 +931,15 @@ try {
   # every other line in the log is the second run's. The second keeper would take 120 seconds to
   # finish its passes if it ran them, so a deadline of 90 seconds tells it from one that exits on the lock.
   Invoke-Case 'Watch: a second keeper exits at once while the first runs' 'keeper.md#locks' {
-    Write-Leases @((New-ReleasedRecord 'a' $farFuture))
+    # A lease state that is not JSON gives the first keeper's pass its own failed line (D128: a pass with
+    # no host logs none).
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'leases.json')), '{ this is not json')
     $p1 = $null; $p2 = $null
     try {
       $firstPids = @()
       if (-not $script:mut) {
         $p1 = Start-Watch @('-IntervalSeconds', '60', '-MaxPasses', '5') $stub -Tag 'first'
-        $ran = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'idle').Count -ge 1 } 60 $p1
+        $ran = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'failed').Count -ge 1 } 60 $p1
         Write-Result $ran 'Watch single: The first keeper logged its first pass'
         $firstPids = @($p1.Id) + @(Get-DescendantPids -Root $p1)
       }
@@ -942,7 +957,7 @@ try {
         try { $lockText = [IO.StreamReader]::new($lf).ReadToEnd().Trim() } finally { $lf.Dispose() }
       } catch { }
       Write-Result ($lockText -cmatch '\A\d{1,10}\z' -and $firstPids -contains [int]$lockText) "Watch single: board-holder-keeper.lock holds the running keeper's PID (got '$lockText'; the first keeper runs as $($firstPids -join ', '))"
-      $passLines = @($log | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (started|kept|idle|skipped|stopped|lost)(\s|\z)' })
+      $passLines = @($log | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (started|kept|idle|skipped|stopped|lost|failed)(\s|\z)' })
       Write-Result ($passLines.Count -eq 1) "Watch single: The second keeper ran no pass, so only the first keeper's one pass line is there (got $($passLines.Count))"
       Write-Result ($null -ne $p1 -and -not $p1.HasExited) 'Watch single: The first keeper is still running'
     } finally { if ($p1) { Stop-Watch $p1 }; if ($p2) { Stop-Watch $p2 } }
@@ -979,12 +994,14 @@ try {
 
   # A pass without -Watch keeps its own per-pass lock and is not affected by a running keeper.
   Invoke-Case 'Watch: a one-pass run is unaffected by a running keeper' 'keeper.md#locks' {
-    Write-Leases @((New-ReleasedRecord 'a' $farFuture))
+    # A ready lease puts swimcoach's host in every pass (D128: a pass with no host logs no line): the keeper's
+    # first pass starts its holder, and the one-pass run's pass keeps it.
+    Write-Leases @((New-ReadyRecord 'a' $farFuture))
     $p1 = $null
     try {
       if (-not $script:mut) {
         $p1 = Start-Watch @('-IntervalSeconds', '60', '-MaxPasses', '5') $stub -Tag 'first'
-        $ran = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'idle').Count -ge 1 } 60 $p1
+        $ran = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -ge 1 } 60 $p1
         Write-Result $ran 'Watch one-pass: The keeper logged its first pass'
         Write-Result (-not $p1.HasExited) 'Watch one-pass: The keeper is running'
       }
@@ -992,7 +1009,8 @@ try {
       Write-Result ($code -eq 0) "Watch one-pass: The run without -Watch exits 0 (got $code)"
       $log = Read-LogLines
       Write-Result (@(Get-OtherKeeperLines $log).Count -eq 0) 'Watch one-pass: It does not log "another keeper is running"'
-      Write-Result (@(Get-ActionTimes $log 'idle').Count -eq 2) "Watch one-pass: Its pass line is logged beside the keeper's (got $(@(Get-ActionTimes $log 'idle').Count) idle lines, want 2)"
+      $passLines = @(Get-ActionTimes $log 'started').Count + @(Get-ActionTimes $log 'kept').Count
+      Write-Result ($passLines -eq 2) "Watch one-pass: Its pass line is logged beside the keeper's (got $passLines started and kept lines, want 2)"
     } finally { if ($p1) { Stop-Watch $p1 } }
   }
 
@@ -1011,6 +1029,6 @@ if (-not $SelfCheck) {
 if (-not $SelfCheck) {
   $lp = Get-LogLineProblems
   $script:caseSpec = 'keeper.md#log-lines'
-  if ($lp.Checked -gt 0) { Write-Result ($lp.Problems.Count -eq 0) "The box's lines that name a holder carry host=swimcoach, and no other box line carries a host= field" ($lp.Problems -join ' ') }
+  if ($lp.Checked -gt 0) { Write-Result ($lp.Problems.Count -eq 0) "Every line of swimcoach's host's turn and its hold-offs ends in host=swimcoach, and no skipped line carries a host= field" ($lp.Problems -join ' ') }
 }
 Exit-Run

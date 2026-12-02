@@ -771,10 +771,7 @@ fn create_for_a_listed_project_with_no_host_is_pending_and_starts_the_run() {
         hosts.starts_with("{\"version\":0,\"hosts\":[{\"project\":\"agentspace\","),
         "The new record is first: {hosts}"
     );
-    assert!(
-        !hosts.contains("swimcoach") && !hosts.contains("agentbox"),
-        "{hosts}"
-    );
+    assert!(!hosts.contains("swimcoach"), "{hosts}");
     assert!(
         hosts.contains(
             r#""stack":"agentspace-host-agentspace","state":"creating","last_attempt_at":""#

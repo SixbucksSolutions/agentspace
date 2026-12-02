@@ -27,7 +27,7 @@
 # so that no result line passes only because a build started nothing, as v0.11 starts nothing for a platform it refuses.
 # Sections enforced: driver.md "What it supports", "Sizes and instance types", "Where it places a lease", "On a ready
 # host" and "Renew and release"; lease-api.md "Platform", "Profile", "Size" and "Fields"; state.md "The host registry",
-# "A host's platform and names" and "A lease alias for a host that is not the box".
+# "A host's platform and names" and "A lease alias for a host".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts a
 # real run: every create here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it

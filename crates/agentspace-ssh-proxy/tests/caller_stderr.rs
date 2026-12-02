@@ -85,8 +85,12 @@ impl Sandbox {
         self.home.join(".agentspace")
     }
 
+    /// swimcoach's host's push stamp, `hosts\swimcoach\localswim-pushed.json` (D128).
     fn stamp_path(&self) -> PathBuf {
-        self.state_dir().join("localswim-pushed.json")
+        self.state_dir()
+            .join("hosts")
+            .join("swimcoach")
+            .join("localswim-pushed.json")
     }
 
     fn ssh_log(&self) -> PathBuf {
@@ -391,17 +395,20 @@ fn run(case: Case) -> Out {
     fs::write(
         sb.state_dir().join("hosts.json"),
         format!(
-            "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentbox\",\"state\":\"ready\",\"instance_id\":\"{ID_A}\"}}]}}\n"
+            "{{\"version\":0,\"hosts\":[{{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\",\"instance_id\":\"{ID_A}\"}}]}}\n"
         ),
     )
     .unwrap();
     if let Stamp::Bytes(bytes) = &case.stamp {
+        fs::create_dir_all(sb.stamp_path().parent().unwrap()).unwrap();
         fs::write(sb.stamp_path(), bytes).unwrap();
     }
 
     let root = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot is set"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentspace-ssh-proxy"));
-    cmd.env_clear()
+    // swimcoach's host, by its operator alias: no argument reaches no host (D128).
+    cmd.arg("agentspace-host.swimcoach")
+        .env_clear()
         .current_dir(&sb.work)
         .env("SystemRoot", &root)
         .env("windir", &root)

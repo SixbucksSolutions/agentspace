@@ -1,6 +1,6 @@
 //! Helpers for the EC2 driver's v0.07 tests (E0.07-T03-S01, #0150): a fake detached start, seeds
 //! for the host registry, the project list and the lease state file, and the alias bytes a lease
-//! has on the box and on another host.
+//! has on a host.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Every file lives in a throwaway folder
 //! under the temp folder. A test MUST NOT start a real process, and MUST NOT print, log or format
@@ -464,9 +464,6 @@ pub struct H {
     /// The record's `platform`, written only when it is not `linux/arm64` (state.md, The host
     /// registry; D91, D101), with the stack name D91's table gives it.
     pub platform: Option<String>,
-    /// A legacy record of the box: stack `agentbox`, which only a registry written before v1.0-T04
-    /// holds (state.md, rule 3; D128). It is swimcoach's `linux/arm64` record alone.
-    pub legacy_box: bool,
 }
 
 /// D65's `m`, the default size's type.
@@ -481,22 +478,7 @@ impl H {
             instance_type: None,
             attempt: None,
             platform: None,
-            legacy_box: false,
         }
-    }
-    /// The legacy record of the box: swimcoach's `linux/arm64` host, stack `agentbox` (D128). It is
-    /// `ready` at the default size's type; a case that wants another state or none uses `.typed`,
-    /// `H::legacy_box_untyped` or its own bytes.
-    pub fn legacy_box() -> H {
-        let mut h = H::of("swimcoach", "ready").typed(DEFAULT_TYPE);
-        h.legacy_box = true;
-        h
-    }
-    /// The legacy record of the box with no `instance_type`.
-    pub fn legacy_box_untyped() -> H {
-        let mut h = H::of("swimcoach", "ready");
-        h.legacy_box = true;
-        h
     }
     /// On this platform: a host of the project on `platform`, whose record carries `platform` and
     /// the stack name of D91's table. `linux/arm64` is the record with no `platform`.
@@ -560,7 +542,6 @@ pub fn hosts_text(extra: &[H]) -> String {
 fn record_text(h: &H) -> String {
     let mut out = String::new();
     let (member, stack) = match &h.platform {
-        None if h.legacy_box => (String::new(), "agentbox".to_string()),
         None => (String::new(), format!("agentspace-host-{}", h.project)),
         Some(platform) => (
             format!(",\"platform\":\"{platform}\""),
@@ -757,8 +738,8 @@ fn alias_path(text: &str) -> String {
 }
 
 /// What an alias file holds after its first line, exactly (state.md, The alias file; A lease alias
-/// for a host that is not the box). The box's form is v0.06's bytes.
-pub fn expected_alias_tail(fx: &Fx, id: &str, project: &str, other_host: bool) -> String {
+/// for a host).
+pub fn expected_alias_tail(fx: &Fx, id: &str, project: &str) -> String {
     let home = fx.ctx.home.display().to_string();
     let key = alias_path(&format!("{home}\\.agentspace\\leases\\{id}\\id_ed25519"));
     let cert = alias_path(&format!(
@@ -773,21 +754,17 @@ pub fn expected_alias_tail(fx: &Fx, id: &str, project: &str, other_host: bool) -
         )
         .replace('%', "%%"),
     };
-    let host_key = if other_host {
-        let known = alias_path(&format!("{home}\\.agentspace\\known_hosts"));
-        format!("  HostKeyAlias agentspace-host.{project}\n  UserKnownHostsFile \"{known}\"\n")
-    } else {
-        "  HostKeyAlias agentspace\n".to_string()
-    };
+    let known = alias_path(&format!("{home}\\.agentspace\\known_hosts"));
+    let host_key =
+        format!("  HostKeyAlias agentspace-host.{project}\n  UserKnownHostsFile \"{known}\"\n");
     format!(
         "Host {alias}\n  User ubuntu\n  IdentityFile \"{key}\"\n  CertificateFile \"{cert}\"\n  IdentitiesOnly yes\n{host_key}  StrictHostKeyChecking yes\n  ProxyCommand {proxy}\n  ServerAliveInterval 30\n  ServerAliveCountMax 4\n  RemoteForward 127.0.0.1:8811 127.0.0.1:8811\n  RemoteForward 127.0.0.1:53147 127.0.0.1:53147\n"
     )
 }
 
-/// The lease's alias file holds the owner mark, then exactly the form for the box or for another
-/// host, byte for byte.
+/// The lease's alias file holds the owner mark, then exactly the form for its host, byte for byte.
 #[track_caller]
-pub fn assert_alias_bytes(fx: &Fx, id: &str, project: &str, other_host: bool) {
+pub fn assert_alias_bytes(fx: &Fx, id: &str, project: &str) {
     let path = fx.alias_file_of(project, id);
     let bytes = fs::read(&path).expect("The alias file exists");
     assert!(
@@ -802,7 +779,7 @@ pub fn assert_alias_bytes(fx: &Fx, id: &str, project: &str, other_host: bool) {
     );
     assert_eq!(
         rest,
-        expected_alias_tail(fx, id, project, other_host),
+        expected_alias_tail(fx, id, project),
         "The alias file's bytes after the owner mark"
     );
 }
@@ -852,9 +829,9 @@ pub fn host_key_name(project: &str, platform: &str) -> String {
     }
 }
 
-/// The alias file's bytes after the owner mark for a lease on a host that is not the box, on
+/// The alias file's bytes after the owner mark for a lease on a host, on
 /// `platform`: the user is the platform's, and the host-key name is the host's own (state.md, A
-/// lease alias for a host that is not the box; D91).
+/// lease alias for a host; D91).
 pub fn expected_alias_tail_on(fx: &Fx, id: &str, project: &str, platform: &str) -> String {
     let home = fx.ctx.home.display().to_string();
     let key = alias_path(&format!("{home}\\.agentspace\\leases\\{id}\\id_ed25519"));

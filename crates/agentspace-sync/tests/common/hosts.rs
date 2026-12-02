@@ -1,4 +1,4 @@
-//! Helpers for the tests of a host that is not the box (E0.07-T03-S03, #0152).
+//! Helpers for the tests of a host (E0.07-T03-S03, #0152).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Written from docs/operator.md (Which host
 //! a command acts on, How the operator reaches a host, deploy, sync, bootstrap, provision, The
@@ -8,12 +8,13 @@
 //! **Nothing here calls the crate's hidden functions** (`hostcalls` does), so every test file that
 //! includes `common` builds on `main`'s stubs too.
 //!
-//! **What a host test needs that a box test does not:**
+//! **What a host test needs:**
 //! - **A host registry** in the throwaway home (`seed_hosts`), and the project list
 //!   (`list_projects`).
-//! - **A copy of the test binary the child runs from** (`beside_operator`), because the operator's
-//!   alias for a host names `agentspace-ssh-proxy.exe` found beside the running program
-//!   (operator.md, How each program finds the others), and a test binary's own folder holds none.
+//! - **A copy of the test binary the child runs from** (`beside_operator`, which `Rig::new` makes),
+//!   because the operator's alias for a host names `agentspace-ssh-proxy.exe` found beside the
+//!   running program (operator.md, How each program finds the others), and a test binary's own
+//!   folder holds none.
 //! - **What a stand-in sees of the registry and the locks** (`watch_file`, `probe_lock`): a stand-in
 //!   records a watched file's content and whether a lock is held at each call, which is how a test
 //!   learns what a record said while a step ran.
@@ -40,7 +41,7 @@ pub fn alias_of(project: &str) -> String {
     format!("agentspace-host.{project}")
 }
 
-/// One record to seed into `hosts.json`, besides the box's.
+/// One record to seed into `hosts.json`, besides swimcoach's.
 #[derive(Clone, Copy)]
 pub struct Seed<'a> {
     pub project: &'a str,
@@ -133,17 +134,15 @@ impl Rig {
         self.home_path(".agentspace/hosts.json")
     }
 
-    /// Writes `hosts.json` holding the box's record, then `extra`.
+    /// Writes `hosts.json` holding swimcoach's ordinary record, then `extra`.
     pub fn seed_hosts(&self, extra: &[Seed]) {
         self.seed_hosts_box(Seed::new("swimcoach", "ready"), extra);
     }
 
-    /// Writes `hosts.json` holding `boxed`, which MUST be the box's record (its project is
-    /// `swimcoach`; its stack is written as the box's, `agentbox`), then `extra`.
+    /// Writes `hosts.json` holding `boxed`, swimcoach's record (D128; the name is the one the cases
+    /// knew it by when it was the box's), then `extra`.
     pub fn seed_hosts_box(&self, boxed: Seed, extra: &[Seed]) {
-        let b = boxed
-            .json()
-            .replace("agentspace-host-swimcoach", "agentbox");
+        let b = boxed.json();
         let mut records = vec![b];
         records.extend(extra.iter().map(Seed::json));
         let text = format!("{{\"version\":0,\"hosts\":[{}]}}\n", records.join(","));
@@ -162,7 +161,7 @@ impl Rig {
 
     // ---- Reading the registry (parent or child)
 
-    /// The registry as `agentspace-hosts` reads it: a missing file is the box's record alone.
+    /// The registry as `agentspace-hosts` reads it: a missing file holds no records (D128).
     pub fn read_hosts(&self) -> Hosts {
         match agentspace_hosts::read(&self.home) {
             Ok(h) => h,
@@ -228,6 +227,8 @@ impl Rig {
     /// `agentspace-ssh-proxy.exe` beside it when `with_proxy` is set. The operator's alias for a
     /// host names that program, found beside the running program (operator.md, How each program
     /// finds the others), and the test binary's own folder holds none.
+    /// [`Rig::new`] calls it with the proxy, since every host's alias names it (D128); a case
+    /// calls it again without, to take the proxy away.
     pub fn beside_operator(&self, with_proxy: bool) {
         if self.child {
             return;
@@ -235,12 +236,17 @@ impl Rig {
         let dir = self.operator_bin();
         fs::create_dir_all(&dir).unwrap();
         let copy = dir.join("agentspace-operator-test.exe");
-        let own = std::env::current_exe().unwrap();
-        if fs::hard_link(&own, &copy).is_err() {
-            fs::copy(&own, &copy).unwrap();
+        if !copy.is_file() {
+            let own = std::env::current_exe().unwrap();
+            if fs::hard_link(&own, &copy).is_err() {
+                fs::copy(&own, &copy).unwrap();
+            }
         }
+        let proxy = dir.join("agentspace-ssh-proxy.exe");
         if with_proxy {
-            fs::write(dir.join("agentspace-ssh-proxy.exe"), b"").unwrap();
+            fs::write(&proxy, b"").unwrap();
+        } else if proxy.exists() {
+            fs::remove_file(&proxy).unwrap();
         }
         *self.operator_exe.borrow_mut() = Some(copy);
     }

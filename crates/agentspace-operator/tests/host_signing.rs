@@ -1,4 +1,4 @@
-//! Every operator command given `-Host` for a host that is not the box signs a fresh one-hour
+//! Every operator command given `-Host` signs a fresh one-hour
 //! certificate for the host's own key and writes the host's operator alias (docs/operator.md: How
 //! the operator reaches a host; docs/state.md: A host's folder, The operator's key and
 //! certificate, A host's operator alias). `ssh-keygen` has no seam variable (operator.md, The test
@@ -29,7 +29,7 @@ struct Signing {
 }
 
 impl Signing {
-    /// A rig holding the box and the project `agentspace` (ready, `OTHER_ID`), a CA, and an
+    /// A rig holding swimcoach and the project `agentspace` (ready, `OTHER_ID`), a CA, and an
     /// operator with its proxy beside it. `None` when the test process is elevated.
     fn new() -> Option<Signing> {
         let rig = Rig::standard();
@@ -295,9 +295,9 @@ fn the_key_is_made_once_and_every_command_signs_a_fresh_certificate_and_leaves_n
 }
 
 #[test]
-fn every_command_given_a_host_signs_and_none_of_the_box_or_all_does() {
+fn every_command_given_a_host_signs_swimcoachs_included_and_neither_all_nor_a_nested_up_does() {
     let Some(s) = Signing::new() else { return };
-    // Commands that sign for a host that is not the box.
+    // Commands that sign for the host they are given.
     s.rig.instance("stopped");
     for line in [
         vec!["down", "-Host", "agentspace"],
@@ -312,15 +312,28 @@ fn every_command_given_a_host_signs_and_none_of_the_box_or_all_does() {
         assert!(s.cert().is_file(), "{line:?}: the certificate");
         assert!(s.alias().is_file(), "{line:?}: the alias");
     }
-    // Commands that never sign.
+    // swimcoach's host is a host like any other (D128): its commands sign for it too. A line with
+    // no -Host is refused, which host_required.rs shows.
+    let swimcoach = s.rig.host_dir("swimcoach");
     for line in [
-        vec!["status", "-All"],
-        vec!["down", "-All"],
         vec!["status", "-Host", "swimcoach"],
         vec!["down", "-Host", "swimcoach"],
-        vec!["status"],
-        vec!["down"],
     ] {
+        s.clear();
+        let out = s.run(&line);
+        assert_eq!(out.code, Some(0), "{line:?}: {:?}", out.err());
+        assert!(swimcoach.join("id_ed25519").is_file(), "{line:?}: the key");
+        assert!(
+            swimcoach.join("id_ed25519-cert.pub").is_file(),
+            "{line:?}: the certificate"
+        );
+        assert!(
+            s.rig.host_alias_path("swimcoach").is_file(),
+            "{line:?}: the alias"
+        );
+    }
+    // Commands that never sign.
+    for line in [vec!["status", "-All"], vec!["down", "-All"]] {
         s.clear();
         let out = s.run(&line);
         assert_eq!(out.code, Some(0), "{line:?}: {:?}", out.err());
@@ -480,7 +493,7 @@ fn up_for_a_host_pushes_over_the_hosts_alias_and_keeps_the_hosts_own_stamp() {
     );
     assert!(
         !s.rig.stamp_path().exists(),
-        "the box's stamp is never written for another host"
+        "swimcoach's stamp is never written for another host"
     );
 
     // The stamp now matches: a second `up` sends nothing.
@@ -514,7 +527,7 @@ fn up_for_a_host_with_an_alias_pushes_over_that_alias_and_still_stamps_the_host(
         if c.role == "aws" {
             assert!(
                 c.args.iter().all(|a| !a.contains(ID)),
-                "the box's instance is never named for a host's command"
+                "swimcoach's instance is never named for another host's command"
             );
         }
     }
