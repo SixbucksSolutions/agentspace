@@ -118,7 +118,7 @@ function Start-TrackingKeeper([int]$IntervalSeconds) {
 function Reset-Attempt($Process) {
   Stop-Watch $Process
   Stop-RunProcesses
-  foreach ($n in 'board-holder.log', 'board-holder.json') { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR $n)) -ErrorAction SilentlyContinue }
+  foreach ($n in 'board-holder.log', 'board-holder.swimcoach.json') { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR $n)) -ErrorAction SilentlyContinue }
 }
 
 # Takes board-holder.lock the way the keeper does (a share mode that refuses a second taker), as soon
@@ -169,8 +169,8 @@ function Test-GraceFollows($Process, [int]$Index, $After, [DateTime]$Released, [
   $x2 = if ($After.Count -ge 2) { $After[1] } else { '' }
   Add-Check ($x -cnotmatch ' started ') 'The pass that does not find the tracked holder trusted starts no holder' "That pass logged '$x', which starts one at once."
   Add-Check ($TrackedPid -gt 0 -and (Test-LogLine $x 'lost' (Get-TestId 'a') (Get-TestAlias 'a') $TrackedPid)) 'That pass logs "lost" for the tracked holder, with its lease, alias and PID' "That pass logged '$x', and the tracked holder's PID is $TrackedPid."
-  $m = [regex]::Match($x2, ' grace seconds=(\d+)\z')
-  Add-Check ($m.Success -and [int]$m.Groups[1].Value -ge ($grace - 2) -and [int]$m.Groups[1].Value -le $grace) "The wait after that pass is the release grace, ""grace seconds=$grace"" less rounding" "The line after it is '$x2'."
+  $m = [regex]::Match($x2, ' grace seconds=(\d+) host=swimcoach\z')
+  Add-Check ($m.Success -and [int]$m.Groups[1].Value -ge ($grace - 2) -and [int]$m.Groups[1].Value -le $grace) "The wait after that pass is the release grace, ""grace seconds=$grace host=swimcoach"" less rounding" "The line after it is '$x2'."
   $startedAgain = Wait-Until { @(Get-LinesAfter (Read-LogLines) $Index | Where-Object { $_ -cmatch ' started ' }).Count -ge 1 } ($grace + 60) $Process
   $startLine = @(Get-LinesAfter (Read-LogLines) $Index | Where-Object { $_ -cmatch ' started ' }) | Select-Object -First 1
   $gap = if ($startedAgain) { ((Get-LogTime $startLine) - $Released).TotalSeconds } else { -1 }
@@ -244,7 +244,7 @@ try {
         if (-not $held) { $missed = 'The check could not take board-holder.lock.'; continue }
         $rec = Read-Record
         $holderPid = if ($rec) { [int]$rec['pid'] } else { -1 }
-        Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')) -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json')) -ErrorAction SilentlyContinue
         $held.Dispose(); $held = $null
         $released = [DateTime]::UtcNow
         $after = Get-Outcome $p $index
@@ -271,5 +271,5 @@ try {
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }
 else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status FAIL -Reason "$leftBehind process(es) of this run were still running after the cleanup." }
 $lp = Get-LogLineProblems
-if ($lp.Checked -gt 0) { Write-ConformanceResult -Name "keeper.md#log-lines: The box's lines that name a holder carry host=swimcoach, and no other box line carries a host= field" -Status $(if ($lp.Problems.Count) { 'FAIL' } else { 'PASS' }) -Reason (ConvertTo-ConformanceMasked ($lp.Problems -join ' ')) }
+if ($lp.Checked -gt 0) { Write-ConformanceResult -Name "keeper.md#log-lines: Every line of swimcoach's host's turn and its hold-offs ends in host=swimcoach, and no skipped line carries a host= field" -Status $(if ($lp.Problems.Count) { 'FAIL' } else { 'PASS' }) -Reason (ConvertTo-ConformanceMasked ($lp.Problems -join ' ')) }
 Exit-ConformanceRun

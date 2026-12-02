@@ -271,6 +271,17 @@ function Get-StartLines($Log) { @($Log | Where-Object { $_ -cmatch ($logTimeRx +
 function Get-GuardFailedLines($Log) { @($Log | Where-Object { $_ -cmatch ($logTimeRx + 'failed lease=- alias=- pid=- reason=The guard could not be started: ') }) }
 function Get-PassLines($Log) { Remove-GuardLines $Log }
 
+# A holder the keeper did not start, recorded on swimcoach's host and running through a ready lease, so every
+# pass takes swimcoach's turn and logs one kept line for it (D128: a pass with no host logs no line). Returns
+# the holder.
+function Start-KeptHolder {
+  Write-Leases @((New-ReadyRecord 'a' $farFuture))
+  Start-TrustedHolder 'a'
+}
+
+# Whether a line is the kept line of the holder Start-KeptHolder gave.
+function Test-KeptLine([string]$Line, $Holder) { Test-LogLine $Line 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $Holder.Pid }
+
 # True when the dir a stand-in saw is the case's home. Both sides are put in the long form that
 # Assert-ConformancePath returns, since the run's folder may be reached through an 8.3 name; a dir
 # that is outside the run's folder is a mismatch.
@@ -403,7 +414,7 @@ try {
   # G1. A keeper's first iteration starts the guard. The stand-in stays alive, so that the PID in the line can
   # be tied to a process that was started with the guard's argument.
   if (Test-Selected 'G1') { Invoke-GuardCase 'G1' 'keeper.md#how-the-keeper-starts-it' {
-    Write-Leases @()
+    $holder = Start-KeptHolder
     $stand = New-GuardStandIn -Stay
     $began = [DateTime]::UtcNow
     $guardPid = 0
@@ -414,7 +425,7 @@ try {
       $log = Read-LogLines -IncludeGuard
       $starts = @(Get-StartLines $log)
       Add-GuardCheck ($starts.Count -eq 1) 'The keeper logs exactly one "guard started pid=<pid>" line' "Start lines: $($starts.Count). The log: $($log -join ' | ')"
-      Add-GuardCheck ($log.Count -eq 2 -and (Test-GuardLine $log[0]) -and $log[0] -cmatch ($logTimeRx + 'guard started pid=\d+\z') -and $log[1] -cmatch ($logTimeRx + 'idle lease=- alias=- pid=-\z')) 'The line has no host= field and comes before the pass''s idle line, which is the only other line' "The log: $($log -join ' | ')"
+      Add-GuardCheck ($log.Count -eq 2 -and (Test-GuardLine $log[0]) -and $log[0] -cmatch ($logTimeRx + 'guard started pid=\d+\z') -and (Test-KeptLine $log[1] $holder)) 'The line has no host= field and comes before the pass''s kept line, which is the only other line' "The log: $($log -join ' | ')"
       $ran = Wait-GuardRuns $stand 1
       $runs = @(Read-GuardRuns $stand)
       Add-GuardCheck ($ran -and $runs.Count -eq 1) 'The stand-in guard ran once' "Runs seen: $($runs.Count)."
@@ -444,14 +455,14 @@ try {
 
   # G2. With -GuardIntervalSeconds not given, 5 passes make one start: at most one start every 300 seconds.
   if (Test-Selected 'G2') { Invoke-GuardCase 'G2' 'keeper.md#when-the-keeper-starts-it' {
-    Write-Leases @()
+    $holder = Start-KeptHolder
     $stand = New-GuardStandIn
     $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '5') $stub
     $code = Wait-Watch $p 120
     Add-GuardCheck ($code -eq 0) 'The keeper ends after 5 passes with exit 0' "The exit code was $code."
     $log = Read-LogLines -IncludeGuard
     $starts = @(Get-StartLines $log)
-    Add-GuardCheck ((@(Get-PassLines $log)).Count -eq 5) 'The keeper made 5 passes, each logging the box''s idle line' "Pass lines: $((@(Get-PassLines $log)).Count). The log: $($log -join ' | ')"
+    Add-GuardCheck ((@(Get-PassLines $log)).Count -eq 5 -and @(Get-PassLines $log | Where-Object { Test-KeptLine $_ $holder }).Count -eq 5) 'The keeper made 5 passes, each logging its kept line for swimcoach''s holder' "Pass lines: $((@(Get-PassLines $log)).Count). The log: $($log -join ' | ')"
     Add-GuardCheck ($starts.Count -eq 1 -and @(Get-GuardFailedLines $log).Count -eq 0) 'Exactly one "guard started" line is logged across the 5 passes, and no failed line for the guard' "Start lines: $($starts.Count); guard failed lines: $(@(Get-GuardFailedLines $log).Count)."
     $ran = Wait-GuardRuns $stand 1
     $runs = @(Read-GuardRuns $stand)
@@ -490,26 +501,26 @@ try {
   # The second pass's time is at least 20 seconds after the first's; keeper.md adds that the wait ends neither sooner nor later for the
   # start, which the upper bound of 30 seconds, with 10 for load, shows without a bound keeper.md does not pin.
   if (Test-Selected 'G4') { Invoke-GuardCase 'G4' 'keeper.md#when-the-keeper-starts-it' {
-    Write-Leases @()
+    $holder = Start-KeptHolder
     $stand = New-GuardStandIn
     $p = Start-Watch @('-IntervalSeconds', '20', '-MaxPasses', '2', '-GuardIntervalSeconds', '12') $stub
     $code = Wait-Watch $p 240
     Add-GuardCheck ($code -eq 0) 'The keeper ends after 2 passes with exit 0' "The exit code was $code."
     $log = Read-LogLines -IncludeGuard
     $isStart = { param($l) $l -cmatch ($logTimeRx + 'guard started pid=\d+\z') }
-    $isIdle = { param($l) $l -cmatch ($logTimeRx + 'idle lease=- alias=- pid=-\z') }
-    $shape = $log.Count -eq 4 -and (& $isStart $log[0]) -and (& $isIdle $log[1]) -and (& $isStart $log[2]) -and (& $isIdle $log[3])
-    Add-GuardCheck $shape 'Exactly two "guard started" lines: the second between the first pass''s idle line and the second''s' "The log: $($log -join ' | ')"
+    $isPass = { param($l) Test-KeptLine $l $holder }
+    $shape = $log.Count -eq 4 -and (& $isStart $log[0]) -and (& $isPass $log[1]) -and (& $isStart $log[2]) -and (& $isPass $log[3])
+    Add-GuardCheck $shape 'Exactly two "guard started" lines: the second between the first pass''s kept line and the second''s' "The log: $($log -join ' | ')"
     if ($shape) {
       # The margins are the size they are because keeper.md H9's lesson is that under load a pass can stretch: the second start is
       # due 12 seconds after the first, so 4 seconds of slack above that (at most 16) keeps a loaded laptop from failing it, while
       # a start made just before the second pass, 20 seconds after the first, is far above it. The second start comes nominally
-      # 8 seconds before the second idle line, and at least 4 of them is the margin: a keeper that tries the start only just
-      # before each pass puts the start line next to the idle line, with a gap of about 0, and fails it.
+      # 8 seconds before the second pass's line, and at least 4 of them is the margin: a keeper that tries the start only just
+      # before each pass puts the start line next to the pass's line, with a gap of about 0, and fails it.
       $startGap = Get-LineGap $log[0] $log[2]
       Add-GuardCheck ($startGap -ge 12 -and $startGap -le 16) 'The second start is at least 12 seconds after the first (-GuardIntervalSeconds 12), and no more than 16 with slack for load' "The gap was $startGap seconds."
       $beforeIdle = Get-LineGap $log[2] $log[3]
-      Add-GuardCheck ($beforeIdle -ge 4) 'The second start is made in the wait: at least 4 seconds before the second pass''s idle line (nominally about 8), not just before that pass' "The gap was $beforeIdle seconds."
+      Add-GuardCheck ($beforeIdle -ge 4) 'The second start is made in the wait: at least 4 seconds before the second pass''s line (nominally about 8), not just before that pass' "The gap was $beforeIdle seconds."
       $passGap = Get-LineGap $log[1] $log[3]
       Add-GuardCheck ($passGap -ge 20 -and $passGap -le 30) 'The second pass is still about 20 seconds after the first: the start made in the wait neither shortens nor lengthens it (at least 20 seconds, and no more than 30 with slack for load)' "The gap was $passGap seconds."
     }
@@ -523,7 +534,7 @@ try {
   # and the passes go on. After the case closes it, a start comes without waiting -GuardIntervalSeconds (300 here, by default; the
   # deadline of 60 seconds is shorter), no later than just before the first pass that starts after the close, or in a wait.
   if (Test-Selected 'G5') { Invoke-GuardCase 'G5' 'keeper.md#guardlock-tried-never-held' {
-    Write-Leases @()
+    $null = Start-KeptHolder
     $stand = New-GuardStandIn
     $dir = Join-Path $script:caseHome.UserProfile '.agentspace'
     $lockPath = Join-Path $dir 'guard.lock'
@@ -561,13 +572,13 @@ try {
     Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
   } }
 
-  # G8, a holder that runs. AGENTSPACE_GUARD_CMD names no file, and a box holder runs through a ready lease: the exact failed line,
+  # G8, a holder that runs. AGENTSPACE_GUARD_CMD names no file, and swimcoach's holder runs through a ready lease: the exact failed line,
   # about every -GuardIntervalSeconds (3 here) and never one per pass; the holder is kept in every pass, no hold-off is set, the record is
   # unchanged, and the keeper exits 0 at -MaxPasses.
   if (Test-Selected 'G8a') { Invoke-GuardCase 'G8a' 'keeper.md#what-a-failed-start-changes' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
     $holder = Start-TrustedHolder 'a'
-    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'
+    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
     $before = [IO.File]::ReadAllBytes($recordPath)
     $stand = New-GuardStandIn -Missing
     $interval = 3
@@ -635,7 +646,7 @@ try {
   # keeper.md's line, the Windows error number alone (its value is not pinned: any digits), no stand-in runs, the next such line is no
   # sooner than -GuardIntervalSeconds (5) after the last, and every pass logs what it would without the failure.
   if (Test-Selected 'G6') { Invoke-GuardCase 'G6' 'keeper.md#guardlock-tried-never-held' {
-    Write-Leases @()
+    $holder = Start-KeptHolder
     $stand = New-GuardStandIn
     $lockPath = Join-Path (Join-Path $script:caseHome.UserProfile '.agentspace') 'guard.lock'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path $lockPath) | Out-Null
@@ -654,8 +665,8 @@ try {
     for ($i = 1; $i -lt $failed.Count; $i++) { $g = Get-LineGap $failed[$i - 1] $failed[$i]; $gaps += $g; if ($g -lt $interval) { $gapsOk = $false } }
     Add-GuardCheck $gapsOk "The next such line is no sooner than -GuardIntervalSeconds ($interval) after the last: never one per pass" "Gaps in seconds: $($gaps -join ', ')."
     $pass = @(Get-PassLines $log)
-    $idle = @($pass | Where-Object { $_ -cmatch ($logTimeRx + 'idle lease=- alias=- pid=-\z') })
-    Add-GuardCheck ($pass.Count -eq $passes -and $idle.Count -eq $passes) "Every pass's lines are as without the failure: $passes idle lines and no other pass line" "Pass lines: $($pass.Count); idle lines: $($idle.Count). The log: $($log -join ' | ')"
+    $idle = @($pass | Where-Object { Test-KeptLine $_ $holder })
+    Add-GuardCheck ($pass.Count -eq $passes -and $idle.Count -eq $passes) "Every pass's lines are as without the failure: $passes kept lines for swimcoach's holder and no other pass line" "Pass lines: $($pass.Count); kept lines: $($idle.Count). The log: $($log -join ' | ')"
     Add-GuardCheck (@(Read-GuardRuns $stand).Count -eq 0) 'The stand-in did not run' "Runs seen: $(@(Read-GuardRuns $stand).Count)."
     Add-GuardCheck (Test-Path -LiteralPath $lockPath -PathType Container) 'The keeper left the folder at guard.lock as it was' 'The folder is gone, or is not a folder.'
     Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
@@ -754,7 +765,7 @@ try {
   # The new keeper starts a stand-in of its own, since this stand-in holds no guard.lock; each is ended by the PID of its start line, and only
   # after that process is seen to be the case's own stand-in: running, its command line naming the stand-in's path, started after the case began.
   if (Test-Selected 'G11') { Invoke-GuardCase 'G11' 'keeper.md#how-the-keeper-starts-it' {
-    Write-Leases @()
+    $null = Start-KeptHolder
     $stand = New-GuardStandIn -Stay
     $began = [DateTime]::UtcNow
     $guardPids = @()
@@ -793,12 +804,12 @@ try {
   # which a start, if it were made, has returned; the stand-in is then given 4 seconds to appear, which it does not.
   if (Test-Selected 'G12') {
     Invoke-GuardCase 'G12' 'keeper.md#when-the-keeper-starts-it' {
-      Write-Leases @()
+      $holder = Start-KeptHolder
       $stand = New-GuardStandIn
       $code = Invoke-Keeper ''
       Add-GuardCheck ($code -eq 0) 'The one-pass run exits 0' "The exit code was $code."
       $log = Read-LogLines -IncludeGuard
-      Add-GuardCheck ($log.Count -eq 1 -and $log[0] -cmatch ($logTimeRx + 'idle lease=- alias=- pid=-\z')) 'The run logs the pass''s idle line alone: no guard line' "The log: $($log -join ' | ')"
+      Add-GuardCheck ($log.Count -eq 1 -and (Test-KeptLine $log[0] $holder)) 'The run logs the pass''s kept line alone: no guard line' "The log: $($log -join ' | ')"
       $ran = Wait-GuardRuns $stand 1 4
       Add-GuardCheck (-not $ran) 'The stand-in did not run' "Runs seen: $(@(Read-GuardRuns $stand).Count)."
       Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
