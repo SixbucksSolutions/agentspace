@@ -424,6 +424,9 @@ stopped.**
 - **His input is a message he typed into a Claude Code session**, on the laptop or on a running
   host: a transcript entry whose origin is human. Peer messages, notifications and hooks don't
   count.
+- **A resident lease, the architect's own included, is released like any other** until #0330's
+  exemption is built (Terry, 2026-12-02; D135), and the keeper makes a new one at Terry's next work
+  session. A milestone MUST NOT be made only to hold the backstop off.
 - **A turn's dev lead MAY use the turn's whole time budget without Terry's input** (Terry,
   2026-11-30: "dev lead is allowed to use all five hours of his time, don't shut down in two
   hours, let it finish first"; D129). The backstop MUST NOT act on a lease or host before a running

@@ -6321,8 +6321,23 @@ capitals are load-bearing.
   - **AGENTS.md's new-name rule for a restarted turn ends at its install**, by the architect.
 - **The account ID stays visible to any process on a host with the role** (#0283's card asks that
   it be accepted or the design changed). The architect recommends accepting it: it grants nothing
-  alone, and AGENTS.md's rule keeps it out of the repository, not off the account's own hosts. This
-  is Q24, Terry's call.
+  alone, and AGENTS.md's rule keeps it out of the repository, not off the account's own hosts.
+  **Accepted by Terry the same day** (Q24: "all recommendations accepted").
+
+### D135. A resident lease is released by the idle backstop until an exemption is built (#0330)
+
+**Decided, Terry, 2026-12-02: "all recommendations accepted"**, on the architect's recommendation,
+after his "Keep your agentspace lease" met D122's backstop. RFC 2119 keywords; the capitals are
+load-bearing.
+- **The conflict:** the keeper's backstop (D122, D129, D130) releases every lease after 2 hours with
+  no input from Terry, unless a turn is running, and has no way to exempt one lease. A resident
+  lease, such as the architect's `xs` (D116, D131), is meant to outlive those gaps.
+- **Until #0330 is built, a resident lease is released by the backstop like any other**, and the
+  keeper makes a new one when Terry's next work session starts. A milestone MUST NOT be made only to
+  hold the backstop off, since D129 counts real turns alone.
+- **#0330, in Backlog, carries the exemption in direction:** a lease made resident at creation, left
+  by the backstop, named by count in every idle line, and ended by a cap of its own. Its design is a
+  numbered decision that changes D122's rule, for Terry's approval when the card is pulled in.
 
 ## Keys
 
@@ -6414,4 +6429,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q21** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~May the project list approve `agentspace` for `linux/amd64` and `windows/amd64` (D91), so v0.12's live checks make agentspace's two new hosts, kept after v0.12 as D25 keeps a host? No other project gets a new platform~~ Yes: `agentspace` is approved for `linux/amd64` and `windows/amd64`, written into the project list at v0.12's install, when its programs read platforms (D91). | Closed, D91 |
 | **Q22** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~Does he accept Windows licensing as Amazon's license-included images bill it, $0.046 per vCPU-hour on top of the instance (about $0.18 an hour at `m`, so a Windows host costs about 1.8 times an amd64 Linux one), bounded by the same guard as every host (D56, D57)? Its worst case is D58's backstop: a Windows host whose idle check has died, idle with the laptop away, runs up to 24 hours, about $10 at `m` against about $5 for Linux. **No AWS account setting is needed**: the images need no subscription, the vCPU quota is 1,920, and the Session Manager settings stay as Q15 left them~~ Yes: license-included Windows at $0.046 per vCPU-hour, under the same guard; no AWS account setting is changed. | Closed, D95 to D97 |
 | **Q23** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~On a Windows host, are his sign-ins kept as files in `agent`'s profile, readable by `agent` and Administrators alone: Claude Code's own credentials file, and gh's token in its config file, because a key-based logon cannot use the Windows Credential Manager (D95)? That is the posture every Linux host has today (D52), signed in once per host by hand; automating sign-ins stays after 1.0 (Q2, #0009). The spike confirms what a key-based logon can keep before the Windows track is laid out~~ Yes: sign-ins kept as files in `agent`'s profile, readable by `agent` and Administrators alone, subject to the spike (D100). Clarified by the architect the same day, for v0.12-T02, pin P13: "readable by agent and Administrators alone" also allows SYSTEM, which a Windows profile's access rules hold by default and which an Administrator can act as anyway, as root can read ubuntu's files on Linux; README's check accepts those three and no other. | Closed, D95, D100 |
-| **Q24** | **Open (architect, 2026-12-02, D134).** Does Terry accept that the account ID stays visible to any process on a host, through its narrowed role (#0283)? The architect recommends yes: an account ID grants nothing alone, and every other read the role allowed is gone. | Open, D134 |
+| **Q24** | **Closed (Terry, 2026-12-02: "all recommendations accepted").** ~~Does Terry accept that the account ID stays visible to any process on a host, through its narrowed role (#0283)? The architect recommends yes: an account ID grants nothing alone, and every other read the role allowed is gone.~~ Yes: it stays visible on a host, and AGENTS.md's rule still keeps it out of the repository. | Closed, D134 |
