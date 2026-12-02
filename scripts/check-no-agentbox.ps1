@@ -46,6 +46,8 @@ $KeptOutsideHistory = [ordered]@{
   'scripts/test-approve-v10-us-east-2.ps1' = 'The test of that migration'
   'scripts/retire-v10-box-record.ps1'      = 'D128''s one-time removal of the box''s record'
   'scripts/test-retire-v10-box-record.ps1' = 'The test of that removal'
+  'conformance/operator/plants/patches/S6.patch' = 'Plants of retire-v10-box-record.ps1, the D128 migration script excluded under ruling (4)'
+  'conformance/operator/plants/patches/S8.patch' = 'Plants of retire-v10-box-record.ps1, the D128 migration script excluded under ruling (4)'
   # A byte-for-byte copy of the template at commit 5d88698, which a test compares against
   # (conformance.md calls it historical).
   'crates/agentspace-sync/tests/fixtures/template-5d88698.yaml' = 'The template as it was at 5d88698'
