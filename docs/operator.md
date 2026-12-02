@@ -8235,7 +8235,8 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
   a container behind the host's own network (nothing in `box/` runs one). `HttpProtocolIpv6` and
   `InstanceMetadataTags` are left unset, so both are `disabled`. The instance's own values take
   precedence over the account's and the image's defaults. The SSM agent, the CloudWatch agent and
-  cloud-init run on the host itself, and read metadata with IMDSv2. **Windows's EC2Launch v2 under
+  cloud-init run on the host itself, and are expected to read metadata with IMDSv2, which the
+  install's live check shows (D134, U3). **Windows's EC2Launch v2 under
   IMDSv2 is not yet shown live**, and is shown when a Windows host next starts (D134). The
   instance's first-boot user data updates and upgrades packages, installs `git`, `tmux`, `jq`,
   `ripgrep` and `unzip`, adds `SshPublicKey` to the login user's authorized keys, and, when `CaPublicKey` is
