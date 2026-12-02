@@ -231,7 +231,7 @@ fn the_default_ssh_is_windows_openssh_by_full_path_and_is_not_found_on_path() {
     assert_eq!(
         out.err_lines().last().map(String::as_str),
         Some(
-            "agentspace: Could not send the localswim token; the board will not work on the host this session."
+            "agentspace: Could not send the localswim token; the board will not work on the box this session."
         )
     );
 }

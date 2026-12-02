@@ -30,7 +30,7 @@ const ID_OTHER: &str = "i-fedcba9876543210f";
 
 const STARTING: &str = "Starting the host...";
 const READY: &str = "The host is ready.";
-const HOST_NOT_CONFIRMED: &str = "agentspace: The host did not confirm the localswim token; the board will not work on the host this session.";
+const HOST_NOT_CONFIRMED: &str = "agentspace: The host did not confirm the localswim token; the board will not work on the box this session.";
 
 const PUSH_TOKEN: &str = "Dummy_proxy_test_token_0123456789abcdefABCD";
 const PUSH_URL: &str = "http://127.0.0.1:1";

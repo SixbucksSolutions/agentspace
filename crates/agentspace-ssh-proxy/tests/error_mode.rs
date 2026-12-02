@@ -259,7 +259,7 @@ fn run_at_error_mode_0(mut cmd: Command) -> Outcome {
 /// The token push's own error for an ssh that cannot be started (operator.md, What the laptop
 /// checks; in caller mode "What a caller sees" keeps the line as it is, since it names neither
 /// "the instance" nor the backend): a warning, and the connection goes on.
-const PUSH_WARNING: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
+const PUSH_WARNING: &str = "agentspace: Could not send the localswim token; the board will not work on the box this session.";
 
 /// Whether the ProxyCommand went on as it MUST, or why not. Pure, so that a planted outcome can
 /// show that it rejects. The tunnel's exit code, 0, is the ProxyCommand's (operator.md, The

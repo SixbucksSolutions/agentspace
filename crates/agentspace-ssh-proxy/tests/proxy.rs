@@ -2867,7 +2867,7 @@ fn push_setup(sb: &Sandbox) {
     fs::write(sb.standins.join("ssh.cmd"), s).unwrap();
 }
 
-const HOST_NOT_CONFIRMED: &str = "agentspace: The host did not confirm the localswim token; the board will not work on the host this session.";
+const HOST_NOT_CONFIRMED: &str = "agentspace: The host did not confirm the localswim token; the board will not work on the box this session.";
 
 fn ssh_calls(o: &Out) -> Vec<String> {
     read_text(&o.sb.standins.join("ssh.log"))

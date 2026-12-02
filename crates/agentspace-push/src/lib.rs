@@ -110,18 +110,19 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 pub const SENDING: &str = "Sending the localswim Bot token to the instance...";
 /// The receipt or the credential could not be read or was refused, or the URL or the token is
 /// missing, empty, or holds a CR, an LF or a NUL.
-pub const COULD_NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the host this session.";
+pub const COULD_NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the box this session.";
 /// A due push with the empty zone.
-pub const NO_ZONE: &str = "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
+pub const NO_ZONE: &str =
+    "agentspace: Could not work out the laptop's time zone; times on the box stay in its own zone.";
 /// The ssh ran past the 20 seconds and its tree was stopped.
-pub const TIMED_OUT: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the host this session.";
+pub const TIMED_OUT: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the box this session.";
 /// A non-zero exit, or no first hash line carrying the expected hash.
-pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the host this session.";
+pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the box this session.";
 /// Any other failure: an ssh that cannot be started, or a stamp that cannot be written.
-pub const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
+pub const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the box this session.";
 /// An alias that breaks `-Alias`'s rule and still reached the push, by any path but the command
 /// line (architect, 2026-11-19, for E0.06-T01-S04).
-pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim token is not valid; the board will not work on the host this session.";
+pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim token is not valid; the board will not work on the box this session.";
 
 /// A host's name that is not a host name, which reached a push for a host (see
 /// [`host_name_is_valid`]), or a platform that is not the one the name names. Its text names no
@@ -129,10 +130,10 @@ pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim to
 pub const BAD_HOST: &str =
     "agentspace: The host's name is not valid; the board will not work on that host this session.";
 
-/// The warning for a zone the host did not take.
+/// The warning for a zone the box did not take.
 pub fn zone_not_taken(zone: &str) -> String {
     format!(
-        "agentspace: The instance did not take the time zone {zone}; times on the host stay in its own zone."
+        "agentspace: The instance did not take the time zone {zone}; times on the box stay in its own zone."
     )
 }
 

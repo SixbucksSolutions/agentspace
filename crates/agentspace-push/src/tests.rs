@@ -33,7 +33,7 @@ fn push_with(
     push_with_host(ctx, say, instance_id, alias, forced, seams, HOST)
 }
 
-/// The push's remote half for `zone` on a `linux/arm64` host: that row of the seam,
+/// The push's remote half for `zone` on today's box: the `linux/arm64` row of the seam,
 /// `remote_command(push_script(zone))`, which the push sends on both Linux platforms (operator.md,
 /// The platform seam). The tests below keep their assertions as they were before the push's own
 /// copy went (pin P1 of v0.12-T03).
@@ -139,7 +139,7 @@ impl Unprotect for FakeDpapi {
 /// How the stand-in box answers.
 #[derive(Clone, Copy)]
 enum Reply {
-    /// As a host answers: the hash of what it was sent, then the zone line when one was named.
+    /// As today's box: the hash of what it was sent, then the zone line when one was named.
     Honest,
     ZoneFailed,
     Exit(i32),
@@ -696,7 +696,7 @@ fn caller_mode_prints_no_sending_line_and_rewrites_the_instance() {
     assert_eq!(
         r.said,
         [
-            "agentspace: The host did not confirm the localswim token; the board will not work on the host this session."
+            "agentspace: The host did not confirm the localswim token; the board will not work on the box this session."
         ]
     );
 }
