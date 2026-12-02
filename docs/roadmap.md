@@ -115,6 +115,20 @@ when Terry says so (D14).
   lacks, among them #0029 point 2 and #0083 point 1) rides with v0.06 (#0055), which leans on the
   same harness.
 
+## v1.1: hardening after 1.0
+
+**Terry, 2026-12-02: the architect triaged the Backlog, and v1.1 (#0329) takes its top three**
+(D133). The epic is in In Progress on his word; its stories wait in Ready For Work, and their turns
+MUST NOT be laid out until he says so.
+
+| Card | What |
+|---|---|
+| #0283 | A host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (D119, deferred to after 1.0, now here) |
+| #0324 | A holder record that fails keeper.md's item 1 is removed, as keeper.md says, or keeper.md changed to say it is left, by the architect's ruling first |
+| #0326 | The reporter starts a milestone's active hours at 0 when its start changes, so a restarted turn needs no new name |
+
+**Done when:** all three are merged and installed, each to its own card's "Done when".
+
 ## After 1.0
 
 **Designed in direction, not in detail.** Each is a Backlog card.
@@ -131,7 +145,6 @@ when Terry says so (D14).
 | #0016 | More backends: Azure VMs, bare metal, a Mac mini at home |
 | #0017 | A placement policy that turns cost and start-latency hints into backends |
 | #0032 | Hardening the CA trust on each host |
-| #0283 | A host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (Terry, 2026-11-29: deferred to after 1.0, D119) |
 | #0280 | Switching regions as a config file change, in 15 to 30 minutes rather than v1.0-T00's hours, since Terry travels and wants agents close (Terry, 2026-11-29; D107's fixed region, operator.md's Q15) |
 | #0315 | Hosts spread evenly over the region's availability zones, best effort, a host never rehomed once made, so one zone's outage reaches as few hosts as it can (Terry, 2026-12-01). Today every host is placed in us-east-2a's subnet, 10.10.10.0/24 (D112), though the VPC has a public subnet in each of its three zones; the template takes one `SubnetId`, so this is a new design, not a setting |
 | #0317 | A smaller Ubuntu-like image for hosts, so the OS takes less of the root disk and a host boots and patches faster (Terry, 2026-12-01). Today every `linux/arm64` host takes Canonical's Ubuntu 26.04 server image from its public parameter (D111). A smaller image MUST still carry what the bootstrap and `box/system` need (systemd, apt or its equivalent, Session Manager's agent, the CloudWatch agent's package format), and its saving is weighed against D132's 20 GiB root, which already gives the toolchain room |

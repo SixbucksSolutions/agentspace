@@ -5696,6 +5696,7 @@ beside ItineraryWatch's turns, with T04 not waiting.
   Terry review them himself, deleting what the new project does not need and making any secret a
   `SecureString`.
 - **#0283 stays in Backlog as an after-1.0 card**, listed in roadmap.md's "After 1.0".
+- **Changed by D133:** #0283 is v1.1's first story, from 2026-12-02.
 
 ### D120. Memory in the EC2 console: the CloudWatch agent on every host, as v1.0's T00-S03 (#0286)
 
@@ -6220,6 +6221,30 @@ step and the template's root default (D44, D46). RFC 2119 keywords; the capitals
     `ready`, and the run's exit code is not changed by it, since the host is usable and the next
     `sync` makes the swap file. A run on a `ready` host, a resize included, runs it too, as it runs
     every step.
+
+### D133. v1.1 is hardening after 1.0: #0283, #0324 and #0326, triaged from the Backlog
+
+**Decided, Terry, 2026-12-02**: "Triage your backlog cards and move top three priority to RFR under
+a new epic v1.1", then "v1.1 epic is now in progress which is where its card should live". RFC 2119
+keywords; the capitals are load-bearing.
+- **"RFR" is read as Ready For Work.** Ready For Review holds only work the architect has reviewed
+  and merged (AGENTS.md, The board), and a release's unstarted stories wait in Ready For Work.
+- **The epic is #0329, in In Progress on Terry's word**, so the `v1.1` milestone starts with it
+  (AGENTS.md, Status on Terry's phone). Its three stories are its children, moved from Backlog as
+  themselves, and wait in Ready For Work. Their turns MUST NOT be laid out until Terry says so.
+- **The triage, by judgment:** every Backlog card had the same priority and triage score. The
+  architect ranked by harm if left, then by how often it bites:
+  1. **#0283**, a host's instance role narrowed to Session Manager's calls, and IMDSv2 required: a
+     security gap a real project's agents met, deferred to after 1.0 by D119.
+  2. **#0324**, a holder record that fails keeper.md's item 1 is never removed: the keeper acts on
+     hosts, its spec and code disagree, and case H25 passes for the wrong reason. It needs the
+     architect's ruling before it is built.
+  3. **#0326**, the reporter keeps a restarted milestone's active hours: every turn reports through
+     it, and its workaround is a naming rule an agent has to remember.
+- **Next in line, in Backlog:** #0314 (`-InstanceType` accepts T class), #0316 (the keeper's idle
+  runner leaves a grandchild) and #0325 (a resync's swap warning leaves no trace).
+- **The milestone's `cap_hours` is 7.5 until layout**, three stories under 3 hours each less a
+  margin, and is replaced by the layout's sum of turn lengths.
 
 ## Keys
 
