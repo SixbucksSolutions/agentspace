@@ -375,7 +375,7 @@ fn an_unset_local_app_data_skips_the_push_without_a_message() {
     let mut ctx = rig.context();
     ctx.local_app_data = None;
     let say = FakeSay::person();
-    agentspace_push::push(&ctx, &say, INSTANCE, DEFAULT_ALIAS, false);
+    agentspace_push::push_to_host(&ctx, &say, INSTANCE, DEFAULT_ALIAS, false, PUSH_HOST);
     assert_eq!(rig.calls(), 0);
     assert!(say.silent(), "A missing LOCALAPPDATA was reported");
 }

@@ -8,8 +8,8 @@
 
 use crate::relay::{Relay, SshStderr};
 use crate::{
-    COULD_NOT_SEND, Context, FileRead, Files, Outcome, Say, Seams, SshResult, SshRun, Unprotect,
-    push_with_host_zone, read_file,
+    BAD_HOST, COULD_NOT_SEND, Context, FileRead, Files, Outcome, Say, Seams, SshResult, SshRun,
+    Unprotect, push_with_host_zone, read_file,
 };
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -283,53 +283,23 @@ impl SshRun for SystemSsh {
     }
 }
 
-/// One push as the operator runs it, over a look-up of the environment (operator.md, The token
-/// push). It never fails; returns how the push ended, so a test can see it.
+/// One push to one host as the operator runs it, over a look-up of the environment (operator.md,
+/// The token push). It never fails; returns how the push ended, so a test can see it.
 ///
 /// - The seam variables are read through `lookup`: `AGENTSPACE_SSH_CMD`, when the ssh is about to
 ///   start, and `AGENTSPACE_TIMEZONE`, as the push works out its zone.
 /// - The laptop's own zone is read from the system only when no override is set.
-pub fn push_using(
-    ctx: &Context,
-    say: &dyn Say,
-    instance_id: &str,
-    alias: &str,
-    forced: bool,
-    lookup: Arc<Lookup>,
-) -> Outcome {
-    push_using_with(ctx, say, instance_id, alias, forced, lookup, &|ssh| ssh)
-}
-
-/// [`push_using`], with `configure` given the push's [`SystemSsh`] before it is used, for a test
-/// that shortens its limits or gives its program a throwaway working folder
-/// ([`SystemSsh::with_limits`], [`SystemSsh::with_command_setup`]). The operator passes none.
-pub fn push_using_with(
-    ctx: &Context,
-    say: &dyn Say,
-    instance_id: &str,
-    alias: &str,
-    forced: bool,
-    lookup: Arc<Lookup>,
-    configure: &dyn Fn(SystemSsh) -> SystemSsh,
-) -> Outcome {
-    push_using_with_host(
-        ctx,
-        say,
-        instance_id,
-        alias,
-        forced,
-        lookup,
-        configure,
-        None,
-    )
-}
-
-/// [`push_using_with`] for one host: `host` is `None` for the box, or `Some(host name)` for another
-/// host ([`crate::parse_host_name`]: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any
-/// other platform), which keeps its own stamp ([`crate::stamp_path_for`]) and never reads or writes
-/// the box's (architect, 2026-11-20, for v0.07-T02). A host not on Linux is given the laptop's
-/// Windows zone ID, or `AGENTSPACE_TIMEZONE`'s value in its place, read only for it
-/// ([`crate::push_with_host_zone`]).
+/// - `configure` is given the push's [`SystemSsh`] before it is used, for a test that shortens its
+///   limits or gives its program a throwaway working folder ([`SystemSsh::with_limits`],
+///   [`SystemSsh::with_command_setup`]). The operator passes none.
+/// - `host` is `Some(host name)` ([`crate::parse_host_name`]: `<project>` on `linux/arm64`,
+///   `<project>.<os>-<arch>` on any other platform), which keeps its own stamp
+///   ([`crate::stamp_path_for`]) and never reads or writes another's (architect, 2026-11-20, for
+///   v0.07-T02). **`None` names no host** (D128, which ends v0.06's root stamp): it is refused as a
+///   host name that is not valid is, with [`crate::BAD_HOST`] and nothing read or written.
+///
+/// A host not on Linux is given the laptop's Windows zone ID, or `AGENTSPACE_TIMEZONE`'s value in
+/// its place, read only for it ([`crate::push_with_host_zone`]).
 #[allow(clippy::too_many_arguments)]
 pub fn push_using_with_host(
     ctx: &Context,
@@ -341,6 +311,10 @@ pub fn push_using_with_host(
     configure: &dyn Fn(SystemSsh) -> SystemSsh,
     host: Option<&str>,
 ) -> Outcome {
+    let Some(host) = host else {
+        say.warning(BAD_HOST);
+        return Outcome::BadAlias;
+    };
     let ssh = configure(SystemSsh::with_lookup(ctx, Arc::clone(&lookup)));
     let override_value = {
         let lookup = Arc::clone(&lookup);
@@ -368,32 +342,26 @@ pub fn push_using_with_host(
     )
 }
 
-/// One token push (operator.md, The token push), as `up` and `sync` run it. **It never fails a
-/// command:** every outcome is a warning through `say`, or nothing.
+/// One token push to one host (operator.md, The token push), as `up` and `sync` run it. **It never
+/// fails a command:** every outcome is a warning through `say`, or nothing.
 ///
 /// - `instance_id` is the instance's ID, which the stamp covers.
-/// - `alias` is `up`'s `-Alias`, or `agentspace` for `sync`.
+/// - `alias` is `up`'s `-Alias`, or the host's alias for `sync`.
 /// - `forced` is `sync`'s push: due whatever the stamp says, and not stopped by
 ///   `AGENTSPACE_NESTED`. Unforced, a nested `up` (`ctx.nested`) does not push.
+/// - `host` is the host's name, whose own stamp ([`crate::stamp_path_for`]) is the only one the
+///   push reads and writes, its folder created if missing (architect, 2026-11-20, for v0.07-T02).
 ///
 /// The Bot token is decrypted with DPAPI, sent on the ssh's stdin and nowhere else, and dropped
 /// when the push ends. A panic anywhere in the push, which it is not meant to have, becomes the
 /// "Could not send" warning rather than a failed command.
-pub fn push(ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, forced: bool) {
-    push_to_host(ctx, say, instance_id, alias, forced, None);
-}
-
-/// [`push`] for one host: `host` is `None` for the box, whose stamp is v0.06's, or `Some(host name)`
-/// for another host, whose own stamp ([`crate::stamp_path_for`]) is the only one the push reads and
-/// writes, its folder created if missing (architect, 2026-11-20, for v0.07-T02). It never fails a
-/// command either.
 pub fn push_to_host(
     ctx: &Context,
     say: &dyn Say,
     instance_id: &str,
     alias: &str,
     forced: bool,
-    host: Option<&str>,
+    host: &str,
 ) {
     let lookup: Arc<Lookup> = Arc::new(|name| std::env::var_os(name));
     push_to_host_using(ctx, say, instance_id, alias, forced, host, lookup, &|ssh| {
@@ -401,8 +369,8 @@ pub fn push_to_host(
     });
 }
 
-/// [`push_to_host`] over an injectable look-up of the environment, as [`push_using_with_host`] is to
-/// [`push_using_with`], and with `configure` given the push's [`SystemSsh`] before it is used. It
+/// [`push_to_host`] over an injectable look-up of the environment, as [`push_using_with_host`] is,
+/// and with `configure` given the push's [`SystemSsh`] before it is used. It
 /// never fails a command: a panic anywhere in the push, which it is not meant to have, becomes the
 /// "Could not send" warning, and the returned [`Outcome`] is then `None`. `push_to_host` builds the
 /// process's look-up and calls this, so a test reaches `host` through here.
@@ -413,7 +381,7 @@ pub fn push_to_host_using(
     instance_id: &str,
     alias: &str,
     forced: bool,
-    host: Option<&str>,
+    host: &str,
     lookup: Arc<Lookup>,
     configure: &dyn Fn(SystemSsh) -> SystemSsh,
 ) -> Option<Outcome> {
@@ -426,7 +394,7 @@ pub fn push_to_host_using(
             forced,
             lookup,
             configure,
-            host,
+            Some(host),
         )
     }));
     match pushed {

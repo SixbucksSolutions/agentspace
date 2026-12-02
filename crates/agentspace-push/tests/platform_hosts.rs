@@ -25,7 +25,7 @@ mod win_support;
 use agentspace_operator_api::{
     Bootstrap, CallerFailure, Failure, HostPlatform, PatchMessages, SyncPlan,
 };
-use agentspace_push::{BAD_HOST, Outcome, host_name_is_valid, stamp_path, stamp_path_for};
+use agentspace_push::{BAD_HOST, Outcome, host_name_is_valid, stamp_path_for};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use win_support::*;
@@ -151,16 +151,9 @@ impl HostPlatform for StandInWindows {
 fn push_to(rig: &Rig, say: &FakeSay, host: &str, standin: &StandInWindows) -> Outcome {
     rig.answer_zone(zone_of(host));
     if host.ends_with(".windows-amd64") {
-        rig.push_on_platform(
-            say,
-            DEFAULT_ALIAS,
-            false,
-            Some(host),
-            standin,
-            Some(WINDOWS_ID),
-        )
+        rig.push_on_platform(say, DEFAULT_ALIAS, false, host, standin, Some(WINDOWS_ID))
     } else {
-        rig.push_to_host(say, DEFAULT_ALIAS, false, Some(host))
+        rig.push_to_host(say, DEFAULT_ALIAS, false, host)
             .expect("The push did not panic")
     }
 }
@@ -176,7 +169,7 @@ fn zone_of(host: &str) -> &'static str {
 }
 
 fn stamp_of(rig: &Rig, host: &str) -> PathBuf {
-    stamp_path_for(&rig.context(), Some(host))
+    stamp_path_for(&rig.context(), host)
 }
 
 fn stamp_bytes_of(rig: &Rig, host: &str) -> Option<Vec<u8>> {
@@ -187,9 +180,9 @@ fn stamp_bytes_of(rig: &Rig, host: &str) -> Option<Vec<u8>> {
 // The stamp's path, per host (state.md, A host's push stamp).
 // ---------------------------------------------------------------------------------------------
 
-/// `hosts\<host name>\localswim-pushed.json`: the box's stays v0.06's, a `linux/arm64` host's is
-/// `hosts\<project>\`, and any other platform's folder carries the platform. Four hosts of one
-/// project and the box have five different stamps.
+/// `hosts\<host name>\localswim-pushed.json`: a `linux/arm64` host's is `hosts\<project>\`,
+/// swimcoach's included, and any other platform's folder carries the platform. Three hosts of one
+/// project and swimcoach's have four different stamps, none of them v0.06's root stamp (D128).
 #[test]
 fn a_hosts_stamp_is_in_the_folder_named_for_its_project_and_platform() {
     let ctx = agentspace_push::Context {
@@ -202,31 +195,32 @@ fn a_hosts_stamp_is_in_the_folder_named_for_its_project_and_platform() {
         .join(".agentspace")
         .join("hosts");
     let file = "localswim-pushed.json";
+    let root = PathBuf::from("throwaway-home")
+        .join(".agentspace")
+        .join(file);
     assert_eq!(
-        stamp_path(&ctx),
-        PathBuf::from("throwaway-home")
-            .join(".agentspace")
-            .join(file)
+        stamp_path_for(&ctx, PUSH_HOST),
+        hosts.join("swimcoach").join(file)
     );
-    assert_eq!(stamp_path_for(&ctx, None), stamp_path(&ctx));
     assert_eq!(
-        stamp_path_for(&ctx, Some(ARM_HOST)),
+        stamp_path_for(&ctx, ARM_HOST),
         hosts.join("alpha").join(file)
     );
     assert_eq!(
-        stamp_path_for(&ctx, Some(WIN_HOST)),
+        stamp_path_for(&ctx, WIN_HOST),
         hosts.join("alpha.windows-amd64").join(file)
     );
     assert_eq!(
-        stamp_path_for(&ctx, Some(AMD_HOST)),
+        stamp_path_for(&ctx, AMD_HOST),
         hosts.join("alpha.linux-amd64").join(file)
     );
     let mut all = vec![
-        stamp_path(&ctx),
-        stamp_path_for(&ctx, Some(ARM_HOST)),
-        stamp_path_for(&ctx, Some(WIN_HOST)),
-        stamp_path_for(&ctx, Some(AMD_HOST)),
+        stamp_path_for(&ctx, PUSH_HOST),
+        stamp_path_for(&ctx, ARM_HOST),
+        stamp_path_for(&ctx, WIN_HOST),
+        stamp_path_for(&ctx, AMD_HOST),
     ];
+    assert!(!all.contains(&root), "A host's stamp is v0.06's root stamp");
     all.sort();
     all.dedup();
     assert_eq!(all.len(), 4, "Every host has a stamp of its own");
@@ -280,7 +274,7 @@ fn a_host_name_is_a_project_and_for_other_platforms_the_exact_name_part() {
 // ---------------------------------------------------------------------------------------------
 
 /// Two hosts of one project on two platforms keep two stamps: a push to each writes its own file
-/// and no other, over its own zone, and the box's stamp is never written.
+/// and no other, over its own zone, and swimcoach's stamp is never written.
 #[test]
 fn a_push_writes_its_own_hosts_stamp_alone() {
     let standin = StandInWindows::default();
@@ -305,7 +299,7 @@ fn a_push_writes_its_own_hosts_stamp_alone() {
         }
         assert!(
             rig.stamp_bytes().is_none(),
-            "{host}: the box's stamp was written"
+            "{host}: swimcoach's stamp was written"
         );
         let folder = stamp_of(&rig, host).parent().unwrap().to_path_buf();
         let names: Vec<String> = std::fs::read_dir(folder)
@@ -326,7 +320,7 @@ fn another_hosts_matching_stamp_never_stops_a_push() {
     let hosts = [ARM_HOST, AMD_HOST, WIN_HOST];
     for host in hosts {
         let rig = Rig::new();
-        // Every other host of the project, and the box, hold a stamp that matches their own zone.
+        // Every other host of the project, and swimcoach's, hold a stamp that matches their own zone.
         rig.write_stamp_for(DEFAULT_ZONE);
         for other in hosts {
             if other == host {
@@ -363,7 +357,7 @@ fn another_hosts_matching_stamp_never_stops_a_push() {
         );
         assert!(
             rig.stamp_matches(DEFAULT_ZONE),
-            "{host}: the box's stamp changed"
+            "{host}: swimcoach's stamp changed"
         );
 
         // Its own stamp, now written, makes the next push not due.
@@ -385,24 +379,27 @@ fn another_hosts_matching_stamp_never_stops_a_push() {
     }
 }
 
-/// The box's stamp and a host's are separate: a push for the box never reads a Windows host's
-/// matching stamp, and leaves it alone.
+/// One host's stamp and another's are separate: a push for swimcoach's host never reads a Windows
+/// host's matching stamp, and leaves it alone.
 #[test]
-fn a_push_for_the_box_never_reads_or_writes_a_windows_hosts_stamp() {
+fn a_push_for_swimcoach_never_reads_or_writes_a_windows_hosts_stamp() {
     let standin = StandInWindows::default();
     let rig = Rig::new();
     let win = FakeSay::person();
     assert_eq!(push_to(&rig, &win, WIN_HOST, &standin), Outcome::Pushed);
     let before = stamp_bytes_of(&rig, WIN_HOST).expect("The Windows host's stamp");
-    let boxs = FakeSay::person();
+    let swim = FakeSay::person();
     rig.answer_zone(DEFAULT_ZONE);
-    rig.push(&boxs, DEFAULT_ALIAS, false);
+    rig.push(&swim, DEFAULT_ALIAS, false);
     assert_eq!(
         rig.calls(),
         2,
-        "The Windows host's stamp stopped the box's push"
+        "The Windows host's stamp stopped swimcoach's push"
     );
-    assert!(rig.stamp_matches(DEFAULT_ZONE), "The box's stamp is wrong");
+    assert!(
+        rig.stamp_matches(DEFAULT_ZONE),
+        "swimcoach's stamp is wrong"
+    );
     assert_eq!(stamp_bytes_of(&rig, WIN_HOST), Some(before));
 }
 
@@ -420,13 +417,13 @@ fn a_name_that_names_no_host_is_refused_and_writes_nothing() {
     ] {
         let rig = Rig::new();
         let say = FakeSay::person();
-        let outcome = rig.push_to_host(&say, DEFAULT_ALIAS, false, Some(bad));
+        let outcome = rig.push_to_host(&say, DEFAULT_ALIAS, false, bad);
         assert_eq!(outcome, Some(Outcome::BadAlias), "{bad}");
         assert_eq!(rig.calls(), 0, "{bad}: a push was sent");
         assert_warnings(&say, &[BAD_HOST], bad);
         assert!(
             rig.stamp_bytes().is_none(),
-            "{bad}: the box's stamp was written"
+            "{bad}: swimcoach's stamp was written"
         );
         assert!(
             !rig.agentspace_dir().join("hosts").exists(),
@@ -448,7 +445,7 @@ fn a_linux_host_is_sent_todays_remote_command_for_the_iana_zone() {
         let rig = Rig::new();
         let say = FakeSay::person();
         assert_eq!(
-            rig.push_to_host(&say, DEFAULT_ALIAS, false, Some(host)),
+            rig.push_to_host(&say, DEFAULT_ALIAS, false, host),
             Some(Outcome::Pushed),
             "{host}: {:?}",
             say.warnings()
@@ -543,7 +540,7 @@ fn no_windows_zone_id_is_the_empty_zone_which_is_not_sent() {
     let standin = StandInWindows::default();
     rig.answer_zone("");
     let say = FakeSay::person();
-    let outcome = rig.push_on_platform(&say, DEFAULT_ALIAS, false, Some(WIN_HOST), &standin, None);
+    let outcome = rig.push_on_platform(&say, DEFAULT_ALIAS, false, WIN_HOST, &standin, None);
     assert_eq!(outcome, Outcome::Pushed, "{:?}", say.warnings());
     assert_warnings(&say, &[NO_ZONE], "A push with no Windows zone");
     assert_eq!(*standin.script_asked.lock().unwrap(), vec![String::new()]);
@@ -612,7 +609,7 @@ fn a_remote_half_that_cannot_be_built_is_a_push_not_sent_and_no_stamp() {
         &say,
         DEFAULT_ALIAS,
         false,
-        Some(WIN_HOST),
+        WIN_HOST,
         &standin,
         Some(WINDOWS_ID),
     );

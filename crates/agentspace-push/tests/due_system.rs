@@ -13,8 +13,8 @@
 
 mod impl_support;
 
-use agentspace_push::{Outcome, push_to_host_using, push_using_with, stamp_path_for};
-use impl_support::{ALIAS, CONTENT, INSTANCE, Lines, Sandbox};
+use agentspace_push::{Outcome, push_to_host_using, push_using_with_host, stamp_path_for};
+use impl_support::{ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
@@ -51,7 +51,7 @@ fn put_stamp(sb: &Sandbox, bytes: &[u8]) {
 
 fn push(sb: &Sandbox, forced: bool) -> (Outcome, Lines) {
     let say = Lines::default();
-    let outcome = push_using_with(
+    let outcome = push_using_with_host(
         &sb.context(),
         &say,
         INSTANCE,
@@ -59,6 +59,7 @@ fn push(sb: &Sandbox, forced: bool) -> (Outcome, Lines) {
         forced,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
+        Some(PUSH_HOST),
     );
     (outcome, say)
 }
@@ -176,7 +177,7 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
     assert_due(&sb, "the first push");
 
     let say = Lines::default();
-    let outcome = push_using_with(
+    let outcome = push_using_with_host(
         &sb.context(),
         &say,
         OTHER_INSTANCE,
@@ -184,12 +185,13 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
         false,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
+        Some(PUSH_HOST),
     );
     assert_eq!(outcome, Outcome::Pushed, "Another instance is due");
     assert_eq!(sb.calls(), 2);
 
     sb.mode("ok:Asia/Kolkata");
-    let outcome = push_using_with(
+    let outcome = push_using_with_host(
         &sb.context(),
         &Lines::default(),
         OTHER_INSTANCE,
@@ -197,6 +199,7 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
         false,
         sb.lookup(Some("Asia/Kolkata")),
         &|ssh| ssh.with_command_setup(sb.setup()),
+        Some(PUSH_HOST),
     );
     assert_eq!(outcome, Outcome::Pushed, "Another zone is due");
     assert_eq!(sb.calls(), 3);
@@ -206,10 +209,10 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
 fn a_hosts_push_reads_its_own_stamp_and_a_start_of_it_adds_nothing() {
     let sb = rig();
     let ctx = sb.context();
-    let host_stamp: PathBuf = stamp_path_for(&ctx, Some("orchard"));
+    let host_stamp: PathBuf = stamp_path_for(&ctx, "orchard");
     std::fs::create_dir_all(host_stamp.parent().unwrap()).unwrap();
     std::fs::write(&host_stamp, stamp_bytes(INSTANCE, NEW_YORK)).unwrap();
-    // The box's stamp is absent, so it would be due if it were consulted.
+    // swimcoach's stamp is absent, so it would be due if it were consulted.
     let say = Lines::default();
     let outcome = push_to_host_using(
         &ctx,
@@ -217,7 +220,7 @@ fn a_hosts_push_reads_its_own_stamp_and_a_start_of_it_adds_nothing() {
         INSTANCE,
         "agentspace-host.orchard",
         false,
-        Some("orchard"),
+        "orchard",
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
     );

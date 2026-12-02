@@ -678,7 +678,12 @@ fn the_stamp_file_alone_is_written_and_no_temporary_file_is_left() {
             n.sort();
             n
         },
-        vec![".agentspace/", ".agentspace/localswim-pushed.json"],
+        vec![
+            ".agentspace/",
+            ".agentspace/hosts/",
+            ".agentspace/hosts/swimcoach/",
+            ".agentspace/hosts/swimcoach/localswim-pushed.json"
+        ],
         "{names:?}"
     );
 }

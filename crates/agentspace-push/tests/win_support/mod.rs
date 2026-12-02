@@ -40,6 +40,10 @@ use windows_sys::Win32::System::Threading::{
 // The fixed texts of operator.md (The token push)
 // ---------------------------------------------------------------------------------------------
 
+/// The host the rig's plain push is to: swimcoach's ordinary host, whose stamp is its own folder's
+/// (D128).
+pub const PUSH_HOST: &str = "swimcoach";
+
 pub const SENDING: &str = "Sending the localswim Bot token to the instance...";
 pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the box this session.";
 pub const NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the box this session.";
@@ -526,12 +530,13 @@ impl Rig {
         }
     }
 
-    /// Runs the push for the box and gives how long it took.
+    /// Runs the push for [`PUSH_HOST`] and gives how long it took.
     pub fn push(&self, say: &FakeSay, alias: &str, forced: bool) -> Duration {
-        self.push_for(say, alias, forced, None)
+        self.push_for(say, alias, forced, Some(PUSH_HOST))
     }
 
-    /// Runs the push for `host` (`None` is the box) and gives how long it took. The push's look-up
+    /// Runs the push for `host` (`None` names no host, which the push refuses, D128) and gives how
+    /// long it took. The push's look-up
     /// of the environment answers from this rig's variables, and the stand-in is started with
     /// them and in the rig's working folder, so the test process's environment is never read or
     /// changed.
@@ -558,14 +563,14 @@ impl Rig {
         started.elapsed()
     }
 
-    /// Runs the push through `push_to_host_using`, the entry `push_to_host` calls, for `host`
-    /// (`None` is the box), and gives what it returned: `None` when the push panicked.
+    /// Runs the push through `push_to_host_using`, the entry `push_to_host` calls, for `host`, and
+    /// gives what it returned: `None` when the push panicked.
     pub fn push_to_host(
         &self,
         say: &FakeSay,
         alias: &str,
         forced: bool,
-        host: Option<&str>,
+        host: &str,
     ) -> Option<agentspace_push::Outcome> {
         let ctx = self.context();
         let (lookup, setup) = self.lookup_and_setup();
@@ -590,7 +595,7 @@ impl Rig {
         say: &FakeSay,
         alias: &str,
         forced: bool,
-        host: Option<&str>,
+        host: &str,
         platform: &dyn agentspace_operator_api::HostPlatform,
         windows_zone: Option<&str>,
     ) -> agentspace_push::Outcome {
@@ -668,8 +673,12 @@ impl Rig {
         self.home.join(".agentspace")
     }
 
+    /// [`PUSH_HOST`]'s stamp, in its own folder (D128: no push has v0.06's root stamp).
     pub fn stamp_path(&self) -> PathBuf {
-        self.agentspace_dir().join("localswim-pushed.json")
+        self.agentspace_dir()
+            .join("hosts")
+            .join(PUSH_HOST)
+            .join("localswim-pushed.json")
     }
 
     pub fn stamp_bytes(&self) -> Option<Vec<u8>> {
@@ -692,7 +701,7 @@ impl Rig {
 
     /// Writes a stamp file for `zone`, as the push would have left it.
     pub fn write_stamp_for(&self, zone: &str) {
-        fs::create_dir_all(self.agentspace_dir()).expect("the state folder");
+        fs::create_dir_all(self.stamp_path().parent().unwrap()).expect("the host's folder");
         fs::write(self.stamp_path(), self.expected_stamp_file(zone)).expect("the stamp");
     }
 

@@ -111,6 +111,11 @@ pub fn known_hosts_text(home_full: &str) -> String {
     path_text(&format!("{trimmed}\\.agentspace\\known_hosts"))
 }
 
+/// The refusal of a lease alias whose `known_hosts` path is empty or only white space: every lease
+/// alias names agentspace's `known_hosts` (docs/state.md, "A lease alias for a host"; D128).
+pub const KNOWN_HOSTS_MISSING: &str =
+    "the alias file names no known_hosts path, and every lease alias MUST name agentspace's";
+
 /// The values of one alias file. `key_path`, `cert_path` and `known_hosts` are as
 /// `lease_file_text` gives a path, already in the file's form. `proxy_command` is the raw command,
 /// which `alias_file_bytes` escapes.
@@ -215,6 +220,11 @@ pub fn alias_file_bytes(f: &AliasFile) -> Result<Vec<u8>, AliasError> {
     }
     if has_line_break(f.known_hosts) {
         return Err(err("a path in the alias file holds a line break"));
+    }
+    // Every lease alias names agentspace's `known_hosts`, so a missing path is refused, never
+    // written as an empty `UserKnownHostsFile` (D128, which ends the box's alias without one).
+    if f.known_hosts.trim().is_empty() {
+        return Err(err(KNOWN_HOSTS_MISSING));
     }
     if !is_valid_alias(f.alias) {
         return Err(err("the host alias is not a valid name"));
@@ -527,6 +537,19 @@ mod tests {
             "\n  HostKeyAlias agentspace-host.proj\n  UserKnownHostsFile \"C:/h/known_hosts\"\n  StrictHostKeyChecking yes\n"
         ));
         assert_eq!(other.lines().count(), 14);
+    }
+
+    /// D128: a lease alias with no `known_hosts` path, which only the box's had, is refused with
+    /// its own message, and nothing is made.
+    #[test]
+    fn a_lease_alias_with_no_known_hosts_path_is_refused_with_its_message() {
+        for missing in ["", "   "] {
+            assert_eq!(
+                alias_file_bytes(&lease("agentspace-host.p", missing)),
+                Err(err(KNOWN_HOSTS_MISSING)),
+                "{missing:?}"
+            );
+        }
     }
 
     #[test]

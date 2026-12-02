@@ -22,9 +22,9 @@ mod impl_support;
 use agentspace_operator_api::{CallerLine, Mode};
 use agentspace_push::{
     Context, Outcome, Say, SshResult, SshRun, SshStderr, StderrSink, SystemSsh, push_to_host_using,
-    push_using_with, ssh_args,
+    push_using_with_host, ssh_args,
 };
-use impl_support::{ALIAS, CONTENT, INSTANCE, Lines, Sandbox, remote_command};
+use impl_support::{ALIAS, CONTENT, INSTANCE, Lines, PUSH_HOST, Sandbox, remote_command};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs;
@@ -383,7 +383,7 @@ fn a_whole_push_in_caller_mode_shows_a_failed_pushs_ssh_lines_and_its_own_warnin
     );
     let (buf, sink) = sink();
     let say = Lines::default();
-    let outcome = push_using_with(
+    let outcome = push_using_with_host(
         &sb.context(),
         &say,
         INSTANCE,
@@ -397,6 +397,7 @@ fn a_whole_push_in_caller_mode_shows_a_failed_pushs_ssh_lines_and_its_own_warnin
                     diagnostic: false,
                 })
         },
+        Some(PUSH_HOST),
     );
     assert_eq!(outcome, Outcome::NotConfirmed);
     assert_eq!(taken(&buf), b"ssh: connect failed\r\nssh: second\r\n");
@@ -468,7 +469,7 @@ fn child_entry() {
         INSTANCE,
         ALIAS,
         false,
-        None,
+        PUSH_HOST,
         lookup,
         &|ssh| {
             let ssh = ssh.with_command_setup({

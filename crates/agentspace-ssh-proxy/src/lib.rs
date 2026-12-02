@@ -266,16 +266,9 @@ fn up(
         let push_host = push_host_name(host);
         // The push never fails a command; a panic in it is the "Could not send" warning, which
         // `push_to_host_using` says itself.
-        let _ = push_to_host_using(
-            ctx,
-            say,
-            &id,
-            alias,
-            false,
-            Some(&push_host),
-            lookup,
-            &|ssh| ssh.with_stderr(push_stderr.clone()),
-        );
+        let _ = push_to_host_using(ctx, say, &id, alias, false, &push_host, lookup, &|ssh| {
+            ssh.with_stderr(push_stderr.clone())
+        });
     }
     Ok(id)
 }

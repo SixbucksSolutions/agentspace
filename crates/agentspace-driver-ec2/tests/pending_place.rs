@@ -1,6 +1,6 @@
 //! Place through the project's host: ready, not listed, pending and the provisioning run's start
 //! (docs/driver.md, Where it places a lease and Starting a provisioning run; docs/state.md, The
-//! host registry, The project list and A lease alias for a host that is not the box; E0.07-T03-S01,
+//! host registry, The project list and A lease alias for a host; E0.07-T03-S01,
 //! #0150).
 //!
 //! RFC 2119 keywords in these comments, and the capitals are load-bearing. Every start goes

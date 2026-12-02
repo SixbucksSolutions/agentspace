@@ -116,7 +116,7 @@ fn a_stamp_that_cannot_be_read_makes_the_push_due() {
         b"\xFF\xFE{\x00}\x00",
     ] {
         let rig = Rig::new();
-        std::fs::create_dir_all(rig.agentspace_dir()).unwrap();
+        std::fs::create_dir_all(rig.stamp_path().parent().unwrap()).unwrap();
         std::fs::write(rig.stamp_path(), junk).unwrap();
         let say = rig.up();
         assert_eq!(
@@ -135,7 +135,7 @@ fn a_stamp_that_cannot_be_read_makes_the_push_due() {
 #[test]
 fn a_stamp_with_a_byte_order_mark_and_whitespace_is_read_as_current() {
     let rig = Rig::new();
-    std::fs::create_dir_all(rig.agentspace_dir()).unwrap();
+    std::fs::create_dir_all(rig.stamp_path().parent().unwrap()).unwrap();
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend(
         format!(
@@ -157,7 +157,7 @@ fn a_stamp_with_a_byte_order_mark_and_whitespace_is_read_as_current() {
 #[test]
 fn the_stamp_that_the_prototype_wrote_is_never_read_or_removed() {
     let rig = Rig::new();
-    std::fs::create_dir_all(rig.agentspace_dir()).unwrap();
+    std::fs::create_dir_all(rig.stamp_path().parent().unwrap()).unwrap();
     let old = rig.agentspace_dir().join("localswim-pushed.sha256");
     std::fs::write(&old, rig.expected_stamp(DEFAULT_ZONE)).unwrap();
     rig.up();

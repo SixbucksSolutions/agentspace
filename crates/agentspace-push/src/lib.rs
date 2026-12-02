@@ -16,15 +16,15 @@
 //!
 //! # The public API
 //!
-//! - [`push`]: one push as the operator runs it, never failing a command. [`push_using`] is the
-//!   same over an injectable look-up of the environment, and returns its [`Outcome`].
-//! - [`push_with`]: one push, start to end, never failing; returns its [`Outcome`].
-//! - For a host other than the box (v0.07): [`push_to_host`], [`push_to_host_using`],
-//!   [`push_using_with_host`] and [`push_with_host`] are the push's entry points over a
-//!   `host: Option<&str>`, `None` for the box and `Some(host name)` for another host, which keeps
-//!   its own stamp ([`stamp_path_for`]). From v0.12 the host name is its folder's name,
-//!   `<project>` on `linux/arm64` and `<project>.<os>-<arch>` on any other platform (D91), and a
-//!   name that is not [`host_name_is_valid`] is refused.
+//! - Every push is to one host, named by its host name, which keeps its own stamp
+//!   ([`stamp_path_for`]): [`push_to_host`], [`push_to_host_using`], [`push_using_with_host`],
+//!   [`push_with_host`] and [`push_with_host_zone`] never fail a command and return their
+//!   [`Outcome`] where a test needs it. The host name is its folder's name, `<project>` on
+//!   `linux/arm64` and `<project>.<os>-<arch>` on any other platform (D91), and a name that is not
+//!   [`host_name_is_valid`] is refused. **There is no push without a host** (D128): v0.06's root
+//!   stamp, `%USERPROFILE%\.agentspace\localswim-pushed.json`, is no host's, and nothing reads or
+//!   writes it. [`push_using_with_host`] alone still takes `Option<&str>`, for a caller that passes
+//!   `Some(host name)`; `None` names no host and is refused as a host name that is not valid is.
 //! - A host's platform (v0.12, D91, D101): [`parse_host_name`] and [`host_platform`] read it from
 //!   the host's name, and the push takes the platform's rows from
 //!   `agentspace_platforms::for_platform` alone. [`push_with_host_zone`] adds the laptop's Windows
@@ -43,7 +43,7 @@
 //!   board read; architect, 2026-11-25, for v0.11-T02, pin P1).
 //! - The steps, for a caller that needs one alone: [`receipt_path`], [`parse_receipt`] and
 //!   [`Receipt`]; [`credential_path`], [`parse_credential_blob`] and [`read_token`];
-//!   [`check_zone`], the zone's guard; [`content`]; [`stamp`], [`stamp_path`], [`stamp_path_for`],
+//!   [`check_zone`], the zone's guard; [`content`]; [`stamp`], [`stamp_path_for`],
 //!   [`parse_stamp_file`] and [`stamp_file_bytes`]; [`alias_is_valid`] and [`ssh_args`]. The
 //!   remote half is the host's platform's row of the seam, `remote_command(push_script(zone))`,
 //!   on every platform, both Linux ones included (D101's change at T03's start): this crate keeps
@@ -95,8 +95,8 @@ pub use receipt::{Receipt, parse_receipt};
 pub use relay::{HOST_READY_LINE, SshStderr, StderrFilter, StderrSink};
 pub use stamp::{content, parse_stamp_file, stamp, stamp_file_bytes};
 pub use system::{
-    DpapiUnprotect, Lookup, SSH_LIMIT, STDOUT_WAIT, SystemFiles, SystemSsh, push, push_to_host,
-    push_to_host_using, push_using, push_using_with, push_using_with_host,
+    DpapiUnprotect, Lookup, SSH_LIMIT, STDOUT_WAIT, SystemFiles, SystemSsh, push_to_host,
+    push_to_host_using, push_using_with_host,
 };
 pub use zeroize::Zeroizing;
 pub use zone::check_zone;
@@ -427,37 +427,26 @@ pub fn credential_path(credential_directory: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-/// The stamp file's path, `%USERPROFILE%\.agentspace\localswim-pushed.json`, which
-/// `AGENTSPACE_STATE_DIR` does not move.
-pub fn stamp_path(ctx: &Context) -> PathBuf {
-    stamp_path_for(ctx, None)
-}
-
-/// The stamp file's path for one host (docs/state.md, The push stamp; A host's push stamp; architect,
-/// 2026-11-20, for v0.07-T02). `None` is the box, whose stamp is v0.06's,
-/// `%USERPROFILE%\.agentspace\localswim-pushed.json`. `Some(host name)` is that host's,
-/// `%USERPROFILE%\.agentspace\hosts\<host name>\localswim-pushed.json`, the host name being its
-/// folder's name: `<project>` on `linux/arm64`, and `<project>.<os>-<arch>` on every other platform
-/// (D91; operator.md, A host's platform and its names). `AGENTSPACE_STATE_DIR` moves neither. A push
-/// for a host MUST read and write its own stamp alone, never the box's nor another platform's.
+/// The stamp file's path for one host (docs/state.md, A host's push stamp; architect, 2026-11-20,
+/// for v0.07-T02): `%USERPROFILE%\.agentspace\hosts\<host name>\localswim-pushed.json`, the host
+/// name being its folder's name: `<project>` on `linux/arm64`, and `<project>.<os>-<arch>` on every
+/// other platform (D91; operator.md, A host's platform and its names). `AGENTSPACE_STATE_DIR` does
+/// not move it. A push for a host MUST read and write its own stamp alone, never another host's nor
+/// another platform's, and no push reads or writes v0.06's root stamp (D128).
 ///
 /// **The caller MUST pass a valid host name** ([`host_name_is_valid`]): this function does no
-/// check, and a name such as `..` or the empty string resolves to the box's stamp or into `hosts\`
-/// itself. The push entry points that take a host ([`push_with_host`] and the ones built on it)
-/// refuse any other name before they call it.
-pub fn stamp_path_for(ctx: &Context, host: Option<&str>) -> PathBuf {
-    let agentspace = ctx.home.join(".agentspace");
-    match host {
-        None => agentspace.join("localswim-pushed.json"),
-        Some(name) => agentspace
-            .join("hosts")
-            .join(name)
-            .join("localswim-pushed.json"),
-    }
+/// check, and a name such as `..` or the empty string resolves outside the host's folder or into
+/// `hosts\` itself. The push entry points ([`push_with_host`] and the ones built on it) refuse any
+/// other name before they call it.
+pub fn stamp_path_for(ctx: &Context, host: &str) -> PathBuf {
+    ctx.home
+        .join(".agentspace")
+        .join("hosts")
+        .join(host)
+        .join("localswim-pushed.json")
 }
 
-/// The platform every host had before v0.12, the box's, and the one a host name without a `.`
-/// names (D91).
+/// The platform every host had before v0.12, and the one a host name without a `.` names (D91).
 pub const LINUX_ARM64: &str = "linux/arm64";
 
 /// Whether `project` is the host registry's normalized form, `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`
@@ -509,13 +498,10 @@ pub fn host_name_is_valid(name: &str) -> bool {
     parse_host_name(name).is_some()
 }
 
-/// The normalized platform of the host a push names: `linux/arm64` for the box (`None`), and the
-/// platform a valid host name names otherwise; `None` for a name that is not valid.
-pub fn host_platform(host: Option<&str>) -> Option<&'static str> {
-    match host {
-        None => Some(LINUX_ARM64),
-        Some(name) => parse_host_name(name).map(|(_, platform)| platform),
-    }
+/// The normalized platform of the host a push names: the platform a valid host name names, or
+/// `None` for a name that is not valid.
+pub fn host_platform(host: &str) -> Option<&'static str> {
+    parse_host_name(host).map(|(_, platform)| platform)
 }
 
 /// Whether a host of `platform` is given the laptop's Windows zone ID (operator.md, The token push
@@ -557,29 +543,17 @@ fn is_due(files: &dyn Files, path: &Path, stamp: &str, forced: bool) -> bool {
     }
 }
 
-/// One push (operator.md, The token push). It never fails: every outcome is a warning through
-/// `say`, or nothing.
+/// One push to one host (operator.md, The token push). It never fails: every outcome is a warning
+/// through `say`, or nothing.
 ///
 /// - `instance_id` is the instance's ID, which the stamp covers.
-/// - `alias` is `up`'s `-Alias`, or `agentspace` for `sync`.
+/// - `alias` is `up`'s `-Alias`, or the host's alias for `sync`.
 /// - `forced` is `sync`'s push: due whatever the stamp says, and not stopped by
 ///   `AGENTSPACE_NESTED`. Unforced, a nested `up` (`ctx.nested`) does not push.
-pub fn push_with(
-    ctx: &Context,
-    say: &dyn Say,
-    instance_id: &str,
-    alias: &str,
-    forced: bool,
-    seams: &Seams,
-) -> Outcome {
-    push_with_host(ctx, say, instance_id, alias, forced, seams, None)
-}
-
-/// [`push_with`] for one host: `host` is `None` for the box, whose stamp is v0.06's, or
-/// `Some(host name)` for another host ([`parse_host_name`]), whose own stamp ([`stamp_path_for`])
-/// is the only one the push reads and writes, its folder created if missing (architect,
-/// 2026-11-20, for v0.07-T02). A `host` that is not [`host_name_is_valid`] is refused first: the
-/// [`BAD_HOST`] warning, [`Outcome::BadAlias`], and nothing read or written.
+/// - `host` is the host's name ([`parse_host_name`]), whose own stamp ([`stamp_path_for`]) is the
+///   only one the push reads and writes, its folder created if missing (architect, 2026-11-20, for
+///   v0.07-T02). A `host` that is not [`host_name_is_valid`] is refused first: the
+///   [`BAD_HOST`] warning, [`Outcome::BadAlias`], and nothing read or written.
 ///
 /// The host's platform comes from its name ([`host_platform`]), and its rows from
 /// `agentspace_platforms::for_platform` alone (D101). **A host not on Linux is given the laptop's
@@ -593,7 +567,7 @@ pub fn push_with_host(
     alias: &str,
     forced: bool,
     seams: &Seams,
-    host: Option<&str>,
+    host: &str,
 ) -> Outcome {
     push_with_host_zone(ctx, say, instance_id, alias, forced, seams, host, &|| None)
 }
@@ -610,7 +584,7 @@ pub fn push_with_host_zone(
     alias: &str,
     forced: bool,
     seams: &Seams,
-    host: Option<&str>,
+    host: &str,
     windows_zone: &dyn Fn() -> Option<String>,
 ) -> Outcome {
     if ctx.nested && !forced {
@@ -658,7 +632,7 @@ pub fn push_on(
     alias: &str,
     forced: bool,
     seams: &Seams,
-    host: Option<&str>,
+    host: &str,
     platform: &dyn HostPlatform,
     windows_zone: &dyn Fn() -> Option<String>,
 ) -> Outcome {
@@ -673,8 +647,8 @@ pub fn push_on(
         return Outcome::Nested;
     }
     // A host whose name is not a host name is refused before anything is read or written: its name
-    // would otherwise reach a folder name (`..` is the box's stamp, the empty name is `hosts\`
-    // itself). So is a platform that is not the one the name names, whose rows would push to the
+    // would otherwise reach a folder name (`..` is outside the host's folder, the empty name is
+    // `hosts\` itself). So is a platform that is not the one the name names, whose rows would push to the
     // wrong kind of host under that host's stamp.
     if host_platform(host) != Some(platform.platform()) {
         return warn(BAD_HOST, Outcome::BadAlias);
