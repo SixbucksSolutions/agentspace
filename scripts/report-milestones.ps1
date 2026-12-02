@@ -1,4 +1,4 @@
-#Requires -Version 7
+#Requires -Version 7.5
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Reports agentspace's milestones to Terry's swimcoach, following
@@ -19,20 +19,31 @@
 # before the board is read, so a pass with no board still writes it. A copy that cannot be written
 # is said on this script's output and MUST NOT stop the reporter. -DryRun writes no copy, as it
 # saves no state.
+#
+# The test seams (D134, pin P9), for scripts\test-report-milestones.ps1. Each, when unset or empty,
+# keeps the value below:
+#   AGENTSPACE_REPORTER_CONFIG     The milestones.json to read, in place of scripts\milestones.json.
+#   AGENTSPACE_REPORTER_LOCALSWIM  The localswim program to run. While it is set, the board
+#                                  watcher's env.ps1 MUST NOT be loaded and no credential is set.
+#   AGENTSPACE_REPORTER_SWIMCOACH  The swimcoach program to run.
 param([switch]$Watch, [switch]$DryRun)
 
 $ErrorActionPreference = 'Stop'
 $Board = 'c74ddc68-9c3a-4434-8435-563c596d3229'
-$Localswim = 'C:\Projects\localswim\localswim.exe'
-$Swimcoach = 'C:\Projects\swimcoach\bin\swimcoach.cmd'
-$Config = Join-Path $PSScriptRoot 'milestones.json'
+$LocalswimSeam = -not [string]::IsNullOrEmpty($env:AGENTSPACE_REPORTER_LOCALSWIM)
+$Localswim = if ($LocalswimSeam) { $env:AGENTSPACE_REPORTER_LOCALSWIM } else { 'C:\Projects\localswim\localswim.exe' }
+$Swimcoach = if ([string]::IsNullOrEmpty($env:AGENTSPACE_REPORTER_SWIMCOACH)) { 'C:\Projects\swimcoach\bin\swimcoach.cmd' } else { $env:AGENTSPACE_REPORTER_SWIMCOACH }
+$Config = if ([string]::IsNullOrEmpty($env:AGENTSPACE_REPORTER_CONFIG)) { Join-Path $PSScriptRoot 'milestones.json' } else { $env:AGENTSPACE_REPORTER_CONFIG }
 
 function Get-Cards {
-  . C:\Projects\claude-localswim-watcher\lib\env.ps1
-  Set-LocalswimEnv
+  # Terry's board credential is set only for the real localswim, never for a stand-in (P9).
+  if (-not $LocalswimSeam) {
+    . C:\Projects\claude-localswim-watcher\lib\env.ps1
+    Set-LocalswimEnv
+  }
   try { $b = & $Localswim board get --view lanes $Board 2>$null | ConvertFrom-Json -Depth 20 }
   catch { $b = $null }
-  finally { Clear-LocalswimEnv }
+  finally { if (-not $LocalswimSeam) { Clear-LocalswimEnv } }
   # The board can be unreachable for a moment, such as just after the laptop starts. A pass with no
   # board MUST NOT end a watching reporter: it reports nothing and tries again at the next poll.
   if (-not $b -or -not $b.lanes) { throw [System.IO.IOException]::new('the board could not be read') }
@@ -80,10 +91,26 @@ function Send-Report($report) {
 # - its active hours, and when they were last counted. The clock runs only while at least one of
 #   the milestone's cards is In Progress (Terry, 2026-11-17); a card waiting on Terry sits in
 #   Needs Terry, which pauses it. Each poll adds at most 2 minutes, so time this script was not
-#   running is never counted.
-$StateFile = Join-Path $env:USERPROFILE '.agentspace\swimcoach-last.json'
+#   running is never counted;
+# - the start its active hours count from, as milestones.json's text (#0326; D134, pins P5 to P7).
+#   A pass that reads another start for the milestone MUST set its active hours to 0 and record the
+#   new start, so a turn restarted under the same name never carries the first run's total. An
+#   entry with no recorded start, as every entry before #0326's install, MUST keep its active hours
+#   and record the start the pass reads. Starts MUST be compared as exact text, never as dates.
+# The state file is <state folder>\swimcoach-last.json, the state folder being the keeper's:
+# AGENTSPACE_STATE_DIR when it is set and not empty, else %USERPROFILE%\.agentspace (D134, P8 as the
+# architect changed it for #0326).
+function Get-StateFolder {
+  if (-not [string]::IsNullOrWhiteSpace($env:AGENTSPACE_STATE_DIR)) { return $env:AGENTSPACE_STATE_DIR }
+  if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { return $null }
+  Join-Path $env:USERPROFILE '.agentspace'
+}
+$StateFolder = Get-StateFolder
+if (-not $StateFolder) { throw 'Neither AGENTSPACE_STATE_DIR nor USERPROFILE is set, so there is no state folder.' }
+$StateFile = Join-Path $StateFolder 'swimcoach-last.json'
 $state = @{}
-if (Test-Path $StateFile) { $state = Get-Content $StateFile -Raw | ConvertFrom-Json -AsHashtable }
+# -DateKind String keeps every time as the text it was written as (P7): a DateTime round trip loses the Z.
+if (Test-Path $StateFile) { $state = Get-Content $StateFile -Raw | ConvertFrom-Json -AsHashtable -DateKind String }
 function Save-State {
   New-Item -ItemType Directory -Force (Split-Path $StateFile) | Out-Null
   $state | ConvertTo-Json -Compress | Set-Content -NoNewline $StateFile
@@ -107,10 +134,8 @@ function Get-Time($v) { if ($v -is [DateTime]) { $v.ToUniversalTime() } else { (
 function Write-MilestonesCopy([byte[]]$Bytes) {
   $tmp = $null
   try {
-    $stateDir = if ([string]::IsNullOrWhiteSpace($env:AGENTSPACE_STATE_DIR)) {
-      if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { return 'USERPROFILE is not set, so there is no state folder.' }
-      Join-Path $env:USERPROFILE '.agentspace'
-    } else { $env:AGENTSPACE_STATE_DIR }
+    $stateDir = Get-StateFolder
+    if (-not $stateDir) { return 'USERPROFILE is not set, so there is no state folder.' }
     $folder = [IO.Path]::GetFullPath((Join-Path $stateDir 'milestones'))
     [void][IO.Directory]::CreateDirectory($folder)
     $copy = Join-Path $folder 'agentspace.json'
@@ -149,7 +174,8 @@ while ($true) {
     $why = Write-MilestonesCopy $configBytes
     if ($why) { Write-Output "$(Get-ClockStamp) The milestones copy for the keeper could not be written: $why" }
   }
-  $milestones = ([Text.Encoding]::UTF8.GetString($configBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json).milestones
+  # -DateKind String keeps each start as milestones.json's text (P7).
+  $milestones = ([Text.Encoding]::UTF8.GetString($configBytes).TrimStart([char]0xFEFF) | ConvertFrom-Json -DateKind String).milestones
   try { $cards = @(Get-Cards) }
   catch [System.IO.IOException] {
     $stamp = Get-ClockStamp
@@ -162,6 +188,16 @@ while ($true) {
   foreach ($m in $milestones) {
     $st = $state[$m.name]
     if (-not $st) { $st = @{}; $state[$m.name] = $st }
+    $startText = [string]$m.start
+    if ($null -eq $st.start) {
+      # No recorded start: the total is kept, and the start recorded (P6).
+      $st.start = $startText
+    }
+    elseif (-not [string]::Equals([string]$st.start, $startText, [StringComparison]::Ordinal)) {
+      # Another start: the milestone was restarted, so its total starts again at 0 (P5).
+      $st.active = 0.0
+      $st.start = $startText
+    }
     if ($null -eq $st.active) {
       # First run for this milestone: start from the wall-clock time since it began.
       $st.active = [Math]::Max(([DateTime]::UtcNow - (Get-Time $m.start)).TotalHours, 0)

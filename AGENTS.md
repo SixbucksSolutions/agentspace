@@ -667,8 +667,17 @@ Docs cite its cards as `#0001`.
   architect edits `milestones.json` and pushes it, and the keeper pulls it so the running reporter
   reads it. **The reporter does not survive a laptop restart**, so the keeper MUST check it is
   running at its session's start and start it if not. It counts lanes from the board for each milestone in `scripts/milestones.json`, and keeps its
-  last report times in `%USERPROFILE%\.agentspace\swimcoach-last.json`, so a restart never reports
-  inside the 5-minute limit. `-DryRun` prints what would be sent.
+  last report times in `swimcoach-last.json`, in the state folder the next bullet names, so a
+  restart never reports inside the 5-minute limit. `-DryRun` prints what would be sent.
+  - **From #0326's install, each milestone's state records the `start` its active hours count
+    from** (D134, pins P5 to P7), as `milestones.json`'s exact text: a pass that reads another
+    `start` sets the total to 0, and an entry with no recorded `start` keeps its total. The state
+    file is in the keeper's state folder, `AGENTSPACE_STATE_DIR` when it is set and not empty, else
+    `%USERPROFILE%\.agentspace` (D134, P8 as the architect changed it for #0326;
+    [docs/state.md, Project tooling](docs/state.md#project-tooling)).
+  - **Its test seams (D134, pin P9), `AGENTSPACE_REPORTER_CONFIG`, `AGENTSPACE_REPORTER_LOCALSWIM` and
+    `AGENTSPACE_REPORTER_SWIMCOACH`, MUST NOT be set for the keeper's reporter**: they are for
+    `scripts\test-report-milestones.ps1`, which runs it under a throwaway home with stand-ins.
 - **Milestones:**
   - `MVP` covers every MVP story, across all three epics, and never an epic card (Terry,
     2026-11-17).
