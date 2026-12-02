@@ -1,9 +1,8 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of `down`, `status` and `grow` given -Host, of every command with and without
-# -Host acting on the box, of the host registry as the operator uses it, and of the operator's key,
-# certificate and alias that every command given -Host for a host that is not the box makes
+# Conformance check of `down`, `status` and `grow` given -Host, of the host registry as the operator
+# uses it, and of the operator's key, certificate and alias that every command given -Host makes
 # (docs/operator.md, "Which host a command acts on", "From the command line", "The host registry, as
 # the operator uses it", "How the operator reaches a host", "down", "status", "grow", "Starting the box
 # and waiting for it", "Laptop files"; docs/state.md, "The host registry", "The instance ID", "A host's
@@ -16,14 +15,13 @@
 # written for a host: the key, the certificate, the alias file and the Include line.
 #
 # Cases: -Host picking its host's stack, instance ID and alias for down, status and grow; a record acted
-# on whatever its state; -Host swimcoach the legacy box, whatever case it is given, for every command, and nothing written for
-# the box; a leftover instance-id.json never read; the registry (missing read as the box's record and
-# written with the first change, not valid failing every command with its name, a missing instance ID read
-# from the host's stack and written into its record alone, a registry that cannot be written);
-# hosts.lock held past its 30 seconds, and held while a command whose key exists needs none; the key,
-# the certificate and the alias made by every command given -Host, `status` and `down` after their own
-# work; the Include line that cannot be added, worded the same by `sync -Host` and `status -Host`; and
-# the start-and-wait step for a host that is not the box through `sync -Host`.
+# on whatever its state; a leftover instance-id.json never read; the registry (missing read as no
+# records, so no project has a host; not valid failing every command with its name; swimcoach's record a
+# host like any other (D128); a missing instance ID read from the host's stack and written into its record
+# alone; a registry that cannot be written); hosts.lock held past its 30 seconds, and held while a command
+# whose key exists needs none; the key, the certificate and the alias made by every command given -Host,
+# `status` and `down` after their own work; the Include line that cannot be added, worded the same by
+# `sync -Host` and `status -Host`; and the start-and-wait step for a host through `sync -Host`.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -46,7 +44,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   param($fx)
   $idA = $script:IdA; $idBox = $script:IdBox; $idNew = $script:IdNew
   $stackA = 'agentspace-host-agentspace'
-  # The registry and the answers of a healthy second host: the box and 'agentspace', each with its
+  # The registry and the answers of two healthy hosts: swimcoach and 'agentspace', each with its
   # instance ID, each instance running and launched long ago.
   $setupTwo = {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
@@ -149,87 +147,6 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA)
   }
 
-  # ============ -Host swimcoach is the legacy box, whatever case it is given (D128) ============
-  $b = 'operator.md#from-the-command-line'
-  # Runs a command as -Host swimcoach and -Host Swimcoach, over a registry that holds the legacy record
-  # of the box (stack agentbox, which only a registry written before v1.0-T04 holds), and compares: the
-  # exit code, the streams, every AWS CLI, ssh and scp call (the operator's folder's name apart), the
-  # host registry; then checks the box's own instance and stack, the alias `agentspace` and nothing
-  # written for a host. No -Host at all is refused, which test-unmet-host-required.ps1 shows.
-  function Test-SameAsBox {
-    param([string]$Name, [string[]]$Command, [int]$Exit, [scriptblock]$Setup, [string]$WantCall)
-    try {
-      $verb = $Command[0]
-      $rest = @($Command | Select-Object -Skip 1)
-      $variants = @((@($verb, '-Host', 'swimcoach') + $rest), (@($verb, '-Host', 'Swimcoach') + $rest))
-      $norm = { param($t) ([string]$t) -replace '[0-9a-f]{32}', '<hex>' }
-      $runs = @()
-      foreach ($v in $variants) {
-        Reset-HostCase
-        & $Setup
-        $r = Invoke-HostRun -Arguments $v
-        $runs += [pscustomobject]@{
-          Run = $r
-          Aws = @(@(Get-AwsCalls) | ForEach-Object { & $norm $_.Text })
-          Ssh = @(@(Get-SshCalls) | ForEach-Object { & $norm $_.Text })
-          Scp = @(@(Get-ScpCalls) | ForEach-Object { & $norm $_.Text })
-          Registry = [Convert]::ToBase64String([byte[]](Get-FileBytesOrNull $fx.HostsFile))
-          Unsigned = @(Get-NothingSignedProblems -ProvisionLockOf $(if ($verb -ceq 'deploy') { 'swimcoach' } else { '' }))
-        }
-      }
-      $p = [System.Collections.Generic.List[string]]::new()
-      $first = $runs[0]
-      if ($first.Run.TimedOut) { $p.Add('It timed out') } elseif ($first.Run.ExitCode -ne $Exit) { $p.Add("Exit $($first.Run.ExitCode), not $Exit") }
-      if (-not ($first.Aws -join "`n").Contains($WantCall)) { $p.Add("The AWS CLI calls do not hold the legacy box's call '$WantCall'") }
-      $all = ($first.Aws + $first.Ssh + $first.Scp) -join "`n"
-      if ($all -match 'agentspace-host' -or $all.Contains($script:IdA)) { $p.Add('A call names another host (its alias, stack or instance)') }
-      foreach ($i in 0..1) {
-        $r2 = $runs[$i]
-        if ($r2.Unsigned.Count -gt 0) { $p.Add("Variant $($i + 1) wrote something for a host: $($r2.Unsigned -join ' / ')") }
-        if ($i -gt 0) {
-          if ($r2.Run.ExitCode -ne $first.Run.ExitCode) { $p.Add("Variant $($i + 1) exited $($r2.Run.ExitCode), not $($first.Run.ExitCode)") }
-          if ((& $norm $r2.Run.Stderr) -cne (& $norm $first.Run.Stderr)) { $p.Add("Variant $($i + 1)'s stderr differs from -Host swimcoach's") }
-          if ($r2.Run.Stdout -cne $first.Run.Stdout) { $p.Add("Variant $($i + 1)'s stdout differs from -Host swimcoach's") }
-          if (($r2.Aws -join "`n") -cne ($first.Aws -join "`n")) { $p.Add("Variant $($i + 1)'s AWS CLI calls differ from -Host swimcoach's") }
-          if (($r2.Ssh -join "`n") -cne ($first.Ssh -join "`n")) { $p.Add("Variant $($i + 1)'s ssh calls differ from -Host swimcoach's") }
-          if (($r2.Scp -join "`n") -cne ($first.Scp -join "`n")) { $p.Add("Variant $($i + 1)'s scp calls differ from -Host swimcoach's") }
-          if ($r2.Registry -cne $first.Registry) { $p.Add("Variant $($i + 1) left another registry than -Host swimcoach") }
-        }
-      }
-      if ($p.Count -eq 0) { Write-ConformanceResult -Name $Name -Status PASS } else { Write-ConformanceResult -Name $Name -Status FAIL -Reason (ConvertTo-ConformanceMasked ($p -join '; ')) }
-    } catch {
-      $why = ((ConvertTo-ConformanceMasked $_.Exception.Message) -replace '[A-Za-z]:\\[^\s''"]*', '<path>' -replace '\s+', ' ')
-      Write-ConformanceResult -Name $Name -Status FAIL -Reason "The check hit an error: $why at line $($_.InvocationInfo.ScriptLineNumber)"
-    }
-  }
-  $twoHealthy = {
-    Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA) + (Get-HealthyAnswers -Id $script:IdBox))
-  }
-  $twoStopped = {
-    Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA -State 'stopped') + (Get-HealthyAnswers -Id $script:IdBox -State 'stopped'))
-  }
-  $twoNoOutput = {
-    Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox')) }
-  }
-  Test-SameAsBox "${b}: down, -Host swimcoach and -Host Swimcoach act on the box alike: its instance, no key, certificate or alias" @('down') 0 $twoHealthy (Get-CallStop $idBox)
-  Test-SameAsBox "${b}: status, -Host swimcoach and -Host Swimcoach act on the box alike" @('status') 0 $twoHealthy (Get-CallDescribe $idBox)
-  Test-SameAsBox "${b}: grow of a stopped box, -Host swimcoach and -Host Swimcoach act on the box alike" @('grow') 0 $twoStopped (Get-CallModify $idBox 22)
-  Test-SameAsBox "${b}: up, -Host swimcoach and -Host Swimcoach act on the box alike" @('up') 0 $twoHealthy (Get-CallDescribe $idBox)
-  Test-SameAsBox "${b}: sync, -Host swimcoach and -Host Swimcoach act on the box alike, every ssh and scp through the alias agentspace" @('sync') 0 $twoHealthy (Get-CallDescribe $idBox)
-  Test-SameAsBox "${b}: bootstrap, -Host swimcoach and -Host Swimcoach act on the box alike" @('bootstrap') 0 $twoHealthy (Get-CallDescribe $idBox)
-  Test-SameAsBox "${b}: deploy, -Host swimcoach and -Host Swimcoach act on the box alike: the agentbox stack, whose existence check and deploy are the same for the three" @('deploy') 1 $twoNoOutput (Get-CallStack 'agentbox')
-  Test-HostCase "${b}: the legacy box's ssh calls name the alias agentspace, and no other alias (sync -Host swimcoach)" @('sync', '-Host', 'swimcoach') @{
-    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
-    Check = { param($run, $started)
-      $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
-      if ($ssh.Count -lt 2 -or $scp.Count -lt 2) { 'sync started too few ssh and scp calls to show the alias' }
-      foreach ($c in $ssh) { if (@($c.a) -cnotcontains 'agentspace') { 'An ssh call does not name the alias agentspace' } }
-      foreach ($c in $scp) { if (@($c.a | Where-Object { $_ -cmatch '^agentspace:' }).Count -ne 1) { 'An scp call does not name the alias agentspace' } }
-    } } -Setup $twoHealthy
-
   # ============ A leftover instance-id.json is ignored ============
   $ii = 'operator.md#laptop-files'
   $retiredText = '{"version":0,"instance_id":"i-abcdef1234567890a"}'
@@ -246,10 +163,10 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     Set-AwsScenario @{ "cloudformation describe-stacks $stackA" = @(New-Step (New-StackDoc -StackName $stackA -Id $script:IdNew)) }
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.RetiredFile), $retiredBytes)
   }
-  Test-HostCase "${ii}: the retired file is never the box's instance ID either (down -Host swimcoach, the box's record with none)" @('down', '-Host', 'swimcoach') @{
-    Exit = 0; Stderr = "Stopping $idNew.`n"; Calls = @((Get-CallStack 'agentbox'), (Get-CallStop $idNew)); Check = $retiredUnchanged } -Setup {
+  Test-HostCase "${ii}: the retired file is never swimcoach's instance ID either (down -Host swimcoach, its record with none)" @('down', '-Host', 'swimcoach') @{
+    Exit = 0; Stderr = "Stopping $idNew.`n"; Calls = @((Get-CallStack 'agentspace-host-swimcoach'), (Get-CallStop $idNew)); Check = $retiredUnchanged } -Setup {
     Set-HostsRecords @((New-HostRecord -Project 'swimcoach'))
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew)) }
+    Set-AwsScenario @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdNew)) }
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.RetiredFile), $retiredBytes)
   }
   Test-HostCase "${ii}: status -Host reads its host's instance ID from its record, and leaves the retired file as it was" @('status', '-Host', 'agentspace') @{
@@ -270,9 +187,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     if ($m.Groups[2].Value.Trim() -eq '') { 'The message gives no reason' }
   }
   $badText = 'not json {'
-  # A registry with an agentbox record that is not swimcoach's linux/arm64 record is not valid (rule 3, D128).
-  $badBoxText = '{"version":0,"hosts":[{"project":"agentspace","stack":"agentbox","state":"ready"}]}'
-  foreach ($kind in @(@('is not JSON', $badText), @('holds an agentbox record of another project', $badBoxText))) {
+  foreach ($kind in @(, @('is not JSON', $badText))) {
     $text = $kind[1]
     foreach ($line in @(
         @('deploy', '-Host', 'agentspace'), @('up', '-Host', 'agentspace'), @('sync', '-Host', 'agentspace'), @('bootstrap', '-Host', 'agentspace'),
@@ -292,7 +207,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     }
   }
   # R3 (D128): a missing registry reads as no records, so no project has a host, swimcoach included, and
-  # no command given -Host makes up the box's record or writes the file.
+  # no command given -Host makes up a record for it or writes the file.
   foreach ($line in @(@('down', '-Host', 'swimcoach'), @('status', '-Host', 'swimcoach'), @('up', '-Host', 'swimcoach'), @('grow', '-Host', 'swimcoach'), @('sync', '-Host', 'swimcoach'), @('bootstrap', '-Host', 'swimcoach'), @('deploy', '-Host', 'swimcoach'))) {
     Test-HostCase "${hr}: a missing registry holds no host for swimcoach: $($line -join ' ') is refused with the no-host message, makes no call and writes no hosts.json (plant R3-missing-file-is-empty)" ([string[]]$line) @{
       Exit = 1; Stderr = "agentspace: Project 'swimcoach' has no host; provision -Host swimcoach makes one.`n"; Calls = @()
@@ -301,18 +216,18 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
         foreach ($m in (Get-NothingSignedProblems)) { $m }
       } } -Setup {
       Remove-HomePath $fx.HostsFile
-      Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew)) }
+      Set-AwsScenario @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdNew)) }
     }
   }
-  # R2 (D128): a registry with no agentbox record at all is valid, and an ordinary swimcoach record is a
-  # host like any other, found by its project: its own stack, its own alias and its own folder.
+  # D128: swimcoach's record is a host like any other, found by its project: its own stack, its own
+  # alias and its own folder.
   Test-HostCase "${hr}: swimcoach's ordinary record is a host like any other: down -Host swimcoach stops its instance, and signs for agentspace-host.swimcoach" @('down', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = "Stopping $script:IdA.`n"; Calls = @(Get-CallStop $script:IdA)
     Check = { param($run, $started) Get-SignProblems 'swimcoach' } } -Setup {
     Set-HostsRecords @((New-HostRecord -Project 'swimcoach' -Stack 'agentspace-host-swimcoach' -InstanceId $script:IdA))
     Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA)
   }
-  Test-HostCase "${hr}: swimcoach's ordinary record with no instance ID has it read from its own stack, agentspace-host-swimcoach, never agentbox (down -Host swimcoach)" @('down', '-Host', 'swimcoach') @{
+  Test-HostCase "${hr}: swimcoach's ordinary record with no instance ID has it read from its own stack, agentspace-host-swimcoach (down -Host swimcoach)" @('down', '-Host', 'swimcoach') @{
     Exit = 0; Stderr = "Stopping $idNew.`n"; Calls = @((Get-CallStack 'agentspace-host-swimcoach'), (Get-CallStop $idNew))
     Check = { param($run, $started)
       $want = Get-HostsBytes @((New-HostRecord -Project 'swimcoach' -Stack 'agentspace-host-swimcoach' -InstanceId $script:IdNew))
@@ -321,26 +236,8 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
     Set-HostsRecords @((New-HostRecord -Project 'swimcoach' -Stack 'agentspace-host-swimcoach'))
     Set-AwsScenario @{ 'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdNew)) }
   }
-  Test-HostCase "${hr}: a registry with no agentbox record is valid: down -Host agentspace acts on its host (plant R2-old-rule-3)" @('down', '-Host', 'agentspace') @{
-    Exit = 0; Stderr = "Stopping $idA.`n"; Calls = @(Get-CallStop $idA)
-    Check = { param($run, $started) Get-SignProblems 'agentspace' } } -Setup {
-    Set-HostsRecords @((New-HostRecord -Project 'agentspace' -InstanceId $script:IdA))
-    Set-AwsScenario (Get-HealthyAnswers -Id $script:IdA)
-  }
-  Test-HostCase "${hr}: a legacy record whose stack agentbox has no instance ID is still read from the agentbox stack, then written into that record, by down -Host swimcoach (plant R2b-legacy-read)" @('down', '-Host', 'swimcoach') @{
-    Exit = 0; Stderr = "Stopping $idNew.`n"; Calls = @((Get-CallStack 'agentbox'), (Get-CallStop $idNew))
-    Check = { param($run, $started) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes @((New-HostRecord -Project 'swimcoach' -InstanceId $script:IdNew -NoInstanceType))))) { 'hosts.json is not the legacy record holding the stack''s InstanceId output' } } } -Setup {
-    Set-HostsRecords @((New-BoxRecord -InstanceId '' -NoInstanceType))
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdNew)) }
-  }
-  Test-HostCase "${hr}: a legacy record whose stack has no InstanceId output fails down -Host swimcoach before any change and writes none" @('down', '-Host', 'swimcoach') @{
-    Exit = 1; Stderr = "agentspace: Stack 'agentbox' has no InstanceId output.`n"; Calls = @(Get-CallStack 'agentbox')
-    Check = { param($run, $started) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes @((New-BoxRecord -InstanceId '' -NoInstanceType))))) { 'hosts.json was changed' } } } -Setup {
-    Set-HostsRecords @((New-BoxRecord -InstanceId '' -NoInstanceType))
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox')) }
-  }
   # A missing instance ID is read from the host's own stack and written into its record, changing
-  # nothing else: the box's record, the other members and the order of the records stay as they were.
+  # nothing else: swimcoach's record, the other members and the order of the records stay as they were.
   $creatingTime = '2026-01-01T00:00:00Z'
   $thirdRecord = New-HostRecord -Project 'other' -State 'creating' -LastAttempt $creatingTime
   foreach ($case in @(
@@ -356,7 +253,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
         $calls = @(Get-AwsCalls)
         if ($calls.Count -lt 2 -or $calls[0].Text -cne (Get-CallStack $stackA)) { 'The first AWS call is not describe-stacks of the host''s own stack' }
         elseif ($calls[1].Text -notmatch [regex]::Escape($script:IdNew)) { 'The command did not go on with the instance ID the stack gave' }
-        if (@($calls | Where-Object { $_.Text -match [regex]::Escape($script:IdBox) -or $_.Text -match 'stack-name agentbox' }).Count -gt 0) { 'A call names the box' }
+        if (@($calls | Where-Object { $_.Text -match [regex]::Escape($script:IdBox) -or $_.Text -match 'stack-name agentspace-host-swimcoach' }).Count -gt 0) { 'A call names swimcoach''s host' }
         if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'creating' -InstanceId $script:IdNew -LastAttempt $creatingTime), $thirdRecord)))) {
           'hosts.json is not the three records as they were, with the instance ID written into the host''s own'
         }
@@ -452,7 +349,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
   )
   foreach ($case in $signCommands) {
     $setupCase = $case[2]
-    Test-HostCase "${sg}: $($case[0]) -Host <project> for a host that is not the box makes the operator's key once and signs a fresh certificate, whatever it does over SSH" ([string[]]$case[1]) @{
+    Test-HostCase "${sg}: $($case[0]) -Host <project> makes the operator's key once and signs a fresh certificate, whatever it does over SSH" ([string[]]$case[1]) @{
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
       Check = { param($run, $started)
         Get-SignProblems 'agentspace'
@@ -471,9 +368,6 @@ Invoke-HostFile -FileName 'test-unmet-host-commands.ps1' -Body {
       & $setupCase
     }
   }
-  Test-HostCase "${sg}: a command given -Host swimcoach writes no key, certificate or alias: the box is reached through the user's own entry (down)" @('down', '-Host', 'swimcoach') @{
-    Exit = 0; Stderr = "Stopping $idBox.`n"; Calls = @(Get-CallStop $idBox)
-    Check = { param($run, $started) foreach ($m in (Get-NothingSignedProblems)) { $m } } } -Setup $setupTwo
 
   # ============ The Include line that cannot be added (Q9, architect, 2026-11-21, for v0.07-T03, on #0152's review) ============
   $ic = 'state.md#the-include-line'

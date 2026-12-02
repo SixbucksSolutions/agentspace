@@ -375,13 +375,13 @@ try {
     # AWS CLI, which here is a tripwire that fails at once. Only that is checked.
     $usagePatterns = '^agentspace: (No command given|Unknown command|Unexpected argument|Unknown parameter|-\w+ is given more than once|-\w+ needs a value|-GiB MUST be a whole number)'
     # A command with no -Host is refused (D128, the last command-line check), so each accepted line is given
-    # `-Host swimcoach`, and the home holds the legacy record of the box (stack agentbox, which only a
-    # registry written before v1.0-T04 holds), so that the command gets as far as the AWS CLI.
+    # `-Host swimcoach`, and the home holds swimcoach's record, an ordinary host's (D128), so that the
+    # command gets as far as the AWS CLI.
     function Test-Accepted([string]$Name, [string[]]$Arguments) {
       try {
         Reset-Tripwires
         $hostsPath = Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')
-        [IO.File]::WriteAllBytes($hostsPath, $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"i-0aaaaaaaaaaaaaaaa","instance_type":"m9g.xlarge"}]}' + "`n"))
+        [IO.File]::WriteAllBytes($hostsPath, $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"i-0aaaaaaaaaaaaaaaa","instance_type":"m9g.xlarge"}]}' + "`n"))
         $r = Invoke-Operator ($Arguments + @('-Host', 'swimcoach'))
         $p = [System.Collections.Generic.List[string]]::new()
         if ($r.TimedOut) { $p.Add('It timed out') }

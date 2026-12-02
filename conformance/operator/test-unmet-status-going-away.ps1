@@ -27,7 +27,7 @@
 # exactly: the call list is never skipped.
 #
 # Cases:
-#   -All terminated    A registry of three hosts, the box and a host whose instance is `terminated` with an
+#   -All terminated    A registry of three hosts, swimcoach's and a host whose instance is `terminated` with an
 #                      empty BlockDeviceMappings, then a normal host: exit 0, the going-away host's part
 #                      is exactly its Host line, its five lines (`State     terminated`, `Disk      -`,
 #                      `SSM       -`) and its Leases line, the other parts are as for any running host, and
@@ -38,7 +38,7 @@
 #                      at the root device name.
 #   -All with a Guard  A going-away host is never given a Guard line: it is not running.
 #   status -Host       The five lines of a `terminated` host, exit 0.
-#   status             The five lines of a `terminated` box, exit 0.
+#   status             The five lines of a `terminated` host, exit 0.
 #   Calls              For the going-away host, one `ec2 describe-instances` and no other call that names its
 #                      instance or its volume; the whole call list exactly, with the run's exit 0.
 #   Controls           A `running` instance with an empty BlockDeviceMappings still fails its part with the
@@ -98,7 +98,7 @@ function Set-PendingLeases([string[]]$Projects) {
 
 # ---- The lines a report is expected to hold ----
 function Get-HostLineOf([string]$Project) {
-  $stack = if ($Project -eq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" }
+  $stack = "agentspace-host-$Project"
   "Host      $Project ($stack), ready"
 }
 # A running host's five lines and its Leases line, as for any host a live lease explains.
@@ -129,7 +129,7 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
   $secP = 'operator.md#status'
   $secC = 'operator.md#calls-by-command'
 
-  # Three hosts in the registry's order: the box, the host whose instance is going away, a normal host.
+  # Three hosts in the registry's order: swimcoach's, the host whose instance is going away, a normal host.
   $setHosts = {
     param([string]$GoneState, $GoneMappings)
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone), (New-HostRecord -Project 'zeta' -State 'ready' -InstanceId $iNext))
@@ -172,7 +172,7 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone))
     Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -State 'terminated' -Mappings @())) }
   }
-  Test-HostCase "${secP}: status prints the five lines of a shutting-down box whose mapping at the root device has no VolumeId, with Disk - and SSM -, and exit 0, after one ec2 describe-instances and no other AWS call" @('status', '-Host', 'swimcoach') @{
+  Test-HostCase "${secP}: status prints the five lines of a shutting-down host whose mapping at the root device has no VolumeId, with Disk - and SSM -, and exit 0, after one ec2 describe-instances and no other AWS call" @('status', '-Host', 'swimcoach') @{
     Exit = 0; Calls = @((Get-CallDescribe $idBox))
     Stderr = (Join-Lines (Get-GoingAwayFive $idBox 'shutting-down')) } -Setup {
     Set-HostsRecords @((New-BoxRecord))

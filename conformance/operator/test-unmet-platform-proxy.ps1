@@ -6,19 +6,19 @@
 # platform and its names"; docs/state.md, "A host's operator alias", "Agentspace's host keys", "A host's push
 # stamp", "Which host a connection reaches"; docs/conformance.md, "v0.12's planned cases for the shared and
 # Linux parts", cases W16 to W18; D49, D50, D91; E0.12-T04-S02, card #0262, planned by #0248). Every
-# expectation is the spec's text: which record an alias reaches, the refusal that is not the box, and the
+# expectation is the spec's text: which record an alias reaches, the refusal, and the
 # stamp and the instance ID written into the platform's own host.
 #
 # What it does: as test-unmet-host-proxy-lookup.ps1 does (conformance/operator/host-proxy-common.ps1): it
 # runs the ProxyCommand against a stand-in `aws` that answers a running instance, starts the tunnel by
 # printing a marker, and answers `describe-stacks` from a file, with ssh and scp tripwires (or a stand-in ssh
-# that answers the token push as the box does). It seeds the host registry and the lease state file in a
+# that answers the token push as a host does). It seeds the host registry and the lease state file in a
 # throwaway home. No case starts a Windows host.
 #
 #   W16  A lease's host is found by the lease record's project and platform, never from its alias: a `ready`
 #        linux/amd64 lease reaches the project's amd64 host whatever its arm64 record is; with no `ready`
-#        amd64 host the connection is refused, never sent to the box; a `ready` linux/arm64 lease with no
-#        `ready` arm64 record is refused too, never sent to the box (D128); a lease that is not `ready` is refused.
+#        amd64 host the connection is refused, never sent to another host; a `ready` linux/arm64 lease with no
+#        `ready` arm64 record is refused too (D128); a lease that is not `ready` is refused.
 #   W17  A host alias carries the platform: agentspace-host.<project>.linux-amd64 is the amd64 host, whatever
 #        its state; two records whose names look alike resolve to their own; a platform part that is not
 #        linux-amd64 or windows-amd64 fails as a failed lookup.
@@ -58,7 +58,7 @@ function Get-PxRefusedProblems($Run, $S, [string[]]$Words) {
   $line = $lines[0].Trim()
   if (-not $line.StartsWith('agentspace: ', [StringComparison]::Ordinal)) { $p.Add('The line does not start with "agentspace: "') }
   foreach ($w in $Words) { if (-not $line.Contains($w)) { $p.Add("The line does not hold '$(ConvertTo-ConformanceMasked $w)'") } }
-  if ($line -match 'agentspace-host\.|\bi-[0-9a-f]{8,}|linux-amd64|agentbox|agentspace-linux') { $p.Add('The line names a host') }
+  if ($line -match 'agentspace-host[.-]|\bi-[0-9a-f]{8,}|linux-amd64|agentspace-linux') { $p.Add('The line names a host') }
   , $p
 }
 
@@ -114,18 +114,18 @@ try {
     $r = Invoke-HpProxy $h $S @($aliasAmd)
     Write-HpProblems "${sec}: W16: the amd64 lease's host is found by platform, not by the file's order: with the amd64 record before the arm64 one it is the same" (Get-HpReachedProblems $r $S $HpIdOther2)
 
-    # No ready record on the lease's platform: refused, never the box.
+    # No ready record on the lease's platform: refused, never another host.
     $line = { param([string]$Alias) "agentspace: The lease for $Alias has no ready host on its platform; no connection was opened." }
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), $armRec)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @($aliasAmd)
     $p = Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', $aliasAmd)
     if ($r.Stderr.Trim() -cne (& $line $aliasAmd)) { $p.Add('The line is not the spec''s: agentspace: The lease for <alias> has no ready host on its platform; no connection was opened.') }
-    Write-HpProblems "${sec}: W16: a ready linux/amd64 lease of a project with only its arm64 record is refused, never sent to the box: exit 1, nothing on stdout, one line on stderr naming no host, no tunnel, and no call the stand-in aws records" $p
+    Write-HpProblems "${sec}: W16: a ready linux/amd64 lease of a project with only its arm64 record is refused, never sent to another host: exit 1, nothing on stdout, one line on stderr naming no host, no tunnel, and no call the stand-in aws records" $p
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), $armRec, (New-PfRecord -Project 'foo' -Platform 'linux/amd64' -State 'creating' -InstanceId $HpIdThird))
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @($aliasAmd)
-    Write-HpProblems "${sec}: W16: a ready linux/amd64 lease whose amd64 record is not ready (creating) is refused the same way, never sent to the box, and its instance is not asked about" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', $aliasAmd))
+    Write-HpProblems "${sec}: W16: a ready linux/amd64 lease whose amd64 record is not ready (creating) is refused the same way, never sent to another host, and its instance is not asked about" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', $aliasAmd))
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox))
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @($aliasAmd) @{ AGENTSPACE_DIAGNOSTIC = '1' }
@@ -135,19 +135,19 @@ try {
     if ($last -cne (& $line $aliasAmd)) { $p.Add('With AGENTSPACE_DIAGNOSTIC set, the refusal is not the last line of stderr') }
     Write-HpProblems "${sec}: W16: a ready linux/amd64 lease of a project with no record at all is refused, and AGENTSPACE_DIAGNOSTIC adds no line to the refusal: it stays the last" $p
 
-    # A ready linux/arm64 lease with no ready arm64 record is refused, never sent to the box (D128 ends the fall back).
+    # A ready linux/arm64 lease with no ready arm64 record is refused, never sent to another host (D128).
     $lNoArm = New-PfLease foo ready -Expires $future -Id $idNoArm
     $lCrArm = New-PfLease foo ready -Expires $future -Id $idCrArm
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), $ampRec)
     Set-HpLeases $h @($lNoArm)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @((Get-PfLeaseAlias $lNoArm))
-    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose project has no arm64 record, though it has an amd64 one, is refused, never sent to the box (plant R9c-not-ready-reaches-the-box)" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', (Get-PfLeaseAlias $lNoArm)))
+    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose project has no arm64 record, though it has an amd64 one, is refused, never sent to another host" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', (Get-PfLeaseAlias $lNoArm)))
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), (New-PfRecord -Project 'foo' -State 'creating' -InstanceId $HpIdThird), $ampRec)
     Set-HpLeases $h @($lCrArm)
     Clear-HpLogs $h $S
     $r = Invoke-HpProxy $h $S @((Get-PfLeaseAlias $lCrArm))
-    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose arm64 record is not ready (creating) is refused, never sent to the box (plant R9c-not-ready-reaches-the-box)" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', (Get-PfLeaseAlias $lCrArm)))
+    Write-HpProblems "${sec}: W16: a ready linux/arm64 lease whose arm64 record is not ready (creating) is refused, never sent to another host" (Get-PxRefusedProblems $r $S @('no ready host on its platform', 'no connection was opened', (Get-PfLeaseAlias $lCrArm)))
 
     # A lease that is not ready is refused as v0.11's case refuses it, whatever its platform.
     Set-HpRegistry $h @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), $armRec, $ampRec)
@@ -233,7 +233,7 @@ try {
     $S.Ssh = New-HpPushSsh $h $zone
     $fx = New-HpPushFixture $h
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'
-    $boxStamp = Join-Path $agentspaceDir 'localswim-pushed.json'
+    $rootStamp = Join-Path $agentspaceDir 'localswim-pushed.json'
     $armStamp = Join-Path $agentspaceDir 'hosts\foo\localswim-pushed.json'
     $ampStamp = Join-Path $agentspaceDir 'hosts\foo.linux-amd64\localswim-pushed.json'
     $push = @{ AGENTSPACE_TIMEZONE = $zone }
@@ -263,8 +263,8 @@ try {
     $p = Test-PushTo $r 'agentspace-host.foo.linux-amd64' $n
     foreach ($x in (Test-StampOf $ampStamp $HpIdOther2 'the amd64 host')) { $p.Add($x) }
     if (Test-Path -LiteralPath $armStamp) { $p.Add('The arm64 host''s stamp was written by a push to the amd64 host') }
-    if (Test-Path -LiteralPath $boxStamp) { $p.Add('The box''s stamp was written by a push to the amd64 host') }
-    Write-HpProblems "${stampSec}: W18: the amd64 host is pushed over its own alias and its stamp is hosts\<project>.linux-amd64\localswim-pushed.json over its own instance ID; no other host's stamp and not the box's is written" $p
+    if (Test-Path -LiteralPath $rootStamp) { $p.Add('A stamp at the root of the state folder was written by a push to the amd64 host') }
+    Write-HpProblems "${stampSec}: W18: the amd64 host is pushed over its own alias and its stamp is hosts\<project>.linux-amd64\localswim-pushed.json over its own instance ID; no other host's stamp and none at the root of the state folder is written" $p
     $n = Get-HpPushCount $S
     $r = Invoke-Push @('agentspace-host.foo.linux-amd64')
     $p = New-HpProblems
@@ -283,12 +283,6 @@ try {
     if ((Get-HpPushCount $S) -ne $n) { $p.Add('A lease alias of an amd64 host whose stamp is current started a push') }
     foreach ($x in (Get-HpReachedProblems $r $S $HpIdOther2 -StacksAllowed)) { $p.Add($x) }
     Write-HpProblems "${sec}: W18: a ready amd64 lease's alias reaches the amd64 host, so its stamp decides: one answer for the connection and the push" $p
-    $n = Get-HpPushCount $S
-    $r = Invoke-Push @()
-    $p = Test-PushTo $r 'agentspace' $n
-    foreach ($x in (Test-StampOf $boxStamp $HpIdBox 'the box')) { $p.Add($x) }
-    if ((Get-HpStampValue $ampStamp) -cne (Get-HpExpectedStamp $fx $HpIdOther2 $zone)) { $p.Add('The amd64 host''s stamp changed when the box was pushed') }
-    Write-HpProblems "${stampSec}: W18: the box's stamp stays where it was, at %USERPROFILE%\.agentspace\localswim-pushed.json, and the amd64 host's stamp is untouched" $p
   }
 } finally {
   Remove-ConformanceHome -ConformanceHome $h

@@ -7,10 +7,9 @@
 # ProxyCommand writing a missing `instance_id`), run through the test seam. Story E0.07-T04-S02 (#0156).
 #
 #   - A host whose record has no instance ID: the stand-in `aws` is asked for that host's own stack
-#     (`agentspace-host-<project>`, or `agentbox` for the box) and the tunnel goes to the ID it
-#     answers; the ID is then written into that record, and nothing else in the file changes (every
-#     other member, every other record, the order), for a host alias, for a lease alias of a ready
-#     host and for no argument.
+#     (`agentspace-host-<project>`) and the tunnel goes to the ID it answers; the ID is then written
+#     into that record, and nothing else in the file changes (every other member, every other record,
+#     the order), for a host alias and for a lease alias of a ready host.
 #   - A record that already holds an ID is never changed: the file's bytes stay as they were (a file
 #     with a byte order mark and whitespace, so a rewrite shows), no stack is asked for, and the
 #     tunnel goes to the ID the record holds, though the stack would answer another.
@@ -108,7 +107,7 @@ try {
       $recs = if ($w.A[0] -eq $aliasOther) { @($noIds[0], (New-HpHostRecord 'other' 'ready' '' $attempt), $noIds[2]) } else { $noIds }
       Reset-Case $recs
       Set-HpStack $h $S 'agentspace-host-other' $HpIdOther
-      Set-HpStack $h $S 'agentbox' $HpIdBox
+      Set-HpStack $h $S 'agentspace-host-swimcoach' $HpIdBox
       Set-HpStack $h $S 'agentspace-host-third' $HpIdSpare
       $before = Get-HpText $regPath
       $r = Invoke-HpProxy $h $S $w.A
@@ -117,7 +116,7 @@ try {
       if (@($a.Stacks).Count -ne 1 -or $a.Stacks[0] -cne 'agentspace-host-other') { $p.Add('The stacks asked for are not agentspace-host-other alone') }
       $after = Get-HpText $regPath
       if ((Get-HpRecordId $after 'other') -cne $HpIdOther) { $p.Add('The ID was not written into the host''s record') }
-      if ($null -ne (Get-HpRecordId $after 'swimcoach')) { $p.Add('The box''s record gained an instance ID') }
+      if ($null -ne (Get-HpRecordId $after 'swimcoach')) { $p.Add('swimcoach''s record gained an instance ID') }
       if ((Get-HpRecordId $after 'third') -cne $HpIdThird) { $p.Add('Another host''s record changed its instance ID') }
       if ((Get-HpRegistryCanon $after 'other') -cne (Get-HpRegistryCanon $before 'other')) { $p.Add('Something in the registry changed besides the one instance_id') }
       if (-not (Test-HpCompactRegistry $after)) { $p.Add('The file is not compact JSON with no byte order mark and one final LF') }
@@ -139,27 +138,13 @@ try {
     }
     Write-HpProblems "${regSec}: The ProxyCommand never changes a record's state, stack or last_attempt_at, and a creating host stays creating" $p
 
-    # ---- No argument: the box's own stack ----
-    Reset-Case $noIds
-    Set-HpStack $h $S 'agentbox' $HpIdBox
-    $before = Get-HpText $regPath
-    $r = Invoke-HpProxy $h $S @()
-    $p = Get-HpReachedProblems $r $S $HpIdBox -StacksAllowed
-    $a = Get-HpAsked $S
-    if (@($a.Stacks).Count -ne 1 -or $a.Stacks[0] -cne 'agentbox') { $p.Add('The stacks asked for are not agentbox alone') }
-    $after = Get-HpText $regPath
-    if ((Get-HpRecordId $after 'swimcoach') -cne $HpIdBox) { $p.Add('The ID was not written into the box''s record') }
-    if ($null -ne (Get-HpRecordId $after 'other')) { $p.Add('Another host''s record gained an instance ID') }
-    if ((Get-HpRegistryCanon $after 'swimcoach') -cne (Get-HpRegistryCanon $before 'swimcoach')) { $p.Add('Something in the registry changed besides the one instance_id') }
-    Write-HpProblems "${regSec}: With no argument the ProxyCommand reads the agentbox stack and writes the ID into the box's record alone" $p
-
     # ---- A record that holds an ID is left as it is, byte for byte ----
     Reset-Case $noIds
     Remove-HpPath $h $regPath
     $spaced = [string][char]0xFEFF + '{ "version": 0, "hosts": [ ' + (New-HpHostRecord 'swimcoach' 'ready' $HpIdBox) + ', ' + (New-HpHostRecord 'other' 'ready' $HpIdOther) + " ] }`r`n"
     Set-HpFile $h $regPath $spaced
     Set-HpStack $h $S 'agentspace-host-other' $HpIdSpare
-    Set-HpStack $h $S 'agentbox' $HpIdSpare
+    Set-HpStack $h $S 'agentspace-host-swimcoach' $HpIdSpare
     Remove-HpPath $h $lockPath   # An earlier case made the lock file, which agentspace never deletes.
     $hashBefore = Get-HpBytesHash $regPath
     $r = Invoke-HpProxy $h $S @('agentspace-host.other')
@@ -168,13 +153,6 @@ try {
     if (Test-Path -LiteralPath $lockPath) { $p.Add('hosts.lock was taken though nothing was written') }
     Write-HpProblems "${regSec}: A record that already holds an instance ID is used as it is: no stack is asked for and the file's bytes are unchanged" $p
 
-    $hashBefore = Get-HpBytesHash $regPath
-    Clear-HpLogs $h $S
-    $r = Invoke-HpProxy $h $S @()
-    $p = Get-HpReachedProblems $r $S $HpIdBox
-    if ((Get-HpBytesHash $regPath) -cne $hashBefore) { $p.Add('The registry''s bytes changed though its record held an ID') }
-    Write-HpProblems "${regSec}: The box's record that holds an ID is used as it is too, with no argument" $p
-
     # ---- A missing registry reads as no records (D128, which ends D45's seed): no host, no stack read, no file ----
     # No argument is refused for want of a host; a host alias names a project with no record and fails as a failed
     # up does in caller mode. Neither asks AWS anything or makes hosts.json.
@@ -182,7 +160,7 @@ try {
       Remove-HpPath $h $regPath
       Clear-HpStacks $h $S
       Clear-HpLogs $h $S
-      Set-HpStack $h $S 'agentbox' $HpIdBox
+      Set-HpStack $h $S 'agentspace-host-swimcoach' $HpIdBox
       $r = Invoke-HpProxy $h $S $w.A
       $a = Get-HpAsked $S
       if ($w.Refused -eq 'noarg') {

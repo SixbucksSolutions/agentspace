@@ -14,7 +14,7 @@
 # Cases:
 #   Leases     The count per host's project: pending and unexpired ready leases live, an expired ready,
 #              a released and an unsatisfiable lease not, another project's not (the project compared
-#              exactly), the box counting swimcoach's, a creating host with no instance ID showing its
+#              exactly), swimcoach's host counting swimcoach's, a creating host with no instance ID showing its
 #              count after `Instance  none recorded`, ten printed as 10, a byte order mark and
 #              whitespace read through, and `-Quiet` withholding none of it.
 #   Guard      The line's text and padding; its place after the Leases line and before the next Host
@@ -135,7 +135,7 @@ function Get-SpecCalls($Specs) {
 # One host's lines: its Host line, its five lines or `Instance  none recorded`, then the Leases line when
 # $Leases is given and the Guard item when $Guard is.
 function Get-SpecLines($Spec, $Leases = $null, $Guard = $null) {
-  $stack = if ($Spec.P -eq 'swimcoach') { 'agentbox' } else { "agentspace-host-$($Spec.P)" }
+  $stack = "agentspace-host-$($Spec.P)"
   $o = [System.Collections.Generic.List[object]]::new()
   $o.Add("Host      $($Spec.P) ($stack), $($Spec.Reg)")
   if (-not $Spec.Id) { $o.Add('Instance  none recorded') }
@@ -299,7 +299,7 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
 
     # ============ The Leases line ============
     $sp = @((New-HostSpec 'swimcoach' $idBox 'running'), (New-HostSpec 'agentspace' $i1 'stopped'), (New-HostSpec 'gamma' $null 'running' 'creating'), (New-HostSpec 'zeta' $i3 'running'))
-    Test-StatusCase "${secS}: Leases <n> live follows each host's lines: pending and unexpired ready leases are live; an expired ready, a released and an unsatisfiable lease, and another project's leases (compared exactly), are not; the box counts swimcoach's; a creating host with no instance ID shows its count after Instance  none recorded; 10 prints as 10, and a host a live lease explains has no Guard line" @('status', '-All') @{
+    Test-StatusCase "${secS}: Leases <n> live follows each host's lines: pending and unexpired ready leases are live; an expired ready, a released and an unsatisfiable lease, and another project's leases (compared exactly), are not; swimcoach's host counts swimcoach's; a creating host with no instance ID shows its count after Instance  none recorded; 10 prints as 10, and a host a live lease explains has no Guard line" @('status', '-All') @{
       Exit = 0; Calls = @(Get-SpecCalls $sp)
       Check = { param($run, $started)
         Test-StatusReport $run (Join-Report @((Get-SpecLines $sp[0] 1), (Get-SpecLines $sp[1] 0), (Get-SpecLines $sp[2] 1), (Get-SpecLines $sp[3] 10)))
@@ -310,7 +310,7 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
       $zl += New-Lease 'swimcoach' 'ready' -Expires (Format-Z $t.AddHours(2))
       $zl += New-Lease 'swimcoach' 'ready' -Expires (Format-Z $t.AddHours(-1))
       $zl += New-Lease 'swimcoach' 'released' -Expires (Format-Z $t.AddHours(1)) -Released (Format-Z $t.AddMinutes(-30))
-      $zl += New-Lease 'agentbox' 'ready' -Expires (Format-Z $t.AddHours(2))
+      $zl += New-Lease 'swimcoach-2' 'ready' -Expires (Format-Z $t.AddHours(2))
       $zl += New-Lease 'agentspace' 'unsatisfiable'
       $zl += New-Lease 'agentspace' 'released' -Released (Format-Z $t.AddMinutes(-20))
       $zl += New-Lease 'agentspace' 'ready' -Expires (Format-Z $t.AddMinutes(-40))

@@ -63,7 +63,7 @@ $id = 'i-1234567890abcdef0'
 $commandId = 'c0ffee00-1111-4222-8333-abcdefabcdef'
 $msgSsm = 'Waiting for Session Manager...'
 $msgPatching = 'Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...'
-$msgDeadline = "agentspace: $id was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+$msgDeadline = "agentspace: $id was not ready within 15 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
 $msgReady = "Ready: $id"
 $deadlineNotRun = 'Not run: the 15-minute deadline case; run it with -Case deadline.'
 $deadlineLimitSeconds = 17 * 60
@@ -158,8 +158,9 @@ try {
   } elseif (-not $program) {
     Write-ConformanceResult -Name $seamName -Status FAIL -Reason 'Neither AGENTSPACE_OPERATOR_CMD nor its default names a program'
   } else {
-    # The box's record in the host registry holds the instance ID (docs/state.md, hosts.json; D45).
-    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $id + '"}]}'))
+    # swimcoach's record in the host registry, an ordinary host's (D128), holds the instance ID (docs/state.md,
+    # hosts.json; D45).
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.UserProfile '.agentspace\hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $id + '"}]}'))
     $standinDir = Join-Path $h.Root 'standins'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $standinDir) | Out-Null
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $standinDir 'aws-standin.ps1')), $awsStandInScript)
@@ -470,7 +471,7 @@ try {
       # -Case that would select it prints the one Not-run line. Its patch question goes through Session
       # Manager's Run Command (docs/operator.md, What up waits for, and Calls by command: ssm
       # send-command and ssm get-command-invocation; ssh and scp are tripwires).
-      $deadlineName1 = "${sec}: A box that is never ready fails at the deadline with exactly agentspace: <id> was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch, exit 1, nothing on stdout (step 3)"
+      $deadlineName1 = "${sec}: A host that is never ready fails at the deadline with exactly agentspace: <id> was not ready within 15 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch, the host's operator alias, exit 1, nothing on stdout (step 3)"
       if ((Get-Selected 'deadline') -and $Case -ine 'deadline') {
         Write-Host $deadlineNotRun
       } elseif (Get-Selected 'deadline') {
@@ -486,7 +487,7 @@ try {
         $lines = Get-Lines $r
         $p = New-Problems
         Add-RunProblems $p $r 1
-        if ($lines.Count -eq 0 -or $lines[-1] -cne $msgDeadline) { $p.Add('The last line on stderr is not agentspace: <id> was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch') }
+        if ($lines.Count -eq 0 -or $lines[-1] -cne $msgDeadline) { $p.Add('The last line on stderr is not agentspace: <id> was not ready within 15 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch') }
         if ($lines | Where-Object { $_ -like 'Ready:*' }) { $p.Add('Ready was printed') }
         Write-Problems $deadlineName1 $p
 

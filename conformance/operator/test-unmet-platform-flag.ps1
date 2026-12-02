@@ -14,7 +14,7 @@
 #
 # Cases:
 #   W1  `-Platform linux/arm64` changes nothing: for each of the eight commands, for a linux/arm64
-#       host and for the box, a run with the flag and a run without it print the same, exit alike,
+#       host and for swimcoach's, a run with the flag and a run without it print the same, exit alike,
 #       make the same calls in the same order and leave the same files with the same bytes.
 #   W2  The value takes every form the lease CLI's --platform takes, and the parameter's name is
 #       matched without regard to case.
@@ -272,14 +272,14 @@ Invoke-HostFile -FileName 'test-unmet-platform-flag.ps1' -Body {
   $idA = $script:IdA; $idB = $script:IdB; $idBox = $script:IdBox
   $arm = 'agentspace-host-agentspace'
   $amd = 'agentspace-linux-amd64-host-agentspace'
-  # The box, an arm64 host and the same project's amd64 host, each running and long launched, each
+  # swimcoach's host, an arm64 host and the same project's amd64 host, each running and long launched, each
   # with its stack answering and its instance ID.
   $seedAll = {
     Set-HostsRecords @((New-BoxRecord), (New-PfRecord -Project 'agentspace' -InstanceId $script:IdA), (New-PfRecord -Project 'agentspace' -Platform 'linux/amd64' -InstanceId $script:IdB))
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA) (Get-HealthyAnswers -Id $script:IdB) (Get-HealthyAnswers -Id $script:IdBox) @{
         'cloudformation describe-stacks agentspace-host-agentspace' = @(New-Step (New-StackDoc -StackName 'agentspace-host-agentspace' -Id $script:IdA))
         'cloudformation describe-stacks agentspace-linux-amd64-host-agentspace' = @(New-Step (New-StackDoc -StackName 'agentspace-linux-amd64-host-agentspace' -Id $script:IdB))
-        'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox))
+        'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdBox))
       })
   }
   # The same, every instance stopped, so that no command waits for a start or opens an ssh.
@@ -287,7 +287,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-flag.ps1' -Body {
     Set-HostsRecords @((New-BoxRecord), (New-PfRecord -Project 'agentspace' -InstanceId $script:IdA))
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA -State 'stopped') (Get-HealthyAnswers -Id $script:IdBox -State 'stopped') @{
         'cloudformation describe-stacks agentspace-host-agentspace' = @(New-Step (New-StackDoc -StackName 'agentspace-host-agentspace' -Id $script:IdA))
-        'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox' -Id $script:IdBox))
+        'cloudformation describe-stacks agentspace-host-swimcoach' = @(New-Step (New-StackDoc -StackName 'agentspace-host-swimcoach' -Id $script:IdBox))
       })
   }
   $statusB = { param([string]$Id) Get-StatusLines $Id }
@@ -307,7 +307,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-flag.ps1' -Body {
   )
   foreach ($c in $commands) {
     $c1 = $c
-    Invoke-PfCase "${s}: W1: $($c1.N) -Host <project> -Platform linux/arm64 is the same as no -Platform, for an arm64 host and for the box: the same output, exit code, calls in order and files with the same bytes" {
+    Invoke-PfCase "${s}: W1: $($c1.N) -Host <project> -Platform linux/arm64 is the same as no -Platform, for an arm64 host and for swimcoach's: the same output, exit code, calls in order and files with the same bytes" {
       param($p)
       foreach ($who in 'agentspace', 'swimcoach') {
         $withOut = Invoke-PfCapture -Arguments (@($c1.A) + @('-Host', $who)) -Setup $c1.Seed
@@ -437,10 +437,10 @@ Invoke-HostFile -FileName 'test-unmet-platform-flag.ps1' -Body {
     Exit = 1; Stderr = "agentspace: -Platform and -All cannot be given together.`n"; Calls = @() } -Setup $seedAll
   foreach ($cmd in 'deploy', 'up', 'sync', 'bootstrap', 'down', 'status', 'grow') {
     $c3 = $cmd
-    Test-HostCase "${s}: W5: $c3 -Platform linux/amd64 with no -Host is refused by check 4a, the box's included" @($c3, '-Platform', 'linux/amd64') @{
+    Test-HostCase "${s}: W5: $c3 -Platform linux/amd64 with no -Host is refused by check 4a" @($c3, '-Platform', 'linux/amd64') @{
       Exit = 1; Stderr = "agentspace: -Platform needs -Host <project>.`n"; Calls = @() } -Setup $seedAll
   }
-  Test-HostCase "${s}: W5: -Platform linux/arm64 with no -Host is refused by check 4a too, for the box" @('status', '-Platform', 'linux/arm64') @{
+  Test-HostCase "${s}: W5: -Platform linux/arm64 with no -Host is refused by check 4a too" @('status', '-Platform', 'linux/arm64') @{
     Exit = 1; Stderr = "agentspace: -Platform needs -Host <project>.`n"; Calls = @() } -Setup $seedAll
   Test-HostCase "${s}: W5: provision -Platform linux/amd64 with no -Host is refused by check 4, which comes first" @('provision', '-Platform', 'linux/amd64') @{
     Exit = 1; Stderr = "agentspace: provision needs -Host <project>.`n"; Calls = @() } -Setup $seedAll
