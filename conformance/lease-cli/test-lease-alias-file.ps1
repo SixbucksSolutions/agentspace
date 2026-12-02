@@ -202,12 +202,12 @@ try {
 
     # ---- The alias file ------------------------------------------------------------------------------
     Reset-CcSshDir $lab
-    # The box's block (HostKeyAlias agentspace, no UserKnownHostsFile) is the legacy record's: swimcoach's ordinary record
-    # has an ordinary host's (D128; test-unmet-host-alias-bytes.ps1's C3 shows it). So the registry holds the legacy record
-    # of the box, which only a registry written before v1.0-T04 holds.
-    $legacyDir = Join-Path $lab.UserProfile '.agentspace'
-    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $legacyDir) | Out-Null
-    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $legacyDir 'hosts.json')), $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n"))
+    # The registry holds swimcoach's record, an ordinary host's (D128), so the block names its key in two lines
+    # (state.md, "A lease alias for a host").
+    $stateHome = Join-Path $lab.UserProfile '.agentspace'
+    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $stateHome) | Out-Null
+    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $stateHome 'hosts.json')), $utf8.GetBytes('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}]}' + "`n"))
+    $knownFwd = (Join-Path $stateHome 'known_hosts').Replace('\', '/').Replace('%', '%%')
     $r = New-CcReadyLease $lab 'SwimCoach'
     $d = $r.Doc
     $id = if ($d) { [string]$d['id'] } else { '00000000-0000-4000-8000-000000000000' }
@@ -240,7 +240,7 @@ try {
     $certFwd = (Join-Path (Get-CcLeaseDir $lab $id) 'id_ed25519-cert.pub').Replace('\', '/').Replace('%', '%%')
     $expectedRest = @(
       "Host $alias", "  User $user", "  IdentityFile `"$keyFwd`"", "  CertificateFile `"$certFwd`"", '  IdentitiesOnly yes',
-      '  HostKeyAlias agentspace', '  StrictHostKeyChecking yes', "  ProxyCommand $($script:CcProxy.Replace('%', '%%'))",
+      '  HostKeyAlias agentspace-host.swimcoach', "  UserKnownHostsFile `"$knownFwd`"", '  StrictHostKeyChecking yes', "  ProxyCommand $($script:CcProxy.Replace('%', '%%'))",
       '  ServerAliveInterval 30', '  ServerAliveCountMax 4', '  RemoteForward 127.0.0.1:8811 127.0.0.1:8811',
       '  RemoteForward 127.0.0.1:53147 127.0.0.1:53147') -join "`n"
     Test-Cc "$aliasDoc`: Every line after the first is exactly the block state.md gives, indented by two spaces (no ClearAllForwardings)" {
@@ -267,7 +267,7 @@ try {
     }
     Test-Cc "$aliasDoc`: ssh -G reads the host key settings, the keep-alive settings and both remote forwards" {
       if (-not $bytes) { return 'There is no alias file.' }
-      if ($gt -cnotmatch '(?m)^hostkeyalias agentspace\s*$') { return 'hostkeyalias is not agentspace.' }
+      if ($gt -cnotmatch '(?m)^hostkeyalias agentspace-host\.swimcoach\s*$') { return 'hostkeyalias is not agentspace-host.swimcoach.' }
       if ($gt -cnotmatch '(?m)^stricthostkeychecking true\s*$') { return 'stricthostkeychecking is not true.' }
       if ($gt -cnotmatch '(?m)^serveraliveinterval 30\s*$' -or $gt -cnotmatch '(?m)^serveralivecountmax 4\s*$') { return 'The keep-alive settings are not 30 and 4.' }
       if ($gt -cnotmatch '(?m)^remoteforward \[127\.0\.0\.1\]:8811 \[127\.0\.0\.1\]:8811\s*$' -or $gt -cnotmatch '(?m)^remoteforward \[127\.0\.0\.1\]:53147 \[127\.0\.0\.1\]:53147\s*$') { return 'The two remote forwards are not both there.' }

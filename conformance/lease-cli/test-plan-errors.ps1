@@ -827,7 +827,7 @@ try {
   Test-PeTooLarge -Desc 'A platform and a profile no driver supports' -Text (New-PePlan -Turns @((New-PeWideTurn -Name 'T1' -Stories $most))) -Turn 'T1' -Agents ($most + 1) -PlanName $null -Extra @('--platform', 'windows/arm64', '--profile', 'other@2') -Platform 'windows/arm64' -ProfileText 'other@2'
   Test-PeTooLarge -Desc 'A platform and a profile in other forms, normalized' -Text (New-PePlan -Turns @((New-PeWideTurn -Name 'T1' -Stories $most))) -Turn 'T1' -Agents ($most + 1) -PlanName $null -Extra @('--Platform', ' Linux/AArch64 ', '--PROFILE=Agent-Linux@03') -ProfileText 'agent-linux@3'
   Test-PeTooLarge -Desc 'A TTL of 1h and a project in mixed case with spaces around it, normalized' -Text (New-PePlan -Turns @((New-PeWideTurn -Name 'T1' -Stories $most))) -Turn 'T1' -Agents ($most + 1) -PlanName $null -Extra @('--ttl', '1h') -TtlSeconds 3600 -ProjectArg ' PE-Case '
-  Test-PeTooLarge -Desc 'The box, project swimcoach, whose host needs no making' -Text (New-PePlan -Turns @((New-PeWideTurn -Name 'T1' -Stories $most))) -Turn 'T1' -Agents ($most + 1) -PlanName $null -Project 'swimcoach'
+  Test-PeTooLarge -Desc 'Project swimcoach, an ordinary project (D128)' -Text (New-PePlan -Turns @((New-PeWideTurn -Name 'T1' -Stories $most))) -Turn 'T1' -Agents ($most + 1) -PlanName $null -Project 'swimcoach'
   # A project with a host the driver would place on: still the one reason, decided before any driver is asked, the registry untouched.
   [void](Add-ConformanceReadyHost -ConformanceHome $h2 -Project 'pe-host')
   $hostsBefore = Get-CcFileHash (Join-Path $h2.UserProfile '.agentspace\hosts.json')

@@ -60,8 +60,8 @@ $ErrorActionPreference = 'Stop'
 $script:PlProject = 'plansizes'
 # The four sizes' types (driver.md, "Sizes and instance types"), the cases' own data for a host record.
 $script:PlType = @{ s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
-# The box's record, first in every registry written (state.md, "The host registry").
-$script:PlBox = '{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}'
+# swimcoach's record, an ordinary host's (D128), first in every registry written (state.md, "The host registry").
+$script:PlSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'
 
 # --- A lab that reports each result by its whole name ------------------------------------------------------
 
@@ -95,11 +95,11 @@ function Use-PlLab {
 
 # --- What the cases write ------------------------------------------------------------------------------------
 
-# The host registry's text: the box's record, then the project's, ready at the type given.
+# The host registry's text: swimcoach's record, then the project's, ready at the type given.
 function Set-PlHost {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$InstanceType)
   $record = '{"project":"' + $script:PlProject + '","stack":"agentspace-host-' + $script:PlProject + '","state":"ready","instance_type":"' + $InstanceType + '"}'
-  $text = '{"version":0,"hosts":[' + $script:PlBox + ',' + $record + ']}' + "`n"
+  $text = '{"version":0,"hosts":[' + $script:PlSwimcoach + ',' + $record + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
 }

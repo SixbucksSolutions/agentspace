@@ -20,8 +20,8 @@
 #        instance_type answers pending and starts nothing; one at the host's size answers ready.
 #   Z10  A record whose last_attempt_at is under 5 minutes old: pending, nothing started, the registry
 #        as it was; a `get` once the time is 5 minutes old starts the stand-in once.
-#   Z12  The box, a record ready at m9g.xlarge: the default size answers ready with v0.06's alias bytes
-#        and starts nothing; `--size l` answers pending and starts the stand-in once.
+#   Z12  swimcoach's host, a record ready at m9g.xlarge: the default size answers ready with its host's
+#        alias bytes and starts nothing; `--size l` answers pending and starts the stand-in once.
 #   Z14  While the project has a pending lease of the EC2 driver at a size in SIZES, every new lease of it
 #        is pending (pin P2), the stand-in started by the 5-minute rule (pin P27); a pending record that
 #        a run would not place holds nothing (pin P20).
@@ -75,14 +75,13 @@ $script:SqUtf8 = [Text.UTF8Encoding]::new($false)
 # --- Files a case seeds --------------------------------------------------------------------------------
 
 # One record of the host registry, members in the order of state.md's table: project, stack, state,
-# instance_id, instance_type, last_attempt_at. The stack is the box's for swimcoach, and the project's
-# own otherwise.
+# instance_id, instance_type, last_attempt_at. The stack is the project's own, swimcoach's included (D128).
 function New-SqRecord {
   param(
     [Parameter(Mandatory)][string]$Project, [ValidateSet('creating', 'ready', 'failed')][string]$State = 'ready',
     [string]$InstanceId, [string]$InstanceType, [string]$LastAttemptAt
   )
-  $stack = $(if ($Project -ceq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" })
+  $stack = "agentspace-host-$Project"
   $r = [ordered]@{ project = $Project; stack = $stack; state = $State }
   if ($InstanceId) { $r['instance_id'] = $InstanceId }
   if ($InstanceType) { $r['instance_type'] = $InstanceType }
@@ -90,8 +89,8 @@ function New-SqRecord {
   return $r
 }
 
-# The box's record, ready, with instance_type when one is given.
-function New-SqBox { param([string]$InstanceType) New-SqRecord -Project 'swimcoach' -State 'ready' -InstanceType $InstanceType }
+# swimcoach's record, ready, with instance_type when one is given.
+function New-SqSwimcoach { param([string]$InstanceType) New-SqRecord -Project 'swimcoach' -State 'ready' -InstanceType $InstanceType }
 
 # The registry's text: compact, with one line feed.
 function Get-SqHostsText {
@@ -245,26 +244,28 @@ function Get-SqRegistryAsWasProblems {
   return , $p
 }
 
-# --- The box's alias bytes (state.md, "The alias file": v0.06's) -----------------------------------------
+# --- swimcoach's alias bytes (state.md, "A lease alias for a host") ------------------------------------------
 
-# The lines of the box's alias file after its owner mark, exactly as state.md gives them, with the trailing
-# line feed. Every path is built as the program is told to write it: the home as text, `\` as `/` and `%`
-# as `%%`.
-function Get-SqExpectedBoxAliasRest {
+# The lines of a swimcoach lease's alias file after its owner mark, exactly as state.md gives them, with the
+# trailing line feed: the host's key named in two lines, HostKeyAlias agentspace-host.swimcoach and then
+# UserKnownHostsFile (D128). Every path is built as the program is told to write it: the home as text, `\` as
+# `/` and `%` as `%%`.
+function Get-SqExpectedSwimcoachAliasRest {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$Alias)
   $leaseDir = Get-CcLeaseDir $Lab $Id
   $key = (Join-Path $leaseDir 'id_ed25519').Replace('\', '/').Replace('%', '%%')
   $cert = (Join-Path $leaseDir 'id_ed25519-cert.pub').Replace('\', '/').Replace('%', '%%')
-  $lines = @("Host $Alias", '  User ubuntu', "  IdentityFile `"$key`"", "  CertificateFile `"$cert`"", '  IdentitiesOnly yes', '  HostKeyAlias agentspace',
-    '  StrictHostKeyChecking yes', "  ProxyCommand $($script:CcProxy.Replace('%', '%%'))", '  ServerAliveInterval 30', '  ServerAliveCountMax 4',
+  $known = (Join-Path $Lab.UserProfile '.agentspace\known_hosts').Replace('\', '/').Replace('%', '%%')
+  $lines = @("Host $Alias", '  User ubuntu', "  IdentityFile `"$key`"", "  CertificateFile `"$cert`"", '  IdentitiesOnly yes', '  HostKeyAlias agentspace-host.swimcoach',
+    "  UserKnownHostsFile `"$known`"", '  StrictHostKeyChecking yes', "  ProxyCommand $($script:CcProxy.Replace('%', '%%'))", '  ServerAliveInterval 30', '  ServerAliveCountMax 4',
     '  RemoteForward 127.0.0.1:8811 127.0.0.1:8811', '  RemoteForward 127.0.0.1:53147 127.0.0.1:53147')
   return (($lines -join "`n") + "`n")
 }
 
-# The problems with the box's alias file for a ready lease document: it exists, is UTF-8 with no byte order
-# mark and no CR, starts with the owner mark naming the lease, and every other byte is v0.06's, with no
-# UserKnownHostsFile. Never quotes the file.
-function Get-SqBoxAliasProblems {
+# The problems with a swimcoach lease's alias file for a ready lease document: it exists, is UTF-8 with no
+# byte order mark and no CR, starts with the owner mark naming the lease, and every other byte is the block
+# above. Never quotes the file.
+function Get-SqSwimcoachAliasProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run)
   $p = [System.Collections.Generic.List[string]]::new()
   $d = $Run.Json
@@ -273,7 +274,7 @@ function Get-SqBoxAliasProblems {
     $id = [string]$d['id']
     $alias = [string]$d['ssh']['host_alias']
     $path = Get-CcAliasPath $Lab $alias
-    $want = $script:SqUtf8.GetBytes((Get-SqExpectedBoxAliasRest $Lab $id $alias))
+    $want = $script:SqUtf8.GetBytes((Get-SqExpectedSwimcoachAliasRest $Lab $id $alias))
   } catch { $p.Add('The document''s lease ID or alias does not match its pattern'); return , $p }
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $p.Add('There is no alias file by the document''s alias'); return , $p }
   $bytes = [IO.File]::ReadAllBytes($path)
@@ -289,9 +290,8 @@ function Get-SqBoxAliasProblems {
     $wl = @($script:SqUtf8.GetString($want) -split "`n")
     $at = 0
     while ($at -lt $gl.Count -and $at -lt $wl.Count -and $gl[$at] -ceq $wl[$at]) { $at++ }
-    $p.Add("The lines after the owner mark are not v0.06's, first differing at its line $($at + 2)")
+    $p.Add("The lines after the owner mark are not the block state.md gives, first differing at its line $($at + 2)")
   }
-  if ($script:SqUtf8.GetString($bytes) -cmatch '(?m)^\s*UserKnownHostsFile\b') { $p.Add('The box''s alias names a UserKnownHostsFile') }
   return , $p
 }
 
@@ -310,7 +310,7 @@ function Test-SqZ5 {
   $sub = @{ Name = "Z5 ($onReady, row 6; $starting): $Label"; Type = $Type; Size = $Size }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
-    $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
+    $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
     Set-SqHosts $lab $seed
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $before = Get-CcNowSecond
@@ -342,7 +342,7 @@ function Test-SqZ8 {
   $sub = @{ Name = "Z8 ($onReady, row 2): $Label"; Type = $Type; Live = $Live; Size = $Size }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
-    $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
+    $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
     Set-SqHosts $lab $seed
     $liveId = ''
     $liveCanon = ''
@@ -390,7 +390,7 @@ function Test-SqZ9 {
   $sub = @{ Name = "Z9 ($onReady, rows 2 and 3; driver.md#a-resizing-run): $Label"; Type = $Type; Answer = $Answer }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
-    $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
+    $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
     Set-SqHosts $lab $seed
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $lock = Open-PvLock -Lab $lab -Path (Get-PvProvisionLockPath $lab $script:SqProject)
@@ -417,7 +417,7 @@ Test-SqZ9 -Label 'With the project''s provision.lock held and no live ready leas
 # ---- Z10 ----------------------------------------------------------------------------------------------
 Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a record ready at m9g.xlarge whose last_attempt_at is under 5 minutes old, create --size l answers pending, starts nothing and leaves the registry as it was; a get of that lease once last_attempt_at is 5 minutes or more old starts the stand-in once with exactly provision -Host <project>" -Body {
   param($lab)
-  $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt (Get-PvAgo 120)))
+  $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt (Get-PvAgo 120)))
   Set-SqHosts $lab $seed
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $hash = Get-PvHostsHash $lab
@@ -429,7 +429,7 @@ Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a
   foreach ($x in (Get-SqRegistryAsWasProblems -Lab $lab -Hash $hash)) { $p.Add($x) }
   if ($run.Json -isnot [hashtable]) { return , $p }
   # The check sets last_attempt_at 6 minutes before now, and a get of the lease asks check_pending.
-  $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt (Get-PvAgo 360)))
+  $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt (Get-PvAgo 360)))
   Set-SqHosts $lab $seed
   $before = Get-CcNowSecond
   $get = Invoke-PvLease -Lab $lab -Arguments @('get', [string]$run.Json['id']) -StandIn $standIn
@@ -442,22 +442,22 @@ Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a
 }
 
 # ---- Z12 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding the box's record ready at m9g.xlarge, a create for swimcoach with the default size and no other lease answers ready with v0.06's alias bytes, starts nothing and leaves the registry as it was" -Body {
+Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding swimcoach's record ready at m9g.xlarge, a create for swimcoach with the default size and no other lease answers ready with its host's alias bytes, starts nothing and leaves the registry as it was" -Body {
   param($lab)
-  Set-SqHosts $lab @((New-SqBox $typeMid))
+  Set-SqHosts $lab @((New-SqSwimcoach $typeMid))
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $hash = Get-PvHostsHash $lab
   $run = Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
   $p = Get-SqReadyDocProblems -Run $run -Project 'swimcoach' -Size 'm'
   foreach ($x in (Get-SqStoredProblems -Lab $lab -Run $run -State 'ready' -Size 'm')) { $p.Add($x) }
-  foreach ($x in (Get-SqBoxAliasProblems -Lab $lab -Run $run)) { $p.Add($x) }
+  foreach ($x in (Get-SqSwimcoachAliasProblems -Lab $lab -Run $run)) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   foreach ($x in (Get-SqRegistryAsWasProblems -Lab $lab -Hash $hash)) { $p.Add($x) }
   return , $p
 }
-Use-PvLab -Name "Z12 ($onReady, row 6; $starting): With the box's record ready at m9g.xlarge, a create for swimcoach with --size l answers pending and starts the stand-in once with exactly provision -Host swimcoach, the record gaining last_attempt_at only" -Body {
+Use-PvLab -Name "Z12 ($onReady, row 6; $starting): With swimcoach's record ready at m9g.xlarge, a create for swimcoach with --size l answers pending and starts the stand-in once with exactly provision -Host swimcoach, the record gaining last_attempt_at only" -Body {
   param($lab)
-  $seed = @((New-SqBox $typeMid))
+  $seed = @((New-SqSwimcoach $typeMid))
   Set-SqHosts $lab $seed
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $before = Get-CcNowSecond
@@ -483,7 +483,7 @@ function Test-SqZ14 {
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
     $last = switch ($sub.Attempt) { 'absent' { '' } 'old' { Get-PvAgo 360 } default { Get-PvAgo 60 } }
-    $seed = @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt $last))
+    $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid -LastAttemptAt $last))
     Set-SqHosts $lab $seed
     $pending = New-SqLease -Project $script:SqProject -State 'pending' -Size $sub.PendingSize -Driver 'ec2'
     $records = @($pending)
@@ -534,7 +534,7 @@ function Test-SqZ14Other {
   $sub = @{ Name = "Z14 ($onReady, row 1; pin P20): $Label"; Size = $Size; Driver = $Driver }
   Use-PvLab -Name $sub.Name -Body {
     param($lab)
-    Set-SqHosts $lab @((New-SqBox $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid))
+    Set-SqHosts $lab @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid))
     $pending = New-SqLease -Project $script:SqProject -State 'pending' -Size $sub.Size -Driver $sub.Driver
     Set-SqLeases $lab @($pending)
     $pendingId = [string]$pending['id']
@@ -573,7 +573,7 @@ foreach ($sizeCase in @(@('the default size', ''), @('--size l', 'l'))) {
 }
 
 # ---- Z16 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no record of the box; then a create for swimcoach with the default size answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
+Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no other record; then a create for swimcoach with the default size answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
   param($lab)
   Set-PvProjects -Lab $lab -Names @($script:SqProject)
   $first = New-PvStandIn -Lab $lab -Name 'run1'
@@ -590,7 +590,7 @@ Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a
   else {
     $t1 = [string]$rec['last_attempt_at']
     if (-not (Test-PvTimeBetween -Time $t1 -Before $before -After $after)) { $p.Add('First create:last_attempt_at is not within the command''s run') }
-    $want = New-PvHostsText -NoBox -Records @((New-PvHostRecord -Project $script:SqProject -State 'creating' -LastAttemptAt $t1))
+    $want = New-PvHostsText -NoSwimcoach -Records @((New-PvHostRecord -Project $script:SqProject -State 'creating' -LastAttemptAt $t1))
     foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected $want)) { $p.Add("First create:$x") }
   }
   if ($null -ne (Get-PvHostRecord $lab 'swimcoach')) { $p.Add('First create:hosts.json holds a record for swimcoach, which only a person''s provision adds') }
@@ -605,8 +605,9 @@ Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a
 
 # ---- Z17 ----------------------------------------------------------------------------------------------
 # swimcoach is an ordinary project (D128): once its entry is in the project list, a create for it answers pending and
-# starts the provision run, and the record a writer adds for its linux/arm64 host has the ordinary stack, never `agentbox`.
-Use-PvLab -Name "Z17 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing swimcoach, a create for swimcoach with the default size answers pending and starts the stand-in once with exactly provision -Host swimcoach, leaving a hosts.json that validates and holds swimcoach's new creating record alone, whose stack is agentspace-host-swimcoach (plant R4-swimcoach-stack)" -Body {
+# starts the provision run, and the record a writer adds for its linux/arm64 host has D91's stack for its key, as any
+# project's has.
+Use-PvLab -Name "Z17 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing swimcoach, a create for swimcoach with the default size answers pending and starts the stand-in once with exactly provision -Host swimcoach, leaving a hosts.json that validates and holds swimcoach's new creating record alone, whose stack is agentspace-host-swimcoach" -Body {
   param($lab)
   Set-PvProjects -Lab $lab -Names @('swimcoach')
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
@@ -620,8 +621,8 @@ Use-PvLab -Name "Z17 ($where, D128; $starting, step 4): With no hosts.json and a
     if ($rec['stack'] -cne 'agentspace-host-swimcoach') { $p.Add('The record''s stack is not agentspace-host-swimcoach') }
     if ($rec['state'] -cne 'creating') { $p.Add('The record''s state is not creating') }
   }
-  $text = [IO.File]::ReadAllText((Get-PvHostsPath $lab))
-  if ($text.Contains('agentbox')) { $p.Add('hosts.json names the agentbox stack') }
+  $doc = ConvertFrom-CcJson ([IO.File]::ReadAllText((Get-PvHostsPath $lab)))
+  if ($doc -isnot [hashtable] -or @($doc['hosts']).Count -ne 1) { $p.Add('hosts.json does not hold one record alone') }
   return , $p
 }
 

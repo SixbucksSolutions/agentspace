@@ -163,7 +163,8 @@ function Write-PvText {
   [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $Lab -Path $Path), [Text.UTF8Encoding]::new($false).GetBytes($Text))
 }
 
-$script:PvBoxRecord = '{"project":"swimcoach","stack":"agentbox","state":"ready"}'
+# swimcoach's ordinary record (D128), first in the registries below unless -NoSwimcoach.
+$script:PvSwimcoachRecord = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}'
 
 # One host record in the form state.md's table gives, members in its order. The stack is the project's own
 # unless -Stack says otherwise.
@@ -176,19 +177,19 @@ function New-PvHostRecord {
   return $s + '}'
 }
 
-# The host registry's text, compact with one line feed, the box's record first unless -NoBox.
+# The host registry's text, compact with one line feed, swimcoach's record first unless -NoSwimcoach.
 function New-PvHostsText {
-  param([string[]]$Records = @(), [switch]$NoBox)
+  param([string[]]$Records = @(), [switch]$NoSwimcoach)
   $all = @()
-  if (-not $NoBox) { $all += $script:PvBoxRecord }
+  if (-not $NoSwimcoach) { $all += $script:PvSwimcoachRecord }
   $all += $Records
   return '{"version":0,"hosts":[' + ($all -join ',') + ']}' + "`n"
 }
 
-# Writes hosts.json: the box's record, then the records given.
+# Writes hosts.json: swimcoach's record, then the records given.
 function Set-PvHosts {
-  param([Parameter(Mandatory)]$Lab, [string[]]$Records = @(), [switch]$NoBox)
-  Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text (New-PvHostsText -Records $Records -NoBox:$NoBox)
+  param([Parameter(Mandatory)]$Lab, [string[]]$Records = @(), [switch]$NoSwimcoach)
+  Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text (New-PvHostsText -Records $Records -NoSwimcoach:$NoSwimcoach)
 }
 
 # Writes projects.json, listing each name as approved on a date.

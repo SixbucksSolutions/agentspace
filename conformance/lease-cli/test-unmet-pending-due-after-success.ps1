@@ -75,13 +75,13 @@ $script:SdType = 'm9g.xlarge'
 # --- Files a case seeds --------------------------------------------------------------------------------
 
 # One record of the host registry, members in the order of state.md's table: project, stack, state,
-# instance_id, instance_type, last_attempt_at, last_success_at. The stack is the box's for swimcoach, and
-# the project's own otherwise.
+# instance_id, instance_type, last_attempt_at, last_success_at. The stack is the project's own, swimcoach's
+# included (D128).
 function New-SdRecord {
   param(
     [Parameter(Mandatory)][string]$Project, [string]$InstanceId, [string]$InstanceType, [string]$LastAttemptAt, [string]$LastSuccessAt
   )
-  $stack = $(if ($Project -ceq 'swimcoach') { 'agentbox' } else { "agentspace-host-$Project" })
+  $stack = "agentspace-host-$Project"
   $r = [ordered]@{ project = $Project; stack = $stack; state = 'ready' }
   if ($InstanceId) { $r['instance_id'] = $InstanceId }
   if ($InstanceType) { $r['instance_type'] = $InstanceType }

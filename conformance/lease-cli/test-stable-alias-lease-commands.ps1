@@ -107,11 +107,12 @@ function Get-SaStdoutProblems {
   return , $p
 }
 
-# Writes a hosts.json: the box (typed, ready) and the records given, validated against its schema, through the home.
+# Writes a hosts.json: swimcoach's ordinary record (typed, ready; D128) and the records given, validated against its
+# schema, through the home.
 function Set-SaHosts {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string[]]$Records)
-  $box = '{"project":"swimcoach","stack":"agentbox","state":"ready","instance_type":"m9g.xlarge"}'
-  $text = '{"version":0,"hosts":[' + ((@($box) + $Records) -join ',') + ']}' + "`n"
+  $swimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'
+  $text = '{"version":0,"hosts":[' + ((@($swimcoach) + $Records) -join ',') + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The check wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
 }
@@ -241,8 +242,8 @@ Test-Cc "The checker: The bytes check fails when there is no stable alias at all
   if ((Get-SaBytesProblems -Source $srcPlanted -Actual $null -Project 'p' -Platform $arm).Count -eq 0) { return 'It reported nothing.' }
   $true
 }
-Test-Cc "The checker: The names are agentspace-project.<project> for linux/arm64 (the box's is agentspace-project.swimcoach) and agentspace-project.<project>.<os>-<arch> for another platform" {
-  if ((Get-SaStableName -Project 'swimcoach' -Platform $arm) -cne 'agentspace-project.swimcoach') { return 'The box''s name is wrong.' }
+Test-Cc "The checker: The names are agentspace-project.<project> for linux/arm64 (swimcoach's is agentspace-project.swimcoach) and agentspace-project.<project>.<os>-<arch> for another platform" {
+  if ((Get-SaStableName -Project 'swimcoach' -Platform $arm) -cne 'agentspace-project.swimcoach') { return 'swimcoach''s name is wrong.' }
   if ((Get-SaStableName -Project 'agentspace' -Platform $win) -cne 'agentspace-project.agentspace.windows-amd64') { return 'The windows/amd64 name is wrong.' }
   if ((Get-SaStableName -Project 'p' -Platform 'linux/amd64') -cne 'agentspace-project.p.linux-amd64') { return 'The linux/amd64 name is wrong.' }
   $true
@@ -548,20 +549,20 @@ try {
     }
     if ($d1.Ok) { [void](Invoke-SaLease $lab @('release', $d1.Id)) }
 
-    # ---- The box: swimcoach ---------------------------------------------------------------------------------------
-    $boxPath = Get-SaStablePath -Lab $lab -Project 'swimcoach' -Platform $arm
+    # ---- swimcoach, an ordinary host (D128) ---------------------------------------------------------------------
+    $scPath = Get-SaStablePath -Lab $lab -Project 'swimcoach' -Platform $arm
     $b1 = New-SaReady $lab 'swimcoach' $arm '60m'
-    Test-Cc "$sec`: The box's stable alias is agentspace-project.swimcoach, with no platform in its name, marked swimcoach linux/arm64 (plant pl07-arm64-name)" {
+    Test-Cc "$sec`: swimcoach's stable alias is agentspace-project.swimcoach, with no platform in its name, marked swimcoach linux/arm64 (plant pl07-arm64-name)" {
       if (-not $b1.Ok) { return 'The lease was not made.' }
-      if (-not (Test-Path -LiteralPath $boxPath -PathType Leaf)) { return 'There is no agentspace-project.swimcoach.' }
-      if (-not (Test-SaMarkLine -Line (Split-SaBytes (Get-SaBytes $boxPath)).First -Project 'swimcoach' -Platform $arm)) { return 'Its first line is not the owner mark of swimcoach on linux/arm64.' }
+      if (-not (Test-Path -LiteralPath $scPath -PathType Leaf)) { return 'There is no agentspace-project.swimcoach.' }
+      if (-not (Test-SaMarkLine -Line (Split-SaBytes (Get-SaBytes $scPath)).First -Project 'swimcoach' -Platform $arm)) { return 'Its first line is not the owner mark of swimcoach on linux/arm64.' }
       $true
     }
-    Test-Cc "$sec`: The box's stable alias is a copy of the box lease's alias file, with its first two lines replaced and the box's own key lines kept (plant pl14-copy)" {
+    Test-Cc "$sec`: swimcoach's stable alias is a copy of its lease's alias file, with its first two lines replaced and the host's own key lines kept (plant pl14-copy)" {
       if (-not $b1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab -Project 'swimcoach' -Platform $arm -LeaseId $b1.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
-      if ($utf8.GetString((Get-SaBytes $boxPath)) -cnotmatch '(?m)^  HostKeyAlias agentspace\r?$') { return 'The box''s HostKeyAlias line is not kept.' }
+      if ($utf8.GetString((Get-SaBytes $scPath)) -cnotmatch '(?m)^  HostKeyAlias agentspace-host\.swimcoach\r?$') { return 'The host''s HostKeyAlias line is not kept.' }
       $true
     }
     if ($b1.Ok) { [void](Invoke-SaLease $lab @('release', $b1.Id)) }

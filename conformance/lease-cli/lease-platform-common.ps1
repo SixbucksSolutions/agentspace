@@ -86,10 +86,10 @@ function New-LpHostRecord {
   return $s + '}'
 }
 
-# The host registry's text: the box's record, then the records given, compact, with one line feed.
+# The host registry's text: swimcoach's record, then the records given, compact, with one line feed.
 function New-LpHostsText {
   param([string[]]$Records = @())
-  return '{"version":0,"hosts":[' + ((@($script:PvBoxRecord) + @($Records)) -join ',') + ']}' + "`n"
+  return '{"version":0,"hosts":[' + ((@($script:PvSwimcoachRecord) + @($Records)) -join ',') + ']}' + "`n"
 }
 
 # Writes hosts.json and returns its text. A registry that does not validate against its schema is the case's
@@ -228,7 +228,7 @@ function Get-LpStoredProblems {
 # The problems with a run that answered ready for a lease on $Platform: the document validates, names the
 # platform, its profile and its user ssh.user, the alias in the project's form on every platform, a stored record
 # with the same, and an alias file that logs in as the user and names the host's own host-key name (state.md, "A
-# lease alias for a host that is not the box"; docs/driver.md, "What it supports" and "Where it places a lease").
+# lease alias for a host"; docs/driver.md, "What it supports" and "Where it places a lease").
 function Get-LpReadyProblems {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = 'm')
   $p = [System.Collections.Generic.List[string]]::new()
