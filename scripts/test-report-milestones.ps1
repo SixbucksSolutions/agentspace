@@ -1,5 +1,6 @@
+#Requires -Version 7.5
 # Test of scripts\report-milestones.ps1's active hours across a restart (E1.1-T01-S03, #0326; D134, pins P5 to
-# P9). Process tool, not product (D28).
+# P9, P8 as the architect changed it for #0326). Process tool, not product (D28). PowerShell 7.5, for -DateKind.
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Run: pwsh -NoProfile -File scripts\test-report-milestones.ps1 [-Script <path>]
@@ -11,6 +12,8 @@
 #      (P9) set: AGENTSPACE_REPORTER_CONFIG to a planted milestones.json, and AGENTSPACE_REPORTER_LOCALSWIM and
 #      AGENTSPACE_REPORTER_SWIMCOACH to stand-ins the case writes into the home. LOCALSWIM_TOKEN and LOCALSWIM_URL
 #      are removed from the child's environment, so a stand-in that sees either one saw the board watcher's env.ps1.
+#      AGENTSPACE_STATE_DIR is the home's .agentspace, as USERPROFILE's is, but for the state folder cases: there it
+#      is the home's separate state\ folder, or set to empty, so the case shows which folder the state file follows.
 #   2. Prints one line for each case, `PASS <case>` or `FAIL <case>: <why>`, then a count line, and exits 0 when
 #      every case passed and 1 otherwise.
 #
@@ -19,17 +22,18 @@
 # was given with --dry-run, and one line without it, as swimcoach's report does (swimcoach-reporting.md, "Exit
 # codes"). Each also appends one line per call to a log in its home, saying which program it is, its arguments,
 # and yes or no for whether LOCALSWIM_TOKEN or LOCALSWIM_URL was set and whether USERPROFILE, HOME and
-# AGENTSPACE_STATE_DIR were inside its home. The swimcoach stand-in also keeps each body it was given.
+# AGENTSPACE_STATE_DIR were inside its home, or `empty` for one set to empty and `unset` for one not set. The
+# swimcoach stand-in also keeps each body it was given.
 #
 # A case name that ends in `(plant <id>-<name>)` is a case that MUST fail on that plant (scripts\plant-verdict.ps1
 # reads the tag). The plants are kept out of the tree: pl01-no-reset removes the reset of the total for a changed
-# start, and pl02-reset-no-start applies that reset to an entry with no recorded start. A case with no tag proves
-# no plant.
+# start, pl02-reset-no-start applies that reset to an entry with no recorded start, and pl03-state-from-profile
+# takes the state file from USERPROFILE alone, ignoring AGENTSPACE_STATE_DIR. A case with no tag proves no plant.
 #
 # Rules this test keeps:
-#   - It MUST refuse to run a child, before it starts it, unless USERPROFILE, HOME and AGENTSPACE_STATE_DIR all lie
-#     inside the case's throwaway home under target\reporter\homes\, and none of them is the profile folder the test
-#     started with. It prints only yes or no.
+#   - It MUST refuse to run a child, before it starts it, unless USERPROFILE and HOME lie inside the case's
+#     throwaway home under target\reporter\homes\, and AGENTSPACE_STATE_DIR does too or is set to empty, and none of
+#     them is the profile folder the test started with. It prints only yes or no.
 #   - It MUST NOT read, list or hash the real %USERPROFILE%\.agentspace, MUST NOT run the real localswim or
 #     swimcoach, and MUST NOT write outside target\reporter\ of this checkout. It MUST NOT use %TEMP%.
 #   - It runs no toolchain program under the moved home: only pwsh and cmd.
@@ -52,6 +56,8 @@ $script:runs = 0
 $script:dryReports = 0
 $script:savedReports = 0
 $script:homes = [Collections.Generic.List[string]]::new()
+# What each home's stand-ins MUST see as AGENTSPACE_STATE_DIR: `yes`, inside the home, or `empty`.
+$script:stateSeen = @{}
 
 # The planted milestone, its card and the board. The start is milestones.json's text, with its Z.
 $milestoneName = 'v9.9-T01'
@@ -85,13 +91,15 @@ function Test-RealProfile([string]$Path) {
 $standinLocalswim = @'
 $ErrorActionPreference = 'Stop'
 $home_ = Split-Path -Parent $PSScriptRoot
-function Test-In([string]$v) {
-  if ([string]::IsNullOrEmpty($v)) { return 'no' }
+function Test-In([string]$name) {
+  $v = [Environment]::GetEnvironmentVariable($name)
+  if ($null -eq $v) { return 'unset' }
+  if ($v -eq '') { return 'empty' }
   $p = [IO.Path]::GetFullPath($v).TrimEnd('\')
   if ($p.StartsWith($home_ + '\', [StringComparison]::OrdinalIgnoreCase) -or [string]::Equals($p, $home_, [StringComparison]::OrdinalIgnoreCase)) { 'yes' } else { 'no' }
 }
 $token = if ([string]::IsNullOrEmpty($env:LOCALSWIM_TOKEN) -and [string]::IsNullOrEmpty($env:LOCALSWIM_URL)) { 'no' } else { 'yes' }
-$line = "localswim args=$($args -join ' ') credential=$token profile=$(Test-In $env:USERPROFILE) home=$(Test-In $env:HOME) state=$(Test-In $env:AGENTSPACE_STATE_DIR)"
+$line = "localswim args=$($args -join ' ') credential=$token profile=$(Test-In 'USERPROFILE') home=$(Test-In 'HOME') state=$(Test-In 'AGENTSPACE_STATE_DIR')"
 [IO.File]::AppendAllText((Join-Path $home_ 'standin-calls.log'), $line + "`n")
 [Console]::Out.Write([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'board.json')))
 exit 0
@@ -99,14 +107,16 @@ exit 0
 $standinSwimcoach = @'
 $ErrorActionPreference = 'Stop'
 $home_ = Split-Path -Parent $PSScriptRoot
-function Test-In([string]$v) {
-  if ([string]::IsNullOrEmpty($v)) { return 'no' }
+function Test-In([string]$name) {
+  $v = [Environment]::GetEnvironmentVariable($name)
+  if ($null -eq $v) { return 'unset' }
+  if ($v -eq '') { return 'empty' }
   $p = [IO.Path]::GetFullPath($v).TrimEnd('\')
   if ($p.StartsWith($home_ + '\', [StringComparison]::OrdinalIgnoreCase) -or [string]::Equals($p, $home_, [StringComparison]::OrdinalIgnoreCase)) { 'yes' } else { 'no' }
 }
 $body = [Console]::In.ReadToEnd().Trim()
 $token = if ([string]::IsNullOrEmpty($env:LOCALSWIM_TOKEN) -and [string]::IsNullOrEmpty($env:LOCALSWIM_URL)) { 'no' } else { 'yes' }
-$line = "swimcoach args=$($args -join ' ') credential=$token profile=$(Test-In $env:USERPROFILE) home=$(Test-In $env:HOME) state=$(Test-In $env:AGENTSPACE_STATE_DIR)"
+$line = "swimcoach args=$($args -join ' ') credential=$token profile=$(Test-In 'USERPROFILE') home=$(Test-In 'HOME') state=$(Test-In 'AGENTSPACE_STATE_DIR')"
 [IO.File]::AppendAllText((Join-Path $home_ 'standin-calls.log'), $line + "`n")
 [IO.File]::AppendAllText((Join-Path $home_ 'standin-bodies.log'), $body + "`n")
 if ($args -contains '--dry-run') { [Console]::Out.WriteLine($body) }
@@ -114,9 +124,10 @@ else { [Console]::Out.WriteLine('Stored by the swimcoach stand-in.') }
 exit 0
 '@
 
-# A throwaway home with the stand-ins, the planted milestones.json and, when given, a planted state file. It refuses,
-# before anything is made, a path that is the real profile or lies outside the work folder.
-function New-Home([string]$Case, $State) {
+# A throwaway home with the stand-ins, the planted milestones.json and, when given, a planted state file in the home's
+# $StateSub folder (.agentspace, USERPROFILE's, unless given). It refuses, before anything is made, a path that is the
+# real profile or lies outside the work folder.
+function New-Home([string]$Case, $State, [string]$StateSub = '.agentspace') {
   $p = [IO.Path]::GetFullPath((Join-Path $homesRoot $Case))
   $real = Test-RealProfile $p
   if ($real -or -not $p.StartsWith($homesRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -124,7 +135,7 @@ function New-Home([string]$Case, $State) {
     exit 1
   }
   if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
-  foreach ($d in @('.agentspace', 'tmp', 'AppData\Local', 'AppData\Roaming', 'standins')) { [void](New-Item -ItemType Directory -Force -Path (Join-Path $p $d)) }
+  foreach ($d in @('.agentspace', $StateSub, 'tmp', 'AppData\Local', 'AppData\Roaming', 'standins')) { [void](New-Item -ItemType Directory -Force -Path (Join-Path $p $d)) }
   $s = Join-Path $p 'standins'
   [IO.File]::WriteAllText((Join-Path $s 'standin-localswim.ps1'), $standinLocalswim, $utf8)
   [IO.File]::WriteAllText((Join-Path $s 'standin-swimcoach.ps1'), $standinSwimcoach, $utf8)
@@ -133,16 +144,19 @@ function New-Home([string]$Case, $State) {
   }
   [IO.File]::WriteAllText((Join-Path $s 'board.json'), $board, $utf8)
   [IO.File]::WriteAllText((Join-Path $p 'milestones.json'), $config, $utf8)
-  if ($null -ne $State) { [IO.File]::WriteAllText((Join-Path $p '.agentspace\swimcoach-last.json'), $State, $utf8) }
+  if ($null -ne $State) { [IO.File]::WriteAllText((Join-Path $p "$StateSub\swimcoach-last.json"), $State, $utf8) }
   $script:homes.Add($p)
   $p
 }
 
 # One run of the reporter. It refuses, before the child starts, an environment that is not wholly inside the home.
 # True only when USERPROFILE, HOME and AGENTSPACE_STATE_DIR of $Envs all lie inside $HomeDir, which lies inside the work
-# folder's homes, and none of them is the profile folder the test started with.
+# folder's homes, and none of them is the profile folder the test started with. AGENTSPACE_STATE_DIR MAY instead be
+# given and set to empty, since the state folder is then USERPROFILE's .agentspace; one not given at all is refused, as
+# the child would inherit the test's own.
 function Test-HomeEnv($Envs, [string]$HomeDir) {
   foreach ($k in @('USERPROFILE', 'HOME', 'AGENTSPACE_STATE_DIR')) {
+    if ($k -eq 'AGENTSPACE_STATE_DIR' -and $Envs.Contains($k) -and ($Envs[$k] -is [string]) -and $Envs[$k] -ceq '') { continue }
     $v = [string]$Envs[$k]
     if (-not ((Test-Inside $v $HomeDir) -and (Test-Inside $v $homesRoot)) -or (Test-RealProfile $v)) { return $false }
   }
@@ -150,11 +164,12 @@ function Test-HomeEnv($Envs, [string]$HomeDir) {
 }
 
 # $Reports says whether the run is due to report: a run whose state holds a report less than 5 minutes old sends none.
-function Invoke-Reporter([string]$HomeDir, [bool]$DryRun, [bool]$Reports = $true) {
+# $StateDir is AGENTSPACE_STATE_DIR's value, the home's .agentspace when not given; '' sets it to empty.
+function Invoke-Reporter([string]$HomeDir, [bool]$DryRun, [bool]$Reports = $true, $StateDir = $null) {
   $envs = [ordered]@{
     USERPROFILE                   = $HomeDir
     HOME                          = $HomeDir
-    AGENTSPACE_STATE_DIR          = Join-Path $HomeDir '.agentspace'
+    AGENTSPACE_STATE_DIR          = if ($null -eq $StateDir) { Join-Path $HomeDir '.agentspace' } else { [string]$StateDir }
     LOCALAPPDATA                  = Join-Path $HomeDir 'AppData\Local'
     APPDATA                       = Join-Path $HomeDir 'AppData\Roaming'
     TMP                           = Join-Path $HomeDir 'tmp'
@@ -174,6 +189,7 @@ function Invoke-Reporter([string]$HomeDir, [bool]$DryRun, [bool]$Reports = $true
   $psi.UseShellExecute = $false
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
+  $script:stateSeen[$HomeDir] = if ($envs['AGENTSPACE_STATE_DIR'] -ceq '') { 'empty' } else { 'yes' }
   foreach ($k in $envs.Keys) { $psi.Environment[$k] = $envs[$k] }
   foreach ($k in @('LOCALSWIM_TOKEN', 'LOCALSWIM_URL')) { [void]$psi.Environment.Remove($k) }
   $proc = [Diagnostics.Process]::Start($psi)
@@ -185,7 +201,7 @@ function Invoke-Reporter([string]$HomeDir, [bool]$DryRun, [bool]$Reports = $true
   [pscustomobject]@{ Code = $proc.ExitCode; Output = $out + $errTask.Result }
 }
 
-function Get-StateFile([string]$HomeDir) { Join-Path $HomeDir '.agentspace\swimcoach-last.json' }
+function Get-StateFile([string]$HomeDir, [string]$StateSub = '.agentspace') { Join-Path $HomeDir "$StateSub\swimcoach-last.json" }
 function Get-Bytes([string]$File) {
   if (Test-Path -LiteralPath $File -PathType Leaf) { return , [IO.File]::ReadAllBytes($File) }
   return , ([byte[]]@())
@@ -205,8 +221,8 @@ function Get-OneReport([string]$HomeDir) {
   $mine[0]
 }
 # The planted milestone's state entry after a saving run, read as text (P7), or $null.
-function Get-Entry([string]$HomeDir) {
-  $f = Get-StateFile $HomeDir
+function Get-Entry([string]$HomeDir, [string]$StateSub = '.agentspace') {
+  $f = Get-StateFile $HomeDir $StateSub
   if (-not (Test-Path -LiteralPath $f)) { return $null }
   try { $s = [IO.File]::ReadAllText($f) | ConvertFrom-Json -AsHashtable -DateKind String } catch { return $null }
   $s[$milestoneName]
@@ -218,6 +234,9 @@ $restarted = New-State ('{"active":4.6,"start":"' + $oldStart + '"}')
 $unchanged = New-State ('{"active":1.25,"start":"' + $newStart + '"}')
 $noStart = New-State '{"active":1.25}'
 $sameInstant = New-State ('{"active":1.25,"start":"' + $sameInstantOtherText + '"}')
+# The state folder cases' state: the same start, and a total no first run could give, since $newStart is past and
+# the reported total is rounded to 2 places. It has no `polled`, which every saving pass records.
+$folderState = New-State ('{"active":1.75,"start":"' + $newStart + '"}')
 
 # --- The refusal is live: it refuses the profile the test started with, and a folder beside the home ----------------
 $guardHome = [IO.Path]::GetFullPath((Join-Path $homesRoot 'guard'))
@@ -229,6 +248,16 @@ foreach ($k in @('USERPROFILE', 'HOME', 'AGENTSPACE_STATE_DIR')) {
   $beside = $inHome.Clone(); $beside[$k] = Join-Path $homesRoot 'guard-beside'
   Write-Report "guard-refuses-a-folder-beside-the-home-as-$k" (-not (Test-HomeEnv $beside $guardHome)) "the refusal let $k lie outside the case's home"
 }
+# The state folder cases: AGENTSPACE_STATE_DIR apart from USERPROFILE's .agentspace, or set to empty, is accepted inside
+# the home, and one not given at all is refused.
+$apart = $inHome.Clone(); $apart['AGENTSPACE_STATE_DIR'] = Join-Path $guardHome 'state'
+Write-Report 'guard-accepts-a-state-folder-apart-inside-the-home' (Test-HomeEnv $apart $guardHome) 'the refusal refused AGENTSPACE_STATE_DIR inside the home and apart from USERPROFILE''s .agentspace'
+$emptyState = $inHome.Clone(); $emptyState['AGENTSPACE_STATE_DIR'] = ''
+Write-Report 'guard-accepts-AGENTSPACE_STATE_DIR-set-to-empty' (Test-HomeEnv $emptyState $guardHome) 'the refusal refused AGENTSPACE_STATE_DIR set to empty'
+$noState = $inHome.Clone(); $noState.Remove('AGENTSPACE_STATE_DIR')
+Write-Report 'guard-refuses-AGENTSPACE_STATE_DIR-not-given' (-not (Test-HomeEnv $noState $guardHome)) 'the refusal let the child inherit the test''s own AGENTSPACE_STATE_DIR'
+$emptyBeside = $emptyState.Clone(); $emptyBeside['USERPROFILE'] = Join-Path $homesRoot 'guard-beside'
+Write-Report 'guard-refuses-a-profile-beside-the-home-with-an-empty-state-dir' (-not (Test-HomeEnv $emptyBeside $guardHome)) 'the refusal let USERPROFILE lie outside the case''s home while AGENTSPACE_STATE_DIR was empty'
 
 # --- With -DryRun: the total each state puts on Terry's phone, and no state written ----------------------------------
 foreach ($c in @(
@@ -279,11 +308,45 @@ Write-Report 'save-no-start records-the-start-as-text' (($null -ne $e) -and ([st
 # The state folder is AGENTSPACE_STATE_DIR: the keeper's milestones copy lands there, inside the home.
 Write-Report 'save-no-start writes-the-copy-in-the-state-folder' (Test-Path -LiteralPath (Join-Path $h '.agentspace\milestones\agentspace.json') -PathType Leaf) 'the milestones copy was not written in the throwaway state folder'
 
+# --- The state folder the state file follows (D134, P8 as the architect changed it for #0326) ------------------------
+# (i) AGENTSPACE_STATE_DIR set and not empty, to the home's state\ folder, apart from USERPROFILE's .agentspace: the
+# state file is read from it and written to it, and nothing is written under USERPROFILE's .agentspace.
+$h = New-Home 'state-dir-set-dry' $folderState 'state'
+$r = Invoke-Reporter $h $true $true (Join-Path $h 'state')
+Write-Report 'state-dir-set-dry exit-0' ($r.Code -eq 0) 'the reporter did not exit 0'
+$rep = Get-OneReport $h
+Write-Report 'state-dir-set-dry reads-the-state-from-AGENTSPACE_STATE_DIR (plant pl03-state-from-profile)' (($null -ne $rep) -and (Test-Total $rep.active_hours 1.75)) 'the report did not carry the total recorded in AGENTSPACE_STATE_DIR'
+$h = New-Home 'state-dir-set' $folderState 'state'
+$r = Invoke-Reporter $h $false $true (Join-Path $h 'state')
+Write-Report 'state-dir-set exit-0' ($r.Code -eq 0) 'the reporter did not exit 0'
+$e = Get-Entry $h 'state'
+Write-Report 'state-dir-set writes-the-state-to-AGENTSPACE_STATE_DIR (plant pl03-state-from-profile)' (($null -ne $e) -and $e.ContainsKey('polled')) 'the state file in AGENTSPACE_STATE_DIR was not written by the pass'
+Write-Report 'state-dir-set writes-nothing-in-the-profile-.agentspace (plant pl03-state-from-profile)' (@(Get-ChildItem -LiteralPath (Join-Path $h '.agentspace') -Force).Count -eq 0) 'the pass wrote under USERPROFILE''s .agentspace while AGENTSPACE_STATE_DIR was set'
+# (ii) AGENTSPACE_STATE_DIR set to empty: the state file is USERPROFILE's .agentspace\swimcoach-last.json.
+$h = New-Home 'state-dir-empty-dry' $folderState
+$r = Invoke-Reporter $h $true $true ''
+Write-Report 'state-dir-empty-dry exit-0' ($r.Code -eq 0) 'the reporter did not exit 0'
+$rep = Get-OneReport $h
+Write-Report 'state-dir-empty-dry reads-the-state-from-the-profile-.agentspace' (($null -ne $rep) -and (Test-Total $rep.active_hours 1.75)) 'the report did not carry the total recorded under USERPROFILE''s .agentspace'
+$h = New-Home 'state-dir-empty' $folderState
+$r = Invoke-Reporter $h $false $true ''
+Write-Report 'state-dir-empty exit-0' ($r.Code -eq 0) 'the reporter did not exit 0'
+$e = Get-Entry $h
+Write-Report 'state-dir-empty writes-the-state-to-the-profile-.agentspace' (($null -ne $e) -and $e.ContainsKey('polled')) 'the state file under USERPROFILE''s .agentspace was not written by the pass'
+
 # --- The stand-ins, never the real programs, were run, with no credential and wholly inside each home ------------------
 $calls = [Collections.Generic.List[string]]::new()
+# The calls whose USERPROFILE, HOME or AGENTSPACE_STATE_DIR was not what the run set: inside the home, or set to empty.
+$outside = 0
 foreach ($h in $script:homes) {
   $f = Join-Path $h 'standin-calls.log'
-  if (Test-Path -LiteralPath $f) { foreach ($l in [IO.File]::ReadAllLines($f)) { if ($l -ne '') { $calls.Add($l) } } }
+  if (Test-Path -LiteralPath $f) {
+    foreach ($l in [IO.File]::ReadAllLines($f)) {
+      if ($l -eq '') { continue }
+      $calls.Add($l)
+      if ($l -cnotlike "* profile=yes home=yes state=$($script:stateSeen[$h])") { $outside++ }
+    }
+  }
 }
 $ls = @($calls | Where-Object { $_.StartsWith('localswim ', [StringComparison]::Ordinal) })
 $sc = @($calls | Where-Object { $_.StartsWith('swimcoach ', [StringComparison]::Ordinal) })
@@ -292,7 +355,8 @@ Write-Report 'standin-localswim-got-the-board-call' (@($ls | Where-Object { $_ -
 Write-Report 'standin-swimcoach-ran-once-per-report' ($sc.Count -eq ($script:dryReports + $script:savedReports) -and $sc.Count -gt 0) 'the swimcoach stand-in did not run once for each report the runs were due to send'
 Write-Report 'standin-swimcoach-dry-run-only-for-dry-runs' (@($sc | Where-Object { $_ -clike 'swimcoach args=report --dry-run --file - *' }).Count -eq $script:dryReports -and @($sc | Where-Object { $_ -clike 'swimcoach args=report --file - *' }).Count -eq $script:savedReports) 'the swimcoach stand-in did not get --dry-run on exactly the dry runs'
 Write-Report 'no-credential-was-set' (@($calls | Where-Object { $_ -cnotlike '* credential=no *' }).Count -eq 0 -and $calls.Count -gt 0) 'a stand-in saw LOCALSWIM_TOKEN or LOCALSWIM_URL set, so env.ps1 was loaded'
-Write-Report 'every-call-ran-inside-its-home' (@($calls | Where-Object { $_ -cnotlike '* profile=yes home=yes state=yes' }).Count -eq 0 -and $calls.Count -gt 0) 'a stand-in saw USERPROFILE, HOME or AGENTSPACE_STATE_DIR outside its throwaway home'
+Write-Report 'every-call-ran-inside-its-home' ($outside -eq 0 -and $calls.Count -gt 0) 'a stand-in saw USERPROFILE, HOME or AGENTSPACE_STATE_DIR outside its throwaway home, or not as the run set it'
+Write-Report 'the-empty-state-dir-reached-the-standins-as-empty' (@($calls | Where-Object { $_ -clike '* state=empty' }).Count -gt 0) 'no stand-in saw AGENTSPACE_STATE_DIR set to empty, so case (ii) did not run as meant'
 
 $total = $script:passed + $script:failed
 Write-Output "Cases: $total. Passed: $($script:passed). Failed: $($script:failed)."

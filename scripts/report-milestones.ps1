@@ -1,4 +1,4 @@
-#Requires -Version 7
+#Requires -Version 7.5
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Reports agentspace's milestones to Terry's swimcoach, following
@@ -98,7 +98,8 @@ function Send-Report($report) {
 #   entry with no recorded start, as every entry before #0326's install, MUST keep its active hours
 #   and record the start the pass reads. Starts MUST be compared as exact text, never as dates.
 # The state file is <state folder>\swimcoach-last.json, the state folder being the keeper's:
-# AGENTSPACE_STATE_DIR when it is set and not empty, else %USERPROFILE%\.agentspace (P8, P9).
+# AGENTSPACE_STATE_DIR when it is set and not empty, else %USERPROFILE%\.agentspace (D134, P8 as the
+# architect changed it for #0326).
 function Get-StateFolder {
   if (-not [string]::IsNullOrWhiteSpace($env:AGENTSPACE_STATE_DIR)) { return $env:AGENTSPACE_STATE_DIR }
   if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { return $null }
