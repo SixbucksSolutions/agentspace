@@ -1,12 +1,12 @@
-//! `up`, `down`, `status` and `grow` for a host, with and without `-Host`, through the test seam's
+//! `up`, `down`, `status` and `grow` for a host given by `-Host`, through the test seam's
 //! stand-ins (docs/operator.md: Which host a command acts on, From the command line; down,
-//! status, up, grow; Calls by command; How the operator reaches a host). Without `-Host` every
-//! command acts on the box exactly as in v0.06, and `-Host swimcoach` is the same as no `-Host`.
+//! status, up, grow; Calls by command; How the operator reaches a host). swimcoach's host is a
+//! host like any other (D128); a line with no `-Host` is refused, which `host_required.rs` shows.
 //!
-//! The rig's `SystemRoot` holds nothing, so the signing that every command given `-Host` does for
-//! a host that is not the box fails at its first check, `ssh-keygen.exe` missing, after the work
-//! the command does itself; that failure is what these tests read to show the order. The cases
-//! where signing succeeds, against a real `ssh-keygen.exe` and a throwaway CA, are
+//! The standard rig's `SystemRoot` holds nothing, so the signing that every command given `-Host`
+//! does fails at its first check, `ssh-keygen.exe` missing, after the work the command does
+//! itself; that failure is what these tests read to show the order. The cases of swimcoach's host
+//! run on a signed rig ([`Rig::signing`]), where signing succeeds; the signing itself is
 //! `host_signing.rs`'s.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -17,11 +17,28 @@ mod rig;
 
 use rig::*;
 
-/// The registry of the box (`ID`) and the project `agentspace`, in `state`, with `OTHER_ID`.
+/// The registry of swimcoach's host (`ID`) and the project `agentspace`, in `state`, with
+/// `OTHER_ID`. The rig is not signed for, so every host's signing fails at its first check.
 fn two_hosts(state: &str) -> Rig {
     let rig = Rig::standard();
     rig.write_box_and("agentspace", state, ID, Some(OTHER_ID));
     rig
+}
+
+/// [`two_hosts`] signed for ([`Rig::signing`]): every host's signing succeeds.
+fn signed_two_hosts(state: &str) -> Rig {
+    let rig = two_hosts(state);
+    rig.signing();
+    rig
+}
+
+/// Whether the rig holds swimcoach's host's key, certificate and alias, as a command given
+/// `-Host swimcoach` makes them (D128).
+fn signed_swimcoach(rig: &Rig) -> bool {
+    let dir = rig.host_dir("swimcoach");
+    dir.join("id_ed25519").is_file()
+        && dir.join("id_ed25519-cert.pub").is_file()
+        && rig.host_alias_path("swimcoach").is_file()
 }
 
 /// The CA check's first message in the rig's empty `SystemRoot` (operator.md, ca, step 1).
@@ -67,7 +84,7 @@ fn down_for_a_host_stops_that_hosts_instance_whatever_its_state_and_signs_after_
         assert_eq!(
             rig.calls()[0].args,
             aws_args("ec2", "stop-instances", &["--instance-ids", OTHER_ID]),
-            "{state}: the host's instance, never the box's"
+            "{state}: the host's instance, never swimcoach's"
         );
         assert_eq!(
             out.err_lines(),
@@ -89,8 +106,8 @@ fn down_for_a_host_with_quiet_stops_it_and_still_prints_the_failure() {
 }
 
 #[test]
-fn down_without_a_host_is_v006s_down_and_never_touches_the_hosts_instance() {
-    let rig = two_hosts("ready");
+fn down_of_swimcoach_stops_its_own_instance_signs_for_it_and_never_touches_the_other_hosts() {
+    let rig = signed_two_hosts("ready");
     let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Stopping {ID}.\n"));
@@ -98,7 +115,10 @@ fn down_without_a_host_is_v006s_down_and_never_touches_the_hosts_instance() {
         rig.calls()[0].args,
         aws_args("ec2", "stop-instances", &["--instance-ids", ID])
     );
-    assert!(!rig.signed_anything(), "the box needs no key or alias");
+    assert!(
+        signed_swimcoach(&rig),
+        "swimcoach's host is signed for as every host is (D128)"
+    );
 }
 
 // ---- status ----
@@ -145,12 +165,12 @@ fn status_for_a_host_prints_its_report_whatever_quiet_says() {
 }
 
 #[test]
-fn status_without_a_host_is_v006s_status() {
-    let rig = two_hosts("ready");
+fn status_of_swimcoach_reports_its_own_instance_in_five_lines_and_signs_for_it() {
+    let rig = signed_two_hosts("ready");
     let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), status_lines(ID), "five lines and no Host line");
-    assert!(!rig.signed_anything());
+    assert!(signed_swimcoach(&rig));
 }
 
 // ---- up ----
@@ -231,15 +251,15 @@ fn a_nested_up_for_a_host_signs_nothing_and_warns_of_nothing() {
 }
 
 #[test]
-fn up_without_a_host_is_v006s_up() {
-    let rig = two_hosts("ready");
+fn up_of_swimcoach_waits_for_its_own_instance_and_signs_for_it() {
+    let rig = signed_two_hosts("ready");
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), format!("Ready: {ID}\n"));
     for c in rig.calls() {
         assert_eq!(c.args, describe_args(ID));
     }
-    assert!(!rig.signed_anything());
+    assert!(signed_swimcoach(&rig));
 }
 
 #[test]
@@ -317,8 +337,8 @@ fn grow_for_a_stopped_host_still_signs_after_the_volume_change() {
 }
 
 #[test]
-fn grow_without_a_host_is_v006s_grow() {
-    let rig = two_hosts("ready");
+fn grow_of_swimcoach_grows_its_own_volume_and_signs_for_it() {
+    let rig = signed_two_hosts("ready");
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -330,16 +350,16 @@ fn grow_without_a_host_is_v006s_grow() {
         ]
     );
     assert_eq!(rig.calls()[0].args, describe_args(ID));
-    assert!(!rig.signed_anything());
+    assert!(signed_swimcoach(&rig));
 }
 
-// ---- -Host swimcoach is the box while its record is the legacy one ----
+// ---- -Host swimcoach in any spelling ----
 
-/// While the registry holds the legacy record of the box (stack `agentbox`), `-Host swimcoach` in
-/// any case, with surrounding whitespace, is the box: the same messages, calls and registry for
-/// each spelling (D128; a line with no `-Host` is refused, which `host_required.rs` shows).
+/// `-Host swimcoach` in any case, with surrounding whitespace, is swimcoach's host, an ordinary
+/// host (D128): the same messages, calls and registry for each spelling (a line with no `-Host`
+/// is refused, which `host_required.rs` shows).
 #[test]
-fn host_swimcoach_in_any_spelling_is_the_same_box_for_every_command() {
+fn host_swimcoach_in_any_spelling_is_the_same_host_for_every_command() {
     let lines: [Vec<&str>; 4] = [
         vec!["up"],
         vec!["down"],
@@ -352,8 +372,8 @@ fn host_swimcoach_in_any_spelling_is_the_same_box_for_every_command() {
         let mut named = plain.clone();
         let at = named.len() - 1;
         named[at] = "swimcoach";
-        let one = two_hosts("ready");
-        let two = two_hosts("ready");
+        let one = signed_two_hosts("ready");
+        let two = signed_two_hosts("ready");
         if plain[0] == "grow" {
             one.instance("stopped");
             two.instance("stopped");
@@ -369,8 +389,8 @@ fn host_swimcoach_in_any_spelling_is_the_same_box_for_every_command() {
         };
         assert_eq!(calls(&two), calls(&one), "{named:?}: the same calls");
         assert!(
-            !two.signed_anything() && !two.host_dir("swimcoach").exists(),
-            "{named:?}: the box needs no key, certificate or alias, and has no folder"
+            signed_swimcoach(&one) && signed_swimcoach(&two),
+            "{named:?}: each spelling signs for swimcoach's own host"
         );
         assert_eq!(
             two.hosts_bytes(),
@@ -399,7 +419,7 @@ fn host_names_are_normalized_as_the_lease_cli_normalizes_a_project() {
         );
     }
     for given in ["SwimCoach", " swimcoach", "SWIMCOACH "] {
-        let rig = two_hosts("ready");
+        let rig = signed_two_hosts("ready");
         let out = rig.run(&["down", "-Host", given]);
         assert_eq!(out.code, Some(0), "{given:?}: {:?}", out.err());
         assert_eq!(out.err(), format!("Stopping {ID}.\n"), "{given:?}");
@@ -450,13 +470,13 @@ fn the_missing_project_is_named_as_normalized_and_a_missing_registry_has_no_host
     );
     assert_eq!(rig.hosts_bytes(), before, "a lookup writes nothing");
 
-    // The registry's one record is the legacy box's: `agentspace` has none until provision adds it.
+    // The registry's one record is swimcoach's: `agentspace` has none until provision adds it.
     let rig = Rig::standard();
     let out = rig.run(&["down", "-Host", "agentspace"]);
     assert_fails_with(
         &out,
         "agentspace: Project 'agentspace' has no host; provision -Host agentspace makes one.",
-        "agentspace beside the legacy record",
+        "agentspace beside swimcoach's record",
     );
     assert!(rig.calls().is_empty());
 

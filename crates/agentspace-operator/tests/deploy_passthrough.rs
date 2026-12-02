@@ -20,13 +20,13 @@ use std::time::Duration;
 /// the rig's own limit for a run: #0139's hang never ends, so any limit shows it (#0189).
 const DEADLINE: Duration = Duration::from_secs(90);
 
-const DEPLOYING: &str = "Deploying stack 'agentbox' in us-east-2...";
+const DEPLOYING: &str = "Deploying stack 'agentspace-host-swimcoach' in us-east-2...";
 
 /// What the real CLI prints to stdout during a deploy that has nothing to change.
-const CLI_STDOUT: &str = "\nWaiting for changeset to be created..\n\nNo changes to deploy. Stack agentbox is up to date\n";
+const CLI_STDOUT: &str = "\nWaiting for changeset to be created..\n\nNo changes to deploy. Stack agentspace-host-swimcoach is up to date\n";
 
 /// A rig with `deploy`'s two inputs in its home, and a stack that exists, `UPDATE_COMPLETE`, whose
-/// output names [`ID`]: the box's existence check and step 5 read the one answer.
+/// output names [`ID`]: swimcoach's host's existence check and step 5 read the one answer.
 fn deploy_rig() -> Rig {
     let rig = Rig::standard();
     rig.ok(

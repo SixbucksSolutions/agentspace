@@ -26,6 +26,14 @@ fn standard_for(command: &str) -> Rig {
     rig
 }
 
+/// [`standard_for`] signed for ([`Rig::signing`]), for a case whose command succeeds on
+/// swimcoach's host, which signs as every host does (D128).
+fn signed_for(command: &str) -> Rig {
+    let rig = standard_for(command);
+    rig.signing();
+    rig
+}
+
 fn registry_message(rig: &Rig) -> (String, String) {
     (
         format!(
@@ -61,11 +69,9 @@ fn assert_unreadable(rig: &Rig, out: &Out, what: &str) {
 // ---- A missing registry ----
 
 #[test]
-fn the_legacy_record_without_an_id_is_read_as_the_box_and_the_first_change_writes_its_instance_id()
-{
-    // The rig's registry holds the legacy record of the box (stack `agentbox`), which only a
-    // registry written before v1.0-T04 holds.
-    let rig = Rig::standard();
+fn a_record_without_an_id_is_read_from_its_stack_and_the_first_change_writes_its_instance_id() {
+    // The rig's registry holds swimcoach's ordinary record, with no instance ID (D128).
+    let rig = Rig::signed();
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
@@ -77,7 +83,7 @@ fn the_legacy_record_without_an_id_is_read_as_the_box_and_the_first_change_write
         aws_args(
             "cloudformation",
             "describe-stacks",
-            &["--stack-name", "agentbox"]
+            &["--stack-name", "agentspace-host-swimcoach"]
         )
     );
     assert_eq!(
@@ -93,21 +99,10 @@ fn the_legacy_record_without_an_id_is_read_as_the_box_and_the_first_change_write
 }
 
 #[test]
-fn the_legacy_record_is_read_as_the_box_for_every_command_and_written_by_none_that_changes_nothing()
-{
+fn every_command_writes_the_instance_id_into_a_record_without_one_and_the_same_file() {
+    // D128: a line with no -Host is refused (host_required.rs), so each command names swimcoach.
     for command in AWS_COMMANDS {
-        let rig = standard_for(command);
-        let out = rig.run(&[command]);
-        assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
-        assert_eq!(
-            rig.hosts_bytes(),
-            Some(Rig::hosts_file_box(ID)),
-            "{command}"
-        );
-    }
-    // `-Host swimcoach` finds the box's record in the seed too, and writes the same file.
-    for command in AWS_COMMANDS {
-        let rig = standard_for(command);
+        let rig = signed_for(command);
         let out = rig.run(&[command, "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
         assert_eq!(
@@ -139,9 +134,9 @@ fn r3_a_missing_registry_reads_as_no_records_and_no_command_makes_one() {
 }
 
 #[test]
-fn a_registry_holding_the_box_is_never_rewritten_by_a_command_that_needs_no_change() {
+fn a_registry_whose_record_holds_its_id_is_never_rewritten_by_a_command_that_needs_no_change() {
     for command in AWS_COMMANDS {
-        let rig = standard_for(command);
+        let rig = signed_for(command);
         rig.write_box_id(ID);
         let before = rig.hosts_bytes();
         let out = rig.run(&[command]);
@@ -154,7 +149,7 @@ fn a_registry_holding_the_box_is_never_rewritten_by_a_command_that_needs_no_chan
 #[test]
 fn a_record_that_holds_an_id_is_trusted_over_the_stack_for_every_command() {
     for command in AWS_COMMANDS {
-        let rig = standard_for(command);
+        let rig = signed_for(command);
         rig.write_box_id(OTHER_ID);
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
@@ -205,11 +200,9 @@ fn unusable_registries() -> Vec<(&'static str, Vec<u8>)> {
             "hosts that is not an array",
             raw("{\"version\":0,\"hosts\":7}"),
         ),
-        // A registry with no record of the box is valid (rule 3; D128), so it is not among these.
-        ("two box records", doc(&[box_rec(None), box_rec(None)])),
         (
-            "the box's stack under another project",
-            doc(&[rec("agentspace", "agentbox", "ready", None)]),
+            "two records for swimcoach",
+            doc(&[box_rec(None), box_rec(None)]),
         ),
         (
             "two records for one project",
@@ -227,7 +220,7 @@ fn unusable_registries() -> Vec<(&'static str, Vec<u8>)> {
             ]),
         ),
         (
-            "a stack that is neither agentbox nor a host's",
+            "a stack that is no host's",
             doc(&[box_rec(None), rec("agentspace", "other", "ready", None)]),
         ),
         (
@@ -324,11 +317,13 @@ fn a_registry_that_is_not_valid_fails_a_command_that_names_a_host_or_every_host(
         vec!["grow", "-Host", "agentspace"],
         vec!["status", "-All"],
         vec!["down", "-All"],
-        vec!["deploy"],
+        // D128: swimcoach's host is named as every host is; a line with no -Host is
+        // host_required.rs's refusal.
+        vec!["deploy", "-Host", "swimcoach"],
         vec!["deploy", "-Host", "agentspace"],
-        vec!["sync"],
+        vec!["sync", "-Host", "swimcoach"],
         vec!["sync", "-Host", "agentspace"],
-        vec!["bootstrap"],
+        vec!["bootstrap", "-Host", "swimcoach"],
         vec!["bootstrap", "-Host", "agentspace"],
     ] {
         let rig = Rig::standard();
@@ -350,8 +345,8 @@ fn a_registry_that_is_not_valid_fails_a_command_that_names_a_host_or_every_host(
 
 #[test]
 fn ca_never_reads_the_registry() {
-    // `ca` makes no AWS call and touches no host (operator.md, ca): it finds the box's
-    // ssh-keygen missing in the rig's empty SystemRoot, whatever the registry holds.
+    // `ca` makes no AWS call and touches no host (operator.md, ca): it finds ssh-keygen missing in
+    // the rig's empty SystemRoot, whatever the registry holds.
     let rig = Rig::standard();
     rig.write_hosts_bytes(b"not json");
     let out = rig.run(&["ca"]);
@@ -367,11 +362,11 @@ fn ca_never_reads_the_registry() {
 #[test]
 fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
     for command in AWS_COMMANDS {
-        let rig = standard_for(command);
+        let rig = signed_for(command);
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(
             format!(
-                "\r\n {{ \"version\" : 0 ,\n \"hosts\" : [ {{ \"project\" : \"swimcoach\", \"stack\" : \"agentbox\", \"state\" : \"ready\", \"instance_id\" : \"{OTHER_ID}\" }} ] }}\n"
+                "\r\n {{ \"version\" : 0 ,\n \"hosts\" : [ {{ \"project\" : \"swimcoach\", \"stack\" : \"agentspace-host-swimcoach\", \"state\" : \"ready\", \"instance_id\" : \"{OTHER_ID}\" }} ] }}\n"
             )
             .as_bytes(),
         );
@@ -422,7 +417,7 @@ fn a_stack_with_no_instance_id_output_fails_and_writes_no_registry() {
             let out = rig.run(&[command]);
             assert_fails_with(
                 &out,
-                "agentspace: Stack 'agentbox' has no InstanceId output.",
+                "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output.",
                 &format!("{command} with {answer}"),
             );
             assert_eq!(
@@ -470,7 +465,7 @@ fn a_hosts_stack_with_no_instance_id_output_fails_by_its_own_name_and_changes_no
 fn a_record_without_an_instance_id_gets_only_that_member_and_every_other_record_is_left_as_read() {
     let other = r#"{"project":"zeta","stack":"agentspace-host-zeta","state":"creating","last_attempt_at":"2026-11-20T10:00:00Z"}"#;
     let ready = host_rec("agentspace", "ready", Some(OTHER_ID));
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_hosts(&[
         rec("swimcoach", "agentspace-host-swimcoach", "ready", None),
         ready.clone(),
@@ -485,7 +480,7 @@ fn a_record_without_an_instance_id_gets_only_that_member_and_every_other_record_
     assert_eq!(
         rig.hosts_bytes(),
         Some(hosts_doc(&[box_rec(Some(ID)), ready, other.to_string()])),
-        "the box's record gains its instance_id after its state, and nothing else changes: same order, same members"
+        "swimcoach's record gains its instance_id after its state, and nothing else changes: same order, same members"
     );
 }
 
@@ -525,8 +520,8 @@ fn a_hosts_record_without_an_instance_id_is_filled_from_its_own_stack_by_a_comma
 #[test]
 fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
     for command in AWS_COMMANDS {
-        // With no registry the ID comes from the stack, never from the file.
-        let rig = standard_for(command);
+        // With no instance ID in the record the ID comes from the stack, never from the file.
+        let rig = signed_for(command);
         rig.write_leftover_cache(OTHER_ID);
         let before = rig.leftover_cache_bytes();
         let out = rig.run(&[command]);
@@ -534,7 +529,7 @@ fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
         assert_eq!(
             rig.keys().first().map(String::as_str),
             Some("cloudformation-describe-stacks"),
-            "{command}: the stack is asked, since the registry is missing"
+            "{command}: the stack is asked, since the record holds no instance ID"
         );
         for c in rig.calls() {
             assert!(
@@ -554,8 +549,8 @@ fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
             "{command}: left as it was"
         );
 
-        // With a registry the record's ID is used, and the file is still left alone.
-        let rig = standard_for(command);
+        // With a record that holds one, the record's ID is used, and the file is still left alone.
+        let rig = signed_for(command);
         rig.write_leftover_cache(OTHER_ID);
         rig.write_box_id(ID);
         let before = rig.leftover_cache_bytes();
@@ -574,7 +569,7 @@ fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
 fn a_leftover_cache_that_cannot_be_read_fails_nothing() {
     // v0.06's "cannot read the instance-ID cache" failure is gone with the cache (D45).
     for command in AWS_COMMANDS {
-        let rig = standard_for(command);
+        let rig = signed_for(command);
         std::fs::create_dir_all(rig.leftover_cache_path()).expect("a folder at the old path");
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());

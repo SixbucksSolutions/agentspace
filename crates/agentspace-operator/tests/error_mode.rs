@@ -47,11 +47,40 @@ struct Home {
 
 impl Home {
     fn new(name: &str) -> Home {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("error-mode-{name}-{}", std::process::id()));
+        Home::under(Path::new(env!("CARGO_TARGET_TMPDIR")), name)
+    }
+
+    fn under(parent: &Path, name: &str) -> Home {
+        let root = parent.join(format!("error-mode-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("The throwaway home is made");
         Home { root }
+    }
+
+    /// A home whose host is signed for, as every host is (D128): it is outside any git working
+    /// tree, under the temp folder as the rigs' homes are, since `ca` refuses a CA inside one (the
+    /// target folder is often inside the checkout); it holds a CA that the real `ca` made; and it
+    /// holds a copy of the operator with a file named `agentspace-ssh-proxy.exe` beside it, which
+    /// is all a host's operator alias needs to name. [`operator_in`] runs that copy.
+    fn signed(name: &str) -> Home {
+        let home = Home::under(&std::env::temp_dir(), name);
+        let out = operator(&home, &["ca"])
+            .stdin(Stdio::null())
+            .output()
+            .expect("ca runs");
+        assert!(
+            out.status.success(),
+            "ca MUST make the home's CA for a signed host; an elevated test process cannot: {}",
+            home.mask(&String::from_utf8_lossy(&out.stderr))
+        );
+        let install = home.folder("install");
+        fs::copy(
+            env!("CARGO_BIN_EXE_agentspace-operator"),
+            install.join("agentspace-operator.exe"),
+        )
+        .expect("A copy of the operator");
+        home.file("install/agentspace-ssh-proxy.exe", b"not a program");
+        home
     }
 
     /// A path inside the home, written with `\` between its parts as Windows and the program
@@ -96,12 +125,12 @@ fn not_a_program(home: &Home, relative: &str) -> PathBuf {
     home.file(relative, b"This is text, not a Windows program.\r\n")
 }
 
-/// A stand-in AWS CLI that answers what a start-and-wait asks of a box that is running and was
+/// A stand-in AWS CLI that answers what a start-and-wait asks of a host that is running and was
 /// launched long ago, so that nothing waits (docs/operator.md, Starting the box and waiting for
 /// it).
 fn aws_stand_in(home: &Home) -> PathBuf {
-    // A missing registry reads as no records (D128), so the home holds the legacy record of the
-    // box (stack `agentbox`), the host `-Host swimcoach` names in these cases.
+    // A missing registry reads as no records (D128), so the home holds swimcoach's ordinary
+    // record, the host `-Host swimcoach` names in these cases.
     home.file(
         ".agentspace/hosts.json",
         b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n",
@@ -185,7 +214,21 @@ fn localswim_stand_in(home: &Home) {
 /// The operator, ready to run in the home: its environment is the home's, and no seam is set but
 /// the ones the test gives it.
 fn operator(home: &Home, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentspace-operator"));
+    operator_at(
+        Path::new(env!("CARGO_BIN_EXE_agentspace-operator")),
+        home,
+        args,
+    )
+}
+
+/// [`operator`], run from the copy a [`Home::signed`] holds, so a host's alias can name the proxy
+/// beside it.
+fn operator_in(home: &Home, args: &[&str]) -> Command {
+    operator_at(&home.path("install/agentspace-operator.exe"), home, args)
+}
+
+fn operator_at(program: &Path, home: &Home, args: &[&str]) -> Command {
+    let mut cmd = Command::new(program);
     cmd.args(args)
         .current_dir(home.folder("work"))
         .env("USERPROFILE", &home.root)
@@ -349,11 +392,11 @@ fn judge_push(outcome: &Outcome) -> Result<(), String> {
 
 #[test]
 fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
-    let home = Home::new("up");
+    let home = Home::signed("up");
     let aws = aws_stand_in(&home);
     let ssh = not_a_program(&home, "bin/ssh.exe");
     localswim_stand_in(&home);
-    let mut cmd = operator(&home, &["up", "-Host", "swimcoach"]);
+    let mut cmd = operator_in(&home, &["up", "-Host", "swimcoach"]);
     cmd.env("AGENTSPACE_AWS_CMD", &aws)
         .env("AGENTSPACE_SSH_CMD", &ssh)
         .env("AGENTSPACE_TIMEZONE", "America/New_York");
@@ -366,7 +409,7 @@ fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
             home.mask(&outcome.stderr)
         );
     }
-    // The push was due and reached its ssh: the box was ready first.
+    // The push was due and reached its ssh: the host was ready first, and signed for.
     assert!(
         outcome.stderr.contains("Ready: i-0123456789abcdef0"),
         "The start-and-wait did not finish:\n{}",
@@ -383,10 +426,10 @@ fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
 
 #[test]
 fn bootstrap_with_an_ssh_that_is_not_a_program_fails_at_once() {
-    let home = Home::new("bootstrap");
+    let home = Home::signed("bootstrap");
     let aws = aws_stand_in(&home);
     let ssh = not_a_program(&home, "bin/ssh.exe");
-    let mut cmd = operator(&home, &["bootstrap", "-Host", "swimcoach"]);
+    let mut cmd = operator_in(&home, &["bootstrap", "-Host", "swimcoach"]);
     cmd.env("AGENTSPACE_AWS_CMD", &aws)
         .env("AGENTSPACE_SSH_CMD", &ssh);
     let outcome = run_at_error_mode_0(cmd);

@@ -9,8 +9,9 @@ mod rig;
 
 use rig::*;
 
+/// swimcoach's record with its instance ID, signed for as every host is (D128).
 fn cached_rig() -> Rig {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     rig
 }
@@ -56,7 +57,7 @@ fn down_asks_whatever_state_the_instance_is_in_without_reading_it() {
 
 #[test]
 fn down_without_a_registry_reads_the_stack_and_writes_the_registry() {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     let out = rig.run(&["down", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
@@ -291,7 +292,7 @@ fn status_never_starts_the_box_or_changes_anything() {
 
 #[test]
 fn status_without_a_registry_reads_the_stack_first() {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     let out = rig.run(&["status", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys()[0], "cloudformation-describe-stacks");

@@ -146,7 +146,7 @@ pub struct Run {
 /// What a `deploy` command line MAY leave in the throwaway home, and nothing else (architect,
 /// 2026-11-23, for v0.09-T03, pin P44): the host's `provision.lock` that `deploy` takes before its
 /// steps 1 to 3 (operator.md, deploy; P34), and the folders it is made in. The host is the one
-/// `-Host` names, lower-cased, and `swimcoach`, the box, when `-Host` is not given. No other
+/// `-Host` names, lower-cased, and `swimcoach` when `-Host` is not given. No other
 /// command may leave any of them.
 pub fn deploy_lock_paths(args: &[String]) -> Vec<String> {
     let mut command: Option<&str> = None;
@@ -225,9 +225,8 @@ pub struct Home {
     seed: Option<Vec<u8>>,
 }
 
-/// The legacy record of the box: stack `agentbox`, which only a registry written before v1.0-T04
-/// holds, and the one `-Host swimcoach` reaches as the box (D128).
-pub const LEGACY_BOX_REGISTRY: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n";
+/// swimcoach's ordinary record, `ready`, the one `-Host swimcoach` reaches (D128).
+pub const SWIMCOACH_REGISTRY: &[u8] = b"{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n";
 
 const HARNESS_FOLDERS: [&str; 5] = ["profile", "home", "localappdata", "appdata", "systemroot"];
 
@@ -246,14 +245,14 @@ impl Home {
         Home { dir, seed: None }
     }
 
-    /// A home whose registry is [`LEGACY_BOX_REGISTRY`], so that `-Host swimcoach` names the box.
+    /// A home whose registry is [`SWIMCOACH_REGISTRY`], so that `-Host swimcoach` names a host.
     /// The registry is not counted among what a run wrote or left, and
     /// [`Home::registry_is_as_seeded`] says it is still as it was made.
-    pub fn with_box() -> Home {
-        Home::with_registry(LEGACY_BOX_REGISTRY)
+    pub fn with_swimcoach() -> Home {
+        Home::with_registry(SWIMCOACH_REGISTRY)
     }
 
-    /// A home whose registry is `bytes`, treated as [`Home::with_box`]'s is.
+    /// A home whose registry is `bytes`, treated as [`Home::with_swimcoach`]'s is.
     pub fn with_registry(bytes: &[u8]) -> Home {
         let mut home = Home::new();
         let folder = home.dir.path().join("profile").join(".agentspace");
@@ -263,11 +262,11 @@ impl Home {
         home
     }
 
-    /// A home for a command line that names a host: the legacy record of the box, and a `ready`
-    /// ordinary record of the host `-Host` (and `-Platform`) names when it is not the box's, so
-    /// that the host lookup of a command that gets past the command line finds it (D128; a project
-    /// with no record fails every command but `provision`). `provision` is given no record of its
-    /// own: its cases are about a project that has none.
+    /// A home for a command line that names a host: swimcoach's ordinary record, and a `ready`
+    /// record of the host `-Host` (and `-Platform`) names when it is not swimcoach's `linux/arm64`
+    /// host, so that the host lookup of a command that gets past the command line finds it (D128;
+    /// a project with no record fails every command but `provision`). `provision` is given no
+    /// record of its own: its cases are about a project that has none.
     pub fn for_line<S: AsRef<OsStr>>(args: &[S], command: &str) -> Home {
         let words: Vec<String> = args
             .iter()
@@ -535,8 +534,8 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
 /// `deploy`, `sync`, `bootstrap` or `provision` reaches agentspace-sync, and stops there in the
 /// throwaway home at the earliest step the home cannot meet, with that step's own message
 /// (docs/operator.md, deploy, sync, bootstrap, provision):
-/// - `deploy` (the box's) at its existence check, the `describe-stacks` the box's deploy makes
-///   before step 1 as a host's does (D111), which the seam's AWS CLI, naming nothing, cannot make;
+/// - `deploy` at its existence check, the `describe-stacks` a host's deploy makes before step 1
+///   (D111), which the seam's AWS CLI, naming nothing, cannot make;
 /// - `sync` at its step 1, the CA check's missing `ssh-keygen.exe`;
 /// - `bootstrap` at its step 1, the start-and-wait's first AWS call, which the seam's AWS CLI,
 ///   naming nothing, cannot make;
@@ -588,7 +587,7 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
 /// 3 (docs/operator.md, guard):
 /// - **Step 1** takes `%USERPROFILE%\.agentspace\guard.lock`, making the folder first. Nothing
 ///   holds it, so the run goes on.
-/// - **Step 2** finds no `hosts.json`, which is the box's record alone, and goes on.
+/// - **Step 2** finds no `hosts.json`, which holds no records (D128), and goes on.
 /// - **Step 3** finds no `leases.json` in the state folder (`AGENTSPACE_STATE_DIR` is removed by
 ///   [`Home::command`], so it is `%USERPROFILE%\.agentspace`). **A missing lease state file fails
 ///   the run** (P18): it prints `agentspace: The lease state file <path> cannot be read: the file

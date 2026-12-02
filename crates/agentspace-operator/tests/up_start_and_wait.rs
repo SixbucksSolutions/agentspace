@@ -23,9 +23,10 @@ fn ssm_describe_args() -> Vec<String> {
     )
 }
 
-/// The stack's answers and a registry whose box record holds the instance ID.
+/// The stack's answers and a registry whose swimcoach record holds the instance ID, signed for as
+/// every host is (D128).
 fn cached_rig() -> Rig {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     rig
 }
@@ -547,7 +548,7 @@ fn an_answer_that_is_not_json_fails_with_the_calls_name() {
         "agentspace: Unexpected answer from ec2 describe-instances: not JSON.",
         "not JSON",
     );
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.ok("cloudformation-describe-stacks", "<html/>");
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
@@ -576,7 +577,7 @@ fn an_expired_sign_in_gets_agentspaces_own_message_at_every_call_up_makes() {
             ("ssm-describe-instance-information", false, "pending"),
             ("ssm-send-command", false, "pending"),
         ] {
-            let rig = Rig::standard();
+            let rig = Rig::signed();
             if !no_cache {
                 rig.write_box_id(ID);
             }
@@ -660,7 +661,7 @@ fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
     assert_eq!(out.out(), "");
     assert!(
         rig.keys().contains(&"ec2-start-instances".to_string()),
-        "the box is still started"
+        "the host is still started"
     );
 
     let rig = cached_rig();

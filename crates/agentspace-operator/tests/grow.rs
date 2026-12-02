@@ -10,8 +10,9 @@ mod rig;
 
 use rig::*;
 
+/// swimcoach's record with its instance ID, signed for as every host is (D128).
 fn cached_rig() -> Rig {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     rig
 }
@@ -32,7 +33,7 @@ fn online_failed(new: u32) -> String {
 }
 
 #[test]
-fn a_running_box_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
+fn a_running_host_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
     let rig = cached_rig();
     rig.ok(
         "ec2-modify-volume",
@@ -90,8 +91,8 @@ fn a_running_box_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
     let ssh = &calls[3];
     assert_eq!(
         &ssh.args[..3],
-        ["-o", "ClearAllForwardings=yes", "agentspace"],
-        "one ssh through the agentspace alias with forwards cleared"
+        ["-o", "ClearAllForwardings=yes", "agentspace-host.swimcoach"],
+        "one ssh through the host's own alias with forwards cleared"
     );
     assert_eq!(
         ssh.args.len(),
@@ -180,7 +181,7 @@ fn a_size_that_aws_refuses_for_another_reason_fails_with_the_clis_text() {
 }
 
 #[test]
-fn a_box_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_started() {
+fn a_host_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_started() {
     for state in [
         "stopped",
         "pending",
@@ -205,7 +206,7 @@ fn a_box_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_starte
                 "ec2-describe-volumes",
                 "ec2-modify-volume"
             ],
-            "{state}: no ssh, and the box is not started"
+            "{state}: no ssh, and the host is not started"
         );
         // The wait would come after the volume's change, so the run's end is timed from that
         // call's start: a loaded machine slows the operator's start and its earlier calls, which
@@ -377,7 +378,7 @@ fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
 
 #[test]
 fn grow_without_a_registry_reads_the_stack_first() {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());

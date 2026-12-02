@@ -20,9 +20,10 @@ const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; th
 const NO_ZONE: &str =
     "agentspace: Could not work out the laptop's time zone; times on the box stay in its own zone.";
 
-/// A rig with a cache, an old running box, a receipt and a credential.
+/// A rig with a cache, an old running host signed for as every host is (D128), a receipt and a
+/// credential.
 fn pushing_rig() -> Rig {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     rig.localswim();
     rig
@@ -69,7 +70,7 @@ fn a_due_push_goes_over_the_alias_with_the_content_on_stdin_alone() {
             "ClearAllForwardings=yes",
             "-o",
             "BatchMode=yes",
-            "agentspace"
+            "agentspace-host.swimcoach"
         ]
     );
     assert_eq!(
@@ -194,7 +195,7 @@ fn a_push_is_due_when_the_stamp_is_missing_unreadable_or_different() {
         let rig = pushing_rig();
         box_confirms(&rig, Some(ZONE));
         if let Some(b) = bytes {
-            std::fs::create_dir_all(rig.state_dir()).unwrap();
+            std::fs::create_dir_all(rig.stamp_path().parent().unwrap()).unwrap();
             std::fs::write(rig.stamp_path(), b).unwrap();
         }
         let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -215,7 +216,7 @@ fn a_stamp_for_another_token_makes_a_push_due() {
     let old_content = format!(
         "LOCALSWIM_URL={BASE}\nLOCALSWIM_TOKEN=an-older-dummy-token-AAAAAAAAAAAAAAAAAAAAAA\n"
     );
-    std::fs::create_dir_all(rig.state_dir()).unwrap();
+    std::fs::create_dir_all(rig.stamp_path().parent().unwrap()).unwrap();
     std::fs::write(
         rig.stamp_path(),
         format!(
@@ -532,7 +533,7 @@ fn an_empty_agentspace_nested_does_not_count_as_set() {
 
 #[test]
 fn no_receipt_means_no_push_and_no_message() {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));

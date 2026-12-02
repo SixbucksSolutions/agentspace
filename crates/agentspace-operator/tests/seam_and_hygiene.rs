@@ -12,8 +12,9 @@ use std::path::PathBuf;
 
 use rig::*;
 
+/// swimcoach's record with its instance ID, signed for as every host is (D128).
 fn cached_rig() -> Rig {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     rig
 }
@@ -98,7 +99,11 @@ fn an_aws_variable_that_names_nothing_runnable_fails_the_command_and_never_falls
 #[test]
 fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog() {
     let bound = std::time::Duration::from_secs(10);
-    let rig = cached_rig();
+    // The AWS call fails before any signing, so the rig is not signed for, and the operator runs
+    // from the build's own program, as before D128 (a signed rig's fresh copy once passed the
+    // bound here with no output).
+    let rig = Rig::standard();
+    rig.write_box_id(ID);
     let value = rig.work.join("not-a-program.exe");
     std::fs::write(&value, "this is not an executable").unwrap();
     let out = rig
@@ -149,7 +154,7 @@ fn the_ssh_variable_naming_nothing_runnable_fails_grow_and_warns_in_up() {
 
 #[test]
 fn a_variable_that_no_command_reaches_is_never_read() {
-    // A stopped box: grow starts no ssh, so a broken AGENTSPACE_SSH_CMD and AGENTSPACE_SCP_CMD do
+    // A stopped host: grow starts no ssh, so a broken AGENTSPACE_SSH_CMD and AGENTSPACE_SCP_CMD do
     // not matter; down and status start neither.
     for command in [vec!["down"], vec!["status"], vec!["up"]] {
         let rig = cached_rig();
@@ -358,6 +363,7 @@ fn write_cmd(path: &std::path::Path, lines: &[&str]) {
 fn a_cmd_file_can_stand_in_for_the_aws_cli() {
     let rig = Rig::new();
     rig.write_box_id(ID);
+    rig.signing();
     let dir = &rig.standins;
     std::fs::write(dir.join("di.json"), full_instance("running", &old_launch())).unwrap();
     std::fs::write(dir.join("dv.json"), "{\"Volumes\":[{\"Size\":8}]}").unwrap();
@@ -427,7 +433,7 @@ fn a_cmd_stand_in_for_ssh_gets_the_remote_command_as_one_quoted_argument() {
             "ClearAllForwardings=yes",
             "-o",
             "BatchMode=yes",
-            "agentspace"
+            "agentspace-host.swimcoach"
         ]
     );
     assert_remote_command_rule(&args[5], "the push's remote command");
@@ -447,12 +453,13 @@ fn a_cmd_stand_in_for_ssh_gets_the_remote_command_as_one_quoted_argument() {
 
 #[test]
 fn deploy_and_sync_reach_the_sync_crates_functions_and_start_no_program_of_their_own() {
-    // agentspace-sync stops in this rig: `deploy` at the box's existence check, whose one AWS call
-    // the rig answers with no `StackStatus` (D111), `sync` at its CA check's missing
-    // `ssh-keygen.exe`, before any program. The rig gives the run no PATH, so no `sync` can find
-    // the real `go`.
+    // agentspace-sync stops in this rig, which is not signed for: `deploy` at the host's existence
+    // check, whose one AWS call the rig answers with no `StackStatus` (D111), `sync` at its CA
+    // check's missing `ssh-keygen.exe`, before any program. The rig gives the run no PATH, so no
+    // `sync` can find the real `go`.
     for command in ["deploy", "sync"] {
-        let rig = cached_rig();
+        let rig = Rig::standard();
+        rig.write_box_id(ID);
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(1), "{command}: {:?}", out.err());
         assert_eq!(

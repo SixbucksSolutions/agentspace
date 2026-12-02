@@ -58,15 +58,10 @@ fn five(id: &str, state: &str) -> String {
     )
 }
 
-/// The `Host` line of a record: the box's stack is `agentbox`, every other host's is
-/// `agentspace-host-<project>`.
+/// The `Host` line of a record: every host's stack is `agentspace-host-<project>`, swimcoach's
+/// included (D128).
 fn host_line(project: &str, state: &str) -> String {
-    let stack = if project == "swimcoach" {
-        "agentbox".to_string()
-    } else {
-        format!("agentspace-host-{project}")
-    };
-    format!("Host      {project} ({stack}), {state}\n")
+    format!("Host      {project} (agentspace-host-{project}), {state}\n")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -98,7 +93,7 @@ fn instance_of(rig: &Rig, n: u32, state: &str, launch: Option<i64>) {
     rig.ok_nth("ec2-describe-instances", n, &full_instance(state, &launch));
 }
 
-/// The box and `agentspace`'s host, both with an instance, and a third host being made.
+/// swimcoach's host and `agentspace`'s, both with an instance, and a third host being made.
 fn three_hosts() -> Rig {
     let rig = Rig::standard();
     rig.write_hosts(&[
@@ -109,7 +104,7 @@ fn three_hosts() -> Rig {
     rig
 }
 
-/// The box (`stopped`, so it never gets a `Guard` line) and `agentspace`'s host, running since
+/// swimcoach's host (`stopped`, so it never gets a `Guard` line) and `agentspace`'s, running since
 /// `launch`.
 fn box_and_a_running_host(launch: i64) -> Rig {
     let rig = Rig::standard();
@@ -138,8 +133,8 @@ fn report_of_box_and_host(n_box: usize, n_host: usize, guard: Option<&str>) -> S
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn the_report_of_the_box_under_a_lease_a_host_with_none_and_a_host_being_made() {
-    // operator.md, status -All's example: the box under a live lease, agentspace's host running
+fn the_report_of_a_host_under_a_lease_a_host_with_none_and_a_host_being_made() {
+    // operator.md, status -All's example: swimcoach under a live lease, agentspace's host running
     // with none, and a host still being made under a pending lease.
     let now = now_unix();
     let rig = three_hosts();
@@ -203,7 +198,7 @@ fn the_labels_are_padded_to_ten_characters() {
 // The Leases line
 // ---------------------------------------------------------------------------------------------
 
-/// Runs `status -All` over the box (stopped) and `agentspace`'s host (stopped, so no `Guard`
+/// Runs `status -All` over swimcoach's host (stopped) and `agentspace`'s (stopped, so no `Guard`
 /// line), with `records` in the lease state file, and returns the two counts it printed.
 fn counts_for(records: &[String]) -> (usize, usize) {
     let rig = Rig::standard();
@@ -323,14 +318,18 @@ fn another_projects_leases_are_not_counted_and_the_project_is_compared_exactly()
 }
 
 #[test]
-fn the_box_counts_swimcoachs_leases_and_no_lease_of_its_stack_s_name() {
-    // The box's record is project `swimcoach`, stack `agentbox`: its leases are swimcoach's.
+fn swimcoachs_host_counts_its_projects_leases_and_no_lease_of_its_stacks_name() {
+    // swimcoach's record is project `swimcoach`, stack `agentspace-host-swimcoach`: its leases are
+    // swimcoach's.
     assert_eq!(
         counts_for(&[ready_lease(1, BOX), pending_lease(2, BOX)]),
         (2, 0)
     );
-    // A lease of a project called `agentbox` is no lease of the box.
-    assert_eq!(counts_for(&[pending_lease(1, "agentbox")]), (0, 0));
+    // A lease of a project named as its stack is no lease of swimcoach's host.
+    assert_eq!(
+        counts_for(&[pending_lease(1, "agentspace-host-swimcoach")]),
+        (0, 0)
+    );
 }
 
 #[test]
@@ -478,7 +477,7 @@ fn only_a_running_host_with_no_live_lease_gets_the_guard_line_and_each_gets_its_
         host_rec("beta", "ready", Some(THIRD_ID)),
         host_rec("gamma", "ready", Some("i-0123456789abcdef0")),
     ]);
-    instance_of(&rig, 1, "running", Some(now - 400)); // the box, explained
+    instance_of(&rig, 1, "running", Some(now - 400)); // swimcoach, explained
     instance_of(&rig, 2, "running", Some(now - 300)); // alpha, unexplained
     instance_of(&rig, 3, "stopped", Some(now - 300)); // beta
     instance_of(&rig, 4, "running", Some(now - 200)); // gamma, unexplained, a later launch
@@ -1341,43 +1340,44 @@ fn status_all_makes_the_same_aws_calls_as_before_v0_08() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// status and status -Host print the five lines alone; down -All never reads the file
+// status -Host prints the five lines alone; down -All never reads the file
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-fn status_and_status_host_print_the_five_lines_alone_and_never_read_the_lease_state_file() {
+fn status_of_one_host_prints_the_five_lines_alone_and_never_reads_the_lease_state_file() {
+    // D128: a line with no -Host is refused, which host_required.rs shows; swimcoach's host is
+    // named and signed for as every host is.
+    let args = ["status", "-Host", "swimcoach"];
     for setup in 0..3 {
-        for args in [vec!["status"], vec!["status", "-Host", "swimcoach"]] {
-            let rig = Rig::standard();
-            rig.write_box_id(ID);
-            // A running host that no lease explains, with no launch time: `status -All` would fail
-            // it, and a lease state file that is not valid would be its message.
-            rig.ok("ec2-describe-instances", &running_with_launch_text(None));
-            match setup {
-                0 => {}
-                1 => write_leases_bytes(&rig, b"not json"),
-                _ => write_leases(&rig, &[ready_lease(1, BOX)]),
-            }
-            let out = rig.run(&args);
-            assert_eq!(
-                out.code,
-                Some(0),
-                "setup {setup}, {args:?}: {:?}",
-                out.err()
-            );
-            assert_eq!(
-                out.err(),
-                five(ID, "running"),
-                "setup {setup}, {args:?}: the five lines alone"
-            );
-            assert_eq!(out.out(), "");
+        let rig = Rig::signed();
+        rig.write_box_id(ID);
+        // A running host that no lease explains, with no launch time: `status -All` would fail
+        // it, and a lease state file that is not valid would be its message.
+        rig.ok("ec2-describe-instances", &running_with_launch_text(None));
+        match setup {
+            0 => {}
+            1 => write_leases_bytes(&rig, b"not json"),
+            _ => write_leases(&rig, &[ready_lease(1, BOX)]),
         }
+        let out = rig.run(&args);
+        assert_eq!(
+            out.code,
+            Some(0),
+            "setup {setup}, {args:?}: {:?}",
+            out.err()
+        );
+        assert_eq!(
+            out.err(),
+            five(ID, "running"),
+            "setup {setup}, {args:?}: the five lines alone"
+        );
+        assert_eq!(out.out(), "");
     }
 }
 
 #[test]
 fn status_makes_no_new_call_and_reads_no_launch_time_without_all() {
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     write_leases(&rig, &[]);
     let out = rig.run(&["status", "-Host", "swimcoach"]);

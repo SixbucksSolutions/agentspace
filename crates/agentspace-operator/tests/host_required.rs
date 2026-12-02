@@ -31,9 +31,9 @@ const REFUSALS: [(&str, &str); 7] = [
 #[test]
 fn r1_each_of_the_seven_commands_is_refused_with_no_host_and_its_own_message() {
     for (command, message) in REFUSALS {
-        // A home with the legacy record of the box and one with no registry: the answer is the same,
-        // since the refusal reads no file.
-        for home in [Home::with_box(), Home::new()] {
+        // A home with swimcoach's record and one with no registry: the answer is the same, since
+        // the refusal reads no file.
+        for home in [Home::with_swimcoach(), Home::new()] {
             let r = home.run(&[command]);
             assert_failure_run(command, &r, message);
             assert!(
@@ -47,7 +47,7 @@ fn r1_each_of_the_seven_commands_is_refused_with_no_host_and_its_own_message() {
 #[test]
 fn r1_the_refusal_is_the_same_for_the_command_in_any_case_and_with_quiet() {
     for (command, message) in REFUSALS {
-        let home = Home::with_box();
+        let home = Home::with_swimcoach();
         let upper = command.to_uppercase();
         assert_failure_run(&upper, &home.run(&[upper.as_str()]), message);
         let r = home.run(&[command, "-Quiet"]);
@@ -78,7 +78,7 @@ fn r1_a_parameter_that_belongs_to_the_command_does_not_stand_in_for_a_host() {
         ),
     ];
     for (args, message) in cases {
-        let home = Home::with_box();
+        let home = Home::with_swimcoach();
         assert_failure_run(&format!("{args:?}"), &home.run(args), message);
     }
 }
@@ -86,7 +86,7 @@ fn r1_a_parameter_that_belongs_to_the_command_does_not_stand_in_for_a_host() {
 #[test]
 fn r1_a_line_that_names_a_host_is_not_refused_for_having_none() {
     // `-Host swimcoach` and `-All` both get past the check; what follows is the command's own.
-    let home = Home::with_box();
+    let home = Home::with_swimcoach();
     for (command, _) in REFUSALS {
         let r = home.run(&[command, "-Host", "swimcoach"]);
         assert!(
@@ -156,14 +156,14 @@ fn r1b_the_other_command_line_checks_keep_their_messages_and_come_first() {
         ),
     ];
     for (args, message) in cases {
-        let home = Home::with_box();
+        let home = Home::with_swimcoach();
         assert_failure_run(&format!("{args:?}"), &home.run(args), &message);
     }
 }
 
 #[test]
 fn r1b_a_provision_with_no_host_keeps_its_own_message() {
-    let home = Home::with_box();
+    let home = Home::with_swimcoach();
     assert_failure_run("provision", &home.run(&["provision"]), PROVISION_NEEDS_HOST);
 }
 

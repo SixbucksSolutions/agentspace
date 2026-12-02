@@ -49,7 +49,7 @@ impl Signing {
         Some(Signing { rig, operator })
     }
 
-    /// The box and one host of `agentspace` on each of the three platforms.
+    /// swimcoach's host and one host of `agentspace` on each of the three platforms.
     fn three_platforms() -> Option<Signing> {
         Signing::with(&[
             box_rec(Some(ID)),
@@ -424,7 +424,7 @@ fn up_pushes_over_the_platforms_own_alias_and_keeps_that_hosts_own_stamp() {
     );
     assert!(
         !s.rig.stamp_path().exists(),
-        "the box's stamp is never written"
+        "swimcoach's stamp is never written for another host"
     );
     assert!(
         !s.dir("agentspace").exists(),

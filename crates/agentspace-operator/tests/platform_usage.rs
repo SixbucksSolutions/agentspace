@@ -444,7 +444,7 @@ fn grow_refuses_a_gib_of_zero_or_less_after_the_platform_checks_and_before_the_r
 #[test]
 fn each_form_the_lease_cli_takes_names_the_platform_it_normalizes_to() {
     // A line that passes every check reaches the registry lookup, which fails in the throwaway home
-    // for a project that is not the box's, and names the host by its normalized platform. For
+    // for a project that is not swimcoach's, and names the host by its normalized platform. For
     // `linux/arm64` the message is v0.07's, unchanged.
     for given in [
         "linux/amd64",
@@ -499,8 +499,8 @@ fn every_command_but_provision_names_the_hosts_name_and_its_platform_flag_when_i
 }
 
 #[test]
-fn the_box_is_swimcoachs_linux_arm64_host_alone() {
-    // `-Host swimcoach` and `-Host swimcoach -Platform linux/arm64` reach the box's command; on
+fn the_seeds_swimcoach_record_is_its_linux_arm64_host_alone() {
+    // `-Host swimcoach` and `-Host swimcoach -Platform linux/arm64` reach its host's command; on
     // another platform swimcoach's host is a record like any other's, which a seed holds none of.
     for platform in ["linux/arm64", "linux/aarch64", " Linux/ARM64/v8 "] {
         assert_reaches_command(

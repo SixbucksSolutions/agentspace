@@ -61,7 +61,7 @@ fn clock_text(unix: i64) -> String {
 
 #[test]
 fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_platform() {
-    // The page's example, with the file's order: the box (stopped), agentspace's `linux/arm64`
+    // The page's example, with the file's order: swimcoach (stopped), agentspace's `linux/arm64`
     // host under one live lease of its own platform, a host being made with no instance, a
     // `windows/amd64` host that is stopped, and agentspace's `linux/amd64` host, running with
     // only `linux/arm64` leases of its project, so unexplained.
@@ -88,7 +88,12 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
         clock_text(now - 300 + 900)
     );
     let expected: Vec<String> = vec![
-        host_line("swimcoach", "linux/arm64", "agentbox", "ready"),
+        host_line(
+            "swimcoach",
+            "linux/arm64",
+            "agentspace-host-swimcoach",
+            "ready",
+        ),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -155,7 +160,12 @@ fn a_lease_on_the_hosts_platform_explains_it_and_one_on_another_platform_does_no
         clock_text(now - 300 + 900)
     );
     let expected: Vec<String> = vec![
-        host_line("swimcoach", "linux/arm64", "agentbox", "ready"),
+        host_line(
+            "swimcoach",
+            "linux/arm64",
+            "agentspace-host-swimcoach",
+            "ready",
+        ),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -196,7 +206,12 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     let expected: Vec<String> = vec![
-        host_line("swimcoach", "linux/arm64", "agentbox", "ready"),
+        host_line(
+            "swimcoach",
+            "linux/arm64",
+            "agentspace-host-swimcoach",
+            "ready",
+        ),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -230,7 +245,7 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
 #[test]
 fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
     // A record that holds `"platform":"linux/arm64"` is read as one that holds none, and the
-    // platform line is for a host off `linux/arm64` alone, the box included.
+    // platform line is for a host off `linux/arm64` alone, swimcoach's included.
     let rig = Rig::standard();
     rig.write_hosts(&[
         box_rec(Some(ID)),
@@ -246,7 +261,12 @@ fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     let expected: Vec<String> = vec![
-        host_line("swimcoach", "linux/arm64", "agentbox", "ready"),
+        host_line(
+            "swimcoach",
+            "linux/arm64",
+            "agentspace-host-swimcoach",
+            "ready",
+        ),
         five(ID, "stopped"),
         leases_line(0),
         host_line(
@@ -384,7 +404,7 @@ fn status_all_reports_leases_as_counts_and_never_names_one() {
     assert_eq!(
         counts,
         ["1 live", "0 live", "2 live"],
-        "the box's, the arm64 host's and the amd64 host's, each a count: {err:?}"
+        "swimcoach's, the arm64 host's and the amd64 host's, each a count: {err:?}"
     );
     for secret in ["5eedc0de", "feed", "agentspace-agentspace-"] {
         assert!(!err.contains(secret), "no lease ID or alias: {err:?}");
@@ -408,7 +428,12 @@ fn down_all_names_each_host_by_its_host_name_stops_each_and_signs_nothing() {
         out.err(),
         format!(
             "{}Stopping {ID}.\n{}Stopping {THIRD_ID}.\n{}Skipping: no instance is recorded for this host.\n{}Stopping {WINDOWS_ID}.\n",
-            host_line("swimcoach", "linux/arm64", "agentbox", "ready"),
+            host_line(
+                "swimcoach",
+                "linux/arm64",
+                "agentspace-host-swimcoach",
+                "ready"
+            ),
             host_line(
                 "agentspace",
                 AMD64,
