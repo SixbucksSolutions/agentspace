@@ -6286,6 +6286,10 @@ capitals are load-bearing.
     changes nothing on Terry's phone.
   - **P7:** starts are compared as text, read with `-DateKind String`.
   - **P8:** cases run under a throwaway home.
+  - **P9, from the architect's sweep before T01:** three test seams, `AGENTSPACE_REPORTER_CONFIG`,
+    `AGENTSPACE_REPORTER_LOCALSWIM` and `AGENTSPACE_REPORTER_SWIMCOACH`, each keeping today's value
+    when unset. While the localswim one is set, the watcher's `env.ps1` MUST NOT be loaded, so a
+    case never sets Terry's board credential.
   - **AGENTS.md's new-name rule for a restarted turn ends at its install**, by the architect.
 - **The account ID stays visible to any process on a host with the role** (#0283's card asks that
   it be accepted or the design changed). The architect recommends accepting it: it grants nothing
