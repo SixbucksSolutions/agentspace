@@ -1099,15 +1099,16 @@ impl Bin {
     }
 
     /// Writes swimcoach's host's record, `board-holder.swimcoach.json`, naming a holder no process
-    /// is: a PID no process has, created in 2000. The pass gives swimcoach's host a turn, finds the
-    /// record names no trusted holder, removes it and, with no ready lease, logs
-    /// `idle ... host=swimcoach` (keeper.md, The hosts of a pass, item 3; D128).
+    /// is: a valid PID no process has, the largest multiple of 4 the record allows, created in
+    /// 2000. The pass gives swimcoach's host a turn, finds the record names no trusted holder,
+    /// removes it and, with no ready lease, logs `idle ... host=swimcoach` (keeper.md, The hosts of
+    /// a pass, item 3; D128).
     pub fn stale_record(&self) {
         std::fs::create_dir_all(&self.state).unwrap();
         std::fs::write(
             self.state.join("board-holder.swimcoach.json"),
             format!(
-                "{{\"pid\":3999999996,\"process_started_at\":\"2000-01-01T00:00:00.000Z\",\"lease_id\":\"{ID_A}\",\"alias\":\"{}\"}}\n",
+                "{{\"pid\":2147483644,\"process_started_at\":\"2000-01-01T00:00:00.000Z\",\"lease_id\":\"{ID_A}\",\"alias\":\"{}\"}}\n",
                 alias_of(ID_A)
             ),
         )

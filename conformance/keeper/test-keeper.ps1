@@ -211,8 +211,8 @@ try {
     if ($script:mut) { $recs += New-ReadyRecord 'b' '2026-11-17T13:00:00Z' }
     Write-Leases $recs
     # swimcoach's host is in the pass by a record that names no running holder (D128: a pass with no host
-    # logs no line): a PID no process has, created in 2000.
-    Write-Record 3999999996 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a')
+    # logs no line): a valid PID no process has, the largest multiple of 4 the record allows, created in 2000.
+    Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a')
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Idle: The pass exits 0' "The exit code was $code."
     Write-Result ((Get-HolderProcesses).Count -eq 0) 'Idle: No holder is started'
@@ -381,7 +381,7 @@ try {
     # swimcoach's host is in the pass by a record that names no running holder (D128: a pass with no
     # host logs no line). The mutant's record names the foreign process instead.
     if ($script:mut) { Write-Record $f.Pid $f.Started (Get-TestId 'a') (Get-TestAlias 'a') }
-    else { Write-Record 3999999996 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a') }
+    else { Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a') }
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Foreign process, lease released: The pass exits 0' "The exit code was $code."
     Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Foreign process, lease released: The foreign process and its child are still alive'
@@ -733,7 +733,7 @@ try {
     Write-Leases @((New-ReleasedRecord 'a' $farFuture))
     # swimcoach's host is in the first pass that takes the lock by a record that names no running holder
     # (D128: a pass with no host logs no line), and that pass logs its idle line.
-    Write-Record 3999999996 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a')
+    Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a')
     $lockPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.lock'
     $held = $null
     if (-not $script:mut) { $held = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $runHome -Path $lockPath), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
