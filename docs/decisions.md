@@ -6292,6 +6292,11 @@ capitals are load-bearing.
     changes nothing on Terry's phone.
   - **P7:** starts are compared as text, read with `-DateKind String`.
   - **P8:** cases run under a throwaway home.
+    **Changed by the architect, 2026-12-02, for #0326 (option a):** the state file follows the
+    keeper's state folder, `AGENTSPACE_STATE_DIR` when set and not empty, else
+    `%USERPROFILE%\.agentspace`, as the milestones copy already did (keeper.md, "State folder").
+    The keeper's install MUST show the restarted reporter's first pass reading the existing
+    totals, none reset, before the install is called done.
   - **P9, from the architect's sweep before T01:** three test seams, `AGENTSPACE_REPORTER_CONFIG`,
     `AGENTSPACE_REPORTER_LOCALSWIM` and `AGENTSPACE_REPORTER_SWIMCOACH`, each keeping today's value
     when unset. While the localswim one is set, the watcher's `env.ps1` MUST NOT be loaded, so a
