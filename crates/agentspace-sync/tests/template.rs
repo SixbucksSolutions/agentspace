@@ -587,7 +587,8 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
         ),
     ];
     for (what, planted) in plants {
-        assert_ne!(planted, t, "The plant {what} MUST change the template");
+        // Not `assert_ne!`, which would print the whole template, `MetadataOptions` included.
+        assert!(planted != t, "The plant {what} MUST change the template");
         assert!(
             check_role(&planted).is_err(),
             "The role check MUST refuse {what}"
@@ -627,9 +628,10 @@ fn check_instance(t: &str) -> Result<(), String> {
     }
     for (got, want) in options.iter().zip(want) {
         if got != want {
+            // The member's name alone: a live mask turns a `HttpTokens` value into a secret.
+            let name = want.trim().split(':').next().unwrap_or_default();
             return Err(format!(
-                "A line of MetadataOptions is not the one required: {}",
-                want.trim()
+                "MetadataOptions' {name} line is not the one required"
             ));
         }
     }
@@ -712,7 +714,8 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
         ),
     ];
     for (what, planted) in plants {
-        assert_ne!(planted, t, "The plant {what} MUST change the template");
+        // Not `assert_ne!`, which would print the whole template, `MetadataOptions` included.
+        assert!(planted != t, "The plant {what} MUST change the template");
         assert!(
             check_instance(&planted).is_err(),
             "The instance check MUST refuse {what}"
