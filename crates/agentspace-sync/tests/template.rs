@@ -529,7 +529,8 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
         ),
         (
             "the resource narrowed to a made-up ARN",
-            t.replace("Resource: \"*\"", "Resource: arn:aws:cloudwatch:::x"),
+            // The first `Resource: "*"`, D120's, alone: one fault per plant.
+            t.replacen("Resource: \"*\"", "Resource: arn:aws:cloudwatch:::x", 1),
         ),
         (
             "a second action",
@@ -595,7 +596,8 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
 }
 
 /// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, once, in
-/// its `Properties`. A failure names what is wrong and never prints the block, since the live
+/// its `Properties`, after `InstanceInitiatedShutdownBehavior` and before `BlockDeviceMappings`.
+/// A failure names what is wrong and never prints the block, since the live
 /// masks turn a `HttpTokens` line into a secret.
 fn check_instance(t: &str) -> Result<(), String> {
     let instance = resource(t, "Instance");
@@ -630,6 +632,22 @@ fn check_instance(t: &str) -> Result<(), String> {
                 want.trim()
             ));
         }
+    }
+    // Its place: right after `InstanceInitiatedShutdownBehavior`, right before
+    // `BlockDeviceMappings` (operator.md, The stack).
+    let at = instance
+        .iter()
+        .position(|l| l == "      MetadataOptions:")
+        .ok_or("The instance has no MetadataOptions")?;
+    let before = at.checked_sub(1).map(|i| instance[i].as_str());
+    let after = instance.get(at + want.len()).map(String::as_str);
+    if before != Some("      InstanceInitiatedShutdownBehavior: stop")
+        || after != Some("      BlockDeviceMappings:")
+    {
+        return Err(
+            "MetadataOptions MUST come right after InstanceInitiatedShutdownBehavior and right before BlockDeviceMappings"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -683,6 +701,13 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
             t.replace(
                 "        HttpPutResponseHopLimit: 1\n",
                 "        HttpPutResponseHopLimit: 1\n        HttpProtocolIpv6: enabled\n",
+            ),
+        ),
+        (
+            "the block moved",
+            t.replace(
+                "      InstanceInitiatedShutdownBehavior: stop\n      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
+                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n      InstanceInitiatedShutdownBehavior: stop\n",
             ),
         ),
     ];

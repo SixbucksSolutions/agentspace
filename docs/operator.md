@@ -2270,10 +2270,10 @@ role and the metadata options are [The stack](#the-stack)'s.
 | Behavior | Shown by |
 |---|---|
 | The role with no `ManagedPolicyArns`, and its `Policies` exactly `cloudwatch-agent-metrics`, byte for byte D120's, then `systems-manager-agent`, byte for byte [The stack](#the-stack)'s block: eleven named actions in three statements, each on `"*"`; plants for a managed policy put back, a wildcard action, `ssm:GetParameter` added, an action dropped and a `Resource` narrowed each failing it | `crates/agentspace-sync/tests/template.rs`, E1.1-T01-S01 |
-| The instance's `MetadataOptions` exactly `HttpEndpoint: enabled`, `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, after `InstanceInitiatedShutdownBehavior` and before `BlockDeviceMappings`; plants for `HttpTokens: optional`, a hop limit of 2, `HttpEndpoint: disabled` and the block removed each failing it | `crates/agentspace-sync/tests/template.rs`, E1.1-T01-S01 |
+| The instance's `MetadataOptions` exactly `HttpEndpoint: enabled`, `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, after `InstanceInitiatedShutdownBehavior` and before `BlockDeviceMappings`; plants for `HttpTokens: optional`, a hop limit of 2, `HttpEndpoint: disabled`, the block removed, a fourth member and the block moved each failing it | `crates/agentspace-sync/tests/template.rs`, E1.1-T01-S01 |
 | The operator carrying the repository's template byte for byte, so it deploys both | `crates/agentspace-sync/src/embedded.rs`'s existing test, unchanged: the template is embedded with `include_bytes!` |
 | An update passing the template alone, its `--parameter-overrides` absent or `InstanceType` alone, never `RootVolumeGiB` (P4; D132) | The sync crate's existing `deploy` tests, unchanged |
-| **The install's live check** (D134, U1, U3, U5): before any lease is made, a change set read for every host stack that exists, running or stopped, each exactly a Modify of `Role` and of `Instance` with Replacement `False`, or that stack stops; each instance's `MetadataOptions` read before and after as comparisons, never through the mask; the role read back, no attached managed policy and exactly the two inline policies; the policy simulated, the twelve actions allowed and five Parameter Store and State Manager reads `implicitDeny`; on each running host `PingStatus` `Online`, a `sync`, an ssh and memory in `CWAgent`; on agentspace's own host, `ssm get-parameter` through the role answered `AccessDeniedException` | The architect and the keeper, at the install |
+| **The install's live check** (D134, U1, U3, U5): before any lease is made, a change set read for every host stack that exists, running or stopped, each exactly a Modify of `Role` and of `Instance` with Replacement `False`, or that stack stops; each instance's `MetadataOptions` read before and after as comparisons, never through the mask; the role read back, no attached managed policy and exactly the two inline policies; the policy simulated, the twelve actions allowed and five Parameter Store and State Manager reads `implicitDeny`; on each running host `PingStatus` `Online`, a `sync`, an ssh and memory in `CWAgent`; on agentspace's own host, `ssm get-parameter` through the role, for a name that does not exist, answered `AccessDeniedException` (`ParameterNotFound` would mean the role still reads Parameter Store), with only the error code printed. ItineraryWatch's host is updated between its turns, agreed with its keeper (U1) | The architect and the keeper, at the install |
 | Windows's EC2Launch v2 and agents under IMDSv2 | Live, when a Windows host next starts (D134) |
 
 **What E1.0-T01-S03 adds on Linux, the swap file, is shown by `box/tests` and a live check on
@@ -8183,8 +8183,8 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
       as that fallback, and MUST NOT be read as load-bearing for a current agent.
     - **`Resource` is `"*"` in all three statements** (D134, P3), as AWS's own minimal policies
       write it. `ec2messages` and three of the `ssmmessages` calls take no resource; the other
-      two, `ssmmessages:OpenDataChannel` and `ssm:UpdateInstanceInformation`, could be narrowed only to the account and Region, which restates where the credentials
-      already work.
+      two, `ssmmessages:OpenDataChannel` and `ssm:UpdateInstanceInformation`, could be narrowed
+      only to the account and Region, which restates where the credentials already work.
   - **Why the role allows only this:** a project's agents run on the host, and any process there
     can use the role. Until #0283 the managed policy let them read every Parameter Store parameter
     in the account (D119). Session Manager (the tunnel behind ssh) and Run Command (the patch
@@ -8195,9 +8195,11 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
   - **An `AccessDenied` for `ssm:ListInstanceAssociations` in the SSM agent's log is expected, and
     is not a fault.** The agent polls State Manager for associations, agentspace makes none, and
     the refused poll touches neither sessions nor Run Command.
-  - **The account ID stays visible to any process on a host** (decisions.md's Q24, open, Terry's
-    call; not this page's Q24): the instance identity document in instance metadata names it,
-    with IMDSv2 required as with IMDSv1. **An agent on a host SHOULD still run its AWS-reaching
+  - **The account ID stays visible to any process on a host with the role, as decided**
+    (decisions.md's Q24, closed, and D134; not this page's Q24): Terry accepted it on 2026-12-02.
+    The instance identity document in instance metadata names it, with IMDSv2 required as with
+    IMDSv1, and only a container on a host, one hop further, loses it. An account ID grants
+    nothing alone, and AGENTS.md's rule still keeps it out of the repository. **An agent on a host SHOULD still run its AWS-reaching
     tools with `AWS_EC2_METADATA_DISABLED=true`**, as ItineraryWatch's D45 does, so a tool never
     picks up the role's credentials by default.
   - **The agents need nothing else for their config** ([Which CloudWatch agent a host
@@ -8235,8 +8237,8 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
   precedence over the account's and the image's defaults. The SSM agent, the CloudWatch agent and
   cloud-init run on the host itself, and read metadata with IMDSv2. **Windows's EC2Launch v2 under
   IMDSv2 is not yet shown live**, and is shown when a Windows host next starts (D134). The
-  instance's first-boot user data updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and
-  `unzip`, adds `SshPublicKey` to the login user's authorized keys, and, when `CaPublicKey` is
+  instance's first-boot user data updates and upgrades packages, installs `git`, `tmux`, `jq`,
+  `ripgrep` and `unzip`, adds `SshPublicKey` to the login user's authorized keys, and, when `CaPublicKey` is
   not empty, installs it with its sshd drop-in. Nothing in it runs again after the first boot.
 - **A CloudWatch alarm**, `<HostName>-idle-backstop`, on the
   instance's average `CPUUtilization`: under 1% for 24 periods of one hour (24 hours), `Period`
