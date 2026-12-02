@@ -5,7 +5,7 @@
 //! line).
 //!
 //! Unix only: Windows OpenSSH may take `~` from the user's profile rather than `HOME`, which would
-//! reach the real `~/.ssh`. The card runs this check on the box.
+//! reach the real `~/.ssh`. The card runs this check on a `linux/arm64` host.
 #![cfg(unix)]
 
 use agentspace_alias::*;
@@ -121,7 +121,16 @@ fn openssh_reads_a_generated_alias_file() {
         "{out}"
     );
     assert_eq!(lines(&out, "proxycommand"), [proxy], "{out}");
-    assert_eq!(lines(&out, "hostkeyalias"), ["agentspace"], "{out}");
+    assert_eq!(
+        lines(&out, "hostkeyalias"),
+        ["agentspace-host.swimcoach"],
+        "{out}"
+    );
+    assert_eq!(
+        lines(&out, "userknownhostsfile"),
+        ["C:/h/.agentspace/known_hosts"],
+        "{out}"
+    );
     assert_eq!(lines(&out, "identitiesonly"), ["yes"], "{out}");
     assert_eq!(lines(&out, "stricthostkeychecking"), ["true"], "{out}");
     assert_eq!(lines(&out, "serveraliveinterval"), ["30"], "{out}");
