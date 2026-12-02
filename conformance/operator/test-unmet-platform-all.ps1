@@ -15,7 +15,7 @@
 # platform fails it, and no host of another platform is started.
 #
 #   W11  `status -All` prints a `Platform` line right after the `Host` line of a host off linux/arm64,
-#        none for a linux/arm64 host, the box included, names such a host by its host name and counts
+#        none for a linux/arm64 host, swimcoach's included, names such a host by its host name and counts
 #        each host's live leases on its platform alone; `status -Host <project> -Platform
 #        linux/amd64` prints the line first and `status -Host <project>` none.
 #   W12  `status -All`, `down -All` and `sync -All` go through the hosts in the file's order, every
@@ -49,7 +49,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
   $s = 'operator.md#status--all'
   $ampStack = Get-PfStack 'agentspace' 'linux/amd64'
   $armStack = Get-PfStack 'agentspace' 'linux/arm64'
-  # The box, then agentspace's linux/amd64 host (running, launched 5 minutes ago, so that the guard's stop time
+  # swimcoach's host, then agentspace's linux/amd64 host (running, launched 5 minutes ago, so that the guard's stop time
   # is 10 minutes ahead), then its linux/arm64 host (running, launched long ago), then example's linux/amd64 host
   # (still being made, no instance ID). The amd64 record comes before the arm64 one in the file.
   $launchAmd = Get-PfAgo 5 37
@@ -84,7 +84,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
   $recordsUnchanged = { param($run, $started) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes $records))) { 'hosts.json was changed' } }
 
   # ============ W11: status -All prints each host off linux/arm64 with its platform ============
-  Test-HostCase "${s}: W11: status -All goes through the hosts in the file's order, names a host off linux/arm64 by its host name, prints Platform  <platform> right after its Host line, none for a linux/arm64 host, the box included, and counts each host's live leases on its platform alone, with an unexplained amd64 host whose project holds an arm64 lease alone" @('status', '-All') @{
+  Test-HostCase "${s}: W11: status -All goes through the hosts in the file's order, names a host off linux/arm64 by its host name, prints Platform  <platform> right after its Host line, none for a linux/arm64 host, swimcoach's included, and counts each host's live leases on its platform alone, with an unexplained amd64 host whose project holds an arm64 lease alone" @('status', '-All') @{
     Exit = 0; Stderr = $report; Calls = $reportCalls; Check = $recordsUnchanged } -Setup $setupAll
   Test-HostCase "${s}: W11: the Platform line is part of the report: status -All -Quiet prints it too" @('status', '-All', '-Quiet') @{
     Exit = 0; Stderr = $report; Calls = $reportCalls } -Setup $setupAll
@@ -102,7 +102,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
     & $setupAll
     Remove-HomePath (Join-Path $fx.H.StateDir 'leases.json')
   }
-  Test-HostCase "${s}: W11: a linux/arm64 host's part is byte for byte v0.11's: a registry of the box and an arm64 host alone prints no Platform line, and its Host lines are as before" @('status', '-All') @{
+  Test-HostCase "${s}: W11: a linux/arm64 host's part is byte for byte v0.11's: a registry of swimcoach's host and an arm64 host alone prints no Platform line, and its Host lines are as before" @('status', '-All') @{
     Exit = 0
     Stderr = (Join-Lines @(
         (Get-AllHostLine 'swimcoach' 'linux/arm64' 'ready'), (Get-StatusLines $idBox).TrimEnd("`n"), 'Leases    1 live',
@@ -122,7 +122,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
     Exit = 0; Stderr = (Get-StatusLines $idA); Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA)) } -Setup $setupAll
   Test-HostCase "${s}: W11: status -Host <project> -Platform linux/arm64 prints no Platform line either" @('status', '-Host', 'agentspace', '-Platform', 'linux/arm64') @{
     Exit = 0; Stderr = (Get-StatusLines $idA); Calls = @((Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA)) } -Setup $setupAll
-  Test-HostCase "${s}: W11: a project with a live arm64 lease and none on amd64 reports its amd64 host Leases    0 live, and the box counts swimcoach's linux/arm64 leases alone, whatever swimcoach holds on amd64" @('status', '-All') @{
+  Test-HostCase "${s}: W11: a project with a live arm64 lease and none on amd64 reports its amd64 host Leases    0 live, and swimcoach's arm64 host counts swimcoach's linux/arm64 leases alone, whatever swimcoach holds on amd64" @('status', '-All') @{
     Exit = 0
     Stderr = (Join-Lines @(
         (Get-AllHostLine 'swimcoach' 'linux/arm64' 'ready'), (Get-StatusLines $idBox).TrimEnd("`n"), 'Leases    1 live',
@@ -174,10 +174,10 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
         $iBox = [array]::IndexOf($lines, (Get-AllHostLine 'swimcoach' 'linux/arm64' 'ready'))
         $iAmd = [array]::IndexOf($lines, (Get-AllHostLine 'agentspace' 'linux/amd64' 'ready'))
         $iArm = [array]::IndexOf($lines, (Get-AllHostLine 'agentspace' 'linux/arm64' 'ready'))
-        if ($iBox -lt 0 -or $iAmd -lt 0 -or $iArm -lt 0 -or -not ($iBox -lt $iAmd -and $iAmd -lt $iArm)) { return 'The Host lines are not the box, agentspace.linux-amd64 and agentspace, in the file''s order' }
+        if ($iBox -lt 0 -or $iAmd -lt 0 -or $iArm -lt 0 -or -not ($iBox -lt $iAmd -and $iAmd -lt $iArm)) { return 'The Host lines are not swimcoach, agentspace.linux-amd64 and agentspace, in the file''s order' }
         $bArm = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -ceq 'Building the localswim CLI for linux/arm64...' })
         $bAmd = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -ceq 'Building the localswim CLI for linux/amd64...' })
-        if ($bArm.Count -ne 1) { 'The linux/arm64 build line is not printed once' } elseif (-not ($bArm[0] -gt $iBox -and $bArm[0] -lt $iAmd)) { 'The linux/arm64 build line is not in the part of the first linux/arm64 host, the box' }
+        if ($bArm.Count -ne 1) { 'The linux/arm64 build line is not printed once' } elseif (-not ($bArm[0] -gt $iBox -and $bArm[0] -lt $iAmd)) { 'The linux/arm64 build line is not in the part of the first linux/arm64 host, swimcoach''s' }
         if ($bAmd.Count -ne 1) { 'The linux/amd64 build line is not printed once' } elseif (-not ($bAmd[0] -gt $iAmd -and $bAmd[0] -lt $iArm)) { 'The linux/amd64 build line is not in the part of the first linux/amd64 host' }
         $go = @(Get-PfGoCalls)
         if ($go.Count -ne 2) { "go was run $($go.Count) times, not once for each of the two platforms" }
@@ -189,7 +189,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
         }
         $cli = @(Get-ScpCalls | Where-Object { $_.a.Count -gt 0 -and $_.a[-1] -like '*:/tmp/localswim' })
         if ($cli.Count -ne 3) { return "There were $($cli.Count) copies of the localswim CLI, not one for each of three hosts" }
-        $want = @{ 'agentspace' = 'localswim-linux-arm64'; 'agentspace-host.agentspace.linux-amd64' = 'localswim-linux-amd64'; 'agentspace-host.agentspace' = 'localswim-linux-arm64' }
+        $want = @{ 'agentspace-host.swimcoach' = 'localswim-linux-arm64'; 'agentspace-host.agentspace.linux-amd64' = 'localswim-linux-amd64'; 'agentspace-host.agentspace' = 'localswim-linux-arm64' }
         foreach ($c in $cli) {
           $alias = ($c.a[-1] -split ':')[0]
           $leaf = Split-Path -Leaf $c.a[-2]

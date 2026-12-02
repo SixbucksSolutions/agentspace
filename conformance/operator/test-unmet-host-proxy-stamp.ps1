@@ -3,22 +3,22 @@
 #
 # Conformance check of the push stamp per host (docs/operator.md, "The token push", "The stamp";
 # docs/state.md, "A host's push stamp", "The push stamp"; "Which checks show it", the row for the push
-# stamp per host, the box's staying where it was), run through the test seam. Story E0.07-T04-S02 (#0156).
+# stamp per host), run through the test seam. Story E0.07-T04-S02 (#0156); the box's cases ended with
+# the box (D128, E1.0-T05-S01).
 #
 # The push is made by the ProxyCommand (with AGENTSPACE_NESTED unset) and by a person's `up`, with a
-# stand-in `ssh` that acts as the box does, a made-up token, a fake receipt and a DPAPI credential
+# stand-in `ssh` that acts as a host does, a made-up token, a fake receipt and a DPAPI credential
 # under the throwaway home, and AGENTSPACE_TIMEZONE set. It checks, from outside:
 #   - a host reached by its host alias is pushed over that alias and its stamp is
 #     %USERPROFILE%\.agentspace\hosts\<project>\localswim-pushed.json, the SHA-256 of that host's own
-#     instance ID, the zone and the content as uppercase hex; the box's stamp is not written;
-#   - the box (no argument) is pushed over `agentspace` and its stamp stays at
-#     %USERPROFILE%\.agentspace\localswim-pushed.json, covering the box's ID, and no stamp is written
-#     in hosts\swimcoach\ or in any other host's folder;
+#     instance ID, the zone and the content as uppercase hex; no stamp is written at the root of the
+#     state folder, v0.06's box's place, nor for another host;
+#   - swimcoach's host, an ordinary one, is pushed over `agentspace-host.swimcoach` with its own stamp
+#     in hosts\swimcoach\, the other host's stamp untouched;
 #   - each host is pushed once per change: a stamp that is current sends nothing, the other host's
 #     stamp never makes a push due or stops one, an instance ID that changes makes the push due again,
 #     and a lease alias of a ready host reaches that host and so is pushed, or not, by that host's stamp;
-#   - a person's `up -Host <project> -Alias <alias>` pushes over that alias, with the host's stamp, and
-#     `up -Host swimcoach -Alias <alias>` the same for the box with the box's stamp.
+#   - a person's `up -Host <project> -Alias <alias>` pushes over that alias, with the host's stamp.
 #
 # SAFETY. The token is a made-up value. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA
 # into the throwaway home and removes every AWS credential, so a mistaken run cannot find Terry's
@@ -55,7 +55,8 @@ try {
     $S.Ssh = New-HpPushSsh $h $zone
     $fx = New-HpPushFixture $h
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'
-    $boxStamp = Join-Path $agentspaceDir 'localswim-pushed.json'
+    # The root stamp of v0.06's box, which no program writes from D128 (state.md, "A host's push stamp").
+    $rootStamp = Join-Path $agentspaceDir 'localswim-pushed.json'
     $otherStamp = Join-Path $agentspaceDir 'hosts\other\localswim-pushed.json'
     $swimStamp = Join-Path $agentspaceDir 'hosts\swimcoach\localswim-pushed.json'
     $thirdStamp = Join-Path $agentspaceDir 'hosts\third\localswim-pushed.json'
@@ -96,10 +97,10 @@ try {
     $r = Invoke-Push @('agentspace-host.other')
     $p = Test-Push $r 'agentspace-host.other' $n
     foreach ($x in (Test-Stamp $otherStamp $HpIdOther 'the host')) { $p.Add($x) }
-    if (Test-Path -LiteralPath $boxStamp) { $p.Add('The box''s stamp was written by a push to another host') }
+    if (Test-Path -LiteralPath $rootStamp) { $p.Add('A stamp was written at the root of the state folder') }
     if (Test-Path -LiteralPath $swimStamp) { $p.Add('A stamp was written in hosts\swimcoach') }
     if ($r.ExitCode -ne 0) { $p.Add("Exit $($r.ExitCode), not the tunnel's 0") }
-    Write-HpProblems "${stampSec}: A host reached by its host alias is pushed over that alias, and its stamp is hosts\<project>\localswim-pushed.json over the host's own ID; the box's stamp is not written" $p
+    Write-HpProblems "${stampSec}: A host reached by its host alias is pushed over that alias, and its stamp is hosts\<project>\localswim-pushed.json over the host's own ID; no stamp is written at the root of the state folder or for another host" $p
 
     $n = Get-HpPushCount $S
     $r = Invoke-Push @('agentspace-host.other')
@@ -107,28 +108,28 @@ try {
     if ((Get-HpPushCount $S) -ne $n) { $p.Add('A push that is not due started an ssh') }
     Write-HpProblems "${sec}: A host's current stamp sends nothing the next connection (The stamp)" $p
 
-    # ---- The box: its alias, its stamp where it was ----
+    # ---- swimcoach's host, an ordinary one (D128): its alias, its own stamp ----
     $n = Get-HpPushCount $S
-    $r = Invoke-Push @()
-    $p = Test-Push $r 'agentspace' $n
-    foreach ($x in (Test-Stamp $boxStamp $HpIdBox 'the box')) { $p.Add($x) }
-    if (Test-Path -LiteralPath $swimStamp) { $p.Add('A stamp was written in hosts\swimcoach, where the box''s stamp does not live') }
+    $r = Invoke-Push @('agentspace-host.swimcoach')
+    $p = Test-Push $r 'agentspace-host.swimcoach' $n
+    foreach ($x in (Test-Stamp $swimStamp $HpIdBox 'swimcoach''s host')) { $p.Add($x) }
+    if (Test-Path -LiteralPath $rootStamp) { $p.Add('A stamp was written at the root of the state folder') }
     $v = Get-HpStampValue $otherStamp
-    if ($v -cne (Get-HpExpectedStamp $fx $HpIdOther $zone)) { $p.Add('The other host''s stamp changed when the box was pushed') }
-    Write-HpProblems "${stampSec}: The box is pushed over agentspace and its stamp stays at %USERPROFILE%\.agentspace\localswim-pushed.json over the box's ID, the other host's stamp untouched" $p
+    if ($v -cne (Get-HpExpectedStamp $fx $HpIdOther $zone)) { $p.Add('The other host''s stamp changed when swimcoach''s host was pushed') }
+    Write-HpProblems "${stampSec}: swimcoach's host is pushed over agentspace-host.swimcoach and its stamp is hosts\swimcoach\localswim-pushed.json over its own ID, the other host's stamp untouched and none written at the root" $p
 
     $n = Get-HpPushCount $S
-    $r = Invoke-Push @()
+    $r = Invoke-Push @('agentspace-host.swimcoach')
     $p = New-HpProblems
     if ((Get-HpPushCount $S) -ne $n) { $p.Add('A push that is not due started an ssh') }
-    Write-HpProblems "${sec}: The box's current stamp sends nothing the next connection, whatever the other host's stamp is" $p
+    Write-HpProblems "${sec}: swimcoach's host's current stamp sends nothing the next connection, whatever the other host's stamp is" $p
 
     # Each host's stamp alone governs its push: a host with no stamp is pushed while the others' stand.
     $n = Get-HpPushCount $S
     $r = Invoke-Push @('agentspace-host.third')
     $p = Test-Push $r 'agentspace-host.third' $n
     foreach ($x in (Test-Stamp $thirdStamp $HpIdThird 'the host')) { $p.Add($x) }
-    Write-HpProblems "${sec}: A host with no stamp is pushed once though the box's and another host's stamps are current (each host is pushed once per change)" $p
+    Write-HpProblems "${sec}: A host with no stamp is pushed once though swimcoach's and another host's stamps are current (each host is pushed once per change)" $p
 
     # ---- A changed instance ID makes that host's push due again ----
     Set-HpRegistry $h @(
@@ -153,17 +154,9 @@ try {
     $r = Invoke-Push @($aliasOther)
     $p = Test-Push $r $aliasOther $n
     foreach ($x in (Test-Stamp $otherStamp $HpIdOther2 'the host')) { $p.Add($x) }
-    $v = Get-HpStampValue $boxStamp
-    if ($v -cne (Get-HpExpectedStamp $fx $HpIdBox $zone)) { $p.Add('The box''s stamp changed when a lease of another host connected') }
-    Write-HpProblems "${stampSec}: A lease alias of a ready host with no stamp is pushed over the lease alias, and the stamp is that host's, the box's untouched" $p
-
-    # A lease alias of a host that is not ready falls to the box, and the box's stamp decides.
-    $n = Get-HpPushCount $S
-    $r = Invoke-Push @('agentspace-third-1a2b3c4e')
-    $p = New-HpProblems
-    if ((Get-HpPushCount $S) -ne $n) { $p.Add('A lease alias that falls to the box, whose stamp is current, started a push') }
-    if (Test-Path -LiteralPath (Join-Path $agentspaceDir 'hosts\third\id_ed25519-cert.pub')) { $p.Add('The ProxyCommand signed a certificate') }
-    Write-HpProblems "${sec}: A lease alias of a host that is not ready reaches the box, so the box's stamp decides" $p
+    $v = Get-HpStampValue $swimStamp
+    if ($v -cne (Get-HpExpectedStamp $fx $HpIdBox $zone)) { $p.Add('swimcoach''s host''s stamp changed when a lease of another host connected') }
+    Write-HpProblems "${stampSec}: A lease alias of a ready host with no stamp is pushed over the lease alias, and the stamp is that host's, swimcoach's untouched" $p
 
     # ---- A person's up, with -Host and -Alias ----
     $name1 = "${sec}: up -Host <project> -Alias <alias> pushes over the alias with the host's stamp"
@@ -178,25 +171,14 @@ try {
       foreach ($x in (Test-Stamp $otherStamp $HpIdOther2 'the host')) { $p.Add($x) }
       if ($r.ExitCode -ne 0) { $p.Add("Exit $($r.ExitCode), not 0") }
       if ($r.Stdout.Length -gt 0) { $p.Add('Stdout is not empty') }
-      $v = Get-HpStampValue $boxStamp
-      if ($v -cne (Get-HpExpectedStamp $fx $HpIdBox $zone)) { $p.Add('The box''s stamp changed') }
+      $v = Get-HpStampValue $swimStamp
+      if ($v -cne (Get-HpExpectedStamp $fx $HpIdBox $zone)) { $p.Add('swimcoach''s host''s stamp changed') }
       Write-HpProblems $name1 $p
-
-      Remove-HpPath $h $boxStamp
-      $n = Get-HpPushCount $S
-      Clear-HpLogsExceptSsh
-      $r = Invoke-HpOperator $h $S @('up', '-Host', 'swimcoach', '-Alias', 'conformance-push-alias') $push
-      $p = Test-Push $r 'conformance-push-alias' $n
-      foreach ($x in (Test-Stamp $boxStamp $HpIdBox 'the box')) { $p.Add($x) }
-      if (Test-Path -LiteralPath $swimStamp) { $p.Add('A stamp was written in hosts\swimcoach') }
-      $v = Get-HpStampValue $otherStamp
-      if ($v -cne (Get-HpExpectedStamp $fx $HpIdOther2 $zone)) { $p.Add('The other host''s stamp changed') }
-      Write-HpProblems "${stampSec}: up -Host swimcoach -Alias <alias> pushes over the alias with the box's stamp, where it was, and writes none in hosts\swimcoach" $p
     }
 
     # ---- The token is in the stamp nowhere ----
     $p = New-HpProblems
-    foreach ($f in $boxStamp, $otherStamp, $thirdStamp) {
+    foreach ($f in $rootStamp, $swimStamp, $otherStamp, $thirdStamp) {
       $t = Get-HpText $f
       if ($t -and $t.Contains($fx.Token)) { $p.Add('A stamp holds the token') }
     }

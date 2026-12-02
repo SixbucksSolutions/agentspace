@@ -11,14 +11,15 @@
 # not choose its ssh's stderr by what runs it. A build of v0.08 MUST pass every result line. The
 # result lines still say FAIL: nothing turns a FAIL into a pass.
 #
-# What it does: it writes into a throwaway home the host registry (the box and one other host), a fake
+# What it does: it writes into a throwaway home the host registry (swimcoach's host and one other host,
+# both ordinary ones, D128), a fake
 # localswim receipt and Bot credential, a made-up token, a stand-in `aws` and a stand-in `ssh`.
 #   - The stand-in `aws` answers `up`'s calls and the tunnel. Its instance is `running` and launched
 #     long ago, so that `up` does not wait, until a case removes started.flag beside it: then it
 #     answers `stopped`, an `ec2 start-instances` makes it `running`, and the wait through Session
 #     Manager answers `Online` and `patched`, so that a case reaches a start.
 #   - The stand-in `ssh` runs the ProxyCommand program nested, with the host alias it was given,
-#     before it answers as the box does ("What the box does"), as the real ssh runs its alias's
+#     before it answers as a host does ("What the box does"), as the real ssh runs its alias's
 #     ProxyCommand ("Every ssh runs the ProxyCommand"). The nested program's stderr becomes the
 #     stand-in's stderr, after which the stand-in adds ssh's own `Warning: Permanently added ...`
 #     line, or, in the failing scenario, two error lines of its own and exit 255. It records its
@@ -78,12 +79,12 @@ $zone = (Get-Content -LiteralPath (Join-Path $dir 'ssh-zone.txt') -Raw).Trim()
 $proxy = (Get-Content -LiteralPath (Join-Path $dir 'ssh-proxy-path.txt') -Raw).Trim()
 [IO.File]::AppendAllText((Join-Path $dir 'ssh-args.log'), ((ConvertTo-Json -InputObject @($args) -Compress) + "`n"))
 $alias = [string]$args[4]
-# As the real ssh runs its alias's ProxyCommand: the box's alias passes no argument, every other alias
-# passes its own name. The ProxyCommand's stdin is closed, its stdout is the connection (discarded
-# here), and its stderr is ssh's own stderr.
+# As the real ssh runs its alias's ProxyCommand: every alias passes its own name (D128). The
+# ProxyCommand's stdin is closed, its stdout is the connection (discarded here), and its stderr is
+# ssh's own stderr.
 $psi = New-Object Diagnostics.ProcessStartInfo
 $psi.FileName = $proxy
-if ($alias -ne 'agentspace') { $psi.Arguments = $alias }
+$psi.Arguments = $alias
 $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
@@ -98,7 +99,7 @@ $errTask = $p.StandardError.ReadToEndAsync()
 if (-not $p.WaitForExit(90000)) { try { & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $p.Id *> $null } catch { }; try { $p.Kill() } catch { } }
 [void]$outTask.Wait(10000)
 [void]$errTask.Wait(10000)
-[IO.File]::AppendAllText((Join-Path $dir 'nested-runs.log'), ('alias=' + $(if ($alias -eq 'agentspace') { 'box' } else { $alias }) + ' nested-env=' + $state + "`n"))
+[IO.File]::AppendAllText((Join-Path $dir 'nested-runs.log'), ('alias=' + $alias + ' nested-env=' + $state + "`n"))
 if ($errTask.IsCompleted) { [Console]::Error.Write($errTask.Result) }
 $m = New-Object IO.MemoryStream
 [Console]::OpenStandardInput().CopyTo($m)
@@ -177,7 +178,7 @@ try {
     $S = [pscustomobject]@{ Aws = $aws; Ssh = $ssh; Scp = $scp; Dir = $dir }
     $fx = New-HpPushFixture $h
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'
-    $boxStamp = Join-Path $agentspaceDir 'localswim-pushed.json'
+    $swimStamp = Join-Path $agentspaceDir 'hosts\swimcoach\localswim-pushed.json'
     $otherStamp = Join-Path $agentspaceDir 'hosts\other\localswim-pushed.json'
     $flag = Join-Path $dir 'started.flag'
     Set-HpRegistry $h @(
@@ -226,8 +227,8 @@ try {
 
     # ---- 1. A ProxyCommand connection whose push is due ----
     Initialize-Case
-    Remove-HpPath $h $boxStamp
-    $r = Invoke-HpProxy $h $S @() $push -Push
+    Remove-HpPath $h $swimStamp
+    $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')$push -Push
     if ((Get-HpAsked $S).Raw.Count -eq 0 -or (Get-StandInCallCount -Log (Join-Path $dir 'ssh-nested-calls.log')) -eq 0) {
       Write-ConformanceResult -Name $nameSeam -Status FAIL -Reason 'Seam not met: the stand-in aws or the stand-in ssh was not used, so nothing below can be shown'
     } else {
@@ -246,54 +247,54 @@ try {
       Write-HpProblems "${callerSec}: A ProxyCommand connection passes its push's ssh's other stderr lines once, and prints no Sending line" $p
 
       $p = New-HpProblems
-      $v = Get-HpStampValue $boxStamp
+      $v = Get-HpStampValue $swimStamp
       if ($null -eq $v) { $p.Add('No stamp was written') }
       elseif ($v -cne (Get-HpExpectedStamp $fx $HpIdBox $zone)) { $p.Add('The stamp is not the SHA-256 of <instance ID> LF <zone> LF <content>') }
       Write-HpProblems "${sendSec}: The push whose stderr is filtered still sends the token and is confirmed, and the stamp is written" $p
 
       # ---- 2. A current stamp, the ProxyCommand ----
       Initialize-Case
-      Set-CurrentStamp $boxStamp $HpIdBox
-      $before = Get-HpBytesHash $boxStamp
-      $r = Invoke-HpProxy $h $S @() $push -Push
+      Set-CurrentStamp $swimStamp $HpIdBox
+      $before = Get-HpBytesHash $swimStamp
+      $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')$push -Push
       $p = Get-RunProblems $r
       Add-PushCountProblems $p 0
       $n = Get-LineCount $r $ready
       if ($n -ne 1) { $p.Add("The connection printed 'The host is ready.' $n times, not once") }
       if ((Get-HpAsked $S).Raw.Count -eq 0) { $p.Add('The stand-in aws was never called') }
-      if ((Get-HpBytesHash $boxStamp) -cne $before) { $p.Add('The stamp changed') }
+      if ((Get-HpBytesHash $swimStamp) -cne $before) { $p.Add('The stamp changed') }
       Write-HpProblems "${stampSec}: A ProxyCommand connection with a current stamp pushes nothing and prints The host is ready. once" $p
 
       # ---- 3. A current stamp, a stopped host, the ProxyCommand ----
       Initialize-Case -Stopped
-      Set-CurrentStamp $boxStamp $HpIdBox
-      $before = Get-HpBytesHash $boxStamp
-      $r = Invoke-HpProxy $h $S @() $push -Push
+      Set-CurrentStamp $swimStamp $HpIdBox
+      $before = Get-HpBytesHash $swimStamp
+      $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')$push -Push
       $p = Get-RunProblems $r
       if ((Get-StartCount) -ne 1) { $p.Add("The host was asked to start $(Get-StartCount) times, not once, so the case shows nothing") }
       Add-PushCountProblems $p 0
       $n = Get-LineCount $r $ready
       if ($n -ne 1) { $p.Add("The connection printed 'The host is ready.' $n times, not once") }
-      if ((Get-HpBytesHash $boxStamp) -cne $before) { $p.Add('The stamp changed') }
+      if ((Get-HpBytesHash $swimStamp) -cne $before) { $p.Add('The stamp changed') }
       Write-HpProblems "${stampSec}: A ProxyCommand connection that starts a stopped host with a current stamp pushes nothing (a start does not make the push due)" $p
 
       # ---- 4. A current stamp, a stopped host, a person's up ----
       Initialize-Case -Stopped
-      Set-CurrentStamp $boxStamp $HpIdBox
-      $before = Get-HpBytesHash $boxStamp
+      Set-CurrentStamp $swimStamp $HpIdBox
+      $before = Get-HpBytesHash $swimStamp
       $r = Invoke-HpOperator $h $S @('up', '-Host', 'swimcoach') $push
       $p = Get-RunProblems $r -Operator
       if ((Get-StartCount) -ne 1) { $p.Add("The host was asked to start $(Get-StartCount) times, not once, so the case shows nothing") }
       Add-PushCountProblems $p 0
       if (@(Get-StderrLines $r | Where-Object { $_ -cmatch '^Ready: ' }).Count -ne 1) { $p.Add('Stderr lacks its Ready line, once') }
       if (@(Get-StderrLines $r | Where-Object { $_ -cmatch '^Sending the localswim' }).Count -gt 0) { $p.Add('Stderr holds the Sending line') }
-      if ((Get-HpBytesHash $boxStamp) -cne $before) { $p.Add('The stamp changed') }
+      if ((Get-HpBytesHash $swimStamp) -cne $before) { $p.Add('The stamp changed') }
       Write-HpProblems "${stampSec}: A person's up that starts a stopped host with a current stamp pushes nothing (a start does not make the push due)" $p
 
       # ---- 5. AGENTSPACE_DIAGNOSTIC drops nothing ----
       Initialize-Case
-      Remove-HpPath $h $boxStamp
-      $r = Invoke-HpProxy $h $S @() ($push + @{ AGENTSPACE_DIAGNOSTIC = '1' }) -Push
+      Remove-HpPath $h $swimStamp
+      $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')($push + @{ AGENTSPACE_DIAGNOSTIC = '1' }) -Push
       $p = Get-RunProblems $r
       Add-PushCountProblems $p 1
       $n = Get-LineCount $r $ready
@@ -303,8 +304,8 @@ try {
       Write-HpProblems "${sendSec}: With AGENTSPACE_DIAGNOSTIC set, a ProxyCommand connection whose push is due prints The host is ready. twice, the push's ssh's own lines dropping nothing" $p
 
       Initialize-Case
-      Remove-HpPath $h $boxStamp
-      $r = Invoke-HpProxy $h $S @() ($push + @{ AGENTSPACE_DIAGNOSTIC = '' }) -Push
+      Remove-HpPath $h $swimStamp
+      $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')($push + @{ AGENTSPACE_DIAGNOSTIC = '' }) -Push
       $p = Get-RunProblems $r
       Add-PushCountProblems $p 1
       $n = Get-LineCount $r $ready
@@ -314,8 +315,8 @@ try {
       # ---- 6. A push that fails still shows its ssh's error lines ----
       Initialize-Case
       Set-Scenario 'fail'
-      Remove-HpPath $h $boxStamp
-      $r = Invoke-HpProxy $h $S @() $push -Push
+      Remove-HpPath $h $swimStamp
+      $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')$push -Push
       $p = Get-RunProblems $r
       Add-PushCountProblems $p 1
       $lines = @(Get-StderrLines $r)
@@ -329,13 +330,13 @@ try {
       Write-HpProblems "${sendSec}: A push that fails still shows its ssh's error lines, in order and once each, and the connection prints The host is ready. once" $p
 
       $p = New-HpProblems
-      if ($null -ne (Get-HpStampValue $boxStamp)) { $p.Add('A stamp was written for a push the box did not confirm') }
+      if ($null -ne (Get-HpStampValue $swimStamp)) { $p.Add('A stamp was written for a push the host did not confirm') }
       if (@($lines | Where-Object { $_ -cmatch '^agentspace: .*did not confirm' }).Count -ne 1) { $p.Add('Stderr lacks the one warning that the host did not confirm the token') }
       Write-HpProblems "${checksSec}: A push whose ssh fails warns that the host did not confirm, writes no stamp, and the connection still exits 0" $p
 
       # ---- 7. A person's up whose push is due ----
       Initialize-Case
-      Remove-HpPath $h $boxStamp
+      Remove-HpPath $h $swimStamp
       $r = Invoke-HpOperator $h $S @('up', '-Host', 'swimcoach') $push
       $p = Get-RunProblems $r -Operator
       Add-PushCountProblems $p 1
@@ -345,7 +346,7 @@ try {
       if ($n -ne 1) { $p.Add("The push's ssh's own stderr line passed to stderr $n times, not once") }
       if ((Get-LineCount $r $personSending) -ne 1) { $p.Add('Stderr lacks the Sending line, once') }
       if (@(Get-StderrLines $r | Where-Object { $_ -cmatch '^Ready: ' }).Count -ne 1) { $p.Add('Stderr lacks its Ready line, once') }
-      $v = Get-HpStampValue $boxStamp
+      $v = Get-HpStampValue $swimStamp
       if ($v -cne (Get-HpExpectedStamp $fx $HpIdBox $zone)) { $p.Add('The stamp was not written for the confirmed push') }
       Write-HpProblems "${upSec}: A person's up whose push is due still prints the nested ProxyCommand's The host is ready., with ssh's own lines passed through" $p
 

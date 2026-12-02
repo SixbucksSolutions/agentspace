@@ -11,8 +11,8 @@
 # not run`. A v0.10 build MUST pass every result line.
 #
 # What it does: each case makes its own throwaway home with the stand-ins of
-# conformance/operator/host-provision-common.ps1, a registry whose box record holds an instance ID, and runs
-# `bootstrap` (the box's, with no -Host), which starts the host first (one `ec2 describe-instances` of the
+# conformance/operator/host-provision-common.ps1, a registry whose swimcoach record holds an instance ID, and
+# runs `bootstrap -Host swimcoach`, which starts the host first (one `ec2 describe-instances` of the
 # stand-in `aws`, a running instance launched long ago, so no wait) and then starts one ssh. One variable is
 # then set to a value that names nothing runnable, and the case reads the exit code, both streams and the
 # stand-ins' calls:

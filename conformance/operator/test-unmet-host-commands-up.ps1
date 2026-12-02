@@ -10,14 +10,15 @@
 # What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that
 # log every call (conformance/operator/host-commands-common.ps1), a fake localswim receipt and a fake
 # DPAPI-protected Bot credential for the current user, and AGENTSPACE_TIMEZONE set. The stand-in ssh
-# answers a push as the box does. Each case checks the AWS CLI calls, the one push's ssh arguments and
+# answers a push as a host does. Each case checks the AWS CLI calls, the one push's ssh arguments and
 # standard input, the stamp, the messages on stderr, the exit code and what was written for the host.
 #
 # Cases: `up -Host <project>` reading its host's instance ID from its record (or its stack, writing it
 # into the record), `-Alias` and `-Host` together (the push names the alias, the stamp is the host's),
 # the key, certificate and alias made first and a failure of that a push failure that warns and exits 0,
-# a nested `up` that signs and pushes nothing, `-Host swimcoach` the legacy box, with the box's
-# stamp, and the start-and-wait step for a stopped host.
+# a nested `up` that signs and pushes nothing, another host's stamp standing for nothing, and the
+# start-and-wait step for a stopped host. The box's cases (`-Host swimcoach` over the alias
+# `agentspace`, with the root stamp) ended with the box (D128, E1.0-T05-S01).
 #
 # SAFETY. The token is a made-up value; the harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA
 # into the throwaway home and removes every AWS credential, so a mistaken run cannot find the user's receipt
@@ -55,7 +56,8 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
     [string]$d.stamp
   }
   function Get-WantStamp([string]$Id) { (Get-Sha256Hex ($Id + "`n" + $zone + "`n" + $content)).ToUpperInvariant() }
-  $boxStamp = Join-Path $fx.Agentspace 'localswim-pushed.json'
+  # The root stamp of v0.06's box, which no program writes from D128 (state.md, "A host's push stamp").
+  $rootStamp = Join-Path $fx.Agentspace 'localswim-pushed.json'
   $stdinIs = {
     $f = Join-Path $fx.Standins 'ssh-stdin-1.bin'
     if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { return 'No standard input was recorded for the push' }
@@ -76,7 +78,7 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
       & $stdinIs
       $got = Get-StampOf (Get-HostFiles 'agentspace').Stamp
       if ($got -cne (Get-WantStamp $script:IdA)) { 'The host''s stamp is not the SHA-256 of the host''s instance ID, the zone and the content, in uppercase hex' }
-      if (Test-Path -LiteralPath $boxStamp) { 'The box''s stamp was written by a push to another host' }
+      if (Test-Path -LiteralPath $rootStamp) { 'A stamp was written at the root of the state folder' }
       if ($run.Stderr.Contains($fx.Token)) { 'A message holds the token' }
     } } -Setup $setupTwo -Environment $env1
   Test-HostCase "${u}: up -Host <project> with no -Alias pushes over the host's own alias, agentspace-host.<project>" @('up', '-Host', 'agentspace') @{
@@ -96,11 +98,11 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
     Clear-StandinLogs
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdA) (Get-HealthyAnswers -Id $script:IdBox))
   } -Environment $env1
-  Test-HostCase "${u}: the box's stamp does not stand for the host's: with the box pushed already, up -Host <project> pushes to its own host, and the box's stamp is left as it was" @('up', '-Host', 'agentspace') @{
+  Test-HostCase "${u}: another host's stamp does not stand for the host's: with swimcoach's host pushed already, up -Host <project> pushes to its own host, and swimcoach's stamp is left as it was" @('up', '-Host', 'agentspace') @{
     Exit = 0; Calls = (& $upCalls $idA)
     SshCalls = @(, @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', 'agentspace-host.agentspace', 're:.'))
     Check = { param($run, $started)
-      if ((Get-StampOf $boxStamp) -cne (Get-WantStamp $script:IdBox)) { 'The box''s stamp was changed' }
+      if ((Get-StampOf (Get-HostFiles 'swimcoach').Stamp) -cne (Get-WantStamp $script:IdBox)) { 'swimcoach''s host''s stamp was changed' }
       if ((Get-StampOf (Get-HostFiles 'agentspace').Stamp) -cne (Get-WantStamp $script:IdA)) { 'The host''s stamp is not its own' } } } -Setup {
     & $setupTwo
     $null = Invoke-HostRun -Arguments @('up', '-Host', 'swimcoach') -Environment $env1
@@ -126,28 +128,14 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-up.ps1' -Push -Body {
     & $setupTwo
     Hide-Ca
   } -Environment $env1
-  # operator.md, "up", step 3: "A person's up of a host that is not the box, not nested, first makes the
+  # operator.md, "up", step 3: "A person's up of a host, not nested, first makes the
   # operator's key, certificate and alias ... Run by the ProxyCommand, up never does this." A nested up
   # pushes nothing (AGENTSPACE_NESTED; "Every ssh runs the ProxyCommand"), so it signs and pushes nothing.
-  Test-HostCase "${w}: a nested up of a host that is not the box signs nothing and pushes nothing" @('up', '-Host', 'agentspace') @{
+  Test-HostCase "${w}: a nested up of a host signs nothing and pushes nothing" @('up', '-Host', 'agentspace') @{
     Exit = 0; Calls = (& $upCalls $idA)
     Check = { param($run, $started)
       foreach ($m in (Get-NothingSignedProblems)) { $m }
       if (Test-Path -LiteralPath (Get-HostFiles 'agentspace').Stamp) { 'A stamp was written by a nested up' } } } -Setup $setupTwo -Environment @{ AGENTSPACE_TIMEZONE = $zone; AGENTSPACE_NESTED = '1' }
-
-  # ============ -Host swimcoach is the box ============
-  Test-HostCase "${u}: up -Host swimcoach -Alias <alias> pushes with the box's instance ID, writes the box's own stamp where it was, and writes no key, certificate or alias" @('up', '-Host', 'swimcoach', '-Alias', 'lease-1.test') @{
-    Exit = 0; Calls = (& $upCalls $idBox)
-    SshCalls = @(, @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', 'lease-1.test', 're:.'))
-    Check = { param($run, $started)
-      if ((Get-StampOf $boxStamp) -cne (Get-WantStamp $script:IdBox)) { 'The box''s stamp is not the expected one' }
-      foreach ($m in (Get-NothingSignedProblems)) { $m } } } -Setup $setupTwo -Environment $env1
-  Test-HostCase "${u}: up -Host swimcoach of the legacy record pushes over the box's alias agentspace, with the box's stamp" @('up', '-Host', 'swimcoach') @{
-    Exit = 0; Calls = (& $upCalls $idBox)
-    SshCalls = @(, @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', 'agentspace', 're:.'))
-    Check = { param($run, $started)
-      if ((Get-StampOf $boxStamp) -cne (Get-WantStamp $script:IdBox)) { 'The box''s stamp is not the expected one' }
-      foreach ($m in (Get-NothingSignedProblems)) { $m } } } -Setup $setupTwo -Environment $env1
 
   # ============ The host's instance ID, from its record or its stack ============
   Test-HostCase "${u}: up -Host <project> with no instance ID in its record reads its stack, writes the ID into that record alone, and goes on with it" @('up', '-Host', 'agentspace') @{

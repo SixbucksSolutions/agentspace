@@ -10,14 +10,14 @@
 #
 # What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that
 # log every call and answer from files beside them (conformance/operator/host-commands-common.ps1), over a
-# registry of the box and a host, both healthy. The stand-in answers a modify-volume for any size, as the
+# registry of swimcoach's host and another, both healthy. The stand-in answers a modify-volume for any size, as the
 # AWS CLI does for a size that grows the volume, and models no refusal: a build that goes on to EC2 with a
 # size of 0 or less is caught by the calls the stand-in logs, never by an answer it was told to give.
 #
 # Cases: -GiB 0, -0, +0, 000, -1, -5, -007 and -2147483648, each giving exactly the refusal on stderr,
 # nothing on stdout, exit 1, no AWS call at all (no describe-instances, no describe-volumes, and no
 # modify-volume counted), no ssh and no scp, and nothing written anywhere in the home; the same with -Host
-# for a host that is not the box, with no key, certificate or alias written; -GiB 1 asking EC2 for the
+# for another project's host, with no key, certificate or alias written; -GiB 1 asking EC2 for the
 # size plus 1; the refusal's place in the order of checks (the -Alias, -All and -InstanceType messages, the
 # usage errors of the arguments, a -Host with no record, -Quiet, and help, each in front of or behind it);
 # and `status`, `down` and `sync` not refusing a -GiB of 0 or less, which only `grow` does.
@@ -77,9 +77,9 @@ Invoke-HostFile -FileName 'test-unmet-grow-zero.ps1' -Body {
     Test-HostCase "${g}: grow -GiB $v is refused as a usage error: exactly the message on stderr, nothing on stdout, exit 1, no AWS call at all (no describe-instances, no describe-volumes, no modify-volume), no ssh, nothing written in the home" @('grow', '-Host', 'swimcoach', '-GiB', $v) @{
       Exit = 1; Stderr = (& $refusal $v); Calls = @(); SshCalls = @(); ScpCalls = @(); Check = $unchanged } -Setup { Set-TwoHosts }
   }
-  Test-HostCase "${g}: grow -Host <project> -GiB 0 of a host that is not the box is refused the same way, and writes no key, no certificate and no alias, with no AWS call" @('grow', '-Host', 'agentspace', '-GiB', '0') @{
+  Test-HostCase "${g}: grow -Host <project> -GiB 0 of another project's host is refused the same way, and writes no key, no certificate and no alias, with no AWS call" @('grow', '-Host', 'agentspace', '-GiB', '0') @{
     Exit = 1; Stderr = (& $refusal '0'); Calls = @(); SshCalls = @(); ScpCalls = @(); Check = $unchanged } -Setup { Set-TwoHosts }
-  Test-HostCase "${g}: grow -Host <project> -GiB -1 of a host that is not the box is refused the same way, with nothing signed and nothing written" @('grow', '-Host', 'agentspace', '-GiB', '-1') @{
+  Test-HostCase "${g}: grow -Host <project> -GiB -1 of another project's host is refused the same way, with nothing signed and nothing written" @('grow', '-Host', 'agentspace', '-GiB', '-1') @{
     Exit = 1; Stderr = (& $refusal '-1'); Calls = @(); SshCalls = @(); ScpCalls = @(); Check = $unchanged } -Setup { Set-TwoHosts }
   Test-HostCase "${g}: -Quiet does not withhold the refusal, which is a failure" @('grow', '-Host', 'swimcoach', '-GiB', '0', '-Quiet') @{
     Exit = 1; Stderr = (& $refusal '0'); Calls = @(); Check = $unchanged } -Setup { Set-TwoHosts }
@@ -87,7 +87,7 @@ Invoke-HostFile -FileName 'test-unmet-grow-zero.ps1' -Body {
     Exit = 1; Stderr = (& $refusal '-3'); Calls = @(); Check = $unchanged } -Setup { Set-TwoHosts }
 
   # ============ The boundary ============
-  Test-HostCase "${g}: grow -GiB 1 is not refused: it asks EC2 for the volume's size plus 1 (21 for a 20 GiB volume), and a stopped box grows its filesystem at next boot" @('grow', '-Host', 'swimcoach', '-GiB', '1') @{
+  Test-HostCase "${g}: grow -GiB 1 is not refused: it asks EC2 for the volume's size plus 1 (21 for a 20 GiB volume), and a stopped host grows its filesystem at next boot" @('grow', '-Host', 'swimcoach', '-GiB', '1') @{
     Exit = 0
     Stderr = (Join-Lines @("Growing $(Get-VolumeOf $idBox) from 20 to 21 GiB (EBS allows one change per volume every 6 hours)...", 'The filesystem grows on its own at next boot.'))
     Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallModify $idBox 21)) } -Setup { Set-TwoHosts }

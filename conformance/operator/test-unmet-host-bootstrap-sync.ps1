@@ -10,7 +10,7 @@
 # FAIL there. A v0.07 build MUST pass every result line.
 #
 # What it does: each case makes its own throwaway home (the harness's, with a throwaway CA) holding a
-# host registry with the box and one other host, both with an instance ID, and the stand-ins of
+# host registry with swimcoach's host and one other host, both with an instance ID, and the stand-ins of
 # conformance/operator/host-provision-common.ps1: an `aws` that reports a running instance launched long
 # ago, an `ssh` that records its arguments and its standard input, an `scp` and a `go` that record
 # their arguments (and, for each local path, what it held at the moment of the call). `go` is found
@@ -23,14 +23,13 @@
 #      <remote command>`, no BatchMode), the script's bytes on its stdin equal to the repository's
 #      box/bootstrap.sh, its stdout and stderr passed through, the progress lines, `Bootstrapped: <id>`,
 #      its failure message for any non-zero exit (255 too), `-Quiet`, and the CA checked first so that a
-#      missing CA fails before any ssh for a host that is not the box and never matters for the box.
-#   2. `bootstrap` and `bootstrap -Host swimcoach` for the box: the alias `agentspace`, the box's
-#      instance ID, no key, certificate or alias written.
-#   3. `sync -Host <project>` with a CLAUDE.md, a localswim receipt and a `go`: every ssh and scp, in the
+#      missing CA fails before any ssh.
+#   2. `sync -Host <project>` with a CLAUDE.md, a localswim receipt and a `go`: every ssh and scp, in the
 #      order of operator.md's table, names the host's alias with exactly the arguments the table gives,
 #      the system folder and the build in one operator\<hex>\ folder that the stand-ins see, the system
 #      folder's files the repository's own, and the folder removed at the end.
-#   4. `sync` and `sync -Host swimcoach` for the box: the same calls through the alias `agentspace`.
+# The box's cases (`bootstrap` and `sync` of `-Host swimcoach` through the alias `agentspace`) ended with
+# the box (D128, E1.0-T05-S01): swimcoach's host is reached as any project's is.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under the
@@ -135,32 +134,8 @@ Invoke-HpInHome -Name "${bs}: bootstrap -Host" -Body {
   Write-HpProblems "${bs}: -Quiet prints no progress line and still passes the bootstrap's output through" $p
 }
 
-# ---- 2. bootstrap for the box ------------------------------------------------------------------------------------
-foreach ($args1 in @(,@('bootstrap', '-Host', 'swimcoach'))) {
-  $a1 = $args1
-  Invoke-HpInHome -Name "${bs}: $($a1 -join ' ') acts on the box" -Body {
-    param($h, $s)
-    Initialize-Setup $h $s
-    $hostsBefore = Get-HpFileBytes (Get-HpHostsFile $h)
-    $r = Invoke-HpOperator -H $h -S $s -Arguments $a1
-    $calls = @(Get-HpCalls $s)
-    $ssh = @($calls | Where-Object { $_['kind'] -eq 'ssh' })
-    $p = New-HpProblems
-    Add-HpRunProblems $p $r 0
-    if ($ssh.Count -ne 1 -or -not (Test-Same @($ssh[0]['a'] | Select-Object -First 3) @('-o', $caf, 'agentspace')) -or @($ssh[0]['a']).Count -ne 4) { $p.Add('The ssh is not -o ClearAllForwardings=yes agentspace <remote command>') }
-    elseif (-not (Test-HpSameBytes (Get-HpStdin $s $ssh[0]['n']) (Get-HpBootstrapBytes))) { $p.Add('The bytes on the ssh''s stdin are not exactly box/bootstrap.sh''s') }
-    $aws = @($calls | Where-Object { $_['kind'] -eq 'aws' })
-    if ($aws.Count -eq 0 -or @($aws | Where-Object { $_['a'] -notcontains $script:HpBoxId }).Count -gt 0) { $p.Add('The AWS calls do not name the box''s instance') }
-    if ($r.Stderr -notmatch "(?m)^Bootstrapped: $($script:HpBoxId)$") { $p.Add('stderr lacks Bootstrapped: <the box''s id>') }
-    if (Test-Path -LiteralPath (Join-Path $h.UserProfile '.agentspace\hosts\swimcoach\id_ed25519')) { $p.Add('A key was made for the box') }
-    if (Test-Path -LiteralPath (Join-Path $h.SshDir 'agentspace.d')) { $p.Add('An alias was written for the box') }
-    if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpHostsFile $h)) $hostsBefore)) { $p.Add('The registry was written') }
-    Write-HpProblems "${bs}: $($a1 -join ' ') runs the script through the alias agentspace on the box's instance, and writes no key, certificate, alias or record (steps 1 to 3; -Host swimcoach is the box)" $p
-  }
-}
-
-# ---- 1b. The CA check comes first, and the box needs none ----------------------------------------------------------
-Invoke-HpInHome -Name "${bs}: the CA is checked first for a host that is not the box" -Body {
+# ---- 1b. The CA check comes first ------------------------------------------------------------------------------------
+Invoke-HpInHome -Name "${bs}: the CA is checked first" -Body {
   param($h, $s)
   Initialize-Setup $h $s
   Remove-HpPath -H $h -Path (Join-Path $h.UserProfile '.agentspace\ca')
@@ -173,16 +148,11 @@ Invoke-HpInHome -Name "${bs}: the CA is checked first for a host that is not the
   if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: .+agentspace_ca does not exist; run ca\.$') { $p.Add('The last line of stderr is not the CA check''s own message: agentspace: <key> does not exist; run ca.') }
   if ($lines | Where-Object { $_ -like 'Running the toolchain*' }) { $p.Add('The bootstrap was announced before the CA was checked') }
   if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') 'id_ed25519')) { $p.Add('A key was made before the CA was checked') }
-  Write-HpProblems "${bs}: for a host that is not the box the CA is checked before the operator's key is made, so a missing CA fails with ca's message before any ssh (step 2; How the operator reaches a host)" $p
-
-  $r = Invoke-HpOperator -H $h -S $s -Arguments @('bootstrap', '-Host', 'swimcoach')
-  $p = New-HpProblems
-  Add-HpRunProblems $p $r 0
-  Write-HpProblems "${bs}: the box's bootstrap makes no operator key or certificate, so it needs no CA and succeeds without one (step 2: for a host that is not the box)" $p
+  Write-HpProblems "${bs}: the CA is checked before the operator's key is made, so a missing CA fails with ca's message before any ssh (step 2; How the operator reaches a host)" $p
 }
 
-# ---- 3. sync -Host <project> ----------------------------------------------------------------------------------------
-function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [string]$Id, [bool]$IsBox) {
+# ---- 2. sync -Host <project> ----------------------------------------------------------------------------------------
+function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [string]$Id) {
   Invoke-HpInHome -Name $Name -NeedsLocalswim -Body {
     param($h, $s)
     Initialize-Setup $h $s
@@ -268,19 +238,12 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
     if (-not (0 -le $iCopy -and $iCopy -lt $iCa -and $iCa -lt $iWait -and $iWait -lt $iPatched -and $iPatched -lt $iMd -and $iMd -lt $iBuild -and $iBuild -lt $iCli -and $iCli -lt $iPush)) { $p.Add('The progress lines are not Copying box/system, Copying the agentspace SSH CA''s public key (<fp>), Checking that <id> has finished this boot''s patch run..., Patched: <id>, Copying ~/.claude/CLAUDE.md, Building, Copying the localswim CLI and Sending the localswim Bot token, in that order') }
     $awsCalls = @($calls | Where-Object { $_['kind'] -eq 'aws' })
     if ($awsCalls.Count -eq 0 -or @($awsCalls | Where-Object { $_['a'] -notcontains $Id -and $_['a'] -notcontains "Key=InstanceIds,Values=$Id" }).Count -gt 0) { $p.Add("An AWS call does not name this host's instance") }
-    if ($IsBox) {
-      if (Test-Path -LiteralPath (Join-Path $h.UserProfile '.agentspace\hosts\swimcoach\id_ed25519')) { $p.Add('A key was made for the box') }
-      if (Test-Path -LiteralPath (Join-Path $h.SshDir 'agentspace.d')) { $p.Add('An alias was written for the box') }
-    } else {
-      foreach ($f in 'id_ed25519', 'id_ed25519-cert.pub') { if (-not (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') $f) -PathType Leaf)) { $p.Add("hosts\agentspace\$f was not made") } }
-      if (-not (Test-Path -LiteralPath (Get-HpAliasFile $h $Alias) -PathType Leaf)) { $p.Add('The host''s operator alias was not written') }
-    }
+    foreach ($f in 'id_ed25519', 'id_ed25519-cert.pub') { if (-not (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') $f) -PathType Leaf)) { $p.Add("hosts\agentspace\$f was not made") } }
+    if (-not (Test-Path -LiteralPath (Get-HpAliasFile $h $Alias) -PathType Leaf)) { $p.Add('The host''s operator alias was not written') }
     if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpHostsFile $h)) $hostsBefore)) { $p.Add('The registry was written: sync writes no record') }
-    Write-HpProblems "${sy}: $($Arguments -join ' ') prints its progress lines in order, names only this host's instance to AWS, $(if ($IsBox) { 'writes no key, certificate or alias for the box' } else { 'makes the operator''s key, certificate and alias for the host' }), and writes no record" $p
+    Write-HpProblems "${sy}: $($Arguments -join ' ') prints its progress lines in order, names only this host's instance to AWS, makes the operator's key, certificate and alias for the host, and writes no record" $p
   }
 }
-Test-SyncCalls 'sync -Host agentspace' @('sync', '-Host', 'agentspace') $alias $script:HpHostId $false
-Test-SyncCalls 'sync, for the box' @('sync', '-Host', 'swimcoach') 'agentspace' $script:HpBoxId $true
-Test-SyncCalls 'sync -Host swimcoach, for the box' @('sync', '-Host', 'swimcoach') 'agentspace' $script:HpBoxId $true
+Test-SyncCalls 'sync -Host agentspace' @('sync', '-Host', 'agentspace') $alias $script:HpHostId
 
 Exit-ConformanceRun
