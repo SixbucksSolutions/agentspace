@@ -130,26 +130,23 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 
 **Done when:** all three are merged and installed, each to its own card's "Done when".
 
-## After 1.0
+## After v1.1: v1.2 to v1.9
 
-**Designed in direction, not in detail.** Each is a Backlog card.
+**Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
+triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
+each `blocks` the next, from v1.1, so they run in serial. None is broken into stories until Terry
+says so. Eight cards that v1.0 had already met went to Ready For Review, for his approval.
 
-| Card | What |
-|---|---|
-| #0005 | A git worktree per lease, if Claude Code's own worktrees do not already cover it |
-| #0008 | Board access for two or more leases on one host |
-| #0009 | Credentials per project, without Terry signing in on each new host |
-| #0010 | Revoking a released lease's certificate |
-| #0011 | A hosted control plane, so callers other than the laptop can hold leases |
-| #0014 | Versioned profiles as baked images; hosts are replaced, not patched |
-| #0015 | A per-lease container driver (Fargate or Azure Container Instances) |
-| #0016 | More backends: Azure VMs, bare metal, a Mac mini at home |
-| #0017 | A placement policy that turns cost and start-latency hints into backends |
-| #0032 | Hardening the CA trust on each host |
-| #0330 | A resident lease the keeper's idle backstop leaves alone, named by count in its warnings, with a cap of its own, so the architect's resident lease outlives a gap in Terry's input (Terry, 2026-12-02; D135) |
-| #0280 | Switching regions as a config file change, in 15 to 30 minutes rather than v1.0-T00's hours, since Terry travels and wants agents close (Terry, 2026-11-29; D107's fixed region, operator.md's Q15) |
-| #0315 | Hosts spread evenly over the region's availability zones, best effort, a host never rehomed once made, so one zone's outage reaches as few hosts as it can (Terry, 2026-12-01). Today every host is placed in us-east-2a's subnet, 10.10.10.0/24 (D112), though the VPC has a public subnet in each of its three zones; the template takes one `SubnetId`, so this is a new design, not a setting |
-| #0317 | A smaller Ubuntu-like image for hosts, so the OS takes less of the root disk and a host boots and patches faster (Terry, 2026-12-01). Today every `linux/arm64` host takes Canonical's Ubuntu 26.04 server image from its public parameter (D111). A smaller image MUST still carry what the bootstrap and `box/system` need (systemd, apt or its equivalent, Session Manager's agent, the CloudWatch agent's package format), and its saving is weighed against D132's 20 GiB root, which already gives the toolchain room |
+| Release | Epic | What | Cards |
+|---|---|---|---|
+| **v1.2** | #0331 | **The keeper and hosts act safely.** The resident lease the idle backstop leaves alone (D135), the backstop's own reads, a holder start misreported, T class refused at `-InstanceType`, a host without swap saying so, and two unmasked prints | #0330, #0316, #0319, #0269, #0314, #0325, #0270 |
+| **v1.3** | #0332 | **Conformance and state hygiene.** Processes found by identity alone, a throwaway home that cannot land at a literal path, a plant per rule, an elevated run that skips, one anchors checker, and the replace's waits as state.md says | #0309, #0311, #0312, #0318, #0321, #0323, #0305, #0310 |
+| **v1.4** | #0333 | **The box's last traces removed** after D128: the one-variant `Target`, operator.md's "the box", a bare-alias placeholder and the last wording | #0320, #0322, #0327, #0328 |
+| **v1.5** | #0334 | **Measurement to size from** (D131's F1): work that outlives its session, swap on the host line, the agents join, and a cgroup per session | #0298, #0304, #0300, #0299 |
+| **v1.6** | #0335 | **Credentials and trust**, after v1.1's role (#0283): credentials per project, revoking a released lease's certificate, and the CA's trust on each host | #0009, #0010, #0032 |
+| **v1.7** | #0336 | **Hosts anywhere**: switching regions as a config change (Terry travels), hosts spread over zones, a smaller image, and versioned profiles as baked images | #0280, #0315, #0317, #0014 |
+| **v1.8** | #0337 | **Windows hosts, finished**, when a project needs one: the idle check's first boot, the backstop's read of a Windows host, Windows Update, and sync's text | #0274, #0313, #0275, #0272 |
+| **v1.9** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017 |
 
 ## Someday, maybe
 

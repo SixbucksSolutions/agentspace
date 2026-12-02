@@ -6339,6 +6339,49 @@ load-bearing.
   by the backstop, named by count in every idle line, and ended by a cap of its own. Its design is a
   numbered decision that changes D122's rule, for Terry's approval when the card is pulled in.
 
+### D136. The Backlog becomes release epics v1.2 to v1.9, most pressing first
+
+**Decided, Terry, 2026-12-02**: "replace the backlog cards with version epic cards. Triage all
+cards and slot them into v1.02 on up. I don't like 47 grab bag cards, let's make a plan for most
+pressing first"; then "set dependencies on previous release so they sort for me properly"; and,
+after a turn on two digits, "nevermind then 1.2-1.9". RFC 2119 keywords; the capitals are
+load-bearing.
+- **48 Backlog cards, triaged by the architect, ranked by harm if left, then by how often it
+  bites:**
+  - **Already met by v1.0's stories, 8 cards:**
+    - #0278 by #0295
+    - #0281 by #0284
+    - #0282 by #0292
+    - #0285 and #0288 by #0296
+    - #0286 by #0287
+    - #0289 by #0294
+    - #0290 by #0297
+
+    Each carries a comment naming its story. **The board refused Bot's move from Backlog straight to
+    Ready For Review** (HTTP 403), so on Terry's word ("You can move through In Progress to get to
+    RFR") each went through In Progress to Ready For Review, for his approval. None is in a
+    milestone, so no clock ran.
+  - **The other 40 are folded whole into eight release epics and archived**, as D72 did:
+
+    | Release | Epic | Cards | Theme |
+    |---|---|---|---|
+    | v1.2 | #0331 | #0330, #0316, #0319, #0269, #0314, #0325, #0270 | The keeper and hosts act safely, and nothing unmasked |
+    | v1.3 | #0332 | #0309, #0311, #0312, #0318, #0321, #0323, #0305, #0310 | Conformance and state hygiene |
+    | v1.4 | #0333 | #0320, #0322, #0327, #0328 | The box's last traces |
+    | v1.5 | #0334 | #0298, #0304, #0300, #0299 | Measurement to size from |
+    | v1.6 | #0335 | #0009, #0010, #0032 | Credentials and trust |
+    | v1.7 | #0336 | #0280, #0315, #0317, #0014 | Hosts anywhere |
+    | v1.8 | #0337 | #0274, #0313, #0275, #0272 | Windows hosts, finished |
+    | v1.9 | #0338 | #0005, #0008, #0011, #0015, #0016, #0017 | Beyond one host a project |
+- **Each epic `blocks` the next**, from #0329 (v1.1) to #0338 (v1.9), so they run in serial
+  (AGENTS.md, "The board"). None is broken into stories until Terry says so.
+- **v1.2 to v1.8 are ordered by how pressing they are.**
+  - **v1.2 first**, since it is the code that releases leases and stops hosts.
+  - **v1.6 to v1.8 are designed in direction only, or wait on a need:** v1.8 waits on a Windows
+    project.
+  - **v1.9 is the vision's far end**, and MAY be split into releases of its own when it is pulled in.
+- **A card found during a turn is folded into its release epic when the turn closes** (AGENTS.md).
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

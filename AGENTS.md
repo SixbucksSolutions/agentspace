@@ -161,8 +161,13 @@ installs, the reporter, the board watcher, starting a laptop session) is `Agents
   A dev lead that needs a card moved, to Needs Terry above all, asks the architect, which moves it.
   Only Terry moves a card to Completed. **Bot can move a card out of Backlog** (checked 2026-11-30,
   when #0307 moved to Ready For Work with exit 0; earlier docs say the board refused it), but a
-  card leaves Backlog only on Terry's word (The board, below). A Backlog card he places in a
-  release is moved, never carried by a new card through a `references` link.
+  card leaves Backlog only on Terry's word (The board, below). **The board refused Bot a move from
+  Backlog straight to Ready For Review** (HTTP 403, 2026-12-02, D136); such a card MAY go through
+  In Progress to it (Terry, the same day: "You can move through In Progress to get to RFR"), when
+  no milestone holds it. A Backlog card he places
+  in a release is moved, never carried by a new card through a `references` link; a card already
+  folded into a release epic (D136) is carried by its laid-out story, which cites it, as v1.0's
+  did (D72).
 
 The git authority above belongs to the architect. A dev lead pushes only its own branch.
 
@@ -565,8 +570,16 @@ Docs cite its cards as `#0001`.
 
 - **Lanes, per Terry (2026-11-16):** MVP epics go in Ready For Work, and post-MVP work goes in
   Backlog. **On 2026-11-17 Terry moved the release epics on the path to 1.0 into Ready For Work**,
-  so Backlog now holds what comes after 1.0, defects and hardening. An epic MUST NOT be broken
+  so Backlog held what comes after 1.0, defects and hardening. An epic MUST NOT be broken
   into stories until Terry says so.
+- **From 2026-12-02, Backlog holds release epics only, v1.2 to v1.9** (Terry: "replace the backlog
+  cards with version epic cards ... let's make a plan for most pressing first"; D136). Each epic
+  folds its cards in whole, and they are archived; each `blocks` the next, from v1.1, so the
+  board sorts them in order ("set dependencies on previous release so they sort for me
+  properly"). A release is named with one digit after the point, `v1.2` to `v1.9` (Terry, "1.2-1.9").
+  - **A card found during a turn is created in Backlog as found**, and the architect MUST fold it
+    into the release epic it fits, and archive it, when that turn closes, so Backlog stays epics
+    only. One that fits none goes to Terry first.
 - **Every turn of an epic is laid out up front**, each with its execution and staffing plans, and
   re-planned when a turn hits unknowns (Terry, 2026-11-18; D29). A one-turn-at-a-time layout was
   tried and walked back the same day.
