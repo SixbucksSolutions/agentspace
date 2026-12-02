@@ -1,7 +1,7 @@
 //! The holder records' files, over `agentspace-keeper-files` and `agentspace-state` (docs/state.md,
 //! The holder record; Another host's holder; Replacing a file).
 
-use crate::Records;
+use crate::{RecordRead, Records};
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::HolderRecord;
 use agentspace_keeper_files::{
@@ -14,11 +14,14 @@ use std::path::Path;
 /// The real [`Records`]: `<state folder>\board-holder.<host name>.json` for each host (state.md,
 /// Another host's holder; pin P12; D128).
 ///
-/// - **A read is the tolerant one of state.md**: a record that is missing, cannot be read, cannot
-///   be parsed, or whose members do not have their forms is no record (`None`), and so is one
-///   whose platform, `linux/arm64` when it holds none, is not the platform of the host its file is
-///   named for (keeper.md, Trusting the record, item 1; pins P5 and P16). So a record written
-///   before v0.12 is read as a `linux/arm64` host's.
+/// - **A read tells three answers apart besides a valid record** (keeper.md, Trusting the record,
+///   item 1; state.md, The holder record; D134, R1): a file that is not found is
+///   [`RecordRead::Missing`]; a file read whole that cannot be parsed, whose members do not have
+///   their forms, or whose platform, `linux/arm64` when it holds none, is not the platform of the
+///   host its file is named for (pins P5 and P16) is [`RecordRead::NotValid`]; and a file that
+///   could not be read, by any other I/O error, such as a sharing violation, is
+///   [`RecordRead::Unreadable`]. The bytes are read by the tolerant reader of state.md, so a
+///   record written before v0.12 is read as a `linux/arm64` host's.
 /// - **A write is strict to the schema, and atomic**: the bytes are
 ///   `serialize_holder_record_keyed`'s, with `platform` only for a host that is not `linux/arm64`,
 ///   and they replace the file with `write_atomically`, so a reader never sees half a record. A
@@ -40,10 +43,17 @@ impl FileRecords {
 /// Every method is the trait's default, the host's real file.
 impl Records for FileRecords {}
 
-/// A host's record file, read tolerantly, as the record of a host of `host`'s platform.
-pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> Option<HolderRecord> {
-    let bytes = std::fs::read(state_dir.join(holder_record_file_keyed(host))).ok()?;
-    parse_holder_record_keyed(&bytes, host)
+/// A host's record file, read tolerantly, as the record of a host of `host`'s platform, giving
+/// one of the answers of [`RecordRead`] (D134, R1).
+pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> RecordRead {
+    match std::fs::read(state_dir.join(holder_record_file_keyed(host))) {
+        Ok(bytes) => match parse_holder_record_keyed(&bytes, host) {
+            Some(record) => RecordRead::Valid(record),
+            None => RecordRead::NotValid,
+        },
+        Err(e) if e.kind() == ErrorKind::NotFound => RecordRead::Missing,
+        Err(e) => RecordRead::Unreadable(e.to_string()),
+    }
 }
 
 /// Writes a host's record file atomically, strict to the schema.
@@ -100,10 +110,22 @@ mod tests {
         dir.path().join("board-holder.swimcoach.json")
     }
 
+    fn valid(r: HolderRecord) -> RecordRead {
+        RecordRead::Valid(r)
+    }
+
+    /// D134, R1: a file that is not found, in a state folder that is there or not, is missing.
+    // Plant: r1-missing-as-not-valid
     #[test]
-    fn a_missing_record_is_no_record() {
+    fn a_missing_record_is_missing() {
         let dir = state();
-        assert_eq!(FileRecords::new().read_host(dir.path(), &swim()), None);
+        assert_eq!(
+            (
+                FileRecords::new().read_host(dir.path(), &swim()),
+                FileRecords::new().read_host(&dir.path().join("none"), &swim()),
+            ),
+            (RecordRead::Missing, RecordRead::Missing)
+        );
     }
 
     #[test]
@@ -113,7 +135,7 @@ mod tests {
         records
             .write_host(dir.path(), &swim(), &record())
             .expect("It is written");
-        assert_eq!(records.read_host(dir.path(), &swim()), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &swim()), valid(record()));
         assert_eq!(
             std::fs::read_to_string(file(&dir)).expect("The file is UTF-8"),
             "{\"pid\":4242,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\
@@ -130,7 +152,7 @@ mod tests {
         let mut second = record();
         second.pid = 77;
         records.write_host(dir.path(), &swim(), &second).unwrap();
-        assert_eq!(records.read_host(dir.path(), &swim()), Some(second));
+        assert_eq!(records.read_host(dir.path(), &swim()), valid(second));
         let names: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -182,20 +204,26 @@ mod tests {
             (written, records.read_host(dir.path(), &swim()), names),
             (
                 Ok(()),
-                Some(second),
+                valid(second),
                 vec![std::ffi::OsString::from("board-holder.swimcoach.json")]
             )
         );
     }
 
+    /// D134, R1: a record read whole that fails item 1 is not valid: unparseable JSON, a member
+    /// missing or of the wrong type or form, a bad alias, a PID out of range.
+    // Plant: r1-not-valid-as-missing
     #[test]
-    fn a_record_that_is_not_in_its_form_is_no_record() {
+    fn a_record_read_whole_that_is_not_in_its_form_is_not_valid() {
         let dir = state();
         for text in [
             "",
             "not json",
             "[]",
             "{\"pid\":0,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"agentspace-demo-0a1b2c3d\"}",
+            "{\"pid\":2147483648,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"agentspace-demo-0a1b2c3d\"}",
+            "{\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"agentspace-demo-0a1b2c3d\"}",
+            "{\"pid\":\"7\",\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"agentspace-demo-0a1b2c3d\"}",
             "{\"pid\":7,\"process_started_at\":\"2026-11-19T04:05:06Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"agentspace-demo-0a1b2c3d\"}",
             "{\"pid\":7,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"x\",\"alias\":\"agentspace-demo-0a1b2c3d\"}",
             "{\"pid\":7,\"process_started_at\":\"2026-11-19T04:05:06.123Z\",\"lease_id\":\"0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\",\"alias\":\"-bad\"}",
@@ -203,18 +231,51 @@ mod tests {
             std::fs::write(file(&dir), text).unwrap();
             assert_eq!(
                 FileRecords::new().read_host(dir.path(), &swim()),
-                None,
+                RecordRead::NotValid,
                 "For {text:?}"
             );
         }
     }
 
+    /// D134, R1: a path that cannot be read, by an error other than not found, is unreadable,
+    /// never missing or not valid. A folder where the file belongs cannot be read as a file.
+    // Plant: r1-io-error-as-not-valid
     #[test]
-    fn a_record_that_cannot_be_read_is_no_record() {
-        // A folder where the file belongs cannot be read as a file.
+    fn a_record_that_cannot_be_read_is_unreadable() {
         let dir = state();
         std::fs::create_dir(file(&dir)).unwrap();
-        assert_eq!(FileRecords::new().read_host(dir.path(), &swim()), None);
+        let read = FileRecords::new().read_host(dir.path(), &swim());
+        assert!(
+            matches!(&read, RecordRead::Unreadable(e) if !e.is_empty()),
+            "{read:?}"
+        );
+    }
+
+    /// D134, R1 and R3: a valid record held open by another process without sharing read, as a
+    /// writer or a scanner may hold it for a moment, meets a sharing violation, and is unreadable,
+    /// never not valid; once it is let go, it reads as valid again.
+    // Plant: r1-io-error-as-not-valid
+    #[cfg(windows)]
+    #[test]
+    fn a_valid_record_held_open_without_sharing_read_is_unreadable() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_DELETE: u32 = 4;
+        let dir = state();
+        let records = FileRecords::new();
+        records.write_host(dir.path(), &swim(), &record()).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_DELETE)
+            .open(file(&dir))
+            .expect("The record can be held open");
+        let during = records.read_host(dir.path(), &swim());
+        drop(held);
+        let after = records.read_host(dir.path(), &swim());
+        assert!(
+            matches!(&during, RecordRead::Unreadable(e) if !e.is_empty())
+                && after == valid(record()),
+            "During: {during:?}; after: {after:?}"
+        );
     }
 
     #[test]
@@ -277,8 +338,8 @@ mod tests {
             .expect("It is written");
         assert!(dir.path().join("board-holder.demo.json").is_file());
         assert!(!file(&dir).exists());
-        assert_eq!(records.read_host(dir.path(), &demo), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &swim()), None);
+        assert_eq!(records.read_host(dir.path(), &demo), valid(record()));
+        assert_eq!(records.read_host(dir.path(), &swim()), RecordRead::Missing);
         assert_eq!(records.remove_host(dir.path(), &demo), Ok(()));
         assert!(!dir.path().join("board-holder.demo.json").exists());
         assert_eq!(records.remove_host(dir.path(), &demo), Ok(()));
@@ -309,11 +370,11 @@ mod tests {
                 .unwrap()
                 .ends_with(",\"platform\":\"windows/amd64\"}\n")
         );
-        assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &win), Some(other.clone()));
+        assert_eq!(records.read_host(dir.path(), &arm), valid(record()));
+        assert_eq!(records.read_host(dir.path(), &win), valid(other.clone()));
         records.remove_host(dir.path(), &win).unwrap();
         assert!(!win_file.exists());
-        assert_eq!(records.read_host(dir.path(), &arm), Some(record()));
+        assert_eq!(records.read_host(dir.path(), &arm), valid(record()));
         // swimcoach on another platform is another host.
         let swim_win = HostKey::new("swimcoach", "windows/amd64");
         records.write_host(dir.path(), &swim_win, &other).unwrap();
@@ -322,14 +383,14 @@ mod tests {
                 .join("board-holder.swimcoach.windows-amd64.json")
                 .is_file()
         );
-        assert_eq!(records.read_host(dir.path(), &swim()), None);
+        assert_eq!(records.read_host(dir.path(), &swim()), RecordRead::Missing);
     }
 
     /// keeper.md, Trusting the record, item 1: a record whose platform is not its file's host's is
-    /// no record, and a record written before v0.12, with no `platform`, is `linux/arm64`'s (pin
-    /// P16).
+    /// not valid (D134, R1), and a record written before v0.12, with no `platform`, is
+    /// `linux/arm64`'s (pin P16).
     #[test]
-    fn a_record_whose_platform_is_not_its_files_is_no_record_and_an_old_one_is_linux_arm64s() {
+    fn a_record_whose_platform_is_not_its_files_is_not_valid_and_an_old_one_is_linux_arm64s() {
         let dir = state();
         let records = FileRecords::new();
         let win = HostKey::new("demo", "windows/amd64");
@@ -339,22 +400,22 @@ mod tests {
         std::fs::write(dir.path().join("board-holder.demo.windows-amd64.json"), old).unwrap();
         assert_eq!(
             records.read_host(dir.path(), &HostKey::linux_arm64("demo")),
-            Some(record())
+            valid(record())
         );
-        assert_eq!(records.read_host(dir.path(), &swim()), Some(record()));
-        assert_eq!(records.read_host(dir.path(), &win), None);
+        assert_eq!(records.read_host(dir.path(), &swim()), valid(record()));
+        assert_eq!(records.read_host(dir.path(), &win), RecordRead::NotValid);
         let amd = old.replace("}\n", ",\"platform\":\"linux/amd64\"}\n");
         std::fs::write(
             dir.path().join("board-holder.demo.windows-amd64.json"),
             &amd,
         )
         .unwrap();
-        assert_eq!(records.read_host(dir.path(), &win), None);
+        assert_eq!(records.read_host(dir.path(), &win), RecordRead::NotValid);
         let explicit = old.replace("}\n", ",\"platform\":\"linux/arm64\"}\n");
         std::fs::write(dir.path().join("board-holder.demo.json"), &explicit).unwrap();
         assert_eq!(
             records.read_host(dir.path(), &HostKey::linux_arm64("demo")),
-            Some(record())
+            valid(record())
         );
     }
 }

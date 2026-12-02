@@ -262,11 +262,7 @@ impl crate::IdleRunner for W {
 
 /// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for W {
-    fn read_host(
-        &self,
-        state_dir: &Path,
-        host: &agentspace_hosts::HostKey,
-    ) -> Option<HolderRecord> {
+    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> crate::RecordRead {
         if *host != swim_key() {
             return crate::records::read_file(state_dir, host);
         }
@@ -276,7 +272,7 @@ impl Records for W {
             *self.0.record.borrow_mut() = None;
             mirror_record(state_dir, false);
         }
-        self.0.record.borrow().clone()
+        self.0.record.borrow().clone().into()
     }
     fn write_host(
         &self,

@@ -411,8 +411,10 @@ impl Starter for FakeStarter {
     }
 }
 
-/// The fake of the holder record's file (architect, 2026-11-19, D42). It holds the record as
-/// `Option<HolderRecord>` with "a record that fails is no record" already applied.
+/// The fake of the holder record's file (architect, 2026-11-19, D42). It holds swimcoach's record
+/// as `Option<HolderRecord>`: a valid record, or a missing one. A record read whole and not valid,
+/// and one that could not be read (D134, R1), are the real files' of another host
+/// (`tests/hosts_world/mod.rs`) or the unit fakes'.
 pub struct FakeStore {
     events: Events,
     pub record: RefCell<Option<HolderRecord>>,
@@ -473,11 +475,11 @@ impl agentspace_keeper::Records for FakeStore {
         &self,
         state_dir: &Path,
         host: &agentspace_hosts::HostKey,
-    ) -> Option<HolderRecord> {
+    ) -> agentspace_keeper::RecordRead {
         if *host != swim_key() {
             return agentspace_keeper::FileRecords::new().read_host(state_dir, host);
         }
-        self.read_record(state_dir)
+        self.read_record(state_dir).into()
     }
     fn write_host(
         &self,

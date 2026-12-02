@@ -1,7 +1,7 @@
 //! The pass and the front, against fakes of the pinned traits and the record. Every file is in a
 //! throwaway folder under the temp folder, and the environment is the test's own map.
 
-use crate::{Action, Deps, Env, PassContext, Records, run, run_pass};
+use crate::{Action, Deps, Env, PassContext, RecordRead, Records, run, run_pass};
 use agentspace_keeper_api::{
     Clock, HolderRecord, Locks, Matcher, ProcessInfo, Processes, Query, StartRequest, Started,
     Starter, Stopped, Taken,
@@ -84,6 +84,9 @@ struct World {
     lock: Cell<LockMode>,
     self_check: RefCell<Result<(), String>>,
     record: RefCell<Option<HolderRecord>>,
+    /// When set, what a read of swimcoach's record answers in place of `record`: a record read
+    /// whole and not valid, or one that could not be read (D134, R1). A removal clears it.
+    read_as: RefCell<Option<RecordRead>>,
     write_fails: RefCell<Option<String>>,
     remove_fails: RefCell<Option<String>>,
     processes: RefCell<HashMap<u32, Query>>,
@@ -121,6 +124,7 @@ impl World {
             lock: Cell::new(LockMode::Held),
             self_check: RefCell::new(Ok(())),
             record: RefCell::new(None),
+            read_as: RefCell::new(None),
             write_fails: RefCell::new(None),
             remove_fails: RefCell::new(None),
             processes: RefCell::new(HashMap::new()),
@@ -294,16 +298,15 @@ impl Starter for World {
 
 /// swimcoach's host's record is the fake's, in memory; every other host's is its real file.
 impl Records for World {
-    fn read_host(
-        &self,
-        state_dir: &Path,
-        host: &agentspace_hosts::HostKey,
-    ) -> Option<HolderRecord> {
+    fn read_host(&self, state_dir: &Path, host: &agentspace_hosts::HostKey) -> RecordRead {
         if *host != swim_key() {
             return crate::records::read_file(state_dir, host);
         }
         self.call("read record");
-        self.record.borrow().clone()
+        if let Some(read) = self.read_as.borrow().clone() {
+            return read;
+        }
+        self.record.borrow().clone().into()
     }
     fn write_host(
         &self,
@@ -335,6 +338,7 @@ impl Records for World {
             return Err(e);
         }
         *self.record.borrow_mut() = None;
+        *self.read_as.borrow_mut() = None;
         mirror_record(state_dir, false);
         Ok(())
     }
@@ -451,7 +455,10 @@ fn pass_with(
     tracked: Option<&HolderRecord>,
 ) -> Ran {
     // The fake's record shows in the state folder before the pass lists it.
-    mirror_record(&place.state, world.record.borrow().is_some());
+    mirror_record(
+        &place.state,
+        world.record.borrow().is_some() || world.read_as.borrow().is_some(),
+    );
     let swim = swim_key();
     let ctx = PassContext {
         state_dir: &place.state,
@@ -844,6 +851,205 @@ fn a_record_that_cannot_be_removed_fails_the_pass() {
             "-",
             "-",
             "The pass stopped on an error: The record could not be removed: denied"
+        )
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A record read whole and not valid, and one that could not be read (keeper.md, Trusting the
+// record, item 1; D134, R1 to R4).
+
+/// How many calls the fake saw that are `what` exactly.
+fn count(w: &World, what: &str) -> usize {
+    w.calls().iter().filter(|c| *c == what).count()
+}
+
+/// How many calls the fake saw that start with `prefix`.
+fn count_prefix(w: &World, prefix: &str) -> usize {
+    w.calls().iter().filter(|c| c.starts_with(prefix)).count()
+}
+
+/// The place of the first call that is `what` exactly.
+fn first(w: &World, what: &str) -> Option<usize> {
+    w.calls().iter().position(|c| c == what)
+}
+
+/// D134, R2: a record read whole and not valid is removed, with no line of its own, and the turn
+/// goes on as with no holder: `idle` with none ready, a start with one ready (after the removal),
+/// and `lost` in a keeper that tracks a holder there. It names no process, so none is queried or
+/// stopped.
+// Plant: r2-removal-skipped
+#[test]
+fn a_record_read_whole_and_not_valid_is_removed_and_the_turn_goes_on_as_with_no_holder() {
+    // None ready: idle.
+    let (w, p) = (World::new(), Place::new());
+    *w.read_as.borrow_mut() = Some(RecordRead::NotValid);
+    let r = pass(&w, &p);
+    assert_eq!(
+        (
+            r.action,
+            r.exit_code,
+            p.log(),
+            count(&w, "remove record"),
+            w.read_as.borrow().clone(),
+            count_prefix(&w, "query "),
+            count_prefix(&w, "stop "),
+        ),
+        (Action::Idle, 0, line("idle", "-", "-", "-"), 1, None, 0, 0)
+    );
+
+    // One ready: the record goes before the holder is started.
+    let (w, p) = (World::new(), Place::new());
+    write_leases(
+        &p.state,
+        &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
+    );
+    *w.read_as.borrow_mut() = Some(RecordRead::NotValid);
+    let r = pass(&w, &p);
+    let (removed, started) = (
+        first(&w, "remove record"),
+        first(&w, &format!("start {ID_A}")),
+    );
+    assert_eq!(
+        (
+            r.action,
+            r.exit_code,
+            p.log(),
+            count(&w, "remove record"),
+            removed.is_some() && removed < started,
+            count_prefix(&w, "query "),
+        ),
+        (
+            Action::Started(holder(4242, ID_A, ALIAS_A)),
+            0,
+            line("started", ID_A, ALIAS_A, "4242"),
+            1,
+            true,
+            0
+        )
+    );
+
+    // A keeper that tracks a holder on the host: lost, and the record removed.
+    let (w, p) = (World::new(), Place::new());
+    *w.read_as.borrow_mut() = Some(RecordRead::NotValid);
+    let tracked = holder(10, ID_A, ALIAS_A);
+    let r = pass_with(&w, &p, Some(NOW), Some(&tracked));
+    assert_eq!(
+        (
+            r.action,
+            r.exit_code,
+            p.log(),
+            count(&w, "remove record"),
+            count_prefix(&w, "query "),
+            count_prefix(&w, "stop "),
+        ),
+        (
+            Action::Lost(tracked.clone()),
+            0,
+            line("lost", ID_A, ALIAS_A, "10"),
+            1,
+            0,
+            0
+        )
+    );
+}
+
+/// D134, R3: a record that could not be read is never removed, since it may be a valid record held
+/// open for a moment. The turn goes on as with no holder, as for a missing one, and the next pass
+/// reads it again and finds the holder it names.
+// Plant: r3-unreadable-removed
+#[test]
+fn a_record_that_could_not_be_read_is_never_removed_and_the_next_pass_reads_it_again() {
+    // None ready: idle, nothing removed, queried or stopped.
+    let (w, p) = (World::new(), Place::new());
+    w.trusted(holder(10, ID_A, ALIAS_A));
+    *w.read_as.borrow_mut() = Some(RecordRead::Unreadable("in use".into()));
+    let r = pass(&w, &p);
+    assert_eq!(
+        (
+            r.action,
+            r.exit_code,
+            p.log(),
+            count(&w, "remove record"),
+            w.record.borrow().clone(),
+            count_prefix(&w, "query "),
+            count_prefix(&w, "stop "),
+        ),
+        (
+            Action::Idle,
+            0,
+            line("idle", "-", "-", "-"),
+            0,
+            Some(holder(10, ID_A, ALIAS_A)),
+            0,
+            0
+        )
+    );
+    // The next pass reads it whole, and keeps its holder through its ready lease.
+    *w.read_as.borrow_mut() = None;
+    write_leases(
+        &p.state,
+        &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
+    );
+    let r = pass(&w, &p);
+    assert_eq!(r.action, Action::Kept(holder(10, ID_A, ALIAS_A)));
+
+    // One ready: a holder is started as for a missing record, and nothing is removed.
+    let (w, p) = (World::new(), Place::new());
+    write_leases(
+        &p.state,
+        &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
+    );
+    *w.read_as.borrow_mut() = Some(RecordRead::Unreadable("in use".into()));
+    let r = pass(&w, &p);
+    assert_eq!(
+        (r.action, r.exit_code, count(&w, "remove record")),
+        (Action::Started(holder(4242, ID_A, ALIAS_A)), 0, 0)
+    );
+}
+
+/// D134, R4: a removal of a record that is not valid that fails is not tried again in the pass,
+/// adds no line, and changes neither the turn's line nor the exit; the next pass tries again.
+// Plant: r4-failed-removal-fails, r4-removal-retried
+#[test]
+fn a_not_valid_record_whose_removal_fails_changes_neither_the_line_nor_the_exit() {
+    // None ready: idle, exit 0, one try.
+    let (w, p) = (World::new(), Place::new());
+    *w.read_as.borrow_mut() = Some(RecordRead::NotValid);
+    *w.remove_fails.borrow_mut() = Some("denied".into());
+    let r = pass(&w, &p);
+    assert_eq!(
+        (r.action, r.exit_code, p.log(), count(&w, "remove record")),
+        (Action::Idle, 0, line("idle", "-", "-", "-"), 1)
+    );
+    // The next pass tries again, and the record goes.
+    *w.remove_fails.borrow_mut() = None;
+    let r = pass(&w, &p);
+    assert_eq!(
+        (
+            r.exit_code,
+            count(&w, "remove record"),
+            w.read_as.borrow().clone()
+        ),
+        (0, 2, None)
+    );
+
+    // One ready: the start goes on, exit 0, one try.
+    let (w, p) = (World::new(), Place::new());
+    write_leases(
+        &p.state,
+        &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
+    );
+    *w.read_as.borrow_mut() = Some(RecordRead::NotValid);
+    *w.remove_fails.borrow_mut() = Some("denied".into());
+    let r = pass(&w, &p);
+    assert_eq!(
+        (r.action, r.exit_code, p.log(), count(&w, "remove record")),
+        (
+            Action::Started(holder(4242, ID_A, ALIAS_A)),
+            0,
+            line("started", ID_A, ALIAS_A, "4242"),
+            1
         )
     );
 }
@@ -1778,7 +1984,7 @@ fn a_lease_of_another_platform_with_no_ready_host_is_on_no_host() {
 
 /// keeper.md, A host's key and name (pins P5 and P16): a record written before v0.12 is read as
 /// its `linux/arm64` host's, and kept, while the same bytes in a `windows/amd64` host's file are
-/// no record, removed with their process left alone.
+/// not valid, removed with their process left alone (D134, R2).
 #[test]
 fn an_old_record_is_read_as_linux_arm64s_and_is_no_record_of_another_platform() {
     let (w, p) = (World::new(), Place::new());
@@ -1811,7 +2017,7 @@ fn an_old_record_is_read_as_linux_arm64s_and_is_no_record_of_another_platform() 
         lines[0],
         format!("{NOW_TEXT} kept lease={ID_A} alias={ALIAS_A} pid=20 host=alpha")
     );
-    // The windows record held no platform, so it was no record: removed, its process left, and a
+    // The windows record held no platform, so it was not valid: removed, its process left, and a
     // holder started through the lease.
     assert!(
         lines[1].contains(&format!(" started lease={ID_B} ")),

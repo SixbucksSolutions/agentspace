@@ -2902,7 +2902,10 @@ v0.06 the way D38 laid out v0.05, and the stories' cards carry the detail.
   `Option<HolderRecord>`, with "a record that fails is no record" already applied; write it;
   remove it), tests the pass against a fake, and does not depend on `agentspace-keeper-files` in
   T01. E0.06-T03-S04 (#0129), which builds the real program, implements that trait over
-  `agentspace-keeper-files` and `agentspace-state`'s `write_atomically`.
+  `agentspace-keeper-files` and `agentspace-state`'s `write_atomically`. **Its read changed by
+  D134 (v1.1, #0324):** it gives `RecordRead`, which tells a missing record, a valid one, one read
+  whole and not valid, and one that could not be read apart, so that a pass removes a record that
+  is not valid and never one it could not read.
 - **The cards carried in** are linked with `references`: #0027 and #0034 (the operator's), #0087
   (the caller), #0066 and #0068 (the keeper's), and #0110 (conformance hardening).
 

@@ -79,14 +79,17 @@ pub(crate) fn is_alias(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
 }
 
-/// Reads a holder record's bytes. **A record that cannot be read or parsed, or whose members do
-/// not have these forms, is no record**, and so is `None` (state.md, The holder record):
+/// Reads a holder record's bytes, read whole. **A record that cannot be parsed, or whose members
+/// do not have these forms, is not valid**, and so is `None` (state.md, The holder record;
+/// keeper.md, Trusting the record, item 1; D134, R1). A file that is missing, or that could not be
+/// read, is the caller's to tell apart: it never reaches this function. The keeper removes a
+/// record that is not valid (D134, R2):
 /// - the text is not UTF-8 JSON of one object, or an object names a member twice;
 /// - a member is missing, or is not of its type: `pid` an integer from 1 to 2147483647,
 ///   `process_started_at` a string `YYYY-MM-DDTHH:MM:SS.fffZ`, `lease_id` and `alias` strings;
 /// - `lease_id` is not an 8-4-4-4-12 hex UUID (any case, any version, as the prototype accepts);
 /// - `alias` does not match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z` (gap FB-23): an alias with a
-///   trailing LF, a space, a slash or a leading dot is no record.
+///   trailing LF, a space, a slash or a leading dot is not valid.
 ///
 /// A reader is more tolerant than the writer, so a record the strict schema refuses may be read.
 /// It does not require the final LF and accepts whitespace JSON allows; it tolerates a leading
@@ -98,17 +101,17 @@ pub(crate) fn is_alias(s: &str) -> bool {
 /// (state.md, The holder record; D128): it is what
 /// [`parse_holder_record_keyed`] gives for a `linux/arm64` host, so a record written before v0.12,
 /// with no `platform`, is read as `linux/arm64`'s, and one whose `platform` names another platform
-/// is no record.
+/// is not valid.
 pub fn parse_holder_record(bytes: &[u8]) -> Option<HolderRecord> {
     parse_on(bytes, LINUX_ARM64)
 }
 
 /// Reads the bytes of the record of the holder on `host`, as [`parse_holder_record`] reads one,
 /// with one more rule (state.md, The holder record; keeper.md, A host's key and name; architect,
-/// 2026-11-26, for v0.12-T01, pins P5 and P16): **a record whose platform is not `host`'s is no
-/// record**. Its platform is its `platform` member, compared exactly, or `linux/arm64` when the
+/// 2026-11-26, for v0.12-T01, pins P5 and P16): **a record whose platform is not `host`'s is not
+/// valid**. Its platform is its `platform` member, compared exactly, or `linux/arm64` when the
 /// member is absent, so an explicit `"platform":"linux/arm64"` reads as an absent one, and a
-/// `platform` that is not a string, `null` included, is no record.
+/// `platform` that is not a string, `null` included, is not valid.
 pub fn parse_holder_record_keyed(bytes: &[u8], host: &HostKey) -> Option<HolderRecord> {
     parse_on(bytes, &host.platform)
 }

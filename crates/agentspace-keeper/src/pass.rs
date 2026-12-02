@@ -1,12 +1,12 @@
 //! One pass, with a turn per host (docs/keeper.md, A pass; The hosts of a pass; Before the start;
 //! Log lines).
 
-use crate::Deps;
 use crate::args::check_ssh_exe;
 use crate::hosts::{
     host_of, list_state_folder, read_registry, record_hosts, ssh_log_hosts, turn_order,
 };
 use crate::log::{Logger, pass_line, pass_line_host, rotate_ssh_log};
+use crate::{Deps, RecordRead};
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::{HolderRecord, Query, StartRequest, Started, Stopped, Taken};
 use agentspace_keeper_files::holder_ssh_log_file_keyed;
@@ -423,17 +423,29 @@ fn turn(
     tracked: Option<&HolderRecord>,
     held_off: bool,
 ) -> Outcome {
-    // Step 8.1: a record that names no trusted holder is removed, and its process left alone.
+    // Step 8.1: a record that names no trusted holder is removed, and its process left alone; a
+    // record that could not be read is left as it is (keeper.md, Trusting the record; D134).
     let trusted = match deps.records.read_host(ctx.state_dir, who.key) {
-        None => None,
-        Some(record) => {
+        RecordRead::Missing => None,
+        // R3: a record that could not be read may be a valid record held open for a moment, so it
+        // is never removed. The turn goes on as with no holder, and the next pass reads it again.
+        RecordRead::Unreadable(_) => None,
+        // R2 and R4: a record read whole and not valid names no process, so nothing is opened or
+        // stopped. It is removed, with no line of its own, and the turn goes on as with no holder.
+        // A removal that fails is not tried again in this pass and changes neither the turn's
+        // line nor the exit: the next pass tries again.
+        RecordRead::NotValid => {
+            let _ = deps.records.remove_host(ctx.state_dir, who.key);
+            None
+        }
+        RecordRead::Valid(record) => {
             if is_trusted(&record, ctx.ssh_exe, deps) {
                 Some(record)
             } else {
                 if let Err(e) = deps.records.remove_host(ctx.state_dir, who.key) {
-                    // An untrusted record that cannot be removed is an error the pass does not
-                    // handle: it ends this host's turn with this line, and the run exits 1
-                    // (keeper.md, Exit codes; The order of a pass).
+                    // A valid record that fails items 2 to 4 and cannot be removed is an error
+                    // the pass does not handle: it ends this host's turn with this line, and the
+                    // run exits 1 (keeper.md, Exit codes; The order of a pass).
                     return Outcome {
                         action: Action::Failed,
                         exit_code: 1,

@@ -300,9 +300,9 @@ never contend: each binds the board's ports on its own host's loopback.
   kept in a host's own folder gain no such member, since the folder's name carries the platform
   (architect, 2026-11-26, for v0.12-T01, pin P14). **A record whose `platform` is not the
   platform its file's host name gives**
-  (`linux/arm64` for a host name with no platform part) **is not valid, and so is no record**
-  ([Trusting the record](#trusting-the-record), item 1). A record with an explicit `linux/arm64`
-  in a file named for a project alone is valid, since a reader takes it as equal to absent
+  (`linux/arm64` for a host name with no platform part) **is not valid, and so is removed**
+  ([Trusting the record](#trusting-the-record), item 1; D134, R2). A record with an explicit
+  `linux/arm64` in a file named for a project alone is valid, since a reader takes it as equal to absent
   (architect, 2026-11-26, for v0.12-T01, pin P16).
 - **A host's lease is one whose own platform is the host's**: a ready lease's `platform` and
   `project` are the host's key ([Which host a lease is on](#which-host-a-lease-is-on)).
@@ -571,14 +571,17 @@ pass ran and logged what happened; the next pass tries again.
   instead. For a state folder that cannot be created it is
   `agentspace-keeper: The state folder '<path>' could not be created: <error>` (architect,
   2026-11-19, for E0.06-T01-S06).
-- **A record the pass cannot remove** (architect, 2026-11-19, for E0.06-T01-S06): one that failed
-  to be trusted ends the pass with `failed lease=- alias=- pid=- reason=The pass stopped on an
-  error: The record could not be removed: <error>` and exit 1; after a stop, the failed removal is
-  not reported, the line stays `stopped`, and the next pass removes the record, which then names
-  no running holder. **From v0.07 it ends only that host's turn**: its line carries the host's
-  `host=` field, the pass goes on to the next host, and the one-pass
-  run exits 1 at its end ([The order of a pass](#the-order-of-a-pass); card #0144, "a failure on
-  one host never stopping another's holder").
+- **A record the pass cannot remove** (architect, 2026-11-19, for E0.06-T01-S06): one that was
+  valid and failed items 2 to 4 of [Trusting the record](#trusting-the-record) ends the pass with
+  `failed lease=- alias=- pid=- reason=The pass stopped on an error: The record could not be
+  removed: <error>` and exit 1; after a stop, the failed removal is not reported, the line stays
+  `stopped`, and the next pass removes the record, which then names no running holder. **From
+  v0.07 it ends only that host's turn**: its line carries the host's `host=` field, the pass goes
+  on to the next host, and the one-pass run exits 1 at its end
+  ([The order of a pass](#the-order-of-a-pass); card #0144, "a failure on one host never stopping
+  another's holder"). **A record that is not valid and cannot be removed changes no exit and adds
+  no line** (D134, R4; [Trusting the record](#trusting-the-record), item 1): the turn goes on as
+  with no holder, and the next pass tries the removal again.
 
 ### Streams and environment
 
@@ -669,7 +672,8 @@ at most one action and one line.
    that host alone, on that host's record and that host's leases:
    1. **Read the host's record and decide whether it names a trusted holder**
       ([Trusting the record](#trusting-the-record)). A record that does not is removed, and its
-      process, if any, is left alone.
+      process, if any, is left alone; a record that could not be read is left as it is (item 1;
+      D134, R3).
    2. **Act**, by the first row of the table below that applies, and log the turn's one line.
 9. **Release `board-holder.lock`.**
 
@@ -842,9 +846,21 @@ another.
 **In each host's turn, the pass reads that host's record, and trusts the holder it names only when
 all of these hold.** The rule is the same for every host's record:
 1. **The record can be read and is valid**: every field present, of its type and form
-   ([docs/state.md](state.md#the-keepers-files)). A record that is not is no record, and neither
-   is one whose `platform` is not the platform its file's name gives ([A host's key and
-   name](#a-hosts-key-and-name)).
+   ([docs/state.md](state.md#the-holder-record)), and its `platform` the platform its file's name
+   gives ([A host's key and name](#a-hosts-key-and-name)). **The read MUST tell three answers
+   apart** (D134, R1):
+   - **Missing**: there is no file. The host has no record.
+   - **Not valid**: the file was read whole and fails this item: it is not parseable JSON, a field
+     is missing or of the wrong type or form, its alias is not of the reader's form, its `platform`
+     is not its file's, or its PID is out of range. **Such a record MUST be removed by the host's
+     turn** (R2), as the paragraph below says of any record that fails, and the turn goes on as with
+     no holder. It names no process, so no process is opened or stopped.
+   - **Not readable**: the file could not be read, by an I/O error other than not found, such as a
+     sharing violation. **Such a record MUST NOT be removed** (R3), since it may be a valid record
+     held open for a moment: the turn goes on as with no holder, and the next pass reads it again.
+   - **A removal of a record that is not valid that fails is not tried again in the pass, and
+     changes neither the turn's line nor the pass's outcome or exit** (R4): the next pass tries
+     again. It keeps the removal's "no log line of its own", below.
 2. **A process with the recorded PID is running, and can be opened to query it**: opened with
    only the rights to read its limited information and to wait on it. The right to terminate it is
    asked for only by a stop ([Stopping a holder](#stopping-a-holder)).
@@ -855,7 +871,8 @@ all of these hold.** The rule is the same for every host's record:
    the matcher in [The holder command](#the-holder-command).
 
 **A record that fails any of these is removed, and the process it names, if any, MUST be left
-running and untouched.** The removal has no log line of its own. In a keeper that tracks a holder
+running and untouched**, except a record that could not be read, which is left as it is (item 1,
+R3). The removal has no log line of its own. In a keeper that tracks a holder
 on that host, the turn logs `lost` for the tracked holder and starts nothing (card #0068,
 [Release grace](#release-grace)). Otherwise, in a one-pass run or in a keeper that tracks none
 there, the turn goes on as with no holder, logs `idle` or starts one if one of the host's leases is

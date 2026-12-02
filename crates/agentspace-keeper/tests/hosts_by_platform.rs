@@ -617,7 +617,7 @@ fn a_record_whose_platform_is_not_its_files_platform_is_no_record() {
         assert_lines(&w, &ran, vec![started(0, WIN_HOST, &x, 300)]);
         assert!(
             w.is_alive(500),
-            "{member:?}: The stub of the record that is no record is left running"
+            "{member:?}: The stub of the record that is not valid is left running"
         );
         assert!(w.stopped_pids().is_empty(), "{member:?}");
         let rec = record_json(&w, WIN_HOST);
@@ -630,8 +630,8 @@ fn a_record_whose_platform_is_not_its_files_platform_is_no_record() {
 }
 
 /// The same for a `linux/arm64` host's file: a `board-holder.alpha.json` that holds a `platform`
-/// other than `linux/arm64` is not valid, and so is no record. Its stub is left running, and the
-/// pass starts a holder through the lease.
+/// other than `linux/arm64` is not valid, and so is removed (D134, R2). Its stub is left running,
+/// and the pass starts a holder through the lease.
 #[test]
 fn a_linux_arm64_hosts_record_that_names_another_platform_is_no_record() {
     for member in ["windows/amd64", "linux/amd64"] {
@@ -658,6 +658,129 @@ fn a_linux_arm64_hosts_record_that_names_another_platform_is_no_record() {
             "{member}: The new record is v0.11's: {text}"
         );
     }
+}
+
+// ---- A record read whole and not valid, and one that could not be read (D134) ----
+
+/// D134, R2. A record read whole and not valid in the file of `alpha`'s `windows/amd64` host,
+/// naming a running stub, with no lease ready: the pass removes it, with no line of its own, opens
+/// and stops no process, and logs only the host's `idle`. H25 cannot show the removal, since its
+/// pass starts a holder whose record replaces the file.
+// Plant: r2-removal-skipped, r1-not-valid-as-missing
+#[test]
+fn a_record_read_whole_and_not_valid_is_removed_with_no_holder_started() {
+    let x = win(1, FAR);
+    let full = World::record_text_with_platform(500, &x, WIN);
+    let texts = [
+        World::record_text_with_platform(500, &x, LIN),
+        World::record_text(500, &x),
+        "not json\n".to_string(),
+        "{}\n".to_string(),
+        full.replace("\"pid\":500", "\"pid\":0"),
+        full.replace("\"pid\":500", "\"pid\":2147483648"),
+        full.replace(&x.alias(), "-bad"),
+        full.replace(STARTED_AT, "2026-11-19T11:30:00Z"),
+    ];
+    for text in texts {
+        let w = World::new();
+        w.registry_hosts(&[("alpha", WIN, "ready")]);
+        w.set_leases(&[]);
+        w.adopt_text(WIN_HOST, 500, &x, None, &text);
+        let ran = w.pass();
+        assert_eq!(ran.exit, 0, "{text}");
+        assert_lines(&w, &ran, vec![idle(0, WIN_HOST)]);
+        assert!(
+            !w.record_path(WIN_HOST).exists(),
+            "{text}: The record that is not valid is removed"
+        );
+        assert!(w.is_alive(500), "{text}: Its stub is left running");
+        assert!(w.stopped_pids().is_empty(), "{text}");
+        assert_eq!(
+            w.count("query:500"),
+            0,
+            "{text}: A record that is not valid names no process to open"
+        );
+    }
+}
+
+/// D134, R3. A valid record of `alpha`'s `windows/amd64` host, naming its running holder, held open
+/// for the whole pass by another process that shares delete but not read: the pass cannot read it,
+/// and so never removes it. The turn goes on as with no holder, `idle` with no lease ready, and
+/// opens and stops no process. Once let go, the record is there with its bytes.
+// Plant: r3-unreadable-removed, r1-io-error-as-not-valid
+#[cfg(windows)]
+#[test]
+fn a_record_that_could_not_be_read_is_never_removed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_DELETE: u32 = 4;
+    let w = World::new();
+    w.registry_hosts(&[("alpha", WIN, "ready")]);
+    let x = win(1, FAR);
+    w.set_leases(&[]);
+    let text = World::record_text_with_platform(500, &x, WIN);
+    w.adopt_text(WIN_HOST, 500, &x, None, &text);
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_DELETE)
+        .open(w.record_path(WIN_HOST))
+        .expect("The record can be held open");
+    let ran = w.pass();
+    drop(held);
+    assert_eq!(ran.exit, 0);
+    assert_lines(&w, &ran, vec![idle(0, WIN_HOST)]);
+    assert_eq!(
+        w.record_bytes(WIN_HOST),
+        Some(text.into_bytes()),
+        "The record that could not be read is left with its bytes"
+    );
+    assert!(w.is_alive(500));
+    assert!(w.stopped_pids().is_empty());
+    assert_eq!(w.count("query:500"), 0);
+}
+
+/// D134, R4. A record that is not valid, held open for the whole pass by another process that
+/// shares read but not delete, so the pass reads it whole and cannot remove it: the turn logs its
+/// `idle` alone, no `failed` line, and the pass exits 0. Once let go, the next pass removes it.
+// Plant: r4-failed-removal-fails
+#[cfg(windows)]
+#[test]
+fn a_not_valid_record_that_cannot_be_removed_is_left_for_the_next_pass() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let w = World::new();
+    w.registry_hosts(&[("alpha", WIN, "ready")]);
+    let x = win(1, FAR);
+    w.set_leases(&[]);
+    w.adopt_text(
+        WIN_HOST,
+        500,
+        &x,
+        None,
+        &World::record_text_with_platform(500, &x, LIN),
+    );
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(w.record_path(WIN_HOST))
+        .expect("The record can be held open");
+    let ran = w.pass();
+    let left = w.record_path(WIN_HOST).is_file();
+    drop(held);
+    assert_eq!(ran.exit, 0);
+    assert_lines(&w, &ran, vec![idle(0, WIN_HOST)]);
+    assert!(left, "The removal failed while the record was held");
+    let next = w.pass();
+    assert_eq!(
+        (
+            next.exit,
+            next.stdout.as_str(),
+            w.record_path(WIN_HOST).exists()
+        ),
+        (0, idle(0, WIN_HOST).as_str(), false),
+        "The next pass removes it"
+    );
+    assert!(w.is_alive(500));
+    assert!(w.stopped_pids().is_empty());
 }
 
 /// state.md, The holder record: an explicit `"platform":"linux/arm64"` is read as equal to an
@@ -726,7 +849,7 @@ fn a_record_written_before_v012_is_read_as_linux_arm64s_and_kept() {
 }
 
 /// A record written before v0.12 is `linux/arm64`'s and never another platform's: the same
-/// no-`platform` record in the file of `alpha`'s `windows/amd64` host is not a record (H25), but
+/// no-`platform` record in the file of `alpha`'s `windows/amd64` host is not valid (H25), but
 /// in `alpha`'s `linux/arm64` file, with only a `windows/amd64` lease ready, it names a holder
 /// whose lease is not on that host, and so it is stopped.
 #[test]
