@@ -14,11 +14,11 @@ use rig::*;
 
 const ZONE: &str = "America/New_York";
 const SENDING: &str = "Sending the localswim Bot token to the instance...";
-const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the box this session.";
-const COULD_NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the box this session.";
-const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the box this session.";
+const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the host this session.";
+const COULD_NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the host this session.";
+const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
 const NO_ZONE: &str =
-    "agentspace: Could not work out the laptop's time zone; times on the box stay in its own zone.";
+    "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
 
 /// A rig with a cache, an old running host signed for as every host is (D128), a receipt and a
 /// credential.
@@ -402,7 +402,7 @@ fn a_zone_the_box_did_not_take_warns_and_records_nothing() {
                 format!("Ready: {ID}"),
                 SENDING.to_string(),
                 format!(
-                    "agentspace: The instance did not take the time zone {ZONE}; times on the box stay in its own zone."
+                    "agentspace: The instance did not take the time zone {ZONE}; times on the host stay in its own zone."
                 ),
             ],
             "{zone_line:?}"

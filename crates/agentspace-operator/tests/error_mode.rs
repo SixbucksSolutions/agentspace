@@ -371,7 +371,7 @@ fn judge(outcome: &Outcome, variable: &str, program: &Path) -> Result<(), String
 
 /// The token push's own error for an ssh that cannot be started (operator.md, What the laptop
 /// checks): a warning, and `up` goes on, exit 0, as a push never fails the command.
-const PUSH_WARNING: &str = "agentspace: Could not send the localswim token; the board will not work on the box this session.";
+const PUSH_WARNING: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
 
 fn judge_push(outcome: &Outcome) -> Result<(), String> {
     judge_timing(outcome.code, outcome.elapsed)?;

@@ -45,18 +45,18 @@ use windows_sys::Win32::System::Threading::{
 pub const PUSH_HOST: &str = "swimcoach";
 
 pub const SENDING: &str = "Sending the localswim Bot token to the instance...";
-pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the box this session.";
-pub const NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the box this session.";
-pub const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the box this session.";
-pub const TOOK_TOO_LONG: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the box this session.";
+pub const NOT_CONFIRMED: &str = "agentspace: The instance did not confirm the localswim token; the board will not work on the host this session.";
+pub const NOT_READ: &str = "agentspace: Could not read the localswim Bot token; the board will not work on the host this session.";
+pub const COULD_NOT_SEND: &str = "agentspace: Could not send the localswim token; the board will not work on the host this session.";
+pub const TOOK_TOO_LONG: &str = "agentspace: Sending the localswim token took over 20 seconds and was stopped; the board will not work on the host this session.";
 pub const NO_ZONE: &str =
-    "agentspace: Could not work out the laptop's time zone; times on the box stay in its own zone.";
-pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim token is not valid; the board will not work on the box this session.";
+    "agentspace: Could not work out the laptop's time zone; times on the host stay in its own zone.";
+pub const BAD_ALIAS: &str = "agentspace: The SSH host alias for the localswim token is not valid; the board will not work on the host this session.";
 
 /// The warning for a box that did not take the zone it was sent.
 pub fn zone_not_taken(zone: &str) -> String {
     format!(
-        "agentspace: The instance did not take the time zone {zone}; times on the box stay in its own zone."
+        "agentspace: The instance did not take the time zone {zone}; times on the host stay in its own zone."
     )
 }
 

@@ -613,7 +613,7 @@ fn every_warning_reaches_say_as_the_persons_text_and_the_caller_form_is_the_rewr
     assert_eq!(
         r.printed,
         vec![
-            "agentspace: The host did not confirm the localswim token; the board will not work on the box this session."
+            "agentspace: The host did not confirm the localswim token; the board will not work on the host this session."
                 .to_string()
         ]
     );
@@ -623,7 +623,7 @@ fn every_warning_reaches_say_as_the_persons_text_and_the_caller_form_is_the_rewr
     assert_eq!(
         r.printed,
         vec![format!(
-            "agentspace: The host did not take the time zone {ZONE}; times on the box stay in its own zone."
+            "agentspace: The host did not take the time zone {ZONE}; times on the host stay in its own zone."
         )]
     );
 }

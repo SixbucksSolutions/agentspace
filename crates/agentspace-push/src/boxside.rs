@@ -104,7 +104,7 @@ pub(crate) fn check_answer(code: i32, stdout: &[u8], expected_hash: &str, zone: 
 mod tests {
     use super::*;
 
-    /// The push's remote half for `zone` on today's box: the `linux/arm64` row of the seam,
+    /// The push's remote half for `zone` on a `linux/arm64` host: that row of the seam,
     /// `remote_command(push_script(zone))`, which the push sends (operator.md, The platform seam).
     /// The tests below keep their assertions as they were before the push's own copy went (pin P1
     /// of v0.12-T03).
@@ -227,7 +227,7 @@ mod tests {
     }
 
     /// The box's half, carried out for real by a POSIX shell in a throwaway home (operator.md,
-    /// What the box does). Linux alone, where today's box's tools are.
+    /// What the box does). Linux alone, where a Linux host's tools are.
     ///
     /// The shell's `PATH` is a throwaway folder holding links to the tools the command uses and a
     /// stand-in `sudo`, and nothing else. So the real `sudo` and `timedatectl` cannot be reached,
