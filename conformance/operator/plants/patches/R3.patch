@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-hosts/src/registry.rs b/crates/agentspace-hosts/src/registry.rs
-index b04de96..7253e5d 100644
+index 6ec7f17..c07574d 100644
 --- a/crates/agentspace-hosts/src/registry.rs
 +++ b/crates/agentspace-hosts/src/registry.rs
 @@ -89,7 +89,18 @@ fn lock_waiting(home: &Path, wait: Duration) -> Result<HostsLock, HostsError> {
@@ -11,7 +11,7 @@ index b04de96..7253e5d 100644
 +        hosts: vec![Host {
 +            project: "swimcoach".to_string(),
 +            platform: None,
-+            stack: "agentbox".to_string(),
++            stack: "agentspace-host-swimcoach".to_string(),
 +            state: crate::model::HostState::Ready,
 +            instance_id: None,
 +            instance_type: None,

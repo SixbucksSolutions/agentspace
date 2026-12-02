@@ -36,8 +36,9 @@ $HistoryClass = @(
   'docs/how-it-was-built.md'
 )
 
-# Paths outside the history class that MUST keep the word, each with why. Every entry is a path
-# relative to the root with `/` separators.
+# Paths outside the history class that MUST keep the word, each with why, and no others (the
+# architect's ruling (4) on E1.0-T05-S01). Every entry is a path relative to the root with `/`
+# separators, and names one file.
 $KeptOutsideHistory = [ordered]@{
   # The one-time scripts Terry ran to migrate the box's record (D111, D128): code that migrates an
   # old box's files, kept with their tests as the record of what they did.
@@ -48,9 +49,6 @@ $KeptOutsideHistory = [ordered]@{
   # A byte-for-byte copy of the template at commit 5d88698, which a test compares against
   # (conformance.md calls it historical).
   'crates/agentspace-sync/tests/fixtures/template-5d88698.yaml' = 'The template as it was at 5d88698'
-  # #0306's plants: patches of the product source as it was at that story's commits, kept as the
-  # record of that review; they name the code they planted into.
-  'conformance/operator/plants/'           = '#0306''s plant set, as that story ran it'
   # This script, which names the word it looks for.
   'scripts/check-no-agentbox.ps1'          = 'This check'
 }
