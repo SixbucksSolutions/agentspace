@@ -99,10 +99,7 @@ fn an_aws_variable_that_names_nothing_runnable_fails_the_command_and_never_falls
 #[test]
 fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog() {
     let bound = std::time::Duration::from_secs(10);
-    // The AWS call fails before any signing, so the rig is not signed for, and the operator runs
-    // from the build's own program, as before D128 (a signed rig's fresh copy once passed the
-    // bound here with no output).
-    let rig = Rig::standard();
+    let rig = Rig::signed();
     rig.write_box_id(ID);
     let value = rig.work.join("not-a-program.exe");
     std::fs::write(&value, "this is not an executable").unwrap();
