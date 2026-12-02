@@ -51,7 +51,7 @@ fn a_push_for_a_host_writes_its_own_stamp_and_never_another_hosts() {
         "The folder exists already"
     );
     let say = FakeSay::person();
-    rig.push_for(&say, DEFAULT_ALIAS, false, Some("alpha"));
+    rig.push_for(&say, DEFAULT_ALIAS, false, "alpha");
     assert_eq!(rig.calls(), 1, "The push for a host sent nothing");
     assert_warnings(&say, &[], "A push for a host");
     assert_eq!(
@@ -76,10 +76,10 @@ fn a_push_for_a_host_writes_its_own_stamp_and_never_another_hosts() {
 fn a_host_stamp_that_matches_makes_the_next_push_for_that_host_not_due() {
     let rig = Rig::new();
     let first = FakeSay::person();
-    rig.push_for(&first, DEFAULT_ALIAS, false, Some("alpha"));
+    rig.push_for(&first, DEFAULT_ALIAS, false, "alpha");
     assert_eq!(rig.calls(), 1);
     let second = FakeSay::person();
-    rig.push_for(&second, DEFAULT_ALIAS, false, Some("alpha"));
+    rig.push_for(&second, DEFAULT_ALIAS, false, "alpha");
     assert_eq!(
         rig.calls(),
         1,
@@ -98,7 +98,7 @@ fn a_push_never_reads_or_writes_v006s_root_stamp() {
     let leftover = rig.expected_stamp_file(DEFAULT_ZONE);
     std::fs::write(&root, &leftover).expect("A leftover root stamp");
     let say = FakeSay::person();
-    rig.push_for(&say, DEFAULT_ALIAS, false, Some("alpha"));
+    rig.push_for(&say, DEFAULT_ALIAS, false, "alpha");
     assert_eq!(rig.calls(), 1, "The root stamp stopped a push for a host");
     assert!(host_stamp(&rig, "alpha").is_file());
     let say = FakeSay::person();
@@ -115,7 +115,7 @@ fn a_push_never_reads_or_writes_v006s_root_stamp() {
 fn a_push_for_one_host_never_reads_another_hosts_stamp_and_leaves_it_alone() {
     let rig = Rig::new();
     let host = FakeSay::person();
-    rig.push_for(&host, DEFAULT_ALIAS, false, Some("alpha"));
+    rig.push_for(&host, DEFAULT_ALIAS, false, "alpha");
     let before = std::fs::read(host_stamp(&rig, "alpha")).expect("The host's stamp");
     let say = FakeSay::person();
     rig.push(&say, DEFAULT_ALIAS, false);
@@ -140,7 +140,7 @@ fn two_hosts_keep_two_stamps() {
     let rig = Rig::new();
     for project in ["alpha", "beta"] {
         let say = FakeSay::person();
-        rig.push_for(&say, DEFAULT_ALIAS, false, Some(project));
+        rig.push_for(&say, DEFAULT_ALIAS, false, project);
     }
     assert_eq!(rig.calls(), 2, "The second host's push was stopped");
     assert!(host_stamp(&rig, "alpha").is_file());
@@ -156,7 +156,7 @@ fn a_host_stamp_that_cannot_be_written_warns_could_not_send_and_leaves_another_h
     std::fs::create_dir_all(&hosts).expect("The hosts folder");
     std::fs::write(hosts.join("alpha"), b"not a folder").expect("A file in the folder's place");
     let say = FakeSay::person();
-    rig.push_for(&say, DEFAULT_ALIAS, false, Some("alpha"));
+    rig.push_for(&say, DEFAULT_ALIAS, false, "alpha");
     assert_warnings(&say, &[COULD_NOT_SEND], "A stamp that cannot be written");
     assert!(rig.stamp_bytes().is_none(), "swimcoach's stamp was written");
 }
@@ -174,18 +174,6 @@ fn push_to_host_gives_the_host_to_the_push_and_leaves_another_hosts_stamp_alone(
         "The host's stamp is not the expected one"
     );
     assert!(rig.stamp_bytes().is_none(), "swimcoach's stamp was written");
-    // `None` names no host, so the entry that still takes an `Option` refuses it, reads and writes
-    // nothing and sends nothing (D128: there is no root stamp).
-    let before = tree(&rig.home);
-    let none = FakeSay::person();
-    rig.push_for(&none, DEFAULT_ALIAS, true, None);
-    assert_eq!(rig.calls(), 1, "A push was sent for no host");
-    assert_warnings(&none, &[BAD_HOST], "No host");
-    assert_eq!(
-        tree(&rig.home),
-        before,
-        "The push for no host changed the home"
-    );
 }
 
 /// Every file and folder under `dir`, as paths relative to it, sorted.
@@ -247,7 +235,7 @@ fn a_name_that_is_not_the_registrys_normalized_form_is_refused_and_writes_nothin
         assert!(rig.stamp_bytes().is_none(), "swimcoach's stamp was written");
         // The lower entry refuses it too.
         let direct = FakeSay::person();
-        rig.push_for(&direct, DEFAULT_ALIAS, false, Some(bad));
+        rig.push_for(&direct, DEFAULT_ALIAS, false, bad);
         assert_eq!(rig.calls(), 0);
         assert_warnings(&direct, &[BAD_HOST], "A bad host name, direct");
         assert_eq!(tree(&rig.home), before);

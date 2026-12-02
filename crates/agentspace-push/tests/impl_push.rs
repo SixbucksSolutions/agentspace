@@ -53,7 +53,7 @@ fn push(sb: &Sandbox, zone: Option<&str>, forced: bool) -> (Outcome, Lines) {
         sb.lookup(zone),
         // The stand-in runs in a throwaway working folder, with a throwaway home.
         &|ssh| ssh.with_command_setup(sb.setup()),
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     (outcome, say)
 }
@@ -260,7 +260,7 @@ fn an_ssh_that_cannot_be_started_warns_could_not_send_and_never_falls_back() {
         false,
         lookup,
         &|ssh| ssh,
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::CouldNotSend);
     assert_eq!(
@@ -297,7 +297,7 @@ fn nothing_is_read_or_started_for_a_nested_up_and_sync_pushes_whatever_nested_sa
         false,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh,
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::Nested);
     assert!(say.printed().is_empty());
@@ -310,7 +310,7 @@ fn nothing_is_read_or_started_for_a_nested_up_and_sync_pushes_whatever_nested_sa
         true,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::Pushed);
 }

@@ -8,8 +8,8 @@
 
 use crate::relay::{Relay, SshStderr};
 use crate::{
-    BAD_HOST, COULD_NOT_SEND, Context, FileRead, Files, Outcome, Say, Seams, SshResult, SshRun,
-    Unprotect, push_with_host_zone, read_file,
+    COULD_NOT_SEND, Context, FileRead, Files, Outcome, Say, Seams, SshResult, SshRun, Unprotect,
+    push_with_host_zone, read_file,
 };
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -292,11 +292,11 @@ impl SshRun for SystemSsh {
 /// - `configure` is given the push's [`SystemSsh`] before it is used, for a test that shortens its
 ///   limits or gives its program a throwaway working folder ([`SystemSsh::with_limits`],
 ///   [`SystemSsh::with_command_setup`]). The operator passes none.
-/// - `host` is `Some(host name)` ([`crate::parse_host_name`]: `<project>` on `linux/arm64`,
+/// - `host` is the host's name ([`crate::parse_host_name`]: `<project>` on `linux/arm64`,
 ///   `<project>.<os>-<arch>` on any other platform), which keeps its own stamp
 ///   ([`crate::stamp_path_for`]) and never reads or writes another's (architect, 2026-11-20, for
-///   v0.07-T02). **`None` names no host** (D128, which ends v0.06's root stamp): it is refused as a
-///   host name that is not valid is, with [`crate::BAD_HOST`] and nothing read or written.
+///   v0.07-T02). A name that is not valid is refused with [`crate::BAD_HOST`], and nothing is read
+///   or written.
 ///
 /// A host not on Linux is given the laptop's Windows zone ID, or `AGENTSPACE_TIMEZONE`'s value in
 /// its place, read only for it ([`crate::push_with_host_zone`]).
@@ -309,12 +309,8 @@ pub fn push_using_with_host(
     forced: bool,
     lookup: Arc<Lookup>,
     configure: &dyn Fn(SystemSsh) -> SystemSsh,
-    host: Option<&str>,
+    host: &str,
 ) -> Outcome {
-    let Some(host) = host else {
-        say.warning(BAD_HOST);
-        return Outcome::BadAlias;
-    };
     let ssh = configure(SystemSsh::with_lookup(ctx, Arc::clone(&lookup)));
     let override_value = {
         let lookup = Arc::clone(&lookup);
@@ -394,7 +390,7 @@ pub fn push_to_host_using(
             forced,
             lookup,
             configure,
-            Some(host),
+            host,
         )
     }));
     match pushed {

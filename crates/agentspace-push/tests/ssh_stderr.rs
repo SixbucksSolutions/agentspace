@@ -397,7 +397,7 @@ fn a_whole_push_in_caller_mode_shows_a_failed_pushs_ssh_lines_and_its_own_warnin
                     diagnostic: false,
                 })
         },
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::NotConfirmed);
     assert_eq!(taken(&buf), b"ssh: connect failed\r\nssh: second\r\n");

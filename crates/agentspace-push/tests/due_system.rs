@@ -59,7 +59,7 @@ fn push(sb: &Sandbox, forced: bool) -> (Outcome, Lines) {
         forced,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     (outcome, say)
 }
@@ -185,7 +185,7 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
         false,
         sb.lookup(Some(NEW_YORK)),
         &|ssh| ssh.with_command_setup(sb.setup()),
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::Pushed, "Another instance is due");
     assert_eq!(sb.calls(), 2);
@@ -199,7 +199,7 @@ fn a_started_host_is_pushed_to_when_the_instance_the_zone_or_the_token_changed()
         false,
         sb.lookup(Some("Asia/Kolkata")),
         &|ssh| ssh.with_command_setup(sb.setup()),
-        Some(PUSH_HOST),
+        PUSH_HOST,
     );
     assert_eq!(outcome, Outcome::Pushed, "Another zone is due");
     assert_eq!(sb.calls(), 3);

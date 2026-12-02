@@ -532,11 +532,10 @@ impl Rig {
 
     /// Runs the push for [`PUSH_HOST`] and gives how long it took.
     pub fn push(&self, say: &FakeSay, alias: &str, forced: bool) -> Duration {
-        self.push_for(say, alias, forced, Some(PUSH_HOST))
+        self.push_for(say, alias, forced, PUSH_HOST)
     }
 
-    /// Runs the push for `host` (`None` names no host, which the push refuses, D128) and gives how
-    /// long it took. The push's look-up
+    /// Runs the push for `host` and gives how long it took. The push's look-up
     /// of the environment answers from this rig's variables, and the stand-in is started with
     /// them and in the rig's working folder, so the test process's environment is never read or
     /// changed.
@@ -545,7 +544,7 @@ impl Rig {
         say: &FakeSay,
         alias: &str,
         forced: bool,
-        host: Option<&str>,
+        host: &str,
     ) -> Duration {
         let ctx = self.context();
         let (lookup, setup) = self.lookup_and_setup();

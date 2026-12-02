@@ -139,7 +139,7 @@ impl Reach for SystemReach {
             false,
             Arc::new(self.env.lookup()),
             &|ssh| ssh,
-            Some(host),
+            host,
         );
     }
 

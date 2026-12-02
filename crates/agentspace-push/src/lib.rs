@@ -23,8 +23,7 @@
 //!   `linux/arm64` and `<project>.<os>-<arch>` on any other platform (D91), and a name that is not
 //!   [`host_name_is_valid`] is refused. **There is no push without a host** (D128): v0.06's root
 //!   stamp, `%USERPROFILE%\.agentspace\localswim-pushed.json`, is no host's, and nothing reads or
-//!   writes it. [`push_using_with_host`] alone still takes `Option<&str>`, for a caller that passes
-//!   `Some(host name)`; `None` names no host and is refused as a host name that is not valid is.
+//!   writes it.
 //! - A host's platform (v0.12, D91, D101): [`parse_host_name`] and [`host_platform`] read it from
 //!   the host's name, and the push takes the platform's rows from
 //!   `agentspace_platforms::for_platform` alone. [`push_with_host_zone`] adds the laptop's Windows
