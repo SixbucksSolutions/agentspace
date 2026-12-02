@@ -1899,6 +1899,8 @@ mod host_deploy_and_provision {
         assert_eq!(r.state, HostState::Creating, "deploy never sets a state");
     }
 
+    /// An update passes `InstanceType` alone and no `RootVolumeGiB`, ever (D132, pin P2).
+    /// (plant ds03-update-default)
     #[test]
     fn instance_type_comes_last_on_a_create_and_alone_on_an_update() {
         let w = with_ca(World::new("host-sized").with_deploy_files());
@@ -2082,7 +2084,8 @@ mod host_deploy_and_provision {
     /// after the existence check and the CA's, and before any call that changes anything, and
     /// passes `ImageId=<image>` after `CaPublicKey`, the platform's other creation parameters in
     /// order, then `InstanceType` last (operator.md, deploy, step 3; The platform seam). The image
-    /// ID is in no line `deploy` prints.
+    /// ID is in no line `deploy` prints. Its update passes no `RootVolumeGiB` either (D132, pin P2).
+    /// (plant ds03-update-default)
     #[test]
     fn a_new_stack_on_another_platform_gets_its_image_parameters_and_type() {
         for (platform, parameter, stack, extras) in [
@@ -2203,6 +2206,7 @@ mod host_deploy_and_provision {
         assert!(aws.calls().is_empty());
     }
 
+    /// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
     #[test]
     fn an_existing_stack_is_updated_with_no_parameter_and_reads_no_file() {
         // No public key, no parameters file and no CA: an update reads none of them.
@@ -3188,6 +3192,8 @@ mod host_deploy_and_provision {
                 .expect("A deploy line")
         }
 
+        /// A run's update passes its type alone, or nothing, and no `RootVolumeGiB` (D132, pin P2).
+        /// (plant ds03-update-default)
         #[test]
         fn a_run_gives_its_deploy_the_type_of_the_largest_pending_size() {
             let cases: Vec<(Vec<agentspace_state::Record>, Option<&str>)> = vec![

@@ -91,3 +91,7 @@ printf 'rustfmt %s\n' "$(rustfmt --version)"
 printf 'clippy  %s\n' "$(cargo clippy --version)"
 echo "== Disk"
 df -h /
+# The bootstrap's last act (D132): the marker that it finished, which install.sh's swap step MUST
+# find before it makes a swap file. Under set -e, a bootstrap that failed never reaches this line,
+# so it leaves no marker.
+sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped

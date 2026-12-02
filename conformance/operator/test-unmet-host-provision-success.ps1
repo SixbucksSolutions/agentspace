@@ -62,7 +62,7 @@ $oldSuccess = '2026-01-01T00:05:00Z'
 $id1 = '11111111-1111-4111-8111-111111111111'
 $id2 = '22222222-2222-4222-8222-222222222222'
 $id3 = '33333333-3333-4333-8333-333333333333'
-$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done'
+$startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
 $hookRule = @{ kind = 'ssh'; class = 'bootstrap'; out = "bootstrap-out`n"; hook = 'boot' }
 
 # ---- Seeds and expectations ------------------------------------------------------------------------------
@@ -485,7 +485,7 @@ foreach ($c in @(@{ Seed = 'creating'; Final = 'creating'; How = 'readonly' }, @
     $p = New-HpProblems
     if (-not $reached) { $p.Add('The run never reached bootstrap, so step 8 was not reached') }
     Add-HpRunProblems $p $r 1
-    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync done,bootstrap done,record failed') { $p.Add("The log's lines are not: run begun, deploy, start, sync and bootstrap done, then record failed (they are: $(Get-HpLogShape $log))") }
+    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record failed') { $p.Add("The log's lines are not: run begun, deploy, start, sync, bootstrap and resync done, then record failed (they are: $(Get-HpLogShape $log))") }
     if ($null -eq $final) { $p.Add('The record is gone') }
     else {
       if ($final.ContainsKey('last_success_at')) { $p.Add('The record holds last_success_at, though step 8 failed') }

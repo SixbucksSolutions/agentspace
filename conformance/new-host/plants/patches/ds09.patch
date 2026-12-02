@@ -1,0 +1,17 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index c5794b7..e3cc672 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -48,6 +48,7 @@ npm install -g @openai/codex@latest --no-fund --no-audit --loglevel=error
+ echo "== uv"
+ command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+ 
++sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped
+ echo "== Rust (rustup for this user; stable, rustfmt, clippy)"
+ if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+   # The installer adds ". $HOME/.cargo/env" to the shell profile itself.
+@@ -94,4 +95,3 @@ df -h /
+ # The bootstrap's last act (D132): the marker that it finished, which install.sh's swap step MUST
+ # find before it makes a swap file. Under set -e, a bootstrap that failed never reaches this line,
+ # so it leaves no marker.
+-sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped

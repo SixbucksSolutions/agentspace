@@ -638,24 +638,26 @@ function Get-HpImageReadProblems($Calls, [ValidateSet('Create', 'Update', 'None'
   elseif ($reads[0][0] -gt $deployAt) { $problems.Add('The ssm get-parameter call came after cloudformation deploy, not before it') }
   $problems.ToArray()
 }
-# Problems found in the `ssm` calls among $Calls (a run's calls) for a run whose `sync` waited once, for the host
-# whose instance is $Id, and whose host answered the stand-in's defaults at once: none means exactly the three
-# calls of Get-HpPatchWaitCalls, in that order, among the ssm calls other than `ssm get-parameter`, the deploy's
-# image read, which Get-HpImageReadProblems checks for the $Deploy the run made (the architect's P13 of v1.0-T00).
-function Get-HpPatchWaitProblems($Calls, [string]$Id, [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy) {
+# Problems found in the `ssm` calls among $Calls (a run's calls) for a run whose `sync` waited $Waits times (once
+# by default; twice for a provisioning run, whose resync waits again, D132), for the host whose instance is $Id,
+# and whose host answered the stand-in's defaults at once: none means exactly the three calls of
+# Get-HpPatchWaitCalls, in that order, once for each wait, among the ssm calls other than `ssm get-parameter`, the
+# deploy's image read, which Get-HpImageReadProblems checks for the $Deploy the run made (the architect's P13 of
+# v1.0-T00).
+function Get-HpPatchWaitProblems($Calls, [string]$Id, [Parameter(Mandatory)][ValidateSet('Create', 'Update', 'None')][string]$Deploy, [ValidateRange(1, 2)][int]$Waits = 1) {
   $problems = [System.Collections.Generic.List[string]]::new()
   foreach ($m in (Get-HpImageReadProblems $Calls $Deploy)) { $problems.Add($m) }
   $ssm = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and $_['a'][0] -ceq 'ssm' -and $_['a'][1] -cne 'get-parameter' })
   $want = @(Get-HpPatchWaitCalls $Id)
-  if ($ssm.Count -ne 3) { $problems.Add("There were $($ssm.Count) ssm calls other than get-parameter, not the patch wait's 3"); return $problems.ToArray() }
-  for ($i = 0; $i -lt 3; $i++) {
+  if ($ssm.Count -ne 3 * $Waits) { $problems.Add("There were $($ssm.Count) ssm calls other than get-parameter, not the patch wait's 3 for each of $Waits wait(s)"); return $problems.ToArray() }
+  for ($i = 0; $i -lt 3 * $Waits; $i++) {
     $got = @($ssm[$i]['a'])
-    $w = @($want[$i])
+    $w = @($want[$i % 3])
     $ok = $got.Count -eq $w.Count
     for ($j = 0; $ok -and $j -lt $w.Count; $j++) {
       if ($w[$j].StartsWith('re:')) { if ($got[$j] -cnotmatch $w[$j].Substring(3)) { $ok = $false } } elseif ($got[$j] -cne $w[$j]) { $ok = $false }
     }
-    if (-not $ok) { $problems.Add("The patch wait's ssm call $($i + 1) is not '$(($w -join ' ') -replace 're:\^commands=', 'commands=<question>')'") }
+    if (-not $ok) { $problems.Add("The patch wait's ssm call $($i % 3 + 1) of wait $([Math]::Floor($i / 3) + 1) is not '$(($w -join ' ') -replace 're:\^commands=', 'commands=<question>')'") }
   }
   $problems.ToArray()
 }

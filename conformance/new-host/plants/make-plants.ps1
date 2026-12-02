@@ -1,0 +1,110 @@
+#Requires -Version 7
+# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds12: a new host's 20 GiB root, the update
+# that passes no RootVolumeGiB, the swap step's wait for the bootstrap's marker, the marker itself, and
+# provision's resync (conformance/new-host/plants/README.md). Process tool, not product (D28). A plant
+# is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Usage: pwsh -NoProfile -File conformance\new-host\plants\make-plants.ps1 -Out <folder>
+#          [-Ref <commit>] [-FromWorktree] [-Plants ds01,ds04]
+#   -Out           A folder outside every worktree and outside %TEMP%. Each plant's file is extracted to
+#                  <Out>\planted-<id>\<path>, the plant's edits are made in it, and its patch is
+#                  written to <Out>\patches\<id>.patch.
+#   -Ref           The commit whose tree is planted; HEAD by default.
+#   -FromWorktree  Read each plant's file from the checkout's working tree instead of a commit, for the
+#                  writer's own check before the work is committed. Nothing in the checkout is written.
+#   -Plants        The plants to make; all of them by default.
+#
+# Each plant is one fault in one file, made by one exact edit, or by the two its Edits list when the
+# fault is a line moved (ds05, ds06, ds09): each edit's text MUST be found exactly once in its file, and
+# each MUST change it, or the script stops (a plant that changes nothing would read as a pass). It
+# prints one line per plant, naming it and its file relative to the tree, and no other path.
+param(
+  [Parameter(Mandatory)][string]$Out,
+  [string]$Ref = 'HEAD',
+  [switch]$FromWorktree,
+  [string[]]$Plants = @('ds01', 'ds02', 'ds03', 'ds04', 'ds05', 'ds06', 'ds07', 'ds08', 'ds09', 'ds10', 'ds11', 'ds12')
+)
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$utf8 = [Text.UTF8Encoding]::new($false)
+$yaml = 'infra/agentspace.yaml'
+$install = 'box/system/install.sh'
+$boot = 'box/bootstrap.sh'
+
+# The swap step's gate, as P3 pins it, and the lines it is moved before by ds05 and ds06.
+$gate = "    # D132: nothing is made or replaced before the toolchain bootstrap has finished.`n    if [ ! -f `"`$swap_marker`" ]; then`n      swap_warn `"the toolchain bootstrap has not finished on this host (no `$swap_marker_name), so nothing was made`"`n      return 1`n    fi`n"
+$gateTop = "  # D132: nothing is made or replaced before the toolchain bootstrap has finished.`n  if [ ! -f `"`$swap_marker`" ]; then`n    swap_warn `"the toolchain bootstrap has not finished on this host (no `$swap_marker_name), so nothing was made`"`n    return 1`n  fi`n"
+$alreadyThere ="  if [ `"`$listed`" = yes ] && [ `"`$present`" = yes ] && [ `"`$size`" = `"`$swap_bytes`" ]; then`n"
+$diskRule = "    # The small-root-disk rule: made only when the root filesystem stays at or under 80% used.`n"
+$marker = "sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`n"
+$rust = "echo `"== Rust (rustup for this user; stable, rustfmt, clippy)`"`n"
+
+# Each plant: the file, the exact text (line feeds only) and its replacement.
+$defs = [ordered]@{
+  # ds01: the template's default root is 8 again.
+  ds01 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 8`n    MinValue: 8`n" }
+  # ds02: the template's minimum root is 20, which would refuse every grown host's update.
+  ds02 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 20`n    MinValue: 20`n" }
+  # ds03: an update passes RootVolumeGiB=20 too, which would replace the instance.
+  ds03 = @{ File = 'crates/agentspace-sync/src/deploy.rs'; Old = "        Existence::Update => instance_type.map(|t| vec![format!(`"InstanceType={t}`")]),"; New = "        Existence::Update => Some(`n            std::iter::once(`"RootVolumeGiB=20`".to_string())`n                .chain(instance_type.map(|t| format!(`"InstanceType={t}`")))`n                .collect(),`n        )," }
+  # ds04: the swap step's wait for the marker is removed.
+  ds04 = @{ File = $install; Old = $gate; New = '' }
+  # ds05: the wait comes before the already-there check, so a host as pinned is warned too.
+  ds05 = @{ File = $install; Edits = @(@{ Old = $gate; New = '' }, @{ Old = $alreadyThere; New = $gateTop + $alreadyThere }) }
+  # ds06: the wait comes after the unlisted file's rm, just before df.
+  ds06 = @{ File = $install; Edits = @(@{ Old = $gate; New = '' }, @{ Old = $diskRule; New = $gate + $diskRule }) }
+  # ds07: the wait's warning goes to stdout.
+  ds07 = @{ File = $install; Old = "so nothing was made`"`n      return 1"; New = "so nothing was made`" 2>&1`n      return 1" }
+  # ds08: the marker is tested with -e, so a folder of its name counts.
+  ds08 = @{ File = $install; Old = "    if [ ! -f `"`$swap_marker`" ]; then"; New = "    if [ ! -e `"`$swap_marker`" ]; then" }
+  # ds09: the bootstrap writes the marker before Rust, its longest step.
+  ds09 = @{ File = $boot; Edits = @(@{ Old = $marker; New = '' }, @{ Old = $rust; New = $marker + $rust }) }
+  # ds10: the bootstrap writes the marker at another path.
+  ds10 = @{ File = $boot; Old = $marker; New = "sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrap-done`n" }
+  # ds11: the bootstrap writes the marker without sudo, which the login user cannot.
+  ds11 = @{ File = $boot; Old = $marker; New = "install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`n" }
+  # ds12: provision runs no resync.
+  ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    match crate::syncing::sync_key(ctx, ca_env, key, &Quieted(say), aws, remote, seams) {`n        Ok(_) => log.line(`"resync`", `"done`", None),`n        Err(f) => log.failed(`"resync`", &f),`n    }`n"; New = '' }
+}
+
+New-Item -ItemType Directory -Force (Join-Path $Out 'patches') | Out-Null
+foreach ($pl in @($Plants | ForEach-Object { $_ -split ',' })) {
+  $d = $defs[$pl]
+  if (-not $d) { throw "No plant is named $pl." }
+  $tree = Join-Path $Out "planted-$pl"
+  if (Test-Path $tree) { Remove-Item $tree -Recurse -Force }
+  New-Item -ItemType Directory -Force (Join-Path $tree (Split-Path -Parent $d.File)) | Out-Null
+  $path = Join-Path $tree $d.File
+  if ($FromWorktree) { Copy-Item -LiteralPath (Join-Path $repo $d.File) -Destination $path }
+  else {
+    $raw = git -C $repo show "${Ref}:$($d.File)"
+    if ($LASTEXITCODE -ne 0) { throw "$pl`: $($d.File) is not in $Ref." }
+    [IO.File]::WriteAllText($path, ($raw -join "`n") + "`n", $utf8)
+  }
+  $before = [IO.File]::ReadAllText($path, $utf8) -replace "`r`n", "`n"
+  $edits = if ($d.Edits) { @($d.Edits) } else { @(@{ Old = $d.Old; New = $d.New }) }
+  $after = $before
+  foreach ($e in $edits) {
+    $count = ([regex]::Matches($after, [regex]::Escape($e.Old))).Count
+    if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
+    $changed = $after.Replace($e.Old, $e.New)
+    if ($changed -ceq $after) { throw "$pl`: the file did not change." }
+    $after = $changed
+  }
+  $orig = Join-Path $Out "original-$pl"
+  [IO.File]::WriteAllText($orig, $before, $utf8)
+  [IO.File]::WriteAllText($path, $after, $utf8)
+  $diff = git diff --no-index --no-color $orig $path
+  Remove-Item $orig
+  $rel = $d.File
+  $patch = ($diff | ForEach-Object {
+      if ($_ -match '^diff --git ') { "diff --git a/$rel b/$rel" }
+      elseif ($_ -match '^--- ') { "--- a/$rel" }
+      elseif ($_ -match '^\+\+\+ ') { "+++ b/$rel" }
+      else { $_ } }) -join "`n"
+  [IO.File]::WriteAllText((Join-Path $Out "patches\$pl.patch"), $patch + "`n", $utf8)
+  "$pl`: planted, $rel"
+}
+exit 0

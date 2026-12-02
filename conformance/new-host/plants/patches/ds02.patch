@@ -1,0 +1,13 @@
+diff --git a/infra/agentspace.yaml b/infra/agentspace.yaml
+index 978a64d..ffb5522 100644
+--- a/infra/agentspace.yaml
++++ b/infra/agentspace.yaml
+@@ -31,7 +31,7 @@ Parameters:
+   RootVolumeGiB:
+     Type: Number
+     Default: 20
+-    MinValue: 8
++    MinValue: 20
+     Description: A new host's root, 20 GiB (D132); an update keeps the stack's own value. Grow it with agentspace-operator grow; EBS volumes never shrink.
+   SshPublicKey:
+     Type: String

@@ -3007,6 +3007,9 @@ driver answers it.
 - **A new host's root volume starts at the template's 8 GiB, and grows under the same rule as the
   box's**, through `grow` with the host named. Terry's standing order on the box's disk covers
   every host, each on its own (Terry, 2026-11-20, closing Q7; AGENTS.md, "Growing the box's disk").
+  **Changed by D132:** a new host's root starts at the template's 20 GiB, `RootVolumeGiB`'s
+  minimum stays 8, and an update passes no `RootVolumeGiB`, so a host made before keeps its own
+  size; the grow rule is unchanged.
 
 **Why not an image:**
 - **A host is kept, and patched at every boot** (D25, how-it-was-built.md). An image would be
@@ -6053,6 +6056,9 @@ AGENTS.md's sizing section with it.
 pinned by the story, the disk floor (AGENTS.md, "Growing the box's disk") is counted, and the idle
 check (D78) and guard MUST still find a host idle with swap on. Windows hosts keep their page file
 as it is.
+- **Changed by D132:** the swap file MUST NOT be made or replaced before the host's toolchain
+  bootstrap has finished, which `box/bootstrap.sh` marks with `/var/lib/agentspace/bootstrapped` as
+  its last act; `provision`'s `resync`, a second `sync` after its bootstrap, makes it on a new host.
 
 - **Changed the same day by Terry's "I want latest generation of C/M/R class -- T class MUST NOT be
   used"**, relayed by the keeper, which widens D123's M class (AGENTS.md, "Sizing a host"). A host
@@ -6185,12 +6191,35 @@ step and the template's root default (D44, D46). RFC 2119 keywords; the capitals
 - **The defect:** a new host's first sync made the 2 GiB swap file (#0302) while the 8 GiB root was
   still under 80% with it, and the toolchain bootstrap then filled the disk during Rust's install.
 - **The template's default root becomes 20 GiB**, what every running host has been grown to,
-  about $1 a month more a host (D54's rate). A stack update MUST keep an existing host's own size,
-  never shrink or fail on a larger one.
+  about $1 a month more a host (D54's rate). **An update passes no `RootVolumeGiB`, ever**: every
+  grown host's stack says 8 while its volume is larger, and passing any value would replace the
+  instance, whose `BlockDeviceMappings` take it (the architect's pin P2 for v1.0-T05). So
+  `deploy`'s update path is unchanged, and an existing host keeps its own size.
 - **The swap file MUST NOT be made before the host's toolchain bootstrap has finished**; the sync
   after the bootstrap makes it, and the 80% rule stands.
 - **Laid out in v1.0 as T05's second story, #0303 E1.0-T05-S02**, moved from Backlog as itself,
   beside #0308, on the laptop after T03. The `v1.0` milestone's cap goes from 37 to 39 hours.
+- **The architect's pins for E1.0-T05-S02** (v1.0-T05, 2026-12-01):
+  - **P1, the template:** `RootVolumeGiB`'s `Default` is 20 and its `MinValue` stays 8, with the
+    description "A new host's root, 20 GiB (D132); an update keeps the stack's own value. Grow it
+    with agentspace-operator grow; EBS volumes never shrink." Fixtures that describe real stacks
+    keep 8.
+  - **P2, an update:** as above; `deploy.rs` is not changed, and every update case of the sync
+    crate MUST fail on a build that passes `RootVolumeGiB` on an update.
+  - **P3, the marker:** `/var/lib/agentspace/bootstrapped`, written as `box/bootstrap.sh`'s last
+    command, exactly `sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`, so a
+    bootstrap that failed leaves none. **`install.sh`'s swap step reads it with `[ -f ]`, first in
+    its making or replacing branch**, before the unlisted file's `rm`, `df`, `swapoff`, `fallocate`
+    and every write. While it is missing the step prints one warning on stderr, with the reason
+    "the toolchain bootstrap has not finished on this host (no /var/lib/agentspace/bootstrapped),
+    so nothing was made", and makes nothing; the readings, the refusals, "already there" and
+    "settings applied" come before it and need no marker, and `install.sh` still exits 0.
+  - **Q1, ruled: a second sync inside `provision`.** A step named `resync`, after `bootstrap` and
+    before `record`, runs `sync` for the host as `sync -Quiet` runs. It logs `resync done`, or
+    `resync failed reason=<message>`; a failed `resync` is logged, the host is still recorded
+    `ready`, and the run's exit code is not changed by it, since the host is usable and the next
+    `sync` makes the swap file. A run on a `ready` host, a resize included, runs it too, as it runs
+    every step.
 
 ## Keys
 

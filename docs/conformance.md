@@ -2405,8 +2405,10 @@ host, never a program of the laptop that the harness starts, so the harness, the
   - **Its seam is two variables for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY` set to
     `swap`, which runs the swap step alone, its line or its warning included, and exits 0 whatever
     the step did, touching nothing else; and `AGENTSPACE_SWAP_ROOT`, a folder the step puts before
-    each of `/swapfile`, `/proc/swaps`, `/etc/systemd/system/swapfile.swap` and
-    `/etc/sysctl.d/60-agentspace-swap.conf`. `df`'s argument stays `/`, and messages name the real
+    each of `/swapfile`, `/proc/swaps`, `/etc/systemd/system/swapfile.swap`,
+    `/etc/sysctl.d/60-agentspace-swap.conf` and, from E1.0-T05-S02 (#0303, D132), the bootstrap's
+    marker `/var/lib/agentspace/bootstrapped`, which `SwapBase` puts in every case unless the case
+    removes it. `df`'s argument stays `/`, and messages name the real
     paths whatever the seam names. No unit, script or file that `sync` installs or runs sets
     either, and `install.sh`'s header comment names both. A case runs a copy of `install.sh`,
     `swapfile.swap` and `60-agentspace-swap.conf` from a throwaway folder that holds no
@@ -2427,6 +2429,10 @@ host, never a program of the laptop that the harness starts, so the harness, the
     rows for E1.0-T01-S03, and **each case names the plant it fails on** (the `S-` plants of the
     story's pins, `S-FOREIGN` among them); a plant's verdict is its target cases failing and no case
     tagged with it passing.
+  - **From E1.0-T05-S02 (#0303, D132) `SwapBeforeBootstrap` runs the step with no marker, and
+    `BootstrapMarker` checks `box/bootstrap.sh`'s text**, each check proven first on a planted text
+    it refuses. Their cases carry the `ds` plants of [E1.0-T05-S02's
+    plants](#e10-t05-s02s-plants) as `(plant <id>-<name>)` in a comment of the case's body.
 - **From E1.0-T00-S03 (#0287) `test_agentspace_idle.py` shows that a host running only the
   CloudWatch agent reads idle** (D78, D120; D121's 3 CPU-seconds): the existing two-run shape, a
   second `/proc/stat` 3 CPU-seconds above the first (`300` jiffies at a `getconf CLK_TCK` of 100,
@@ -4091,6 +4097,57 @@ counts are read case-sensitively from the gate's masked files.
 | `test-unmet-sizes-place.ps1` | 52 PASS, 0 FAIL, 0 SKIPPED | 0 |
 
 These are the story's runner's counts on a `git archive` of its head, 3f3c60b, built inside the extraction: each file above as shown, and all 51 files of `conformance/lease-cli` and both of `conformance/schemas` at 0 FAIL, 4,180 PASS in all.
+
+### E1.0-T05-S02's plants
+
+**RFC 2119 keywords again.** E1.0-T05-S02 (#0303; D132, "a new host provisions at the default: a 20 GiB
+root, and swap only after the bootstrap") is built to the architect's pins P1 to P6 and ruling Q1 for
+v1.0-T05. Its cases are crate tests of `agentspace-sync` and `box/tests`, not conformance files: no
+conformance case changed but the provisioning runs' step lists (below).
+
+- **A case that a plant MUST fail carries its tag** in the form `scripts\plant-verdict.ps1` reads,
+  `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, each tag shorter than 32 characters: in
+  the `///` doc comment above a Rust case's `fn`, and in a comment of a Python case's body. **Neither
+  `cargo test` nor `unittest` prints a doc comment or a comment**, so
+  `conformance/new-host/plants/tag-results.ps1` reads a run's masked output and the planted tree's own
+  sources and writes one `PASS`, `FAIL` or `SKIPPED` line per case with its tag, and the verdict is
+  `plant-verdict.ps1`'s over that file: at least one tagged case fails, and none passes.
+- **The plants are `conformance/new-host/plants/patches`**, made by `make-plants.ps1` there and applied to a
+  `git archive` of the head extracted outside every worktree, never to a worktree
+  ([its README](../conformance/new-host/plants/README.md)).
+- **`[control]` proves nothing.** The table below was checked rule by rule against the code of the
+  story's working copy: for each plant, the line its edit breaks, and a case is listed against it only
+  when the case's outcome changes through that line. A case MAY fail on a plant it does not carry, and the
+  verdict counts that failure as untagged.
+- **The provisioning runs' step lists gained `resync done`** after `bootstrap done` in
+  `conformance/operator`'s `test-stable-alias-place.ps1`, `test-unmet-host-provision-place.ps1`,
+  `test-unmet-host-provision-size.ps1`, `test-unmet-host-provision-start.ps1`,
+  `test-unmet-host-provision-success.ps1`, `test-unmet-host-provision.ps1` and
+  `test-unmet-sync-patch-wait.ps1`. **The cases that assert a provisioning run's every call** (the
+  resize case of `test-unmet-host-provision-size.ps1`, the new host's and the box's runs of
+  `test-unmet-host-provision.ps1`, and `Get-ProvisionWant` of `test-unmet-sync-patch-wait.ps1`) expect,
+  after the bootstrap's ssh, the resync's start and wait (two `ec2 describe-instances`) and `sync`'s
+  calls again, its patch wait included, and `host-provision-common.ps1`'s `Get-HpPatchWaitProblems`
+  takes `-Waits 2` for such a run, 1 by default as every other caller has it. They carry no tag.
+
+| Plant | The edit | The line it breaks | Held by |
+|---|---|---|---|
+| `ds01-default-8` | `RootVolumeGiB`'s `Default: 20` made `Default: 8` | `infra/agentspace.yaml` line 33 | `template.rs`'s `root_volume_defaults_to_20`; `embedded.rs`'s `the_new_parameters_default_and_neither_image_nor_host_name_has_one`, which reads the carried template. **2 cases** |
+| `ds02-min-20` | `MinValue: 8` made `MinValue: 20` | `infra/agentspace.yaml` line 34 | `root_volume_keeps_its_minimum_of_8`; the carried template's check, as for `ds01`; `nothing_of_the_template_but_user_data_was_taken_away_or_changed`, whose kept baseline lines hold `    MinValue: 8`. **3 cases** |
+| `ds03-update-default` | `Existence::Update` passes `RootVolumeGiB=20`, then `InstanceType` when given | `crates/agentspace-sync/src/deploy.rs` line 273, the update arm of `host_stack_keyed` (the box's `box_stack` is not planted) | `host_deploy.rs`'s five `*_is_updated_with_no_parameter`; `platform_deploy.rs`'s five update cases; `src/tests.rs`'s `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `an_existing_stack_is_updated_with_no_parameter_and_reads_no_file`, `a_run_gives_its_deploy_the_type_of_the_largest_pending_size` and `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, whose last part is an update. **14 cases** |
+| `ds04-wait-removed` | The gate's five lines removed | `box/system/install.sh` lines 440 to 444 | `SwapBeforeBootstrap`'s `test_no_marker_starts_only_the_readings`, `test_no_marker_warns_once_on_stderr`, `test_no_marker_writes_nothing`, `test_no_marker_leaves_an_unlisted_root_file`, `test_no_marker_replaces_no_listed_file_of_another_size`, `test_a_folder_at_the_marker_is_not_the_marker` and `test_the_marker_lets_the_next_run_make_it`. **7 cases** |
+| `ds05-wait-always` | The gate moved before the "already there" test, line 425 | `install.sh` line 425: a host as pinned, or one whose settings need putting right, is warned with no marker | `test_no_marker_with_swap_as_pinned_says_already_there`, `test_no_marker_puts_a_listed_files_settings_right`. **2 cases** |
+| `ds06-wait-after-rm` | The gate moved after the unlisted file's `rm`, before line 459's `df` | `install.sh` line 452's `rm` runs with no marker | `test_no_marker_leaves_an_unlisted_root_file`. **1 case** |
+| `ds07-wait-stdout` | The gate's warning sent to stdout (`2>&1`) | `install.sh` line 442 | `test_no_marker_warns_once_on_stderr`, `test_a_folder_at_the_marker_is_not_the_marker`, `test_the_marker_lets_the_next_run_make_it`, each of which asserts an empty stdout. **3 cases** |
+| `ds08-marker-e` | `[ ! -f ... ]` made `[ ! -e ... ]` | `install.sh` line 441: a folder at the marker's path counts | `test_a_folder_at_the_marker_is_not_the_marker`. **1 case** |
+| `ds09-marker-early` | The marker's command moved before line 51's Rust step | `box/bootstrap.sh` line 97: the last command is `df -h /` | `BootstrapMarker`'s `test_the_marker_is_the_bootstraps_last_command` and `test_install_sh_reads_the_path_the_bootstrap_writes` (the path is the last command's last word). **2 cases** |
+| `ds10-marker-path` | The marker written at `/var/lib/agentspace/bootstrap-done` | `bootstrap.sh` line 97 | All three `BootstrapMarker` cases. **3 cases** |
+| `ds11-marker-nosudo` | The marker's command without `sudo` | `bootstrap.sh` line 97 | `test_the_marker_is_the_bootstraps_last_command`, `test_the_marker_is_written_exactly_as_pinned`; the path check reads the same path and passes. **2 cases** |
+| `ds12-no-resync` | The `resync` step's `match` removed | `crates/agentspace-sync/src/provision.rs` lines 805 to 808 | `provision.rs`'s `a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, and the step-order cases `a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order` and `a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throughout`. **4 cases**; every other test of a run's own lines fails on it untagged |
+
+**What no case sees.** That the marker is written as root, mode 0644, on a real host, and that `resync`
+makes the swap file on a real new host, are a live check's: no case reaches a host. A `windows/amd64`
+run's `resync` is a second Windows `sync`, which installs no swap file.
 
 ## The gaps
 

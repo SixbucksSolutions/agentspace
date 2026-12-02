@@ -1,0 +1,28 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index cf8874b..b2167e5 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -422,6 +422,11 @@ install_swap() {
+     swap_warn "$swap_file_name is owned by user $owner, not root, and is not on as swap, so it was left as it is"
+     return 1
+   fi
++  # D132: nothing is made or replaced before the toolchain bootstrap has finished.
++  if [ ! -f "$swap_marker" ]; then
++    swap_warn "the toolchain bootstrap has not finished on this host (no $swap_marker_name), so nothing was made"
++    return 1
++  fi
+   if [ "$listed" = yes ] && [ "$present" = yes ] && [ "$size" = "$swap_bytes" ]; then
+     if [ "$mode" = 600 ] && [ "$unit_same" = yes ] && [ "$unit_enabled" = yes ] \
+       && [ "$conf_same" = yes ] && [ "$swappiness" = 10 ]; then
+@@ -437,11 +442,6 @@ install_swap() {
+       fi
+     fi
+   else
+-    # D132: nothing is made or replaced before the toolchain bootstrap has finished.
+-    if [ ! -f "$swap_marker" ]; then
+-      swap_warn "the toolchain bootstrap has not finished on this host (no $swap_marker_name), so nothing was made"
+-      return 1
+-    fi
+     if [ "$listed" = yes ] && [ "$present" = yes ]; then
+       state=replaced
+       credit=$size

@@ -296,7 +296,7 @@ foreach ($c in @(
       if ($lines.Count -eq 0 -or $lines[-1] -notmatch '^agentspace: Cannot write .+\.$') { $p.Add('The last line of stderr is not agentspace: Cannot write <path>.') }
     }
     $shape = Get-HpLogShape $log
-    if ($shape -cne 'run begun,deploy done,start done,sync done,bootstrap done,record failed') { $p.Add('The log is not run begun, deploy, start, sync and bootstrap done, then record failed, with no place line and no run done') }
+    if ($shape -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record failed') { $p.Add('The log is not run begun, deploy, start, sync, bootstrap and resync done, then record failed, with no place line and no run done') }
     elseif ($log.Lines[-1].Rest -notmatch '^ reason=(The host registry''s lock .+ is held by another program; try again\.|Cannot write .+\.)$') { $p.Add('The record failed line''s reason is not the registry''s message') }
     $fin = Get-HpRecord $h 'agentspace'
     $wantState = if ($ready) { 'ready' } else { 'creating' }

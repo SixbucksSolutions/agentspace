@@ -690,10 +690,13 @@ if (Get-Selected 'failed-later-row') {
 # for v1.0-T00, pin L2), the deploy, the instance ID read, the two start and waits' describe-instances, the sync, and bootstrap.
 function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
   @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
-  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap')
+  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
+  # The resync after the bootstrap (D132): the start and wait, then sync again, whose wait finds the stand-in's last
+  # answer at once, one round.
+  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $round + @('ssh:sync', 'scp', 'ssh:push')
 }
 $pv = 'operator.md#provision'
-$provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,record done,place done placed=0,run done'
+$provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
 $signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
 function Initialize-ProvisionHome {
   param($H, $S, [object[]]$Get, [switch]$Ready, [string]$Launch = '2020-01-01T00:00:00+00:00')

@@ -6,9 +6,10 @@
 //! RFC 2119 keywords, and the capitals are load-bearing. Every check is a text check of the
 //! template as it is in the repository: no CloudFormation, no AWS and no program is run.
 //!
-//! - **`HostOs` and `RootVolumeGiB` default to what `agentbox` has**, and every other parameter,
-//!   resource and property stays, so `agentbox`'s change set stays empty (D44). The live change set
-//!   is the change-set checker's, not a test's.
+//! - **`HostOs` defaults to what `agentbox` has, and `RootVolumeGiB` to 20 with its minimum still
+//!   8** (D132), and every other parameter, resource and property stays, so `agentbox`'s change set
+//!   stays empty (D44): an update passes no `RootVolumeGiB`, so a stack keeps its own value. The live
+//!   change set is the change-set checker's, not a test's.
 //! - **One change to that rule, D120's and not D44's** (D121, Q6): the role's one inline statement
 //!   for the CloudWatch agent (E1.0-T00-S03, #0287). The first `deploy` of each stack after that
 //!   install changes the role's `Policies` alone, modified in place with no replacement and nothing
@@ -44,15 +45,16 @@ fn the_extractor_finds_the_baselines_two_linux_branches_and_no_windows_one() {
     );
 }
 
+/// `HostOs` defaults to `linux` and allows `linux` and `windows` (D94; pin P15).
 #[test]
-fn host_os_and_root_volume_default_to_what_agentbox_has() {
+fn host_os_defaults_to_linux() {
     let t = template();
     let host_os = parameter(&t, "HostOs");
     assert_eq!(member(&host_os, "Type").as_deref(), Some("String"));
     assert_eq!(
         member(&host_os, "Default").as_deref(),
         Some("linux"),
-        "HostOs MUST default to linux, which agentbox has"
+        "HostOs MUST default to linux"
     );
     let allowed = host_os.join("\n");
     assert!(
@@ -61,11 +63,30 @@ fn host_os_and_root_volume_default_to_what_agentbox_has() {
             && allowed.contains("windows"),
         "HostOs MUST allow linux and windows"
     );
-    let root = parameter(&t, "RootVolumeGiB");
+}
+
+/// A new host's root is 20 GiB (D132): the default a stack takes when its create passes no
+/// `RootVolumeGiB`, as every `linux/arm64` and `linux/amd64` create does. (plant ds01-default-8)
+#[test]
+fn root_volume_defaults_to_20() {
+    let root = parameter(&template(), "RootVolumeGiB");
     assert_eq!(
         member(&root, "Default").as_deref(),
+        Some("20"),
+        "RootVolumeGiB MUST default to 20 (D132)"
+    );
+}
+
+/// `RootVolumeGiB`'s minimum stays 8, the AMI's own (D132, pin P1): an update passes no value, so
+/// every grown host's stack keeps the 8 it was made with, and a minimum above it would refuse
+/// that stack's update. (plant ds02-min-20)
+#[test]
+fn root_volume_keeps_its_minimum_of_8() {
+    let root = parameter(&template(), "RootVolumeGiB");
+    assert_eq!(
+        member(&root, "MinValue").as_deref(),
         Some("8"),
-        "RootVolumeGiB MUST default to 8, which agentbox has"
+        "RootVolumeGiB's MinValue MUST stay 8 (D132)"
     );
 }
 
@@ -197,6 +218,8 @@ fn the_filter_that_keeps_the_baseline_lines_keeps_most_of_the_baseline() {
     );
 }
 
+/// Every kept line of the baseline is still there, in order, `RootVolumeGiB`'s `MinValue: 8` among
+/// them. (plant ds02-min-20)
 #[test]
 fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     // Every kept line of the baseline is still in the template, in the same order: the new
@@ -205,10 +228,12 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     // checks.
     let t = template();
     let mut now = t.lines();
-    // And for `HostName`'s default, which D128 removes (`host_name_has_no_default_and_its_block_is_the_one_the_pins_give`).
+    // And for `HostName`'s default, which D128 removes (`host_name_has_no_default_and_its_block_is_the_one_the_pins_give`),
+    // and `RootVolumeGiB`'s default of 8, which D132 makes 20 (`root_volume_defaults_to_20`).
     let removed = [
         "    Default: ami-0f53b75f24b254b9d",
         "    Default: agentbox",
+        "    Default: 8",
     ];
     let kept = kept_baseline_lines(&baseline());
     for line in removed {

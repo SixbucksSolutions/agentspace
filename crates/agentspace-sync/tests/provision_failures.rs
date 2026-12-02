@@ -460,6 +460,7 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
                 "start done",
                 "sync done",
                 "bootstrap done",
+                "resync done",
                 "record failed",
             ]),
         );

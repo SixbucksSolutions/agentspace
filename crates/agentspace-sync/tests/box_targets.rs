@@ -264,10 +264,11 @@ fn provision_for_the_boxs_project_runs_the_boxs_own_steps_and_keeps_its_record_r
         // Its log and lock are in hosts\swimcoach\, its record stays ready, and no sign-in line.
         let names = rig.own_log_names("swimcoach");
         rig.check(
-            names.len() == 8
+            names.len() == 9
                 && names[0] == "run begun"
-                && names[5] == "record done"
-                && names[7] == "run done",
+                && names[5] == "resync done"
+                && names[6] == "record done"
+                && names[8] == "run done",
             &format!("The box's run MUST log as any run does: {names:?}"),
         );
         let states = log.watched_calls("hosts.json");

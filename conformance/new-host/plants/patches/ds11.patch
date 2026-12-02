@@ -1,0 +1,10 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index c5794b7..9ed58f8 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -94,4 +94,4 @@ df -h /
+ # The bootstrap's last act (D132): the marker that it finished, which install.sh's swap step MUST
+ # find before it makes a swap file. Under set -e, a bootstrap that failed never reaches this line,
+ # so it leaves no marker.
+-sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped
++install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped

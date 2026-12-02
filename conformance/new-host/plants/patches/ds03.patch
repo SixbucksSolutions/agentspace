@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index bd8f284..c2a1ce7 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -270,7 +270,11 @@ pub(crate) fn host_stack_keyed(
+             }
+             Some(overrides)
+         }
+-        Existence::Update => instance_type.map(|t| vec![format!("InstanceType={t}")]),
++        Existence::Update => Some(
++            std::iter::once("RootVolumeGiB=20".to_string())
++                .chain(instance_type.map(|t| format!("InstanceType={t}")))
++                .collect(),
++        ),
+     };
+ 
+     // Step 4: the type's removal, then the deploy.
