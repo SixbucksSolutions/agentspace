@@ -23,14 +23,14 @@ rather than restating it:
   the lease's key, certificate and alias from creation to removal: [docs/state.md](state.md),
   [the lease state file](state.md#the-lease-state-file) and
   [a lease's credential](state.md#a-leases-credential).
-- **The operator**, which sets up the CA, starts and stops the box, and runs the ProxyCommand
+- **The operator**, which sets up the CA, starts and stops each host, and runs the ProxyCommand
   that today's driver hands back: [docs/operator.md](operator.md). From v0.07 (#0047) that
   includes `provision`, the run that makes a project's host, whose steps and records are
   [operator.md, provision](operator.md#provision)'s.
 - **The host registry, the project list and a host's folder**, which the EC2 driver reads and
   writes from v0.07: [state.md, The host registry](state.md#the-host-registry),
   [The project list](state.md#the-project-list) and [A host's folder](state.md#a-hosts-folder).
-  The alias of a lease on a host that is not the box is
+  The alias of a lease on a host is
   [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s.
 
 **Where this page is the owner:** the operations and their rules; the shape of a failure at the
@@ -1279,7 +1279,7 @@ sections that follow, means that the list approves the lease's platform for the 
   lease's platform** (pin P14.3, architect, 2026-11-20, for v0.07-T01; D91). A project that has a
   record on that platform is placed by it whatever the list holds, so a project list that is
   missing, unreadable or not valid never fails a lease of a project that has a host on the lease's
-  platform, the box's `linux/arm64` leases among them while its record is there (D43, D128). It is read for a lease on a platform
+  platform (D43, D128). It is read for a lease on a platform
   where the project has no host, even when the project has a host on another platform, so such a
   list fails that lease as below.
 - **A host registry that cannot be read, or does not validate against its schema, fails the
@@ -1767,7 +1767,7 @@ host that is not `ready`, by a later `create` or `get` of the project, and for a
 later `get` of a lease that is still `pending`. A caller that gives up releases the lease, and the
 host is kept (D25). **The driver never removes a host or its record**: from v0.12-T06 only a
 person's `agentspace-operator retire`, or the architect's with Terry's yes for that host, removes
-one, the box's included from v1.0-T04 (D104, D128; [operator.md, retire](operator.md#retire)).
+one (D104, D128; [operator.md, retire](operator.md#retire)).
 
 **A run that placed everything records its success, and the next start is then at once** (D77;
 architect, 2026-11-24, for v0.10-T01, pins P22 and P23):
@@ -2705,7 +2705,7 @@ path of agentspace's ProxyCommand program, which the CLI finds in the folder its
 runs from, then the alias's name, written out literally; a `.cmd` or `.bat` program is run through
 Windows' `cmd.exe` (D8). The line, byte for byte, is [state.md](state.md#the-alias-file)'s.
 [operator.md](operator.md#the-proxycommand) owns what the program does, including that it runs the
-operator's `up` for the alias and then tunnels SSH to the box. Its AWS calls, in order, are the
+operator's `up` for the alias and then tunnels SSH to the host. Its AWS calls, in order, are the
 ProxyCommand row of [operator.md](operator.md#calls-by-command), and the programs it starts are in
 [operator.md](operator.md#programs-it-starts). Place itself starts only `ssh-keygen`, and, in the
 prototype, Windows PowerShell 5.1 for `ca`, which is not behavior to copy
@@ -2724,7 +2724,7 @@ v1.0-T04 an alias no lease record has and any argument while the lease state fil
 or is not valid**
 ([operator.md, A lease that is not ready (#0229)](operator.md#a-lease-that-is-not-ready-0229);
 architect, 2026-11-25, for v0.11-T01, pins P21 and P22; D128). The alias line does not change for that. A lease alias for a host
-that is not the box checks the host's key under that host's own name
+checks the host's key under that host's own name
 ([state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)).
 
 **The default transport reads a host's instance ID when a connection is made, and place never
@@ -2778,8 +2778,7 @@ checkout are there.
   that project's host for the lease's platform (D91); until v0.07 every project's landed on the
   box. No lease was moved (D43), and none moves at v0.12's install, since every lease before it is
   `linux/arm64`'s.
-- **The box's leases keep v0.06's alias bytes**, and are checked under the key name `agentspace` in
-  the user's own `known_hosts` (D47); every other host's key is checked under
+- **Every host's key is checked under its own name** (D47, D128):
   `agentspace-host.<project>`, or from v0.12 `agentspace-host.<project>.<os>-<arch>` for a host off
   `linux/arm64` (D91, D95; architect, 2026-11-26, for v0.12-T01, pins P7 and P12), in agentspace's own known-hosts file
   ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)).
@@ -2797,8 +2796,7 @@ checkout are there.
   (D131). Before v0.09 both
   hosts were `m9g.xlarge`, sized by hand (D39); from v0.09 a lease's size resizes its project's host
   through a provisioning run, while no live `ready` lease holds it
-  ([A resizing run](#a-resizing-run)), the box included (D67). The box is not resized in v0.09's
-  live checks (D70). With no `hosts.json`, no record is read, and none is implied (D128;
+  ([A resizing run](#a-resizing-run)) (D67). With no `hosts.json`, no record is read, and none is implied (D128;
   [Where it places a lease](#where-it-places-a-lease)). From v0.12 a host off
   `linux/arm64` takes its type from its own platform's column, the `m8a` ladder (D94), and a new
   one's default type is `m8a.xlarge`, its column's `m` (architect, 2026-11-26, for v0.12-T01, pin
