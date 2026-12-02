@@ -6245,6 +6245,52 @@ keywords; the capitals are load-bearing.
   runner leaves a grandchild) and #0325 (a resync's swap warning leaves no trace).
 - **The milestone's `cap_hours` is 7.5 until layout**, three stories under 3 hours each less a
   margin, and is replaced by the layout's sum of turn lengths.
+- **Changed by D134:** the layout gives one turn of 3 hours, so the milestone's cap is 3.
+
+### D134. v1.1's layout: one turn on the laptop, three stories side by side, with their rulings
+
+**Decided, Terry, 2026-12-02: "Lay out v1.1"**, the stories and rulings being the architect's. The
+plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json). RFC 2119 keywords; the
+capitals are load-bearing.
+- **One turn, T01, 3 hours, on the laptop with no lease:** #0283 E1.1-T01-S01, #0324
+  E1.1-T01-S02 and #0326 E1.1-T01-S03 share no file, so they run side by side. Peak 5 agents with
+  the dev lead. The laptop, because the keeper's crates and conformance lane run on Windows, the
+  reporter reads the laptop's swimcoach and state, and #0283's live checks need the laptop's AWS.
+- **The size, on Terry's word to assess it after layout:** no lease is asked for T01. The
+  architect's resident lease stays `xs` (D131), since it reviews and builds no workspace; a resize
+  would also stop and start the host its own session runs on. A turn moved to a host asks its own
+  plan's size through the lease, as AGENTS.md says.
+- **#0283's pins** (E1.1-T01-S01):
+  - **P1:** `AmazonSSMManagedInstanceCore` leaves the template. An inline policy names only
+    `ssm:UpdateInstanceInformation`, the four `ssmmessages` channel calls and the six `ec2messages`
+    calls, with no wildcard action and no Parameter Store read. D120's CloudWatch policy stays.
+  - **P2:** IMDSv2 required, with a hop limit of 1.
+  - **P3:** the implementer's pin note first: the statements cited to AWS's minimum for Session
+    Manager and Run Command, CloudFormation's update behavior for each property, and anything on a
+    host the policy would refuse.
+  - **P4:** an update passes the template only, and still never `RootVolumeGiB` (D132).
+  - **The install updates each running host's stack only after a change set shows no replacement
+    of the instance.**
+- **#0324's ruling** (E1.1-T01-S02): keeper.md stands, so a record read whole and not valid is
+  removed.
+  - **R1:** the read tells missing, not valid and not readable apart.
+  - **R2:** a not-valid record is removed, and the pass goes on as with no holder.
+  - **R3:** a record that could not be read MUST NOT be removed, since it may be a valid record held
+    open for a moment.
+  - **R4:** a failed removal is left for the next pass, with no log line and no change to the
+    pass's outcome.
+- **#0326's pins** (E1.1-T01-S03):
+  - **P5:** the state records the start beside the total, and a changed start restarts the total
+    at 0.
+  - **P6:** an entry with no recorded start keeps its total and records the start, so the install
+    changes nothing on Terry's phone.
+  - **P7:** starts are compared as text, read with `-DateKind String`.
+  - **P8:** cases run under a throwaway home.
+  - **AGENTS.md's new-name rule for a restarted turn ends at its install**, by the architect.
+- **The account ID stays visible to any process on a host with the role** (#0283's card asks that
+  it be accepted or the design changed). The architect recommends accepting it: it grants nothing
+  alone, and AGENTS.md's rule keeps it out of the repository, not off the account's own hosts. This
+  is Q24, Terry's call.
 
 ## Keys
 
@@ -6336,3 +6382,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q21** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~May the project list approve `agentspace` for `linux/amd64` and `windows/amd64` (D91), so v0.12's live checks make agentspace's two new hosts, kept after v0.12 as D25 keeps a host? No other project gets a new platform~~ Yes: `agentspace` is approved for `linux/amd64` and `windows/amd64`, written into the project list at v0.12's install, when its programs read platforms (D91). | Closed, D91 |
 | **Q22** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~Does he accept Windows licensing as Amazon's license-included images bill it, $0.046 per vCPU-hour on top of the instance (about $0.18 an hour at `m`, so a Windows host costs about 1.8 times an amd64 Linux one), bounded by the same guard as every host (D56, D57)? Its worst case is D58's backstop: a Windows host whose idle check has died, idle with the laptop away, runs up to 24 hours, about $10 at `m` against about $5 for Linux. **No AWS account setting is needed**: the images need no subscription, the vCPU quota is 1,920, and the Session Manager settings stay as Q15 left them~~ Yes: license-included Windows at $0.046 per vCPU-hour, under the same guard; no AWS account setting is changed. | Closed, D95 to D97 |
 | **Q23** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~On a Windows host, are his sign-ins kept as files in `agent`'s profile, readable by `agent` and Administrators alone: Claude Code's own credentials file, and gh's token in its config file, because a key-based logon cannot use the Windows Credential Manager (D95)? That is the posture every Linux host has today (D52), signed in once per host by hand; automating sign-ins stays after 1.0 (Q2, #0009). The spike confirms what a key-based logon can keep before the Windows track is laid out~~ Yes: sign-ins kept as files in `agent`'s profile, readable by `agent` and Administrators alone, subject to the spike (D100). Clarified by the architect the same day, for v0.12-T02, pin P13: "readable by agent and Administrators alone" also allows SYSTEM, which a Windows profile's access rules hold by default and which an Administrator can act as anyway, as root can read ubuntu's files on Linux; README's check accepts those three and no other. | Closed, D95, D100 |
+| **Q24** | **Open (architect, 2026-12-02, D134).** Does Terry accept that the account ID stays visible to any process on a host, through its narrowed role (#0283)? The architect recommends yes: an account ID grants nothing alone, and every other read the role allowed is gone. | Open, D134 |

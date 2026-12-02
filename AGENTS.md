@@ -24,8 +24,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   out until Terry says so.
 - **v1.1 is hardening after 1.0** (D133): Terry, 2026-12-02, had the architect triage the
   Backlog and put its top three under a new epic, #0329, in In Progress on his word. Its stories,
-  #0283, #0324 and #0326, wait in Ready For Work, and their turns MUST NOT be laid out until Terry
-  says so.
+  #0283, #0324 and #0326, wait in Ready For Work. **Laid out on Terry's word** (2026-12-02, D134)
+  as one turn, T01, 3 hours on the laptop, the three side by side, with no lease asked; its plan is
+  [docs/plans/v1.1.json](docs/plans/v1.1.json).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

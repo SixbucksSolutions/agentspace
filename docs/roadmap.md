@@ -118,14 +118,15 @@ when Terry says so (D14).
 ## v1.1: hardening after 1.0
 
 **Terry, 2026-12-02: the architect triaged the Backlog, and v1.1 (#0329) takes its top three**
-(D133). The epic is in In Progress on his word; its stories wait in Ready For Work, and their turns
-MUST NOT be laid out until he says so.
+(D133). The epic is in In Progress on his word, and its stories wait in Ready For Work. **Laid out
+as one turn, T01, 3 hours on the laptop, the three side by side** (D134; Terry, 2026-12-02: "Lay out
+v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 
 | Card | What |
 |---|---|
-| #0283 | A host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (D119, deferred to after 1.0, now here) |
-| #0324 | A holder record that fails keeper.md's item 1 is removed, as keeper.md says, or keeper.md changed to say it is left, by the architect's ruling first |
-| #0326 | The reporter starts a milestone's active hours at 0 when its start changes, so a restarted turn needs no new name |
+| #0283 | E1.1-T01-S01: a host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (D119, deferred to after 1.0, now here) |
+| #0324 | E1.1-T01-S02: a holder record that fails keeper.md's item 1 is removed, as keeper.md says, or keeper.md changed to say it is left, by the architect's ruling first |
+| #0326 | E1.1-T01-S03: the reporter starts a milestone's active hours at 0 when its start changes, so a restarted turn needs no new name |
 
 **Done when:** all three are merged and installed, each to its own card's "Done when".
 
