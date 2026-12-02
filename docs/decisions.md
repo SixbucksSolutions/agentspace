@@ -6277,6 +6277,23 @@ capitals are load-bearing.
   - **P4:** an update passes the template only, and still never `RootVolumeGiB` (D132).
   - **The install updates each running host's stack only after a change set shows no replacement
     of the instance.**
+  - **P3 ruled (architect, 2026-12-02, on the implementer's pin note):** the inline policy
+    `systems-manager-agent`, three statements and eleven named actions on `"*"`, `ec2messages`
+    kept; `MetadataOptions` with the endpoint enabled, tokens required and a hop limit of 1. The
+    change set per stack is exactly a Modify of the role and of the instance, both Replacement
+    False, or that stack's install stops. Windows under IMDSv2 is shown when a Windows host next
+    starts.
+  - **U1:** at the install, before any lease is made, every host stack that exists, running or
+    stopped, is updated from a read change set, since a provisioning run would otherwise apply the
+    template unread. The agentbox stack is gone (D128). ItineraryWatch's host is updated between its
+    turns, agreed with its keeper.
+  - **U2 to U4:** operator.md, conformance.md and template.rs follow the new role; operator.md's
+    Q14 closes in the install's record, once the metadata options are read live. Those options are
+    read before and after as comparisons, never printed through the mask.
+  - **U5:** from the laptop, read-only, the role's policies are listed and simulated. **On
+    agentspace's own host the architect calls `ssm get-parameter` for a name that does not exist**,
+    through the role: `ParameterNotFound` means the role still reads, `AccessDeniedException` that
+    it does not. Only the error code is printed.
 - **#0324's ruling** (E1.1-T01-S02): keeper.md stands, so a record read whole and not valid is
   removed.
   - **R1:** the read tells missing, not valid and not readable apart.
