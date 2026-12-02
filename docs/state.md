@@ -3506,8 +3506,8 @@ strict, as a writer MUST write it.
 
   - **A reader takes an explicit `"platform":"linux/arm64"` as equal to an absent one** (pin P16).
   - **A record whose platform, `linux/arm64` when it is absent, is not the platform of the host its
-    file is named for is not a record**: a reader MUST treat it as no record, as for a record whose
-    members do not have their forms (below), and keeper.md says the same. `board-holder.json` and
+    file is named for is not valid**: a reader MUST treat it as a record whose members do not have
+    their forms (below), and keeper.md says the same. `board-holder.json` and
     `board-holder.<project>.json` are `linux/arm64`'s, and `board-holder.<project>.<os>-<arch>.json`
     is that platform's. A holder record is one object per file, so the host registry's rule for two
     records with one key has no counterpart here.
@@ -3517,12 +3517,25 @@ strict, as a writer MUST write it.
     ([A host's platform and names](#a-hosts-platform-and-names)).
 
 - **Written by:** a keeper pass that started a holder. **Read by:** every keeper pass. **Removed
-  by:** a keeper pass, when the holder it names is stopped, gone or not to be trusted; when, is
-  keeper.md's.
-- **A reader MUST treat a record that cannot be read or parsed, or whose members do not have these
-  forms, as no record.** Like the prototype, it MAY accept a `lease_id` that is any 8-4-4-4-12 hex
-  UUID in any case. Its `alias` MUST match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z`, and a record
-  whose alias does not is no record (architect, 2026-11-19, for v0.06, gap FB-23). A reader MUST
+  by:** a keeper pass, when the holder it names is stopped, gone or not to be trusted, or when the
+  record is not valid; never when it could not be read. When, is keeper.md's.
+- **A reader MUST tell three answers apart** (D134, R1; keeper.md, Trusting the record, item 1):
+  - **Missing**: the file is not found.
+  - **Not valid**: the file was read whole, and it cannot be parsed, or a member is missing or not
+    of its type or form, its alias is not of the form below, its PID is out of range, or its
+    platform is not its file's (above). **A keeper pass MUST remove such a record** in that host's
+    turn, and the turn goes on as with no holder (R2). It names no process, so none is opened or
+    stopped. A removal that fails MUST NOT be tried again in the pass, and MUST change neither
+    the turn's line nor the pass's outcome or exit; the next pass tries again, and the removal has
+    no log line of its own (R4).
+  - **Not readable**: the file could not be read, by an I/O error other than not found, such as a
+    sharing violation. **A keeper pass MUST NOT remove such a record**, since it may be a valid
+    record held open for a moment: the turn goes on as with no holder, and the next pass reads it
+    again (R3).
+
+  Like the prototype, a reader MAY accept a `lease_id` that is any 8-4-4-4-12 hex UUID in any
+  case. Its `alias` MUST match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z`, and a record whose alias
+  does not is not valid (architect, 2026-11-19, for v0.06, gap FB-23). A reader MUST
   NOT require the line ending a writer puts after the document, and accepts whitespace JSON
   allows (architect, 2026-11-19, for E0.06-T01-S07). It also accepts a UTF-8 byte order mark and a
   member the schema does not name, which it ignores; it keeps `lease_id` as stored, and the keeper

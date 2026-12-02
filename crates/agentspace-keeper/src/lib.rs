@@ -21,7 +21,8 @@
 //! - [`run_pass`]: one pass, given a [`PassContext`] and the [`Deps`]; it returns a
 //!   [`PassReport`], whose [`Action`] a keeper (`-Watch`) tracks by.
 //! - [`Records`]: the holder record's file, read, written and removed; [`FileRecords`] is the
-//!   real one.
+//!   real one. A read gives a [`RecordRead`], which tells a missing record, a valid one, one read
+//!   whole and not valid, and one that could not be read apart (D134, R1).
 //! - [`Deps`]: the pinned traits and [`Records`], as one pass uses them, and the keeper's
 //!   [`GuardStarter`].
 //! - [`IdleRunner`]: the keeper's seam for the idle backstop's programs, the operator, the lease
@@ -73,11 +74,14 @@ pub use records::FileRecords;
 /// (D91, D101). Their defaults give that host's real file in the state folder, so a host's record
 /// is a file a test can see in its throwaway state folder.
 pub trait Records {
-    /// A host's record, or `None` when there is none. A record that cannot be read or parsed, or
-    /// whose members do not have their forms, MUST be read as `None` (state.md, The holder
-    /// record), and so MUST one whose platform, `linux/arm64` when it holds none, is not `host`'s
-    /// (keeper.md, Trusting the record, item 1).
-    fn read_host(&self, state_dir: &Path, host: &HostKey) -> Option<HolderRecord> {
+    /// A host's record, as one of the four answers of [`RecordRead`] (keeper.md, Trusting the
+    /// record, item 1; state.md, The holder record; D134, R1). A file that is missing MUST be
+    /// [`RecordRead::Missing`]. A file read whole MUST be [`RecordRead::NotValid`] when it cannot be
+    /// parsed, a member is missing or not of its type or form, its alias is not of the reader's
+    /// form, its PID is out of range, or its platform, `linux/arm64` when it holds none, is not
+    /// `host`'s; otherwise it is [`RecordRead::Valid`]. A file that could not be read, by any I/O
+    /// error other than not found, MUST be [`RecordRead::Unreadable`].
+    fn read_host(&self, state_dir: &Path, host: &HostKey) -> RecordRead {
         records::read_file(state_dir, host)
     }
     /// Writes a host's record, replacing any other atomically, with `platform` only for a host
@@ -94,6 +98,44 @@ pub trait Records {
     /// Removes a host's record. A record that is already gone MUST be `Ok`.
     fn remove_host(&self, state_dir: &Path, host: &HostKey) -> Result<(), String> {
         records::remove_file(state_dir, host)
+    }
+}
+
+/// What a read of a host's holder record found (keeper.md, Trusting the record, item 1; state.md,
+/// The holder record; D134, R1). A pass acts on each differently: a valid record goes on to items
+/// 2 to 4; a record read whole and not valid is removed, and the turn goes on as with no holder
+/// (R2); a record that could not be read is never removed, and the turn goes on as with no holder
+/// (R3); a missing record is no holder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordRead {
+    /// There is no record: its file is missing.
+    Missing,
+    /// The record was read whole and is valid.
+    Valid(HolderRecord),
+    /// The record was read whole and is not valid (item 1). It names no process.
+    NotValid,
+    /// The record could not be read, by an I/O error other than not found, such as a sharing
+    /// violation: it may be a valid record held open for a moment. The text is the error.
+    Unreadable(String),
+}
+
+impl RecordRead {
+    /// The record, when it was read whole and is valid; `None` for every other answer.
+    pub fn valid(self) -> Option<HolderRecord> {
+        match self {
+            RecordRead::Valid(r) => Some(r),
+            _ => None,
+        }
+    }
+}
+
+/// A fake's record kept in memory: a record is valid, and none is missing.
+impl From<Option<HolderRecord>> for RecordRead {
+    fn from(record: Option<HolderRecord>) -> RecordRead {
+        match record {
+            Some(r) => RecordRead::Valid(r),
+            None => RecordRead::Missing,
+        }
     }
 }
 

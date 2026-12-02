@@ -267,8 +267,8 @@ impl Locks for World {
 }
 
 impl Records for World {
-    fn read_host(&self, _: &Path, _: &agentspace_hosts::HostKey) -> Option<HolderRecord> {
-        None
+    fn read_host(&self, _: &Path, _: &agentspace_hosts::HostKey) -> crate::RecordRead {
+        crate::RecordRead::Missing
     }
     fn write_host(
         &self,

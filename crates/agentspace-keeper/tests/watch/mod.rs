@@ -721,12 +721,12 @@ impl agentspace_keeper::Records for Store {
         &self,
         state_dir: &Path,
         host: &agentspace_hosts::HostKey,
-    ) -> Option<HolderRecord> {
+    ) -> agentspace_keeper::RecordRead {
         if *host != common::swim_key() {
             return agentspace_keeper::FileRecords::new().read_host(state_dir, host);
         }
         self.0.note("store:read");
-        self.0.record.borrow().clone()
+        self.0.record.borrow().clone().into()
     }
     fn write_host(
         &self,
