@@ -19,7 +19,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.0 is done:** Terry approved it on 2026-12-02 ("1.0 is approved"), and #0053 and its 15
   stories are in Completed. Its five turns ran T01 to T05 under D122 to D132; every story is merged
   and installed, the last being #0308 (68f24ab) at 11:59am Eastern that day. The run records are
-  [docs/runs/v1.0-t02.md](docs/runs/v1.0-t02.md) to [docs/runs/v1.0-t05.md](docs/runs/v1.0-t05.md),
+  [docs/runs/v1.0-t01.md](docs/runs/v1.0-t01.md) to [docs/runs/v1.0-t05.md](docs/runs/v1.0-t05.md),
   and what it left is in Backlog (#0316, #0318 to #0328). What comes after v1.0 MUST NOT be laid
   out until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
