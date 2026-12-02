@@ -13,8 +13,16 @@
 //! - **One change to that rule, D120's and not D44's** (D121, Q6): the role's one inline statement
 //!   for the CloudWatch agent (E1.0-T00-S03, #0287). The first `deploy` of each stack after that
 //!   install changes the role's `Policies` alone, modified in place with no replacement and nothing
-//!   else; every later `deploy` is empty again. The statement MUST be exactly the one D120 gives,
-//!   and `role_holds_one_statement_putmetricdata_on_cwagent_alone` holds it so.
+//!   else; every later `deploy` is empty again. The statement MUST be exactly the one D120 gives.
+//! - **Two more changes, D134's** (E1.1-T01-S01, #0283), each applied in place with no replacement:
+//!   - **The role has no managed policy.** `ManagedPolicyArns` is gone, and a second inline policy,
+//!     `systems-manager-agent`, holds three statements and eleven named actions, every `Resource`
+//!     `"*"`: `ssm:UpdateInstanceInformation`, four `ssmmessages:` channel calls and six
+//!     `ec2messages:` calls, with no wildcard `Action` and no `ssm:Get*`. D120's policy stays byte
+//!     for byte. `role_holds_the_two_inline_policies_and_no_managed_policy` holds it so.
+//!   - **The instance requires IMDSv2.** Its `MetadataOptions` hold `HttpEndpoint: enabled`,
+//!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and no other member, which
+//!     `instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1` holds so.
 //! - **The Windows `UserData` branch is chosen by `HostOs`.**
 //! - **The two Linux branches are byte for byte what they were** at `5d88698`, the commit that
 //!   started v0.12-T03, whose template is `fixtures/template-5d88698.yaml`.
@@ -234,10 +242,14 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     // and `RootVolumeGiB`'s default of 8, which D132 makes 20 (`root_volume_defaults_to_20`).
     let old_host_name = member(&parameter(&baseline(), "HostName"), "Default")
         .expect("The baseline's HostName had a default");
+    // And for the role's `ManagedPolicyArns` and its one entry, which D134 removes
+    // (`role_holds_the_two_inline_policies_and_no_managed_policy`).
     let removed = [
         "    Default: ami-0f53b75f24b254b9d".to_string(),
         format!("    Default: {old_host_name}"),
         "    Default: 8".to_string(),
+        "      ManagedPolicyArns:".to_string(),
+        "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore".to_string(),
     ];
     let kept = kept_baseline_lines(&baseline());
     for line in &removed {
@@ -378,8 +390,9 @@ fn property(resource: &[String], name: &str) -> Option<Vec<String>> {
     )
 }
 
-/// The `Policies` property D120 gives the role (C-ROLE, D121): one policy, one statement, Allow
-/// `cloudwatch:PutMetricData` on `*` while `cloudwatch:namespace` is `CWAgent`, and nothing more.
+/// The `Policies` property the role holds (C-ROLE, D121; D134): D120's `cloudwatch-agent-metrics`
+/// byte for byte, then `systems-manager-agent`, three statements and eleven named actions, every
+/// `Resource` `"*"`, and nothing more.
 const ROLE_POLICIES: &str = "      Policies:
         - PolicyName: cloudwatch-agent-metrics
           PolicyDocument:
@@ -390,10 +403,33 @@ const ROLE_POLICIES: &str = "      Policies:
                 Resource: \"*\"
                 Condition:
                   StringEquals:
-                    cloudwatch:namespace: CWAgent";
+                    cloudwatch:namespace: CWAgent
+        - PolicyName: systems-manager-agent
+          PolicyDocument:
+            Version: \"2012-10-17\"
+            Statement:
+              - Effect: Allow
+                Action: ssm:UpdateInstanceInformation
+                Resource: \"*\"
+              - Effect: Allow
+                Action:
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: \"*\"
+              - Effect: Allow
+                Action:
+                  - ec2messages:AcknowledgeMessage
+                  - ec2messages:DeleteMessage
+                  - ec2messages:FailMessage
+                  - ec2messages:GetEndpoint
+                  - ec2messages:GetMessages
+                  - ec2messages:SendReply
+                Resource: \"*\"";
 
-/// The role's check: its `Policies` exactly `ROLE_POLICIES`, once, its managed policies
-/// `AmazonSSMManagedInstanceCore` alone, and its properties these four and no other.
+/// The role's check: its `Policies` exactly `ROLE_POLICIES`, once, no managed policy, and its
+/// properties these three and no other.
 fn check_role(t: &str) -> Result<(), String> {
     let role = resource(t, "Role");
     let keys: Vec<&str> = role
@@ -401,12 +437,7 @@ fn check_role(t: &str) -> Result<(), String> {
         .filter(|l| indent(l) == 6 && !l.trim().is_empty() && !l.trim_start().starts_with('-'))
         .map(|l| l.trim())
         .collect();
-    let want_keys = [
-        "AssumeRolePolicyDocument:",
-        "ManagedPolicyArns:",
-        "Policies:",
-        "Tags:",
-    ];
+    let want_keys = ["AssumeRolePolicyDocument:", "Policies:", "Tags:"];
     if keys != want_keys {
         return Err(format!(
             "The role's properties are {keys:?}, not {want_keys:?}"
@@ -416,22 +447,12 @@ fn check_role(t: &str) -> Result<(), String> {
     let want: Vec<String> = ROLE_POLICIES.lines().map(str::to_string).collect();
     if policies != want {
         return Err(format!(
-            "The role's Policies MUST be exactly D120's one statement: {policies:#?}"
+            "The role's Policies MUST be exactly the two of D134: {policies:#?}"
         ));
     }
-    let managed =
-        property(&role, "ManagedPolicyArns").ok_or("The role has no ManagedPolicyArns")?;
-    let want_managed = [
-        "      ManagedPolicyArns:",
-        "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
-    ];
-    if managed != want_managed {
-        return Err(format!(
-            "The role's ManagedPolicyArns MUST be AmazonSSMManagedInstanceCore alone: {managed:#?}"
-        ));
-    }
+    // No managed policy: the key's absence is the check, which `want_keys` made above.
     // Outside its trust policy, whose own statement lets EC2 assume it, the role holds the words
-    // of a policy statement only as often as D120's statement does.
+    // of a policy statement only as often as the two policies do.
     let assume = property(&role, "AssumeRolePolicyDocument").unwrap_or_default();
     let text = role
         .iter()
@@ -450,16 +471,16 @@ fn check_role(t: &str) -> Result<(), String> {
         let want_n = ROLE_POLICIES.matches(word).count();
         if n != want_n {
             return Err(format!(
-                "The role holds {word} {n} times where D120's statement holds it {want_n}"
+                "The role holds {word} {n} times where the two policies hold it {want_n}"
             ));
         }
     }
     Ok(())
 }
 
-/// Plants R-COND, R-WIDE, R-NS and R-MORE.
+/// The role's plants are in `the_role_check_refuses_each_planted_fault_of_the_statement`.
 #[test]
-fn role_holds_one_statement_putmetricdata_on_cwagent_alone() {
+fn role_holds_the_two_inline_policies_and_no_managed_policy() {
     assert_eq!(check_role(&template()), Ok(()));
 }
 
@@ -508,7 +529,8 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
         ),
         (
             "the resource narrowed to a made-up ARN",
-            t.replace("Resource: \"*\"", "Resource: arn:aws:cloudwatch:::x"),
+            // The first `Resource: "*"`, D120's, alone: one fault per plant.
+            t.replacen("Resource: \"*\"", "Resource: arn:aws:cloudwatch:::x", 1),
         ),
         (
             "a second action",
@@ -525,18 +547,178 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
             ),
         ),
         (
-            "a second managed policy",
+            "a managed policy put back",
             t.replace(
-                "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore\n",
-                "        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore\n        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy\n",
+                "      Policies:\n",
+                "      ManagedPolicyArns:\n        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore\n      Policies:\n",
+            ),
+        ),
+        (
+            "ssm:* as an action",
+            t.replace(
+                "Action: ssm:UpdateInstanceInformation",
+                "Action: \"ssm:*\"",
+            ),
+        ),
+        (
+            "ssmmessages:* as an action",
+            t.replace(
+                "                  - ssmmessages:CreateControlChannel\n",
+                "                  - \"ssmmessages:*\"\n",
+            ),
+        ),
+        (
+            "ssm:GetParameter added",
+            t.replace(
+                "Action: ssm:UpdateInstanceInformation",
+                "Action: [ssm:UpdateInstanceInformation, ssm:GetParameter]",
+            ),
+        ),
+        (
+            "an action dropped",
+            t.replace("                  - ec2messages:SendReply\n", ""),
+        ),
+        (
+            "a systems-manager resource narrowed",
+            t.replace(
+                "                  - ec2messages:SendReply\n                Resource: \"*\"",
+                "                  - ec2messages:SendReply\n                Resource: arn:aws:ec2:::x",
             ),
         ),
     ];
     for (what, planted) in plants {
-        assert_ne!(planted, t, "The plant {what} MUST change the template");
+        // Not `assert_ne!`, which would print the whole template, `MetadataOptions` included.
+        assert!(planted != t, "The plant {what} MUST change the template");
         assert!(
             check_role(&planted).is_err(),
             "The role check MUST refuse {what}"
+        );
+    }
+}
+
+/// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, once, in
+/// its `Properties`, after `InstanceInitiatedShutdownBehavior` and before `BlockDeviceMappings`.
+/// A failure names what is wrong and never prints the block, since the live
+/// masks turn a `HttpTokens` line into a secret.
+fn check_instance(t: &str) -> Result<(), String> {
+    let instance = resource(t, "Instance");
+    let at = instance
+        .iter()
+        .filter(|l| l.trim() == "MetadataOptions:")
+        .count();
+    if at != 1 {
+        return Err(format!(
+            "The instance holds MetadataOptions {at} times, not once"
+        ));
+    }
+    let options =
+        property(&instance, "MetadataOptions").ok_or("The instance has no MetadataOptions")?;
+    let want = [
+        "      MetadataOptions:",
+        "        HttpEndpoint: enabled",
+        "        HttpTokens: required",
+        "        HttpPutResponseHopLimit: 1",
+    ];
+    if options.len() != want.len() {
+        return Err(format!(
+            "MetadataOptions has {} lines where it MUST have {}",
+            options.len(),
+            want.len()
+        ));
+    }
+    for (got, want) in options.iter().zip(want) {
+        if got != want {
+            // The member's name alone: a live mask turns a `HttpTokens` value into a secret.
+            let name = want.trim().split(':').next().unwrap_or_default();
+            return Err(format!(
+                "MetadataOptions' {name} line is not the one required"
+            ));
+        }
+    }
+    // Its place: right after `InstanceInitiatedShutdownBehavior`, right before
+    // `BlockDeviceMappings` (operator.md, The stack).
+    let at = instance
+        .iter()
+        .position(|l| l == "      MetadataOptions:")
+        .ok_or("The instance has no MetadataOptions")?;
+    let before = at.checked_sub(1).map(|i| instance[i].as_str());
+    let after = instance.get(at + want.len()).map(String::as_str);
+    if before != Some("      InstanceInitiatedShutdownBehavior: stop")
+        || after != Some("      BlockDeviceMappings:")
+    {
+        return Err(
+            "MetadataOptions MUST come right after InstanceInitiatedShutdownBehavior and right before BlockDeviceMappings"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1() {
+    assert_eq!(check_instance(&template()), Ok(()));
+}
+
+#[test]
+fn the_instance_check_finds_the_baselines_instance_without_the_options() {
+    // Proof of the checker on the template before the story: it finds the instance and fails for
+    // the missing options alone.
+    let b = baseline();
+    assert!(
+        !resource(&b, "Instance").is_empty(),
+        "The extractor finds the baseline's instance"
+    );
+    let err = check_instance(&b).unwrap_err();
+    assert!(
+        err.starts_with("The instance holds MetadataOptions 0 times"),
+        "{err}"
+    );
+}
+
+#[test]
+fn the_instance_check_refuses_each_planted_fault_of_the_options() {
+    let t = template();
+    let plants = [
+        (
+            "HttpTokens optional",
+            t.replace("HttpTokens: required", "HttpTokens: optional"),
+        ),
+        (
+            "a hop limit of 2",
+            t.replace("HttpPutResponseHopLimit: 1", "HttpPutResponseHopLimit: 2"),
+        ),
+        (
+            "HttpEndpoint disabled",
+            t.replace("HttpEndpoint: enabled", "HttpEndpoint: disabled"),
+        ),
+        (
+            "the block removed",
+            t.replace(
+                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
+                "",
+            ),
+        ),
+        (
+            "a fourth member",
+            t.replace(
+                "        HttpPutResponseHopLimit: 1\n",
+                "        HttpPutResponseHopLimit: 1\n        HttpProtocolIpv6: enabled\n",
+            ),
+        ),
+        (
+            "the block moved",
+            t.replace(
+                "      InstanceInitiatedShutdownBehavior: stop\n      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n",
+                "      MetadataOptions:\n        HttpEndpoint: enabled\n        HttpTokens: required\n        HttpPutResponseHopLimit: 1\n      InstanceInitiatedShutdownBehavior: stop\n",
+            ),
+        ),
+    ];
+    for (what, planted) in plants {
+        // Not `assert_ne!`, which would print the whole template, `MetadataOptions` included.
+        assert!(planted != t, "The plant {what} MUST change the template");
+        assert!(
+            check_instance(&planted).is_err(),
+            "The instance check MUST refuse {what}"
         );
     }
 }
