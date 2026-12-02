@@ -3870,7 +3870,8 @@ The plants, with the line each breaks and the cases that pass through it:
   story removes the legacy code and these with it:
   - Crates this story changed: the hosts crate's legacy cases, the ssh-proxy's `registry()`, the
     keeper's `Harness` and `Bin`, and the operator rig's `Rig::new`.
-  - Crate tests this story left untouched: the sync crate's `tests/box_targets.rs`, `tests/deploy.rs`,
+  - Crate tests this story left untouched: the sync crate's `tests/box_targets.rs`, which
+    E1.0-T05-S01 deleted, `tests/deploy.rs`,
     `tests/host_deploy_sized.rs`, `tests/host_sync_all.rs`, `tests/patch_wait_hosts.rs`,
     `tests/platform_sync.rs`, `tests/provision_resize.rs`, `tests/provision_success.rs`,
     `tests/platformcalls/mod.rs`'s `BOX_RECORD` and `tests/common/hosts.rs`'s box writer; the

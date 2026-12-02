@@ -13,12 +13,12 @@
 //!   commands for a host named by its [`HostKey`] (D91, D101; the dev lead's pin P2 for
 //!   E0.12-T03-S03), on every supported platform, each step a platform supplies taken from the
 //!   platform seam through `agentspace_platforms::for_platform` (operator.md, The platform seam).
-//!   A `linux/arm64` key is today's command for `Target::Host(<project>)`, byte for byte; whether
-//!   the host is the box is its record's to say, never the key's (D128). Each has a hidden `<name>_using` twin over `Seams`.
+//!   A `linux/arm64` key is today's command for `Target::Host(<project>)`, byte for byte,
+//!   swimcoach's included (D128). Each has a hidden `<name>_using` twin over `Seams`.
 //!   The functions that take a [`Target`] or a project keep their signatures, and mean
 //!   `linux/arm64`.
-//! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams` (until v1.0-T04
-//!   also `sync_using` and `deploy_using` for the box, removed by D128), and `Seams::real_except_go`, which
+//! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams`, and
+//!   `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
 //!   folder of the test's: hidden from the docs, for tests alone, since `go`, the localswim
 //!   checkout, the clock, the CA check and the push have no variable in the test seam
@@ -26,8 +26,8 @@
 //!
 //! # Rules
 //!
-//! - **`sync`'s order decides what reaches the box, and MUST be operator.md's steps 1 to 8**: the
-//!   CA check before the box is touched, the start-and-wait, then the nine calls of its table in
+//! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
+//!   CA check before the host is touched, the start-and-wait, then the nine calls of its table in
 //!   that order, each with its step's message, the first failure ending the command with nothing
 //!   after it run. **Between rows 4 and 5 it waits for the host's patch run** (`patch_wait.rs`;
 //!   The patch wait): `patched` goes on, `failed` warns and goes on, and the 30-minute deadline
@@ -41,16 +41,15 @@
 //! - **Every program this crate starts gets its environment through `agentspace-run`'s
 //!   `prepare_child_env`**: the AWS CLI, ssh and scp through the pinned [`Aws`] and [`Remote`],
 //!   `go` through this crate's build, and the push's ssh through `agentspace-push`.
-//! - **`sync` and `bootstrap` reach a host that is not the box over its own alias**,
+//! - **`sync` and `bootstrap` reach a host over its own alias**,
 //!   `agentspace-host.<host name>`, written with the operator's key and a fresh one-hour
-//!   certificate whose principal is the platform's login user (`host.rs`), and reach the box over
-//!   `agentspace`, as in v0.06. **`sync_all`** is `sync -All`
-//!   (`syncing.rs`). Each command writes what it sends into a folder of its own under the
-//!   operator's, removed as the command ends (`folder.rs`).
+//!   certificate whose principal is the platform's login user (`host.rs`). **`sync_all`** is
+//!   `sync -All` (`syncing.rs`). Each command writes what it sends into a folder of its own under
+//!   the operator's, removed as the command ends (`folder.rs`).
 //! - **Every `deploy` that is not a provisioning run's own deploy step MUST take its host's
 //!   `provision.lock` without waiting and hold it for its whole life, `sync` included, and MUST
-//!   refuse before any AWS call while another holds it** (D67's change note; pin P34). It is the
-//!   box's `hosts\swimcoach\provision.lock` for the box. A run's deploy step takes nothing more.
+//!   refuse before any AWS call while another holds it** (D67's change note; pin P34). A run's
+//!   deploy step takes nothing more.
 //! - **The library reads no environment variable but `PATH`, only to find `go`,
 //!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`provision`] alone,
 //!   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` for its last
@@ -113,7 +112,7 @@ pub struct Seams<'a> {
     /// The localswim checkout, `C:\Projects\localswim`.
     pub localswim_checkout: PathBuf,
     /// `sync`'s step 8: the forced push over a host's alias, for an instance ID, an alias and the
-    /// host's project (`None` for the box, whose stamp is v0.06's).
+    /// host's project.
     pub push: &'a PushFn<'a>,
     /// The command's own folder under the operator's, `operator\<hex>\`, made on first use and
     /// removed as the command ends (operator.md, The operator's folder, one per command). Every
@@ -274,10 +273,10 @@ pub fn deploy(
 }
 
 /// `operator deploy [-Host <project>] [-InstanceType <type>]` (docs/operator.md, deploy):
-/// [`deploy`], with `instance_type` the value of `-InstanceType`, which every host takes, the box
-/// included (D67, D71; architect, 2026-11-23, for v0.09-T01, pin P5, which deleted v0.07's refusal
-/// for the box). Every `deploy` takes its host's `provision.lock` without waiting and holds it for
-/// its life, and refuses before any AWS call while another holds it (pin P34). Public API
+/// [`deploy`], with `instance_type` the value of `-InstanceType`, which every host takes (D67, D71;
+/// architect, 2026-11-23, for v0.09-T01, pin P5). Every `deploy` takes its host's
+/// `provision.lock` without waiting and holds it for its life, and refuses before any AWS call
+/// while another holds it (pin P34). Public API
 /// confirmed by the architect, 2026-11-21, for v0.07-T03, since the pinned [`deploy`] has no way to
 /// pass `-InstanceType`.
 pub fn deploy_with_instance_type(
@@ -321,7 +320,7 @@ pub fn deploy_target_sized_using(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    // The target's `linux/arm64` key: the box's is swimcoach's, whose record is the box's.
+    // The target's `linux/arm64` key, swimcoach's included (D128).
     deploy_keyed_using(
         ctx,
         ca_env,

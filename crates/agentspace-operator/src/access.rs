@@ -1,6 +1,6 @@
-//! How the operator reaches a host that is not the box (docs/operator.md, How the operator reaches
-//! a host; docs/state.md, A host's folder, The operator's key and certificate, A host's operator
-//! alias; D47, D55).
+//! How the operator reaches a host (docs/operator.md, How the operator reaches a host;
+//! docs/state.md, A host's folder, The operator's key and certificate, A host's operator alias;
+//! D47, D55).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -68,8 +68,8 @@ fn proxy_program_path(access: &Access) -> PathBuf {
         )
 }
 
-/// The operator's key, certificate and alias for the `linux/arm64` host of `project`, which is not
-/// the box: [`sign_in_keyed`] with that host's key, byte for byte as before v0.12.
+/// The operator's key, certificate and alias for the `linux/arm64` host of `project`:
+/// [`sign_in_keyed`] with that host's key, byte for byte as before v0.12.
 pub fn sign_in(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -79,7 +79,7 @@ pub fn sign_in(
     sign_in_keyed(ctx, ca_env, access, &HostKey::linux_arm64(project))
 }
 
-/// The operator's key, certificate and alias for the host `key`, which is not the box. Every name
+/// The operator's key, certificate and alias for the host `key`. Every name
 /// is the host's own, from its key (operator.md, A host's platform and its names; D91): its folder,
 /// and so its key's and certificate's paths, and its alias, are its host name's, which is the
 /// project on `linux/arm64`, so that platform's names are unchanged.

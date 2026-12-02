@@ -1,19 +1,14 @@
 //! `deploy`'s stack steps (docs/operator.md, deploy, steps 1 to 5; The stack; Calls by command):
-//! the box's, as before v0.07 but for where its instance ID is kept, and a host's, with its
-//! existence check, its creation parameters and its update with every previous value.
+//! a host's, with its existence check, its creation parameters and its update with every previous
+//! value.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **The box's stack MUST be deployed with `SshPublicKey` and every member of
-//!   `stack-parameters.json` but `InstanceType`, and never `HostName` or `CaPublicKey`**, so its
-//!   change set stays empty (D44; P5). **The box's stack gets the existence check a host's does**
-//!   (D111): a stack it creates is also passed `ImageId=<image>` after the file's members, read
-//!   once from `linux/arm64`'s public parameter, and a stack it updates is passed no `ImageId`. **No host is sized by that file** (D67, D71; pin P6): the
-//!   file's `InstanceType` is never read, and `InstanceType=<type>` is passed, last, only when
-//!   `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
-//! - **A host is never sized by the box's parameters** (P13; D55): a stack `deploy` creates takes
-//!   only `SubnetId` and `VpcId` from the file, and a stack it updates is passed no parameter at
-//!   all, so every one keeps its previous value, but `InstanceType` when a type is given.
+//! - **No host is sized by `stack-parameters.json`** (P13; D55, D67, D71; pin P6): a stack
+//!   `deploy` creates takes only `SubnetId` and `VpcId` from the file, and a stack it updates is
+//!   passed no parameter at all, so every one keeps its previous value, but `InstanceType` when a
+//!   type is given. The file's `InstanceType` is never read, and `InstanceType=<type>` is passed
+//!   only when `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
 //! - **`CaPublicKey` MUST carry the CA's public key without its comment** (P8): the comment holds
 //!   the computer's name, and a stack parameter is kept and shown by CloudFormation.
 //! - **The existence check's failures come before any call that changes anything.**
@@ -126,8 +121,8 @@ pub(crate) fn host_stack(
     )
 }
 
-/// A host's existence check and steps 1 to 5 (operator.md, deploy), for the host `key`, which is
-/// not the box, on `platform`, its seam. `instance_type` is `-InstanceType`'s value, or a
+/// A host's existence check and steps 1 to 5 (operator.md, deploy), for the host `key`, on
+/// `platform`, its seam. `instance_type` is `-InstanceType`'s value, or a
 /// provisioning run's. Returns the instance ID.
 ///
 /// **A stack it creates on a platform whose seam names an image parameter** reads the image with

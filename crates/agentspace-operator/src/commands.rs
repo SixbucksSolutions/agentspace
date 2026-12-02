@@ -1,6 +1,6 @@
 //! The commands: `up`, `down`, `status`, `grow`, and the dispatch of `ca`, `deploy`, `sync`,
-//! `bootstrap` and `provision`, for the box, for one host and for every host (docs/operator.md,
-//! Commands; Which host a command acts on; Starting the box and waiting for it; Calls by command).
+//! `bootstrap` and `provision`, for one host and for every host (docs/operator.md, Commands;
+//! Which host a command acts on; Starting a host and waiting for it; Calls by command).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -107,9 +107,9 @@ pub trait Reach {
         agentspace_platforms::for_platform(platform)
     }
 
-    /// The operator's key, certificate and alias for the host `key`, which is not the box. The
-    /// default calls [`Reach::access`] for a `linux/arm64` host, and fails as not built for any
-    /// other, so a stand-in that implements only the project's methods keeps their meaning.
+    /// The operator's key, certificate and alias for the host `key`. The default calls
+    /// [`Reach::access`] for a `linux/arm64` host, and fails as not built for any other, so a
+    /// stand-in that implements only the project's methods keeps their meaning.
     fn access_keyed(&self, ctx: &Context, env: &CaEnv, key: &HostKey) -> Result<(), Failure> {
         if key.is_linux_arm64() {
             self.access(ctx, env, &key.project)
@@ -589,7 +589,7 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
     Ok(())
 }
 
-/// `up`'s start and wait (operator.md, Starting the box and waiting for it), for the host's stack
+/// `up`'s start and wait (operator.md, Starting a host and waiting for it), for the host's stack
 /// and its record's instance ID, on every platform through the host's seam: its patch check's
 /// question, its Session Manager document and its patch messages are the seam's rows (operator.md,
 /// The platform seam), and both Linux platforms' rows are today's, byte for byte. A row that fails
@@ -810,8 +810,8 @@ fn ssm_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
 }
 
 /// `status` (operator.md, status): five lines about the host's instance, to stderr, whatever
-/// `-Quiet` says. It never starts the host, and prints nothing when a call fails. **For a host that
-/// is not the box it then writes the host's alias and signs a fresh one-hour certificate**, and a
+/// `-Quiet` says. It never starts the host, and prints nothing when a call fails. **It then writes
+/// the host's alias and signs a fresh one-hour certificate**, and a
 /// failure there fails `status` after its report.
 pub fn status(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     // A host off `linux/arm64` gets `Platform  <platform>` first, before the five, as `status -All`
@@ -898,7 +898,7 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 /// `grow` (operator.md, grow): grows the host's root volume by `gib` GiB, and the root filesystem
 /// with it, online when the instance is running.
 ///
-/// For a host that is not the box, its key, certificate and alias are made after step 2, whether or
+/// The host's key, certificate and alias are made after step 2, whether or
 /// not the host is running, and before step 3's ssh, which goes through the host's alias. A failure
 /// there fails `grow`, and the volume's change stands.
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {

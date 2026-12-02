@@ -172,7 +172,7 @@ pub fn run(
                 let env = Env::snapshot(lookup);
                 let ca_env = env.ca_env();
                 // A person's command: what `ec2 wait instance-stopped` writes to stderr passes
-                // through (operator.md, Starting the box and waiting for it, step 1).
+                // through (operator.md, Starting a host and waiting for it, step 1).
                 let runner = agentspace_run::Runner::with_lookup(context.clone(), env.lookup())
                     .passing_ignored_stderr();
                 let reach = SystemReach::new(env);
