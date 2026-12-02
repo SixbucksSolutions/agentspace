@@ -119,11 +119,18 @@ pub fn resolve(rig: &Rig, path: &str, folder: Folder, what: &str) -> String {
     }
 }
 
-/// Checks the ssh, scp and go calls of a finished `sync` over `agentspace`, and what they saw. What
-/// it sends is in the command's own folder, as operator.md, The operator's folder, one per command,
-/// says of every command, the box's included (v0.07).
+/// Checks the ssh, scp and go calls of a finished `sync` of swimcoach's host over its own alias,
+/// `agentspace-host.swimcoach` (D128), and what they saw. What it sends is in the command's own
+/// folder, as operator.md, The operator's folder, one per command, says of every command (v0.07).
 pub fn check_calls(rig: &Rig, log: &Log, claude: bool, built: bool) {
-    check_calls_with(rig, log, claude, built, "agentspace", Folder::PerCommand);
+    check_calls_with(
+        rig,
+        log,
+        claude,
+        built,
+        "agentspace-host.swimcoach",
+        Folder::PerCommand,
+    );
 }
 
 /// Checks the ssh, scp and go calls of a finished `sync` over the SSH host alias `alias`, and what

@@ -404,8 +404,8 @@ impl Rig {
             )
             .unwrap();
         }
-        // The box's record, with a made-up instance ID: from v0.07 the registry holds it, where
-        // the retired instance-ID cache did (operator.md, The test seam, step 2).
+        // swimcoach's ordinary record, with a made-up instance ID: from v0.07 the registry holds
+        // it, where the retired instance-ID cache did (operator.md, The test seam, step 2).
         rig.write_home(
             ".agentspace/hosts.json",
             format!(
@@ -413,6 +413,9 @@ impl Rig {
             )
             .as_bytes(),
         );
+        // swimcoach's host is a host like any other (D128): its alias names the proxy found
+        // beside the running program, so the child runs from a copy with one beside it.
+        rig.beside_operator(true);
         rig
     }
 
@@ -590,7 +593,7 @@ impl Rig {
     }
 
     /// The localswim receipt and a dummy credential under the rig's `LOCALAPPDATA`, and an ssh
-    /// stand-in that confirms the push as the box would.
+    /// stand-in that confirms the push as a host would.
     pub fn enable_push(&self) {
         self.use_lad.set(true);
         let content = format!("LOCALSWIM_URL={BASE}\nLOCALSWIM_TOKEN={TOKEN}\n");
@@ -827,9 +830,9 @@ impl Rig {
         self.go.then(|| self.exe("go"))
     }
 
-    /// `sync` as the operator runs it for the legacy record of the box, but for `go` and the
-    /// localswim folder, which are the rig's: the crate's `sync_target_using` with `Target::Host("swimcoach")`,
-    /// with its own clock, CA check and push. There is no sync with no target (D128).
+    /// `sync` as the operator runs it for swimcoach's host, but for `go` and the localswim folder,
+    /// which are the rig's: the crate's `sync_target_using` with `Target::Host("swimcoach")`, with
+    /// its own clock, CA check and push. There is no sync with no target (D128).
     pub fn do_sync(&self, say: &RecSay) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
@@ -1111,7 +1114,7 @@ pub fn json_stack(id: &str) -> String {
 /// `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z`, that is no real image.
 pub const DEFAULT_IMAGE: &str = "ami-0d0d0d0d";
 
-/// The `linux/arm64` image parameter, which the box's and every `linux/arm64` host's creating
+/// The `linux/arm64` image parameter, which every `linux/arm64` host's creating
 /// `deploy` reads (D111).
 pub const ARM64_PARAMETER: &str =
     "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";

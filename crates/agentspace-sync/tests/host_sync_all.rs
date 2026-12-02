@@ -25,7 +25,7 @@ use common::*;
 /// A third host's instance, made up (it MUST NOT match the identifier scan).
 const ID3: &str = "i-abcdef12345678901";
 
-/// The five records, in the file's order: the box, two `ready` hosts and two that are not.
+/// The five records, in the file's order: swimcoach's, two `ready` hosts and two that are not.
 const RECORDS: [(&str, &str, &str); 5] = [
     ("swimcoach", "agentspace-host-swimcoach", "ready"),
     ("demo", "agentspace-host-demo", "ready"),
@@ -81,10 +81,7 @@ fn host_lines_in(stderr: &str) -> Vec<String> {
 fn aliases_reached(log: &Log) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for c in log.calls("ssh") {
-        if let Some(a) = c
-            .args
-            .iter()
-            .find(|a| *a == "agentspace" || a.starts_with("agentspace-host."))
+        if let Some(a) = c.args.iter().find(|a| a.starts_with("agentspace-host."))
             && !v.contains(a)
         {
             v.push(a.clone());
@@ -107,7 +104,11 @@ fn every_ready_host_is_synced_in_order_and_the_others_are_skipped_with_their_lin
         rig.same_list(
             "The hosts reached, in the file's order, each over its own alias",
             &aliases_reached(&log),
-            &svec(&["agentspace", "agentspace-host.demo", "agentspace-host.delta"]),
+            &svec(&[
+                "agentspace-host.swimcoach",
+                "agentspace-host.demo",
+                "agentspace-host.delta",
+            ]),
         );
         let instances: Vec<String> = log
             .calls("aws")
@@ -226,7 +227,7 @@ fn a_failed_host_ends_its_own_part_and_the_count_closes_the_command() {
             "The hosts reached: the one after the failed host too",
             &aliases_reached(&log),
             &svec(&[
-                "agentspace",
+                "agentspace-host.swimcoach",
                 "agentspace-host.demo",
                 "agentspace-host.delta",
             ]),

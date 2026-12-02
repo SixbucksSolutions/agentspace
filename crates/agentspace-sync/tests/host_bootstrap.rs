@@ -126,44 +126,6 @@ fn bootstrap_sends_the_script_on_the_ssh_stdin_over_a_hosts_alias() {
     });
 }
 
-#[test]
-fn bootstrap_of_the_box_goes_over_agentspace_and_writes_no_key_certificate_or_alias() {
-    let rig = Rig::new(false);
-    rig.capture_ssh_stdin();
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_bootstrap(&say, Target::Host("swimcoach")),
-            "bootstrap",
-        );
-        let log = rig.log();
-        let cmd = remote_command(rig, &log, "agentspace");
-        rig.check(
-            cmd.contains("bash"),
-            "The remote command MUST run the script with bash",
-        );
-        rig.check(
-            rig.captured_stdin("ssh", 1) == Some(script()),
-            "The ssh's standard input MUST be box/bootstrap.sh's bytes, exactly as carried",
-        );
-        rig.same_list(
-            "The first AWS call: the box's own instance, from its record",
-            &log.calls("aws")[0].args,
-            &describe_instances_args(ID),
-        );
-        rig.check(
-            say.progress_lines()
-                .iter()
-                .any(|l| l.starts_with("Bootstrapped: i-")),
-            "bootstrap MUST print `Bootstrapped: <id>`",
-        );
-        rig.check(
-            !rig.has_alias_files() && !rig.host_folder(PROJECT).exists(),
-            "The operator writes no key, certificate or alias for the box",
-        );
-    });
-}
-
 fn failed_case(code: i32) {
     let rig = sync_rig(false);
     rig.rule("ssh", 1, "", code, "", "");

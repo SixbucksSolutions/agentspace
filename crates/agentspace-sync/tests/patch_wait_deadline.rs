@@ -69,7 +69,7 @@ fn a_run_that_never_finishes_fails_at_30_minutes_with_its_message_and_runs_no_ro
         rig.same(
             "The failure message",
             &f.message,
-            &deadline_message(ID, "agentspace"),
+            &deadline_message(ID, "agentspace-host.swimcoach"),
         );
         let log = rig.log();
         check_clock(rig, &clock);

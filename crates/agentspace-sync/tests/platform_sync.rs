@@ -551,7 +551,7 @@ fn a_linux_amd64_patch_run_that_never_finishes_fails_at_30_minutes_naming_the_al
 
 // ---------------------------------------------------------------- sync -All
 
-/// The five records of the Linux platforms: the box, the project's `linux/arm64` host, its
+/// The five records of the Linux platforms: swimcoach's, the project's `linux/arm64` host, its
 /// `linux/amd64` host, its Windows host not yet `ready`.
 fn all_rig(go: bool, windows: &'static str) -> Rig {
     plat_rig(
@@ -585,7 +585,7 @@ fn sync_all_covers_every_ready_host_of_every_linux_platform_naming_each_by_its_h
             .filter_map(|c| {
                 c.args
                     .iter()
-                    .find(|a| *a == "agentspace" || a.starts_with("agentspace-host."))
+                    .find(|a| a.starts_with("agentspace-host."))
                     .cloned()
             })
             .fold(Vec::new(), |mut v, a| {
@@ -598,7 +598,7 @@ fn sync_all_covers_every_ready_host_of_every_linux_platform_naming_each_by_its_h
             "The hosts reached, in the file's order, each over its own alias",
             &reached,
             &svec(&[
-                "agentspace",
+                "agentspace-host.swimcoach",
                 "agentspace-host.demo",
                 "agentspace-host.demo.linux-amd64",
             ]),
@@ -682,7 +682,7 @@ fn sync_all_covers_every_ready_host_of_every_linux_platform_naming_each_by_its_h
     assert_eq!(
         host_lines_in(&out.stderr),
         vec![
-            "Host      swimcoach (agentbox), ready".to_string(),
+            "Host      swimcoach (agentspace-host-swimcoach), ready".to_string(),
             "Host      demo (agentspace-host-demo), ready".to_string(),
             "Host      demo.linux-amd64 (agentspace-linux-amd64-host-demo), ready".to_string(),
             "Host      demo.windows-amd64 (agentspace-windows-amd64-host-demo), creating"

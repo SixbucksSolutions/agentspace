@@ -1,4 +1,5 @@
-//! `sync`'s patch wait, for the box (docs/operator.md, sync, step 5 and the table of its calls;
+//! `sync`'s patch wait, for swimcoach's host, a host like any other (D128; docs/operator.md, sync,
+//! step 5 and the table of its calls;
 //! The patch wait; What up waits for; Calls by command; AWS failures; D61's changes; E0.08-T03-S05,
 //! #0181).
 //!
@@ -23,10 +24,10 @@ use common::*;
 use waitcalls::*;
 
 const FIVE: Duration = Duration::from_secs(5);
-const ALIAS: &str = "agentspace";
+const ALIAS: &str = "agentspace-host.swimcoach";
 
-/// A throwaway home for the box's `sync`: a CA and a `CLAUDE.md`, so rows 5 and 6 run, and no `go`,
-/// so the localswim CLI is skipped.
+/// A throwaway home for swimcoach's `sync`: a CA and a `CLAUDE.md`, so rows 5 and 6 run, and no
+/// `go`, so the localswim CLI is skipped.
 fn box_rig() -> Rig {
     let rig = Rig::new(false);
     rig.make_ca();
@@ -52,7 +53,7 @@ fn names(items: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_wait_runs_after_row_4_and_before_row_5_with_its_calls_in_order() {
-    // The box was launched long ago (the stand-in's launch time is in 2020): `up`'s start asks
+    // The host was launched long ago (the stand-in's launch time is in 2020): `up`'s start asks
     // nothing of it, and the wait asks all the same.
     let rig = box_rig();
     rig.script_checks(ID, &[Check::Answer("patched")]);
@@ -472,7 +473,7 @@ fn a_failed_answer_as_the_first_answer_ends_the_wait_at_once() {
             "A first answer of `failed` ends the wait with no pause",
         );
         rig.same_list(
-            "The warning, once, with the box's alias",
+            "The warning, once, with the host's alias",
             &say.warnings(),
             &[failed_warning_text(ID, ALIAS)],
         );

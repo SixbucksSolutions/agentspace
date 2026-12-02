@@ -1,5 +1,5 @@
-//! `deploy` records its host's instance type, and sizes the box like every host (E0.09-T03-S02,
-//! #0204; docs/operator.md, deploy, steps 4 and 5, and its lock; docs/state.md, The instance type,
+//! `deploy` records its host's instance type (E0.09-T03-S02, #0204; docs/operator.md, deploy,
+//! steps 4 and 5, and its lock; docs/state.md, The instance type,
 //! The order of the locks; docs/decisions.md, D67 and its change notes).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each test runs the crate's hidden
@@ -15,9 +15,8 @@
 //!   deploy` runs**, and a deploy that fails or whose read-back fails leaves none (pins P11 and
 //!   P30). A deploy that passes none and fails before its read-back keeps the type.
 //! - **A stack with no one `InstanceType` parameter of the form fails the deploy** (pin P22).
-//! - **The box is sized like every host**: its plain `deploy` passes no `InstanceType` and reads
-//!   none from `stack-parameters.json`, and `deploy -InstanceType <type>` passes it (D67, D71; pin
-//!   P6).
+//! - **swimcoach's host is a host like any other** (D128): its deploy fails, holds its lock and is
+//!   refused as every host's is.
 //! - **A person's `deploy` holds its host's `provision.lock` for its life, and is refused while
 //!   another program holds it** (D67's change note; pins P34 and P36).
 #![cfg(windows)]
@@ -95,7 +94,7 @@ fn a_new_stack_records_the_type_describe_stacks_reads_back() {
         );
         rig.check(
             rig.record("swimcoach").instance_type.is_none(),
-            "The box's record MUST be left as it was",
+            "swimcoach's record MUST be left as it was",
         );
         rig.check(
             say.warnings().is_empty(),
@@ -530,7 +529,7 @@ fn a_missing_instance_id_is_reported_before_a_missing_instance_type() {
 }
 
 #[test]
-fn the_boxs_deploy_fails_for_a_stack_with_no_instance_type_parameter() {
+fn swimcoachs_deploy_fails_for_a_stack_with_no_instance_type_parameter() {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
@@ -548,12 +547,12 @@ fn the_boxs_deploy_fails_for_a_stack_with_no_instance_type_parameter() {
         rig.same(
             "The failure's message",
             &f.message,
-            "agentspace: Stack 'agentbox' has no InstanceType parameter.",
+            "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceType parameter.",
         );
         let record = rig.record("swimcoach");
         rig.check(
             record.instance_id.as_deref() == Some(ID2) && record.instance_type.is_none(),
-            "The instance ID MUST be written alone, and the box's record hold no type",
+            "The instance ID MUST be written alone, and swimcoach's record hold no type",
         );
         rig.check(
             rig.log().remote_calls().is_empty(),
@@ -569,11 +568,11 @@ fn the_boxs_deploy_fails_for_a_stack_with_no_instance_type_parameter() {
     });
 }
 
-// ------------------------------------------------------------------ The box
+// ------------------------------------------------------------------ swimcoach's host
 
-/// A rig for the box's deploy: a CA, a key, a parameters file that names `InstanceType` (a value no
-/// stack holds and no call may carry) and `RootVolumeGiB`, and a registry whose box record holds
-/// `BEFORE`. Every stand-in watches the registry.
+/// A rig for swimcoach's deploy: a CA, a key, a parameters file that names `InstanceType` (a value
+/// no stack holds and no call may carry) and `RootVolumeGiB`, and a registry whose swimcoach record
+/// holds `BEFORE`. Every stand-in watches the registry.
 fn box_rig() -> Rig {
     let rig = Rig::new(false);
     rig.make_ca();
@@ -591,146 +590,9 @@ fn box_rig() -> Rig {
     rig
 }
 
-fn box_overrides(extra: &[String]) -> Vec<String> {
-    let mut v = vec![
-        format!("SshPublicKey={KEY_LINE}"),
-        "SubnetId=SUBNET_VALUE".to_string(),
-        "VpcId=VPC_VALUE".to_string(),
-        "RootVolumeGiB=40".to_string(),
-    ];
-    v.extend(extra.iter().cloned());
-    v
-}
-
-fn nothing_carries_the_files_type(rig: &Rig, log: &Log) {
-    rig.check(
-        log.all_calls()
-            .iter()
-            .all(|c| c.args.iter().all(|a| !a.contains(FILE_TYPE))),
-        "stack-parameters.json's InstanceType MUST reach no call: it is not passed and not read",
-    );
-}
-
 #[test]
-fn the_boxs_plain_deploy_passes_no_instance_type_and_reads_none_from_the_file() {
-    let rig = box_rig();
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(rig.do_deploy(&say), "deploy");
-        let log = rig.log();
-        let aws = log.calls("aws");
-        rig.same_list(
-            "The box's existence check (D111)",
-            &aws[0].args,
-            &describe_stacks_args("agentbox"),
-        );
-        let template = template_arg(&aws[1].args);
-        rig.same_list(
-            "The box's cloudformation deploy call",
-            &aws[1].args,
-            &deploy_call_args("agentbox", &template, &box_overrides(&[])),
-        );
-        nothing_carries_the_files_type(rig, &log);
-        rig.same_list(
-            "The read-back",
-            &aws[2].args,
-            &describe_stacks_args("agentbox"),
-        );
-        rig.check(
-            aws[3].args.get(1).map(String::as_str) == Some("describe-instances"),
-            "The box's deploy MUST make no AWS call that it did not before v0.09",
-        );
-        let at_deploy = record_at(&log, aws[1].n, "swimcoach");
-        rig.check(
-            names_type(&at_deploy, BEFORE),
-            &format!("A deploy without -InstanceType MUST leave the box's type in place until its read-back: {at_deploy}"),
-        );
-        let record = rig.record("swimcoach");
-        rig.check(
-            record.instance_type.as_deref() == Some(AFTER)
-                && record.instance_id.as_deref() == Some(ID2),
-            "The box's record MUST hold the type the stack reports after the deploy",
-        );
-    });
-}
-
-/// `deploy -InstanceType <type>` for the box, by either spelling of its target.
-fn box_with_a_type_case(target: Target<'static>) {
-    let rig = box_rig();
-    rig.run(move |rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_sized(&say, target, Some(AFTER)),
-            "deploy -InstanceType for the box",
-        );
-        let log = rig.log();
-        let aws = log.calls("aws");
-        let template = template_arg(&aws[1].args);
-        rig.same_list(
-            "The box's cloudformation deploy call, InstanceType last",
-            &aws[1].args,
-            &deploy_call_args(
-                "agentbox",
-                &template,
-                &box_overrides(&[format!("InstanceType={AFTER}")]),
-            ),
-        );
-        nothing_carries_the_files_type(rig, &log);
-        let at_deploy = record_at(&log, aws[1].n, "swimcoach");
-        rig.check(
-            !has(&at_deploy, "instance_type") && at_deploy.contains(&format!("\"instance_id\":\"{ID}\"")),
-            &format!("The box's type MUST be removed before cloudformation deploy runs, changing nothing else: {at_deploy}"),
-        );
-        rig.check(
-            rig.record("swimcoach").instance_type.as_deref() == Some(AFTER),
-            "The box's record MUST hold the type the stack reports",
-        );
-    });
-}
-
-#[test]
-fn the_boxs_deploy_with_an_instance_type_and_no_host_passes_it() {
-    box_with_a_type_case(Target::Host("swimcoach"));
-}
-
-#[test]
-fn the_boxs_deploy_with_an_instance_type_and_its_own_project_passes_it() {
-    box_with_a_type_case(Target::Host("swimcoach"));
-}
-
-#[test]
-fn a_legacy_record_with_no_type_is_written_back_with_none_before_the_boxs_deploy_that_passes_a_type()
- {
-    // A registry written before v1.0-T04 holds the box's record with no instance_type: removing the
-    // type it does not hold writes it as it was, with no instance_type (operator.md, deploy, step 4;
-    // pin P11; D128).
-    let rig = box_rig();
-    rig.seed_hosts_box(Seed::new("swimcoach", "ready"), &[]);
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host("swimcoach"), Some(AFTER)),
-            "deploy -InstanceType for the box",
-        );
-        let log = rig.log();
-        let aws = log.calls("aws");
-        let at_deploy = log.watched("aws", aws[1].n, "hosts.json").unwrap_or("<none>");
-        rig.same(
-            "The registry when cloudformation deploy starts",
-            at_deploy,
-            "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\\n",
-        );
-        let record = rig.record("swimcoach");
-        rig.check(
-            record.instance_type.as_deref() == Some(AFTER) && record.instance_id.as_deref() == Some(ID2),
-            "The box's record MUST end holding the type and the instance ID the stack reports",
-        );
-    });
-}
-
-#[test]
-fn a_missing_registry_has_no_host_for_the_boxs_deploy_and_nothing_is_called_or_written() {
-    // R3 (D128): a missing hosts.json reads as no records, so there is no box record to deploy.
+fn a_missing_registry_has_no_host_for_swimcoachs_deploy_and_nothing_is_called_or_written() {
+    // R3 (D128): a missing hosts.json reads as no records, so there is no record to deploy.
     let rig = box_rig();
     rig.remove_home(".agentspace/hosts.json");
     rig.run(|rig| {
@@ -812,7 +674,7 @@ fn agentspace_state_lock_path(rig: &Rig) -> std::path::PathBuf {
 }
 
 #[test]
-fn the_boxs_deploy_holds_swimcoachs_provision_lock_for_its_whole_life_too() {
+fn swimcoachs_deploy_holds_its_provision_lock_for_its_whole_life_too() {
     let rig = box_rig();
     rig.probe_lock(agentspace_hosts::host_run_lock_path(&rig.home, "swimcoach"));
     rig.probe_lock(agentspace_hosts::hosts_lock_path(&rig.home));
@@ -823,7 +685,7 @@ fn the_boxs_deploy_holds_swimcoachs_provision_lock_for_its_whole_life_too() {
         rig.check(
             probes_all(&log, "provision.lock", true)
                 && log.probed("provision.lock").len() == log.all_calls().len(),
-            "provision.lock MUST be held at every program the box's deploy starts",
+            "provision.lock MUST be held at every program swimcoach's deploy starts",
         );
         rig.check(
             probes_all(&log, "hosts.lock", false),
@@ -834,7 +696,7 @@ fn the_boxs_deploy_holds_swimcoachs_provision_lock_for_its_whole_life_too() {
                 agentspace_hosts::try_run_lock(&rig.home, "swimcoach"),
                 Ok(Some(_))
             ),
-            "provision.lock MUST be released when the box's deploy ends",
+            "provision.lock MUST be released when swimcoach's deploy ends",
         );
     });
 }
@@ -904,13 +766,13 @@ fn a_hosts_deploy_with_an_instance_type_is_refused_before_it_removes_the_type() 
 }
 
 #[test]
-fn the_boxs_deploy_is_refused_while_a_run_holds_swimcoachs_provision_lock() {
+fn swimcoachs_deploy_is_refused_while_a_run_holds_its_provision_lock() {
     let rig = box_rig();
     rig.run(|rig| refused_while_held(rig, "swimcoach", Target::Host("swimcoach"), None));
 }
 
 #[test]
-fn the_boxs_deploy_with_an_instance_type_is_refused_while_the_lock_is_held() {
+fn swimcoachs_deploy_with_an_instance_type_is_refused_while_the_lock_is_held() {
     let rig = box_rig();
     rig.run(|rig| refused_while_held(rig, "swimcoach", Target::Host("swimcoach"), Some(AFTER)));
 }

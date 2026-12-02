@@ -716,104 +716,22 @@ fn a_parameters_file_that_names_host_os_is_not_valid_for_a_new_windows_host() {
     names_member_case("HostOs", WINDOWS);
 }
 
-#[test]
-fn a_parameters_file_that_names_host_os_is_not_valid_for_the_box() {
+/// A rig in which swimcoach's host has no stack: its existence check finds none, the image read
+/// answers [`IMAGE`], and the stack exists once deployed.
+fn new_swimcoach_rig() -> Rig {
     let rig = Rig::new(false);
     rig.make_ca();
     rig.with_deploy_inputs();
-    rig.write_home(
-        ".agentspace/stack-parameters.json",
-        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","HostOs":"windows"}}"#,
-    );
-    rig.run(|rig| {
-        let path = rig.home.join(".agentspace").join("stack-parameters.json");
-        let prefix = format!(
-            "agentspace: {} is not a valid stack parameters file: ",
-            path.display()
-        );
-        let say = rig.say();
-        let f = rig.failure(
-            rig.do_deploy_keyed(&say, &agentspace_hosts::HostKey::linux_arm64("swimcoach"), None),
-            "deploy",
-        );
-        rig.check(
-            matches!(f.message.strip_prefix(&prefix), Some(r) if r.contains("HostOs") && r.ends_with('.')),
-            &format!("The box's deploy MUST refuse a file that names HostOs, naming it; it was `{}`", f.message),
-        );
-        let log = rig.log();
-        rig.check(
-            log.all_calls().len() == 1
-                && log.calls("aws").first().map(|c| c.args.clone())
-                    == Some(describe_stacks_args("agentbox")),
-            "The box's deploy MUST fail before any program starts but its existence check (D111)",
-        );
-    });
-}
-
-#[test]
-fn the_boxs_key_updates_the_box_with_no_image_and_no_new_parameter() {
-    // The box is swimcoach's linux/arm64 host. Its stack exists, so its deploy updates it: no
-    // get-parameter, no ImageId, no HostName, no CaPublicKey, and its change set stays empty (D44,
-    // D111).
-    let rig = Rig::new(false);
-    rig.make_ca();
-    rig.with_deploy_inputs();
-    rig.stack_status("UPDATE_COMPLETE");
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_keyed(
-                &say,
-                &agentspace_hosts::HostKey::linux_arm64("swimcoach"),
-                None,
-            ),
-            "deploy",
-        );
-        let log = rig.log();
-        let aws = log.calls("aws");
-        rig.check(
-            aws.iter()
-                .all(|c| c.args.get(1).map(String::as_str) != Some("get-parameter")),
-            "The box MUST NOT read an image parameter",
-        );
-        rig.same_list(
-            "The box's existence check, the first AWS call",
-            &aws[0].args,
-            &describe_stacks_args("agentbox"),
-        );
-        let template = template_arg(&aws[1].args);
-        rig.same_list(
-            "The box's cloudformation deploy: its key and the file's members, nothing else",
-            &aws[1].args,
-            &deploy_call_args(
-                "agentbox",
-                &template,
-                &[
-                    format!("SshPublicKey={KEY_LINE}"),
-                    "SubnetId=SUBNET_VALUE".to_string(),
-                    "VpcId=VPC_VALUE".to_string(),
-                ],
-            ),
-        );
-    });
-}
-
-/// A rig in which the box has no stack: its existence check finds none, the image read answers
-/// [`IMAGE`], and the stack exists once deployed.
-fn new_box_rig() -> Rig {
-    let rig = Rig::new(false);
-    rig.make_ca();
-    rig.with_deploy_inputs();
-    rig.stack_missing_typed("agentbox", "m9g.xlarge");
+    rig.stack_missing_typed("agentspace-host-swimcoach", "m9g.xlarge");
     rig.image_is(IMAGE);
     rig
 }
 
 #[test]
-fn the_boxs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
-    // D111: the box's stack gets the existence check a host's does, and a stack it creates reads
-    // linux/arm64's image once, before the call that changes anything.
-    let rig = new_box_rig();
+fn swimcoachs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
+    // D111 and D128: swimcoach's stack gets the existence check every host's does, and a stack it
+    // creates reads linux/arm64's image once, before the call that changes anything.
+    let rig = new_swimcoach_rig();
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
@@ -828,51 +746,14 @@ fn the_boxs_creating_deploy_checks_its_stack_then_reads_the_arm64_image() {
         let aws = log.calls("aws");
         let first: Vec<Vec<String>> = aws.iter().take(2).map(|c| c.args.clone()).collect();
         rig.same(
-            "The box's first two AWS calls: the existence check, then the image read",
+            "swimcoach's first two AWS calls: the existence check, then the image read",
             &format!("{first:?}"),
             &format!(
                 "{:?}",
                 [
-                    describe_stacks_args("agentbox"),
+                    describe_stacks_args("agentspace-host-swimcoach"),
                     get_parameter_args(ARM64_PARAMETER)
                 ]
-            ),
-        );
-    });
-}
-
-#[test]
-fn the_boxs_creating_deploy_passes_the_image_after_the_files_members() {
-    // D111 and D128: SshPublicKey, the file's members in the file's order, then HostName=agentbox,
-    // which the template no longer defaults, then ImageId; no CaPublicKey, as on every deploy of
-    // the box (plant R8).
-    let rig = new_box_rig();
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_keyed(
-                &say,
-                &agentspace_hosts::HostKey::linux_arm64("swimcoach"),
-                None,
-            ),
-            "deploy",
-        );
-        let log = rig.log();
-        let aws = log.calls("aws");
-        let template = template_arg(&aws[2].args);
-        rig.same_list(
-            "The box's creating cloudformation deploy: its key, the file's members, the image",
-            &aws[2].args,
-            &deploy_call_args(
-                "agentbox",
-                &template,
-                &[
-                    format!("SshPublicKey={KEY_LINE}"),
-                    "SubnetId=SUBNET_VALUE".to_string(),
-                    "VpcId=VPC_VALUE".to_string(),
-                    "HostName=agentbox".to_string(),
-                    format!("ImageId={IMAGE}"),
-                ],
             ),
         );
     });

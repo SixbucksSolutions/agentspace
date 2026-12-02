@@ -17,8 +17,8 @@
 //!   any call to AWS (pin P26). A run's failed deploy step leaves none (pin P30).
 //! - **Every run records the type `describe-stacks` reads back**, and logs the type it passed on
 //!   step 4's line (pin P24).
-//! - **The box's run finds its type the same way** and never reads `stack-parameters.json`'s
-//!   `InstanceType` (D67, D71).
+//! - **No run reads `stack-parameters.json`'s `InstanceType`** (D67, D71), swimcoach's host's
+//!   included, a host like any other (D128).
 //!
 //! **Step 9 is not what these tests judge.** `place_pending` is built by E0.09-T03-S01 (#0203), so
 //! each test accepts what it did to the leases, and reads the lease state file only where the run
@@ -462,113 +462,6 @@ fn another_projects_ready_lease_holds_no_host_of_this_one() {
 #[test]
 fn a_pending_lease_alone_holds_no_hosts_size() {
     holder_case(leases::pending(IDS[0], PROJECT, "s"), Some("m9g.4xlarge"));
-}
-
-// ------------------------------------------------------------------ The box
-
-/// A run on the box: swimcoach's record holds `BEFORE`, the parameters file names `InstanceType`
-/// as [`FILE_TYPE`] and the stack holds [`AFTER`] once made.
-fn box_rig_with(leases: Option<Vec<String>>) -> Rig {
-    let rig = prov_rig_with(Kind::Ready, |rig| {
-        rig.stack_status_typed("CREATE_COMPLETE", AFTER);
-        rig.watch_file(lease_file_path(rig));
-    });
-    rig.seed_hosts_box(
-        Seed::new("swimcoach", "ready").id(ID).itype(BEFORE),
-        &[Seed::new(PROJECT, "ready").id(ID).attempt(OLD_ATTEMPT)],
-    );
-    if let Some(l) = leases {
-        rig.write_home(".agentspace/leases.json", leases::file(&l).as_bytes());
-    }
-    rig
-}
-
-fn box_overrides(extra: &[String]) -> Vec<String> {
-    let mut v = vec![
-        format!("SshPublicKey={KEY_LINE}"),
-        "SubnetId=SUBNET_VALUE".to_string(),
-        "VpcId=VPC_VALUE".to_string(),
-    ];
-    v.extend(extra.iter().cloned());
-    v
-}
-
-#[test]
-fn the_boxs_run_passes_the_type_of_swimcoachs_pending_lease_and_never_the_files() {
-    let rig = box_rig_with(Some(vec![
-        leases::pending(IDS[0], "swimcoach", "l"),
-        leases::pending(IDS[1], PROJECT, "xl"),
-    ]));
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(
-            rig.do_provision(&say, "swimcoach"),
-            "provision -Host swimcoach",
-        );
-        let log = rig.log();
-        let deploy = &aws_calls(&log, "deploy")[0];
-        rig.same_list(
-            "The box's cloudformation deploy call, InstanceType last",
-            &deploy.args,
-            &deploy_call_args(
-                "agentbox",
-                &template_arg(&deploy.args),
-                &box_overrides(&[format!("InstanceType={AFTER}")]),
-            ),
-        );
-        rig.check(
-            log.all_calls()
-                .iter()
-                .all(|c| c.args.iter().all(|a| !a.contains(FILE_TYPE))),
-            "stack-parameters.json's InstanceType MUST reach no call",
-        );
-        let first_record = record_at(&log, deploy.n, "swimcoach");
-        rig.check(
-            !has(&first_record, "instance_type") && has(&first_record, "instance_id"),
-            &format!("The box's type MUST be removed before cloudformation deploy: {first_record}"),
-        );
-        let lines = rig.own_log_lines("swimcoach");
-        let line = lines.iter().find(|l| l.step == "deploy");
-        rig.check(
-            line.is_some_and(|l| l.name() == "deploy done" && l.type_field() == Some(AFTER)),
-            "The box's step 4 line MUST log the type it passed",
-        );
-        rig.check(
-            rig.record("swimcoach").instance_type.as_deref() == Some(AFTER)
-                && rig.record("swimcoach").state.as_str() == "ready",
-            "The box's record MUST hold the type its stack reports, and stay ready",
-        );
-    });
-}
-
-#[test]
-fn the_boxs_run_with_no_pending_lease_passes_no_type_and_reads_none_from_the_file() {
-    let rig = box_rig_with(None);
-    rig.run(|rig| {
-        let say = rig.say();
-        rig.succeeded(rig.do_provision(&say, "swimcoach"), "provision -Host swimcoach");
-        let log = rig.log();
-        let deploy = &aws_calls(&log, "deploy")[0];
-        rig.same_list(
-            "The box's cloudformation deploy call: every member of the file but InstanceType",
-            &deploy.args,
-            &deploy_call_args(
-                "agentbox",
-                &template_arg(&deploy.args),
-                &box_overrides(&[]),
-            ),
-        );
-        rig.check(
-            log.all_calls()
-                .iter()
-                .all(|c| c.args.iter().all(|a| !a.contains(FILE_TYPE))),
-            "stack-parameters.json's InstanceType MUST reach no call",
-        );
-        rig.check(
-            rig.record("swimcoach").instance_type.as_deref() == Some(AFTER),
-            "The box's first run records the type its stack holds, which changes nothing on it (D70)",
-        );
-    });
 }
 
 // ------------------------------------------------------------------ A failed deploy step
