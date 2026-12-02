@@ -140,7 +140,7 @@ function Start-PhHolder([string]$Project, [string]$Platform, [string]$Tag, [stri
   $proc
 }
 
-# The names of every holder record of a host that is not the box, as the state folder holds them: board-holder.<name>.json,
+# The names of every holder record of a host, as the state folder holds them: board-holder.<name>.json,
 # where <name> is a project or a project, a dot and more.
 function Get-PhRecordNames { @(Get-StateNames | Where-Object { $_ -cmatch '\Aboard-holder\.[a-z0-9.-]+\.json\z' }) }
 

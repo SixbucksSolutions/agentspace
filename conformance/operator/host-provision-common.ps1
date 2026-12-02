@@ -584,7 +584,7 @@ function Hold-HpLock {
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Split-Path -Parent $Path)) | Out-Null
   [IO.File]::Open((Assert-ConformancePath -ConformanceHome $H -Path $Path), 'OpenOrCreate', 'ReadWrite', 'None')
 }
-# The AWS answers of a healthy run for a host that is not the box: the stack's existence check and its
+# The AWS answers of a healthy run for a host: the stack's existence check and its
 # InstanceId output, the deploy (which writes a marker to stdout), and a running instance launched long ago.
 function Get-HpHostAws {
   param([string]$Project = 'agentspace', [string]$Id = $script:HpHostId, [switch]$Exists, [string]$Status = 'UPDATE_COMPLETE')

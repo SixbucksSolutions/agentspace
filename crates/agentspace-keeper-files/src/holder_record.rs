@@ -94,8 +94,8 @@ pub(crate) fn is_alias(s: &str) -> bool {
 /// `lease_id` as stored, for the keeper to compare without regard to ASCII case (state.md, The
 /// holder record; architect, 2026-11-19, for E0.06-T01-S07).
 ///
-/// **It reads the record of a `linux/arm64` host**, as `board-holder.json` and
-/// `board-holder.<project>.json` are (state.md, The holder record): it is what
+/// **It reads the record of a `linux/arm64` host**, as `board-holder.<project>.json` is
+/// (state.md, The holder record; D128): it is what
 /// [`parse_holder_record_keyed`] gives for a `linux/arm64` host, so a record written before v0.12,
 /// with no `platform`, is read as `linux/arm64`'s, and one whose `platform` names another platform
 /// is no record.

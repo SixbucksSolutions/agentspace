@@ -109,7 +109,7 @@ Invoke-HpInHome -Name "${bs}: bootstrap -Host" -Body {
   if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpHostsFile $h)) $hostsBefore)) { $p.Add('The registry was written: bootstrap writes no record') }
   foreach ($f in 'id_ed25519', 'id_ed25519-cert.pub') { if (-not (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') $f) -PathType Leaf)) { $p.Add("hosts\agentspace\$f was not made") } }
   if (-not (Test-Path -LiteralPath (Get-HpAliasFile $h $alias) -PathType Leaf)) { $p.Add('The host''s operator alias was not written') }
-  Write-HpProblems "${bs}: bootstrap starts the host with its own instance ID and nothing else from AWS, writes no record, and makes the operator's key, certificate and alias for a host that is not the box (steps 1 and 2)" $p
+  Write-HpProblems "${bs}: bootstrap starts the host with its own instance ID and nothing else from AWS, writes no record, and makes the operator's key, certificate and alias for a host (steps 1 and 2)" $p
 
   foreach ($code in 7, 255) {
     $c2 = $code

@@ -19,7 +19,7 @@
 #   1. A host made by the run: place_pending is called after `ready`, places every `pending` lease of the
 #      project (state `ready`, `expires_at` a TTL after the placement, `ssh` the alias and `ubuntu`, no
 #      other member changed), leaves another project's lease and a released one as they were, writes the
-#      key, certificate and alias, the alias in the form for a host that is not the box and with the
+#      key, certificate and alias, the alias in the form for a host and with the
 #      default ProxyCommand line naming agentspace-ssh-proxy.exe beside the run's own executable, and
 #      logs `place done placed=<n>`.
 #   2. A killed placement's leftover files (a key, a certificate and an alias file naming the lease) are
@@ -162,7 +162,7 @@ Invoke-HpInHome -Name "${drv}: a host made by the run" -Body {
     if (-not $al[0].StartsWith("# agentspace lease $i;")) { $p.Add("$($i.Substring(0, 8)): the first line is not the lease's owner mark") }
     if ($al[1] -cne "Host $a") { $p.Add("$($i.Substring(0, 8)): the Host line is not Host <alias>") }
     $hk = [Array]::IndexOf($al, '  HostKeyAlias agentspace-host.agentspace')
-    if ($hk -lt 0) { $p.Add("$($i.Substring(0, 8)): no HostKeyAlias agentspace-host.<project>: the alias is not the form for a host that is not the box") }
+    if ($hk -lt 0) { $p.Add("$($i.Substring(0, 8)): no HostKeyAlias agentspace-host.<project>: the alias is not the form for a host") }
     elseif ($al[$hk + 1] -notmatch '^  UserKnownHostsFile "[^"]+"$') { $p.Add("$($i.Substring(0, 8)): no UserKnownHostsFile line straight after HostKeyAlias") }
     if ($al -cnotcontains '  StrictHostKeyChecking yes') { $p.Add("$($i.Substring(0, 8)): StrictHostKeyChecking is not yes") }
     $pc = @($al | Where-Object { $_ -like '  ProxyCommand *' })
@@ -171,7 +171,7 @@ Invoke-HpInHome -Name "${drv}: a host made by the run" -Body {
   }
   $cfg = Join-Path $h.SshDir 'config'
   if (-not (Test-Path -LiteralPath $cfg -PathType Leaf) -or ([IO.File]::ReadAllText($cfg) -notmatch '(?m)^Include agentspace\.d/\*\r?$')) { $p.Add('The Include line is not in the ssh folder''s config') }
-  Write-HpProblems "${drv}: a placed lease's alias is the form for a host that is not the box, with the default ProxyCommand line naming agentspace-ssh-proxy.exe beside the run's own executable, and the Include line is added (D8, D47; state.md, The alias file)" $p
+  Write-HpProblems "${drv}: a placed lease's alias is the form for a host, with the default ProxyCommand line naming agentspace-ssh-proxy.exe beside the run's own executable, and the Include line is added (D8, D47; state.md, The alias file)" $p
 }
 
 # ---- 2. A killed placement's leftovers ----------------------------------------------------------------------

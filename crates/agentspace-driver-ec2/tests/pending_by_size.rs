@@ -80,8 +80,8 @@ fn want(list: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
     list.iter().map(|(k, id)| (*k, id.to_string())).collect()
 }
 
-/// A lease that was placed: `ready`, with the credential and alias of a host that is not the box,
-/// and every other member as it was, its `size` included.
+/// A lease that was placed: `ready`, with the credential and alias of a host, and every other
+/// member as it was, its `size` included.
 #[track_caller]
 fn assert_placed(fx: &Fx, before: &L, t0: i64, t1: i64) {
     let got = fx.lease_value(&before.id);
