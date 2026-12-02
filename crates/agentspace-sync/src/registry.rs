@@ -114,7 +114,7 @@ pub(crate) fn find(hosts: &Hosts, target: Target<'_>) -> Result<Host, Failure> {
 
 /// The record of the host `key` (D91): the record whose project and platform are the key's, and
 /// none is the "has no host" message for that host. A record of the project on another platform
-/// never stands in, and the key never says whether the record is the box's (D128).
+/// never stands in.
 pub(crate) fn find_keyed(hosts: &Hosts, key: &HostKey) -> Result<Host, Failure> {
     match crate::linux_arm64_target(key) {
         Some(target) => find(hosts, target),

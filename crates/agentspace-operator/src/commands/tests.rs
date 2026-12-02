@@ -2586,8 +2586,9 @@ fn up_of_a_windows_host_starts_and_waits_through_its_seam_then_signs_and_pushes(
 
 #[test]
 fn the_deadline_message_of_a_windows_host_names_its_alias_before_its_seams_log_command() {
-    // operator.md, Starting the box and waiting for it: `agentspace` in the deadline's message is
-    // the host's alias on every host (D128), whatever command the seam's patch messages name.
+    // operator.md, Starting a host and waiting for it: the deadline's message names the host's
+    // alias, `agentspace-host.<host name>`, on every host (D128), whatever command the seam's patch
+    // messages name.
     let home = home_with_a_windows_host("deadline-windows");
     let mut answers = vec![ok(instance("pending"))];
     answers.extend((0..300).map(|_| ok(json!({"InstanceInformationList": []}))));

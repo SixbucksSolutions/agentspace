@@ -94,7 +94,7 @@ pub(crate) fn wait(
 }
 
 /// The wait, for the host `id` of `platform`, whose alias `alias` the deadline's and the warning's
-/// hint names (`agentspace` for the box, `agentspace-host.<host name>` for every other host), with
+/// hint names (`agentspace-host.<host name>`), with
 /// the platform's log command (`journalctl -u agentspace-patch` on Linux). A platform whose patch
 /// check fails ends the wait with that failure before any line or call.
 pub(crate) fn wait_on(

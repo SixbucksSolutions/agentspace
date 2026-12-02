@@ -1255,7 +1255,7 @@ mod tests {
         let r = agentspace_hosts::host_for(&hosts, "example").unwrap();
         assert_eq!(r.state, HostState::Ready);
         assert_eq!(r.last_attempt_at.as_deref(), Some("2026-11-21T11:00:00Z"));
-        // The box's record stays ready throughout.
+        // swimcoach's record stays ready throughout.
         assert!(record_start(&home, "swimcoach", "2026-11-21T12:00:00Z").unwrap());
     }
 
@@ -1410,7 +1410,7 @@ mod tests {
         }
     }
 
-    /// Step 9 and its end, run over the box's record in a throwaway home after a run's start, with
+    /// Step 9 and its end, run over swimcoach's record in a throwaway home after a run's start, with
     /// `leases` in its lease state file and `instance_type` as the type step 4 recorded. Returns
     /// the record's `last_success_at`, step 9's log lines without their times, and the warnings.
     fn step_9(

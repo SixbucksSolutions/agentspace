@@ -118,7 +118,7 @@ fn real_system_root() -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| OsString::from("C:\\Windows")))
 }
 
-/// A throwaway home holding the box's record and the host's, `ready` at `m9g.xlarge`, an empty
+/// A throwaway home holding swimcoach's record and the host's, `ready` at `m9g.xlarge`, an empty
 /// lease state file, and the user's ssh `config` with agentspace's `Include` line.
 struct World {
     home: TempHome,
@@ -557,7 +557,7 @@ fn a_retire_deletes_the_stack_waits_and_removes_the_files_then_the_record() {
     assert_eq!(
         w.hosts(),
         legacy_hosts(),
-        "The box's record is kept as it was"
+        "swimcoach's record is kept as it was"
     );
     assert_eq!(w.config(), config, "The Include line is never touched");
     assert!(
@@ -1737,7 +1737,7 @@ fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
     assert_eq!(w.record(), None, "Once retire ends, the record is gone");
 }
 
-/// The box's record alone, as a registry written before v1.0-T04 holds it (D128).
+/// swimcoach's ordinary record alone, `agentspace-host-swimcoach` (D128).
 fn legacy_hosts() -> agentspace_hosts::Hosts {
     agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {

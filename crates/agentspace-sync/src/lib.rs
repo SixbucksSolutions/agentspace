@@ -755,7 +755,6 @@ mod keyed_tests {
 
     #[test]
     fn a_linux_arm64_key_names_todays_target() {
-        // A key is never the box: its record says so (D128).
         assert_eq!(
             linux_arm64_target(&HostKey::linux_arm64("swimcoach")),
             Some(Target::Host("swimcoach"))
@@ -845,11 +844,11 @@ mod keyed_tests {
         assert_ne!(swimcoach, other);
     }
 
-    /// A key on another platform reads its own record and no other: with only the box's record,
-    /// swimcoach's and demo's `linux/amd64` and `windows/amd64` hosts have none, and each command
-    /// but `provision` fails with the "has no host" message naming the host by its host name and
-    /// its `provision` command with `-Platform`, before any call, ssh, scp or line (operator.md,
-    /// From the command line; Messages). The box's record never stands in for one.
+    /// A key on another platform reads its own record and no other: with no `hosts.json`, which
+    /// reads as no hosts (D128), swimcoach's and demo's `linux/amd64` and `windows/amd64` hosts
+    /// have none, and each command but `provision` fails with the "has no host" message naming the
+    /// host by its host name and its `provision` command with `-Platform`, before any call, ssh,
+    /// scp or line (operator.md, From the command line; Messages).
     #[test]
     fn a_key_on_another_platform_has_its_own_record_and_names_its_host() {
         let scratch = Scratch::new("keyed-no-record");

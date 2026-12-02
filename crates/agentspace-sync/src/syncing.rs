@@ -4,17 +4,17 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
-//!   CA check before the host is touched, the operator's key, certificate and alias for a host that
-//!   is not the box, the start-and-wait, then the nine calls of its table in that order, each with
+//!   CA check before the host is touched, the operator's key, certificate and alias for the host,
+//!   the start-and-wait, then the nine calls of its table in that order, each with
 //!   its step's message, the first failure ending the command with nothing after it run.
 //! - **Every step a platform supplies is its seam's** (operator.md, The platform seam, the sync
 //!   row): the host's files and staging folder, the clear, install and folder commands, `CLAUDE.md`'s
 //!   path, the localswim CLI's target, staging path and install, and the patch wait's document,
 //!   question and messages. On both Linux platforms those are today's, byte for byte. A platform
 //!   whose sync row fails ends the host's part with that failure before the CA check.
-//! - **Every connection goes through the host's alias**: `agentspace` for the box, exactly as in
-//!   v0.06, and `agentspace-host.<host name>` for every other host, with that host's push stamp,
-//!   in the host's folder named by its host name (D91; pin P3 of v0.12-T03).
+//! - **Every connection goes through the host's alias**: `agentspace-host.<host name>`, with that
+//!   host's push stamp, in the host's folder named by its host name (D91; pin P3 of v0.12-T03;
+//!   D128).
 //! - **The host is looked up once, as the command starts**, before any program starts: a registry
 //!   that cannot be read, or a host with no record, fails the command at once.
 //! - **`sync -All` acts on every record in file order, every platform's**, prints

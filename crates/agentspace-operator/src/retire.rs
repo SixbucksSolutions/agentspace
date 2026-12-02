@@ -3,8 +3,8 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **Every refusal comes before any call to AWS, and changes no file** (pin P3): the box and the
-//!   confirmation are the command line's ([`crate::parse`]), and this module refuses a held
+//! - **Every refusal comes before any call to AWS, and changes no file** (pin P3): the
+//!   confirmation is the command line's ([`crate::parse`]), and this module refuses a held
 //!   `provision.lock` (step 3) and a live lease of the host's project on its platform (step 4).
 //! - **The first change is step 5's removal of the record's `instance_type`**, under `hosts.lock`
 //!   taken within the lease state lock, both released before any call to AWS, so that a lease made
