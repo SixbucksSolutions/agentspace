@@ -101,9 +101,10 @@ try {
   } else {
     # The throwaway home: the instance-ID cache, a fake receipt and a fake DPAPI-protected credential.
     $agentspaceDir = Join-Path $h.UserProfile '.agentspace'
-    # The stamp is the rewrite's JSON file (D40; docs/state.md); the instance ID is the box's record in the host registry (docs/state.md, hosts.json; D45).
-    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $agentspaceDir 'hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentbox","state":"ready","instance_id":"' + $fakeId + '"}]}'))
-    $stamp = Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $agentspaceDir 'localswim-pushed.json')
+    # The stamp is the host's own JSON file, hosts\<project>\localswim-pushed.json (D40, D50, D128; docs/state.md, A host's
+    # push stamp); the instance ID is swimcoach's record in the host registry, a host like any other (docs/state.md, hosts.json; D45, D128).
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $agentspaceDir 'hosts.json')), ('{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $fakeId + '","instance_type":"m9g.xlarge"}]}' + "`n"))
+    $stamp = Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $agentspaceDir 'hosts\swimcoach\localswim-pushed.json')
     $lsDir = Join-Path $h.UserProfile 'AppData\Local\localswim-v2'
     $credDir = Join-Path $lsDir 'cred'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $credDir) | Out-Null

@@ -79,7 +79,7 @@ function New-SzSeedRecord([string]$Kind) {
 }
 function Get-SzAws([string]$Kind, [string]$ReadBack, [hashtable]$Override = @{}) {
   $ds = switch ($Kind) {
-    'box' { @((New-HpStack 'agentbox' 'UPDATE_COMPLETE' $script:HpBoxId -InstanceType $ReadBack)) }
+    'swimcoach' { @((New-HpStack 'agentspace-host-swimcoach' 'UPDATE_COMPLETE' $script:HpBoxId -InstanceType $ReadBack)) }
     'new' { @((New-HpNoStack $stack), (New-HpStack $stack 'CREATE_COMPLETE' $script:HpHostId -InstanceType $ReadBack)) }
     default { @((New-HpStack $stack 'UPDATE_COMPLETE' $script:HpHostId -InstanceType $ReadBack)) }
   }
@@ -115,14 +115,15 @@ function Get-SzRecordProblems($H, [string]$Project, [string]$State, [string]$Id,
   if (@($rec.Keys | Where-Object { $_ -notin 'project', 'stack', 'state', 'instance_id', 'instance_type', 'last_attempt_at' }).Count -gt 0) { $p.Add('The record holds another member') }
   $p.ToArray()
 }
-# The box's record, when the run was for another host, is as it was seeded.
-function Get-SzBoxProblems($H) {
+# swimcoach's record, when the run was for another host, is as it was seeded.
+function Get-SzSwimcoachProblems($H) {
   $b = Get-HpRecord $H 'swimcoach'
-  if ($null -eq $b -or $b['state'] -cne 'ready' -or $b['instance_id'] -cne $script:HpBoxId -or $b['instance_type'] -cne 'm9g.xlarge') { return @('The box''s record changed') }
+  if ($null -eq $b -or $b['state'] -cne 'ready' -or $b['instance_id'] -cne $script:HpBoxId -or $b['instance_type'] -cne 'm9g.xlarge') { return @('swimcoach''s record changed') }
   @()
 }
-# The deploy's overrides for a host of kind exists (its stack is there), new (made by the run) or box, with $Want the
-# type the run is to pass, or '' for none (operator.md, deploy, step 4; pin P32: InstanceType last).
+# The deploy's overrides for a host of kind exists (its stack is there), new (made by the run) or swimcoach (swimcoach's
+# host, a host like any other whose stack is there, D128), with $Want the type the run is to pass, or '' for none
+# (operator.md, deploy, step 4; pin P32: InstanceType last).
 function Get-SzDeployProblems($Calls, [string]$Kind, [string]$Want, $H) {
   $p = [System.Collections.Generic.List[string]]::new()
   $d = @($Calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
@@ -130,7 +131,7 @@ function Get-SzDeployProblems($Calls, [string]$Kind, [string]$Want, $H) {
   $a = @($d['a'])
   $i = [Array]::IndexOf($a, '--parameter-overrides')
   $tail = if ($i -ge 0) { @($a | Select-Object -Skip ($i + 1)) } else { @() }
-  switch ($Kind) {
+  switch ($(if ($Kind -eq 'swimcoach') { 'exists' } else { $Kind })) {
     'exists' {
       if ($Want) { if ($i -lt 0 -or ($tail -join [char]0) -cne "InstanceType=$Want") { $p.Add("The deploy of a stack that exists does not pass InstanceType=$Want alone") } }
       elseif ($i -ge 0) { $p.Add('The deploy of a stack that exists, given no type, passes parameter overrides') }
@@ -142,20 +143,12 @@ function Get-SzDeployProblems($Calls, [string]$Kind, [string]$Want, $H) {
       if ($Want) { $wantArgs += "InstanceType=$Want" }
       if ($i -lt 0 -or ($tail -join [char]0) -cne ($wantArgs -join [char]0)) { $p.Add('The deploy of a stack it creates does not pass the creation parameters, then ImageId=<image>, then InstanceType=<type> last when a type was found') }
     }
-    'box' {
-      $other = @($tail | Where-Object { $_ -cnotmatch '^InstanceType=' } | Sort-Object)
-      $wantOther = @(@("SshPublicKey=$($script:HpKeyLine)", 'SubnetId=SUBNET_VALUE', 'VpcId=VPC_VALUE', 'RootVolumeGiB=64') | Sort-Object)
-      if ($i -lt 0 -or ($other -join [char]0) -cne ($wantOther -join [char]0)) { $p.Add('The box''s deploy does not pass SshPublicKey and every member of the file but InstanceType') }
-      $its = @($tail | Where-Object { $_ -cmatch '^InstanceType=' })
-      if ($Want) { if ($its.Count -ne 1 -or $tail[-1] -cne "InstanceType=$Want") { $p.Add("The box's deploy does not pass InstanceType=$Want last") } }
-      elseif ($its.Count -ne 0) { $p.Add('The box''s deploy, given no type, passes an InstanceType') }
-    }
   }
   $p.ToArray()
 }
 
 # ---- A case about the type found --------------------------------------------------------------------------------
-# $C: N (the name), Seed (ready, creating or none), Kind (exists, new or box), Leases (a scriptblock giving the lease
+# $C: N (the name), Seed (ready, creating or none), Kind (exists, new or swimcoach), Leases (a scriptblock giving the lease
 # records, or $null for no lease state file), Want (the type the run is to pass, or empty for none), Locks (adds the
 # result about the removal and the locks), StateSub (a folder under the home that AGENTSPACE_STATE_DIR names) and
 # Extra (a scriptblock taking the home, the state folder and the problems list, for this case's own checks).
@@ -164,10 +157,10 @@ function Test-SzType($C) {
   $kind = if ($C.Kind) { $C.Kind } else { 'exists' }
   Invoke-HpInHome -Name "type: $($C.N)" -Body {
     param($h, $s)
-    $project = if ($kind -eq 'box') { 'swimcoach' } else { 'agentspace' }
+    $project = if ($kind -eq 'swimcoach') { 'swimcoach' } else { 'agentspace' }
     $stateDir = if ($C.StateSub) { Join-Path $h.UserProfile $C.StateSub } else { $h.StateDir }
     $rb = if ($C.Want) { $C.Want } else { 'm9g.large' }
-    $records = @(if ($kind -ne 'box') { New-SzSeedRecord $C.Seed | Where-Object { $_ } })
+    $records = @(if ($kind -ne 'swimcoach') { New-SzSeedRecord $C.Seed | Where-Object { $_ } })
     Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records $records)
     if ($C.Leases) { Set-SzLeasesAt $h $stateDir (& $C.Leases) }
     $leasesBefore = Get-HpFileBytes (Join-Path $stateDir 'leases.json')
@@ -181,8 +174,8 @@ function Test-SzType($C) {
 
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    # The box makes the existence check as a host does (dev lead, 2026-11-28, for v1.0-T00, pin L3), and a stack the run
-    # creates is given its platform's image, read once after the check (pin L2).
+    # The deploy makes the existence check first, and a stack the run creates is given its platform's image, read once
+    # after the check (pin L2).
     $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) }
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure ($($calls.Count) calls)") }
     foreach ($m in (Get-SzDeployProblems $calls $kind $C.Want $h)) { $p.Add($m) }
@@ -195,9 +188,9 @@ function Test-SzType($C) {
       if ($log.Lines[1].Rest -cne $wantRest) { $p.Add($(if ($C.Want) { 'The deploy line is not deploy done type=<the type the run passed>' } else { 'The deploy line is not deploy done with no type field' })) }
     }
     $wantState = if ($kind -eq 'new') { 'failed' } else { 'ready' }
-    $wantId = if ($kind -eq 'box') { $script:HpBoxId } else { $script:HpHostId }
+    $wantId = if ($kind -eq 'swimcoach') { $script:HpBoxId } else { $script:HpHostId }
     foreach ($m in (Get-SzRecordProblems $h $project $wantState $wantId $rb)) { $p.Add($m) }
-    if ($kind -ne 'box') { foreach ($m in (Get-SzBoxProblems $h)) { $p.Add($m) } }
+    if ($kind -ne 'swimcoach') { foreach ($m in (Get-SzSwimcoachProblems $h)) { $p.Add($m) } }
     if (-not (Test-HpSameBytes (Get-HpFileBytes (Join-Path $stateDir 'leases.json')) $leasesBefore)) { $p.Add('The lease state file changed: the deploy step writes nothing to it') }
     if ($C.Extra) { & $C.Extra $h $stateDir $p }
     Write-HpProblems "type: $($C.N): the log's deploy line, and the record holds the type the stack's read-back gave, $rb" $p
@@ -385,11 +378,11 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size 'xl')) }
 }
 Test-SzType @{
-  N = '-Host swimcoach finds swimcoach''s leases, and the box''s deploy passes its type last'; Seed = 'none'; Kind = 'box'; Want = 'm9g.2xlarge'; Locks = $true
+  N = '-Host swimcoach finds swimcoach''s leases, and its deploy passes its type alone, as any host''s stack that exists'; Seed = 'none'; Kind = 'swimcoach'; Want = 'm9g.2xlarge'; Locks = $true
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'agentspace'), (New-SzLease 2 -Size 'l' -Project 'swimcoach'), (New-SzLease 3 -Size 's' -Project 'swimcoach')) }
 }
 Test-SzType @{
-  N = '-Host swimcoach with no pending lease of its own passes no type'; Seed = 'none'; Kind = 'box'; Want = ''
+  N = '-Host swimcoach with no pending lease of its own passes no type'; Seed = 'none'; Kind = 'swimcoach'; Want = ''
   Leases = { @((New-SzLease 1 -Size 'xl' -Project 'agentspace')) }
 }
 

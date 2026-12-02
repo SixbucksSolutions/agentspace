@@ -63,7 +63,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
   $withGo = @{ AGENTSPACE_TIMEZONE = 'Mountain Standard Time' }
   $noPush = @{ AGENTSPACE_NESTED = '1' }
   $recentLaunch = { Format-WnAwsTime ((Get-WnNow).AddMinutes(-2)) }
-  # One Windows host that is ready, running and launched long ago, and the box.
+  # One Windows host that is ready, running and launched long ago, and swimcoach's host.
   $seedWin = {
     Remove-WnLeases
     Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
@@ -123,11 +123,6 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
     if (-not $m.Success) { return 'Stderr is not agentspace: <path> is not a valid stack parameters file: <reason>.' }
     if (-not $m.Groups[2].Value.Contains($Member)) { "The reason does not name $Member" }
     if ($m.Groups[2].Value.Contains("`n")) { 'The reason holds a line break' }
-  }
-  Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for the box, after its existence check (dev lead, 2026-11-28, for v1.0-T00, pin L3) and with no other AWS call" @('deploy', '-Host', 'swimcoach') @{
-    Exit = 1; Calls = @(Get-CallStack 'agentbox'); Check = { param($run, $started) & $badMember $run 'HostOs' } } -Setup {
-    Set-AwsScenario @{ 'cloudformation describe-stacks agentbox' = @(New-Step (New-StackDoc -StackName 'agentbox')) }
-    Set-ParamsFile (& $paramsWith $hostOsMembers)
   }
   Test-HostCase "${s23}: W23 a stack parameters file that names HostOs is refused for a new Windows host's stack, before any call that changes anything" @('deploy', '-Host', $project, '-Platform', $wn) @{
     Exit = 1; Calls = @(Get-CallStack $stackW)
@@ -237,7 +232,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         if ($send.Count -ne 1) { 'The patch wait did not send exactly one check' }
         elseif ([long]$send[0].t -lt [long]$tl[3].T -or [long]$send[0].t -gt [long]$tl[4].T) { 'The patch wait did not run between rows 4 and 5' }
         if ((Test-Path -LiteralPath $fx.OperatorDir) -and @(Get-ChildItem -LiteralPath $fx.OperatorDir -Force | Where-Object { $_.Name -cmatch '^[0-9a-f]{32}$' }).Count -gt 0) { 'A folder was left under operator\' } } } -Setup $syncSetup -Environment $withGo
-    # sync -All over the box, a Linux host and a Windows host.
+    # sync -All over swimcoach's host, a Linux host and a Windows host.
     $idLinux = $idA
     Test-HostCase "${s25}: W25 sync -All over a Linux host and a Windows host builds once for each platform present, sends each host the files of its own platform, and copies each host the build of its own" @('sync', '-All') @{
       Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
@@ -257,7 +252,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         if (@($win[0].a)[-1] -cne "${aliasW}:.agentspace-system") { 'box\windows was sent to another alias than the Windows host''s' }
         foreach ($m in (Get-WnFolderProblems $win[0].locals[0] 'box\windows' 'The Windows host''s folder' -Without 'tests')) { $m }
         foreach ($s in $sys) {
-          if (@($s.a)[-1] -cnotmatch '^agentspace(-host\.example)?:/tmp/agentspace-system$') { 'box\system was sent to something other than a Linux host''s staging folder' }
+          if (@($s.a)[-1] -cnotmatch '^agentspace-host\.(example|swimcoach):/tmp/agentspace-system$') { 'box\system was sent to something other than a Linux host''s staging folder' }
           foreach ($m in (Get-WnFolderProblems $s.locals[0] 'box\system' 'A Linux host''s folder')) { $m }
         }
         $cli = @($scp | Where-Object { $_.locals.Count -gt 0 -and -not $_.locals[0].isDir -and $_.locals[0].leaf -like 'localswim-*' })
@@ -266,7 +261,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         if ($winCli.Count -ne 1 -or $armCli.Count -ne 2) { 'Each Linux host was not given the linux/arm64 build and the Windows host the windows/amd64 build' }
         elseif (@($winCli[0].a)[-1] -cne "${aliasW}:.agentspace-localswim.exe") { 'The Windows build was copied to another alias than the Windows host''s' }
         $hostLines = @($run.Stderr -split "`n" | Where-Object { $_ -cmatch '^Host      ' })
-        if ($hostLines.Count -ne 3 -or $hostLines[2] -cne "Host      $(Get-WnHostName $project $wn) ($stackW), ready") { 'The Host lines are not the box, the arm64 host and the Windows host, in the file''s order' }
+        if ($hostLines.Count -ne 3 -or $hostLines[2] -cne "Host      $(Get-WnHostName $project $wn) ($stackW), ready") { 'The Host lines are not swimcoach''s host, the arm64 host and the Windows host, in the file''s order' }
       } } -Setup {
       Remove-WnLeases
       Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -State 'ready' -InstanceId $script:WnIdArm), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))

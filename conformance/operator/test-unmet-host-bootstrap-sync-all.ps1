@@ -9,7 +9,7 @@
 # build MUST pass every result line.
 #
 # What it does: each case makes its own throwaway home holding a host registry of five records in this
-# order: the box (ready), alpha (ready), beta (creating, no instance ID), gamma (failed, with an instance
+# order: swimcoach (ready, a host like any other, D128), alpha (ready), beta (creating, no instance ID), gamma (failed, with an instance
 # ID) and delta (ready); a CLAUDE.md; and the stand-ins of conformance/operator/host-provision-common.ps1.
 # The order is not alphabetical, so a build that sorts shows it. `go` is found through a PATH of the
 # check's own: a stand-in, or none, so no case starts the real `go`. sync's step 7 builds only when
@@ -38,7 +38,7 @@ $ErrorActionPreference = 'Stop'
 $sec = 'operator.md#every-host-at-once--all'
 $sy = 'operator.md#sync'
 $hostLines = @(
-  'Host      swimcoach (agentbox), ready',
+  'Host      swimcoach (agentspace-host-swimcoach), ready',
   'Host      alpha (agentspace-host-alpha), ready',
   'Host      beta (agentspace-host-beta), creating',
   'Host      gamma (agentspace-host-gamma), failed',
@@ -48,6 +48,7 @@ $skipGamma = 'Skipping: the host is failed; its next provisioning run syncs it.'
 $skipGo = 'Skipping the localswim CLI: Go or C:\Projects\localswim is missing on the laptop.'
 $building = 'Building the localswim CLI for linux/arm64...'
 $buildFailed = 'agentspace: Building the localswim CLI failed.'
+$aliasSwimcoach = 'agentspace-host.swimcoach'
 $aliasAlpha = 'agentspace-host.alpha'
 $aliasDelta = 'agentspace-host.delta'
 
@@ -91,7 +92,7 @@ function Get-HostLineIndexes($Lines) { @($hostLines | ForEach-Object { [Array]::
 # Each synced host: its start and wait's calls, its ssh and scp up to the install (row 4), its patch wait's
 # three calls (operator.md, The patch wait: after row 4, before row 5), then the rest of its ssh and scp.
 $allBlocks = @(
-  "id:$($script:HpBoxId)", 'alias:agentspace', "id:$($script:HpBoxId)", 'alias:agentspace',
+  "id:$($script:HpBoxId)", "alias:$aliasSwimcoach", "id:$($script:HpBoxId)", "alias:$aliasSwimcoach",
   "id:$($script:HpIdA)", "alias:$aliasAlpha", "id:$($script:HpIdA)", "alias:$aliasAlpha",
   "id:$($script:HpHostId)", "alias:$aliasDelta", "id:$($script:HpHostId)", "alias:$aliasDelta")
 
@@ -118,7 +119,7 @@ Invoke-HpInHome -Name "${sec}: sync -All over five records" -NeedsLocalswim -Bod
 
   $p = New-HpProblems
   $blocks = Get-Blocks $calls
-  if (-not (Test-Same $blocks $allBlocks)) { $p.Add("The calls are not one part per synced host in the registry's order (the box, alpha, delta), each part its start and wait, its ssh and scp to the install, its patch wait and the rest of its ssh and scp, with no call for beta or gamma: $($blocks -join ' ')") }
+  if (-not (Test-Same $blocks $allBlocks)) { $p.Add("The calls are not one part per synced host in the registry's order (swimcoach, alpha, delta), each part its start and wait, its ssh and scp to the install, its patch wait and the rest of its ssh and scp, with no call for beta or gamma: $($blocks -join ' ')") }
   foreach ($id in $script:HpBoxId, $script:HpIdA, $script:HpHostId) {
     if (@($lines | Where-Object { $_ -ceq "Checking that $id has finished this boot's patch run..." }).Count -ne 1 -or @($lines | Where-Object { $_ -ceq "Patched: $id" }).Count -ne 1) { $p.Add('A synced host''s part does not print Checking that <id> has finished this boot''s patch run... and Patched: <id> once each'); break }
   }
@@ -151,13 +152,13 @@ Invoke-HpInHome -Name "${sec}: sync -All over five records" -NeedsLocalswim -Bod
   Write-HpProblems "${sy}: sync -All writes system\ and builds the localswim CLI once, in one operator\<hex>\ folder that every host's copies name, the build message printed in the first part alone, and the folder removed at the end (Every host at once; The operator's folder, one per command)" $p
 
   $p = New-HpProblems
-  foreach ($proj in 'alpha', 'delta') {
+  foreach ($proj in 'swimcoach', 'alpha', 'delta') {
     foreach ($f in 'id_ed25519', 'id_ed25519-cert.pub') { if (-not (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h $proj) $f) -PathType Leaf)) { $p.Add("hosts\$proj\$f was not made for a host that sync -All synced") } }
     if (-not (Test-Path -LiteralPath (Get-HpAliasFile $h "agentspace-host.$proj") -PathType Leaf)) { $p.Add("The operator alias of $proj was not written") }
   }
-  foreach ($proj in 'beta', 'gamma', 'swimcoach') { if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h $proj) 'id_ed25519')) { $p.Add("A key was made for $proj, which sync -All did not sync, or for the box") } }
+  foreach ($proj in 'beta', 'gamma') { if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h $proj) 'id_ed25519')) { $p.Add("A key was made for $proj, which sync -All did not sync") } }
   if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpHostsFile $h)) $hostsBefore)) { $p.Add('The registry was written') }
-  Write-HpProblems "${sec}: sync -All signs and writes an alias for each host that is not the box that it syncs, none for a skipped host or the box, and changes no record (How the operator reaches a host)" $p
+  Write-HpProblems "${sec}: sync -All signs and writes an alias for each host it syncs, swimcoach's included (D128), none for a skipped host, and changes no record (How the operator reaches a host)" $p
 }
 
 Invoke-HpInHome -Name "${sec}: sync -All with no go" -Body {
@@ -229,7 +230,7 @@ Invoke-HpInHome -Name "${sec}: an expired sign-in" -NeedsLocalswim -Body {
   if ($lines | Where-Object { $_ -match '^agentspace: \d+ of \d+ hosts failed\.$' }) { $p.Add('A closing count was printed: the sign-in failure ends the command at once') }
   if ($lines -ccontains $hostLines[4] -or $lines -ccontains $hostLines[2]) { $p.Add('The command went on to a later host after the sign-in failure') }
   if (@($calls | Where-Object { $_['alias'] -eq $aliasDelta -or ($_['a'] -contains $script:HpHostId) }).Count -gt 0) { $p.Add('A call was made for a later host after the sign-in failure') }
-  if ($lines -cnotcontains $hostLines[0] -or $lines -cnotcontains $hostLines[1]) { $p.Add('The Host lines of the box and of alpha, where it failed, are not printed') }
+  if ($lines -cnotcontains $hostLines[0] -or $lines -cnotcontains $hostLines[1]) { $p.Add('The Host lines of swimcoach and of alpha, where it failed, are not printed') }
   Write-HpProblems "${sec}: #0034's sign-in message ends sync -All at once: no later host is touched and no closing count is printed, exit 1 (Every host at once; AWS failures)" $p
 }
 

@@ -13,7 +13,7 @@
 # every result line.
 #
 # What it does: each case makes its own throwaway home (the harness's, with a throwaway CA) holding a host
-# registry with the box and one other host, both with an instance ID, a CLAUDE.md and a fake localswim
+# registry with swimcoach's host and one other host, both with an instance ID, a CLAUDE.md and a fake localswim
 # receipt, and the stand-ins of conformance/operator/host-provision-common.ps1: an `aws` whose answers
 # change from call to call (one list per `<service> <operation>`, each call taking the next answer and
 # the last repeating), an `ssh` and an `scp` that record their arguments and exit 0. The host is running
@@ -21,7 +21,7 @@
 # come after the install's row are the patch wait's alone. `sync` runs no `go`: the check's PATH holds
 # Windows' own folder alone, so step 7 prints its skip message, and no case reaches the real `go` or
 # anything under C:\Projects\localswim. `ssh-keygen` has no seam (operator.md, Q30): the operator runs
-# the real `ssh-keygen.exe` for a host that is not the box, against the throwaway CA in the throwaway home.
+# the real `ssh-keygen.exe` for every host, against the throwaway CA in the throwaway home.
 #
 # Cases (-Case takes a wildcard on these names; the default runs every case but the two on-request ones):
 #   patched-at-once, same-question, pending, quiet, not-ready-answers, polls, reboot, sign-in,
@@ -70,7 +70,7 @@
 #    - `-Quiet` and `sync -All`: quiet; all (its first two results), failed-all.
 #  Row 3, a `failed` answer (P21):
 #    - After `pending`, and as the first answer, ending at that answer with no further ssm call, the warning exactly
-#      once on stderr, the host's alias for a host that is not the box, no `Patched` line, rows 5 to 9 run, exit 0:
+#      once on stderr, naming the host's own alias, no `Patched` line, rows 5 to 9 run, exit 0:
 #      failed-first (its first and third results), failed-after-pending.
 #    - Exit 1 when a later row fails, with that row's message last: failed-later-row.
 #    - The warning withheld by `-Quiet`, the exit code the same: failed-first (its second result), failed-later-row
@@ -90,9 +90,8 @@
 #
 # NOT COVERED, with its reason:
 #    - `deploy`'s step 6 when its wait runs out (the deadline): not shown. `deploy`'s step 6 is `sync`, the deadline's
-#      message and exit code are shown by `sync` itself (deadline), and a third 30-minute run would show nothing more. The
-#      box's `deploy` (no -Host) and `deploy -Host` for a stack it creates are not driven either: their step 6 is the
-#      same `sync`; deploy-wait drives `deploy -Host` for a stack that exists through the seam (go and ssh-keygen have no
+#      message and exit code are shown by `sync` itself (deadline), and a third 30-minute run would show nothing more.
+#      `deploy -Host` for a stack it creates is not driven either: its step 6 is the same `sync`; deploy-wait drives `deploy -Host` for a stack that exists through the seam (go and ssh-keygen have no
 #      seam, operator.md Q30: PATH holds no go, and the real ssh-keygen signs against the throwaway CA).
 #    - The deadline's exact 30 minutes and its failure under `-Quiet` (the deadline's failure always prints): the first
 #      is tested to a minute and a half either side, the second would cost a third 30-minute run.
@@ -128,7 +127,7 @@ $cb = 'operator.md#calls-by-command'
 $af = 'operator.md#aws-failures'
 $alias = 'agentspace-host.agentspace'
 $hostId = $script:HpHostId
-$boxId = $script:HpBoxId
+$swId = $script:HpBoxId
 $cmdId = $script:HpPatchWaitCommandId
 $msgSsm = 'Waiting for Session Manager...'
 $msgPatching = 'Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...'
@@ -155,7 +154,7 @@ function New-Answer([string]$Word) { New-Invocation 'Success' "$Word`n" }
 function Get-LaunchTime([double]$MinutesAgo) { [DateTime]::UtcNow.AddMinutes(-$MinutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture) + '+00:00' }
 
 # ---- The home ---------------------------------------------------------------------------------------------------
-# The box and the host `agentspace`, both ready, with a CLAUDE.md and a fake localswim receipt so that rows 5, 6 and 9
+# swimcoach's host and the host `agentspace`, both ready, with a CLAUDE.md and a fake localswim receipt so that rows 5, 6 and 9
 # run, and a scenario whose ssm keys are $Dii, $Send and $Get (one answer each by default, patched at once).
 function Set-WaitScenario($H, $S, [object[]]$Dii, [object[]]$Send, [object[]]$Get, [string]$Launch = '2020-01-01T00:00:00+00:00') {
   Set-HpScenario -H $H -S $S -Scenario @{ aws = @{
@@ -168,7 +167,7 @@ function Set-WaitScenario($H, $S, [object[]]$Dii, [object[]]$Send, [object[]]$Ge
 }
 function Initialize-WaitHome {
   param($H, $S, [object[]]$Dii = @((New-Dii)), [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Answer 'patched')), [string]$Launch = '2020-01-01T00:00:00+00:00')
-  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $boxId -Records @((New-HpRecord 'agentspace' 'ready' $hostId '2026-01-01T00:00:00Z')))
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records @((New-HpRecord 'agentspace' 'ready' $hostId '2026-01-01T00:00:00Z')))
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
   Set-WaitScenario $H $S $Dii $Send $Get $Launch
@@ -284,7 +283,7 @@ if (Get-Selected 'patched-at-once') {
 
 # ---- 2. up and sync ask the same question; up does not wait on a failed run -----------------------------------------
 if (Get-Selected 'same-question') {
-  Invoke-HpInHome -Name "${uw}: the box, sync then up" -Body {
+  Invoke-HpInHome -Name "${uw}: swimcoach's host, sync then up" -Body {
     param($h, $s)
     Initialize-WaitHome $h $s
     $r1 = Invoke-Sync $h $s @('sync', '-Host', 'swimcoach')
@@ -309,10 +308,10 @@ if (Get-Selected 'same-question') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r2 0
     $lines = Get-HpLines $r2.Stderr
-    if (-not (Test-SameSeq $lines @("Ready: $boxId"))) { $p.Add('Stderr is not exactly Ready: <id>: up added a message of its own, a Patching message or a wait') }
+    if (-not (Test-SameSeq $lines @("Ready: $swId"))) { $p.Add('Stderr is not exactly Ready: <id>: up added a message of its own, a Patching message or a wait') }
     if ($r2.Stdout.Length -gt 0) { $p.Add('Stdout is not empty') }
     Add-SequenceProblems $p $calls2 (@('aws ec2 describe-instances', 'aws ec2 describe-instances') + $round) 'an up of a host whose patch run failed'
-    Add-SsmArgumentProblems $p $calls2 $boxId @($upComment) -Deploy None
+    Add-SsmArgumentProblems $p $calls2 $swId @($upComment) -Deploy None
     Write-HpProblems "${uw}: up does not wait on a failed patch run: a host launched 2 minutes ago that answers failed to the one question is ready at once, with Ready: <id> alone on stderr, nothing on stdout, exit 0, no second check and no ssh or scp (P21, P24)" $p
   }
 }
@@ -536,10 +535,10 @@ if (Get-Selected 'failed-first') {
     $lines = Get-HpLines $r.Stderr
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    $wl = @(Get-WaitLines $lines $boxId)
-    if (-not (Test-SameSeq $wl @((Get-CheckLine $boxId), (Get-FailedWarning $boxId 'agentspace')))) { $p.Add('The wait''s lines are not Checking... and the warning naming ssh agentspace journalctl -u agentspace-patch, the box''s alias') }
-    Add-SequenceProblems $p $calls ($pre + $round + $post) 'a box sync whose first answer is failed'
-    Write-HpProblems "${pw}: for the box the warning's check command is ssh agentspace journalctl -u agentspace-patch, and for a host that is not the box it names the host's alias (step 4)" $p
+    $wl = @(Get-WaitLines $lines $swId)
+    if (-not (Test-SameSeq $wl @((Get-CheckLine $swId), (Get-FailedWarning $swId 'agentspace-host.swimcoach')))) { $p.Add('The wait''s lines are not Checking... and the warning naming ssh agentspace-host.swimcoach journalctl -u agentspace-patch, swimcoach''s own alias') }
+    Add-SequenceProblems $p $calls ($pre + $round + $post) 'a swimcoach sync whose first answer is failed'
+    Write-HpProblems "${pw}: each host's warning names its own alias: for swimcoach's host, a host like any other (D128), the check command is ssh agentspace-host.swimcoach journalctl -u agentspace-patch (step 4)" $p
   }
 }
 
@@ -566,7 +565,7 @@ if (Get-Selected 'failed-after-pending') {
 if (Get-Selected 'failed-all') {
   Invoke-HpInHome -Name "${pw}: sync -All" -Body {
     param($h, $s)
-    # The box is patched, the host's run failed: each host's part has its own wait.
+    # swimcoach's host is patched, the other host's run failed: each host's part has its own wait.
     Initialize-WaitHome $h $s -Get @((New-Answer 'patched'), (New-Answer 'failed'))
     $r = Invoke-Sync $h $s @('sync', '-All')
     $calls = @(Get-HpCalls $s)
@@ -574,11 +573,11 @@ if (Get-Selected 'failed-all') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     if ($lines | Where-Object { $_ -match '^agentspace: \d+ of \d+ hosts failed\.$' }) { $p.Add('A closing count was printed: a failed patch run is not a failed host') }
-    $wl = @(Get-WaitLines $lines $boxId)
+    $wl = @(Get-WaitLines $lines $swId)
     $wl2 = @(Get-WaitLines $lines $hostId)
-    if (-not (Test-SameSeq $wl @((Get-CheckLine $boxId), (Get-PatchedLine $boxId)))) { $p.Add('The box''s part has not exactly Checking... and Patched: <id>') }
+    if (-not (Test-SameSeq $wl @((Get-CheckLine $swId), (Get-PatchedLine $swId)))) { $p.Add('swimcoach''s part has not exactly Checking... and Patched: <id>') }
     if (-not (Test-SameSeq $wl2 @((Get-CheckLine $hostId), (Get-FailedWarning $hostId $alias)))) { $p.Add('The host''s part has not exactly Checking... and the warning naming its own alias') }
-    Add-SequenceProblems $p $calls (($pre + $round + $post) + ($pre + $round + $post)) 'sync -All over the box and a host whose patch run failed'
+    Add-SequenceProblems $p $calls (($pre + $round + $post) + ($pre + $round + $post)) 'sync -All over swimcoach and a host whose patch run failed'
     Write-HpProblems "${pw}: with -All each host waits in its own part, and a host whose patch run failed is not a failed part: its warning names its own alias, it is not counted, no closing count is printed and the command exits 0 (The patch wait, step 4; Every host at once)" $p
   }
 }
@@ -702,7 +701,7 @@ function Initialize-ProvisionHome {
   param($H, $S, [object[]]$Get, [switch]$Ready, [string]$Launch = '2020-01-01T00:00:00+00:00')
   $records = @()
   if ($Ready) { $records = @((New-HpRecord 'agentspace' 'ready' $hostId '2026-01-01T00:00:00Z')) }
-  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $boxId -Records $records)
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $swId -Records $records)
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Ready
@@ -800,10 +799,10 @@ if (Get-Selected 'deploy-wait') {
 }
 
 # ---- 13f. -All: each host waits in its own part --------------------------------------------------------------------------------
-$boxHostLine = 'Host      swimcoach (agentbox), ready'
+$swHostLine = 'Host      swimcoach (agentspace-host-swimcoach), ready'
 $hostHostLine = 'Host      agentspace (agentspace-host-agentspace), ready'
 function Get-AllWait($Lines) {
-  $set = @((Get-CheckLine $boxId), (Get-PatchedLine $boxId), (Get-CheckLine $hostId), (Get-PatchedLine $hostId), $msgSsm, $msgPatching)
+  $set = @((Get-CheckLine $swId), (Get-PatchedLine $swId), (Get-CheckLine $hostId), (Get-PatchedLine $hostId), $msgSsm, $msgPatching)
   @($Lines | Where-Object { ($set -ccontains $_) -or $_.StartsWith('agentspace: The patch run on i-', [StringComparison]::Ordinal) })
 }
 if (Get-Selected 'all') {
@@ -816,15 +815,15 @@ if (Get-Selected 'all') {
     $lines = Get-HpLines $r.Stderr
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
-    Add-SequenceProblems $p $calls (($pre + $round + $round + $post) + ($pre + $round + $round + $post)) 'sync -All over the box and a host, each pending once'
+    Add-SequenceProblems $p $calls (($pre + $round + $round + $post) + ($pre + $round + $round + $post)) 'sync -All over swimcoach and a host, each pending once'
     $all = @(Get-AllWait $lines)
-    $wantAll = @((Get-CheckLine $boxId), $msgPatching, (Get-PatchedLine $boxId), (Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId))
-    if (-not (Test-SameSeq $all $wantAll)) { $p.Add("The wait's lines are not each host's own: Checking, Patching once and Patched for the box, then the same for the host ($($all.Count) lines)") }
-    $iBox = [Array]::IndexOf($lines, $boxHostLine)
+    $wantAll = @((Get-CheckLine $swId), $msgPatching, (Get-PatchedLine $swId), (Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId))
+    if (-not (Test-SameSeq $all $wantAll)) { $p.Add("The wait's lines are not each host's own: Checking, Patching once and Patched for swimcoach, then the same for the host ($($all.Count) lines)") }
+    $iSw= [Array]::IndexOf($lines, $swHostLine)
     $iHost = [Array]::IndexOf($lines, $hostHostLine)
-    $iBoxPatched = [Array]::IndexOf($lines, (Get-PatchedLine $boxId))
+    $iSwPatched = [Array]::IndexOf($lines, (Get-PatchedLine $swId))
     $iHostCheck = [Array]::IndexOf($lines, (Get-CheckLine $hostId))
-    if (-not ($iBox -ge 0 -and $iBox -lt $iBoxPatched -and $iBoxPatched -lt $iHost -and $iHost -lt $iHostCheck)) { $p.Add('The Host lines do not bracket each host''s own wait') }
+    if (-not ($iSw-ge 0 -and $iSw-lt $iSwPatched -and $iSwPatched -lt $iHost -and $iHost -lt $iHostCheck)) { $p.Add('The Host lines do not bracket each host''s own wait') }
     if ($lines | Where-Object { $_ -match '^agentspace: \d+ of \d+ hosts failed\.$' }) { $p.Add('A closing count was printed though no host failed') }
     Write-HpProblems "${pw}: with -All each host waits in its own part, with its own messages, its Patching message printed once in each, and the Host line before each part, exit 0 and no closing count (The patch wait; Every host at once)" $p
 
@@ -835,11 +834,11 @@ if (Get-Selected 'all') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     if (@(Get-AllWait $lines).Count -ne 0) { $p.Add('-Quiet left lines of the wait on stderr') }
-    if (-not ($lines -ccontains $boxHostLine -and $lines -ccontains $hostHostLine)) { $p.Add('-Quiet withheld a Host line, which prints whatever -Quiet says') }
+    if (-not ($lines -ccontains $swHostLine -and $lines -ccontains $hostHostLine)) { $p.Add('-Quiet withheld a Host line, which prints whatever -Quiet says') }
     Add-SequenceProblems $p $calls (($pre + $round + $round + $post) + ($pre + $round + $round + $post)) 'a quiet sync -All'
     Write-HpProblems "${pw}: sync -All -Quiet suppresses the wait's messages in every part and still waits in each, and the Host lines print all the same (Messages; Every host at once)" $p
 
-    # The box's agent check fails: its part fails, the host's part goes on, and the count is printed.
+    # swimcoach's agent check fails: its part fails, the host's part goes on, and the count is printed.
     $accessDenied = 'An error occurred (AccessDenied) when calling the DescribeInstanceInformation operation: User is not authorized to perform this action'
     Set-WaitScenario $h $s @((New-HpStep '' $accessDenied 254), (New-Dii)) @((New-Sent)) @((New-Answer 'patched'))
     $r = Invoke-Sync $h $s @('sync', '-All')
@@ -848,7 +847,7 @@ if (Get-Selected 'all') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     if ($lines.Count -eq 0 -or $lines[-1] -cne 'agentspace: 1 of 2 hosts failed.') { $p.Add('The last line of stderr is not agentspace: 1 of 2 hosts failed.') }
-    if (-not ($lines -ccontains "agentspace: $accessDenied")) { $p.Add('The box''s part did not print the failure of its ssm describe-instance-information') }
+    if (-not ($lines -ccontains "agentspace: $accessDenied")) { $p.Add('swimcoach''s part did not print the failure of its ssm describe-instance-information') }
     if (-not ($lines -ccontains (Get-PatchedLine $hostId))) { $p.Add('The host''s part did not go on to its own wait and end it') }
     Add-SequenceProblems $p $calls (($pre + $diiOnly) + ($pre + $round + $post)) 'sync -All whose first host fails at its wait'
     Write-HpProblems "${af}: with -All a failed ssm describe-instance-information fails that host's part alone: the next host is waited for and synced, the count is agentspace: 1 of 2 hosts failed., exit 1 (The patch wait, step 2; Every host at once)" $p
