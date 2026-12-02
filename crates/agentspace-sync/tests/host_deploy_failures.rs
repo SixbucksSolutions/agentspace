@@ -356,6 +356,131 @@ fn a_missing_public_key_fails_a_new_hosts_stack_naming_the_file() {
                 &format!("agentspace: {} does not exist.", key.display()),
             );
             changed_nothing(rig, log, "A missing public key");
+            nothing_started_but_the_existence_check(rig, log, "A missing public key");
+        },
+    );
+}
+
+/// No program was started but the host's existence check: one `cloudformation describe-stacks` of
+/// the host's stack, and nothing else.
+fn nothing_started_but_the_existence_check(rig: &Rig, log: &Log, what: &str) {
+    let (stack, _) = names();
+    let all = log.all_calls();
+    let seen: Vec<String> = all
+        .iter()
+        .map(|c| format!("{} {}", c.name, c.args.get(1).cloned().unwrap_or_default()))
+        .collect();
+    rig.check(
+        all.len() == 1
+            && all[0].name == "aws"
+            && all[0].args.len() >= 2
+            && all[0].args[..2] == ["cloudformation", "describe-stacks"]
+            && all[0].args.last() == Some(&stack),
+        &format!(
+            "{what}: no program MUST have been started but the host's existence check; the calls were {seen:?}"
+        ),
+    );
+}
+
+/// A new host's stack whose public key `setup` made bad fails with `message(key)`, naming the file
+/// by its full path, after the existence check and before any other call (operator.md, deploy,
+/// step 1).
+fn bad_public_key_case(
+    what: &'static str,
+    setup: impl FnOnce(&Rig),
+    message: impl FnOnce(&std::path::Path) -> String,
+) {
+    case(
+        true,
+        |rig| {
+            let (stack, _) = names();
+            rig.stack_missing(&stack);
+            setup(rig);
+        },
+        |rig, f, log| {
+            let key = rig.home.join(".ssh").join("id_ed25519.pub");
+            rig.same("The failure message", &f.message, &message(&key));
+            nothing_started_but_the_existence_check(rig, log, what);
+        },
+    );
+}
+
+fn is_empty(key: &std::path::Path) -> String {
+    format!("agentspace: {} is empty.", key.display())
+}
+
+fn cannot_read(key: &std::path::Path) -> String {
+    format!("agentspace: Cannot read {}.", key.display())
+}
+
+#[test]
+fn step_1_an_empty_public_key_fails_a_new_hosts_stack_naming_the_file() {
+    bad_public_key_case(
+        "An empty public key",
+        |rig| rig.write_home(".ssh/id_ed25519.pub", b""),
+        is_empty,
+    );
+}
+
+#[test]
+fn step_1_a_whitespace_only_public_key_is_empty_for_a_new_hosts_stack() {
+    // A file of whitespace alone is empty, since the key is read trimmed.
+    bad_public_key_case(
+        "A whitespace-only public key",
+        |rig| rig.write_home(".ssh/id_ed25519.pub", b" \r\n\t\r\n"),
+        is_empty,
+    );
+}
+
+#[test]
+fn step_1_a_public_key_of_one_line_ending_is_empty_for_a_new_hosts_stack() {
+    bad_public_key_case(
+        "A public key that is one line ending",
+        |rig| rig.write_home(".ssh/id_ed25519.pub", b"\n"),
+        is_empty,
+    );
+}
+
+#[test]
+fn step_1_a_public_key_of_unreadable_bytes_fails_a_new_hosts_stack_with_cannot_read() {
+    bad_public_key_case(
+        "A public key that is not UTF-8",
+        |rig| rig.write_home(".ssh/id_ed25519.pub", b"\xff\xfe"),
+        cannot_read,
+    );
+}
+
+#[test]
+fn step_1_a_public_key_that_is_a_folder_fails_a_new_hosts_stack_with_cannot_read() {
+    bad_public_key_case(
+        "A public key that is a folder",
+        |rig| {
+            rig.remove_home(".ssh/id_ed25519.pub");
+            rig.mkdir_home(".ssh/id_ed25519.pub");
+        },
+        cannot_read,
+    );
+}
+
+#[test]
+fn step_1_the_public_key_is_checked_before_the_parameters_file_for_a_new_host() {
+    case(
+        true,
+        |rig| {
+            let (stack, _) = names();
+            rig.stack_missing(&stack);
+            rig.remove_home(".ssh/id_ed25519.pub");
+            rig.remove_home(".agentspace/stack-parameters.json");
+        },
+        |rig, f, log| {
+            rig.check(
+                f.message.contains("id_ed25519.pub") && !f.message.contains("stack-parameters"),
+                &format!(
+                    "The public key (step 1) MUST be checked before the parameters file (step 2); the failure was `{}`",
+                    f.message
+                ),
+            );
+            nothing_started_but_the_existence_check(rig, log, "A missing key and parameters file");
         },
     );
 }

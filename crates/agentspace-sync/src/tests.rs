@@ -2041,6 +2041,112 @@ mod host_deploy_and_provision {
         assert_eq!(aws.calls().len(), 1);
     }
 
+    /// swimcoach's existence check, the one call a create's file failures follow (D111, D128).
+    const SWIMCOACH_EXISTENCE: &str =
+        "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach";
+
+    /// A host's create reads the public key, then the parameters file, and each failure of either
+    /// comes after its existence check alone, before any other AWS call or connection (operator.md,
+    /// deploy, steps 1 and 2).
+    #[test]
+    fn deploys_file_failures_come_after_the_existence_check_alone() {
+        let w = World::new("deploy-files");
+        let key = w.home().join(".ssh").join("id_ed25519.pub");
+        let params = w.home().join(".agentspace").join("stack-parameters.json");
+        let key_abs = std::path::absolute(&key).unwrap();
+        let params_abs = std::path::absolute(&params).unwrap();
+        let run = |w: &World| {
+            // swimcoach's host has no stack yet, so its deploy creates one.
+            let aws = ScriptedAws::new(vec![missing()]);
+            let remote = FakeRemote::default();
+            let failure = w
+                .run(|seams| {
+                    deploy_using(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        &FakeSay::default(),
+                        &aws,
+                        &remote,
+                        seams,
+                    )
+                })
+                .unwrap_err();
+            assert_eq!(aws.calls(), [SWIMCOACH_EXISTENCE]);
+            assert!(remote.lines().is_empty());
+            assert!(!w.ca_checked.get());
+            failure.message
+        };
+        assert_eq!(
+            run(&w),
+            format!("agentspace: {} does not exist.", key_abs.display())
+        );
+        std::fs::create_dir_all(key.parent().unwrap()).unwrap();
+        std::fs::write(&key, " \r\n\t").unwrap();
+        assert_eq!(
+            run(&w),
+            format!("agentspace: {} is empty.", key_abs.display())
+        );
+        std::fs::write(&key, b"\xff\xfe").unwrap();
+        assert_eq!(
+            run(&w),
+            format!("agentspace: Cannot read {}.", key_abs.display())
+        );
+        std::fs::remove_file(&key).unwrap();
+        std::fs::create_dir(&key).unwrap();
+        assert_eq!(
+            run(&w),
+            format!("agentspace: Cannot read {}.", key_abs.display())
+        );
+        std::fs::remove_dir(&key).unwrap();
+        std::fs::write(&key, "ssh-ed25519 AAAA").unwrap();
+        assert_eq!(
+            run(&w),
+            format!(
+                "agentspace: Missing {}; copy infra\\stack-parameters.example.json and fill it in.",
+                params_abs.display()
+            )
+        );
+        std::fs::create_dir_all(params.parent().unwrap()).unwrap();
+        std::fs::write(&params, r#"{"version":0,"parameters":{"VpcId":""}}"#).unwrap();
+        assert_eq!(
+            run(&w),
+            format!(
+                "agentspace: {} is not a valid stack parameters file: the parameter VpcId is empty.",
+                params_abs.display()
+            )
+        );
+    }
+
+    /// With the operator's own seams, a host's create checks its stack (D111), then reads the key
+    /// before anything else.
+    #[test]
+    fn deploy_with_the_operators_own_seams_reads_the_key_after_the_existence_check() {
+        let dir = Scratch::new("own-seams-deploy");
+        let ctx = ctx_in(dir.path());
+        let (aws, remote) = (ScriptedAws::new(vec![missing()]), FakeRemote::default());
+        let (result, asked_for_go) = with_the_operators_seams(&dir, |seams| {
+            deploy_using(
+                &ctx,
+                &CaEnv::default(),
+                &FakeSay::default(),
+                &aws,
+                &remote,
+                seams,
+            )
+        });
+        let key = std::path::absolute(&ctx.home)
+            .unwrap()
+            .join(".ssh")
+            .join("id_ed25519.pub");
+        assert_eq!(
+            result.unwrap_err().message,
+            format!("agentspace: {} does not exist.", key.display())
+        );
+        assert_eq!(aws.calls(), [SWIMCOACH_EXISTENCE]);
+        assert!(remote.lines().is_empty());
+        assert!(!asked_for_go);
+    }
+
     #[test]
     fn a_status_no_update_starts_from_fails_before_any_change() {
         let w = World::new("host-rollback");
