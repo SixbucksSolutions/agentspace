@@ -132,7 +132,7 @@ fn real_find_go() -> Option<PathBuf> {
 }
 
 fn real_push(ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, host: &str) {
-    agentspace_push::push_to_host(ctx, say, instance_id, alias, true, Some(host));
+    agentspace_push::push_to_host(ctx, say, instance_id, alias, true, host);
 }
 
 /// `AGENTSPACE_SSH_DIR`, made full, when it is set and not empty.
