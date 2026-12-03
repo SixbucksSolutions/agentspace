@@ -6,8 +6,10 @@
 //! Each method is one row of operator.md's seam table, `windows/amd64`'s column, and returns data
 //! or text only: the operator and `agentspace-sync` run every program and every AWS call, and
 //! nothing here starts a program, reads a file at run time, writes anything or panics. The host
-//! agent's files, `box/windows/` but its `tests` folder, are carried in the crate by `build.rs`,
-//! and the bootstrap by `include_bytes!`, so the files E0.12-T03-S07 writes arrive by merge.
+//! agent's files, the ones `box_windows.files` names in `box/windows/`, are carried in the crate by
+//! `build.rs`, and the bootstrap by `include_bytes!`. A file under `box/windows/` that the list
+//! does not name, its `tests` folder aside, is not carried and gives a build warning (D138, B1); a
+//! file added there MUST be added to the list.
 
 #![forbid(unsafe_code)]
 
@@ -15,6 +17,9 @@ use agentspace_operator_api::{
     Bootstrap, Failure, HostPlatform, LocalswimTarget, PatchMessages, ScriptDelivery, SyncPlan,
 };
 
+// The build script's own rule (D138, B1), compiled here so its unit tests run.
+#[cfg(test)]
+mod embed_list;
 mod encoded;
 mod scripts;
 mod zone;

@@ -1,39 +1,60 @@
 //! Embeds the repository's `box/windows` in the crate at build time (docs/operator.md, sync on a
-//! Windows host; D96, D101).
+//! Windows host; D96, D101, D138's B1).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! It writes `box_windows.rs` into `OUT_DIR`: one `(relative path, include_bytes!)` pair per file
-//! under `box/windows`, whole and recursively, sorted by path, with `/` between a path's parts,
-//! but for the top-level `tests` folder, which `sync` MUST NOT carry (operator.md, The host
-//! agent's files: the tests are not installed). The files are carried byte for byte as they are in
-//! the checkout; this script MUST NOT change, filter or read them as anything but bytes. Which
-//! files exist is read here at each build, so the host agent's files, which E0.12-T03-S07 writes,
-//! arrive by merge with no change to this crate.
+//! that `box_windows.files`, the list in this crate, names, sorted by path, with `/` between a
+//! path's parts. The top-level `tests` folder is not in the list and is not warned about, since
+//! `sync` MUST NOT carry it (operator.md, The host agent's files: the tests are not installed).
+//! The files are carried byte for byte as they are in the checkout; this script MUST NOT change,
+//! filter or read them as anything but bytes.
+//!
+//! - **Any other file under `box/windows` is not embedded**, and gives one `cargo:warning` naming
+//!   it, so a cache a tool left never ships through `sync` (#0343).
+//! - **A listed file that is missing fails the build.** A file added to `box/windows` MUST be
+//!   added to the list in the same change, since this script no longer finds it by itself.
+//! - **The rule is `src/embed_list.rs`'s**, which the crate's tests also run.
+
+#[path = "src/embed_list.rs"]
+mod embed_list;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 fn main() {
     let manifest =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let windows = manifest.join("..").join("..").join("box").join("windows");
+    let list_file = manifest.join("box_windows.files");
     // Cargo scans a folder named here for any change in it, so a new, changed or removed file
-    // rebuilds the crate.
+    // rebuilds the crate, and a stray warned about once is warned about again at the next build
+    // that reruns this script.
     println!("cargo:rerun-if-changed={}", windows.display());
+    println!("cargo:rerun-if-changed={}", list_file.display());
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/embed_list.rs");
 
-    let mut files = Vec::new();
-    walk(&windows, "", &mut files);
-    files.sort();
-    assert!(!files.is_empty(), "box/windows holds no file");
+    let text = fs::read_to_string(&list_file).expect("read box_windows.files");
+    let listed = embed_list::parse_list(&text).unwrap_or_else(|why| {
+        panic!("box_windows.files: {why}");
+    });
+    let plan = embed_list::plan(&windows, &listed, &["tests"]).unwrap_or_else(|why| {
+        panic!("box/windows: {why}");
+    });
+    for stray in &plan.strays {
+        println!(
+            "cargo:warning=Not embedded, not listed in box_windows.files: box/windows/{stray}"
+        );
+    }
 
     let mut out = String::from(
-        "/// `box/windows`'s files but its `tests` folder, as `(path relative to box/windows with \
-         '/', bytes)`, sorted by path.\n\
+        "/// `box/windows`'s listed files, as `(path relative to box/windows with '/', bytes)`, \
+         sorted by path.\n\
          pub(crate) const BOX_WINDOWS: &[(&str, &[u8])] = &[\n",
     );
-    for (relative, full) in &files {
+    for relative in &plan.embedded {
+        let full = windows.join(relative);
         println!("cargo:rerun-if-changed={}", full.display());
         let full = full
             .to_str()
@@ -44,32 +65,4 @@ fn main() {
 
     let dest = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("box_windows.rs");
     fs::write(dest, out).expect("write box_windows.rs");
-}
-
-/// Every file under `dir`, as its path relative to `box/windows` and its full path, the top-level
-/// `tests` folder left out.
-fn walk(dir: &Path, prefix: &str, files: &mut Vec<(String, PathBuf)>) {
-    let entries = fs::read_dir(dir).expect("read box/windows");
-    for entry in entries {
-        let entry = entry.expect("read box/windows entry");
-        let name = entry
-            .file_name()
-            .into_string()
-            .expect("a box/windows name that is not Unicode");
-        let kind = entry.file_type().expect("box/windows entry type");
-        if prefix.is_empty() && name == "tests" && kind.is_dir() {
-            continue;
-        }
-        let relative = if prefix.is_empty() {
-            name
-        } else {
-            format!("{prefix}/{name}")
-        };
-        let path = entry.path();
-        if kind.is_dir() {
-            walk(&path, &relative, files);
-        } else {
-            files.push((relative, path));
-        }
-    }
 }

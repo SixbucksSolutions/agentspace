@@ -1135,6 +1135,14 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
   this page** (D37's addendum, FA-11, D46). They are maintained YAML and shell, not the prototype
   (D28). What the operator builds and sends to a host at run time, every remote command line
   included, is the rewrite's own, written from the steps on this page (D34).
+- **Each of `agentspace-platforms` and `agentspace-windows` embeds exactly the files a list in its
+  crate names** (D138, B1): `crates/agentspace-platforms/box_system.files` for `box\system` and
+  `crates/agentspace-windows/box_windows.files` for `box\windows`. A file under the folder that
+  the list does not name MUST NOT be embedded, and the build gives one `cargo:warning` naming it,
+  so a cache a tool left, such as a `__pycache__`, never ships through `sync` (#0343). A listed file
+  that is missing MUST fail the build. A file added to either folder MUST be added to its list in
+  the same change. The top-level `tests` folder of `box\windows` is not embedded and is not warned
+  about, since `sync` does not carry it.
 - **A file the operator writes under `%USERPROFILE%\.agentspace\operator` that cannot be written
   fails the command** before anything reads it, with exactly `agentspace: Cannot write <path>.`,
   where `<path>` is the file's or folder's full path (architect, 2026-11-19, for v0.06, gap FA-16):
@@ -6844,6 +6852,12 @@ readable. Each has a default in the check itself, used when the file is missing 
 | `IDLE_MINUTES` | `480` | `480` | Minutes with no session, no patch run and no CPU work before D11's power-off. **480 since D137** (Terry, 2026-12-02: no idle shutoff shorter than 8 hours), 60 before; the check's own default is the same, so a missing file or setting MUST NOT shorten it |
 | `BUSY_CPU_SECONDS` | `6` | `6` | CPU-seconds of work since the last check that count as activity |
 | `HORIZON_GRACE_MINUTES` | `15` | `15` | Minutes past the horizon before the horizon's power-off; D56's grace, a constant that `sync` installs, never a parameter of any command (D63) |
+
+**A value that is not all decimal digits MUST be taken as missing, for each of the three settings**
+(D138, B2; #0344): an empty one, a signed one such as `-5` or `+60`, a decimal such as `1.5`, one
+with a space or text in it. `IDLE_MINUTES` then is 480 and `BUSY_CPU_SECONDS` is 6, so a negative
+`IDLE_MINUTES` MUST NOT power the host off at once, and `HORIZON_GRACE_MINUTES` is 15, as follows.
+The Windows check does the same ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)).
 
 **A `HORIZON_GRACE_MINUTES` that is not 1 to 6 decimal digits** is replaced by 15, and the check
 prints `Invalid HORIZON_GRACE_MINUTES in <conf>; using 15` to stderr, where `<conf>` is the

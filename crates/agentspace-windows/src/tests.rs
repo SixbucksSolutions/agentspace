@@ -121,43 +121,34 @@ fn the_patch_check_is_operator_mds_command_byte_for_byte() {
 }
 
 #[test]
-fn sync_carries_box_windows_but_its_tests_folder_byte_for_byte() {
+fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
+    // D138, B1: the embedded set is `box_windows.files`'s, and a file under box/windows the list
+    // does not name, a cache above all, is not in it.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../box/windows");
-    let mut on_disk = Vec::new();
-    collect(&root, "", &mut on_disk);
-    on_disk.sort();
+    let mut names = crate::embed_list::parse_list(include_str!("../box_windows.files")).unwrap();
+    names.sort();
+    let on_disk: Vec<(String, Vec<u8>)> = names
+        .into_iter()
+        .map(|name| {
+            let bytes = std::fs::read(root.join(&name)).unwrap();
+            (name, bytes)
+        })
+        .collect();
     let carried: Vec<(String, Vec<u8>)> = BOX_WINDOWS
         .iter()
         .map(|(name, bytes)| (name.to_string(), bytes.to_vec()))
         .collect();
     assert_eq!(carried, on_disk);
+    assert_eq!(carried.len(), 12);
     assert!(carried.iter().any(|(name, _)| name == "install.ps1"));
     assert!(carried.iter().all(|(name, _)| !name.starts_with("tests/")));
+    assert!(carried.iter().all(
+        |(name, _)| !name.split('/').any(|part| part == "__pycache__") && !name.ends_with(".pyc")
+    ));
     assert_eq!(
         WINDOWS.bootstrap().unwrap().script,
         std::fs::read(root.join("bootstrap.ps1")).unwrap()
     );
-}
-
-fn collect(dir: &std::path::Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name().into_string().unwrap();
-        let is_dir = entry.file_type().unwrap().is_dir();
-        if prefix.is_empty() && name == "tests" && is_dir {
-            continue;
-        }
-        let relative = if prefix.is_empty() {
-            name
-        } else {
-            format!("{prefix}/{name}")
-        };
-        if is_dir {
-            collect(&entry.path(), &relative, out);
-        } else {
-            out.push((relative, std::fs::read(entry.path()).unwrap()));
-        }
-    }
 }
 
 #[cfg(windows)]

@@ -1,0 +1,17 @@
+# The files of box/windows that agentspace-windows embeds, one path a line (D138, B1).
+# The top-level tests folder is not embedded and is not warned about: sync does not carry it.
+# Any other file under box/windows that is not named here is not embedded, and the build warns about it.
+# A file named here that is missing fails the build.
+# A file added to box/windows MUST be added here in the same change.
+agentspace-boot.ps1
+agentspace-idle-check.ps1
+agentspace-patch-check.ps1
+agentspace-patch.ps1
+agentspace-tools.ps1
+bootstrap.ps1
+cloudwatch-agent.json
+idle.conf
+install.ps1
+localswim
+localswim.ps1
+sshd_config.agentspace

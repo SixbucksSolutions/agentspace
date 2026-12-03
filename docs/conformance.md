@@ -2336,6 +2336,13 @@ host, never a program of the laptop that the harness starts, so the harness, the
   a Session Manager worker counts only while it holds an established connection to `sshd` or runs a
   child of its own). Its stubs gained the forms these need: `ss -Htnp` with a `dport` filter,
   `pgrep -P` and `date +%s`.
+- **From E1.2-T01-S04 (#0349; D138, B2) three more classes show a malformed setting taken as
+  missing**: `MalformedIdleMinutes`, `MalformedBusyCpuSeconds` and `MalformedHorizonGrace`, each
+  over eight values that are not all digits (empty, text, `-5`, `-1`, `1.5`, `+60`, `60min` and a
+  padded one). An `IDLE_MINUTES` of any of them powers the host off at 480 minutes and not at 479;
+  a `BUSY_CPU_SECONDS` of any of them reads 7 CPU-seconds as activity and 5 as not; a
+  `HORIZON_GRACE_MINUTES` of any of them gives 15, with the existing warning, so 14 minutes past
+  the horizon does not power off and 16 does. The story's run record gives the counts.
 - **`box/tests/test_agentspace_install.py` is `install.sh`'s own test** (E0.12-T02-S03, #0252; #0193),
   in the same folder, run by the same whole discovery and, like this file, not a conformance file.
   **E0.12-T02-S03 wrote it with 60 cases in five classes** (`NoPathLine` 10, `ExistingPathLine` 28,
