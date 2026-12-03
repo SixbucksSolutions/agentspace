@@ -1141,8 +1141,13 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
   the list does not name MUST NOT be embedded, and the build gives one `cargo:warning` naming it,
   so a cache a tool left, such as a `__pycache__`, never ships through `sync` (#0343). A listed file
   that is missing MUST fail the build. A file added to either folder MUST be added to its list in
-  the same change. The top-level `tests` folder of `box\windows` is not embedded and is not warned
-  about, since `sync` does not carry it.
+  the same change. A list line starting `!` names a tracked file that is deliberately not embedded
+  and is not warned about: `box_windows.files` names each tracked file of `box\windows\tests` so,
+  since `sync` does not carry the tests. Nothing else is left out of the warning, no folder, no
+  pattern and no name in code, so a file planted in `tests` that the list does not name is
+  warned about and not embedded. A `!` file that is missing fails the build as a listed one does.
+  **`agentspace-sync`'s tests compare against the embedded set, the list's files** (D138, B1): a
+  stray file under `box` fails none of them, and the build warns about it.
 - **A file the operator writes under `%USERPROFILE%\.agentspace\operator` that cannot be written
   fails the command** before anything reads it, with exactly `agentspace: Cannot write <path>.`,
   where `<path>` is the file's or folder's full path (architect, 2026-11-19, for v0.06, gap FA-16):

@@ -8,8 +8,9 @@
 //! nothing here starts a program, reads a file at run time, writes anything or panics. The host
 //! agent's files, the ones `box_windows.files` names in `box/windows/`, are carried in the crate by
 //! `build.rs`, and the bootstrap by `include_bytes!`. A file under `box/windows/` that the list
-//! does not name, its `tests` folder aside, is not carried and gives a build warning (D138, B1); a
-//! file added there MUST be added to the list.
+//! does not name, a cache planted in its `tests` folder included, is not carried and gives a build
+//! warning (D138, B1); a file added there MUST be added to the list, to embed it or, with a leading
+//! `!`, to leave it out.
 
 #![forbid(unsafe_code)]
 

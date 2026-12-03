@@ -143,7 +143,7 @@ fn sync_carries_exactly_the_files_box_windows_files_names() {
     let listed: BTreeSet<String> = include_str!("../box_windows.files")
         .lines()
         .map(|line| line.trim_end_matches('\r'))
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
         .map(String::from)
         .collect();
     assert!(!listed.is_empty());

@@ -114,6 +114,32 @@ pub fn listing(dir: &Path) -> Vec<(String, u64, u64)> {
     v
 }
 
+/// The files under `dir` that the embedding crate's list file (`list`, relative to the repository)
+/// names to embed, as `listing` gives them (D138, B1). A file under `dir` the list does not name,
+/// a cache above all, is not carried by sync, so it is not in the expected set; a name the list
+/// excludes with `!` is not either. A listed file that is not under `dir` is a failure.
+pub fn embedded_listing(dir: &Path, list: &str) -> Vec<(String, u64, u64)> {
+    let text = fs::read_to_string(repo_root().join(list)).unwrap();
+    let names: Vec<&str> = text
+        .lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
+        .collect();
+    assert!(!names.is_empty(), "The list names no file");
+    let all = listing(dir);
+    let mut want: Vec<(String, u64, u64)> = all
+        .into_iter()
+        .filter(|(rel, _, _)| names.contains(&rel.as_str()))
+        .collect();
+    assert_eq!(
+        want.len(),
+        names.len(),
+        "A listed file is not in the folder"
+    );
+    want.sort();
+    want
+}
+
 // ------------------------------------------------------------------ The stand-in program
 
 static STANDIN: OnceLock<PathBuf> = OnceLock::new();

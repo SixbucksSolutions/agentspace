@@ -91,7 +91,10 @@ fn sync_copies_box_system_to_a_host_as_it_does_to_the_box() {
         );
         let log = rig.log();
         let snap = log.dir_snap("scp", 1);
-        let want = listing(&repo_root().join("box").join("system"));
+        let want = embedded_listing(
+            &repo_root().join("box").join("system"),
+            "crates/agentspace-platforms/box_system.files",
+        );
         rig.check(
             matches!(&snap, Some((_, entries)) if *entries == want),
             "The staging copy MUST hold exactly the repository's box/system files, byte for byte",

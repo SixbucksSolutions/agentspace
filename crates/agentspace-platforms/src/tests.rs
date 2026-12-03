@@ -17,7 +17,9 @@ fn repo() -> PathBuf {
 /// The files `box_system.files` names, sorted by path, each with its path in the repository
 /// (D138, B1).
 fn listed_files() -> Vec<(String, PathBuf)> {
-    let mut names = crate::embed_list::parse_list(include_str!("../box_system.files")).unwrap();
+    let mut names = crate::embed_list::parse_list(include_str!("../box_system.files"))
+        .unwrap()
+        .embedded;
     names.sort();
     names
         .into_iter()

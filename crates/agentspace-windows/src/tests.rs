@@ -125,7 +125,9 @@ fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
     // D138, B1: the embedded set is `box_windows.files`'s, and a file under box/windows the list
     // does not name, a cache above all, is not in it.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../box/windows");
-    let mut names = crate::embed_list::parse_list(include_str!("../box_windows.files")).unwrap();
+    let mut names = crate::embed_list::parse_list(include_str!("../box_windows.files"))
+        .unwrap()
+        .embedded;
     names.sort();
     let on_disk: Vec<(String, Vec<u8>)> = names
         .into_iter()
@@ -148,6 +150,43 @@ fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
     assert_eq!(
         WINDOWS.bootstrap().unwrap().script,
         std::fs::read(root.join("bootstrap.ps1")).unwrap()
+    );
+}
+
+#[test]
+fn the_tests_folder_is_left_out_by_the_lists_own_lines_and_a_planted_cache_in_it_is_a_stray() {
+    // D138, B1: box_windows.files names the tracked files of box/windows/tests as excluded, and
+    // that is the only reason the build does not warn about them. Mirror the list in a throwaway
+    // folder, plant tests/x.pyc and a cache at the top, and run the build's own rule on it.
+    let listing = crate::embed_list::parse_list(include_str!("../box_windows.files")).unwrap();
+    assert!(!listing.excluded.is_empty());
+    assert!(
+        listing
+            .excluded
+            .iter()
+            .all(|name| name.starts_with("tests/"))
+    );
+    let folder = std::env::temp_dir().join(format!("as-windows-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    for name in listing.embedded.iter().chain(listing.excluded.iter()) {
+        let path = folder.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    }
+    let clean = crate::embed_list::plan(&folder, &listing).unwrap();
+    assert!(clean.strays.is_empty(), "{:?}", clean.strays);
+    assert_eq!(clean.embedded.len(), listing.embedded.len());
+    std::fs::write(folder.join("tests/x.pyc"), b"x").unwrap();
+    std::fs::create_dir_all(folder.join("__pycache__")).unwrap();
+    std::fs::write(folder.join("__pycache__/y.pyc"), b"x").unwrap();
+    let planted = crate::embed_list::plan(&folder, &listing).unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(planted.strays, ["__pycache__/y.pyc", "tests/x.pyc"]);
+    assert!(
+        planted
+            .embedded
+            .iter()
+            .all(|name| !name.starts_with("tests/"))
     );
 }
 

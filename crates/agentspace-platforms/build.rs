@@ -37,7 +37,7 @@ fn main() {
     let listed = embed_list::parse_list(&text).unwrap_or_else(|why| {
         panic!("box_system.files: {why}");
     });
-    let plan = embed_list::plan(&system, &listed, &[]).unwrap_or_else(|why| {
+    let plan = embed_list::plan(&system, &listed).unwrap_or_else(|why| {
         panic!("box/system: {why}");
     });
     for stray in &plan.strays {

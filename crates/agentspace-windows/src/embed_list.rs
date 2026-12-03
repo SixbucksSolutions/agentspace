@@ -11,8 +11,11 @@
 //! - **Any other file under the folder is a stray.** It MUST NOT be embedded, and the build gives
 //!   one `cargo:warning` naming it. A stray is typically a cache a tool left, such as a
 //!   `__pycache__` (#0343).
-//! - **A top-level folder named in `skipped_top` is left out of the strays**, for a folder the
-//!   crate deliberately does not carry and the repository tracks.
+//! - **A line `!<path>` names a tracked file the crate deliberately does not carry.** It is not
+//!   embedded and is not a stray, so the build does not warn about it. It MUST be in the folder,
+//!   and a file that is both listed and excluded is an error. Nothing else is left out of the
+//!   strays: no folder, no pattern, no name in code. A file planted beside an excluded one, such
+//!   as a cache, is a stray and is warned about like any other.
 //! - **Every path is relative to the folder, with `/` between its parts**, so a message never
 //!   carries an absolute path, which holds the user's profile name.
 
@@ -29,61 +32,84 @@ pub struct Plan {
     pub strays: Vec<String>,
 }
 
-/// The paths of a list file's text: one per line, with blank lines and lines starting `#` left
-/// out. A path with a backslash, a leading `/`, an empty part or a `..` part, a path listed twice,
-/// and a list with no path are errors.
-pub fn parse_list(text: &str) -> Result<Vec<String>, String> {
-    let mut paths: Vec<String> = Vec::new();
+/// A list file's text, read: the files to embed and the files named as left out.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Listing {
+    /// The paths to embed, in the list's order.
+    pub embedded: Vec<String>,
+    /// The paths named `!<path>`: tracked files the crate does not carry, in the list's order.
+    pub excluded: Vec<String>,
+}
+
+/// The paths of a list file's text: one per line, a path starting `!` being an excluded one, with
+/// blank lines and lines starting `#` left out. A path with a backslash, a leading `/`, an empty
+/// part or a `..` part, a path named twice, a path both listed and excluded, and a list with no
+/// file to embed are errors.
+pub fn parse_list(text: &str) -> Result<Listing, String> {
+    let mut embedded: Vec<String> = Vec::new();
+    let mut excluded: Vec<String> = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim_end_matches('\r');
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
+        let (path, into) = match line.strip_prefix('!') {
+            Some(path) => (path, &mut excluded),
+            None => (line, &mut embedded),
+        };
         let bad =
-            line.contains('\\') || line.split('/').any(|part| part.is_empty() || part == "..");
+            path.contains('\\') || path.split('/').any(|part| part.is_empty() || part == "..");
         if bad {
             return Err(format!(
                 "Line {} of the list is not a relative path",
                 number + 1
             ));
         }
-        if paths.iter().any(|seen| seen == line) {
-            return Err(format!("{line} is listed twice"));
-        }
-        paths.push(line.to_string());
+        into.push(path.to_string());
     }
-    if paths.is_empty() {
+    let mut seen = BTreeSet::new();
+    for path in embedded.iter().chain(excluded.iter()) {
+        if !seen.insert(path.as_str()) {
+            return Err(format!("{path} is named twice"));
+        }
+    }
+    if embedded.is_empty() {
         return Err("The list names no file".to_string());
     }
-    Ok(paths)
+    Ok(Listing { embedded, excluded })
 }
 
-/// The embedded set and the strays of `root`, for the paths in `listed`.
-pub fn plan(root: &Path, listed: &[String], skipped_top: &[&str]) -> Result<Plan, String> {
-    for path in listed {
+/// The embedded set and the strays of `root`, for what `listing` names.
+pub fn plan(root: &Path, listing: &Listing) -> Result<Plan, String> {
+    for path in &listing.embedded {
         if !root.join(path).is_file() {
             return Err(format!("The listed file {path} is not in the folder"));
         }
     }
+    for path in &listing.excluded {
+        if !root.join(path).is_file() {
+            return Err(format!("The excluded file {path} is not in the folder"));
+        }
+    }
     let mut found = BTreeSet::new();
-    walk(root, "", skipped_top, &mut found)?;
-    let listed_set: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
+    walk(root, "", &mut found)?;
+    let named: BTreeSet<&str> = listing
+        .embedded
+        .iter()
+        .chain(listing.excluded.iter())
+        .map(String::as_str)
+        .collect();
     let strays = found
         .into_iter()
-        .filter(|path| !listed_set.contains(path.as_str()))
+        .filter(|path| !named.contains(path.as_str()))
         .collect();
-    let mut embedded = listed.to_vec();
+    let mut embedded = listing.embedded.clone();
     embedded.sort();
     Ok(Plan { embedded, strays })
 }
 
 /// Every file under `dir`, as its path relative to the root with `/`.
-fn walk(
-    dir: &Path,
-    prefix: &str,
-    skipped_top: &[&str],
-    found: &mut BTreeSet<String>,
-) -> Result<(), String> {
+fn walk(dir: &Path, prefix: &str, found: &mut BTreeSet<String>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|_| "A folder to embed cannot be read".to_string())?;
     for entry in entries {
         let entry = entry.map_err(|_| "A folder's entry cannot be read".to_string())?;
@@ -94,16 +120,13 @@ fn walk(
         let kind = entry
             .file_type()
             .map_err(|_| format!("The type of {name} cannot be read"))?;
-        if prefix.is_empty() && kind.is_dir() && skipped_top.contains(&name.as_str()) {
-            continue;
-        }
         let relative = if prefix.is_empty() {
             name
         } else {
             format!("{prefix}/{name}")
         };
         if kind.is_dir() {
-            walk(&entry.path(), &relative, skipped_top, found)?;
+            walk(&entry.path(), &relative, found)?;
         } else {
             found.insert(relative);
         }
@@ -150,6 +173,13 @@ mod tests {
         paths.iter().map(|p| p.to_string()).collect()
     }
 
+    fn listing(embedded: &[&str], excluded: &[&str]) -> Listing {
+        Listing {
+            embedded: list(embedded),
+            excluded: list(excluded),
+        }
+    }
+
     #[test]
     fn a_planted_cache_is_not_embedded_and_is_named_as_a_stray() {
         let folder = Folder::new();
@@ -157,7 +187,7 @@ mod tests {
         folder.file("sub/tool");
         folder.file("__pycache__/x.pyc");
         folder.file("sub/__pycache__/y.pyc");
-        let got = plan(&folder.0, &list(&["sub/tool", "install.sh"]), &[]).unwrap();
+        let got = plan(&folder.0, &listing(&["sub/tool", "install.sh"], &[])).unwrap();
         assert_eq!(got.embedded, list(&["install.sh", "sub/tool"]));
         assert_eq!(
             got.strays,
@@ -170,7 +200,7 @@ mod tests {
         let folder = Folder::new();
         folder.file("a");
         folder.file("b/c");
-        let got = plan(&folder.0, &list(&["a", "b/c"]), &[]).unwrap();
+        let got = plan(&folder.0, &listing(&["a", "b/c"], &[])).unwrap();
         assert_eq!(got.embedded, list(&["a", "b/c"]));
         assert!(got.strays.is_empty());
     }
@@ -179,31 +209,72 @@ mod tests {
     fn a_listed_file_that_is_missing_is_an_error_naming_it() {
         let folder = Folder::new();
         folder.file("a");
-        let err = plan(&folder.0, &list(&["a", "gone.sh"]), &[]).unwrap_err();
+        let err = plan(&folder.0, &listing(&["a", "gone.sh"], &[])).unwrap_err();
         assert!(err.contains("gone.sh"), "{err}");
         // A listed folder is not a listed file.
         folder.file("d/inner");
-        assert!(plan(&folder.0, &list(&["d"]), &[]).is_err());
+        assert!(plan(&folder.0, &listing(&["d"], &[])).is_err());
     }
 
     #[test]
-    fn a_skipped_top_folder_is_no_stray_and_a_deeper_one_of_the_name_is() {
+    fn an_excluded_file_is_no_stray_and_a_file_planted_beside_it_is() {
         let folder = Folder::new();
         folder.file("a");
         folder.file("tests/t1");
+        folder.file("tests/x.pyc");
         folder.file("deep/tests/t2");
-        let got = plan(&folder.0, &list(&["a"]), &["tests"]).unwrap();
-        assert_eq!(got.strays, list(&["deep/tests/t2"]));
+        let got = plan(&folder.0, &listing(&["a"], &["tests/t1"])).unwrap();
+        assert_eq!(got.embedded, list(&["a"]));
+        // Only the file the list names is left out: not its folder, and not a folder of that name
+        // below.
+        assert_eq!(got.strays, list(&["deep/tests/t2", "tests/x.pyc"]));
     }
 
     #[test]
-    fn a_list_is_read_one_path_a_line() {
-        let text = "# A comment\n\nb/c\r\na\n";
-        assert_eq!(parse_list(text).unwrap(), list(&["b/c", "a"]));
-        for bad in ["/a", "a\\b", "a//b", "../a", "a/..", "a\na"] {
+    fn a_planted_cache_in_the_excluded_files_folder_is_warned_about_and_not_embedded() {
+        // The windows crate's case: box/windows/tests is tracked and left out by name, file by
+        // file, so a cache planted in it is a stray like one anywhere else.
+        let folder = Folder::new();
+        folder.file("install.ps1");
+        folder.file("tests/test-a.ps1");
+        folder.file("tests/x.pyc");
+        let read = parse_list("install.ps1\n!tests/test-a.ps1\n").unwrap();
+        let got = plan(&folder.0, &read).unwrap();
+        assert_eq!(got.embedded, list(&["install.ps1"]));
+        assert_eq!(got.strays, list(&["tests/x.pyc"]));
+    }
+
+    #[test]
+    fn an_excluded_file_that_is_missing_is_an_error_naming_it() {
+        let folder = Folder::new();
+        folder.file("a");
+        let err = plan(&folder.0, &listing(&["a"], &["tests/gone"])).unwrap_err();
+        assert!(err.contains("tests/gone"), "{err}");
+    }
+
+    #[test]
+    fn a_list_is_read_one_path_a_line_and_a_bang_excludes() {
+        let text = "# A comment\n\nb/c\r\na\n!t/x\n";
+        let got = parse_list(text).unwrap();
+        assert_eq!(got.embedded, list(&["b/c", "a"]));
+        assert_eq!(got.excluded, list(&["t/x"]));
+        for bad in [
+            "/a",
+            "a\\b",
+            "a//b",
+            "../a",
+            "a/..",
+            "a\na",
+            "!/a",
+            "a\n!",
+            "a\n!x/..",
+            "b\n!b",
+            "b\n!x\n!x",
+        ] {
             assert!(parse_list(bad).is_err(), "{bad:?} MUST be refused");
         }
         assert!(parse_list("# Only a comment\n").is_err());
+        assert!(parse_list("!only/excluded\n").is_err());
         assert!(parse_list("").is_err());
     }
 }

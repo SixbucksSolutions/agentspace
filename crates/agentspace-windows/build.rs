@@ -5,10 +5,12 @@
 //!
 //! It writes `box_windows.rs` into `OUT_DIR`: one `(relative path, include_bytes!)` pair per file
 //! that `box_windows.files`, the list in this crate, names, sorted by path, with `/` between a
-//! path's parts. The top-level `tests` folder is not in the list and is not warned about, since
-//! `sync` MUST NOT carry it (operator.md, The host agent's files: the tests are not installed).
-//! The files are carried byte for byte as they are in the checkout; this script MUST NOT change,
-//! filter or read them as anything but bytes.
+//! path's parts. The tracked files of the top-level `tests` folder are named in the list as
+//! excluded (`!tests/<file>`), file by file, so they are not embedded and not warned about, since
+//! `sync` MUST NOT carry them (operator.md, The host agent's files: the tests are not installed).
+//! This script has no folder, pattern or name of its own that it leaves out. The files are
+//! carried byte for byte as they are in the checkout; this script MUST NOT change, filter or read
+//! them as anything but bytes.
 //!
 //! - **Any other file under `box/windows` is not embedded**, and gives one `cargo:warning` naming
 //!   it, so a cache a tool left never ships through `sync` (#0343).
@@ -39,7 +41,7 @@ fn main() {
     let listed = embed_list::parse_list(&text).unwrap_or_else(|why| {
         panic!("box_windows.files: {why}");
     });
-    let plan = embed_list::plan(&windows, &listed, &["tests"]).unwrap_or_else(|why| {
+    let plan = embed_list::plan(&windows, &listed).unwrap_or_else(|why| {
         panic!("box/windows: {why}");
     });
     for stray in &plan.strays {

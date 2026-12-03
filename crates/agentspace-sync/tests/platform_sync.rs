@@ -354,7 +354,10 @@ fn a_linux_amd64_sync_makes_the_calls_of_the_box_in_order_over_its_alias() {
         check_environment(rig, &log);
         let snap = log.dir_snap("scp", 1);
         rig.check(
-            matches!(&snap, Some((_, entries)) if *entries == listing(&repo_root().join("box").join("system"))),
+            matches!(&snap, Some((_, entries)) if *entries == embedded_listing(
+                &repo_root().join("box").join("system"),
+                "crates/agentspace-platforms/box_system.files",
+            )),
             "The staging copy MUST hold exactly the repository's box/system files, byte for byte",
         );
         rig.check(
@@ -795,15 +798,15 @@ fn a_windows_sync_makes_operator_mds_rows_in_order_each_remote_command_encoded()
             &resolve(rig, &c1.args[4], Folder::PerCommand, "Row 2's source"),
             &operator.join("windows"),
         );
-        // operator.md, The host agent's files: sync carries box/windows but its top-level `tests`
-        // folder, which is never installed.
-        let carried: Vec<_> = listing(&repo_root().join("box").join("windows"))
-            .into_iter()
-            .filter(|(rel, _, _)| !rel.starts_with("tests/"))
-            .collect();
+        // operator.md, The host agent's files: sync carries the files `box_windows.files` names,
+        // which leaves out the tests folder and any file the list does not name (D138, B1).
+        let carried = embedded_listing(
+            &repo_root().join("box").join("windows"),
+            "crates/agentspace-windows/box_windows.files",
+        );
         rig.check(
             matches!(log.dir_snap("scp", 1), Some((_, entries)) if entries == carried),
-            "The staging copy MUST hold exactly the repository's box/windows files but its tests, byte for byte",
+            "The staging copy MUST hold exactly the files box_windows.files names, byte for byte",
         );
         // Row 3: the CA's public key.
         rig.same_list(
