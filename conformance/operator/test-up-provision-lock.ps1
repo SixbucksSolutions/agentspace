@@ -161,8 +161,12 @@ Invoke-HostFile -FileName 'test-up-provision-lock.ps1' -Body {
     Hold-ProvisionLock 'swimcoach'
   } -Environment $nested
   Test-HostCase "${u}: a running host whose lock is held is unchanged: no start, success, Ready, the calls of a running host" @('up', '-Host', 'agentspace') @{
-    Exit = 0; Stderr = "Ready: $idA`n"; Calls = @((Get-CallDescribe $idA), (Get-CallDescribe $idA))
-    Check = { param($run, $started) Get-NotStartedProblems 'agentspace' -AnyReads } } -Setup {
+    Exit = 0; Stderr = "Ready: $idA`n"; Calls = 'any'
+    Check = { param($run, $started)
+      Get-NotStartedProblems 'agentspace' -AnyReads
+      # The calls of a running host are two reads of its state, as today; the held lock's own state read (step 1a) MAY make it three, and nothing else is called.
+      $c = @(Get-AwsCalls)
+      if ($c.Count -lt 2 -or $c.Count -gt 3 -or @($c | Where-Object { $_.Text -cne (Get-CallDescribe $idA) }).Count -gt 0) { 'The AWS calls are not two or three reads of the instance''s state' } } } -Setup {
     Set-Hosts 'agentspace' 'running'
     Hold-ProvisionLock 'agentspace'
   } -Environment $nested
