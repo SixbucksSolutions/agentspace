@@ -18,7 +18,8 @@
 # empty, they name the box's own files. The tests put stand-ins for the
 # programs this starts (ss, pgrep, systemctl and the rest) first on PATH.
 set -euo pipefail
-IDLE_MINUTES=60
+# The defaults of a missing or malformed conf; IDLE_MINUTES was 60 (D11) until D137.
+IDLE_MINUTES=480
 BUSY_CPU_SECONDS=6
 HORIZON_GRACE_MINUTES=15
 conf=${AGENTSPACE_IDLE_CONF:-/etc/agentspace/idle.conf}

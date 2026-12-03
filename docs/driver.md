@@ -1903,7 +1903,8 @@ inside it would be cut by the resize (D68's change notes).
   ([state.md, Live leases and the lease horizon](state.md#live-leases-and-the-lease-horizon)), so
   neither the guard nor the horizon power-off stops a host that waits on its resize. **The stop and
   start a resize makes is the stack's, not the guard's**: a boot clears the host's lease horizon,
-  the next guard run sends it again, and the idle check keeps D11's 60-minute rule until then
+  the next guard run sends it again, and the idle check keeps D11's idle rule until then (480
+  minutes since D137, 60 before)
   ([operator.md, The idle check and the lease
   horizon](operator.md#the-idle-check-and-the-lease-horizon)).
   A host that a run leaves running and that no lease ends up holding is stopped by the guard a

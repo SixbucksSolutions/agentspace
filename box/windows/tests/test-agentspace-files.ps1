@@ -806,9 +806,9 @@ try {
 
   # --- idle.conf -----------------------------------------------------------------------------------------------------
   # Fails on the plant W-CONF (BUSY_CPU_SECONDS=2) as well as test-agentspace-idle-check.ps1's two agent cases.
-  Test-WtCase 'Idle.conf [W-CONF]: it sets IDLE_MINUTES=60, BUSY_CPU_SECONDS=6 and HORIZON_GRACE_MINUTES=15, and nothing else' {
+  Test-WtCase 'Idle.conf [W-CONF]: it sets IDLE_MINUTES=480 (D137; 60 before), BUSY_CPU_SECONDS=6 and HORIZON_GRACE_MINUTES=15, and nothing else' {
     $lines = @((Read-WtScriptText 'idle.conf') -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_.Trim() -ne '' -and -not $_.TrimStart().StartsWith('#') })
-    Assert-WtEqual (($lines | Sort-Object) -join ',') (@('BUSY_CPU_SECONDS=6', 'HORIZON_GRACE_MINUTES=15', 'IDLE_MINUTES=60') -join ',') 'idle.conf settings'
+    Assert-WtEqual (($lines | Sort-Object) -join ',') (@('BUSY_CPU_SECONDS=6', 'HORIZON_GRACE_MINUTES=15', 'IDLE_MINUTES=480') -join ',') 'idle.conf settings'
   }
 
   # --- localswim, the Git Bash shim ------------------------------------------------------------------------------------

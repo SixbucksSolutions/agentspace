@@ -24,7 +24,7 @@ installed programs ([Build](#build), [Install it](#install-it)).
 | Access | Session Manager only: no inbound ports, no key pair, no Elastic IP |
 | Patching | Every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv |
 | Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its project's last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
-| Idle stop | On-host timer: powers off after 60 minutes with no session, no patch run and no CPU work (Terry: a lunch break shouldn't cost a reboot); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
+| Idle stop | On-host timer: powers off after 480 minutes (8 hours) with no session, no patch run and no CPU work (Terry, 2026-12-02, D137: no idle shutoff shorter than 8 hours; it was 60 minutes); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
 | Backstop | CloudWatch alarm: stops it after 24 hours averaging under 1% CPU once v0.08 is installed, 3 hours until then ([D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24)) |
 | Memory | Once E1.0-T00-S03 is installed and a host synced: the Amazon CloudWatch agent, one pinned version, sends memory to CloudWatch every 60 seconds, so the EC2 console's Monitoring tab shows it beside CPU, network and disk, which the hypervisor alone cannot see. A Linux host sends memory used, swap used and the root filesystem's use; a Windows host its committed memory in use and `C:`'s free space. About $0.30 a month per metric per host: about $0.90 for a Linux host and $0.60 for a Windows host ([D120](docs/decisions.md#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286); [Memory in the console](#memory-in-the-console)) |
 | Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host: `agentspace-host-<project>` on `linux/arm64`, swimcoach's included |
@@ -609,7 +609,7 @@ Three things stop a host:
 | Stop | Where it runs | When |
 |---|---|---|
 | The guard | The laptop, while the keeper runs | Within 25 minutes of the project's last live lease's end, by release or by expiry |
-| The idle check | The host | After 60 minutes with no session, no patch run and no CPU work; and, past the host's lease horizon plus the grace, at the first check with no session and no patch run, whatever its CPU is doing |
+| The idle check | The host | After 480 minutes (60 until D137) with no session, no patch run and no CPU work; and, past the host's lease horizon plus the grace, at the first check with no session and no patch run, whatever its CPU is doing |
 | The backstop | CloudWatch | After 24 hours averaging under 1% CPU, for a host whose idle check has died |
 
 - **The guard is `agentspace-operator guard`**
@@ -637,10 +637,10 @@ Three things stop a host:
 - **Each guard run sends every running host its lease horizon, or its launch time when that is
   later**, in short the latest `expires_at` among its project's live leases, which the host keeps
   until its next boot ([operator.md, guard](docs/operator.md#guard)). With the laptop off or
-  asleep, the guard cannot run, and the host bounds itself: an idle host stops after 60 minutes,
-  as it always has, and a busy one no later than its horizon, the grace and one 5-minute check
+  asleep, the guard cannot run, and the host bounds itself: an idle host stops after 480 minutes
+  (60 until D137), and a busy one no later than its horizon, the grace and one 5-minute check
   after its last session or patch run ends. A host that has just booted holds no horizon until the
-  next guard run, and keeps the 60-minute rule alone until then.
+  next guard run, and keeps D11's idle rule alone until then (480 minutes since D137, 60 before).
 - **`agentspace-operator status -All` shows it**, after each host's existing lines: `Leases` with
   the count of its live leases, and, for a running host no live lease explains, `Guard` with
   `unexplained` and the time the guard stops it ([operator.md, status](docs/operator.md#status)).
@@ -1129,8 +1129,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   when it passes 85%. EBS volumes cannot shrink, and allow one change every 6 hours.
 - **Long agent runs SHOULD stay attached to a session or keep the CPU busy, and MUST run under a
   live lease that covers them.** The idle check counts an SSH or Session Manager session, or 6
-  CPU-seconds of work per 5 minutes, as activity; an agent left alone and waiting for 60 minutes
-  gets the host powered off. An agent run left on a host with the laptop away keeps the host up
+  CPU-seconds of work per 5 minutes, as activity; an agent left alone and waiting for 480 minutes
+  (8 hours; 60 until D137) gets the host powered off. An agent run left on a host with the laptop away keeps the host up
   only until its lease horizon, plus the 15-minute grace and one 5-minute check, whatever its CPU
   is doing
   ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)),

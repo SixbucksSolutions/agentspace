@@ -1,4 +1,4 @@
-"""Tests for box/system/agentspace-idle-check (E0.08-T01-S05, card #0172, D11 and D57).
+"""Tests for box/system/agentspace-idle-check (E0.08-T01-S05, card #0172, D11 and D57; D137).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -7,7 +7,10 @@ python3 -I -m unittest discover -v -s box/tests -p test_agentspace_idle.py
 
 The script is driven as a subprocess and MUST NOT be imported. Its path comes from the
 AGENTSPACE_IDLE_CHECK environment variable, defaulting to ../system/agentspace-idle-check
-relative to this file. Each test builds a throwaway tree: a state folder, an idle.conf, a fake
+relative to this file. The limit of most cases is the 60 of their own idle.conf (IDLE_CONF below), the
+configured limit of D11. D137 moved the limit of the repository's own idle.conf, and of a missing or
+silent one, to 480 minutes: DefaultLimit and ShippedLimit show each at 480 and 479. Each test builds a
+throwaway tree: a state folder, an idle.conf, a fake
 /proc/stat and a folder of stub commands (ss, pgrep, systemctl) put first on PATH. The
 real /run, /etc and /proc are never read, and `systemctl poweroff` is only ever a stub that
 records its arguments. A test MUST NOT print the values of the environment it builds.
@@ -292,16 +295,29 @@ class IdleCheckBase(unittest.TestCase):
 
 
 class D11Rule(IdleCheckBase):
-    """D11's rule, unchanged: no horizon file in any of these."""
+    """D11's rule, unchanged: no horizon file in any of these. The limit is the configured one, the
+    60 of this test's own idle.conf (D137 moved the shipped one to 480)."""
 
-    def test_idle_sixty_plus_minutes_powers_off(self):
+    def test_idle_past_the_configured_limit_powers_off(self):
         self.baseline()
         self.set_last_active(70)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         self.assertLine(out, "Idle for 70 min (limit 60); powering off")
 
-    def test_idle_under_sixty_minutes_does_not(self):
+    def test_the_configured_limit_itself_powers_off_and_one_minute_under_does_not(self):
+        self.baseline()
+        self.set_last_active(60.5)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 60 min (limit 60); powering off")
+        self.clear_calls()
+        self.set_last_active(59.5)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Idle for 59 min of 60")
+
+    def test_idle_under_the_configured_limit_does_not(self):
         self.baseline()
         self.set_last_active(30)
         code, out = self.run_check()
@@ -781,7 +797,7 @@ class CloudWatchAgentOnly(IdleCheckBase):
     """D120, P3 and D121 (E1.0-T00-S03, #0287): a host running nothing but the CloudWatch agent,
     3 CPU-seconds a check, with no session and no patch run, reads idle. The settings file is the
     repository's own box/system/idle.conf, not the test's copy, so a change to the shipped
-    threshold is caught. The CPU is the agent's figure in jiffies, from getconf CLK_TCK."""
+    threshold is caught (480 minutes since D137). The CPU is the agent's figure in jiffies, from getconf CLK_TCK."""
 
     def setUp(self):
         super().setUp()
@@ -808,22 +824,89 @@ class CloudWatchAgentOnly(IdleCheckBase):
 
     def test_agent_alone_past_the_limit_powers_off(self):
         # Plants: I-CONF (BUSY_CPU_SECONDS lowered to 3), I-AGENT (the agent counted as a session).
-        out = self.agent_check(AGENT_CPU_SECONDS, 70)
+        out = self.agent_check(AGENT_CPU_SECONDS, 490)
         self.assertEqual((self.check_lines(out), len(self.poweroffs())),
-                         (["Idle for 70 min (limit 60); powering off"], 1))
+                         (["Idle for 490 min (limit 480); powering off"], 1))
 
     def test_agent_alone_inside_the_limit_reads_idle_with_its_cpu(self):
         # Plants: I-CONF, I-AGENT.
         out = self.agent_check(AGENT_CPU_SECONDS, 30)
         self.assertEqual((self.check_lines(out), self.poweroffs()),
-                         (["Idle for 30 min of 60 (CPU 3 s since last check)"], []))
+                         (["Idle for 30 min of 480 (CPU 3 s since last check)"], []))
 
     def test_control_the_shipped_threshold_reads_cpu_work_as_active(self):
         # The control, tagged with no plant: the same shape at the shipped threshold, 6 seconds,
         # reads as CPU work, so the cases above read the threshold and are not idle by default.
-        out = self.agent_check(6, 70)
+        out = self.agent_check(6, 490)
         self.assertEqual((self.check_lines(out), self.poweroffs()),
                          (["Active: CPU work: 6 s since last check"], []))
+
+
+class ShippedLimit(IdleCheckBase):
+    """D137: the repository's own box/system/idle.conf says IDLE_MINUTES=480. Idle for 480 minutes
+    powers off and 479 does not (plant: the shipped file reverted to 60)."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf = os.path.normpath(REPO_IDLE_CONF)
+        self.assertTrue(os.path.isfile(self.conf), "The repository's idle.conf MUST be there")
+
+    def test_480_minutes_idle_powers_off(self):
+        self.baseline()
+        self.set_last_active(480.5)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
+
+    def test_479_minutes_idle_does_not(self):
+        self.baseline()
+        self.set_last_active(479.5)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Idle for 479 min of 480")
+
+
+class DefaultLimit(IdleCheckBase):
+    """D137: with no settings file, or one with no IDLE_MINUTES, the script's own limit is 480
+    minutes, so a missing file is never a shutoff of less than 8 hours (plant: the script's
+    fallback reverted to 60). Each case is shown at 480 minutes and at 479."""
+
+    def no_file(self):
+        os.remove(self.conf)
+
+    def no_setting(self):
+        with open(self.conf, "w") as fh:
+            fh.write("BUSY_CPU_SECONDS=6\nHORIZON_GRACE_MINUTES=15\n")
+
+    def powered_off_at_480(self):
+        self.baseline()
+        self.set_last_active(480.5)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
+
+    def not_at_479(self):
+        self.baseline()
+        self.set_last_active(479.5)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Idle for 479 min of 480")
+
+    def test_missing_file_480_minutes_powers_off(self):
+        self.no_file()
+        self.powered_off_at_480()
+
+    def test_missing_file_479_minutes_does_not(self):
+        self.no_file()
+        self.not_at_479()
+
+    def test_file_without_idle_minutes_480_minutes_powers_off(self):
+        self.no_setting()
+        self.powered_off_at_480()
+
+    def test_file_without_idle_minutes_479_minutes_does_not(self):
+        self.no_setting()
+        self.not_at_479()
 
 
 
