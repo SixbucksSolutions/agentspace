@@ -189,7 +189,13 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
     // The platform decides: Graviton's families are refused on the amd64 platforms, and AMD's on
     // linux/arm64, however the platform is given.
     for platform in ["linux/amd64", "windows/amd64"] {
-        for bad in ["m9g.large", "c9g.large", "r9g.xlarge", "t3.micro", "m7i.large"] {
+        for bad in [
+            "m9g.large",
+            "c9g.large",
+            "r9g.xlarge",
+            "t3.micro",
+            "m7i.large",
+        ] {
             assert_failure(
                 &[
                     "deploy",
