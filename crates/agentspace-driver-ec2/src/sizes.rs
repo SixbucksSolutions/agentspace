@@ -6,7 +6,8 @@
 //! - **The map MUST live in this module alone.** Every other part of agentspace that needs it MUST
 //!   call [`SIZES`], [`instance_type_for`], [`meets`], [`resize_target`] or, from v0.12, their
 //!   platform's forms, [`instance_type_on`], [`meets_on`] and [`resize_target_keyed`], never
-//!   restate the table.
+//!   restate the table. A caller that needs the families the table's types belong to calls
+//!   [`latest_families`] or [`is_latest_family`] (D138, O2).
 //! - **A size, a platform and an instance type MUST be compared exactly, with their case**
 //!   (driver.md, pins P17 and P33): the driver is only ever given normalized values, and a type
 //!   comes only from the host registry.
@@ -123,6 +124,39 @@ pub fn meets_on(platform: &str, instance_type: &str, size: &str) -> bool {
         (Some(have), Some(want)) => have >= want,
         _ => false,
     }
+}
+
+/// The latest-generation C, M and R families the map uses (D138, O2; #0314): for each type in any
+/// column, the part of its name before the dot with its class letter replaced by `c`, `m` and `r`,
+/// each family once, in the order the columns and their types give them: `c9g`, `m9g`, `r9g`,
+/// `c8a`, `m8a` and `r8a` today. **They are derived from [`COLUMNS`], never restated**, so a new
+/// generation in the map is a family here with no other change, and T class is never one.
+/// `-InstanceType`'s family check is this list.
+pub fn latest_families() -> Vec<String> {
+    let mut families: Vec<String> = Vec::new();
+    for (_, column) in COLUMNS.iter() {
+        for instance_type in column.iter().flatten() {
+            let family = instance_type.split('.').next().unwrap_or("");
+            let mut chars = family.chars();
+            if chars.next().is_none() {
+                continue;
+            }
+            let generation = chars.as_str();
+            for class in ["c", "m", "r"] {
+                let derived = format!("{class}{generation}");
+                if !families.contains(&derived) {
+                    families.push(derived);
+                }
+            }
+        }
+    }
+    families
+}
+
+/// Whether `family`, the part of an instance type before its dot, is one of [`latest_families`],
+/// compared exactly, with its case.
+pub fn is_latest_family(family: &str) -> bool {
+    latest_families().iter().any(|f| f == family)
 }
 
 /// Whether `platform`'s column holds `instance_type`: a type outside it meets no size (D67; pins
@@ -510,6 +544,43 @@ mod tests {
         assert_eq!(resize_target(&leases, "p"), Some("m9g.2xlarge"));
         assert_eq!(resize_target(&leases, "none"), None);
         assert_eq!(resize_target(&[], "p"), None);
+    }
+
+    #[test]
+    fn the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class() {
+        // D138, O2: derived from the map's columns, in the columns' order.
+        assert_eq!(
+            super::latest_families(),
+            ["c9g", "m9g", "r9g", "c8a", "m8a", "r8a"]
+        );
+        // Every type the map holds is in one of them.
+        for (_, column) in COLUMNS.iter() {
+            for instance_type in column.iter().flatten() {
+                assert!(is_latest_family(family(instance_type)), "{instance_type}");
+            }
+        }
+        // The spec table's families, per architecture, are exactly the derived ones.
+        for platform in ["linux/arm64", "linux/amd64"] {
+            for f in latest_families(platform) {
+                assert!(is_latest_family(f), "{f}");
+            }
+        }
+        for not in [
+            "t3",
+            "t4g",
+            "t3a",
+            "m8g",
+            "m7i",
+            "c8g",
+            "m9a",
+            "x9g",
+            "",
+            "M9G",
+            "m9g ",
+            "m9g.large",
+        ] {
+            assert!(!is_latest_family(not), "{not:?}");
+        }
     }
 
     #[test]

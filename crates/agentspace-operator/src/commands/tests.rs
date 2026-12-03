@@ -301,6 +301,205 @@ fn up_starts_a_stopped_host_waits_for_it_and_then_pushes() {
     );
 }
 
+// ---- up's step 1a: the host's provision.lock (D138, O1; #0342) ----
+
+const UNDER_WAY: &str = "agentspace: A provisioning run or resize for 'swimcoach' is under way; the host was not started.";
+
+/// swimcoach's `provision.lock`, tried and held by the test, in this process.
+fn hold_swimcoach_lock(rig: &Rig) -> agentspace_hosts::RunLock {
+    agentspace_hosts::try_run_lock_keyed(&rig.ctx.home, &HostKey::linux_arm64("swimcoach"))
+        .unwrap()
+        .expect("The test takes a free lock")
+}
+
+/// Whether swimcoach's lock is free now, tried and let go at once.
+fn swimcoach_lock_is_free(rig: &Rig) -> bool {
+    agentspace_hosts::try_run_lock_keyed(&rig.ctx.home, &HostKey::linux_arm64("swimcoach"))
+        .unwrap()
+        .is_some()
+}
+
+#[test]
+fn up_starts_no_stopped_host_while_its_provision_lock_is_held() {
+    for state in ["stopped", "stopping"] {
+        let home = home_with_cache(&format!("up-held-{state}"));
+        // A start, were one made, would find its answers.
+        let rig = Rig::new(
+            &home,
+            false,
+            false,
+            vec![
+                ok(instance(state)),
+                ok(json!({})),
+                ok(json!({})),
+                ok(ping("Online")),
+            ],
+        );
+        let held = hold_swimcoach_lock(&rig);
+        let failure = rig.run(&request(Command::Up)).unwrap_err();
+        assert_eq!(failure.message, UNDER_WAY, "{state}");
+        assert_eq!(failure.caller, CallerFailure::Same, "{state}");
+        // One read of the state and nothing else: no start, no wait, no Ready, no push.
+        assert_eq!(
+            rig.aws.calls(),
+            vec![format!("ec2 describe-instances --instance-ids {ID}")],
+            "{state}"
+        );
+        assert!(rig.say.lines().is_empty(), "{state}");
+        assert!(rig.reach.calls().is_empty(), "{state}");
+        drop(held);
+        assert!(swimcoach_lock_is_free(&rig), "{state}");
+    }
+}
+
+#[test]
+fn up_of_a_running_host_is_unchanged_by_a_held_provision_lock() {
+    let home = home_with_cache("up-held-running");
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![
+            ok(instance("running")),
+            ok(instance("running")),
+            ok(instance("running")),
+        ],
+    );
+    let _held = hold_swimcoach_lock(&rig);
+    rig.run(&request(Command::Up)).unwrap();
+    // The lock's state read, then the shared step's two reads; nothing started.
+    assert_eq!(
+        rig.aws.calls(),
+        vec![format!("ec2 describe-instances --instance-ids {ID}"); 3]
+    );
+    assert_eq!(rig.say.lines(), vec![format!("Ready: {ID}")]);
+    assert_eq!(
+        rig.reach.calls(),
+        vec![
+            "access swimcoach".to_string(),
+            format!("push {ID} agentspace-host.swimcoach swimcoach")
+        ]
+    );
+}
+
+#[test]
+fn a_host_in_a_state_the_start_fails_on_fails_there_whoever_holds_the_provision_lock() {
+    let home = home_with_cache("up-held-terminated");
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![ok(instance("terminated")), ok(instance("terminated"))],
+    );
+    let _held = hold_swimcoach_lock(&rig);
+    let failure = rig.run(&request(Command::Up)).unwrap_err();
+    assert_eq!(
+        failure.message,
+        format!("agentspace: Instance {ID} is terminated.")
+    );
+    assert_eq!(failure.caller, CallerFailure::NotAvailable);
+}
+
+#[test]
+fn up_starts_a_stopped_host_when_its_provision_lock_is_free_and_holds_nothing() {
+    let home = home_with_cache("up-free-stopped");
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![
+            ok(instance("stopped")),
+            ok(json!({})),
+            ok(ping("Online")),
+            ok(json!({"Command": {"CommandId": "command-1"}})),
+            ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
+        ],
+    );
+    rig.run(&request(Command::Up)).unwrap();
+    assert_eq!(
+        rig.aws.calls()[..2],
+        [
+            format!("ec2 describe-instances --instance-ids {ID}"),
+            format!("ec2 start-instances --instance-ids {ID}")
+        ]
+    );
+    // The try held nothing, and made neither the host's folder nor the lock's file.
+    assert!(swimcoach_lock_is_free(&rig));
+}
+
+#[test]
+fn up_makes_neither_the_lock_file_nor_the_host_folder() {
+    let home = home_with_cache("up-no-lock-file");
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![ok(instance("running")), ok(instance("running"))],
+    );
+    let folder = agentspace_hosts::host_run_lock_path_keyed(
+        &rig.ctx.home,
+        &HostKey::linux_arm64("swimcoach"),
+    );
+    assert!(!folder.exists());
+    rig.run(&request(Command::Up)).unwrap();
+    assert!(!folder.exists(), "The try made the lock's file");
+    assert!(
+        !folder.parent().unwrap().exists(),
+        "The try made the host's folder"
+    );
+}
+
+#[test]
+fn up_starts_nothing_when_its_provision_lock_cannot_be_tried() {
+    let home = home_with_cache("up-lock-blocked");
+    let rig = Rig::new(&home, false, false, vec![ok(instance("stopped"))]);
+    // A folder at the lock's path is not a free lock.
+    let lock = agentspace_hosts::host_run_lock_path_keyed(
+        &rig.ctx.home,
+        &HostKey::linux_arm64("swimcoach"),
+    );
+    std::fs::create_dir_all(&lock).unwrap();
+    let failure = rig.run(&request(Command::Up)).unwrap_err();
+    // The message holds the lock's full path, so a failure here does not print it.
+    let prefix = format!("agentspace: Cannot take {}: ", lock.display());
+    assert!(
+        failure.message.starts_with(&prefix)
+            && failure.message.ends_with('.')
+            && !failure.message[prefix.len()..].is_empty(),
+        "The failure is not the lock's"
+    );
+    assert_eq!(failure.caller, CallerFailure::CouldNotReach);
+    assert!(rig.aws.calls().is_empty());
+}
+
+/// A provisioning run's own start is the shared step, run under the lock the run holds, and the step
+/// MUST NOT try the lock: it starts the stopped host with the lock held (D138, O1).
+#[test]
+fn the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held() {
+    let home = home_with_cache("shared-step-held");
+    let rig = Rig::new(&home, false, false, Vec::new());
+    let aws = FakeAws::new(vec![
+        ok(instance("stopped")),
+        ok(json!({})),
+        ok(ping("Online")),
+        ok(json!({"Command": {"CommandId": "command-1"}})),
+        ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
+    ]);
+    let _held = hold_swimcoach_lock(&rig);
+    agentspace_box::start_and_wait_for(&aws, &rig.say, &rig.clock, ID).unwrap();
+    assert_eq!(
+        aws.calls()[..2],
+        [
+            format!("ec2 describe-instances --instance-ids {ID}"),
+            format!("ec2 start-instances --instance-ids {ID}")
+        ]
+    );
+    assert_eq!(
+        rig.say.lines(),
+        vec![format!("Starting {ID}..."), format!("Ready: {ID}")]
+    );
+}
+
 #[test]
 fn up_rebuilds_a_missing_cache_from_the_stack_and_writes_it() {
     let home = TempHome::new("up-rebuild");

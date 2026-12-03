@@ -247,6 +247,18 @@ fn up(
     let lookup_env = Arc::clone(env);
     let runner = Runner::with_lookup(ctx.clone(), move |name| lookup_env.get(name));
     let cache = HostCache::new(&ctx.home, host);
+    // Step 1a (operator.md, up; D138, O2; #0342): the host's `provision.lock` is tried, without
+    // waiting, before a stopped host is started, so a connection made while a provisioning run or
+    // a resize holds it never restarts the host the run just stopped. The ProxyCommand's own `up`
+    // makes the try, as `operator up` does; the shared step below never does, since a
+    // provisioning run's own start runs there under its lock.
+    agentspace_operator::refuse_while_a_run_holds_the_lock(
+        &runner,
+        &ctx.home,
+        &host.key(),
+        &cache,
+        &host.stack,
+    )?;
     // The start-and-wait step on the host's own platform: its patch check, sent through its own
     // Session Manager document, and its phase message and deadline (operator.md, The platform
     // seam). A platform whose patch check fails ends the step before any call.
@@ -888,6 +900,32 @@ mod tests {
     /// that has run for long, so no patch call is made. Returns what `up` gave and the calls.
     #[cfg(windows)]
     fn up_on(name: &str, platform: &dyn HostPlatform) -> (Result<String, Failure>, Vec<String>) {
+        let (result, calls, _) = up_with(name, platform, "running", Lock::Free);
+        (result, calls)
+    }
+
+    /// What the test does to the host's `provision.lock` before `up` runs.
+    #[cfg(windows)]
+    #[derive(Clone, Copy, PartialEq)]
+    enum Lock {
+        /// Nothing: no folder, no file.
+        Free,
+        /// Held by the test, in this process, for the whole run of `up`.
+        Held,
+        /// A folder at the lock's path, so it cannot be tried.
+        Blocked,
+    }
+
+    /// [`up_on`] with the host in `state` and the lock as `lock` says. Returns what `up` gave, the
+    /// stand-in `aws`'s calls, and whether the lock was free and its host folder as `up` left it
+    /// after the test let go of it (`None` when it was `Blocked`).
+    #[cfg(windows)]
+    fn up_with(
+        name: &str,
+        platform: &dyn HostPlatform,
+        state: &str,
+        lock: Lock,
+    ) -> (Result<String, Failure>, Vec<String>, Option<bool>) {
         const WIN_ID: &str = "i-11112222333344445";
         let root = std::env::temp_dir().join(format!(
             "agentspace-ssh-proxy-up-{name}-{}",
@@ -900,14 +938,20 @@ mod tests {
             std::fs::create_dir_all(folder).unwrap();
         }
         let aws = root.join("aws.cmd");
-        let describe = r#"echo {"Reservations":[{"Instances":[{"State":{"Name":"running"},"LaunchTime":"2020-01-01T00:00:00+00:00"}]}]}"#;
+        let describe = format!(
+            r#"echo {{"Reservations":[{{"Instances":[{{"State":{{"Name":"{state}"}},"LaunchTime":"2020-01-01T00:00:00+00:00"}}]}}]}}"#
+        );
         let script = [
             "@echo off",
             ">>\"%~dp0calls.log\" echo aws %*",
             "if \"%~1\"==\"ec2\" if \"%~2\"==\"describe-instances\" goto describe",
+            "if \"%~1\"==\"ec2\" if \"%~2\"==\"start-instances\" goto started",
             "exit /b 9",
             ":describe",
-            describe,
+            describe.as_str(),
+            "exit /b 0",
+            ":started",
+            "echo {}",
             "exit /b 0",
         ]
         .map(|line| format!("{line}\r\n"))
@@ -941,6 +985,23 @@ mod tests {
             HostState::Ready,
         );
         host.instance_id = Some(WIN_ID.to_string());
+        let key = host.key();
+        // The throwaway home's lock: held by this test in this process, or blocked by a folder.
+        let held = match lock {
+            Lock::Held => Some(
+                agentspace_hosts::try_run_lock_keyed(&ctx.home, &key)
+                    .unwrap()
+                    .expect("The test takes a free lock"),
+            ),
+            Lock::Blocked => {
+                std::fs::create_dir_all(agentspace_hosts::host_run_lock_path_keyed(
+                    &ctx.home, &key,
+                ))
+                .unwrap();
+                None
+            }
+            Lock::Free => None,
+        };
         let cap = Capture::default();
         let say = Printer::new(Mode::Caller, false, true, Box::new(cap.clone()));
         let env = Arc::new(env);
@@ -958,8 +1019,115 @@ mod tests {
             .lines()
             .map(|line| line.trim().to_string())
             .collect();
+        // Whether `up` kept the lock: it holds nothing, so once the test lets go the lock is free.
+        drop(held);
+        let free_after = (lock != Lock::Blocked).then(|| {
+            agentspace_hosts::try_run_lock_keyed(&ctx.home, &key)
+                .unwrap()
+                .is_some()
+        });
         let _ = std::fs::remove_dir_all(&root);
-        (result, calls)
+        (result, calls, free_after)
+    }
+
+    /// The message of D138's O1 (operator.md, up, step 1a), exactly.
+    #[cfg(windows)]
+    const UNDER_WAY: &str = "agentspace: A provisioning run or resize for 'orchard' is under way; the host was not started.";
+
+    /// D138, O1 (#0342), the ProxyCommand's own `up`: with the host's `provision.lock` held and the
+    /// host `stopped` or `stopping`, it starts nothing (no `start-instances`, no `wait`, no wait for
+    /// Session Manager), fails with the one message, as a caller sees it, and holds nothing.
+    #[cfg(windows)]
+    #[test]
+    fn up_starts_no_stopped_host_while_its_provision_lock_is_held() {
+        for state in ["stopped", "stopping"] {
+            let (result, calls, free_after) = up_with(
+                &format!("held-{state}"),
+                &StandInWindows { refuses: false },
+                state,
+                Lock::Held,
+            );
+            let failure = result.unwrap_err();
+            assert_eq!(failure.message, UNDER_WAY, "{state}");
+            assert_eq!(failure.caller, CallerFailure::Same, "{state}");
+            // One read of the state, by the instance ID the record holds, and nothing else.
+            assert_eq!(calls.len(), 1, "{state}: {calls:?}");
+            assert!(
+                calls[0].starts_with("aws ec2 describe-instances ")
+                    && calls[0].ends_with(" --instance-ids i-11112222333344445"),
+                "{state}: {calls:?}"
+            );
+            assert_eq!(free_after, Some(true), "{state}");
+        }
+    }
+
+    /// D138, O1: a host that is `running` or `pending` is unchanged by a held lock: it is waited
+    /// for and connected to as before, and nothing is started.
+    #[cfg(windows)]
+    #[test]
+    fn up_of_a_running_host_is_unchanged_by_a_held_provision_lock() {
+        for state in ["running", "pending"] {
+            let (result, calls, _) = up_with(
+                &format!("held-{state}"),
+                &StandInWindows { refuses: false },
+                state,
+                Lock::Held,
+            );
+            assert!(
+                !calls.iter().any(|c| c.contains("start-instances")),
+                "{state}: {calls:?}"
+            );
+            if state == "running" {
+                assert_eq!(result, Ok("i-11112222333344445".to_string()));
+                // The lock's state read, then the shared step's two describes.
+                assert_eq!(calls.len(), 3, "{calls:?}");
+            } else {
+                // A `pending` host is waited for through Session Manager, which the stand-in does
+                // not answer; whatever it ends with, the lock's message is not it.
+                assert_ne!(result.unwrap_err().message, UNDER_WAY);
+            }
+        }
+    }
+
+    /// D138, O1: a free lock goes on as today. `up` starts the stopped host, and holds nothing.
+    #[cfg(windows)]
+    #[test]
+    fn up_starts_a_stopped_host_when_its_provision_lock_is_free() {
+        let (result, calls, free_after) = up_with(
+            "free-stopped",
+            &StandInWindows { refuses: false },
+            "stopped",
+            Lock::Free,
+        );
+        assert!(
+            calls.iter().any(|c| c.contains("ec2 start-instances ")),
+            "{calls:?}"
+        );
+        // The stand-in answers no Session Manager call, so the wait after the start fails.
+        assert_ne!(result.unwrap_err().message, UNDER_WAY);
+        assert_eq!(free_after, Some(true));
+    }
+
+    /// D138, O1: a lock that cannot be tried is not a free lock. `up` starts nothing and calls
+    /// nothing, and a caller sees the "could not reach" line's failure.
+    #[cfg(windows)]
+    #[test]
+    fn up_starts_nothing_when_its_provision_lock_cannot_be_tried() {
+        let (result, calls, _) = up_with(
+            "blocked-stopped",
+            &StandInWindows { refuses: false },
+            "stopped",
+            Lock::Blocked,
+        );
+        let failure = result.unwrap_err();
+        // The message holds the lock's full path, so a failure here does not print it.
+        assert!(
+            failure.message.starts_with("agentspace: Cannot take ")
+                && failure.message.contains("provision.lock: "),
+            "The failure is not the lock's"
+        );
+        assert_eq!(failure.caller, CallerFailure::CouldNotReach);
+        assert!(calls.is_empty(), "{calls:?}");
     }
 
     /// `up` starts and waits for a host through the platform it is handed (operator.md, The

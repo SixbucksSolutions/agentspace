@@ -129,18 +129,17 @@ fn an_instance_type_that_is_not_of_the_form_names_the_value_as_given() {
 }
 
 #[test]
-fn an_instance_type_of_the_form_passes_the_form_check() {
+fn an_instance_type_of_the_form_and_a_latest_family_passes_the_checks() {
     // The first message that is not a usage error is the host check or the lookup.
     for good in [
         "m9g.xlarge",
         "m9g.2xlarge",
-        "m7i.metal-24xl",
-        "t3.micro",
-        "c7g.12xlarge",
-        "a.b",
-        "0.0",
-        "a-b.c-d",
-        "m6g.metal",
+        "m9g.metal-24xl",
+        "c9g.12xlarge",
+        "r9g.large",
+        "c8a.large",
+        "m8a.4xlarge",
+        "r8a.metal",
     ] {
         assert_failure(
             &["deploy", "-Host", "x", "-InstanceType", good],
@@ -149,12 +148,44 @@ fn an_instance_type_of_the_form_passes_the_form_check() {
     }
 }
 
+/// D138, O2 (#0314): a value of the form whose family is not a latest-generation C, M or R one
+/// is refused with the rule's message, before any host lookup: T class and older generations.
+#[test]
+fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
+    for bad in [
+        "t3.micro",
+        "t4g.small",
+        "m8g.large",
+        "m7i.metal-24xl",
+        "c7g.12xlarge",
+        "m6g.metal",
+        "a.b",
+        "0.0",
+        "a-b.c-d",
+        "zz9.nosuchsize",
+    ] {
+        assert_failure(
+            &["deploy", "-Host", "x", "-InstanceType", bad],
+            &not_a_latest_family(bad),
+        );
+    }
+    // Wherever it stands on the line, and before the host's lookup and the command's checks.
+    assert_line_fails(
+        "deploy -InstanceType t3.micro -Host x",
+        &not_a_latest_family("t3.micro"),
+    );
+    assert_line_fails(
+        "-InstanceType m8g.large deploy -Host x -Platform linux/amd64",
+        &not_a_latest_family("m8g.large"),
+    );
+}
+
 #[test]
 fn the_form_is_case_sensitive_and_the_value_is_not_checked_against_ec2() {
     // "Whether EC2 offers the type is not checked" (operator.md): a type that does not exist
     // passes the form and reaches the lookup.
     assert_failure(
-        &["deploy", "-Host", "x", "-InstanceType", "zz9.nosuchsize"],
+        &["deploy", "-Host", "x", "-InstanceType", "m9g.nosuchsize"],
         &no_host("x"),
     );
     assert_failure(
@@ -199,7 +230,7 @@ fn a_new_parameter_given_twice_names_the_parameter_as_the_page_spells_it() {
     assert_line_fails("status -Host a -Host bad!", &given_twice("-Host"));
     assert_line_fails("status -Host bad! -Host a", &not_a_project("bad!"));
     assert_line_fails(
-        "deploy -InstanceType a.b -InstanceType",
+        "deploy -InstanceType m9g.large -InstanceType",
         &given_twice("-InstanceType"),
     );
     assert_line_fails(
@@ -391,7 +422,7 @@ fn v0_09_deleted_the_sixth_host_check_deploy_takes_instance_type_for_every_host(
         ]);
     }
     // In any order, in any case, and with `-Quiet`.
-    assert_line_passes_the_command_line(&["-InstanceType", "m7i.metal-24xl", "deploy"]);
+    assert_line_passes_the_command_line(&["-InstanceType", "m9g.metal-24xl", "deploy"]);
     assert_line_passes_the_command_line(&["-quiet", "DEPLOY", "-instancetype", "m9g.2xlarge"]);
     // A host the seed does not hold passes as before: the lookup then speaks.
     assert_failure(

@@ -311,6 +311,24 @@ fn valid_instance_type(value: &str) -> bool {
     }
 }
 
+/// Whether the family of `value`, an instance type of the form above, the part before its dot, is
+/// one of the latest-generation C, M and R families the EC2 driver's size map uses (D138, O2).
+/// The families are the map's own, never restated here.
+fn latest_family_type(value: &str) -> bool {
+    let family = value.split('.').next().unwrap_or("");
+    agentspace_driver_ec2::is_latest_family(family)
+}
+
+/// The families as the family message lists them: `c9g, m9g, r9g, c8a, m8a or r8a`.
+fn families_text() -> String {
+    let families = agentspace_driver_ec2::latest_families();
+    match families.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
+}
+
 /// `^[A-Za-z0-9._-]+\z`, case-sensitively, and not starting with `-`.
 fn valid_alias(alias: &str) -> bool {
     !alias.is_empty()
@@ -398,6 +416,15 @@ pub fn parse(args: &[String]) -> Parsed {
                         if !valid_instance_type(value) {
                             return Parsed::Failure(format!(
                                 "agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '{}'.",
+                                shown(value)
+                            ));
+                        }
+                        // The family check, on a value of the form alone, before any AWS call
+                        // (operator.md, Command line; D138, O2; #0314).
+                        if !latest_family_type(value) {
+                            return Parsed::Failure(format!(
+                                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family ({}; never T class), not '{}'.",
+                                families_text(),
                                 shown(value)
                             ));
                         }
@@ -950,13 +977,90 @@ mod tests {
                 "{bad:?}"
             );
         }
-        for good in ["m9g.2xlarge", "m7i.metal-24xl", "t3.micro", "a.b"] {
+        for good in [
+            "m9g.2xlarge",
+            "m9g.metal-24xl",
+            "m9g.large",
+            "c9g.large",
+            "r9g.xlarge",
+            "m8a.large",
+            "c8a.large",
+            "r8a.4xlarge",
+        ] {
             assert!(
                 run(&["deploy", "-Host", "p", "-InstanceType", good])
                     .instance_type
-                    .is_some()
+                    .is_some(),
+                "{good}"
             );
         }
+    }
+
+    /// D138, O2 (#0314): a value of the form whose family is not a latest-generation C, M or R one
+    /// is refused with the family message, T class among them.
+    #[test]
+    fn an_instance_type_of_another_family_is_refused_with_the_rule() {
+        for bad in [
+            "t3.micro",
+            "t4g.small",
+            "t3a.nano",
+            "m8g.large",
+            "m7i.metal-24xl",
+            "c8g.large",
+            "m9a.large",
+            "a.b",
+            "x2idn.16xlarge",
+        ] {
+            assert_eq!(
+                fails(&["deploy", "-Host", "p", "-InstanceType", bad]),
+                format!(
+                    "agentspace: -InstanceType MUST be of a latest-generation C, M or R family (c9g, m9g, r9g, c8a, m8a or r8a; never T class), not '{bad}'."
+                ),
+                "{bad:?}"
+            );
+        }
+        // The form check comes first: a value of no instance type's form gets the form's message.
+        assert_eq!(
+            fails(&["deploy", "-Host", "p", "-InstanceType", "T3.micro"]),
+            "agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not 'T3.micro'."
+        );
+        // Wherever it stands on the line, whatever -Platform says, and before the command checks.
+        assert_eq!(
+            fails(&["up", "-InstanceType", "t3.micro"]),
+            "agentspace: -InstanceType MUST be of a latest-generation C, M or R family (c9g, m9g, r9g, c8a, m8a or r8a; never T class), not 't3.micro'."
+        );
+        assert!(
+            fails(&[
+                "deploy",
+                "-InstanceType",
+                "t3.micro",
+                "-Host",
+                "p",
+                "-Platform",
+                "linux/amd64"
+            ])
+            .contains("never T class")
+        );
+        // A good family is taken for a platform of the other architecture here, as the form was.
+        assert!(
+            run(&[
+                "deploy",
+                "-Host",
+                "p",
+                "-Platform",
+                "linux/arm64",
+                "-InstanceType",
+                "m8a.large"
+            ])
+            .instance_type
+            .is_some()
+        );
+        // The list the message gives is the size map's own.
+        assert_eq!(families_text(), "c9g, m9g, r9g, c8a, m8a or r8a");
+        assert_eq!(
+            agentspace_driver_ec2::latest_families(),
+            ["c9g", "m9g", "r9g", "c8a", "m8a", "r8a"]
+        );
     }
 
     #[test]
