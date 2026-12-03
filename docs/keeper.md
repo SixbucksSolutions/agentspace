@@ -1255,7 +1255,8 @@ order; the first that fails is reported.
      the bound, with the last try's error, or `Win32_Process.Create returned <code>.` A build that
      creates its launcher by another means names that means in place of `Win32_Process.Create`.
 6. **The pass reads the result.** An error in it fails the start with that error as the reason.
-7. **The pass checks, once and with no wait, that the holder is still running** and is the one the
+7. **The pass checks, once and with no wait (but for K1's bounded second read, below), that the
+   holder is still running** and is the one the
    result names, by PID, creation time and command line
    ([Trusting the record](#trusting-the-record)). A holder that is not fails the start with `The
    holder exited at once; see board-holder-ssh.<host name>.log.`, naming the host's own log. A holder that exits a moment after this check
@@ -1272,11 +1273,13 @@ order; the first that fails is reported.
      running at the first and gone by a later one (#0269, found in #0268's investigation).
    - **K1 (D138): when the exit state says running and a later read of the creation time or the
      command line fails, the pass MUST read the exit state once more, on the same handle**, never
-     by opening the PID again. **That read waits up to 1 second for the exit** (the implementer's
-     change to K1 as ruled, for the architect's ruling): an exiting process's command line is torn
-     down before its process object is signaled, so a read with no wait, right after the failed
-     one, still found an exiting stand-in running in 3 of 8 runs of the real-stub spec. Only a
-     start whose read failed waits. Exited, the start fails as a holder that exited at once, with the
+     by opening the PID again. **That read MUST wait up to 1 second for the exit, and no longer**
+     (D138, K1, as the architect ruled on 2026-12-03 for v1.2-T01): an exiting process's command
+     line is torn down before its process object is signaled, so a read with no wait, right after
+     the failed one, still found an exiting stand-in running in 3 of 8 runs of the real-stub spec.
+     **The wait MUST be made only on this path**, when a read after the first exit-state read
+     failed: a start whose reads all succeed MUST NOT wait. A wait that reaches its bound reads as
+     still running. Exited, the start fails as a holder that exited at once, with the
      same `The holder exited at once; see board-holder-ssh.<host name>.log.` as a holder found
      exited at the first read. Still running, the start fails as above: `... so it runs
      unrecorded.` for the command line, and `... so it may be running unrecorded.` for the

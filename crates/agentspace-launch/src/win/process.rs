@@ -103,8 +103,8 @@ pub(crate) trait Reads {
 /// reports as a holder that exited at once; still running, the answer is today's, `CannotOpen`
 /// for the creation time and a command line of `None`.
 ///
-/// **The second read waits up to [`SECOND_READ_WAIT`] for the exit** (the implementer's change to
-/// K1 as ruled, for the architect's ruling): a process that is exiting has its command line torn
+/// **The second read waits up to [`SECOND_READ_WAIT`] for the exit** (D138, K1, as the architect
+/// ruled on 2026-12-03 for v1.2-T01): a process that is exiting has its command line torn
 /// down before its process object is signaled, so a second read with no wait, right after the
 /// failed one, still found such a stand-in running in 3 of 8 runs of the real-stub spec. Only a
 /// start whose read failed waits, and a process that still runs costs the start that second.
