@@ -363,7 +363,9 @@ function Write-IdleTurns($Milestones, [string]$Raw, [switch]$Atomic) {
 # ---- The keeper ----
 
 # Starts a keeper with -Watch, 1 second between passes, a check due every 2 seconds, and the warning $Warn seconds ahead.
-# $Threshold is -IdleSeconds, 7200 unless the case says otherwise; 0 passes none, so the keeper's default applies (D137: 28800).
+# $Threshold is the -IdleSeconds passed. Its 7200 is a configured T for the cases that test the backstop's mechanism, whose
+# fixtures are built on 2 hours; it is not the keeper's default (D137: 28800). -Threshold 0 is no threshold at all: it passes no
+# -IdleSeconds, so the keeper runs on its own default, as I3, I21 and I31 do to pin it.
 function Start-IdleKeeper([int]$Passes, [int]$Warn = 2, [string]$Tag = 'watch', [int]$Threshold = 7200) {
   $a = @('-IntervalSeconds', '1', '-MaxPasses', "$Passes", '-IdleIntervalSeconds', '2', '-IdleWarnSeconds', "$Warn")
   if ($Threshold -gt 0) { $a += @('-IdleSeconds', "$Threshold") }
