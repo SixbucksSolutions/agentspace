@@ -48,7 +48,7 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
   $attempt = '2026-01-01T00:00:00Z'
   $records = @((New-HostRecord -Project 'swimcoach' -State 'ready' -InstanceId $idBox -LastAttempt $attempt), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $idA -LastAttempt $attempt))
   $script:Before = $null
-  $setup = {
+  $baseSetup = {
     Set-HostsRecords $records
     Set-AwsScenario @{
       "cloudformation describe-stacks $stack" = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE'))
@@ -79,16 +79,16 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
       )) {
       Test-HostCase "${sec}: deploy $($case[0]) refuses $type, a usage error naming the rule, before any AWS call" ([string[]]$case[1]) @{
         Exit = 1; Calls = @()
-        Check = { param($run, $started) Get-RefusalProblems $run $type } } -Setup $setup
+        Check = { param($run, $started) Get-RefusalProblems $run $type } } -Setup $baseSetup
     }
   }
   foreach ($type in @('t3.micro', 'm8g.large')) {
     Test-HostCase "${sec}: deploy -Host swimcoach refuses $type the same way" @('deploy', '-Host', 'swimcoach', '-InstanceType', $type) @{
       Exit = 1; Calls = @()
-      Check = { param($run, $started) Get-RefusalProblems $run $type } } -Setup $setup
+      Check = { param($run, $started) Get-RefusalProblems $run $type } } -Setup $baseSetup
     Test-HostCase "${sec}: deploy with no -Host (the box) refuses $type the same way" @('deploy', '-InstanceType', $type) @{
       Exit = 1; Calls = @()
-      Check = { param($run, $started) Get-RefusalProblems $run $type } } -Setup $setup
+      Check = { param($run, $started) Get-RefusalProblems $run $type } } -Setup $baseSetup
   }
 
   # ---- 2. Before the lock ----
@@ -98,7 +98,7 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
       if ($run.Stderr -match 'already running|under way') { 'The lock''s refusal came before the usage error' }
       if (@(Get-AwsCalls).Count -gt 0) { 'The AWS CLI was called' }
       if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) $script:Before)) { 'hosts.json was changed' } } } -Setup {
-    & $setup
+    & $baseSetup
     Hold-ProvisionLock 'agentspace'
   }
 
@@ -110,13 +110,13 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
         $c = @(Get-AwsCalls)
         if ($c.Count -ne 3 -or $c[0].Text -cne (Get-CallStack $stack) -or $c[1].a[1] -cne 'deploy' -or $c[2].Text -cne (Get-CallStack $stack)) { 'The AWS stand-in was not reached by the existence check, the deploy and the read of the stack' }
         elseif ($c[1].a[$c[1].a.Count - 1] -cne "InstanceType=$type") { 'The last argument of cloudformation deploy is not InstanceType=<the type>' }
-        if ($run.Stderr -match 'latest-generation|InstanceType MUST') { 'Stderr holds a refusal of the type' } } } -Setup $setup
+        if ($run.Stderr -match 'latest-generation|InstanceType MUST') { 'Stderr holds a refusal of the type' } } } -Setup $baseSetup
   }
   Test-HostCase "${sec}: deploy -Host swimcoach -InstanceType m9g.large is accepted too" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.large') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ne 3 -or $c[0].Text -cne (Get-CallStack $swStack) -or $c[1].a[1] -cne 'deploy') { 'The AWS stand-in was not reached by swimcoach''s stack' }
-      elseif ($c[1].a[$c[1].a.Count - 1] -cne 'InstanceType=m9g.large') { 'The last argument of cloudformation deploy is not InstanceType=m9g.large' } } } -Setup $setup
+      elseif ($c[1].a[$c[1].a.Count - 1] -cne 'InstanceType=m9g.large') { 'The last argument of cloudformation deploy is not InstanceType=m9g.large' } } } -Setup $baseSetup
 }
 Exit-ConformanceRun

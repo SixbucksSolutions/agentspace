@@ -21,8 +21,7 @@
 #      the one message on stderr, one `ec2 describe-instances` and no other AWS call (no `ec2
 #      start-instances`, no `ec2 wait`, no Session Manager call), no ssh or scp, hosts.json byte for byte
 #      as it was, and the lock still held by the case. For the operator: with -Host <project>, with
-#      -Alias, with -Quiet, not nested, and with no -Host, whose host is swimcoach's, a host like any
-#      other (D128). A lock that cannot be tried, a folder at its path, is `agentspace: Cannot take
+#      -Alias, with -Quiet, not nested, and for -Host swimcoach, a host like any other (D128). A lock that cannot be tried, a folder at its path, is `agentspace: Cannot take
 #      <path>: <error>.`, exit 1, nothing started.
 #   2. A stopped host, lock free, the file missing or present: the host is started and waited for as
 #      today, and no call finds the lock held, so `up` holds nothing, and it is free after the run; the
@@ -118,7 +117,7 @@ Invoke-HostFile -FileName 'test-up-provision-lock.ps1' -Body {
       Hold-ProvisionLock 'agentspace'
     } -Environment ([hashtable]$case[2])
   }
-  Test-HostCase "${u}: up with no -Host, whose host is swimcoach's, refuses a stopped host whose lock is held and names 'swimcoach'" @('up') @{
+  Test-HostCase "${u}: up -Host swimcoach, a host like any other (D128), refuses a stopped host whose lock is held and names 'swimcoach'" @('up', '-Host', 'swimcoach') @{
     Exit = 1; Stderr = ((Get-HeldMessage 'swimcoach') + "`n")
     Check = { param($run, $started) Get-NotStartedProblems 'swimcoach' } } -Setup {
     Set-Hosts 'swimcoach' 'stopped'
