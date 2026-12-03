@@ -6494,6 +6494,10 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     one of the latest-generation C, M or R families the lease's size map uses (`c9g`, `m9g`,
     `r9g` on `linux/arm64`; `c8a`, `m8a`, `r8a` on `amd64`), T class among them, with a usage
     error that names the rule, before any AWS call. Its tests' `t3.micro` becomes a refused value.
+    **Ruled for #0348 (architect, 2026-12-03):** the families are per platform, `-Platform`
+    deciding (`linux/arm64`: `c9g`, `m9g`, `r9g`; `linux/amd64` and `windows/amd64`: `c8a`, `m8a`,
+    `r8a`), and the message names that platform's. The check comes after the "applies to deploy
+    alone" refusal, so a flag on the wrong command is reported as that whatever its value.
   - **S1 (#0325):** each warning the resync's `sync` gives reaches `provision.log` as a line of its
     own, `resync warning <message>`, masked as the log's other lines are, before `resync done`.
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
