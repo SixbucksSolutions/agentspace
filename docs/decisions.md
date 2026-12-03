@@ -6473,6 +6473,10 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     stopped host. Held, it starts nothing, prints
     `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.`
     on stderr and exits 1. Free, it goes on as today and holds nothing. A running host is unchanged.
+    **From the architect's sweep before T01 (2026-12-03):** a connection's start is
+    `agentspace-ssh-proxy`'s own `up` (lib.rs), not `operator up`'s; both call the shared
+    start-and-wait step. The lock is tried in both `up`s, never in the shared step, since a
+    provisioning run's own start runs there under the lock it holds. #0348's cases run both.
   - **O2 (#0314):** `-InstanceType` refuses a type whose family (the part before the dot) is not
     one of the latest-generation C, M or R families the lease's size map uses (`c9g`, `m9g`,
     `r9g` on `linux/arm64`; `c8a`, `m8a`, `r8a` on `amd64`), T class among them, with a usage
