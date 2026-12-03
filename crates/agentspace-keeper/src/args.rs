@@ -564,7 +564,7 @@ mod tests {
     /// #0297's pin P5: the idle backstop's three numbers default to 28800, 300 and 900 (D137
     /// changed the first from 7200).
     #[test]
-    fn the_idle_numbers_default_to_two_hours_five_minutes_and_fifteen() {
+    fn the_idle_numbers_default_to_eight_hours_five_minutes_and_fifteen() {
         let o = parse(&["-Watch"]).unwrap().watch.unwrap();
         assert_eq!(
             (o.idle_seconds, o.idle_interval_seconds, o.idle_warn_seconds),
