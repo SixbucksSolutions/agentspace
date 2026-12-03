@@ -1995,7 +1995,11 @@ time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and e
   than miss Terry's input, and its `idle failed` line, which the keeper session relays, shows a
   link Terry made himself. The line names no path. **`<home>\.claude\projects` that is itself a
   link fails the check the same way** (R9 of v1.0-T03): its own type is read without following it,
-  so nothing is released and `down` does not run.
+  so nothing is released and `down` does not run. **So does `<home>\.claude` that is itself a
+  link** (L1 of D138, #0319): its own type MUST be read without following it, before the folder's,
+  and a link there MUST fail the check at step 4 with `step=laptop reason=A link was found.`, so
+  that no transcript is read through it. The home folder itself is not in scope, and its type is
+  not read.
 - **Each file read is opened sharing read, write and delete**, so a check never blocks Claude Code
   from writing, renaming or deleting a transcript, and is read whole. Nothing in the folder is
   ever written, created or removed.
@@ -2003,9 +2007,9 @@ time stamp in that line** (D122; D130, pin P1). One rule serves the laptop and e
   none when they hold no input line. An existing folder with no input line in the window is no
   input, not an error (pin P1).
 - **The laptop's transcripts cannot be read** when `<home>\.claude\projects` does not exist, when
-  it or a folder under it cannot be listed, when it is a link or an entry under it is one, when an
-  entry under it has a type that cannot be read, or when a file in the window cannot be opened or
-  read;
+  it or a folder under it cannot be listed, when `<home>\.claude` or it is a link or an entry under
+  it is one, when the type of `<home>\.claude`, of it or of an entry under it cannot be read, or
+  when a file in the window cannot be opened or read;
   the check then fails at step 4 with `step=laptop` and starts no program
   ([A check](#a-check); [Its log](#its-log)). So a keeper in a throwaway home with no such folder,
   which every keeper case before #0297 is, acts on nothing and starts nothing (pin P9).
@@ -2269,18 +2273,32 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7):
   its own, since under the installed task the keeper has none to share (R4 of v1.0-T03). Its
   stdout and stderr are read through pipes, both at once, so neither
   fills and stalls it; what a row discards is read and dropped.
-- **Killed with its tree**: at its bound, the program and every process it started, such as the
-  AWS CLI or the ProxyCommand, are ended (pin P2), and the step fails as one that passed its
-  bound. A program that ends within its bound leaves nothing the keeper waits on. The tree is
-  found by parent PID and creation time; its stop reads the program's command line, which decides
-  nothing, and when that cannot be read only the program itself is killed and its tree is left.
-  **Known gap (#0316, R5 of v1.0-T03):** a process whose parent has already ended, such as a
-  descendant still holding a pipe after the program ended within its bound, cannot be found by
-  parent PID, and is left running; the step still fails as past its bound. A job object per child
-  closes it later.
+- **Each program runs in a Windows job object of its own** (D138, ruling J1; #0316): a job made
+  for that one run, which ends every process in it when it is closed
+  (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) and allows no breakaway. **The program MUST join it
+  before it can start a process of its own**: it is created suspended, put in the job, and only
+  then let run. A job that cannot be made, or a program that cannot join it or be let run, is a
+  program that cannot be started, with its Windows error, and a program that never ran is ended.
+  So every process the program starts, and every process those start, is in the job, whatever its
+  parent did.
+- **Killed with its tree**: at its bound, the job is ended, and with it the program and every
+  process it started, such as the AWS CLI or the ProxyCommand (pin P2), a process whose parent has
+  already ended included; the step fails as one that passed its bound. **A program that ended
+  within its bound while a descendant still holds its stdout or stderr open past the bound is past
+  its bound too, and its job is ended the same way**, so that descendant ends (#0316). The kill
+  waits up to 10 seconds for every process in the job to have ended, then up to 5 for the program
+  to be reaped; a process that cannot be ended is left. **The job's handle is closed when the run
+  returns, its result whatever it is**, which ends any process still in the job, so no run leaves
+  a process behind. A program the keeper starts MUST NOT need a process of its own to outlive it;
+  a detached start through WMI (`agentspace-detach`), such as a provisioning run's, is made by
+  WMI outside the job and is not one.
 - **The crate's own tests show each bound and kill, a `.cmd` run through `cmd.exe`, and the
   panic's catch** (pin P9), through a seam of the keeper's dependencies that runs a program with
-  its arguments and bound and returns its exit, stdout and stderr, or an error (pin P7).
+  its arguments and bound and returns its exit, stdout and stderr, or an error (pin P7). **The
+  kill's tests MUST include a grandchild that holds the program's stdout after the program itself
+  has ended, shown ended by the kill** (J1), and a control showing that the fixture's tree
+  outlives a kill of its root alone, which waits on a marker the tree writes at its start, never
+  on a wall-clock window, and fails when the whole tree is killed (D138, ruling J2; #0339).
 - **Stand-ins print to the stream the real program prints to** (pin P7): the operator's
   `status` and `down` lines to stderr, the lease CLI's document to stdout, and ssh's remote output
   to stdout.
@@ -2330,8 +2348,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `turns` | A copy cannot be opened or read | `The milestones copy <name> could not be read: Windows error <n>.` |
 | `turns` | A copy is not valid ([state.md](state.md#the-milestones-copies)) | `The milestones copy <name> is not valid.` |
 | `laptop` | `<home>\.claude\projects` does not exist | `The folder does not exist.` |
-| `laptop` | It, or a folder under it, cannot be listed, or an entry under it has a type that cannot be read | `The transcripts could not be listed: Windows error <n>.` |
-| `laptop` | It is a link, or an entry under it, at any depth, is one: a symbolic link or a junction, to a folder or a file (R8 and R9 of v1.0-T03) | `A link was found.` |
+| `laptop` | It, or a folder under it, cannot be listed, or the type of `<home>\.claude`, of it or of an entry under it cannot be read | `The transcripts could not be listed: Windows error <n>.` |
+| `laptop` | `<home>\.claude` or it is a link, or an entry under it, at any depth, is one: a symbolic link or a junction, to a folder or a file (R8 and R9 of v1.0-T03; L1 of D138) | `A link was found.` |
 | `laptop` | A transcript in the window cannot be opened or read | `A transcript could not be read: Windows error <n>.` |
 | `status`, `host`, `release`, `down` | The program's seam names no existing file | `The program that <variable> names does not exist.`, `<variable>` being `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` or `AGENTSPACE_IDLE_SSH_CMD` |
 | `status`, `host`, `down` | No seam, and no operator beside the keeper | `The operator program is not installed beside this program.` |
@@ -2429,6 +2447,7 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 | I29 | Input 3 hours ago; a live lease; `-IdleWarnSeconds` long enough for the case to act between the warning and its `acts=` (30, say); once the `idle warning` line is written, the case releases every lease by hand (each stored `released`) and leaves it so for at least one check, then adds a new live lease | A second `idle warning` line, written after the new lease, before any `lease release` or `down` stand-in is started, and no `lease release` at the first warning's `acts=`: a check that finds no live lease forgets the warning, so the new lease gets its own warning and its own `W` (R6 of v1.0-T03) |
 | I30 | A junction under `<home>\.claude\projects`, made by the case, pointing at another folder in the case's home; input 3 hours ago; a live lease | `idle failed step=laptop reason=A link was found.`; nothing released or stopped, and no stand-in started (R8 of v1.0-T03) |
 | I31 | No `-IdleSeconds`; input 7.5 hours ago, which 2 hours would call idle and 8 does not; a live lease | No `idle.log` line and no stand-in started: the default threshold is 8 hours (D137). The control, `-IdleSeconds 7200` over the same fixture, warns |
+| I32 | `<home>\.claude` itself a junction, made by the case, pointing at another folder in the case's home that holds the transcripts; input 3 hours ago; a live lease | `idle failed step=laptop reason=A link was found.`; nothing released or stopped, and no stand-in started (L1 of D138) |
 
 **I27, I28 and I29 come from the architect's rulings R4, R5 and R6 of v1.0-T03.** Their plants
 are `ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped,
@@ -2445,6 +2464,10 @@ writes a warning's `acts=` at the deadline without adding `W`, is I3's. Each is 
 **I31, and the default of I3 and I21, come from E1.1-T02-S01 (#0341, D137).** Their plant is
 `ki32-default-two-hours`, one edit to `args.rs` that turns the default back to 7200, and its row is
 [conformance.md](conformance.md)'s; I3's line form and I31 carry it, and I21 shows the default's upper side.
+
+**I32 comes from D138's ruling L1 (E1.2-T01-S01, #0319).** Its plant is `ki33-claude-followed`,
+one edit to `idle.rs` that skips the check of `<home>\.claude`'s own type, and its row is
+[conformance.md](conformance.md)'s.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.
