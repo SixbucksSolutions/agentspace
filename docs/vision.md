@@ -83,8 +83,8 @@ How he uses it:
 
 What agentspace promises him:
 - **A host runs only while its project holds a live lease** (D25, built in v0.08; a lease's states
-  are in lease-api.md, "States"). Until then, today's box stops itself after 60 minutes with no
-  session and no CPU work (D11).
+  are in lease-api.md, "States"). Until then, today's box stops itself after 480 minutes (60 until
+  D137) with no session and no CPU work (D11).
 - **A size chosen from a plan comes from a measured footprint per agent, never from an estimate**
   (D27, D33; built in v0.10).
 - **Every lease login names its lease**, so a host's log says which lease connected (D3, D7).

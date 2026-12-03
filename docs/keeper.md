@@ -2444,7 +2444,7 @@ writes a warning's `acts=` at the deadline without adding `W`, is I3's. Each is 
 
 **I31, and the default of I3 and I21, come from E1.1-T02-S01 (#0341, D137).** Their plant is
 `ki32-default-two-hours`, one edit to `args.rs` that turns the default back to 7200, and its row is
-[conformance.md](conformance.md)'s.
+[conformance.md](conformance.md)'s; I3's line form and I31 carry it, and I21 shows the default's upper side.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.

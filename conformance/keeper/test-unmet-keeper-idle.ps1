@@ -180,7 +180,8 @@
 #                         (the line's form, its acts= at least W after it).
 #   ki32-default-two-hours  crates/agentspace-keeper/src/args.rs, not idle.rs: in `impl Default for WatchOptions`, `idle_seconds: 28800,`
 #                         becomes `idle_seconds: 7200,`. The default threshold is 8 hours (D137). The file's other `idle_seconds: 28800,`,
-#                         a test's, is left. Results: I3, I21 and I31.
+#                         a test's, is left. Results: I3 (the line's form) and I31 (both). I21 holds the default's upper side, which
+#                         the plant does not move.
 #   ki31-link-skipped     read_laptop: `return Err(LINK_FOUND.to_string());` becomes `continue;`. A link under <home>\.claude\projects fails
 #                         the check (R8 of v1.0-T03). Results: I30 (the failed lines; no release, no down; no stand-in started).
 #
@@ -573,15 +574,15 @@ try {
     $entries = @(Get-IdleEntries)
     $calls = @(Read-IdleCalls)
     $script:shapeLines['I3'] = @(Read-IdleLog)
-    Add-IdleCheck ($entries.Count -eq 1) 'idle.log holds exactly one line' -Plants 'ki04-no-warning', 'ki32-default-two-hours' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($entries.Count -eq 1) 'idle.log holds exactly one line' -Plants 'ki04-no-warning' -Why (Get-IdleLogReason)
     $w = if ($entries.Count -ge 1) { $entries[0] } else { $null }
     $okLine = $false
     if ($null -ne $w -and $w.Kind -ceq 'warning' -and $w.Last -ceq (Format-IdleTime $inputAt)) {
       $d = ((ConvertFrom-IdleTime $w.Acts) - (ConvertFrom-IdleTime $w.Time)).TotalSeconds
       $okLine = $d -ge 30 -and $d -le 33
     }
-    Add-IdleCheck $okLine 'That line is the idle warning with last= the input''s time and acts= at least W after the line' -Plants 'ki04-no-warning', 'ki30-acts-without-w' -Why (Get-IdleLogReason)
-    Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'No lease is released and no down -All is run' -Plants 'ki06-act-unwarned', 'ki32-default-two-hours' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
+    Add-IdleCheck $okLine 'That line is the idle warning with last= the input''s time and acts= at least W after the line' -Plants 'ki04-no-warning', 'ki30-acts-without-w', 'ki32-default-two-hours' -Why (Get-IdleLogReason)
+    Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'No lease is released and no down -All is run' -Plants 'ki06-act-unwarned' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -876,7 +877,7 @@ try {
   } }
 
   # I21. No <state>\milestones folder, and input 8.5 hours ago, with no -IdleSeconds: the 8 hours of the default apply (D137), so the
-  # backstop acts. Its plant is ki32, the default; ki21 never reaches a missing folder.
+  # backstop acts. It has no plant: ki32 does not move it (8.5 hours is past 2 hours too), and ki21 never reaches a missing folder.
   if (Test-Selected 'I21') { Invoke-IdleCase 'I21' {
     $base = [DateTime]::UtcNow
     Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
@@ -885,7 +886,7 @@ try {
     $done = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 25 $p
     Stop-Watch $p
     $entries = @(Get-IdleEntries)
-    Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'acted' -and $_.Released -eq 1 -and $_.Of -eq 1 -and $_.Down -eq 0 }).Count -ge 1) 'An idle acted line is written: input 8.5 hours ago is past the default 8 hours' -Plants 'ki32-default-two-hours' -Why (Get-IdleLogReason)
+    Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'acted' -and $_.Released -eq 1 -and $_.Of -eq 1 -and $_.Down -eq 0 }).Count -ge 1) 'An idle acted line is written: input 8.5 hours ago is past the default 8 hours' -NoPlant 'ki32 turns the default back to 7200, which also acts on input 8.5 hours old: this holds the default''s upper side' -Why (Get-IdleLogReason)
     Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'failed' }).Count -eq 0) 'No idle failed line is written: a missing milestones folder is no running turn' -NoPlant 'no plant of the table changes what a missing folder is, and ki21 never reaches it' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
