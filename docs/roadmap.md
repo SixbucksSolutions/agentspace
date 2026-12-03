@@ -140,7 +140,9 @@ epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([ru
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
 each `blocks` the next, from v1.1, so they run in serial. None is broken into stories until Terry
-says so. Eight cards that v1.0 had already met went to Ready For Review, for his approval.
+says so. Eight cards that v1.0 had already met went to Ready For Review, for his approval. **The
+eight epics moved to Ready For Work on 2026-12-03** on Terry's word, once v1.1 was at a clean stop
+(D136's change).
 
 | Release | Epic | What | Cards |
 |---|---|---|---|

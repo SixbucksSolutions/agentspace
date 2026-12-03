@@ -601,9 +601,13 @@ Docs cite its cards as `#0001`.
   folds its cards in whole, and they are archived; each `blocks` the next, from v1.1, so the
   board sorts them in order ("set dependencies on previous release so they sort for me
   properly"). A release is named with one digit after the point, `v1.2` to `v1.9` (Terry, "1.2-1.9").
+  - **From 9:13am Eastern, 2026-12-03, the eight epics are in Ready For Work** (Terry, typed to
+    the architect: "Yes, move them", after "move all other epics to RFW" once v1.1 was at a clean
+    stop). Backlog is then empty but for cards found during a turn. An epic in Ready For Work is
+    still not broken into stories until Terry says so, and still waits on the one that `blocks` it.
   - **A card found during a turn is created in Backlog as found**, and the architect MUST fold it
-    into the release epic it fits, and archive it, when that turn closes, so Backlog stays epics
-    only. One that fits none goes to Terry first.
+    into the release epic it fits, and archive it, when that turn closes, so Backlog holds no loose
+    card past a turn. One that fits none goes to Terry first.
 - **Every turn of an epic is laid out up front**, each with its execution and staffing plans, and
   re-planned when a turn hits unknowns (Terry, 2026-11-18; D29). A one-turn-at-a-time layout was
   tried and walked back the same day.

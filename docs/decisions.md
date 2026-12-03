@@ -6387,6 +6387,10 @@ load-bearing.
     project.
   - **v1.9 is the vision's far end**, and MAY be split into releases of its own when it is pulled in.
 - **A card found during a turn is folded into its release epic when the turn closes** (AGENTS.md).
+- **Changed 2026-12-03: the eight epics moved from Backlog to Ready For Work** at 9:13am Eastern,
+  on Terry's word ("Yes, move them") once v1.1 was at a clean stop. Their order, their `blocks`
+  and the rule that none is broken into stories until he says so are unchanged; a card found
+  during a turn still starts in Backlog and is folded at the turn's close.
 
 ### D137. No idle shutoff shorter than 8 hours
 
