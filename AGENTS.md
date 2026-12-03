@@ -420,7 +420,17 @@ that "v0.4 T01 dev lead (EC2)".
 - **This repo's sessions are `Agentspace Inception keeper (laptop)` and, under it,
   `Agentspace Inception Architect (EC2)`** (D126), the names Terry gave them.
 
-## Two hours without Terry: leases released, hosts stopped
+## Eight hours without Terry: leases released, hosts stopped
+
+**Terry, 2026-12-02, typed to the keeper: "extend all idle shutoffs to minimum of 8 hours -- these
+EC2 shutdowns are way too aggressive"** (D137). It changes D122's 2 hours and D11's 60 minutes
+below. **No idle shutoff MAY be shorter than 8 hours**: the keeper's backstop runs with
+`-IdleSeconds 28800` in its task's arguments, and each host's `IDLE_MINUTES` is 480. Until the
+repository's defaults change with them (D137), every keeper install MUST keep the task's
+argument, and every `sync` or provisioning, which writes the repository's `idle.conf`, MUST be
+followed by `IDLE_MINUTES=480` set again on that host and read back. The rules below are D122's
+as written, with 8 hours in place of 2.
+
 
 **Terry, 2026-11-30 (D122):** he tells ItineraryWatch's keeper when his daily work sessions start
 and stop, and the keeper makes and releases the leases then. **As a backstop, when Terry has typed
@@ -441,7 +451,8 @@ stopped.**
   [docs/keeper.md, The idle backstop](docs/keeper.md#the-idle-backstop) says:
   - **Its lines go to `idle.log`** in the keeper's state folder (`%USERPROFILE%\.agentspace` on the
     laptop): `idle warning`, `idle acted` and `idle failed`, with no lease ID, alias or path.
-  - **The threshold is `-IdleSeconds`, 2 hours by default, held off by every running turn until
+  - **The threshold is `-IdleSeconds`, 2 hours by default in the code and 8 hours (28800) in the
+    laptop task's arguments from 2026-12-02 (D137), held off by every running turn until
     its cap is spent** (D129, D130): a turn counts from the copies of each project's
     `milestones.json` in `<state folder>\milestones\`. A release milestone never counts.
   - **`scripts\report-milestones.ps1` MUST keep `agentspace.json` there current**, which it does

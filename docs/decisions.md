@@ -6388,6 +6388,31 @@ load-bearing.
   - **v1.9 is the vision's far end**, and MAY be split into releases of its own when it is pulled in.
 - **A card found during a turn is folded into its release epic when the turn closes** (AGENTS.md).
 
+### D137. No idle shutoff shorter than 8 hours
+
+**Decided, Terry, 2026-12-02, typed to the keeper: "extend all idle shutoffs to minimum of 8 hours
+-- these EC2 shutdowns are way too aggressive"**, after the keeper's backstop stopped agentspace's
+host twice that afternoon (3:21pm and 5:28pm Eastern). It changes D122's 2 hours and D11's
+60-minute idle stop. RFC 2119 keywords; the capitals are load-bearing.
+- **The keeper's backstop threshold is at least 8 hours.** The keeper set the laptop task's
+  arguments to `-Watch -IdleSeconds 28800` and restarted the keeper.
+- **A host's own idle stop is at least 480 minutes.** The keeper set `IDLE_MINUTES=480` by hand
+  on agentspace's and ItineraryWatch's hosts; swimcoach's, stopped, still has 60.
+- **Not changed, since none is an idle timer under 8 hours:** the 24-hour CloudWatch idle alarm
+  (D58), the 8-hour default lease TTL, and `HORIZON_GRACE_MINUTES`, which counts past a lease's
+  expiry, not idleness.
+- **The repository still holds the old values** until a story changes them:
+  - The keeper's `-IdleSeconds` default, 7200 in `agentspace-keeper`'s `args.rs`.
+  - `IDLE_MINUTES=60` in `box/system/idle.conf` and `box/windows/idle.conf`.
+  - The specs, docs and tests that cite them.
+
+  Every `sync` writes the repository's `idle.conf` (`box/system/install.sh`), so until then a
+  sync or provisioning MUST be followed by 480 set again and read back, and a keeper install MUST
+  keep the task's argument (AGENTS.md).
+- **What a running turn's cap still adds (D129, D135):** a turn may run longer than 8 hours with
+  no input from Terry, as v1.0-T04 did (11.5 hours), and its cap still holds the backstop off
+  until it is spent.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
