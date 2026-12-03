@@ -286,7 +286,7 @@ try {
     try {
       $proc = Start-Watch (@('-MaxPasses', '5') + $watchBase) $stub
       $code = Wait-Watch $proc 120
-      $lines = @(Read-LogLines)
+      $lines = Read-LogLines
       $passes = Split-HrPasses $lines
       Add-HostCheck ($code -eq 0) 'A ready lease, no tracked holder: The keeper ends after 5 passes with exit 0, the failed lines of the 3rd to the 5th pass included (no plant: a keeper that exited 1 for the condition would end the run early)' "The exit code was $code."
       Add-HostCheck ((Get-HrPassCount $lines) -eq 5 -and $passes.Count -eq 6) 'A ready lease, no tracked holder: The log shows 5 passes (the box''s kept line 5 times)' "Passes begun: $(Get-HrPassCount $lines)."
@@ -307,7 +307,7 @@ try {
     try {
       $proc = Start-Watch (@('-MaxPasses', '5') + $watchBase) $stub
       $code = Wait-Watch $proc 120
-      $lines = @(Read-LogLines)
+      $lines = Read-LogLines
       $passes = Split-HrPasses $lines
       Add-HostCheck ($code -eq 0) 'No lease, no tracked holder: The keeper ends after 5 passes with exit 0 (no plant: a keeper that exited 1 for the condition would end the run early)' "The exit code was $code."
       if ((Get-HrPassCount $lines) -ne 5 -or $passes.Count -ne 6) { Add-HostCheck $false 'No lease, no tracked holder: The log shows 5 passes (the box''s kept line 5 times)' "Passes begun: $(Get-HrPassCount $lines)."; return }
@@ -331,13 +331,13 @@ try {
     try {
       $codes = @()
       $logs = @()
-      foreach ($run in 1..3) { $codes += Invoke-Keeper $now; $logs += , @(Read-LogLines) }
+      foreach ($run in 1..3) { $codes += Invoke-Keeper $now; $logs += , (Read-LogLines) }
       Add-HostCheck (@($codes | Where-Object { $_ -ne 0 }).Count -eq 0) "One-pass runs on a held record: Each of 3 runs in a row exits 0 (no plant: the pass goes on with or without a line)" "Exit codes: $($codes -join ', ')."
       $final = @($logs[2])
       Add-HostCheck ($final.Count -eq 0) "One-pass runs on a held record: Three runs in a row write no line for agentspace's host, and in particular no failed line: the count is not kept between processes ($plOnDisk)" "Log: $($final -join ' | ')"
       Add-HostCheck (@($final | Where-Object { $_ -cmatch ' started ' }).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs -and (Test-TreeAlive $h)) "One-pass runs on a held record: No run starts a holder, and the stand-in holder runs ($plStarts)" "Log: $($final -join ' | '). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
       Add-HostCheck (Test-HrSameBytes $before (Read-HrHeldBytes $hold)) "One-pass runs on a held record: The record is not removed and not changed ($plRemoved)" 'The bytes changed.'
-      $mark = @(Read-LogLines).Count
+      $mark = (Read-LogLines).Count
     } finally { $hold.Dispose() }
     $code = Invoke-Keeper $now
     $after = @(Get-HrLinesAfter $mark)
