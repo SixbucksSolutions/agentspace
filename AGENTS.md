@@ -429,7 +429,7 @@ that "v0.4 T01 dev lead (EC2)".
 **Terry, 2026-12-02, typed to the keeper: "extend all idle shutoffs to minimum of 8 hours -- these
 EC2 shutdowns are way too aggressive"** (D137). It changes D122's 2 hours and D11's 60 minutes
 below. **No idle shutoff MAY be shorter than 8 hours.** From #0341's install (9:00am Eastern,
-2026-12-03, the operator after 9:09am) they are the repository's defaults: the keeper's
+2026-12-03, the operator and `agentspace-ssh-proxy` by 9:10am) they are the repository's defaults: the keeper's
 `-IdleSeconds` is 28800 by default and its task runs plain `-Watch`, and every `sync` writes
 `IDLE_MINUTES=480` to the host, the idle
 checks' own fallback being 480 too. A host not synced since then keeps the value it has, so the
@@ -437,10 +437,11 @@ first `sync` of such a host MUST be followed by a read-back of 480 (swimcoach's 
 the install, still read 60). The hand-set argument and the 480 set again after each `sync`, the
 interim steps of 2026-12-02, end with the install. **An install of a change to any file under
 `box/` MUST rebuild and install every program that embeds it** (found at #0341's install,
-2026-12-03): the operator, the lease CLI `agentspace` and `agentspace-ssh-proxy`, which embed `box/`
-through `agentspace-platforms` and `agentspace-windows` when built; `cargo tree -i
-agentspace-platforms` lists them. The keeper alone was installed first, and the old operator's
-`sync` wrote 60 to ItineraryWatch's host. The rules below are D122's as written, with 8 hours in
+2026-12-03): the operator and `agentspace-ssh-proxy`, which embed `box/` through
+`agentspace-platforms` and `agentspace-windows` when built. `cargo tree -i agentspace-platforms`
+lists every program that links them, and each installed one is checked for the changed bytes; the
+lease CLI `agentspace` links them but holds no `idle.conf`. The keeper alone was installed first,
+and the old programs wrote 60 to ItineraryWatch's host. The rules below are D122's as written, with 8 hours in
 place of 2.
 
 

@@ -6414,8 +6414,9 @@ host twice that afternoon (3:21pm and 5:28pm Eastern). It changes D122's 2 hours
   28800 and its task runs plain `-Watch` from 9:00am Eastern, and the repository's `idle.conf`
   and the idle checks' fallbacks are 480, which each host takes at its next `sync` by an operator
   built from b6482f2 or later. The operator embeds `box/system` when built, so the install MUST
-  include it and every other installed program that embeds `box/` files; it was added after
-  9:09am, once a resize's `sync` by the old operator had written 60 to ItineraryWatch's host. The two
+  include it and every other installed program that embeds `box/` files: the operator went in
+  before 9:09am and `agentspace-ssh-proxy` at 9:10am, once the old ones had written 60 to
+  ItineraryWatch's host. The two
   interim steps above end with it; a host's first `sync` after the install is read back for 480.
 - **Laid out in v1.1 as T02's one story, #0341 E1.1-T02-S01** (Terry, the same day: "Yes, add
   it"): the keeper's default to 28800, both `idle.conf` files to 480, and the specs and tests that
