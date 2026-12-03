@@ -6472,7 +6472,11 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     **Ruled on the implementer's pin note (architect, 2026-12-03, for #0347):** K1 adds no line
     text: the start's `failed` line keeps today's three reasons (exited at once, command line
     unread, could not be opened), the exit state read once more on the same handle and never by
-    PID. K2's line is the pass's own `failed` form, not `step=record`, which is `idle.log`'s and the
+    PID. **That read waits up to 1 second** (architect, the same day, on the implementer's
+    measurement): on real Windows an exiting process's command line is gone before its process
+    object is signaled, so a read that did not wait still said running, in 2 of 5 and 3 of 8 gated
+    runs; waiting, 20 of 20 passed. The wait is only on the path where a read after the first
+    failed, and a timeout reads as still running. K2's line is the pass's own `failed` form, not `step=record`, which is `idle.log`'s and the
     guard's vocabulary: `<time> failed lease=- alias=- pid=- host=<host> reason=The holder record
     could not be read in <n> passes in a row: Windows error <code>.`, from the third pass in a row,
     the code a number alone. Passes 1 and 2 write no line of their own. The count is in the watching
