@@ -54,14 +54,15 @@
 # Plants (each check names the plant it fails on, or says (no plant: <why>), in the form scripts\plant-verdict.ps1
 # reads). A plant is one edit to `fn turn` of crates\agentspace-keeper\src\pass.rs, applied by the runner to a copy
 # of the tree (a git archive extract outside every worktree), never to a worktree:
-#   pl01-unreadable-starts   A record that could not be read goes on as with no holder, so a ready lease starts a
-#                            second holder (main's behavior for a host with no tracked holder).
-#   pl02-unreadable-lost     The same, for a tracked holder: lost is logged in the pass.
-#   pl03-failed-early        The failed line is written in passes 1 and 2 as well.
-#   pl04-never-failed        The failed line is never written, or not with the n and code above.
-#   pl05-count-not-reset     A pass that reads the record does not set the count to 0 (the second stretch carries on).
-#   pl06-count-on-disk       The count is kept between processes, so a one-pass run can write the failed line.
-#   pl07-held-record-removed The held record is removed or changed.
+#   pl01-unreadable-starts   The arm of `turn` for a record that could not be read goes on as with no holder (main's behavior),
+#                            so a ready lease with no tracked holder starts a second holder.
+#   pl02-unreadable-lost     The same for a tracked holder only: lost is logged in the pass (an untracked holder is held as K2 asks).
+#   pl03-failed-early        UNREAD_PASSES_TO_FAIL is 1, so the failed line is written in passes 1 and 2 as well.
+#   pl04-never-failed        The condition that writes the failed line is never true.
+#   pl05-count-not-reset     A turn that read the record leaves the host's count as it was (watch.rs), so the second stretch carries on.
+#   pl06-count-on-disk       The count is kept between processes, so a one-pass run can write the failed line (not built into a plant
+#                            of this run: no such code exists to edit).
+#   pl07-held-record-removed The held record is removed or changed (not built into a plant of this run, for the same reason).
 #
 # Each case runs against the program that AGENTSPACE_KEEPER_CMD names (or its default, through the harness) with the
 # keeper's own arguments unchanged: <program> -SshExe <stub> -Now <time>, or <program> -Watch -SshExe <stub> .... Each
@@ -249,7 +250,7 @@ try {
       $read = Wait-Until { @((Get-HrLinesAfter $mark2) | Where-Object { Test-HrPKeptLine $_ }).Count -ge 1 } 60 $proc
       $after = @(Get-HrLinesAfter $mark2)
       $agentLines = @($after | Where-Object { $_ -cmatch ' host=agentspace(\s|\z)' })
-      Add-HostCheck ($read -and $agentLines.Count -ge 1 -and (Test-HrPKeptLine $agentLines[0])) "The hold let go: The next pass reads the record and logs kept for the holder it names, not the failed line ($plNever)" "Lines for agentspace: $($agentLines -join ' | ')"
+      Add-HostCheck ($read -and $agentLines.Count -ge 1 -and (Test-HrPKeptLine $agentLines[0])) "The hold let go: The next pass reads the record and logs kept for the holder it names, not the failed line (no plant: a keeper that reads the record logs kept whether or not it ever wrote the failed line)" "Lines for agentspace: $($agentLines -join ' | ')"
       Add-HostCheck (@($after | Where-Object { $_ -cmatch ' failed ' -or $_ -cmatch ($logTime + '(started|lost|stopped) ') }).Count -eq 0 -and (Test-TreeAlive $h.P)) "The hold let go: No failed, started, lost or stopped line, and the holder runs ($plStarts)" "Lines: $($after -join ' | ')"
 
       # Second stretch: held again, between two passes. The count starts from 0.
@@ -312,7 +313,7 @@ try {
       Add-HostCheck ($code -eq 0) 'No lease, no tracked holder: The keeper ends after 5 passes with exit 0 (no plant: a keeper that exited 1 for the condition would end the run early)' "The exit code was $code."
       if ((Get-HrPassCount $lines) -ne 5 -or $passes.Count -ne 6) { Add-HostCheck $false 'No lease, no tracked holder: The log shows 5 passes (the box''s kept line 5 times)' "Passes begun: $(Get-HrPassCount $lines)."; return }
       Add-HrStretchChecks $passes 5 'idle' 'No lease, no tracked holder' $plEarly $plNever
-      Add-HostCheck (@($lines | Where-Object { $_ -cmatch ($logTime + '(started|lost|stopped) ') -and $_ -cmatch ' host=agentspace(\s|\z)' }).Count -eq 0) "No lease, no tracked holder: No pass starts, loses or stops a holder on agentspace ($plLost)" "Lines: $(@($lines | Where-Object { $_ -cmatch ' host=agentspace(\s|\z)' }) -join ' | ')"
+      Add-HostCheck (@($lines | Where-Object { $_ -cmatch ($logTime + '(started|lost|stopped) ') -and $_ -cmatch ' host=agentspace(\s|\z)' }).Count -eq 0) "No lease, no tracked holder: No pass starts, loses or stops a holder on agentspace (no plant: a host with no lease and no tracked holder starts and loses nothing whether or not its record is held, and a held record is never removed by it)" "Lines: $(@($lines | Where-Object { $_ -cmatch ' host=agentspace(\s|\z)' }) -join ' | ')"
       Add-HostCheck ((Test-TreeAlive $h.P) -and (Test-HrSameBytes $before (Read-HrHeldBytes $hold))) "No lease, no tracked holder: The stand-in holder the held record names is not stopped, and the record is unchanged ($plRemoved)" 'The stand-in was stopped or the record changed.'
     } finally { $hold.Dispose() }
   } }
