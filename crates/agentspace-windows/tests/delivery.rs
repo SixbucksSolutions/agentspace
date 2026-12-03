@@ -147,7 +147,10 @@ fn sync_carries_exactly_the_files_box_windows_files_names() {
         .map(String::from)
         .collect();
     assert!(!listed.is_empty());
-    assert!(listed.is_subset(&on_disk), "A listed file is not in box/windows");
+    assert!(
+        listed.is_subset(&on_disk),
+        "A listed file is not in box/windows"
+    );
     assert_eq!(names(&plan()), listed);
 }
 
