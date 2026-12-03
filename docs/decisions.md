@@ -6409,6 +6409,11 @@ host twice that afternoon (3:21pm and 5:28pm Eastern). It changes D122's 2 hours
   Every `sync` writes the repository's `idle.conf` (`box/system/install.sh`), so until then a
   sync or provisioning MUST be followed by 480 set again and read back, and a keeper install MUST
   keep the task's argument (AGENTS.md).
+
+  **Ended by #0341's install** (merged as b6482f2; installed 2026-12-03): the keeper's default is
+  28800 and its task runs plain `-Watch` from 9:00am Eastern, and the repository's `idle.conf`
+  and the idle checks' fallbacks are 480, which each host takes at its next `sync`. The two
+  interim steps above end with it; a host's first `sync` after the install is read back for 480.
 - **Laid out in v1.1 as T02's one story, #0341 E1.1-T02-S01** (Terry, the same day: "Yes, add
   it"): the keeper's default to 28800, both `idle.conf` files to 480, and the specs and tests that
   state them, on the laptop since the keeper crate and the Windows tests need Windows. T02 is 1.5

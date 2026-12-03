@@ -132,8 +132,8 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 **Done when:** all four are merged and installed, each to its own card's "Done when".
 
 **Where it stands:** all four are merged, #0341 last, at 9:17pm Eastern on 2026-12-02 (PR #224), and the
-epic is in Ready For Review. #0283, #0324 and #0326 are installed ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
-#0341's install waits for Terry's word.
+epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
+#0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
 ## After v1.1: v1.2 to v1.9
 

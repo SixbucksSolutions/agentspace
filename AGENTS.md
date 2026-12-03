@@ -28,7 +28,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   as one turn, T01, 3 hours on the laptop, the three side by side, with no lease asked; its plan is
   [docs/plans/v1.1.json](docs/plans/v1.1.json).
   T01 merged all three on 2026-12-02. **T02 was added the same day on Terry's word** (D137): #0341,
-  the 8-hour idle defaults, on the laptop.
+  the 8-hour idle defaults, on the laptop; it merged at 9:17pm Eastern that day, and v1.1's
+  epic is in Ready For Review. Every story of v1.1 is installed, #0341 last, at 9:00am Eastern,
+  2026-12-03.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -426,12 +428,14 @@ that "v0.4 T01 dev lead (EC2)".
 
 **Terry, 2026-12-02, typed to the keeper: "extend all idle shutoffs to minimum of 8 hours -- these
 EC2 shutdowns are way too aggressive"** (D137). It changes D122's 2 hours and D11's 60 minutes
-below. **No idle shutoff MAY be shorter than 8 hours**: the keeper's backstop runs with
-`-IdleSeconds 28800` in its task's arguments, and each host's `IDLE_MINUTES` is 480. Until the
-repository's defaults change with them (D137), every keeper install MUST keep the task's
-argument, and every `sync` or provisioning, which writes the repository's `idle.conf`, MUST be
-followed by `IDLE_MINUTES=480` set again on that host and read back. The rules below are D122's
-as written, with 8 hours in place of 2.
+below. **No idle shutoff MAY be shorter than 8 hours.** From #0341's install (9:00am Eastern,
+2026-12-03) they are the repository's defaults: the keeper's `-IdleSeconds` is 28800 by default
+and its task runs plain `-Watch`, and every `sync` writes `IDLE_MINUTES=480` to the host, the idle
+checks' own fallback being 480 too. A host not synced since then keeps the value it has, so the
+first `sync` of such a host MUST be followed by a read-back of 480 (swimcoach's host, stopped at
+the install, still read 60). The hand-set argument and the 480 set again after each `sync`, the
+interim steps of 2026-12-02, end with the install. The rules below are D122's as written, with
+8 hours in place of 2.
 
 
 **Terry, 2026-11-30 (D122):** he tells ItineraryWatch's keeper when his daily work sessions start
@@ -453,8 +457,8 @@ stopped.**
   [docs/keeper.md, The idle backstop](docs/keeper.md#the-idle-backstop) says:
   - **Its lines go to `idle.log`** in the keeper's state folder (`%USERPROFILE%\.agentspace` on the
     laptop): `idle warning`, `idle acted` and `idle failed`, with no lease ID, alias or path.
-  - **The threshold is `-IdleSeconds`, 2 hours by default in the code and 8 hours (28800) in the
-    laptop task's arguments from 2026-12-02 (D137), held off by every running turn until
+  - **The threshold is `-IdleSeconds`, 8 hours (28800) by default from #0341 (D137; 2 hours
+    before), held off by every running turn until
     its cap is spent** (D129, D130): a turn counts from the copies of each project's
     `milestones.json` in `<state folder>\milestones\`. A release milestone never counts.
   - **`scripts\report-milestones.ps1` MUST keep `agentspace.json` there current**, which it does
