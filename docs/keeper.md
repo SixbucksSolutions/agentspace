@@ -1272,12 +1272,17 @@ order; the first that fails is reported.
      running at the first and gone by a later one (#0269, found in #0268's investigation).
    - **K1 (D138): when the exit state says running and a later read of the creation time or the
      command line fails, the pass MUST read the exit state once more, on the same handle**, never
-     by opening the PID again. Exited, the start fails as a holder that exited at once, with the
+     by opening the PID again. **That read waits up to 1 second for the exit** (the implementer's
+     change to K1 as ruled, for the architect's ruling): an exiting process's command line is torn
+     down before its process object is signaled, so a read with no wait, right after the failed
+     one, still found an exiting stand-in running in 3 of 8 runs of the real-stub spec. Only a
+     start whose read failed waits. Exited, the start fails as a holder that exited at once, with the
      same `The holder exited at once; see board-holder-ssh.<host name>.log.` as a holder found
      exited at the first read. Still running, the start fails as above: `... so it runs
      unrecorded.` for the command line, and `... so it may be running unrecorded.` for the
      creation time, which reads as a holder that could not be opened. A wait that fails reads as
-     running, at either read.
+     running, at either read. The second read's second counts inside the start's bounds, which it
+     does not change ([Timings of a start](#timings-of-a-start)).
    - **A creation time read whole that is not the result's is "exited at once"** with no second
      read, as before: K1 changes only a read that fails.
    - **The rest of E0.06-T02-S04's rulings:** a request that cannot be written in step 1 fails
