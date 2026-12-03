@@ -6503,6 +6503,10 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
     files a list in its crate names. Any other file under its folder is not embedded and gives one
     `cargo:warning` naming it; a listed file that is missing fails the build.
+    **Ruled for #0349 (architect, 2026-12-03):** `agentspace-windows` leaves out its tracked
+    `box/windows/tests` folder with no warning only because its list names that exclusion, and the
+    sync crate's tests compare against the embedded set, the list, not a walk of every file, so the
+    build and the tests agree on what ships.
   - **B2 (#0344):** the Linux idle check takes a value that is not all digits, for any of its three
     settings, as missing, so it falls back to the script's own default (480, 6 and 15), as the
     Windows check does.
