@@ -31,6 +31,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   the 8-hour idle defaults, on the laptop; it merged at 9:17pm Eastern that day, and v1.1's
   epic is in Ready For Review. Every story of v1.1 is installed, #0341 last, at 9:00am Eastern,
   2026-12-03.
+- **v1.1 is in Completed** (Terry, 9:08am Eastern, 2026-12-03). **v1.2 (#0331) was laid out on
+  Terry's word** ("Yes, lay it out", 2026-12-03, D138): two turns of four stories each on the
+  laptop, #0346 to #0353, its plan [docs/plans/v1.2.json](docs/plans/v1.2.json). The resident
+  lease's design (D138, R1 to R9) waits on his approval (Q25), and T01-S04's place on the laptop on
+  Q26. No turn starts until he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

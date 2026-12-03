@@ -6430,6 +6430,92 @@ host twice that afternoon (3:21pm and 5:28pm Eastern). It changes D122's 2 hours
   no input from Terry, as v1.0-T04 did (11.5 hours), and its cap still holds the backstop off
   until it is spent.
 
+### D138. v1.2's layout: two turns on the laptop, eight stories, and the resident lease's design
+
+**Decided, Terry, 2026-12-03: "Yes, lay it out"**, the stories, rulings and the resident lease's
+design being the architect's. **The design of #0330 (R1 to R9 below) is proposed, and waits on
+Terry's approval (Q25)**; T02's S03 and S04 MUST NOT start before it. The plan is #0331's plan
+block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals are load-bearing.
+- **Two turns, each 3 hours, on the laptop with no lease.** Every story but S04 of T01 needs
+  Windows: the keeper crate and its conformance lane, the operator's and the lease CLI's
+  conformance, and `scripts\heavy-gate.ps1`. **T01-S04 (#0343, #0344) needs no Windows**; it is
+  laid out on the laptop only because an EC2 turn would ask an `s` plan lease, which resizes
+  agentspace's `xs` host and so releases the architect's resident lease and stops its session,
+  for a 1-hour story, and would add a serial turn (Q26).
+- **T01, four stories side by side, peak 7 agents with the dev lead:**
+  - S01: the idle backstop's runner and reads (#0316, #0339, #0319).
+  - S02: two holder races (#0269, #0340).
+  - S03: the operator's `up` and `-InstanceType` (#0342, #0314).
+  - S04: the files a build embeds and the Linux idle check's fallback (#0343, #0344).
+- **T02, four stories side by side, peak 7, once every T01 PR is merged and Q25 is answered:**
+  - S01: a resync's warnings in the provision log (#0325).
+  - S02: the conformance harness's last unmasked prints and a pass-count flake (#0270, #0345).
+  - S03: the lease CLI's resident lease (#0330, R1 to R3).
+  - S04: the keeper's backstop leaves a resident lease (#0330, R4 to R8). It edits the idle code
+    T01-S01 changes, so T01-S01 `blocks` it.
+- **The rulings, each the architect's for its story:**
+  - **J1 (#0316):** each child of the idle runner runs in a Windows job object that kills on close,
+    joined before the child can start a process of its own; the bound's kill ends the job, so
+    every descendant ends whatever its parent did.
+  - **J2 (#0339):** the tree-kill test waits on a marker the tree writes at its start, not a
+    wall-clock window, and still fails on a plant that kills the whole tree.
+  - **L1 (#0319):** a link at `<profile>\.claude` itself, as at `.claude\projects` or below, fails
+    the check as R8 of v1.0-T03 does (`reason=A link was found.`). The profile folder itself is not
+    in scope.
+  - **K1 (#0269):** when step 7's exit-state read says running and a later read of the creation
+    time or command line fails, the exit state is read once more: exited, the start is reported as
+    a start whose process exited at once, the line a process found exited at the first read gets;
+    still running, `runs unrecorded` as today.
+  - **K2 (#0340):** a holder record that could not be read holds its host's turn: no start, no
+    `lost` line, and the next pass reads it again. From the third pass in a row that cannot read
+    it, each pass writes one `failed step=record host=<p>` line, and still starts nothing.
+  - **O1 (#0342):** `up` tries its host's `provision.lock` without waiting before it starts a
+    stopped host. Held, it starts nothing, prints
+    `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.`
+    on stderr and exits 1. Free, it goes on as today and holds nothing. A running host is unchanged.
+  - **O2 (#0314):** `-InstanceType` refuses a type whose family (the part before the dot) is not
+    one of the latest-generation C, M or R families the lease's size map uses (`c9g`, `m9g`,
+    `r9g` on `linux/arm64`; `c8a`, `m8a`, `r8a` on `amd64`), T class among them, with a usage
+    error that names the rule, before any AWS call. Its tests' `t3.micro` becomes a refused value.
+  - **S1 (#0325):** each warning the resync's `sync` gives reaches `provision.log` as a line of its
+    own, `resync warning <message>`, masked as the log's other lines are, before `resync done`.
+  - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
+    files a list in its crate names. Any other file under its folder is not embedded and gives one
+    `cargo:warning` naming it; a listed file that is missing fails the build.
+  - **B2 (#0344):** the Linux idle check takes a value that is not all digits, for any of its three
+    settings, as missing, so it falls back to the script's own default (480, 6 and 15), as the
+    Windows check does.
+  - **C1 (#0270):** as the card says; an edit auto mode refuses goes to the architect, which brings
+    it to Terry, and MUST NOT be retried otherwise (architect.md, Running a turn, step 12).
+  - **C2 (#0345):** the case counts the passes the keeper's own log records, not a time window.
+- **#0330, the resident lease, proposed (Q25):**
+  - **R1:** `agentspace lease create --resident` makes a resident lease. It takes size `xs` (D131);
+    `--resident` with another `--size`, or with `--plan`, is a usage error, exit 2. Its TTL defaults
+    to 24 hours, the maximum (D24), and `--ttl` applies within the range.
+  - **R2:** the lease's record and its document carry `"resident": true` for a resident lease and
+    no `resident` member otherwise, so every record written before stays valid. `renew` keeps it,
+    and nothing adds or removes it after `create`. The lease state schema gains the member.
+  - **R3:** `get` and `list` show it, as a member of the document.
+  - **R4:** the backstop's act releases every ready or pending lease whose document has no
+    `resident` member. Then, with no live resident lease left, it runs `down -All -Quiet` as today;
+    with one or more, it runs `down -Host <project> -Platform <os/arch> -Quiet` for each running
+    host that holds no live resident lease, in the registry's order, and leaves the others running.
+  - **R5:** **the resident cap.** Once Terry's last input is older than `-ResidentSeconds`
+    (hidden, 86400 by default, at least `-IdleSeconds`), the act treats every lease as plain: a
+    resident lease is released and `down -All -Quiet` runs, after a warning `W` ahead as today.
+  - **R6:** every `idle warning` and `idle acted` line gains `resident=<n>`, the live resident
+    leases the act leaves (0 past the cap), and names no lease ID or alias.
+  - **R7:** the guard (D56) is unchanged, since a resident lease is a live lease and explains its
+    host. A host's own idle stop (D11, 480 minutes from D137) is unchanged too, and still stops a
+    resident lease's host with no session and no CPU work.
+  - **R8:** D122's rule in AGENTS.md ("A resident lease, the architect's own included, is released
+    like any other") changes at the install to R4 and R5, and D135 ends then.
+  - **R9:** **the live check, at the install,** on agentspace's host: a resident and a plain lease
+    through one act of the backstop, the plain one released and the resident one kept. It MUST
+    NOT wait out 8 hours of Terry's silence: S04's pin note proposes how it is run with a shorter
+    threshold, and the architect rules on it before the install. Anything that changes his logon
+    task needs his yes first. It replaces #0330's "2-hour gap", which predates D137.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -6521,3 +6607,5 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q22** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~Does he accept Windows licensing as Amazon's license-included images bill it, $0.046 per vCPU-hour on top of the instance (about $0.18 an hour at `m`, so a Windows host costs about 1.8 times an amd64 Linux one), bounded by the same guard as every host (D56, D57)? Its worst case is D58's backstop: a Windows host whose idle check has died, idle with the laptop away, runs up to 24 hours, about $10 at `m` against about $5 for Linux. **No AWS account setting is needed**: the images need no subscription, the vCPU quota is 1,920, and the Session Manager settings stay as Q15 left them~~ Yes: license-included Windows at $0.046 per vCPU-hour, under the same guard; no AWS account setting is changed. | Closed, D95 to D97 |
 | **Q23** | **Closed (Terry, 2026-11-26: "Take all five", the architect's recommendation on each).** ~~On a Windows host, are his sign-ins kept as files in `agent`'s profile, readable by `agent` and Administrators alone: Claude Code's own credentials file, and gh's token in its config file, because a key-based logon cannot use the Windows Credential Manager (D95)? That is the posture every Linux host has today (D52), signed in once per host by hand; automating sign-ins stays after 1.0 (Q2, #0009). The spike confirms what a key-based logon can keep before the Windows track is laid out~~ Yes: sign-ins kept as files in `agent`'s profile, readable by `agent` and Administrators alone, subject to the spike (D100). Clarified by the architect the same day, for v0.12-T02, pin P13: "readable by agent and Administrators alone" also allows SYSTEM, which a Windows profile's access rules hold by default and which an Administrator can act as anyway, as root can read ubuntu's files on Linux; README's check accepts those three and no other. | Closed, D95, D100 |
 | **Q24** | **Closed (Terry, 2026-12-02: "all recommendations accepted").** ~~Does Terry accept that the account ID stays visible to any process on a host, through its narrowed role (#0283)? The architect recommends yes: an account ID grants nothing alone, and every other read the role allowed is gone.~~ Yes: it stays visible on a host, and AGENTS.md's rule still keeps it out of the repository. | Closed, D134 |
+| **Q25** | **Open, asked 2026-12-03.** Does Terry approve #0330's design, D138's R1 to R9: a lease made resident at `create` (`--resident`, size `xs`, a 24-hour TTL), kept by the idle backstop while his last input is under 24 hours, each idle line counting the resident leases it leaves, and a live check run with a shortened threshold? The architect recommends yes. T02's S03 and S04 wait on it. | D138 |
+| **Q26** | **Open, asked 2026-12-03.** Does Terry accept T01-S04 (#0343, #0344) on the laptop, though it needs no Windows? An EC2 turn for it would need an `s` plan lease, which resizes agentspace's `xs` host, releasing the architect's resident lease and stopping its session, for a 1-hour story, and would add a third turn in series. The architect recommends the laptop, this once. | D138 |
