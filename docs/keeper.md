@@ -1945,8 +1945,8 @@ on several hosts takes the time of each start ([Timings of a start](#timings-of-
 
 **From #0297, a keeper enforces D122's backstop, as D129 changed it: when Terry has typed nothing
 for the threshold, every live lease is released and every running host stopped** (D122, D129,
-D130). The threshold is 8 hours (`-IdleSeconds`, 28800; it was 2 hours until D137, and no
-idle shutoff MAY be shorter than 8 hours), and a running turn's cap holds it off until the
+D130). The threshold is 8 hours (`-IdleSeconds`, 28800; it was 2 hours until D137, and a
+keeper that watches Terry's work, its logon task's included, MUST NOT be given a shorter one), and a running turn's cap holds it off until the
 turn's end (D129), a cap past the threshold included. The keeper warns 15 minutes ahead, and acts only once its warning is at least
 that old with no newer input (D122, D130), and never before the time its warning announced (R5 of
 v1.0-T03). This section is the backstop's whole contract: what counts as Terry's input, where it

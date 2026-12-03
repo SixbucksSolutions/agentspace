@@ -640,7 +640,7 @@ Three things stop a host:
   asleep, the guard cannot run, and the host bounds itself: an idle host stops after 480 minutes
   (60 until D137), and a busy one no later than its horizon, the grace and one 5-minute check
   after its last session or patch run ends. A host that has just booted holds no horizon until the
-  next guard run, and keeps the 60-minute rule alone until then.
+  next guard run, and keeps D11's idle rule alone until then (480 minutes since D137, 60 before).
 - **`agentspace-operator status -All` shows it**, after each host's existing lines: `Leases` with
   the count of its live leases, and, for a running host no live lease explains, `Guard` with
   `unexplained` and the time the guard stops it ([operator.md, status](docs/operator.md#status)).
