@@ -6469,6 +6469,15 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
   - **K2 (#0340):** a holder record that could not be read holds its host's turn: no start, no
     `lost` line, and the next pass reads it again. From the third pass in a row that cannot read
     it, each pass writes one `failed step=record host=<p>` line, and still starts nothing.
+    **Ruled on the implementer's pin note (architect, 2026-12-03, for #0347):** K1 adds no line
+    text: the start's `failed` line keeps today's three reasons (exited at once, command line
+    unread, could not be opened), the exit state read once more on the same handle and never by
+    PID. K2's line is the pass's own `failed` form, not `step=record`, which is `idle.log`'s and the
+    guard's vocabulary: `<time> failed lease=- alias=- pid=- host=<host> reason=The holder record
+    could not be read in <n> passes in a row: Windows error <code>.`, from the third pass in a row,
+    the code a number alone. Passes 1 and 2 write no line of their own. The count is in the watching
+    keeper's memory, per host: a turn that reads the record resets it, as does a pass whose turns
+    leave out that host; a one-pass run never reaches 3.
   - **O1 (#0342):** `up` tries its host's `provision.lock` without waiting before it starts a
     stopped host. Held, it starts nothing, prints
     `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.`
