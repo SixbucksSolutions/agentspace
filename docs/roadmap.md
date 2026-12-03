@@ -131,6 +131,10 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 
 **Done when:** all four are merged and installed, each to its own card's "Done when".
 
+**Where it stands:** all four are merged, #0341 last, at 9:17pm Eastern on 2026-12-02 (PR #224), and the
+epic is in Ready For Review. #0283, #0324 and #0326 are installed ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
+#0341's install waits for Terry's word.
+
 ## After v1.1: v1.2 to v1.9
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
@@ -140,7 +144,7 @@ says so. Eight cards that v1.0 had already met went to Ready For Review, for his
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
-| **v1.2** | #0331 | **The keeper and hosts act safely.** The resident lease the idle backstop leaves alone (D135), the backstop's own reads, a holder start misreported, T class refused at `-InstanceType`, a host without swap saying so, and two unmasked prints | #0330, #0316, #0319, #0269, #0314, #0325, #0270 |
+| **v1.2** | #0331 | **The keeper and hosts act safely.** The resident lease the idle backstop leaves alone (D135), the backstop's own reads, a holder start misreported, T class refused at `-InstanceType`, a host without swap saying so, and two unmasked prints | #0330, #0316, #0319, #0269, #0314, #0325, #0270; found in v1.1 and folded at its turns' close (D136): #0339, #0340, #0342, #0343, #0344, #0345 |
 | **v1.3** | #0332 | **Conformance and state hygiene.** Processes found by identity alone, a throwaway home that cannot land at a literal path, a plant per rule, an elevated run that skips, one anchors checker, and the replace's waits as state.md says | #0309, #0311, #0312, #0318, #0321, #0323, #0305, #0310 |
 | **v1.4** | #0333 | **The box's last traces removed** after D128: the one-variant `Target`, operator.md's "the box", a bare-alias placeholder and the last wording | #0320, #0322, #0327, #0328 |
 | **v1.5** | #0334 | **Measurement to size from** (D131's F1): work that outlives its session, swap on the host line, the agents join, and a cgroup per session | #0298, #0304, #0300, #0299 |
