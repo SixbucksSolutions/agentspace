@@ -27,6 +27,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0283, #0324 and #0326, wait in Ready For Work. **Laid out on Terry's word** (2026-12-02, D134)
   as one turn, T01, 3 hours on the laptop, the three side by side, with no lease asked; its plan is
   [docs/plans/v1.1.json](docs/plans/v1.1.json).
+  T01 merged all three on 2026-12-02. **T02 was added the same day on Terry's word** (D137): #0341,
+  the 8-hour idle defaults, on the laptop.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

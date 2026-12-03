@@ -127,8 +127,9 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 | #0283 | E1.1-T01-S01: a host's instance role narrowed to Session Manager's calls, and IMDSv2 required, so project agents on a host cannot read Parameter Store across the account (D119, deferred to after 1.0, now here) |
 | #0324 | E1.1-T01-S02: a holder record that fails keeper.md's item 1 is removed, as keeper.md says, or keeper.md changed to say it is left, by the architect's ruling first |
 | #0326 | E1.1-T01-S03: the reporter starts a milestone's active hours at 0 when its start changes, so a restarted turn needs no new name |
+| #0341 | E1.1-T02-S01: no idle shutoff shorter than 8 hours, as the repository's defaults: the keeper's `-IdleSeconds` 28800 and both `idle.conf` files at 480 (D137; Terry, 2026-12-02: "Yes, add it") |
 
-**Done when:** all three are merged and installed, each to its own card's "Done when".
+**Done when:** all four are merged and installed, each to its own card's "Done when".
 
 ## After v1.1: v1.2 to v1.9
 

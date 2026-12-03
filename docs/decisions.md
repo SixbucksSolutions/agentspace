@@ -6409,6 +6409,10 @@ host twice that afternoon (3:21pm and 5:28pm Eastern). It changes D122's 2 hours
   Every `sync` writes the repository's `idle.conf` (`box/system/install.sh`), so until then a
   sync or provisioning MUST be followed by 480 set again and read back, and a keeper install MUST
   keep the task's argument (AGENTS.md).
+- **Laid out in v1.1 as T02's one story, #0341 E1.1-T02-S01** (Terry, the same day: "Yes, add
+  it"): the keeper's default to 28800, both `idle.conf` files to 480, and the specs and tests that
+  state them, on the laptop since the keeper crate and the Windows tests need Windows. T02 is 1.5
+  hours, so v1.1's milestone grows by 1.5 to 4.5 hours.
 - **What a running turn's cap still adds (D129, D135):** a turn may run longer than 8 hours with
   no input from Terry, as v1.0-T04 did (11.5 hours), and its cap still holds the backstop off
   until it is spent.
