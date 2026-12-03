@@ -717,9 +717,10 @@ Docs cite its cards as `#0001`.
     under, `v0.2` and `v0.2-T1`.
   - The architect edits `milestones.json` when stories are added or a turn starts, and tells the
     keeper each time.
-  - **A turn restarted with a new `start` MUST get a new name** (`v1.0-T05b`) until #0326 is
-    installed: the reporter keeps each milestone's `active_hours` by name alone, so a reused name
-    carries the first run's total (found 2026-12-02, when v1.0-T05 showed 4.6 of 2 hours).
+  - **A turn restarted with a new `start` keeps its name** from #0326's install (8:08pm Eastern,
+    2026-12-02): the reporter starts its `active_hours` at 0 when the `start` changes, and keeps
+    them when it does not. Until then a restarted turn got a new name (`v1.0-T05b`), since a reused
+    name carried the first run's total (v1.0-T05 showed 4.6 of 2 hours).
   - **When Terry says a milestone is complete, it MUST be removed from `milestones.json` before
     `swimcoach stop` is sent.** The running reporter re-reads the file each pass, and would report
     a stopped milestone back onto his phone.
