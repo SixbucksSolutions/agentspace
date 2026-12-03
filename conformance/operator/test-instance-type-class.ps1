@@ -78,7 +78,9 @@ Invoke-HostFile -FileName 'test-instance-type-class.ps1' -Body {
     elseif ($lines[0] -cnotlike 'agentspace: *') { 'The message does not start with agentspace: ' }
     else {
       foreach ($w in (@('-InstanceType', "'$Type'", $Platform) + $mine)) { if (-not $lines[0].Contains($w)) { "The message does not hold '$w'" } }
-      foreach ($w in $other) { if ($lines[0].Contains($w)) { "The message holds '$w', a family of the other architecture" } }
+      # The type as given is the message's own quotation, so the other architecture's families are looked for outside it.
+      $rest = $lines[0].Replace("'$Type'", '')
+      foreach ($w in $other) { if ($rest.Contains($w)) { "The message holds '$w', a family of the other architecture" } }
     }
     if (@(Get-AwsCalls).Count -gt 0) { "The AWS CLI was called $(@(Get-AwsCalls).Count) times, though the refusal comes before any AWS call" }
     if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) $script:Before)) { 'hosts.json was changed' }
