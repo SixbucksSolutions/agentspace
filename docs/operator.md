@@ -243,27 +243,33 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `m9g.metal-24xl`. Anything else is a usage error. Whether EC2 offers the type is not checked:
   `cloudformation deploy` refuses one it does not ([deploy](#deploy)). The form is confirmed by the architect, 2026-11-20, for v0.07-T01.
   **v0.09 kept this form check, and added no other** (D67: the operator takes an instance type
-  and knows no size). **From v1.2 a second check follows the form's, the family check below**
-  (D138, O2; #0314). The value is never checked against the EC2 driver's map of sizes to types
+  and knows no size). **From v1.2 a second check follows the form's, the family check below,
+  made once the command is known** (D138, O2; #0314). The value is never checked against the EC2 driver's map of sizes to types
   ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)) for a type's
   being in it, so a person MAY give any type of the
   form whose family the check below accepts, such as `m9g.metal`, and a type the map does not
   hold meets no size once it is recorded (D71's `meets`).
-- **From v1.2 `-InstanceType`'s value MUST also be of a latest-generation C, M or R family**
-  (D138, O2; #0314; Terry, 2026-11-30: "T class MUST NOT be used", AGENTS.md, "Sizing a host
-  before it runs agents"). **The family is the part of the value before its dot.** It MUST be
-  one of `c9g`, `m9g`, `r9g`, `c8a`, `m8a` and `r8a`: the C, M and R classes of the two
-  generations the driver's map of sizes to types uses, `9g` on `linux/arm64` and `8a` on
-  `linux/amd64` and `windows/amd64` ([driver.md, Sizes and
-  instance types](driver.md#sizes-and-instance-types)). **The set MUST be derived from that map**,
-  never restated: the families of its types, each with its class's letter replaced by `c`, `m` and
-  `r`, so a new generation in the map is accepted here with no other change. **The check is made
-  as the value is read, whatever `-Platform` says and wherever it stands on the line**, so `m8a.large`
-  is accepted for a `linux/arm64` host's line and fails later as an unfit type does, and **it is
-  made after the form check, on a value of the form alone**. A value of the form whose family is
-  not in the set, T class (`t3.micro`, `t4g.small`) and an older generation (`m8g.large`) among
-  them, is a usage error with the message in the table below, **before any AWS call** and before
-  any file is read or written. **From v0.12 the form accepts every type in the map, `m8a.*` included,
+- **From v1.2 `-InstanceType`'s value MUST also be of a latest-generation C, M or R family of the
+  command's platform** (D138, O2; #0314; Terry, 2026-11-30: "T class MUST NOT be used",
+  AGENTS.md, "Sizing a host before it runs agents"). **The family is the part of the value before
+  its dot.** **`-Platform` decides which families are accepted**, defaulting as everywhere to
+  `linux/arm64`: **`c9g`, `m9g` and `r9g` on `linux/arm64`, and `c8a`, `m8a` and `r8a` on
+  `linux/amd64` and `windows/amd64`**, the C, M and R classes of the generation the driver's map of
+  sizes to types uses for that platform ([driver.md, Sizes and
+  instance types](driver.md#sizes-and-instance-types)). So `m9g.large` is refused with
+  `-Platform linux/amd64`, `m8a.large` is refused on `linux/arm64`, given or by default, and
+  `m8a.large` is accepted with `-Platform linux/amd64`. **Each platform's set MUST be derived from
+  its column of that map**, never restated: the families of the column's types, each with its
+  class's letter replaced by `c`, `m` and `r`, so a new generation in a column is accepted here with
+  no other change. **The check is made after the check that `-InstanceType` applies to `deploy`
+  alone (host check 5, below) and before any AWS call, on a value of the form alone**, wherever
+  `-Platform` stands on the line: a flag given to the wrong command is reported as that, whatever
+  its value, so `status -InstanceType t3.micro` says `-InstanceType applies to deploy alone.`, and
+  it applies only where `-InstanceType` is accepted, `deploy`. A value of the form whose family is
+  not in its platform's set, T class (`t3.micro`, `t4g.small`) and an older generation
+  (`m8g.large`, `m7i.metal-24xl`) among them, is a usage error with the message in the table
+  below, which names the platform and its own families, **before any AWS call** and before any
+  file is read or written. **From v0.12 the form accepts every type in the map, `m8a.*` included,
   and is otherwise unchanged** (architect, 2026-11-26, for v0.12-T01, pin P28); `meets` reads only
   the host's platform's column, so a type from another platform's column meets no size either. **The host registry's schema gives `instance_type` this form's pattern,
   at most 64 characters** (architect, 2026-11-23, for v0.09-T01, pin P14;
@@ -308,7 +314,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
-  | An `-InstanceType` value of the form above whose family is not one of `c9g`, `m9g`, `r9g`, `c8a`, `m8a` and `r8a` (from v1.2; D138, O2) | `agentspace: -InstanceType MUST be of a latest-generation C, M or R family (c9g, m9g, r9g, c8a, m8a or r8a; never T class), not '<arg>'.` |
+  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2) | `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`), whatever case was given. `<platform>` is the value as the lease
@@ -407,7 +413,11 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
      host, so it never stands alone: swimcoach's host on another platform is
      `-Host swimcoach -Platform <platform>`.
 5. **`-InstanceType` given with any command but `deploy`** fails with
-   `agentspace: -InstanceType applies to deploy alone.`
+   `agentspace: -InstanceType applies to deploy alone.`, whatever its value (a value of the
+   form). **From v1.2 a check 5a follows it for `deploy`: the family check** ([`-InstanceType`'s
+   bullet above](#command-line); D138, O2). It refuses a value whose family is not its platform's,
+   after check 5 and before any AWS call, so no line refused before v1.2 changes its message but
+   a `deploy` line whose type is outside its platform's families.
 6. **From v0.12-T06: `-Confirm` given with any command but `retire`** fails with
    `agentspace: -Confirm applies to retire alone.`, in the form of check 5's message (D104;
    architect, 2026-11-28, for v0.12-T06, pins P1 and P21).
@@ -2337,7 +2347,9 @@ by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases t
 | `operator up` with the lock held and the host `stopped` or `stopping`: one `describe-instances` and nothing else, the message exactly, the same for a caller, nothing printed, no push, and the lock free once the test lets go; a `running` host unchanged (the lock's read and the step's two reads, `Ready`, the push); a `terminated` host failing in the step as before; a free lock starting as before, holding nothing, making neither the lock's file nor the host's folder; a folder at the lock's path starting nothing and calling nothing | `crates/agentspace-operator/src/commands/tests.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, the cases after them) |
 | The ProxyCommand's own `up`, the same cases through its stand-in `aws.cmd` | `crates/agentspace-ssh-proxy/src/lib.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, `up_starts_a_stopped_host_when_its_provision_lock_is_free`, `up_starts_nothing_when_its_provision_lock_cannot_be_tried`) |
 | The shared start-and-wait step starting a stopped host with the lock held, as a provisioning run's own start does | `crates/agentspace-operator/src/commands/tests.rs` (`the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held`) |
-| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside the six families refused with the family message, before the host lookup, wherever the value stands and whatever `-Platform` says; the six families' values accepted; the families being the size map's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs`, `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
+| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside its platform's three families refused with the family message naming the platform, before the host lookup, wherever the value and `-Platform` stand; `m9g.large` refused with `-Platform linux/amd64` and `windows/amd64`, `m8a.large` refused on `linux/arm64`, given or by default, and accepted with `-Platform linux/amd64`; the check made after check 5, so `up`, `status` and `grow` given a refused value say it applies to `deploy` alone; each platform's families being its column's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs` (`an_instance_type_of_another_family_is_refused_before_the_host_lookup`, `a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value`), `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
+| The same, through the built program and the stand-in `aws`: each refusal one line, the platform and its families named and the other architecture's not, no AWS call, nothing written, and before the lock; `up`, `status` and `grow` reporting check 5 for refused values; each platform's accepted types reaching the AWS stand-in or the missing host's message | `conformance/operator/test-instance-type-class.ps1`; `test-unmet-host-commands-line.ps1` unchanged and passing |
+| The cases that gave `-InstanceType` a value outside its platform's families, changed to `m9g.metal-24xl`, a latest-family type no size maps to, with their purpose kept | `conformance/operator/test-unmet-host-deploy-size.ps1` and `test-unmet-host-deploy.ps1`; the operator crate's `tests/host_usage.rs`, `tests/sync_crate_dispatch.rs` |
 
 ## Commands
 

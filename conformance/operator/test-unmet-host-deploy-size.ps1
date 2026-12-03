@@ -213,11 +213,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
     Set-Target $initial @{ $hostKey = @(New-Step (New-StackDoc -StackName $stack -Status 'UPDATE_COMPLETE')) }
   }
   # An instance type the EC2 driver's map holds no size for is accepted: the operator knows no size (D67).
-  Test-HostCase "${r1}: deploy -InstanceType m7i.metal-24xl, a type of the form that no size maps to, is passed on as it is" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm7i.metal-24xl') @{
+  Test-HostCase "${r1}: deploy -InstanceType m9g.metal-24xl, a latest-family type that no size maps to, is passed on as it is" @('deploy', '-Host', 'swimcoach', '-InstanceType', 'm9g.metal-24xl') @{
     Exit = 1; Calls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
-      if ($c.Count -ne 3 -or $c[1].a[$c[1].a.Count - 1] -cne 'InstanceType=m7i.metal-24xl') { 'The type was not passed on as the last override of cloudformation deploy' } } } -Setup $setupSw
+      if ($c.Count -ne 3 -or $c[1].a[$c[1].a.Count - 1] -cne 'InstanceType=m9g.metal-24xl') { 'The type was not passed on as the last override of cloudformation deploy' } } } -Setup $setupSw
   # Going on to the home and the system folder: with SystemRoot unset, each line gives that message, and
   # nothing is written, a hosts folder and a provision.lock included (the lock is taken after them).
   foreach ($case in @(

@@ -137,19 +137,34 @@ fn an_instance_type_of_the_form_and_a_latest_family_passes_the_checks() {
         "m9g.metal-24xl",
         "c9g.12xlarge",
         "r9g.large",
-        "c8a.large",
-        "m8a.4xlarge",
-        "r8a.metal",
     ] {
         assert_failure(
             &["deploy", "-Host", "x", "-InstanceType", good],
             &no_host("x"),
         );
     }
+    // The amd64 platforms take AMD's 8th generation (D138, O2).
+    for platform in ["linux/amd64", "windows/amd64"] {
+        for good in ["c8a.large", "m8a.4xlarge", "r8a.metal"] {
+            assert_failure(
+                &[
+                    "deploy",
+                    "-Host",
+                    "x",
+                    "-Platform",
+                    platform,
+                    "-InstanceType",
+                    good,
+                ],
+                &no_host_on("x", platform),
+            );
+        }
+    }
 }
 
-/// D138, O2 (#0314): a value of the form whose family is not a latest-generation C, M or R one
-/// is refused with the rule's message, before any host lookup: T class and older generations.
+/// D138, O2 (#0314): a value of the form whose family is not one of the latest-generation C, M and
+/// R families of the command's platform is refused with the rule's message, before any host
+/// lookup: T class, older generations, and the other architecture's families.
 #[test]
 fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
     for bad in [
@@ -163,23 +178,73 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
         "0.0",
         "a-b.c-d",
         "zz9.nosuchsize",
+        // AMD's family on the default platform, linux/arm64.
+        "m8a.large",
     ] {
         assert_failure(
             &["deploy", "-Host", "x", "-InstanceType", bad],
-            &not_a_latest_family(bad),
+            &not_a_latest_family("linux/arm64", bad),
         );
     }
-    // Wherever it stands on the line, and before the host's lookup and the command's checks.
+    // The platform decides: Graviton's families are refused on the amd64 platforms, and AMD's on
+    // linux/arm64, however the platform is given.
+    for platform in ["linux/amd64", "windows/amd64"] {
+        for bad in ["m9g.large", "c9g.large", "r9g.xlarge", "t3.micro", "m7i.large"] {
+            assert_failure(
+                &[
+                    "deploy",
+                    "-Host",
+                    "x",
+                    "-Platform",
+                    platform,
+                    "-InstanceType",
+                    bad,
+                ],
+                &not_a_latest_family(platform, bad),
+            );
+        }
+    }
+    assert_failure(
+        &[
+            "deploy",
+            "-Host",
+            "x",
+            "-Platform",
+            "linux/arm64",
+            "-InstanceType",
+            "m8a.large",
+        ],
+        &not_a_latest_family("linux/arm64", "m8a.large"),
+    );
+    // Wherever it stands on the line, and before the host's lookup.
     assert_line_fails(
         "deploy -InstanceType t3.micro -Host x",
-        &not_a_latest_family("t3.micro"),
+        &not_a_latest_family("linux/arm64", "t3.micro"),
     );
     assert_line_fails(
         "-InstanceType m8g.large deploy -Host x -Platform linux/amd64",
-        &not_a_latest_family("m8g.large"),
+        &not_a_latest_family("linux/amd64", "m8g.large"),
+    );
+    assert_line_fails(
+        "-InstanceType m9g.large deploy -Platform linux/amd64 -Host x",
+        &not_a_latest_family("linux/amd64", "m9g.large"),
     );
 }
 
+/// D138, O2: a flag given to the wrong command is reported as that, whatever its value, so the
+/// family check comes after the check that `-InstanceType` applies to deploy alone.
+#[test]
+fn a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value() {
+    for line in [
+        "up -Host x -InstanceType t3.micro",
+        "status -Host x -InstanceType m7i.metal-24xl",
+        "grow -Host x -InstanceType m8a.large",
+        "guard -InstanceType t3.micro",
+        "provision -Host x -InstanceType t4g.small",
+    ] {
+        assert_line_fails(line, INSTANCE_TYPE_APPLIES);
+    }
+}
 #[test]
 fn the_form_is_case_sensitive_and_the_value_is_not_checked_against_ec2() {
     // "Whether EC2 offers the type is not checked" (operator.md): a type that does not exist

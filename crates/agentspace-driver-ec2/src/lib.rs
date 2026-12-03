@@ -39,8 +39,8 @@ use agentspace_driver_api::{Context, Driver, Failure, LeaseRef, PlaceRequest, Pl
 use crate::walk::Walker;
 
 pub use crate::sizes::{
-    SIZES, instance_type_for, instance_type_on, is_latest_family, latest_families, meets, meets_on,
-    resize_target, resize_target_keyed,
+    SIZES, instance_type_for, instance_type_on, is_latest_family_on, latest_families_on, meets,
+    meets_on, resize_target, resize_target_keyed,
 };
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
 // keeps for `create`, `renew` and `release` and `place_pending` for a run: not a driver operation.
