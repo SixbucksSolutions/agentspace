@@ -470,6 +470,9 @@ impl Place {
     }
 }
 
+/// The checks' own settings, built here and never read from `-IdleSeconds`: 2 hours, so that these
+/// tests' times stay as they were. The keeper's default, 28800 (D137), is `args.rs`'s tests' and
+/// `default_idle_place`'s.
 fn options() -> IdleOptions {
     IdleOptions {
         threshold_secs: 7200,
@@ -495,6 +498,16 @@ fn idle_place() -> Place {
     let p = place();
     p.leases();
     p.input_ago(150 * MINUTE);
+    p
+}
+
+/// A place with the three leases and Terry's last input eight and a half hours ago: idle past the
+/// default threshold of 8 hours (D137), and inside the transcripts' window. A test of a whole keeper
+/// that runs no `-IdleSeconds` takes it, since the default is the keeper's own.
+fn default_idle_place() -> Place {
+    let p = place();
+    p.leases();
+    p.input_ago(510 * MINUTE);
     p
 }
 
@@ -2443,7 +2456,7 @@ fn line_per_check() -> Place {
 /// Case I23: a one-pass run makes no check.
 #[test]
 fn a_one_pass_run_makes_no_check() {
-    let p = idle_place();
+    let p = default_idle_place();
     let w = World::new();
     keeper(&p, &w, &["-Now", NOW]);
     assert!(!p.state.join("idle.log").exists());
@@ -2452,7 +2465,7 @@ fn a_one_pass_run_makes_no_check() {
 /// Case I23: and starts no program.
 #[test]
 fn a_one_pass_run_starts_no_program() {
-    let p = idle_place();
+    let p = default_idle_place();
     let w = World::new();
     keeper(&p, &w, &["-Now", NOW]);
     assert!(w.script.calls().is_empty());
@@ -2547,7 +2560,7 @@ fn a_failing_check_changes_no_exit_code() {
 /// P8: a panic in the check is caught and logged as step `check`.
 #[test]
 fn a_panic_in_the_check_is_logged_as_step_check() {
-    let p = idle_place();
+    let p = default_idle_place();
     let w = World::new();
     w.script.panics.set(true);
     keeper(&p, &w, &["-Watch", "-MaxPasses", "1"]);
@@ -2560,7 +2573,7 @@ fn a_panic_in_the_check_is_logged_as_step_check() {
 /// P8: and the keeper goes on.
 #[test]
 fn a_panic_in_the_check_ends_nothing() {
-    let p = idle_place();
+    let p = default_idle_place();
     let w = World::new();
     w.script.panics.set(true);
     assert_eq!(keeper(&p, &w, &["-Watch", "-MaxPasses", "2"]), 0);

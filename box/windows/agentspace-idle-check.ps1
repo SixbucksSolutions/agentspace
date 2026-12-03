@@ -217,8 +217,8 @@ public static extern bool GetSystemTimes(out long idleTime, out long kernelTime,
     }
 }
 
-# The settings: read as text, never run. A missing file or setting takes the default.
-$idleMinutes = '60'
+# The settings: read as text, never run. A missing file or setting takes the default (IDLE_MINUTES 480 since D137, 60 before).
+$idleMinutes = '480'
 $busyCpuSeconds = '6'
 $graceText = '15'
 $confLines = $null
@@ -243,7 +243,7 @@ if ($null -ne $confLines) {
         elseif ($name -ceq 'HORIZON_GRACE_MINUTES') { $graceText = $value }
     }
 }
-if (-not (Test-AgentspaceDigits $idleMinutes 9)) { $idleMinutes = '60' }
+if (-not (Test-AgentspaceDigits $idleMinutes 9)) { $idleMinutes = '480' }
 if (-not (Test-AgentspaceDigits $busyCpuSeconds 9)) { $busyCpuSeconds = '6' }
 $idleLimit = [long]::Parse($idleMinutes, [Globalization.CultureInfo]::InvariantCulture)
 $busyLimit = [long]::Parse($busyCpuSeconds, [Globalization.CultureInfo]::InvariantCulture)

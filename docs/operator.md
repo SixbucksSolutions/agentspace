@@ -2258,7 +2258,7 @@ are in [Which checks show it, on Windows](#which-checks-show-it-on-windows).
 | The bounds (D121, as amended): the download's `--max-time 600` and the lock wait's `DPkg::Lock::Timeout=300`, each in its exact call; the ctl's call exactly `timeout -k 10 120 amazon-cloudwatch-agent-ctl ...`, plants that remove the limit (`L-CTLWAIT`), change it (`L-CTLSECS`) or drop its `-k 10` (`L-NOKILL`) each failing it; `timeout`'s exits 124 and 137 reported as the limit's reason; no `timeout` around `apt-get` or `dpkg` | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
 | The package's install taking as long as it takes, never stopped: its time on a real host | The architect's live check (D121), which measures it |
 | `AGENTSPACE_INSTALL_ONLY=cloudwatch` running the step alone, with no CA check and no other step; any other value refused with its message | `box/tests/test_agentspace_install.py`, E1.0-T00-S03 |
-| A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/system/idle.conf`: powered off at 70 minutes, and `Idle for 30 min of 60 (CPU 3 s since last check)` at 30 | `box/tests/test_agentspace_idle.py`, E1.0-T00-S03 (D121) |
+| A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/system/idle.conf`: powered off at 490 minutes (`Idle for 490 min (limit 480); powering off`, D137's 480), and `Idle for 30 min of 480 (CPU 3 s since last check)` at 30; and, in `ShippedLimit` and `DefaultLimit`, the shipped file and a missing or silent one each powering off at 480 minutes and not at 479 (E1.1-T02-S01, D137) | `box/tests/test_agentspace_idle.py`, E1.0-T00-S03 (D121) |
 | The role's `cloudwatch-agent-metrics` statement in the template byte for byte, once, with `ManagedPolicyArns` still `AmazonSSMManagedInstanceCore` alone; from E1.1-T01-S01 (#0283), with no `ManagedPolicyArns` and `systems-manager-agent` after it (the next table) | `crates/agentspace-sync/tests/template.rs`, E1.0-T00-S03; E1.1-T01-S01 |
 | The operator carrying the repository's template byte for byte, so it deploys the statement | `crates/agentspace-sync/src/embedded.rs`'s existing test; conformance.md's coverage row (D121, Q5) |
 | **The live check** (D120, D121): `deploy` of ItineraryWatch's host and of the box's stack, each change set read first and modifying the role's `Policies` alone, with no replacement and without starting the box's instance; `sync` printing the agent's `Installed:` line; memory in the console's Monitoring tab within 5 minutes, and what the console shows for each Linux metric; `df -h /` before and after; the time the package's install took, which no limit bounds (D121); the agent's CPU over a 5-minute check, from `systemctl show amazon-cloudwatch-agent.service -p CPUUsageNSec` read twice 5 minutes apart, under 4 seconds, or the story stops (D121) | The architect, after the install, on ItineraryWatch's running Linux host |
@@ -6482,7 +6482,7 @@ E1.0-T01-S03 (#0302) adds it.
 | `/var/lib/agentspace/bootstrapped` (root's, mode 0644, empty) | `bootstrap`, as its last act | The marker that the toolchain bootstrap finished (D132); `sync`'s swap step makes no swap file without it ([bootstrap](#bootstrap); [What sync installs](#what-sync-installs)). Kept across boots, and never removed |
 | `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward; the patch run starts it |
 | `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the box off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
-| `/etc/agentspace/idle.conf` | `sync` | The idle limits: 60 minutes, and 6 CPU-seconds per 5-minute check; and the horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63) |
+| `/etc/agentspace/idle.conf` | `sync` | The idle limits: 480 minutes (D137; 60 until then, D11), and 6 CPU-seconds per 5-minute check; and the horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
@@ -6794,7 +6794,7 @@ its own alarm (D44).
 - **The guard stops a host its project's live leases do not explain**, a grace (15 minutes) after
   the later of its launch time and its project's last lease end ([guard](#guard); D56). It runs on
   the laptop, started by the keeper, so it needs the laptop on.
-- **The host's own idle check powers it off** after 60 minutes with no SSH session, no Session
+- **The host's own idle check powers it off** after 480 minutes (D137; 60 until then) with no SSH session, no Session
   Manager session, no patch run and less than 6 CPU-seconds of work per 5-minute check (D11), or,
   once its lease horizon and the grace have passed, at the first check with no SSH or Session
   Manager session and no patch run, whatever its CPU is doing (D57; P9, architect, 2026-11-21, for
@@ -6841,7 +6841,7 @@ readable. Each has a default in the check itself, used when the file is missing 
 
 | Setting | In `idle.conf` | Default in the check | Means |
 |---|---|---|---|
-| `IDLE_MINUTES` | `60` | `60` | Minutes with no session, no patch run and no CPU work before D11's power-off |
+| `IDLE_MINUTES` | `480` | `480` | Minutes with no session, no patch run and no CPU work before D11's power-off. **480 since D137** (Terry, 2026-12-02: no idle shutoff shorter than 8 hours), 60 before; the check's own default is the same, so a missing file or setting MUST NOT shorten it |
 | `BUSY_CPU_SECONDS` | `6` | `6` | CPU-seconds of work since the last check that count as activity |
 | `HORIZON_GRACE_MINUTES` | `15` | `15` | Minutes past the horizon before the horizon's power-off; D56's grace, a constant that `sync` installs, never a parameter of any command (D63) |
 
@@ -6890,7 +6890,7 @@ S01 batch):
 
 **So a host left with work running on it, with the laptop away, stops no later than its horizon,
 the grace and one 5-minute check after its last session and patch run end** (D57); an idle one
-stops after 60 minutes, as before. **The check writes nothing to the horizon file**, and changes
+stops after 480 minutes (60 until D137). **The check writes nothing to the horizon file**, and changes
 nothing on the host but its own two state files, `last-active` and `busy`, and the power-off.
 
 **Its seams, for `box/tests` alone** (D63). Three environment variables replace three paths, so a
@@ -7383,7 +7383,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `localswim.ps1` | `C:\ProgramData\agentspace\bin\localswim.ps1` | By an agent, as `agent`, from PowerShell | The board's wrapper (D96) ([The board's wrapper](#the-boards-wrapper)) |
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
-| `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The idle limits and the horizon's grace, as Linux's: `IDLE_MINUTES=60`, `BUSY_CPU_SECONDS=6`, `HORIZON_GRACE_MINUTES=15` (N14) |
+| `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The idle limits and the horizon's grace, as Linux's: `IDLE_MINUTES=480` (60 until D137), `BUSY_CPU_SECONDS=6`, `HORIZON_GRACE_MINUTES=15` (N14) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
 | `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
@@ -7590,14 +7590,16 @@ differs. Each run, in this order:
   space, a CR anywhere, 16 digits or more, and **a file last written before this boot's start**
   (N7; pin P16).
 - **`idle.conf` is read as text, never run**: each line `NAME=value`, a line starting `#` ignored,
-  the three settings and their defaults as Linux's; a missing file or setting takes the default.
+  the three settings and their defaults as Linux's; a missing file or setting takes the default,
+  and so does an `IDLE_MINUTES` that is not 1 to 9 decimal digits, which MUST give 480 and never a
+  shorter limit (D137).
 - **`<h:mm><am|pm>`** is the horizon in the host's own zone, which the push sets to the laptop's
   (D32, D96), formatted `h:mm` and lowercase `am` or `pm`.
 - **The last activity starts as the first run's time each boot**, since the boot task removes
   `last-active`.
 - **Windows' own background work, at 6 CPU-seconds per 5-minute check, is unmeasured**: a host
   whose background work passes that would count as active and run to its horizon or the guard,
-  never to D11's 60 minutes. E0.12-T05-S02's record holds the check's lines with a lease held and
+  never to the idle limit (D11's 60 minutes until D137, 480 since). E0.12-T05-S02's record holds the check's lines with a lease held and
   idle.
 
 ### The horizon on a Windows host

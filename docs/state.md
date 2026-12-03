@@ -3733,7 +3733,7 @@ the folder and its files.
   its project's turns then stop counting.
 
 **The keeper's read rules** (D130, pin P4):
-- **A missing folder is no running turn, and not an error**: 2 hours applies. An empty folder is the
+- **A missing folder is no running turn, and not an error**: the threshold applies, 8 hours by default (D137; it was 2). An empty folder is the
   same.
 - **The keeper lists the folder itself, not the folders under it, and reads every file whose name
   ends `.json`, compared without regard to case**, each opened sharing read, write and delete and

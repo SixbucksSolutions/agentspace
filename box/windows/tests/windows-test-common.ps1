@@ -263,6 +263,8 @@ function Assert-WtSeamRefusal {
 
 # --- The idle check's case builder (shared by the two idle test files) ------------------------------
 
+# The cases' own settings file, and its limit of 60 minutes is the configured limit (D11), not the shipped one: box/windows/idle.conf
+# says 480 since D137, and a case that needs the shipped or the missing file's limit says so (-NoConf, or the repository's idle.conf).
 $script:WtIdleConf = "IDLE_MINUTES=60`nBUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
 $script:WtBaseTicks = [long]50000000000
 

@@ -3,7 +3,8 @@
 #
 # Tests box/windows/agentspace-idle-check.ps1 (E0.12-T03-S07, #0260; D11, D57, D78, D96), written from
 # docs/operator.md, "The idle check on a Windows host" and "The tests' seams", and not from the script.
-# This file holds D11's rule, the sessions (D78's worker rules, conhost.exe passed over), the settings
+# This file holds D11's rule (its limit is the settings file's IDLE_MINUTES: the cases' own file says 60, the repository's says 480,
+# and a missing or malformed one gives 480, D137), the sessions (D78's worker rules, conhost.exe passed over), the settings
 # file, the state files and the seam's refusals. The horizon's rules and #0192's four cases' Windows
 # twins are test-agentspace-idle-horizon.ps1's.
 #
@@ -25,48 +26,77 @@ try {
   Assert-WtScriptExists -Path $scriptPath
   $realBefore = Get-WtRealMark
 
-  # --- D11's rule -----------------------------------------------------------------------------------
-  Test-WtCase 'D11: An idle host 65 minutes past its last activity powers off, with its line' {
+  # --- D11's rule, with the configured limit (these cases' own settings file says 60; D137 moved the shipped one to 480) -----
+  Test-WtCase 'D11, D137: An idle host 65 minutes past its last activity powers off at the configured limit of 60, with its line' {
     $c = New-WtIdle -TestHome $testHome
     Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (65 * 60 + 20)
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Idle for 65 min \(limit 60\); powering off$'
   }
-  Test-WtCase 'D11: An idle host 30 minutes past its last activity stays up, with its line' {
+  Test-WtCase 'D11, D137: An idle host 30 minutes past its last activity stays up under the configured limit of 60, with its line' {
     $c = New-WtIdle -TestHome $testHome
     Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (30 * 60 + 20)
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtNotPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Idle for 30 min of 60 \(CPU 0 s since last check\)$'
   }
-  Test-WtCase 'D11: 60 minutes is enough to power off' {
+  Test-WtCase 'D11, D137: The configured limit, 60 minutes, is enough to power off' {
     $c = New-WtIdle -TestHome $testHome
     Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (60 * 60 + 20)
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtPoweredOff -Case $c -Result $r
   }
-  Test-WtCase 'D11: 59 minutes is not enough to power off' {
+  Test-WtCase 'D11, D137: One minute under the configured limit, 59 of 60, is not enough to power off' {
     $c = New-WtIdle -TestHome $testHome
     Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (59 * 60 + 20)
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtNotPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Idle for 59 min of 60 '
   }
-  Test-WtCase 'D11: The limit is IDLE_MINUTES from the settings file' {
+  Test-WtCase 'D11, D137: The limit is IDLE_MINUTES from the settings file' {
     $c = New-WtIdle -TestHome $testHome -Conf "IDLE_MINUTES=30`nBUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
     Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (35 * 60)
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Idle for 3[56] min \(limit 30\); powering off$'
   }
-  Test-WtCase 'D11: A missing settings file gives the limit of 60 and the 6 CPU-seconds' {
+  Test-WtCase 'D137: A missing settings file gives the 6 CPU-seconds' {
     $c = New-WtIdle -TestHome $testHome -NoConf
     Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (50 * 60)
     Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ cpu_busy_ticks = $script:WtBaseTicks + 70000000 }
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtNotPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Active: CPU work: 7 s since last check$'
+  }
+  # D137: no idle shutoff is shorter than 8 hours, so what a missing, silent or malformed settings file gives MUST be 480 minutes. Each
+  # file is shown at 480 minutes (powers off) and at 479 (does not), 20 seconds past the minute so that a second's drift does not matter.
+  # The host booted 10 hours ago: a last activity from before the boot's start is not read.
+  $limitFiles = [ordered]@{
+    'A missing settings file' = $null
+    'A settings file with no IDLE_MINUTES' = "BUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
+    'An IDLE_MINUTES that is not digits' = "IDLE_MINUTES=abc`nBUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
+    'An empty IDLE_MINUTES' = "IDLE_MINUTES=`nBUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
+    'A negative IDLE_MINUTES' = "IDLE_MINUTES=-60`nBUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
+  }
+  foreach ($limitName in $limitFiles.Keys) {
+    $limitConf = $limitFiles[$limitName]
+    Test-WtCase "D137: $limitName gives the limit of 480: 480 minutes is enough to power off" {
+      $c = if ($null -eq $limitConf) { New-WtIdle -TestHome $testHome -NoConf } else { New-WtIdle -TestHome $testHome -Conf $limitConf }
+      Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ boot = $c.Now - 36000 }
+      Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (480 * 60 + 20)
+      $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+      Assert-WtPoweredOff -Case $c -Result $r
+      Assert-WtStdoutLine -Result $r -Pattern '^Idle for 480 min \(limit 480\); powering off$'
+    }
+    Test-WtCase "D137: $limitName gives the limit of 480: 479 minutes is not enough to power off" {
+      $c = if ($null -eq $limitConf) { New-WtIdle -TestHome $testHome -NoConf } else { New-WtIdle -TestHome $testHome -Conf $limitConf }
+      Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ boot = $c.Now - 36000 }
+      Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (479 * 60 + 20)
+      $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+      Assert-WtNotPoweredOff -Case $c -Result $r
+      Assert-WtStdoutLine -Result $r -Pattern '^Idle for 479 min of 480 '
+    }
   }
 
   # --- The settings file is text -----------------------------------------------------------------------
@@ -245,14 +275,15 @@ try {
   # MUST read idle: the agent MUST NOT keep a host awake (D120). The settings file is the repository's own idle.conf, beside the script under test, not the test's
   # copy, so a plant that lowers the shipped threshold fails both cases ([W-CONF]: BUSY_CPU_SECONDS=2).
   $agentOnly = @{ Ticks = 30000000 }
-  Test-WtCase 'Agent (idle) [W-CONF]: a host whose only CPU work is 3 s a check, 70 minutes past its last activity, with the repository''s idle.conf, powers off' {
+  Test-WtCase 'Agent (idle) [W-CONF]: a host whose only CPU work is 3 s a check, 490 minutes past its last activity, with the repository''s idle.conf, powers off' {
     $c = New-WtIdle -TestHome $testHome
-    Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (70 * 60)
+    Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ boot = $c.Now - 36000 }
+    Set-WtLastActive -TestHome $testHome -Case $c -SecondsAgo (490 * 60)
     $seam = @{ AGENTSPACE_IDLE_STATE = $c.State; AGENTSPACE_IDLE_CONF = (Join-Path (Split-Path -Parent $scriptPath) 'idle.conf'); AGENTSPACE_IDLE_FACTS = $c.FactsPath }
     Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ cpu_busy_ticks = $script:WtBaseTicks + $agentOnly.Ticks }
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath -Seam $seam
     Assert-WtPoweredOff -Case $c -Result $r
-    Assert-WtStdoutLine -Result $r -Pattern '^Idle for 70 min \(limit 60\); powering off$'
+    Assert-WtStdoutLine -Result $r -Pattern '^Idle for 490 min \(limit 480\); powering off$'
   }
   Test-WtCase 'Agent (idle) [W-CONF]: a host whose only CPU work is 3 s a check, 30 minutes past its last activity, with the repository''s idle.conf, is idle and counts the 3 s' {
     $c = New-WtIdle -TestHome $testHome
@@ -261,7 +292,7 @@ try {
     Set-WtIdleFacts -TestHome $testHome -Case $c -Change @{ cpu_busy_ticks = $script:WtBaseTicks + $agentOnly.Ticks }
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath -Seam $seam
     Assert-WtNotPoweredOff -Case $c -Result $r
-    Assert-WtStdoutLine -Result $r -Pattern '^Idle for 30 min of 60 \(CPU 3 s since last check\)$'
+    Assert-WtStdoutLine -Result $r -Pattern '^Idle for 30 min of 480 \(CPU 3 s since last check\)$'
     Assert-WtNoStdoutLine -Result $r -Pattern '^Active:'
   }
 

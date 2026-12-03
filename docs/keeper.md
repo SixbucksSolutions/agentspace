@@ -396,8 +396,8 @@ keeps one holder running on that host through a ready lease's alias
   never while a guard runs, so that a host no live lease explains is stopped without anyone asking
   ([Starting the guard](#starting-the-guard)). A one-pass run does not.
 - **A keeper runs the idle backstop's check (D122, D129, D130)**, at its first iteration and then
-  once every 300 seconds, between passes: when Terry has typed nothing for the threshold, 2 hours
-  or longer while a turn runs, it warns, and at least 15 minutes later releases every live lease
+  once every 300 seconds, between passes: when Terry has typed nothing for the threshold, 8 hours
+  (2 hours until D137) or longer while a turn runs, it warns, and at least 15 minutes later releases every live lease
   and stops every running host ([The idle backstop](#the-idle-backstop)). A one-pass run does not.
 - **It MUST NOT stop a process it did not start.** A recorded PID is trusted only when the
   process's start time and command line match the record ([Trusting the record](#trusting-the-record)).
@@ -463,7 +463,7 @@ prints.
 | `-ReleaseGraceSeconds` | 1 to 86400 | `95` | `-Watch` | The wait after a tracked holder ends ([Release grace](#release-grace)). |
 | `-FastFailureSeconds` | 1 to 86400 | `60` | `-Watch` | Hidden, for checks only: how long a tracked holder must have lived to be proven. It is not in the usage text. |
 | `-GuardIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time between two attempts of the guard's start ([When the keeper starts it](#when-the-keeper-starts-it)). It is not in the usage text. D63 pins 300 seconds; the argument exists so a check can see a second attempt without waiting 5 minutes (architect, 2026-11-21, for v0.08-T01, pin P18). |
-| `-IdleSeconds` | 1 to 86400 | `7200` | `-Watch` | The idle backstop's threshold `T`: how long Terry may type nothing before the backstop acts, when no running turn's cap holds it off longer ([The threshold](#the-threshold); D122, D130, pin P5). It is not in the usage text, since the usage lines are pinned byte for byte. |
+| `-IdleSeconds` | 1 to 86400 | `28800` | `-Watch` | The idle backstop's threshold `T`: how long Terry may type nothing before the backstop acts, when no running turn's cap holds it off longer ([The threshold](#the-threshold); D122, D130, pin P5). **28800, 8 hours, since D137** (Terry, 2026-12-02: no idle shutoff shorter than 8 hours); it was 7200. It is not in the usage text, since the usage lines are pinned byte for byte. |
 | `-IdleIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time from the end of one check of the idle backstop to the start of the next ([When it runs](#when-it-runs); pin P8). It is not in the usage text. |
 | `-IdleWarnSeconds` | 1 to 86400 | `900` | `-Watch` | Hidden, for checks only: `W`, how long before the deadline the backstop warns, and the least time between its warning and its act (D122's 15 minutes; [A check](#a-check); pin P5). It is not in the usage text. |
 
@@ -1935,7 +1935,7 @@ pass also logs a line for every other host it acts on.
 | A keeper starts, from v0.08 | `guard started pid=<pid>` before its first pass's lines, then one about every 300 seconds, with no `host=` ([Starting the guard](#starting-the-guard)) |
 | A guard is still running when the start falls due | No line; the start comes at the next point at which no guard holds `guard.lock` |
 | The guard's program is missing, or `guard.lock` cannot be opened | `failed lease=- alias=- pid=- reason=The guard could not be started: ...` about every 300 seconds, and every host's lines as before |
-| From #0297, Terry types nothing for 2 hours while a lease is live and no turn runs | No line in `board-holder.log` for it. In `idle.log`, `idle warning` about 15 minutes before the deadline, then `idle acted` at the first check at least 15 minutes after the warning; then the release ends each holder, and `board-holder.log` shows the grace after each as for any release ([The idle backstop](#the-idle-backstop)) |
+| From #0297, Terry types nothing for 8 hours (2 until D137) while a lease is live and no turn runs | No line in `board-holder.log` for it. In `idle.log`, `idle warning` about 15 minutes before the deadline, then `idle acted` at the first check at least 15 minutes after the warning; then the release ends each holder, and `board-holder.log` shows the grace after each as for any release ([The idle backstop](#the-idle-backstop)) |
 
 **Passes are spaced by the wait plus the pass's own time**, so a keeper notices a holder's end up
 to `-IntervalSeconds` after it, and the grace counts from that notice. A pass that starts holders
@@ -1945,8 +1945,9 @@ on several hosts takes the time of each start ([Timings of a start](#timings-of-
 
 **From #0297, a keeper enforces D122's backstop, as D129 changed it: when Terry has typed nothing
 for the threshold, every live lease is released and every running host stopped** (D122, D129,
-D130). The threshold is 2 hours (`-IdleSeconds`), and a running turn's cap holds it off until the
-turn's end (D129). The keeper warns 15 minutes ahead, and acts only once its warning is at least
+D130). The threshold is 8 hours (`-IdleSeconds`, 28800; it was 2 hours until D137, and no
+idle shutoff MAY be shorter than 8 hours), and a running turn's cap holds it off until the
+turn's end (D129), a cap past the threshold included. The keeper warns 15 minutes ahead, and acts only once its warning is at least
 that old with no newer input (D122, D130), and never before the time its warning announced (R5 of
 v1.0-T03). This section is the backstop's whole contract: what counts as Terry's input, where it
 is read, the threshold, when a check runs, its steps, the programs it starts, its log, its
@@ -2067,7 +2068,7 @@ operator's alias** (D130, pin P2, R2). Only those hosts are read; a host that is
 D = max(L + T, the latest start + cap_hours of the running turns)
 ```
 
-- **`T` is `-IdleSeconds`**, 7200 seconds by default ([Its arguments](#its-arguments)).
+- **`T` is `-IdleSeconds`**, 28800 seconds by default since D137, 7200 before ([Its arguments](#its-arguments)).
 - **`L` is Terry's latest input anywhere**: the later of `L_laptop` and every running host's input
   read in the same check. **With no input anywhere, the term `L + T` has already passed**; with
   no running turn either, `D` has already passed, and that is one deadline, the same at every
@@ -2084,14 +2085,14 @@ D = max(L + T, the latest start + cap_hours of the running turns)
 - **The milestones copies are every `.json` file in `<state folder>\milestones\`**, one per
   project, each a verbatim copy of that project's `milestones.json`; their bytes, validity and
   read rules are [state.md, The milestones copies](state.md#the-milestones-copies)'s. **A missing
-  folder is no running turn, and 2 hours applies**: that is the normal case, not an error. **A
+  folder is no running turn, and the threshold, 8 hours by default, applies**: that is the normal case, not an error. **A
   folder that cannot be listed, or a copy that exists and cannot be read or is not valid, fails
   the check at step 2** with `step=turns`, and nothing is acted on that check (pin P4).
 - **Who writes them** (R2 on pin P4): `scripts\report-milestones.ps1` writes `agentspace.json`
   atomically at every pass, so agentspace's turns count without a session's help;
   ItineraryWatch's copy is its own keeper's to write, and until it does, ItineraryWatch's turns
   do not hold the deadline off.
-- **D129's return to 2 hours when a turn's last PR merges** comes about through the file: the
+- **D129's return to the threshold (2 hours then, 8 since D137) when a turn's last PR merges** comes about through the file: the
   architect removes the turn's milestone when it archives the turn's dev lead (AGENTS.md, "Status
   on Terry's phone"), and the reporter's next pass copies the file without it. Otherwise the turn
   stops counting at its cap.
@@ -2363,7 +2364,7 @@ reasons above only. **Examples**:
 
 ### Its arguments
 
-**`-IdleSeconds <n>`, `-Watch` only, 7200 by default, is the threshold `T`** (D130, pin P5). Two
+**`-IdleSeconds <n>`, `-Watch` only, 28800 by default (D137; it was 7200), is the threshold `T`** (D130, pin P5). Two
 more, hidden and for checks only, are `-IdleIntervalSeconds` (300) and `-IdleWarnSeconds` (900,
 D122's 15 minutes). Each is a whole number from 1 to 86400 under [Command line](#command-line)'s
 grammar, in the argument table, and none is in the usage lines, which stay byte for byte as
@@ -2389,9 +2390,10 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 - **Transcripts are the case's own**, under `<home>\.claude\projects\<x>\<y>.jsonl`, each line
   holding the mark or not as the case says, with times relative to the real clock and a last
   write time inside the window. **Turns are the case's own copies in `<state>\milestones\`.**
-- **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -MaxPasses <n>`**, but
+- **The keeper runs with `-Watch -IdleIntervalSeconds 2 -IdleWarnSeconds 2 -IdleSeconds 7200 -MaxPasses <n>`**, but
   I3, I28 and I29, which name a longer `-IdleWarnSeconds`, and the case reads `<state>\idle.log`,
-  sharing read, write and delete.
+  sharing read, write and delete. **`-IdleSeconds 7200` is named so that a case's times, input 3 hours ago and a turn's cap of 3.5
+  hours, do not depend on the default, which D137 moved to 28800; I3, I21 and I31 name no `-IdleSeconds` and show the default.**
 - **Every existing keeper case stays inert**, shown by a rerun of every keeper file `git grep -l`
   finds: none has a `<home>\.claude\projects`, so a check with a live lease fails at step 4 and
   starts no program.
@@ -2400,7 +2402,7 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 |---|---|---|
 | I1 | Input 30 minutes ago; a ready lease | No `idle.log` line, and no stand-in started: the gate (step 5) |
 | I2 | Input 3 hours ago; a ready, a pending and a released lease; no host running | An `idle warning` line, then, at least `W` later, exactly the ready and pending leases released, in the file's order, then `down -All -Quiet` once, after the last release; then `idle acted ... released=2 of=2 down=0` |
-| I3 | Input inside the warning window | One `idle warning` line with `acts=`; no release and no `down` |
+| I3 | Input inside the warning window of the default threshold, 8 hours, with no `-IdleSeconds` (D137) | One `idle warning` line with `acts=`; no release and no `down` |
 | I5 | Input older than `T` at the keeper's first check | An `idle warning` line first, and no release in that check |
 | I6 | Newer lines that are not Terry's (`"origin":{"kind":"peer"}`, and no `origin`), and an older line with the mark, older than `T` | The backstop acts: only the mark counts ([Terry's input](#terrys-input)) |
 | I7 | Laptop input old; `status -All` says host `p` is running; ssh answers a recent time and `read-ok` | No warning and no act; `status -Host p -Quiet` ran before ssh; ssh got exactly the flags of [A running host's input](#a-running-hosts-input) and the alias `agentspace-host.p` |
@@ -2416,7 +2418,7 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 | I18 | A release milestone `vX.Y`, cap 40 hours, started 1 hour ago; input old | The backstop acts: a release is not a turn |
 | I19 | Two running turns with different ends | The later end decides: no warning before it less `W` |
 | I20 | A milestones copy that is not JSON | `idle failed step=turns`; nothing released or stopped |
-| I21 | No `<state>\milestones` folder; input old | 2 hours applies, and the backstop acts |
+| I21 | No `<state>\milestones` folder; input 8.5 hours ago; no `-IdleSeconds` | The default 8 hours applies, and the backstop acts |
 | I22 | A last line with no line feed holding a newer mark | It is ignored, and the backstop acts on the older input |
 | I23 | A one-pass run, input old and a live lease | No `idle.log` line and no stand-in started |
 | I24 | `-IdleSeconds 5` without `-Watch`; `-Watch -IdleSeconds 0` | `-IdleSeconds is for -Watch.` and `-IdleSeconds '0' is not a whole number from 1 to 86400.`, each on stderr with the usage lines, exit 2 and nothing logged |
@@ -2426,6 +2428,7 @@ case's result is named `keeper.md#the-idle-backstop (I<n>): <text>`, and its pla
 | I28 | Input 3 hours ago; a live lease; a running turn whose end comes within `W` of the keeper's first check, with `-IdleWarnSeconds` long enough for the case to remove the turn between the warning and its `acts=` (30, say); the case removes the turn's milestones copy once the `idle warning` line is written | No `lease release` stand-in started before the warning's `acts=` time, though the checks after the removal find `D` passed: the warning stands with its `acts=` (R5 of v1.0-T03); the release and `down` come at or after it |
 | I29 | Input 3 hours ago; a live lease; `-IdleWarnSeconds` long enough for the case to act between the warning and its `acts=` (30, say); once the `idle warning` line is written, the case releases every lease by hand (each stored `released`) and leaves it so for at least one check, then adds a new live lease | A second `idle warning` line, written after the new lease, before any `lease release` or `down` stand-in is started, and no `lease release` at the first warning's `acts=`: a check that finds no live lease forgets the warning, so the new lease gets its own warning and its own `W` (R6 of v1.0-T03) |
 | I30 | A junction under `<home>\.claude\projects`, made by the case, pointing at another folder in the case's home; input 3 hours ago; a live lease | `idle failed step=laptop reason=A link was found.`; nothing released or stopped, and no stand-in started (R8 of v1.0-T03) |
+| I31 | No `-IdleSeconds`; input 7.5 hours ago, which 2 hours would call idle and 8 does not; a live lease | No `idle.log` line and no stand-in started: the default threshold is 8 hours (D137). The control, `-IdleSeconds 7200` over the same fixture, warns |
 
 **I27, I28 and I29 come from the architect's rulings R4, R5 and R6 of v1.0-T03.** Their plants
 are `ki27-act-on-dropped-warn`, which keeps a warning whose line was dropped,
@@ -2438,6 +2441,10 @@ is.
 `ki31-link-skipped`, which skips a link instead of failing the step. `ki30-acts-without-w`, which
 writes a warning's `acts=` at the deadline without adding `W`, is I3's. Each is one edit to
 `idle.rs`, and its row is [conformance.md](conformance.md)'s.
+
+**I31, and the default of I3 and I21, come from E1.1-T02-S01 (#0341, D137).** Their plant is
+`ki32-default-two-hours`, one edit to `args.rs` that turns the default back to 7200, and its row is
+[conformance.md](conformance.md)'s.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.

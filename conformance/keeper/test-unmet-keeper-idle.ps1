@@ -5,15 +5,17 @@
 # THE IDLE BACKSTOP (v1.0-T03, docs/keeper.md, "The idle backstop": "Terry's input", "A running host's input", "The threshold",
 # "When it runs", "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases I1 to
 # I26 as the architect's ruling R2 scopes them, written by E1.0-T03-S01, card #0297; D130; I27 to I29 from the architect's rulings R4, R5 and
-# R6 of v1.0-T03, and I30 from its ruling R8). A keeper reads Terry's input from the
-# laptop's transcripts and from each running host, and when he has typed nothing for -IdleSeconds (7200 by default), and no running
+# R6 of v1.0-T03, and I30 from its ruling R8; I31 and the default of I3 and I21 from E1.1-T02-S01, card #0341, D137). A keeper reads Terry's input from the
+# laptop's transcripts and from each running host, and when he has typed nothing for -IdleSeconds (28800 by default since D137, 7200 before), and no running
 # turn's cap holds the deadline off, it warns, and no sooner than -IdleWarnSeconds later releases every live lease and runs
 # `down -All -Quiet`. Each result is one line of <state>\idle.log. It checks behavior that a keeper before #0297 does not have, so it is
 # expected to FAIL against such a keeper.
 #
 # Each case runs against the program that AGENTSPACE_KEEPER_CMD names (or its default, through the harness) with the keeper's own
 # arguments unchanged: <program> -SshExe <stub> -Watch -IntervalSeconds 1 -MaxPasses <n> -IdleIntervalSeconds 2 -IdleWarnSeconds 2
-# (-IdleWarnSeconds 30 in I3, I28 and I29). Each runs with a throwaway USERPROFILE and state folder, and no host registry, so no holder is started and
+# (-IdleWarnSeconds 30 in I3, I28 and I29) and -IdleSeconds 7200, which every case but I3, I21 and I31 passes so that its times (input 3
+# hours ago, a turn's cap of 3.5 hours) stay built on 2 hours whatever the default is (D137 moved the default to 28800). I3, I21 and I31
+# pass no -IdleSeconds, so each runs the default. Each runs with a throwaway USERPROFILE and state folder, and no host registry, so no holder is started and
 # the keeper's passes do nothing. The three seams, AGENTSPACE_IDLE_OPERATOR_CMD, AGENTSPACE_IDLE_LEASE_CMD and AGENTSPACE_IDLE_SSH_CMD,
 # name the stand-ins idle-operator-stub.cmd, idle-lease-stub.cmd and idle-ssh-stub.cmd, copied into the case's home. Each prints to the
 # stream the real program prints to (the operator's report and stop lines to stderr, the lease CLI's document to stdout, ssh's remote
@@ -32,7 +34,8 @@
 #   I1  Input 30 minutes ago, a ready lease: no line, and no stand-in started (the gate).
 #   I2  Input 3 hours ago; a ready, a pending and a released lease; no host running: a warning, then at least W later the ready and
 #       the pending lease released in the file's order, then down -All -Quiet once, after the last release; then the acted line.
-#   I3  Input inside the warning window (W is 30 seconds here): one warning with last= and acts=; no release, no down.
+#   I3  Input inside the warning window of the default threshold, 8 hours (W is 30 seconds here): one warning with last= and acts=; no
+#       release, no down.
 #   I5  Input past T at the first check: a warning first, and the first release no sooner than W after it.
 #   I6  Newer lines that are not Terry's, and an older one with the mark, older than T: the backstop acts on the older one.
 #   I7  Laptop input old; host p running; ssh answers a recent time: no line; status -Host p -Quiet before ssh; ssh's exact arguments.
@@ -48,7 +51,7 @@
 #   I18 A release milestone (vX.Y, cap 40 hours, started 1 hour ago), input old: the backstop acts.
 #   I19 Two running turns: the later end decides.
 #   I20 A milestones copy that is not JSON: idle failed step=turns; nothing released or stopped.
-#   I21 No milestones folder, input 2.5 hours ago: 2 hours applies, and the backstop acts.
+#   I21 No milestones folder, input 8.5 hours ago, no -IdleSeconds: the 8 hours of the default apply, and the backstop acts.
 #   I22 An unterminated last line holding a newer mark: ignored, and the backstop acts on the older input.
 #   I23 A one-pass run, input old, a lease: no line, no stand-in started.
 #   I24 -IdleSeconds 5 without -Watch, and -Watch -IdleSeconds 0: the two usage errors, exit 2, nothing logged (I24a and I24b).
@@ -63,6 +66,8 @@
 #   I30 A junction under <home>\.claude\projects, made by the case with New-Item -ItemType Junction and pointing at another folder inside the
 #       case's home, input old, a live lease: idle failed step=laptop reason=A link was found.; no release, no down, no stand-in started
 #       (R8: a link is never followed and never skipped). The case removes the junction itself.
+#   I31 No -IdleSeconds, input 7.5 hours ago (past the old 2 hours, inside the 8 of D137), a ready lease: no line, and no stand-in
+#       started; the control, -IdleSeconds 7200 over the same fixture, warns.
 # Carded for later (R2): I4, one warning across several checks of one deadline, and I9, a host whose read gives no read-ok line.
 #
 # Controls: a case that shows that nothing happened (I1, I15, I16, I23, I27) is followed by a control, a second keeper over the same fixture
@@ -173,6 +178,9 @@
 #   ki30-acts-without-w   check, step 9: `let acts = up_to_second(deadline.max(at.saturating_add(w_ms)));` becomes `let acts =
 #                         up_to_second(deadline.max(at));`. A warning's acts= is at least W after its line (R8 of v1.0-T03). Results: I3
 #                         (the line's form, its acts= at least W after it).
+#   ki32-default-two-hours  crates/agentspace-keeper/src/args.rs, not idle.rs: in `impl Default for WatchOptions`, `idle_seconds: 28800,`
+#                         becomes `idle_seconds: 7200,`. The default threshold is 8 hours (D137). The file's other `idle_seconds: 28800,`,
+#                         a test's, is left. Results: I3, I21 and I31.
 #   ki31-link-skipped     read_laptop: `return Err(LINK_FOUND.to_string());` becomes `continue;`. A link under <home>\.claude\projects fails
 #                         the check (R8 of v1.0-T03). Results: I30 (the failed lines; no release, no down; no stand-in started).
 #
@@ -354,8 +362,11 @@ function Write-IdleTurns($Milestones, [string]$Raw, [switch]$Atomic) {
 # ---- The keeper ----
 
 # Starts a keeper with -Watch, 1 second between passes, a check due every 2 seconds, and the warning $Warn seconds ahead.
-function Start-IdleKeeper([int]$Passes, [int]$Warn = 2, [string]$Tag = 'watch') {
-  Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', "$Passes", '-IdleIntervalSeconds', '2', '-IdleWarnSeconds', "$Warn") $stub -Tag $Tag
+# $Threshold is -IdleSeconds, 7200 unless the case says otherwise; 0 passes none, so the keeper's default applies (D137: 28800).
+function Start-IdleKeeper([int]$Passes, [int]$Warn = 2, [string]$Tag = 'watch', [int]$Threshold = 7200) {
+  $a = @('-IntervalSeconds', '1', '-MaxPasses', "$Passes", '-IdleIntervalSeconds', '2', '-IdleWarnSeconds', "$Warn")
+  if ($Threshold -gt 0) { $a += @('-IdleSeconds', "$Threshold") }
+  Start-Watch $a $stub -Tag $Tag
 }
 
 # The keeper's exit, 0 when it ended by -MaxPasses.
@@ -549,19 +560,20 @@ try {
     Add-IdleTripwires
   } }
 
-  # I3. Input inside the warning window: W is 30 seconds, and the deadline 20 seconds ahead, so the warning is due and the act is not.
+  # I3. Input inside the warning window of the default threshold (28800 seconds, D137): W is 30 seconds, and the deadline 20 seconds ahead,
+  # so the warning is due and the act is not. The keeper gets no -IdleSeconds.
   if (Test-Selected 'I3') { Invoke-IdleCase 'I3' {
     $base = Get-WholeNow
-    $inputAt = $base.AddSeconds(-7200 + 20)
+    $inputAt = $base.AddSeconds(-28800 + 20)
     Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
     $null = Write-HumanTranscript $inputAt
-    $p = Start-IdleKeeper 8 -Warn 30
+    $p = Start-IdleKeeper 8 -Warn 30 -Threshold 0
     $code = Wait-Watch $p 120
     Add-IdleExit $code
     $entries = @(Get-IdleEntries)
     $calls = @(Read-IdleCalls)
     $script:shapeLines['I3'] = @(Read-IdleLog)
-    Add-IdleCheck ($entries.Count -eq 1) 'idle.log holds exactly one line' -Plants 'ki04-no-warning' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($entries.Count -eq 1) 'idle.log holds exactly one line' -Plants 'ki04-no-warning', 'ki32-default-two-hours' -Why (Get-IdleLogReason)
     $w = if ($entries.Count -ge 1) { $entries[0] } else { $null }
     $okLine = $false
     if ($null -ne $w -and $w.Kind -ceq 'warning' -and $w.Last -ceq (Format-IdleTime $inputAt)) {
@@ -569,7 +581,7 @@ try {
       $okLine = $d -ge 30 -and $d -le 33
     }
     Add-IdleCheck $okLine 'That line is the idle warning with last= the input''s time and acts= at least W after the line' -Plants 'ki04-no-warning', 'ki30-acts-without-w' -Why (Get-IdleLogReason)
-    Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'No lease is released and no down -All is run' -Plants 'ki06-act-unwarned' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
+    Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'No lease is released and no down -All is run' -Plants 'ki06-act-unwarned', 'ki32-default-two-hours' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -863,18 +875,18 @@ try {
     Add-IdleTripwires
   } }
 
-  # I21. No <state>\milestones folder, and input 2.5 hours ago: 2 hours applies, so the backstop acts. It has no plant of its own, and
-  # ki21 never reaches it.
+  # I21. No <state>\milestones folder, and input 8.5 hours ago, with no -IdleSeconds: the 8 hours of the default apply (D137), so the
+  # backstop acts. Its plant is ki32, the default; ki21 never reaches a missing folder.
   if (Test-Selected 'I21') { Invoke-IdleCase 'I21' {
     $base = [DateTime]::UtcNow
     Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
-    $null = Write-HumanTranscript $base.AddHours(-2.5)
-    $p = Start-IdleKeeper 60
+    $null = Write-HumanTranscript $base.AddHours(-8.5)
+    $p = Start-IdleKeeper 60 -Threshold 0
     $done = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 25 $p
     Stop-Watch $p
     $entries = @(Get-IdleEntries)
-    Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'acted' -and $_.Released -eq 1 -and $_.Of -eq 1 -and $_.Down -eq 0 }).Count -ge 1) 'An idle acted line is written: input 2.5 hours ago is past the 2 hours' -NoPlant 'I21 has none of its own, and ki21 never reaches a missing folder' -Why (Get-IdleLogReason)
-    Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'failed' }).Count -eq 0) 'No idle failed line is written: a missing milestones folder is no running turn' -NoPlant 'I21 has none of its own, and ki21 never reaches a missing folder' -Why (Get-IdleLogReason)
+    Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'acted' -and $_.Released -eq 1 -and $_.Of -eq 1 -and $_.Down -eq 0 }).Count -ge 1) 'An idle acted line is written: input 8.5 hours ago is past the default 8 hours' -Plants 'ki32-default-two-hours' -Why (Get-IdleLogReason)
+    Add-IdleCheck (@($entries | Where-Object { $_.Kind -ceq 'failed' }).Count -eq 0) 'No idle failed line is written: a missing milestones folder is no running turn' -NoPlant 'no plant of the table changes what a missing folder is, and ki21 never reaches it' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 
@@ -1117,6 +1129,25 @@ try {
     Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'Nothing is released and no host is stopped' -Plants 'ki31-link-skipped' -Why "Releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
     Add-IdleCheck (Test-NoCalls) 'No stand-in is started' -Plants 'ki31-link-skipped' -Why "Calls recorded: $(Get-CallCount)."
     Add-IdleCheck ((Test-Path -LiteralPath $target -PathType Container) -and -not (Test-Path -LiteralPath $link)) 'The junction is removed and its target folder is left' -NoPlant 'the case''s own cleanup, which no plant changes' -Why 'The junction or its target is not as the case left it.'
+    Add-IdleTripwires
+  } }
+
+  # I31. The default threshold is 8 hours (D137): no -IdleSeconds, input 7.5 hours ago, which the old 2 hours would have called idle, and a
+  # live lease. The deadline is half an hour ahead, so no check writes a line or starts a program. The control runs the same fixture with
+  # -IdleSeconds 7200, which warns, so the keeper was checking.
+  if (Test-Selected 'I31') { Invoke-IdleCase 'I31' {
+    $base = [DateTime]::UtcNow
+    Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
+    $null = Write-HumanTranscript $base.AddHours(-7.5)
+    $p = Start-IdleKeeper 6 -Threshold 0
+    $code = Wait-Watch $p 120
+    Add-IdleExit $code
+    Add-IdleCheck (@(Read-IdleLog).Count -eq 0) 'No line is written to idle.log: 7.5 hours of silence is inside the default 8 hours' -Plants 'ki32-default-two-hours' -Why (Get-IdleLogReason)
+    Add-IdleCheck (Test-NoCalls) 'No stand-in is started' -Plants 'ki32-default-two-hours' -Why "Calls recorded: $(Get-CallCount)."
+    $p2 = Start-IdleKeeper 40 -Tag 'watch2' -Threshold 7200
+    $seen = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'warning' }).Count -ge 1 } 40 $p2
+    Stop-Watch $p2
+    Add-IdleCheck $seen 'Control: with -IdleSeconds 7200 the same fixture warns, so the keeper was checking' -NoPlant 'control' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 } finally {

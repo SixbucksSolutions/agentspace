@@ -30,9 +30,9 @@ pub struct WatchOptions {
     /// `-GuardIntervalSeconds`, hidden, 300 by default: the least time between two attempts of the
     /// guard's start (keeper.md, When the keeper starts it; D63).
     pub guard_interval_seconds: u32,
-    /// `-IdleSeconds`, 7200 by default: the idle backstop's threshold T, which running turns'
-    /// caps extend (D122, D129, D130; #0297's pin P5). It is in keeper.md's argument table and
-    /// out of the usage lines.
+    /// `-IdleSeconds`, 28800 by default (D137; it was 7200): the idle backstop's threshold T,
+    /// which running turns' caps extend (D122, D129, D130; #0297's pin P5). It is in keeper.md's
+    /// argument table and out of the usage lines.
     pub idle_seconds: u32,
     /// `-IdleIntervalSeconds`, hidden, 300 by default: the least time from the end of one idle
     /// check to the next (pin P8).
@@ -52,7 +52,7 @@ impl Default for WatchOptions {
             release_grace_seconds: 95,
             fast_failure_seconds: 60,
             guard_interval_seconds: 300,
-            idle_seconds: 7200,
+            idle_seconds: 28800,
             idle_interval_seconds: 300,
             idle_warn_seconds: 900,
         }
@@ -382,7 +382,7 @@ mod tests {
                 release_grace_seconds: 5,
                 fast_failure_seconds: 2,
                 guard_interval_seconds: 3,
-                idle_seconds: 7200,
+                idle_seconds: 28800,
                 idle_interval_seconds: 300,
                 idle_warn_seconds: 900,
             })
@@ -561,13 +561,14 @@ mod tests {
         );
     }
 
-    /// #0297's pin P5: the idle backstop's three numbers default to 7200, 300 and 900.
+    /// #0297's pin P5: the idle backstop's three numbers default to 28800, 300 and 900 (D137
+    /// changed the first from 7200).
     #[test]
     fn the_idle_numbers_default_to_two_hours_five_minutes_and_fifteen() {
         let o = parse(&["-Watch"]).unwrap().watch.unwrap();
         assert_eq!(
             (o.idle_seconds, o.idle_interval_seconds, o.idle_warn_seconds),
-            (7200, 300, 900)
+            (28800, 300, 900)
         );
     }
 
