@@ -169,6 +169,17 @@ function Test-HrSameBytes([byte[]]$A, [byte[]]$B) { [Linq.Enumerable]::SequenceE
 # The processes of this run whose command line names the host's alias: the stand-in holders.
 function Get-HrAliasProcesses([string]$Alias) { @(Get-HolderProcesses | Where-Object { ([string]$_.CommandLine).Contains($Alias) }) }
 
+# The lines of agentspace's host that show a start was tried, whether or not it ended: a started line, a hold-off line, and a
+# failed line that names the lease (a start's failure; the failed line of K2 names none). A start whose record could not be
+# written is stopped again and logs only its failed line, so a count of holders at the end of a stretch cannot show it.
+function Get-HrStartAttemptLines($Lines) {
+  @($Lines | Where-Object {
+      $_ -cmatch ' host=agentspace(\s|\z)' -and ($_ -cmatch ($logTime + '(started|backoff|grace) ') -or $_ -cmatch ($logTime + 'failed lease=' + [regex]::Escape((Get-HostLeaseId 'c1')) + ' '))
+    })
+}
+
+function Start-HrLaunchSampler { $s = [AgentspaceTestHosts.LaunchSampler]::new($env:AGENTSPACE_STATE_DIR); $s.Start(); $s }
+
 # The registry of the box and <p>, a running stand-in holder on each host with its record, and the leases asked for.
 # Returns the box's and <p>'s holders.
 function Initialize-HrHosts([bool]$PLease, [bool]$PHolder = $true) {
@@ -213,6 +224,7 @@ try {
     $recordPath = Get-HostRecordPath $pProject
     $before = [IO.File]::ReadAllBytes($recordPath)
     $alias = Get-HostAlias $pProject 'c1'
+    $smp = Start-HrLaunchSampler
     $proc = Start-Watch (@('-MaxPasses', '200') + $watchBase) $stub
     $passLock = $null
     $hold = $null
@@ -235,7 +247,8 @@ try {
       if (-not $seen) { return }
       $passes = Split-HrPasses $lines
       Add-HrStretchChecks $passes 6 'none' 'First stretch, a tracked holder and a ready lease' $plEarly $plNever
-      Add-HostCheck (@($lines | Where-Object { $_ -cmatch ($logTime + 'started ') }).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs) "First stretch: No pass starts a holder: no started line, and no new stand-in holder for agentspace ($plStarts)" "Started lines: $(@($lines | Where-Object { $_ -cmatch ' started ' }) -join ' | '). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
+      $tries = @(Get-HrStartAttemptLines $lines)
+      Add-HostCheck ($tries.Count -eq 0 -and @($smp.Tokens).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs) "First stretch: No pass tries to start a holder: no started, backoff, grace or start-failure line for agentspace, no launch file, and no new stand-in holder ($plStarts)" "Start lines: $($tries -join ' | '). Launch files seen: $(@($smp.Tokens).Count). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
       Add-HostCheck (@($lines | Where-Object { $_ -cmatch ($logTime + '(lost|stopped) ') }).Count -eq 0) "First stretch: No pass logs lost or stopped for a holder ($plLost)" "Lines: $(@($lines | Where-Object { $_ -cmatch ' (lost|stopped) ' }) -join ' | ')"
       Add-HostCheck ((Test-TreeAlive $h.P) -and (Test-TreeAlive $h.Box)) 'First stretch: Both stand-in holders are left running (no plant: the passes after a stop would show the stop as a stopped line or a start)' 'A stand-in was stopped.'
       $stillThere = (Test-Path -LiteralPath $recordPath -PathType Leaf) -and (Test-HrSameBytes $before (Read-HrHeldBytes $hold))
@@ -251,7 +264,7 @@ try {
       $after = @(Get-HrLinesAfter $mark2)
       $agentLines = @($after | Where-Object { $_ -cmatch ' host=agentspace(\s|\z)' })
       Add-HostCheck ($read -and $agentLines.Count -ge 1 -and (Test-HrPKeptLine $agentLines[0])) "The hold let go: The next pass reads the record and logs kept for the holder it names, not the failed line (no plant: a keeper that reads the record logs kept whether or not it ever wrote the failed line)" "Lines for agentspace: $($agentLines -join ' | ')"
-      Add-HostCheck (@($after | Where-Object { $_ -cmatch ' failed ' -or $_ -cmatch ($logTime + '(started|lost|stopped) ') }).Count -eq 0 -and (Test-TreeAlive $h.P)) "The hold let go: No failed, started, lost or stopped line, and the holder runs ($plStarts)" "Lines: $($after -join ' | ')"
+      Add-HostCheck (@($after | Where-Object { $_ -cmatch ' failed ' -or $_ -cmatch ($logTime + '(started|lost|stopped) ') }).Count -eq 0 -and (Test-TreeAlive $h.P)) "The hold let go: No failed, started, lost or stopped line, and the holder runs (no plant: a keeper that reads the record again keeps the holder whatever it did while the record was held)" "Lines: $($after -join ' | ')"
 
       # Second stretch: held again, between two passes. The count starts from 0.
       $passLock = Lock-PassLock $proc
@@ -266,12 +279,14 @@ try {
       if (-not $seen) { return }
       $passes3 = Split-HrPasses $lines3
       Add-HrStretchChecks $passes3 6 'none' 'Second stretch, after a pass that read the record' $plNotReset $plNotReset
-      Add-HostCheck (@($lines3 | Where-Object { $_ -cmatch ($logTime + '(started|lost|stopped) ') }).Count -eq 0 -and (Test-TreeAlive $h.P)) "Second stretch: No pass starts a holder or logs lost or stopped, and the holder runs ($plStarts)" "Lines: $(@($lines3 | Where-Object { $_ -cmatch ' (started|lost|stopped) ' }) -join ' | ')"
+      $tries3 = @(Get-HrStartAttemptLines $lines3)
+      Add-HostCheck ($tries3.Count -eq 0 -and @($smp.Tokens).Count -eq 0 -and @($lines3 | Where-Object { $_ -cmatch ($logTime + '(lost|stopped) ') }).Count -eq 0 -and (Test-TreeAlive $h.P)) "Second stretch: No pass tries to start a holder or logs lost or stopped, and the holder runs ($plStarts)" "Start lines: $($tries3 -join ' | '). Launch files seen: $(@($smp.Tokens).Count). Lost or stopped: $(@($lines3 | Where-Object { $_ -cmatch ' (lost|stopped) ' }) -join ' | ')"
       Add-HostCheck (-not $proc.HasExited) 'The watching keeper is still running after the failed lines: the condition is handled, the keeper does not exit for it (no plant: a keeper that exits for it ends the run before 7 passes)' "It exited with code $($proc.ExitCode)."
     } finally {
       if ($passLock) { $passLock.Dispose() }
       if ($hold) { $hold.Dispose() }
       Stop-Watch $proc
+      $smp.Stop()
     }
   } }
 
@@ -284,16 +299,19 @@ try {
     $aliasProcs = @(Get-HrAliasProcesses $alias).Count
     $hold = Open-HrHold $recordPath
     if (-not $hold) { Add-HostCheck $false 'The check holds the record before the keeper starts' 'It could not be held in 30 seconds.'; return }
+    $smp = Start-HrLaunchSampler
     try {
       $proc = Start-Watch (@('-MaxPasses', '5') + $watchBase) $stub
       $code = Wait-Watch $proc 120
+      $smp.Stop()
       $lines = Read-LogLines
       $passes = Split-HrPasses $lines
       Add-HostCheck ($code -eq 0) 'A ready lease, no tracked holder: The keeper ends after 5 passes with exit 0, the failed lines of the 3rd to the 5th pass included (no plant: a keeper that exited 1 for the condition would end the run early)' "The exit code was $code."
       Add-HostCheck ((Get-HrPassCount $lines) -eq 5 -and $passes.Count -eq 6) 'A ready lease, no tracked holder: The log shows 5 passes (the box''s kept line 5 times)' "Passes begun: $(Get-HrPassCount $lines)."
       if ($passes.Count -ne 6) { return }
       Add-HrStretchChecks $passes 5 'none' 'A ready lease, no tracked holder' $plEarly $plNever
-      Add-HostCheck (@($lines | Where-Object { $_ -cmatch ($logTime + 'started ') -and $_ -cmatch ' host=agentspace(\s|\z)' }).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs) "A ready lease, no tracked holder: No pass starts a holder on agentspace: no started line, and no new stand-in holder ($plStarts)" "Started lines: $(@($lines | Where-Object { $_ -cmatch ' started ' }) -join ' | '). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
+      $tries = @(Get-HrStartAttemptLines $lines)
+      Add-HostCheck ($tries.Count -eq 0 -and @($smp.Tokens).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs) "A ready lease, no tracked holder: No pass tries to start a holder on agentspace: no started, backoff, grace or start-failure line, no launch file, and no new stand-in holder ($plStarts)" "Start lines: $($tries -join ' | '). Launch files seen: $(@($smp.Tokens).Count). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
       Add-HostCheck ((Test-TreeAlive $h.P) -and (Test-HrSameBytes $before (Read-HrHeldBytes $hold))) "A ready lease, no tracked holder: The stand-in holder runs and the record is unchanged ($plRemoved)" 'The stand-in was stopped or the record changed.'
     } finally { $hold.Dispose() }
   } }
@@ -336,7 +354,7 @@ try {
       Add-HostCheck (@($codes | Where-Object { $_ -ne 0 }).Count -eq 0) "One-pass runs on a held record: Each of 3 runs in a row exits 0 (no plant: the pass goes on with or without a line)" "Exit codes: $($codes -join ', ')."
       $final = @($logs[2])
       Add-HostCheck ($final.Count -eq 0) "One-pass runs on a held record: Three runs in a row write no line for agentspace's host, and in particular no failed line: the count is not kept between processes ($plOnDisk)" "Log: $($final -join ' | ')"
-      Add-HostCheck (@($final | Where-Object { $_ -cmatch ' started ' }).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs -and (Test-TreeAlive $h)) "One-pass runs on a held record: No run starts a holder, and the stand-in holder runs ($plStarts)" "Log: $($final -join ' | '). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
+      Add-HostCheck (@(Get-HrStartAttemptLines $final).Count -eq 0 -and (Get-HrAliasProcesses $alias).Count -eq $aliasProcs -and (Test-TreeAlive $h)) "One-pass runs on a held record: No run tries to start a holder: no started, backoff, grace or start-failure line, no new stand-in holder, and the stand-in holder runs ($plStarts)" "Log: $($final -join ' | '). Holders for agentspace: $((Get-HrAliasProcesses $alias).Count), before $aliasProcs."
       Add-HostCheck (Test-HrSameBytes $before (Read-HrHeldBytes $hold)) "One-pass runs on a held record: The record is not removed and not changed ($plRemoved)" 'The bytes changed.'
       $mark = (Read-LogLines).Count
     } finally { $hold.Dispose() }
