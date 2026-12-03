@@ -144,7 +144,7 @@ says so. Eight cards that v1.0 had already met went to Ready For Review, for his
 eight epics moved to Ready For Work on 2026-12-03** on Terry's word, once v1.1 was at a clean stop
 (D136's change). **v1.2 was laid out on Terry's word the same day** (D138): two turns on the
 laptop, eight stories (#0346 to #0353), its plan in [plans/v1.2.json](plans/v1.2.json); #0330's
-resident-lease design waits on his approval (Q25).
+resident-lease design was approved (Q25).
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
