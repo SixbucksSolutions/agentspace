@@ -6550,6 +6550,15 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     NOT wait out 8 hours of Terry's silence: S04's pin note proposes how it is run with a shorter
     threshold, and the architect rules on it before the install. Anything that changes his logon
     task needs his yes first. It replaces #0330's "2-hour gap", which predates D137.
+- **T01's close (Terry, 2:15am Eastern, 2026-12-04: "Close, carry S01"):** T01 reached its 10:00pm
+  cap with S02, S03 and S04 merged (#228, #227, #226). S01 (#0346, PR #225 at 49cf569) failed its
+  J2 loaded run 4 of 5; a 20-iteration reproduction showed two tests' wall-clock preconditions
+  failing under load (`ready.txt` and `root-done.txt` not reached inside the runner's 10 s bound),
+  never the kill (docs/runs/v1.2-t01.md). **S01 is carried into T02** as its first story, its PR
+  left open: the fix is in the tests, whose preconditions MUST be met under the two-heavy-lane
+  load with a margin, waiting on the markers as J2 says, and its 5 of 5 loaded run is redone at
+  the new head. T02-S04 (#0353), which #0346 blocks, waits on it within T02. T02's layout is
+  re-planned at its start (D29), and starts only on Terry's word.
 
 ## Keys
 

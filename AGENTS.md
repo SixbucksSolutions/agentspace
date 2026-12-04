@@ -35,7 +35,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Terry's word** ("Yes, lay it out", 2026-12-03, D138): two turns of four stories each on the
   laptop, #0346 to #0353, its plan [docs/plans/v1.2.json](docs/plans/v1.2.json). He approved the
   resident lease's design (D138, R1 to R9) and T01-S04's place on the laptop ("Yes to both", closing
-  Q25 and Q26). No turn starts until he says so.
+  Q25 and Q26). **T01 ran 4:50pm to 10:00pm Eastern, 2026-12-03:** S02 to S04 merged; S01
+  (#0346, PR #225) is carried into T02 on his word ("Close, carry S01", 2:15am, 2026-12-04; D138),
+  its run record [docs/runs/v1.2-t01.md](docs/runs/v1.2-t01.md). T02 starts only when he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
