@@ -95,7 +95,9 @@ pub(crate) struct Passed {
     pub action: Action,
     /// Every host's turn, in order. Empty when the pass took none.
     pub turns: Vec<Turn>,
-    /// The hosts of the pass (keeper.md, The hosts of a pass), or `None` when it took no turn.
+    /// The hosts of the pass (keeper.md, The hosts of a pass), or `None` when the pass stopped
+    /// before it had worked them out (`skipped`, or failed before or in step 7 of a pass). A pass
+    /// that found no hosts has `Some` of an empty list.
     pub hosts: Option<Vec<HostKey>>,
     pub exit_code: i32,
 }

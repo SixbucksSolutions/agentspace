@@ -79,8 +79,9 @@ struct HostState {
     /// keeper starts a holder on the host.
     hold_until: Option<Duration>,
     /// The passes in a row whose turn on this host could not read its record (D138, K2). A turn
-    /// that read it, or a pass that took turns and none on this host, sets it to 0; a pass that
-    /// took no turn leaves it as it is.
+    /// that read it, or a pass that worked out its hosts (step 7 of a pass, keeper.md, The order
+    /// of a pass) and took no turn on this host, sets it to 0; a pass that stopped before it had
+    /// worked out its hosts leaves it as it is.
     unread: u32,
 }
 
@@ -437,16 +438,18 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         let mut holds: Vec<(HostKey, Wait)> = Vec::new();
         match ran {
             Ok((passed, ended)) => {
-                // Architect's to confirm: a pass that took no turn (`skipped`, or failed before
-                // its turns) leaves the keeper's hosts those of the pass before it.
+                // Architect's to confirm: a pass that stopped before it had worked out its hosts
+                // (`skipped`, or failed before or in step 7 of a pass) leaves the keeper's hosts
+                // those of the pass before it.
                 let reached_turns = passed.hosts.is_some();
                 if let Some(hosts) = passed.hosts {
                     state.keeper_hosts = hosts;
                 }
-                // K2 (D138, as amended 2026-12-03): a pass that reached step 7 counts each host's
-                // passes in a row that could not read its record, and sets every other host's
-                // count to 0, whether it took turns on other hosts or found no hosts at all. A pass
-                // that stopped before step 7 neither counts nor resets.
+                // K2 (D138, as amended 2026-12-03): a pass that worked out its hosts (step 7 of a
+                // pass, keeper.md, The order of a pass) counts each host's passes in a row that
+                // could not read its record, and sets every other host's count to 0, whether it
+                // took turns on other hosts or found no hosts at all. A pass that stopped before it
+                // had worked out its hosts MUST NOT count or reset.
                 if reached_turns {
                     for (key, h) in state.hosts.iter_mut() {
                         if !passed.turns.iter().any(|t| &t.host == key) {
