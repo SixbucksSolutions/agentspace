@@ -6494,6 +6494,12 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     `agentspace-ssh-proxy`'s own `up` (lib.rs), not `operator up`'s; both call the shared
     start-and-wait step. The lock is tried in both `up`s, never in the shared step, since a
     provisioning run's own start runs there under the lock it holds. #0348's cases run both.
+    **Recorded at #0348's merge (architect, 2026-12-03, 9:23pm Eastern), on its reviewer's
+    caveat:** the try comes before the host's state is read, so a lock that cannot be tried (a
+    folder at its path) fails `up` on a running host too, where `up` succeeded before. That is
+    accepted as built: a lock that cannot be tried MUST NOT be read as free, and operator.md,
+    `up`, step 1a, says so. "A running host is unchanged" above holds for a lock that is held or
+    free.
   - **O2 (#0314):** `-InstanceType` refuses a type whose family (the part before the dot) is not
     one of the latest-generation C, M or R families the lease's size map uses (`c9g`, `m9g`,
     `r9g` on `linux/arm64`; `c8a`, `m8a`, `r8a` on `amd64`), T class among them, with a usage
