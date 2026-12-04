@@ -6482,6 +6482,10 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     the code a number alone. Passes 1 and 2 write no line of their own. The count is in the watching
     keeper's memory, per host: a turn that reads the record resets it, as does a pass whose turns
     leave out that host; a one-pass run never reaches 3.
+    **Amended on the review of #0347 (architect, 2026-12-03, 8:33pm Eastern):** the count resets on
+    every pass that reaches step 7 and does not fail to read that host's record, a pass with no
+    hosts at all included; a pass that stops before step 7 neither counts nor resets. As first
+    built, a pass reaching step 7 with no turns did neither.
   - **O1 (#0342):** `up` tries its host's `provision.lock` without waiting before it starts a
     stopped host. Held, it starts nothing, prints
     `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.`
