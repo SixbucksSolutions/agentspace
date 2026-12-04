@@ -1,0 +1,21 @@
+# The files of box/system that agentspace-platforms embeds, one path a line (D138, B1).
+# A file under box/system that is not named here is not embedded, and the build warns about it.
+# A file named here that is missing fails the build.
+# A file added to box/system MUST be added here in the same change.
+50-agentspace-ca.conf
+51-agentspace-logins.conf
+60-agentspace-swap.conf
+agentspace-agents
+agentspace-footprint
+agentspace-idle-check
+agentspace-idle.service
+agentspace-idle.timer
+agentspace-patch
+agentspace-patch.service
+agentspace-sample
+agentspace-tools
+cloudwatch-agent.json
+idle.conf
+install.sh
+localswim
+swapfile.swap

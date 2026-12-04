@@ -69,8 +69,27 @@ mod tests {
 
     #[test]
     fn box_system_is_the_repository_folder_byte_for_byte() {
-        let mut on_disk = Vec::new();
-        files_under(&repo().join("box/system"), "", &mut on_disk);
+        // D138, B1: the files `box_system.files` names, not every file the folder holds, which
+        // the build only warns about; a cache left under box/system is not embedded.
+        let list =
+            std::fs::read_to_string(repo().join("crates/agentspace-platforms/box_system.files"))
+                .unwrap();
+        let listed: Vec<&str> = list
+            .lines()
+            .map(|line| line.trim_end_matches('\r'))
+            .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
+            .collect();
+        let mut all = Vec::new();
+        files_under(&repo().join("box/system"), "", &mut all);
+        let mut on_disk: Vec<(String, PathBuf)> = all
+            .into_iter()
+            .filter(|(name, _)| listed.contains(&name.as_str()))
+            .collect();
+        assert_eq!(
+            on_disk.len(),
+            listed.len(),
+            "A listed file is not in box/system"
+        );
         on_disk.sort();
         let names: Vec<&str> = on_disk.iter().map(|(n, _)| n.as_str()).collect();
         let embedded: Vec<&str> = box_system().iter().map(|(n, _)| *n).collect();

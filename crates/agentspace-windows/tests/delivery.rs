@@ -134,15 +134,28 @@ fn the_bootstrap_remote_command_exits_with_the_scripts_status() {
 // The sync plan's files
 
 #[test]
-fn sync_carries_every_file_box_windows_holds_but_its_tests() {
+fn sync_carries_exactly_the_files_box_windows_files_names() {
+    // D138, B1: the files a list in the crate names, never every file the folder holds, so a cache
+    // a tool left under box/windows is not carried. A listed file missing from the folder fails
+    // the build itself.
     let mut on_disk = BTreeSet::new();
     files_on_disk(&box_windows(), "", &mut on_disk);
-    assert!(!on_disk.is_empty());
-    assert_eq!(names(&plan()), on_disk);
+    let listed: BTreeSet<String> = include_str!("../box_windows.files")
+        .lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with('!'))
+        .map(String::from)
+        .collect();
+    assert!(!listed.is_empty());
+    assert!(
+        listed.is_subset(&on_disk),
+        "A listed file is not in box/windows"
+    );
+    assert_eq!(names(&plan()), listed);
 }
 
-// Plant [W-LIST] (box/windows/cloudwatch-agent.json removed) fails this case; the case above, which
-// reads the folder whole, passes it, as a control that the list is what changed.
+// Plant [W-LIST] (cloudwatch-agent.json removed from box_windows.files) fails the case below, since
+// the list is what the plan carries.
 #[test]
 fn sync_carries_the_host_agents_files_of_the_spec() {
     let carried = names(&plan());

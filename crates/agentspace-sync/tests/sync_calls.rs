@@ -399,7 +399,10 @@ fn the_box_system_folder_sync_copies_is_byte_identical_to_the_repositorys() {
                     .is_file(),
             "What a v0.06 operator left in the operator's folder MUST be left alone",
         );
-        let want = listing(&repo_root().join("box").join("system"));
+        let want = embedded_listing(
+            &repo_root().join("box").join("system"),
+            "crates/agentspace-platforms/box_system.files",
+        );
         rig.check(!want.is_empty(), "The repository's box/system is empty here");
         rig.check(
             entries == want,

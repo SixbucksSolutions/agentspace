@@ -14,21 +14,20 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn files_under(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name().into_string().unwrap();
-        let relative = if prefix.is_empty() {
-            name
-        } else {
-            format!("{prefix}/{name}")
-        };
-        if entry.file_type().unwrap().is_dir() {
-            files_under(&entry.path(), &relative, out);
-        } else {
-            out.push((relative, entry.path()));
-        }
-    }
+/// The files `box_system.files` names, sorted by path, each with its path in the repository
+/// (D138, B1).
+fn listed_files() -> Vec<(String, PathBuf)> {
+    let mut names = crate::embed_list::parse_list(include_str!("../box_system.files"))
+        .unwrap()
+        .embedded;
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| {
+            let path = repo().join("box/system").join(&name);
+            (name, path)
+        })
+        .collect()
 }
 
 /// The remote command of `script` on `platform`, which every row's text passes through.
@@ -74,10 +73,10 @@ fn the_bootstrap_is_box_bootstrap_sh_on_stdin_with_todays_remote_command() {
 }
 
 #[test]
-fn the_sync_plans_files_are_box_system_byte_for_byte() {
-    let mut on_disk = Vec::new();
-    files_under(&repo().join("box/system"), "", &mut on_disk);
-    on_disk.sort();
+fn the_sync_plans_files_are_the_listed_box_system_files_byte_for_byte() {
+    // D138, B1: the embedded set is the list's, and a file under box/system the list does not
+    // name, a cache above all, is not in it.
+    let on_disk = listed_files();
     let names: Vec<&str> = on_disk.iter().map(|(n, _)| n.as_str()).collect();
     for platform in BOTH {
         let plan = platform.sync_plan().unwrap();
@@ -93,6 +92,36 @@ fn the_sync_plans_files_are_box_system_byte_for_byte() {
             assert!(*bytes == disk.as_slice(), "Embedded {name} differs");
         }
         assert!(names.contains(&"install.sh"));
+    }
+}
+
+#[test]
+fn no_embedded_file_is_a_cache_a_tool_left() {
+    // #0343: a __pycache__ under box/system once shipped through sync.
+    for platform in BOTH {
+        let plan = platform.sync_plan().unwrap();
+        for (name, _) in plan.files {
+            assert!(
+                !name.split('/').any(|part| part == "__pycache__") && !name.ends_with(".pyc"),
+                "{}: {name} is a cache",
+                platform.platform()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_list_holds_the_seventeen_files_of_box_system_at_d138() {
+    // The embedded set stays byte-identical to the one before D138: these 17 files.
+    let names: Vec<String> = listed_files().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names.len(), 17);
+    for name in [
+        "install.sh",
+        "idle.conf",
+        "agentspace-idle-check",
+        "localswim",
+    ] {
+        assert!(names.iter().any(|n| n == name), "{name} MUST be listed");
     }
 }
 

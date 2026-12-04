@@ -909,6 +909,149 @@ class DefaultLimit(IdleCheckBase):
         self.not_at_479()
 
 
+# D138, B2 (#0344): a value that is not all digits, for any of the three settings, is taken as
+# missing, so the script's own default holds: 480, 6 and 15, as the Windows check does.
+MALFORMED = {
+    "empty": "",
+    "text": "abc",
+    "negative": "-5",
+    "negative_one": "-1",
+    "decimal": "1.5",
+    "signed_positive": "+60",
+    "digits_then_text": "60min",
+    "padded": "' 60'",
+}
+
+
+def with_setting(name, value):
+    """The test's idle.conf text with one setting's value replaced."""
+    lines = []
+    for line in IDLE_CONF.splitlines():
+        lines.append("%s=%s" % (name, value) if line.startswith(name + "=") else line)
+    return "\n".join(lines) + "\n"
+
+
+class MalformedIdleMinutes(IdleCheckBase):
+    """D138, B2: a malformed IDLE_MINUTES gives 480, so the host powers off at 480 minutes and not
+    at 479, and a negative one MUST NOT power it off at once (plant: the script's fallback removed).
+    Each value is shown at 480 minutes and at 479."""
+
+    def conf_with(self, value):
+        with open(self.conf, "w") as fh:
+            fh.write(with_setting("IDLE_MINUTES", value))
+
+    def powered_off_at_480(self):
+        self.baseline()
+        self.set_last_active(480.5)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
+
+    def not_at_479(self):
+        self.baseline()
+        self.set_last_active(479.5)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Idle for 479 min of 480")
+
+
+def add_idle_minutes_cases():
+    for label, value in MALFORMED.items():
+        def at_480(self, value=value):
+            self.conf_with(value)
+            self.powered_off_at_480()
+
+        def at_479(self, value=value):
+            self.conf_with(value)
+            self.not_at_479()
+
+        setattr(MalformedIdleMinutes, "test_%s_480_minutes_powers_off" % label, at_480)
+        setattr(MalformedIdleMinutes, "test_%s_479_minutes_does_not" % label, at_479)
+
+
+add_idle_minutes_cases()
+
+
+class MalformedBusyCpuSeconds(IdleCheckBase):
+    """D138, B2: a malformed BUSY_CPU_SECONDS gives 6, so 7 CPU-seconds a check is activity and 5
+    is not (plant: the script's fallback removed). The test's idle.conf limit is 60 minutes, and the
+    host has been idle for 90."""
+
+    def setUp(self):
+        super().setUp()
+        r = subprocess.run(["getconf", "CLK_TCK"], env={"PATH": SAFE_PATH, "LC_ALL": "C"},
+                           stdout=subprocess.PIPE, text=True, check=True)
+        self.tck = int(r.stdout.strip())
+
+    def check_with(self, value, cpu_seconds):
+        with open(self.conf, "w") as fh:
+            fh.write(with_setting("BUSY_CPU_SECONDS", value))
+        self.baseline()
+        self.set_last_active(90)
+        self.set_cpu(1000 + cpu_seconds * self.tck)
+        code, out = self.run_check()
+        return out
+
+
+def add_busy_cpu_cases():
+    for label, value in MALFORMED.items():
+        def seven_is_activity(self, value=value):
+            out = self.check_with(value, 7)
+            self.assertEqual(self.poweroffs(), [], out)
+            self.assertLine(out, "Active: CPU work: 7 s since last check")
+
+        def five_is_not(self, value=value):
+            out = self.check_with(value, 5)
+            self.assertEqual(len(self.poweroffs()), 1, out)
+            self.assertLine(out, "Idle for 90 min (limit 60); powering off")
+
+        setattr(MalformedBusyCpuSeconds, "test_%s_7_cpu_seconds_is_activity" % label,
+                seven_is_activity)
+        setattr(MalformedBusyCpuSeconds, "test_%s_5_cpu_seconds_is_not" % label, five_is_not)
+
+
+add_busy_cpu_cases()
+
+
+class MalformedHorizonGrace(IdleCheckBase):
+    """D138, B2: a malformed HORIZON_GRACE_MINUTES gives 15, with the existing warning, so 14
+    minutes past the horizon does not power off and 16 does (plant: the check's fallback grace
+    changed to 0)."""
+
+    def check_with(self, value, minutes_past):
+        with open(self.conf, "w") as fh:
+            fh.write(with_setting("HORIZON_GRACE_MINUTES", value))
+        self.baseline()
+        h = self.set_horizon(-minutes_past)
+        self.set_cpu(1000 + 100000)
+        code, out = self.run_check()
+        return h, out
+
+
+def add_grace_cases():
+    for label, value in MALFORMED.items():
+        def at_14(self, value=value):
+            h, out = self.check_with(value, 14)
+            self.assertEqual(self.poweroffs(), [], out)
+            self.assertLine(out, "Active: CPU work:")
+
+        def at_16(self, value=value):
+            h, out = self.check_with(value, 16)
+            self.assertEqual(len(self.poweroffs()), 1, out)
+            self.assertIn("Invalid HORIZON_GRACE_MINUTES in %s; using 15" % self.conf, out)
+            want = ("Past lease horizon %s plus 15 min with no session; powering off"
+                    % self.expected_clock(h))
+            self.assertIn(want, out)
+
+        setattr(MalformedHorizonGrace, "test_%s_14_minutes_past_horizon_does_not_power_off" % label,
+                at_14)
+        setattr(MalformedHorizonGrace, "test_%s_16_minutes_past_horizon_powers_off_with_15" % label,
+                at_16)
+
+
+add_grace_cases()
+
+
 
 # E1.0-T01-S03 (#0302; D127, part 3; pin 9 and R3's A1): the idle check reads nothing about memory
 # or swap, so a host with a swap file on reads idle as before. Each word is matched whole, so a

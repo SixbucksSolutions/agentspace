@@ -27,6 +27,11 @@ state=${AGENTSPACE_IDLE_STATE:-/run/agentspace}
 proc_stat=${AGENTSPACE_PROC_STAT:-/proc/stat}
 # shellcheck source=/dev/null
 [ -r "$conf" ] && . "$conf"
+# A value that is not all digits (empty, signed, text) is taken as missing, so it is the default
+# above, as the Windows check does (D138, B2). A negative IDLE_MINUTES would otherwise power the
+# box off at once. HORIZON_GRACE_MINUTES is checked where it is used, below, and falls back to 15.
+case "${IDLE_MINUTES-}" in '' | *[!0-9]*) IDLE_MINUTES=480 ;; esac
+case "${BUSY_CPU_SECONDS-}" in '' | *[!0-9]*) BUSY_CPU_SECONDS=6 ;; esac
 mkdir -p "$state"
 now=$(date +%s)
 # /run is cleared at boot, so every boot starts a fresh idle window.
@@ -69,7 +74,7 @@ fi
 if [ -z "$session" ] && [ -z "$patch" ]; then
   horizon=$(head -n 1 "$state/lease-horizon" 2>/dev/null || true)
   if [[ "$horizon" =~ ^[0-9]{1,15}$ ]]; then
-    grace=$HORIZON_GRACE_MINUTES
+    grace=${HORIZON_GRACE_MINUTES-}
     if ! [[ "$grace" =~ ^[0-9]{1,6}$ ]]; then
       echo "Invalid HORIZON_GRACE_MINUTES in $conf; using 15" >&2
       grace=15
