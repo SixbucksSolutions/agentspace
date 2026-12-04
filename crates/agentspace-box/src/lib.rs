@@ -77,7 +77,7 @@ pub use guard::{
     stop_host,
 };
 pub use run_command::parameters as run_command_parameters;
-pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on};
+pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};
 
 use agentspace_operator_api::{Aws, Failure, HostPlatform, Say};
 

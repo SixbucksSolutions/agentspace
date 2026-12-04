@@ -598,6 +598,16 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
 /// names one, since `-Platform` takes only a supported platform.
 fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<String, Failure> {
     let seam = parts.reach.seam(&host.key.platform).ok_or_else(not_built)?;
+    // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
+    // waiting, before a stopped host is started. The try is here, in `up`'s own start, and never in
+    // the shared step below, which a provisioning run's own start also runs, under its lock.
+    crate::provision_gate::refuse_while_a_run_holds_the_lock(
+        parts.aws,
+        &parts.ctx.home,
+        &host.key,
+        cache,
+        &host.stack,
+    )?;
     agentspace_box::start_and_wait_on(parts.aws, parts.say, parts.clock, cache, &host.stack, seam)
 }
 

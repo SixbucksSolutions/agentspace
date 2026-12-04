@@ -240,21 +240,45 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   pin P9).
 - **`-InstanceType`'s value MUST be an EC2 instance type's form:** it matches
   `^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\z`, case-sensitively, such as `m9g.2xlarge` or
-  `m7i.metal-24xl`. Anything else is a usage error. Whether EC2 offers the type is not checked:
+  `m9g.metal-24xl`. Anything else is a usage error. Whether EC2 offers the type is not checked:
   `cloudformation deploy` refuses one it does not ([deploy](#deploy)). The form is confirmed by the architect, 2026-11-20, for v0.07-T01.
-  **v0.09 keeps this form check, and adds no other** (D67: the operator takes an instance type
-  and knows no size). The value is never checked against the EC2 driver's map of sizes to types
-  ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), so a person MAY give any type of the
-  form, such as `m7i.metal-24xl`, and a type the map does not hold meets no size once it is
-  recorded (D71's `meets`). **From v0.12 the form accepts every type in the map, `m8a.*` included,
-  and is otherwise unchanged** (architect, 2026-11-26, for v0.12-T01, pin P28); `meets` reads only
-  the host's platform's column, so a type from another platform's column meets no size either. **The host registry's schema gives `instance_type` this form's pattern,
-  at most 64 characters** (architect, 2026-11-23, for v0.09-T01, pin P14;
+  **v0.09 kept this form check, and added no other** (D67: the operator takes an instance type
+  and knows no size). **From v1.2 a second check follows the form's, the family check below,
+  made once the command is known** (D138, O2; #0314). The value is never checked against the EC2 driver's map of sizes to types
+  ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)) for a type's
+  being in it, so a person MAY give any type of the
+  form whose family the check below accepts, such as `m9g.metal`, and a type the map does not
+  hold meets no size once it is recorded (D71's `meets`). **From v0.12 the form accepts every type
+  in the map, `m8a.*` included, and is otherwise unchanged** (architect, 2026-11-26, for v0.12-T01,
+  pin P28); `meets` reads only the host's platform's column, so a type from another platform's
+  column meets no size either. **The host registry's schema gives `instance_type` this form's
+  pattern, at most 64 characters** (architect, 2026-11-23, for v0.09-T01, pin P14;
   [state.md, The host registry](state.md#the-host-registry)), so every type the stack reports back
   for a value this check accepted is of the member's form, up to its length. A value longer than
   64 characters passes this check, and is no instance type EC2 offers, so `cloudformation deploy`
   refuses it; should a stack ever report such a type, `deploy`'s step 5 fails as for a value not of
   the member's form.
+- **From v1.2 `-InstanceType`'s value MUST also be of a latest-generation C, M or R family of the
+  command's platform** (D138, O2; #0314; Terry, 2026-11-30: "T class MUST NOT be used",
+  AGENTS.md, "Sizing a host before it runs agents"). **The family is the part of the value before
+  its dot.** **`-Platform` decides which families are accepted**, defaulting as everywhere to
+  `linux/arm64`: **`c9g`, `m9g` and `r9g` on `linux/arm64`, and `c8a`, `m8a` and `r8a` on
+  `linux/amd64` and `windows/amd64`**, the C, M and R classes of the generation the driver's map of
+  sizes to types uses for that platform ([driver.md, Sizes and
+  instance types](driver.md#sizes-and-instance-types)). So `m9g.large` is refused with
+  `-Platform linux/amd64`, `m8a.large` is refused on `linux/arm64`, given or by default, and
+  `m8a.large` is accepted with `-Platform linux/amd64`. **Each platform's set MUST be derived from
+  its column of that map**, never restated: the families of the column's types, each with its
+  class's letter replaced by `c`, `m` and `r`, so a new generation in a column is accepted here with
+  no other change. **The check is made after the check that `-InstanceType` applies to `deploy`
+  alone (host check 5, below) and before any AWS call, on a value of the form alone**, wherever
+  `-Platform` stands on the line: a flag given to the wrong command is reported as that, whatever
+  its value, so `status -InstanceType t3.micro` says `-InstanceType applies to deploy alone.`, and
+  it applies only where `-InstanceType` is accepted, `deploy`. A value of the form whose family is
+  not in its platform's set, T class (`t3.micro`, `t4g.small`) and an older generation
+  (`m8g.large`, `m7i.metal-24xl`) among them, is a usage error with the message in the table
+  below, which names the platform and its own families, **before any AWS call** and before any
+  file is read or written.
 - **Help is checked first.** An argument `-h` or `--help`, matched without regard to case, asks for
   help wherever it stands, even where a value is expected. Such a command line gets help, whatever
   else it holds: the help of its command when the line names a known command, and the top level's
@@ -291,6 +315,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
+  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2) | `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`), whatever case was given. `<platform>` is the value as the lease
@@ -389,7 +414,11 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
      host, so it never stands alone: swimcoach's host on another platform is
      `-Host swimcoach -Platform <platform>`.
 5. **`-InstanceType` given with any command but `deploy`** fails with
-   `agentspace: -InstanceType applies to deploy alone.`
+   `agentspace: -InstanceType applies to deploy alone.`, whatever its value (a value of the
+   form). **From v1.2 a check 5a follows it for `deploy`: the family check** ([`-InstanceType`'s
+   bullet above](#command-line); D138, O2). It refuses a value whose family is not its platform's,
+   after check 5 and before any AWS call, so no line refused before v1.2 changes its message but
+   a `deploy` line whose type is outside its platform's families.
 6. **From v0.12-T06: `-Confirm` given with any command but `retire`** fails with
    `agentspace: -Confirm applies to retire alone.`, in the form of check 5's message (D104;
    architect, 2026-11-28, for v0.12-T06, pins P1 and P21).
@@ -872,7 +901,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire` ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
-| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); the driver and `guard`, which try the lock, `guard` without creating it or its folder | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
+| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
 | `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
@@ -2322,6 +2351,20 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
 | `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0 | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), and every test of a run's own lines |
 
+**What v1.2-T01-S03 adds, `up`'s try of `provision.lock` and `-InstanceType`'s family check, is shown
+by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases that
+[conformance.md](conformance.md) lists. No test makes an AWS call: each runs against a stand-in
+`aws`, in a throwaway home.
+
+| Behavior | Shown by |
+|---|---|
+| `operator up` with the lock held and the host `stopped` or `stopping`: one `describe-instances` and nothing else, the message exactly, the same for a caller, nothing printed, no push, and the lock free once the test lets go; a `running` host unchanged (the lock's read and the step's two reads, `Ready`, the push); a `terminated` host failing in the step as before; a free lock starting as before, holding nothing, making neither the lock's file nor the host's folder; a folder at the lock's path starting nothing and calling nothing | `crates/agentspace-operator/src/commands/tests.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, the cases after them) |
+| The ProxyCommand's own `up`, the same cases through its stand-in `aws.cmd` | `crates/agentspace-ssh-proxy/src/lib.rs` (`up_starts_no_stopped_host_while_its_provision_lock_is_held`, `up_of_a_running_host_is_unchanged_by_a_held_provision_lock`, `up_starts_a_stopped_host_when_its_provision_lock_is_free`, `up_starts_nothing_when_its_provision_lock_cannot_be_tried`) |
+| The shared start-and-wait step starting a stopped host with the lock held, as a provisioning run's own start does | `crates/agentspace-operator/src/commands/tests.rs` (`the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held`) |
+| `-InstanceType`: `t3.micro`, `t4g.small`, `m8g.large`, `m7i.metal-24xl` and the rest of a form's values outside its platform's three families refused with the family message naming the platform, before the host lookup, wherever the value and `-Platform` stand; `m9g.large` refused with `-Platform linux/amd64` and `windows/amd64`, `m8a.large` refused on `linux/arm64`, given or by default, and accepted with `-Platform linux/amd64`; the check made after check 5, so `up`, `status` and `grow` given a refused value say it applies to `deploy` alone; each platform's families being its column's own, derived | `crates/agentspace-operator/src/cli.rs` (`an_instance_type_of_another_family_is_refused_with_the_rule`), `crates/agentspace-operator/tests/host_usage.rs` (`an_instance_type_of_another_family_is_refused_before_the_host_lookup`, `a_flag_given_to_the_wrong_command_is_reported_as_that_whatever_its_value`), `crates/agentspace-driver-ec2/src/sizes.rs` (`the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class`) |
+| The same, through the built program and the stand-in `aws`: each refusal one line, the platform and its families named and the other architecture's not, no AWS call, nothing written, and before the lock; `up`, `status` and `grow` reporting check 5 for refused values; each platform's accepted types reaching the AWS stand-in or the missing host's message | `conformance/operator/test-instance-type-class.ps1`; `test-unmet-host-commands-line.ps1` unchanged and passing |
+| The cases that gave `-InstanceType` a value outside its platform's families, changed to `m9g.metal-24xl`, a latest-family type no size maps to, with their purpose kept | `conformance/operator/test-unmet-host-deploy-size.ps1` and `test-unmet-host-deploy.ps1`; the operator crate's `tests/host_usage.rs`, `tests/sync_crate_dispatch.rs` |
+
 ## Commands
 
 ### The top level
@@ -2759,6 +2802,41 @@ the host it found ([From the ProxyCommand](#from-the-proxycommand)).
 1. **Reads the host's instance ID** from its record, or from its stack's output when the record has
    none, writing it into the record then
    ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)).
+
+   **Step 1a, from v1.2 (D138, O1; #0342): tries the host's `provision.lock`, without waiting,
+   before step 2 starts a stopped host.** The ProxyCommand runs `up` before every connection, so
+   a connection made while a provisioning run or a resize has just stopped the host would
+   otherwise start it again under the run. **The ProxyCommand's own `up` and `operator up` MUST
+   each make this try; neither leaves it to the shared start-and-wait step**, which a provisioning
+   run's own start also runs, under the lock that run holds, and which MUST NOT try the lock
+   ([Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)).
+   - **The lock is the host's own, as [deploy](#deploy) names it**,
+     `%USERPROFILE%\.agentspace\hosts\<project>\provision.lock`, and from v0.12
+     `hosts\<project>.<os>-<arch>\provision.lock` for a host not on `linux/arm64` (D91). **The try
+     is the guard's** ([guard](#guard), step 6; [state.md, The provisioning run's
+     lock](state.md#the-provisioning-runs-lock)): one try, never waiting, and it creates neither
+     the file nor the host's folder, a missing one being a lock nobody holds.
+   - **Free: `up` goes on to step 2 as before and holds nothing**, since the try lets the lock
+     go at once.
+   - **Held: if the host is `stopped` or `stopping`, `up` starts nothing.** It reads the host's
+     state with one `ec2 describe-instances` ([Calls by command](#calls-by-command)), by the
+     instance ID step 1 read, and for those two states it makes no `ec2 start-instances` call and no
+     `ec2 wait`, prints exactly
+     `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.`
+     on stderr, `<project>` being the host's record's `project`, and exits 1. **Every other state
+     goes on to step 2 unchanged**, so a `running` or `pending` host is waited for and connected to
+     as before whoever holds the lock, and a host in a state step 2 fails on fails there with that
+     failure. A failure of the state read is `up`'s failure, under [AWS
+     failures](#aws-failures).
+   - **A lock that cannot be tried for any other reason**, such as access denied or a folder at its
+     path, is not a free lock ([state.md, The provisioning run's
+     lock](state.md#the-provisioning-runs-lock)): `up` fails with
+     `agentspace: Cannot take <path>: <error>.`, `<path>` being the lock's full path and `<error>`
+     as [guard](#guard)'s step 6 writes it, starting nothing, as `deploy` does.
+   - **Run by the ProxyCommand, both failures are `up`'s failures in caller mode**
+     ([What a caller sees](#what-a-caller-sees-d1-card-0087)): the held-lock message is printed
+     exactly, as it names no backend, and the other is the "Could not reach the host" line. The
+     ProxyCommand starts no tunnel and exits 1.
 2. **Starts the host and waits for it**, as [Starting a host and waiting for
    it](#starting-a-host-and-waiting-for-it) says, ending with `Ready: <id>`.
 3. **Pushes the token over `<alias>`**, as [The token push](#the-token-push) says, with the host's
@@ -2778,7 +2856,7 @@ the host it found ([From the ProxyCommand](#from-the-proxycommand)).
    period, such as the CA check's, and exits 0 (architect, 2026-11-20, for v0.07-T01). Run by the ProxyCommand,
    `up` never does this.
 
-**Stdout:** nothing, ever. **Stderr:** the messages of steps 2 and 3, and the stderr of the push's
+**Stdout:** nothing, ever. **Stderr:** the messages of steps 1a, 2 and 3, and the stderr of the push's
 ssh, which carries its nested ProxyCommand's lines, `The host is ready.` among them
 ([Every ssh runs the ProxyCommand](#every-ssh-runs-the-proxycommand)). Run by the ProxyCommand,
 `up` prints the caller's lines in place of a person's
@@ -5098,6 +5176,12 @@ sent with the host's platform's Session Manager document ([The platform seam](#t
 limits are these ([Windows hosts](#windows-hosts)). Place never runs it: a lease is never placed
 while a host is made, and the provisioning run does the waiting (D48).
 
+**The shared step MUST NOT try the host's `provision.lock`** (D138, O1; #0342). A provisioning run
+starts its host through it, under the lock that run holds, so a try there would find the run's own
+lock held and the run could never start its host. **The two `up`s try the lock themselves, before
+they run it** ([up](#up), step 1a); `sync`, `bootstrap` and a provisioning run's own start run it
+as before, with no try.
+
 1. **Reads the instance's state.**
    - **`running` or `pending`:** nothing to start.
    - **`stopped`:** prints `Starting <id>...` and asks EC2 to start it.
@@ -5424,6 +5508,7 @@ tunnel:
 |---|---|
 | #0034's sign-in message ([AWS failures](#aws-failures)) | The same message, exactly: the one exception (A-14; [Q29](#open-questions)) |
 | A usage error or an `-Alias` refusal ([Command line](#command-line)) | The same message: none names the backend |
+| `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.` ([up](#up), step 1a; from v1.2) | The same message, exactly: it names no backend |
 | `agentspace: Instance <id> is <state>.` | `agentspace: The host is not available, and could not be started.` |
 | `agentspace: <id> was not ready within 15 minutes; check: ...` | `agentspace: The host was not ready within 15 minutes; try again later.` |
 | Any other failure: an AWS call's error text, a host registry that cannot be read or written, a host alias whose project has no record, a stack with no `InstanceId` output, a missing AWS CLI, and any failure this page gives no text for | `agentspace: Could not reach the host. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.` |

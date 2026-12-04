@@ -46,6 +46,7 @@ mod cli;
 mod commands;
 mod guard;
 mod help_text;
+mod provision_gate;
 mod reach;
 mod retire;
 mod say;
@@ -71,6 +72,7 @@ pub use cli::{
 };
 pub use commands::{HostRef, Outcome, Parts, Reach, Report, dispatch, down, grow, status, up};
 pub use guard::{GuardRun, GuardSay, guard, guard_with};
+pub use provision_gate::refuse_while_a_run_holds_the_lock;
 pub use reach::{Env, SystemReach};
 pub use say::{COULD_NOT_REACH, NOT_AVAILABLE, NOT_READY, Printer, caller_warning};
 
