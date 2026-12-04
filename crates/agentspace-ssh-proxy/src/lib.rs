@@ -247,7 +247,7 @@ fn up(
     let lookup_env = Arc::clone(env);
     let runner = Runner::with_lookup(ctx.clone(), move |name| lookup_env.get(name));
     let cache = HostCache::new(&ctx.home, host);
-    // Step 1a (operator.md, up; D138, O2; #0342): the host's `provision.lock` is tried, without
+    // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
     // waiting, before a stopped host is started, so a connection made while a provisioning run or
     // a resize holds it never restarts the host the run just stopped. The ProxyCommand's own `up`
     // makes the try, as `operator up` does; the shared step below never does, since a

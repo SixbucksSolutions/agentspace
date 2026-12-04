@@ -4170,6 +4170,31 @@ conformance case changed but the provisioning runs' step lists (below).
 makes the swap file on a real new host, are a live check's: no case reaches a host. A `windows/amd64`
 run's `resync` is a second Windows `sync`, which installs no swap file.
 
+### E1.2-T01-S03's cases: `up` and the provisioning lock, and `-InstanceType`'s family
+
+**RFC 2119 keywords again.** E1.2-T01-S03 (#0348, carrying #0342 and #0314) adds three files and
+changes two, built to D138's rulings O1 and O2. No common file changes, so no other file's count
+changes.
+
+| File | Cases it holds | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-up-provision-lock.ps1` | O1, once for `agentspace-operator up` and once for the ProxyCommand's `up`: a stopped or stopping host whose `provision.lock` is held is not started, with exit 1, nothing on stdout, the one held-lock message on stderr, one `ec2 describe-instances` and no other AWS call, no ssh or scp, `hosts.json` unchanged and the lock still held; a lock that cannot be tried (a folder at its path) is `agentspace: Cannot take <path>: <error>.` for the operator and the caller's "Could not reach the host" line for the ProxyCommand; a free lock, its file missing or present, starts the host as before, holds nothing and creates neither the file nor the host's folder; a running host with the lock held is unchanged; another project's held lock starts the host. **18 cases** | [operator.md, up](operator.md#up), step 1a; [Starting a host and waiting for it](operator.md#starting-a-host-and-waiting-for-it) | #0342 |
+| `conformance/operator/test-provision-start-under-lock.ps1` | O1's other half: `provision -Host agentspace` for a `ready` host whose instance is stopped exits 0, makes `ec2 start-instances` once with its own `provision.lock` held at that call, and logs `start done` and `run done` and no `run failed`, so the shared start step tries no lock. **1 case** | [operator.md, provision](operator.md#provision), step 5; [Starting a host and waiting for it](operator.md#starting-a-host-and-waiting-for-it) | #0342 |
+| `conformance/operator/test-instance-type-class.ps1` | O2: `deploy -InstanceType` refuses a type of the form whose family is not one of its platform's latest-generation C, M and R families (`c9g`, `m9g`, `r9g` on `linux/arm64`, given or by default; `c8a`, `m8a`, `r8a` on `linux/amd64` and `windows/amd64`), T class and older generations among them, with exit 1, one line naming the platform and its families, no AWS call and nothing written; `up`, `status` and `grow` given `-InstanceType` report that it applies to `deploy` alone, whatever its value; with the host's lock held the refusal still comes first; an accepted type reaches the AWS stand-in as before. **42 cases** | [operator.md, Command line](operator.md#command-line), the `-InstanceType` bullets and the table of usage errors | #0314 |
+| `conformance/operator/test-unmet-host-deploy-size.ps1` | Changed: the type no size maps to, passed through as it is (D67), is now `m9g.metal-24xl`, which O2 accepts on the default platform, in place of `m7i.metal-24xl`, which O2 refuses. The case's purpose is unchanged | [operator.md, deploy](operator.md#deploy) | #0314 |
+| `conformance/operator/test-unmet-host-deploy.ps1` | Changed: its accepted type is `m9g.metal-24xl` in place of `m7i.metal-24xl`, for the same reason | [operator.md, deploy](operator.md#deploy) | #0314 |
+
+- **Each of the story's plants MUST fail its file, and the base MUST pass it:** `up`'s try
+  removed from the operator, then from the ProxyCommand (each fails its own path's held and
+  untriable cases); the refusal turned off (every held stopped and stopping case on both paths);
+  the try added to the shared start step (`test-provision-start-under-lock.ps1`); the platform
+  ignored (every `linux/amd64` and `windows/amd64` case of `test-instance-type-class.ps1`); and the
+  family check moved before the check that `-InstanceType` applies to `deploy` alone (the order
+  cases, and `test-unmet-host-commands-line.ps1`'s `status` cases with values of the form). The PR
+  carries each plant's counts.
+- **Not shown here:** a real host's start refused while a real provisioning run holds its lock,
+  which is a live check's, since no case reaches a host.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

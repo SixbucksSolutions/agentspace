@@ -248,7 +248,16 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)) for a type's
   being in it, so a person MAY give any type of the
   form whose family the check below accepts, such as `m9g.metal`, and a type the map does not
-  hold meets no size once it is recorded (D71's `meets`).
+  hold meets no size once it is recorded (D71's `meets`). **From v0.12 the form accepts every type
+  in the map, `m8a.*` included, and is otherwise unchanged** (architect, 2026-11-26, for v0.12-T01,
+  pin P28); `meets` reads only the host's platform's column, so a type from another platform's
+  column meets no size either. **The host registry's schema gives `instance_type` this form's
+  pattern, at most 64 characters** (architect, 2026-11-23, for v0.09-T01, pin P14;
+  [state.md, The host registry](state.md#the-host-registry)), so every type the stack reports back
+  for a value this check accepted is of the member's form, up to its length. A value longer than
+  64 characters passes this check, and is no instance type EC2 offers, so `cloudformation deploy`
+  refuses it; should a stack ever report such a type, `deploy`'s step 5 fails as for a value not of
+  the member's form.
 - **From v1.2 `-InstanceType`'s value MUST also be of a latest-generation C, M or R family of the
   command's platform** (D138, O2; #0314; Terry, 2026-11-30: "T class MUST NOT be used",
   AGENTS.md, "Sizing a host before it runs agents"). **The family is the part of the value before
@@ -269,15 +278,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   not in its platform's set, T class (`t3.micro`, `t4g.small`) and an older generation
   (`m8g.large`, `m7i.metal-24xl`) among them, is a usage error with the message in the table
   below, which names the platform and its own families, **before any AWS call** and before any
-  file is read or written. **From v0.12 the form accepts every type in the map, `m8a.*` included,
-  and is otherwise unchanged** (architect, 2026-11-26, for v0.12-T01, pin P28); `meets` reads only
-  the host's platform's column, so a type from another platform's column meets no size either. **The host registry's schema gives `instance_type` this form's pattern,
-  at most 64 characters** (architect, 2026-11-23, for v0.09-T01, pin P14;
-  [state.md, The host registry](state.md#the-host-registry)), so every type the stack reports back
-  for a value this check accepted is of the member's form, up to its length. A value longer than
-  64 characters passes this check, and is no instance type EC2 offers, so `cloudformation deploy`
-  refuses it; should a stack ever report such a type, `deploy`'s step 5 fails as for a value not of
-  the member's form.
+  file is read or written.
 - **Help is checked first.** An argument `-h` or `--help`, matched without regard to case, asks for
   help wherever it stands, even where a value is expected. Such a command line gets help, whatever
   else it holds: the help of its command when the line names a known command, and the top level's
@@ -900,7 +901,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire` ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
-| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O2; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
+| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
 | `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
@@ -2789,7 +2790,7 @@ the host it found ([From the ProxyCommand](#from-the-proxycommand)).
    none, writing it into the record then
    ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)).
 
-   **Step 1a, from v1.2 (D138, O2; #0342): tries the host's `provision.lock`, without waiting,
+   **Step 1a, from v1.2 (D138, O1; #0342): tries the host's `provision.lock`, without waiting,
    before step 2 starts a stopped host.** The ProxyCommand runs `up` before every connection, so
    a connection made while a provisioning run or a resize has just stopped the host would
    otherwise start it again under the run. **The ProxyCommand's own `up` and `operator up` MUST
@@ -5162,7 +5163,7 @@ sent with the host's platform's Session Manager document ([The platform seam](#t
 limits are these ([Windows hosts](#windows-hosts)). Place never runs it: a lease is never placed
 while a host is made, and the provisioning run does the waiting (D48).
 
-**The shared step MUST NOT try the host's `provision.lock`** (D138, O2; #0342). A provisioning run
+**The shared step MUST NOT try the host's `provision.lock`** (D138, O1; #0342). A provisioning run
 starts its host through it, under the lock that run holds, so a try there would find the run's own
 lock held and the run could never start its host. **The two `up`s try the lock themselves, before
 they run it** ([up](#up), step 1a); `sync`, `bootstrap` and a provisioning run's own start run it

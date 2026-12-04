@@ -1,4 +1,4 @@
-//! `up`'s step 1a (operator.md, up; D138, O2; #0342): the host's `provision.lock` is tried, without
+//! `up`'s step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
 //! waiting, before a stopped host is started.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.

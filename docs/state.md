@@ -430,7 +430,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\id_ed25519-cert.pub` | [The operator's certificate](#the-operators-key-and-certificate) for that host, key ID `operator-<host name>`, one hour | Every operator command that names a host, `status -Host` included, and every one that connects through the host's operator alias, but `retire` | `ssh` | Replaced by the next command's; `retire` |
 | `...\hosts\<host name>\sign-<hex>.pub`, `sign-<hex>-cert.pub` | Signing's temporary files | The same | None | At once; one a killed command left, by `retire` |
 | `...\hosts\<host name>\provision.log` | [The provisioning run's log](#the-provisioning-runs-log) | `provision`, which opens it for append as its first step, creating it if it is missing, and writes every line there, its own lines alone (architect, 2026-11-21, for v0.07-T03); never the driver | People | `retire` |
-| `...\hosts\<host name>\provision.lock` | [The provisioning run's lock](#the-provisioning-runs-lock) | `provision`, for the run's life; from v0.09 a person's `deploy`, for its life (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, for its life (D104); the driver, which only tries it; from v1.2 `up` and the ProxyCommand's `up`, which only try it (D138, O2) | None; it is held, not read | `retire`, once it has released it (pin P17) |
+| `...\hosts\<host name>\provision.lock` | [The provisioning run's lock](#the-provisioning-runs-lock) | `provision`, for the run's life; from v0.09 a person's `deploy`, for its life (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, for its life (D104); the driver, which only tries it; from v1.2 `up` and the ProxyCommand's `up`, which only try it (D138, O1) | None; it is held, not read | `retire`, once it has released it (pin P17) |
 | `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host (D128) | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
@@ -3167,7 +3167,7 @@ host of a project has its own, so a run on one platform's host never holds anoth
   - **The driver tries it, and releases it at once if it got it**, only to learn whether a run is
     running ([driver.md](driver.md#check_pending)).
   - **From v1.2 `up` and the ProxyCommand's `up` try it too, as the guard does, without creating
-    it or its folder, and let it go at once** (D138, O2; #0342): a connection that finds it held
+    it or its folder, and let it go at once** (D138, O1; #0342): a connection that finds it held
     starts no stopped host, so it never restarts the host a provisioning run or a resize has just
     stopped ([operator.md, up](operator.md#up), step 1a). **The shared start-and-wait step never
     tries it**, since a run's own start runs there under the lock the run holds.
