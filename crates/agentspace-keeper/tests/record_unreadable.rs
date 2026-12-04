@@ -150,6 +150,92 @@ fn a_keeper_that_tracks_a_holder_logs_no_lost_while_the_record_cannot_be_read() 
     assert!(w.is_alive(rec.pid));
 }
 
+/// swimcoach's lines alone, from board-holder.log.
+fn swim_lines(w: &World) -> Vec<String> {
+    let host = format!(" host={SWIM}");
+    log_lines(w)
+        .into_iter()
+        .filter(|l| l.ends_with(&host) || l.contains(&format!("{host} ")))
+        .collect()
+}
+
+/// Hooks for the reset cases: swimcoach's record, with no lease of it, held from the first pass,
+/// gone for the third (let go and removed), then written again and held from the fourth on.
+fn hold_then_gone_for_pass_three(w: &World, held: &Held, lease: &Lease) {
+    std::fs::write(w.record_path(SWIM), World::record_text(100, lease)).unwrap();
+    let h = held.clone();
+    w.on("lock:pass", 1, move |w| {
+        *h.borrow_mut() = Some(hold_open(&w.record_path(SWIM)));
+    });
+    let h = held.clone();
+    w.on("lock:pass", 3, move |w| {
+        h.borrow_mut().take();
+        std::fs::remove_file(w.record_path(SWIM)).unwrap();
+    });
+    let h = held.clone();
+    let text = World::record_text(100, lease);
+    w.on("lock:pass", 4, move |w| {
+        std::fs::write(w.record_path(SWIM), &text).unwrap();
+        *h.borrow_mut() = Some(hold_open(&w.record_path(SWIM)));
+    });
+}
+
+/// The lines swimcoach's turns log in the reset cases: idle on the two passes that cannot read
+/// the record, none on the third, idle again on the fourth and fifth, which count from 1, and the
+/// `failed` line on the sixth, the third in a row since the reset.
+fn swim_after_reset() -> Vec<String> {
+    [
+        idle(0, SWIM),
+        idle(30, SWIM),
+        idle(90, SWIM),
+        idle(120, SWIM),
+        unread(150, 3),
+    ]
+    .iter()
+    .map(|l| l.trim_end().to_string())
+    .collect()
+}
+
+/// K2 as amended (D138, 2026-12-03): a pass that takes turns, but none on a host, sets that host's
+/// count to 0, so the passes after it count from 1.
+// Plant: k2-other-hosts-never-reset
+#[test]
+fn a_pass_with_turns_but_none_on_the_host_starts_its_count_again() {
+    let w = World::new();
+    w.registry(&["agentspace"]);
+    let s = Lease::new(SWIM, 1, FAR);
+    let a = Lease::new("agentspace", 2, FAR);
+    w.set_leases(std::slice::from_ref(&a));
+    w.plan_always(&a, World::hold(300, None));
+    let held: Held = Rc::default();
+    hold_then_gone_for_pass_three(&w, &held, &s);
+    let ran = w.watch(&["-MaxPasses", "6"]);
+    held.borrow_mut().take();
+    assert_eq!(ran.exit, 0);
+    assert_eq!(swim_lines(&w), swim_after_reset());
+    assert!(
+        log_lines(&w).iter().any(|l| l.contains("host=agentspace")),
+        "agentspace's host took no turn"
+    );
+}
+
+/// K2 as amended (D138, 2026-12-03): a pass that reaches its hosts and finds none sets every
+/// host's count to 0, so the passes after it count from 1.
+// Plant: k2-reset-only-with-turns
+#[test]
+fn a_pass_with_no_hosts_starts_the_count_again() {
+    let w = World::new();
+    w.registry(&[]);
+    let s = Lease::new(SWIM, 1, FAR);
+    let held: Held = Rc::default();
+    hold_then_gone_for_pass_three(&w, &held, &s);
+    let ran = w.watch(&["-MaxPasses", "6"]);
+    held.borrow_mut().take();
+    assert_eq!(ran.exit, 0);
+    assert_eq!(swim_lines(&w), swim_after_reset());
+    assert!(w.starts().is_empty(), "A start was made");
+}
+
 /// The count is of passes in a row: a pass that reads the record sets it to 0, so two passes
 /// that cannot read it after one that could log no `failed` line.
 // Plant: k2-count-never-reset

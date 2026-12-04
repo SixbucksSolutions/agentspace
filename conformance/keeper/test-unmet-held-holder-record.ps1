@@ -32,8 +32,8 @@
 # running holder whose record is never held, so that its turn writes one kept line in every pass, and always
 # before the turn of agentspace's host (the registry's order). A pass is the lines from one swimcoach kept line to
 # the next, so pass n of a stretch is read from the keeper's own log, never from a wall-clock window. A line that
-# is a skipped line (a pass that found board-holder.lock held) is not part of any pass, and a pass that took no
-# turn neither counts nor resets (the pin note's rule).
+# is a skipped line (a pass that found board-holder.lock held) is not part of any pass, and a pass that stopped
+# before its hosts neither counts nor resets (keeper.md, "A record that could not be read").
 #
 # Cases:
 #   K2a  A tracked holder (adopted in the keeper's first pass) and a ready lease. The record is held for 6 passes:
@@ -212,7 +212,7 @@ function Add-HrStretchChecks($Passes, [int]$To, [string]$Quiet, [string]$Label, 
   foreach ($i in 4..$To) {
     $l = @($Passes[$i])
     if (-not ($l.Count -eq 1 -and (Test-HrFailedLine $l[0] $i))) { $laterOk = $false }
-    $later += "pass ${i}: $($l -join ' | ')"
+    $later += "Pass ${i}: $($l -join ' | ')"
   }
   Add-HostCheck $laterOk "$Label`: Each pass from the 4th to the ${To}th writes exactly one line, the failed line with n = its number in a row ($FailedTag)" ($later -join '. ')
 }

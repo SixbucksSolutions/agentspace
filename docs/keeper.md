@@ -919,9 +919,12 @@ holds the ports.
   persists them, and a new keeper starts every count at 0.
   - **A pass counts for a host** when the host takes a turn in it and the turn cannot read the
     record.
-  - **The count goes to 0** at a turn that reads the record (missing, not valid or valid), and at a
-    pass that takes turns but none on that host.
-  - **A pass that takes no turn** (`skipped`, or failed before its turns) neither counts nor resets.
+  - **The count MUST go to 0** at a turn that reads the record (missing, not valid or valid), and
+    at every pass that reaches step 7 and takes no turn on that host: a pass that takes turns but
+    none on that host, and a pass that finds no hosts at all (D138, K2, as the architect amended it
+    on 2026-12-03).
+  - **A pass that stops before step 7** (`skipped`, or failed before it reached its hosts) neither
+    counts nor resets.
   - **A one-pass run counts its one pass as the first**, so it never logs the `failed` line.
 
 ### The holder command

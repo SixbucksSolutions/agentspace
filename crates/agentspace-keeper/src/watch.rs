@@ -439,12 +439,15 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
             Ok((passed, ended)) => {
                 // Architect's to confirm: a pass that took no turn (`skipped`, or failed before
                 // its turns) leaves the keeper's hosts those of the pass before it.
+                let reached_turns = passed.hosts.is_some();
                 if let Some(hosts) = passed.hosts {
                     state.keeper_hosts = hosts;
                 }
-                // K2 (D138): a pass that took turns counts each host's passes in a row that could
-                // not read its record, and sets every other host's count to 0.
-                if !passed.turns.is_empty() {
+                // K2 (D138, as amended 2026-12-03): a pass that reached step 7 counts each host's
+                // passes in a row that could not read its record, and sets every other host's
+                // count to 0, whether it took turns on other hosts or found no hosts at all. A pass
+                // that stopped before step 7 neither counts nor resets.
+                if reached_turns {
                     for (key, h) in state.hosts.iter_mut() {
                         if !passed.turns.iter().any(|t| &t.host == key) {
                             h.unread = 0;
