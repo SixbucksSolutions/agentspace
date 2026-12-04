@@ -52,7 +52,12 @@ pub(crate) fn read_file(state_dir: &Path, host: &HostKey) -> RecordRead {
             None => RecordRead::NotValid,
         },
         Err(e) if e.kind() == ErrorKind::NotFound => RecordRead::Missing,
-        Err(e) => RecordRead::Unreadable(e.to_string()),
+        // The number alone, never the system's localized text, as the lock's and the state
+        // folder's errors are written (D138, K2).
+        Err(e) => RecordRead::Unreadable(match e.raw_os_error() {
+            Some(n) => format!("Windows error {n}."),
+            None => e.to_string(),
+        }),
     }
 }
 

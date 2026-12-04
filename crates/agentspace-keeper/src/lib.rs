@@ -104,8 +104,8 @@ pub trait Records {
 /// What a read of a host's holder record found (keeper.md, Trusting the record, item 1; state.md,
 /// The holder record; D134, R1). A pass acts on each differently: a valid record goes on to items
 /// 2 to 4; a record read whole and not valid is removed, and the turn goes on as with no holder
-/// (R2); a record that could not be read is never removed, and the turn goes on as with no holder
-/// (R3); a missing record is no holder.
+/// (R2); a record that could not be read is never removed, and holds its host's turn: no start and
+/// no `lost` (R3; D138, K2); a missing record is no holder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordRead {
     /// There is no record: its file is missing.
@@ -115,7 +115,8 @@ pub enum RecordRead {
     /// The record was read whole and is not valid (item 1). It names no process.
     NotValid,
     /// The record could not be read, by an I/O error other than not found, such as a sharing
-    /// violation: it may be a valid record held open for a moment. The text is the error.
+    /// violation: it may be a valid record held open for a moment. The text is the error:
+    /// `Windows error <n>.`, the number alone, when the system gave one (D138, K2).
     Unreadable(String),
 }
 

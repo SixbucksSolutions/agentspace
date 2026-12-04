@@ -3535,8 +3535,8 @@ strict, as a writer MUST write it.
     no log line of its own (R4).
   - **Not readable**: the file could not be read, by an I/O error other than not found, such as a
     sharing violation. **A keeper pass MUST NOT remove such a record**, since it may be a valid
-    record held open for a moment: the turn goes on as with no holder, and the next pass reads it
-    again (R3).
+    record held open for a moment: the turn holds, starting no holder and logging no `lost`, and
+    the next pass reads it again (R3; D138, K2; keeper.md, A record that could not be read).
 
   Like the prototype, a reader MAY accept a `lease_id` that is any 8-4-4-4-12 hex UUID in any
   case. Its `alias` MUST match `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z`, and a record whose alias

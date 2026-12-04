@@ -80,7 +80,13 @@ pub struct PassReport {
 pub(crate) struct Turn {
     pub host: HostKey,
     pub action: Action,
+    /// The turn could not read the host's record, so it held the turn (D138, K2).
+    pub unread: bool,
 }
+
+/// From which pass in a row that cannot read a host's record a turn logs its `failed` line
+/// (D138, K2).
+pub(crate) const UNREAD_PASSES_TO_FAIL: u32 = 3;
 
 /// A pass, whole: what a keeper's loop reads from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +95,9 @@ pub(crate) struct Passed {
     pub action: Action,
     /// Every host's turn, in order. Empty when the pass took none.
     pub turns: Vec<Turn>,
-    /// The hosts of the pass (keeper.md, The hosts of a pass), or `None` when it took no turn.
+    /// The hosts of the pass (keeper.md, The hosts of a pass), or `None` when the pass stopped
+    /// before it had worked them out (`skipped`, or failed before or in step 7 of a pass). A pass
+    /// that found no hosts has `Some` of an empty list.
     pub hosts: Option<Vec<HostKey>>,
     pub exit_code: i32,
 }
@@ -100,6 +108,9 @@ pub(crate) struct Passed {
 pub(crate) struct Tracking<'a> {
     pub tracked: &'a HashMap<HostKey, HolderRecord>,
     pub held_off: &'a dyn Fn(&HostKey) -> bool,
+    /// The passes in a row before this one whose turn on the host could not read its record
+    /// (D138, K2): 0 for a host with none, and always 0 in a one-pass run.
+    pub unread: &'a dyn Fn(&HostKey) -> u32,
 }
 
 /// A decision, with the line that says it; a host in its hold-off logs none.
@@ -123,9 +134,12 @@ pub fn run_pass(ctx: &PassContext, deps: &Deps, stdout: &mut dyn Write) -> PassR
         tracked.insert(host.clone(), t.clone());
     }
     let never = |_: &HostKey| false;
+    // A one-pass run counts its one pass as the first in a row (D138, K2).
+    let none = |_: &HostKey| 0;
     let keeping = Tracking {
         tracked: &tracked,
         held_off: &never,
+        unread: &none,
     };
     let passed = run_pass_hosts(ctx, &keeping, deps, stdout);
     PassReport {
@@ -326,7 +340,7 @@ fn locked_pass(
             .collect();
         let who = Who::of(host);
         let tracked = keeping.tracked.get(host);
-        let outcome = turn(
+        let (outcome, unread) = turn(
             ctx,
             deps,
             time,
@@ -334,6 +348,7 @@ fn locked_pass(
             &on_host,
             tracked,
             (keeping.held_off)(host),
+            (keeping.unread)(host),
         );
         if outcome.exit_code != 0 {
             exit_code = 1;
@@ -352,6 +367,7 @@ fn locked_pass(
         turns.push(Turn {
             host: host.clone(),
             action: outcome.action,
+            unread,
         });
     }
 
@@ -413,7 +429,9 @@ impl<'a> Who<'a> {
 }
 
 /// One host's turn (keeper.md, The order of a pass, step 8): v0.06's pass for that host alone,
-/// on its record and its leases.
+/// on its record and its leases, and whether it could not read the record. `unread_before` is the
+/// passes in a row before this one that could not read it (D138, K2).
+#[allow(clippy::too_many_arguments)]
 fn turn(
     ctx: &PassContext,
     deps: &Deps,
@@ -422,13 +440,83 @@ fn turn(
     ready: &[&Ready],
     tracked: Option<&HolderRecord>,
     held_off: bool,
+    unread_before: u32,
+) -> (Outcome, bool) {
+    match deps.records.read_host(ctx.state_dir, who.key) {
+        // R3: a record that could not be read may be a valid record held open for a moment, so it
+        // is never removed. K2 (D138, #0340): it holds the turn, and the next pass reads it again.
+        RecordRead::Unreadable(error) => (
+            held(
+                time,
+                who,
+                ready,
+                tracked,
+                unread_before.saturating_add(1),
+                &error,
+            ),
+            true,
+        ),
+        read => (
+            decide(ctx, deps, time, who, ready, tracked, held_off, read),
+            false,
+        ),
+    }
+}
+
+/// K2 (D138, #0340): the turn of a host whose record could not be read, the `n`-th pass in a row.
+/// It starts nothing, stops nothing, removes nothing and logs no `lost`, since the record may name
+/// a holder that runs. Before the third pass in a row it logs only the `idle` a host with no ready
+/// lease and no tracked holder logs; from the third, one `failed` line in place of it.
+fn held(
+    time: &str,
+    who: &Who,
+    ready: &[&Ready],
+    tracked: Option<&HolderRecord>,
+    n: u32,
+    error: &str,
+) -> Outcome {
+    if n >= UNREAD_PASSES_TO_FAIL {
+        return Outcome {
+            action: Action::Failed,
+            exit_code: 0,
+            line: Some(who.line(
+                time,
+                "failed",
+                "",
+                "",
+                "",
+                Some(&format!(
+                    "The holder record could not be read in {n} passes in a row: {error}"
+                )),
+            )),
+        };
+    }
+    let line =
+        (tracked.is_none() && ready.is_empty()).then(|| who.line(time, "idle", "", "", "", None));
+    Outcome {
+        action: Action::Idle,
+        exit_code: 0,
+        line,
+    }
+}
+
+/// The turn of a host whose record was read: missing, not valid or valid.
+#[allow(clippy::too_many_arguments)]
+fn decide(
+    ctx: &PassContext,
+    deps: &Deps,
+    time: &str,
+    who: &Who,
+    ready: &[&Ready],
+    tracked: Option<&HolderRecord>,
+    held_off: bool,
+    read: RecordRead,
 ) -> Outcome {
     // Step 8.1: a record that names no trusted holder is removed, and its process left alone; a
-    // record that could not be read is left as it is (keeper.md, Trusting the record; D134).
-    let trusted = match deps.records.read_host(ctx.state_dir, who.key) {
+    // record that could not be read is [`held`] (keeper.md, Trusting the record; D134; D138, K2).
+    let trusted = match read {
         RecordRead::Missing => None,
-        // R3: a record that could not be read may be a valid record held open for a moment, so it
-        // is never removed. The turn goes on as with no holder, and the next pass reads it again.
+        // Taken by `turn` before this is called.
         RecordRead::Unreadable(_) => None,
         // R2 and R4: a record read whole and not valid names no process, so nothing is opened or
         // stopped. It is removed, with no line of its own, and the turn goes on as with no holder.

@@ -78,6 +78,11 @@ struct HostState {
     /// The monotonic time at which the host's hold-off ends; while it runs, no pass of this
     /// keeper starts a holder on the host.
     hold_until: Option<Duration>,
+    /// The passes in a row whose turn on this host could not read its record (D138, K2). A turn
+    /// that read it, or a pass that worked out its hosts (step 7 of a pass, keeper.md, The order
+    /// of a pass) and took no turn on this host, sets it to 0; a pass that stopped before it had
+    /// worked out its hosts leaves it as it is.
+    unread: u32,
 }
 
 /// The keeper's state. A host is keyed by its project and its platform (D91).
@@ -132,8 +137,16 @@ impl State {
     /// hold-off running. Such a state is the same as none.
     fn prune(&mut self, now: Duration) {
         self.hosts.retain(|_, h| {
-            h.tracked.is_some() || h.failures > 0 || h.hold_until.is_some_and(|u| u > now)
+            h.tracked.is_some()
+                || h.failures > 0
+                || h.unread > 0
+                || h.hold_until.is_some_and(|u| u > now)
         });
+    }
+
+    /// The passes in a row before the next whose turn on `key` could not read its record.
+    fn unread(&self, key: &HostKey) -> u32 {
+        self.hosts.get(key).map_or(0, |h| h.unread)
     }
 }
 
@@ -396,6 +409,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         let ran = {
             let state = &state;
             let held_off = |key: &HostKey| state.held_off(key, deps.clock.monotonic());
+            let unread = |key: &HostKey| state.unread(key);
             guarded(|| {
                 let ctx = PassContext {
                     state_dir,
@@ -408,6 +422,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                 let tracking = Tracking {
                     tracked: &tracked,
                     held_off: &held_off,
+                    unread: &unread,
                 };
                 let passed = run_pass_hosts(&ctx, &tracking, deps, stdout);
                 (passed, deps.clock.monotonic())
@@ -423,13 +438,32 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         let mut holds: Vec<(HostKey, Wait)> = Vec::new();
         match ran {
             Ok((passed, ended)) => {
-                // Architect's to confirm: a pass that took no turn (`skipped`, or failed before
-                // its turns) leaves the keeper's hosts those of the pass before it.
+                // Architect's to confirm: a pass that stopped before it had worked out its hosts
+                // (`skipped`, or failed before or in step 7 of a pass) leaves the keeper's hosts
+                // those of the pass before it.
+                let reached_turns = passed.hosts.is_some();
                 if let Some(hosts) = passed.hosts {
                     state.keeper_hosts = hosts;
                 }
+                // K2 (D138, as amended 2026-12-03): a pass that worked out its hosts (step 7 of a
+                // pass, keeper.md, The order of a pass) counts each host's passes in a row that
+                // could not read its record, and sets every other host's count to 0, whether it
+                // took turns on other hosts or found no hosts at all. A pass that stopped before it
+                // had worked out its hosts MUST NOT count or reset.
+                if reached_turns {
+                    for (key, h) in state.hosts.iter_mut() {
+                        if !passed.turns.iter().any(|t| &t.host == key) {
+                            h.unread = 0;
+                        }
+                    }
+                }
                 for turn in passed.turns {
                     let host = state.host(&turn.host);
+                    host.unread = if turn.unread {
+                        host.unread.saturating_add(1)
+                    } else {
+                        0
+                    };
                     if let Some(w) = track(host, turn.action, ended, &options) {
                         holds.push((turn.host, w));
                     }
