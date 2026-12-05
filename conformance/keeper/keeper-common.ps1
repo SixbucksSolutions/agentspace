@@ -1003,7 +1003,7 @@ function Initialize-KeeperRegistryMode([string]$Registry, [string]$File, [hashta
     & (Join-Path $PSHOME 'pwsh.exe') @childArgs 2>&1 | ForEach-Object {
       $line = [string]$_
       if ($line -match '^(\d+) passed, (\d+) failed, (\d+) skipped$') { $pass += [int]$Matches[1]; $fail += [int]$Matches[2]; $skip += [int]$Matches[3] }
-      elseif ($line -match '^(PASS|FAIL|SKIPPED) ') { Write-Output "$line [H1 registry=$mode]" }
+      elseif ($line -match '^(PASS|FAIL|SKIPPED) ') { Write-Output "$(ConvertTo-ConformanceMasked $line) [H1 registry=$mode]" }
       else { Write-Output (ConvertTo-ConformanceMasked $line) }
     }
     $c = $LASTEXITCODE

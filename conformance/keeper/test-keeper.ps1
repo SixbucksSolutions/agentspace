@@ -672,8 +672,20 @@ try {
     Write-Result ($triesHeld -ge 2) "Watch log held: The keeper tried again after a backoff while the log was held (tries $triesHeld)"
     Write-Result $running 'Watch log held: -Watch is still running when the log is released'
     Write-Result ($code -eq 0) "Watch log held: The loop ends on its own with exit 0 (got $code)"
+    # The passes are counted from the keeper's own log (#0345, D138 C2), never from the stub's starts: a pass
+    # that finds its holder still alive logs `kept` and starts nothing, and a start the stub has not yet
+    # counted is no pass lost. A pass logs one line for the host's turn (`started`, `kept` or `failed` with
+    # a lease), at its own pass time. The first pass's line is dropped while the log is held, and the second's
+    # is dropped or lands, by whether the release came inside its 5 tries (keeper.md, "Log lines"): so the
+    # log records 6 or 7 of the 8 passes, one line each, at distinct pass times.
+    # Read-LogLines returns its array as one object (`return , $lines`), so it is walked with foreach, which
+    # visits each line, and never piped, which would hand a filter the whole array at once.
+    $passLines = @(foreach ($l in (Read-LogLines)) { if ($l -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (started|kept|failed) lease=(?!-\s)\S+ alias=\S+ pid=\S+ host=swimcoach(\s|\z)') { $l } })
+    $passTimes = @($passLines | ForEach-Object { $_.Substring(0, 20) } | Select-Object -Unique)
+    Write-Result ($passLines.Count -ge 6 -and $passLines.Count -le 7) "Watch log held: The keeper's log records 6 or 7 of the 8 passes, the 1 or 2 made while it was held being dropped (recorded $($passLines.Count))"
+    Write-Result ($passTimes.Count -eq $passLines.Count) "Watch log held: Each recorded pass logged one line, at its own pass time (lines $($passLines.Count), pass times $($passTimes.Count))"
     $n = Get-StartCount
-    Write-Result ($n -eq 8) "Watch log held: All 8 passes ran, one try each (tries $n)"
+    Write-Result ($n -le 8) "Watch log held: No pass made more than one try (tries $n, at most 8 passes)"
     Write-Result (@(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ backoff seconds=\d+ host=swimcoach\z' }).Count -ge 1) 'Watch log held: Backoff lines are logged once the log is free'
   }
 
