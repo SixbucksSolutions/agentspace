@@ -6,6 +6,7 @@
 //! counted from that look; after a stop, from the end of the pass that stopped it; after a pass
 //! that logged `lost`, from the end of that pass. A tracked holder a pass cannot find is `lost`,
 //! and that pass starts nothing. A keeper adopts a trusted holder it did not start, as proven.
+#![cfg(windows)]
 
 mod common;
 mod watch;

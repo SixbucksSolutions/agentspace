@@ -8,6 +8,7 @@
 //! pass's `-SshExe` and the record's alias, by the matcher. **A record that fails any of these is
 //! removed, and the process it names, if any, MUST be left running and untouched.** The removal
 //! has no log line of its own; the pass goes on as with no holder.
+#![cfg(windows)]
 
 mod common;
 

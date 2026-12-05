@@ -18,6 +18,7 @@
 //! A line is compared through `shape`, which writes a `guard started` line as `GUARD <time>` and a
 //! failed start's line as `GUARDFAIL <time> <why>` and leaves every other line as it is. A variable
 //! the guard is given is compared by name, and a mismatch is reported by the name alone.
+#![cfg(windows)]
 
 mod common;
 mod watch;

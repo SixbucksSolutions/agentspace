@@ -19,9 +19,11 @@ mod fake_driver;
 mod lab;
 
 use agentspace_driver_api::Placed;
+#[cfg(windows)]
+use common::not_unicode;
 use common::{
     MSG_NO_PROJECT, Run, case, check_usage_cases, failure_problems, msg_empty_value,
-    msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub, not_unicode,
+    msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub,
 };
 use fake_driver::{Call, Handle, reason};
 use lab::{
@@ -1330,6 +1332,7 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn an_argument_that_is_not_valid_unicode_or_holds_u_feff_is_refused_with_no_file_opened() {
     // lease-api.md, Plan: refused with invalid_value for `plan`, "the file could not be read", and

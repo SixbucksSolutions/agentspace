@@ -3,6 +3,7 @@
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. Every case runs the built
 //! binary in a throwaway home. **A usage error MUST write three lines to stderr, log nothing, and
 //! exit 2.** The first that fails of the checks 1 to 6 is the one reported.
+#![cfg(windows)]
 
 mod common;
 

@@ -673,7 +673,8 @@ at most one action and one line.
    1. **Read the host's record and decide whether it names a trusted holder**
       ([Trusting the record](#trusting-the-record)). A record that does not is removed, and its
       process, if any, is left alone; a record that could not be read is left as it is (item 1;
-      D134, R3).
+      D134, R3), and holds the host's turn ([A record that could not be
+      read](#a-record-that-could-not-be-read); D138, K2).
    2. **Act**, by the first row of the table below that applies, and log the turn's one line.
 9. **Release `board-holder.lock`.**
 
@@ -681,6 +682,7 @@ at most one action and one line.
 |---|---|---|---|
 | Trusted, and its lease is one of the host's ready leases under the recorded alias | Any | Keep it | `kept` |
 | Trusted, and its lease is not one of the host's ready leases, or its alias changed | Any | Stop it, and start nothing on this host this pass | `stopped`, or `failed` |
+| The record could not be read (D138, K2) | Any | Nothing: no start, no stop, no removal | None, or `idle` with no lease ready and no tracked holder; from the third pass in a row, `failed` ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | None trusted, in a keeper that tracks a holder on this host (card #0068, [Release grace](#release-grace)) | Any | Nothing | `lost`, naming the tracked holder |
 | None trusted | None ready | Nothing | `idle` |
 | None trusted, on a host in a keeper's hold-off | One or more ready | Nothing | None ([The keeper's wait](#the-keepers-wait)) |
@@ -857,7 +859,11 @@ all of these hold.** The rule is the same for every host's record:
      no holder. It names no process, so no process is opened or stopped.
    - **Not readable**: the file could not be read, by an I/O error other than not found, such as a
      sharing violation. **Such a record MUST NOT be removed** (R3), since it may be a valid record
-     held open for a moment: the turn goes on as with no holder, and the next pass reads it again.
+     held open for a moment, and the next pass reads it again. **It holds its host's turn** (D138,
+     K2, #0340): the turn MUST NOT start a holder or log `lost`
+     ([A record that could not be read](#a-record-that-could-not-be-read)). Until D138 the turn
+     went on as with no holder, so a pass could start a second holder beside the one the record
+     named, or log `lost` for a holder that still ran.
    - **A removal of a record that is not valid that fails MUST NOT be tried again in the pass, and
      MUST change neither the turn's line nor the pass's outcome or exit** (R4): the next pass tries
      again. It keeps the removal's "no log line of its own", below.
@@ -871,8 +877,8 @@ all of these hold.** The rule is the same for every host's record:
    the matcher in [The holder command](#the-holder-command).
 
 **A record that fails any of these is removed, and the process it names, if any, MUST be left
-running and untouched**, except a record that could not be read, which is left as it is (item 1,
-R3). The removal has no log line of its own. In a keeper that tracks a holder
+running and untouched**, except a record that could not be read, which is left as it is and holds
+its host's turn (item 1, R3; D138, K2). The removal has no log line of its own. In a keeper that tracks a holder
 on that host, the turn logs `lost` for the tracked holder and starts nothing (card #0068,
 [Release grace](#release-grace)). Otherwise, in a one-pass run or in a keeper that tracks none
 there, the turn goes on as with no holder, logs `idle` or starts one if one of the host's leases is
@@ -887,6 +893,39 @@ holds the ports.
   past the lease. While it holds the forwards, every start fails on `ExitOnForwardFailure`, and a
   keeper's backoff reaches `-BackoffMaxSeconds`. Nothing on this page finds it again
   ([Q13](#open-questions)).
+
+### A record that could not be read
+
+**D138, K2 (#0340).** A host's turn whose record is not readable (item 1 of [Trusting the record](#trusting-the-record)) holds the turn:
+- **It MUST NOT start a holder, stop one, remove the record or log `lost`**, whether or not a lease
+  of the host is ready and whether or not a keeper tracks a holder there. The record may name a
+  holder that runs, and a start beside it would be a second holder.
+- **On the first and second pass in a row that cannot read it, the turn logs no line of its own**:
+  none with a lease ready or a holder tracked, and `idle lease=- alias=- pid=- host=<host name>`,
+  as today, with neither. A host in a keeper's hold-off logs none, as for any turn.
+- **From the third pass in a row, each such pass logs one line in place of that one**, with the
+  grammar of an error of one host's turn ([A pass's line](#a-passs-line)):
+
+  ```
+  <time> failed lease=- alias=- pid=- host=<host name> reason=The holder record could not be read in <n> passes in a row: Windows error <code>.
+  ```
+
+  `<n>` is the passes in a row, 3 and up. `<code>` is the read's Windows error, the number alone,
+  never the system's localized text (32 for a sharing violation). It still starts nothing.
+- **The turn's exit code is 0**, the third pass's included: the condition is handled. A keeper's
+  turn that holds sets no hold-off, counts no fast failure, and keeps any holder it tracks there.
+- **The passes in a row are counted in the watching keeper's process alone**, per host, beside its
+  tracked holder, its count of fast failures and its hold-off ([Watching](#watching)). Nothing
+  persists them, and a new keeper starts every count at 0.
+  - **A pass counts for a host** when the host takes a turn in it and the turn cannot read the
+    record.
+  - **The count MUST go to 0** at a turn that reads the record (missing, not valid or valid), and
+    at every pass that works out its hosts (step 7 of [The order of a pass](#the-order-of-a-pass))
+    and takes no turn on that host: a pass that takes turns but none on that host, and a pass that
+    finds no hosts at all (D138, K2, as the architect amended it on 2026-12-03).
+  - **A pass that stops before it has worked out its hosts** (`skipped`, or failed before or in
+    step 7 of [The order of a pass](#the-order-of-a-pass)) MUST NOT count or reset.
+  - **A one-pass run counts its one pass as the first**, so it never logs the `failed` line.
 
 ### The holder command
 
@@ -1219,7 +1258,8 @@ order; the first that fails is reported.
      the bound, with the last try's error, or `Win32_Process.Create returned <code>.` A build that
      creates its launcher by another means names that means in place of `Win32_Process.Create`.
 6. **The pass reads the result.** An error in it fails the start with that error as the reason.
-7. **The pass checks, once and with no wait, that the holder is still running** and is the one the
+7. **The pass checks, once and with no wait (but for K1's bounded second read, below), that the
+   holder is still running** and is the one the
    result names, by PID, creation time and command line
    ([Trusting the record](#trusting-the-record)). A holder that is not fails the start with `The
    holder exited at once; see board-holder-ssh.<host name>.log.`, naming the host's own log. A holder that exits a moment after this check
@@ -1231,6 +1271,26 @@ order; the first that fails is reported.
    fails with `The holder started, but could not be opened to check it, so it may be running
    unrecorded.`, and the pass leaves it alone. "Exited at once" is for a holder gone, or a running
    process that is not the one the result names.
+   - **The check is three reads of one open handle, in order**: the exit state, the creation time
+     and the command line. They are not one atomic read, so a holder that exits at once can be
+     running at the first and gone by a later one (#0269, found in #0268's investigation).
+   - **K1 (D138): when the exit state says running and a later read of the creation time or the
+     command line fails, the pass MUST read the exit state once more, on the same handle**, never
+     by opening the PID again. **That read MUST wait up to 1 second for the exit, and no longer**
+     (D138, K1, as the architect ruled on 2026-12-03 for v1.2-T01): an exiting process's command
+     line is torn down before its process object is signaled, so a read with no wait, right after
+     the failed one, still found an exiting stand-in running in 3 of 8 runs of the real-stub spec.
+     **The wait MUST be made only on this path**, when a read after the first exit-state read
+     failed: a start whose reads all succeed MUST NOT wait. A wait that reaches its bound reads as
+     still running. Exited, the start fails as a holder that exited at once, with the
+     same `The holder exited at once; see board-holder-ssh.<host name>.log.` as a holder found
+     exited at the first read. Still running, the start fails as above: `... so it runs
+     unrecorded.` for the command line, and `... so it may be running unrecorded.` for the
+     creation time, which reads as a holder that could not be opened. A wait that fails reads as
+     running, at either read. The second read's second counts inside the start's bounds, which it
+     does not change ([Timings of a start](#timings-of-a-start)).
+   - **A creation time read whole that is not the result's is "exited at once"** with no second
+     read, as before: K1 changes only a read that fails.
    - **The rest of E0.06-T02-S04's rulings:** a request that cannot be written in step 1 fails
      with `The holder could not be started: The launch request could not be written: <error>`;
      the launcher exits 0 when it answered or rightly started nothing, 1 when it could not write
@@ -1611,8 +1671,9 @@ prints it"):
 `board-holder-keeper.lock` ([Locks](#locks)), then loops.
 
 **It keeps a state for each host, and one host's state never changes another's**: the holder it
-tracks there, if any, and whether that holder is proven; the host's count of fast failures; and
-the host's hold-off, if one is running. Every rule in this section about "the holder", "the count"
+tracks there, if any, and whether that holder is proven; the host's count of fast failures; its
+count of passes in a row that could not read its record (D138, K2); and the host's hold-off, if
+one is running. Every rule in this section about "the holder", "the count"
 or a grace or backoff is about one host's, and applies to each host on its own (D50; the card's
 "backoff and release grace per host"). **With one host, there is one host's state, and the
 loop is v0.06's step for step**: every look, pass, line and wait is the same, but for the `host=`
@@ -1667,6 +1728,7 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
 | `lost` the holder the keeper tracks there (card #0068) | No holder is tracked. If it was never proven, that is a fast failure and the host's count goes up by one ([Release grace](#release-grace)) |
 | Decided to start, and failed (any `failed` line from [Starting a holder](#starting-a-holder)) | No holder is tracked; the host's count of fast failures goes up by one |
 | Stopped a holder, or tried to (`stopped`, or a `failed` stop) | No holder is tracked; the host's count goes to 0 |
+| Could not read the host's record (D138, K2) | The host's count of passes in a row that could not read it goes up by one; nothing else changes ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | Anything else (`idle`, no line on a host in hold-off, a turn that failed before deciding) | Nothing changes |
 
    A pass that logged `skipped`, or failed before any host's turn, changes no host's state.
@@ -1877,7 +1939,9 @@ ExitOnForwardFailure=yes <alias>`, is one of them, so the release ends it, and t
 - **When the keeper tracks a holder on a host and its pass finds no trusted holder there** (the
   tracked one's process gone or no longer the same process, the host's record missing, or the
   record naming a process that is not trusted), **the pass MUST NOT start a holder on that host,
-  and logs `lost`** for the tracked holder. A record that names another holder that is trusted is
+  and logs `lost`** for the tracked holder. A record that could not be read is not this row: it
+  holds the turn, with no `lost` ([A record that could not be read](#a-record-that-could-not-be-read);
+  D138, K2). A record that names another holder that is trusted is
   kept or stopped instead ([The order of a pass](#the-order-of-a-pass)). The keeper then stops
   tracking it, counts a fast failure on that host if it was never proven, and sets the host's
   hold-off after that pass: the release grace, or the longer backoff if the holder was unproven,
@@ -2734,6 +2798,7 @@ and so MUST a holder left running because its record could not be written.
 | `board-holder.lock` is held | `locked` |
 | A start | `The holder could not be started: <reason>`, where `<reason>` is from [Before the start](#before-the-start) or [The handshake](#the-handshake) |
 | A record that cannot be written | The two texts at the end of [The handshake](#the-handshake) |
+| A record that could not be read, from the third pass in a row (D138, K2) | `The holder record could not be read in <n> passes in a row: Windows error <code>.` ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | A stop | The texts in [Stopping a holder](#stopping-a-holder) |
 | A keeper's look | `The look at the holder stopped on an error: <error>` |
 | A keeper's pass, escaping the pass's own handling | `The pass stopped on an error: <error>` |

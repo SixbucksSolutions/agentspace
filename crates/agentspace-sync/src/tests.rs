@@ -72,6 +72,7 @@ fn hold_swimcoach(home: &Path) {
 }
 
 /// The alias every ssh and scp of swimcoach's host goes through (D47, D128).
+#[cfg(windows)]
 const ALIAS: &str = "agentspace-host.swimcoach";
 
 /// A made-up instance ID, outside the identifier scan's pattern.
@@ -462,6 +463,7 @@ impl World {
 
     /// The command's own folder under the operator's, `operator\<hex>\`: the one folder of a
     /// 32-hex-digit name that a run left (the seams here never remove it).
+    #[cfg(windows)]
     fn operator(&self) -> PathBuf {
         let root = self.operator_root();
         let mut found: Vec<PathBuf> = std::fs::read_dir(&root)
@@ -492,6 +494,7 @@ impl World {
     /// The retired instance-ID cache's path. Only the v0.06 deploy tests below still name it, and
     /// they are the deploy implementer's to move to the registry (`box_instance_id`,
     /// `seed_registry`).
+    #[cfg(windows)]
     fn cache(&self) -> PathBuf {
         std::path::absolute(self.home())
             .unwrap()
@@ -530,6 +533,7 @@ impl World {
 
     /// The nine calls of operator.md's table, as [`FakeRemote`] records them, each remote command
     /// the seam's `linux/arm64` row (E0.12-T03-S03 part 2 deleted this crate's copies; pin P1).
+    #[cfg(windows)]
     fn table(&self) -> Vec<String> {
         let home = std::path::absolute(self.home()).unwrap();
         let op = self.operator();
@@ -564,12 +568,14 @@ impl World {
 }
 
 /// The seam's `linux/arm64` sync row, whose remote commands `sync` sends to the host.
+#[cfg(windows)]
 fn linux_rows() -> agentspace_operator_api::SyncPlan {
     use agentspace_operator_api::HostPlatform;
     agentspace_platforms::LINUX_ARM64.sync_plan().unwrap()
 }
 
 /// The seam's `linux/arm64` patch question, which `sync`'s patch wait sends to the host.
+#[cfg(windows)]
 fn linux_question() -> String {
     use agentspace_operator_api::HostPlatform;
     agentspace_platforms::LINUX_ARM64
@@ -577,20 +583,31 @@ fn linux_question() -> String {
         .unwrap()
 }
 
+#[cfg(windows)]
 const READY: &str = "progress: Ready: i-1234567890abcdef0";
+#[cfg(windows)]
 const COPY_SYSTEM: &str = "progress: Copying box/system to the instance...";
+#[cfg(windows)]
 const COPY_CA: &str = "progress: Copying the agentspace SSH CA's public key (SHA256:fakefingerprint) to the instance...";
+#[cfg(windows)]
 const COPY_CLAUDE: &str = "progress: Copying ~/.claude/CLAUDE.md to the instance...";
+#[cfg(windows)]
 const BUILDING: &str = "progress: Building the localswim CLI for linux/arm64...";
+#[cfg(windows)]
 const COPY_CLI: &str = "progress: Copying the localswim CLI to the instance...";
+#[cfg(windows)]
 const SKIP: &str =
     "progress: Skipping the localswim CLI: Go or C:\\Projects\\localswim is missing on the laptop.";
 const CHECKING: &str =
     "progress: Checking that i-1234567890abcdef0 has finished this boot's patch run...";
+#[cfg(windows)]
 const PATCHED: &str = "progress: Patched: i-1234567890abcdef0";
+#[cfg(windows)]
 const PATCH_FAILED: &str = "warning: agentspace: The patch run on i-1234567890abcdef0 failed; sync goes on without it. Check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch";
+#[cfg(windows)]
 const PATCHING: &str = "progress: Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...";
 /// The patch wait's three calls, as [`FakeAws`] records them, for one check.
+#[cfg(windows)]
 const PATCH_CHECK: [&str; 3] = [
     "ssm describe-instance-information [json] --filters | Key=InstanceIds,Values=i-1234567890abcdef0",
     "ssm send-command [json] --instance-ids | i-1234567890abcdef0 | --document-name | AWS-RunShellScript | --comment | agentspace sync: patch check | --parameters | commands=",
@@ -598,6 +615,7 @@ const PATCH_CHECK: [&str; 3] = [
 ];
 
 /// The patch wait's calls among `calls`, with the question's text cut from `send-command`'s line.
+#[cfg(windows)]
 fn patch_calls(calls: &[String]) -> Vec<String> {
     calls
         .iter()
@@ -612,6 +630,7 @@ fn patch_calls(calls: &[String]) -> Vec<String> {
         .collect()
 }
 
+#[cfg(windows)]
 #[test]
 fn sync_makes_all_nine_calls_in_order_with_each_steps_message() {
     let w = World::new("sync-all").with_claude_md();
@@ -661,6 +680,7 @@ fn sync_makes_all_nine_calls_in_order_with_each_steps_message() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn sync_without_claude_md_or_go_makes_the_four_calls_and_the_push() {
     let mut w = World::new("sync-min");
@@ -679,6 +699,7 @@ fn sync_without_claude_md_or_go_makes_the_four_calls_and_the_push() {
     assert_eq!(w.pushed.borrow().len(), 1);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_missing_localswim_checkout_skips_the_build() {
     let w = World::new("sync-no-checkout");
@@ -694,6 +715,7 @@ fn a_missing_localswim_checkout_skips_the_build() {
     assert_eq!(w.pushed.borrow().len(), 1);
 }
 
+#[cfg(windows)]
 #[test]
 fn each_checked_steps_failure_ends_sync_with_its_message_and_nothing_after() {
     // (call that fails, its message); call 5, CLAUDE.md's folder, is not checked.
@@ -728,6 +750,7 @@ fn each_checked_steps_failure_ends_sync_with_its_message_and_nothing_after() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn the_claude_folder_steps_exit_code_is_not_checked() {
     let w = World::new("sync-folder").with_claude_md();
@@ -740,6 +763,7 @@ fn the_claude_folder_steps_exit_code_is_not_checked() {
     assert_eq!(remote.lines(), w.table());
 }
 
+#[cfg(windows)]
 #[test]
 fn a_program_that_cannot_be_started_fails_with_its_own_message() {
     let w = World::new("sync-cannot-start");
@@ -780,6 +804,7 @@ fn a_failed_ca_check_touches_nothing() {
     assert_eq!(std::fs::read(w.registry()).unwrap(), before);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_failed_start_and_wait_reaches_no_host() {
     let w = World::new("sync-wait");
@@ -792,6 +817,7 @@ fn a_failed_start_and_wait_reaches_no_host() {
     assert!(w.pushed.borrow().is_empty());
 }
 
+#[cfg(windows)]
 #[test]
 fn the_patch_wait_runs_after_the_install_and_before_row_5() {
     // #0034's sign-in failure at `ssm send-command` fails sync at once: rows 1 to 4 have run, and
@@ -823,6 +849,7 @@ fn no_patch_wait_follows_an_install_that_failed() {
     assert!(!say.lines().contains(&CHECKING.to_string()));
 }
 
+#[cfg(windows)]
 #[test]
 fn a_failed_patch_run_warns_once_and_sync_goes_on() {
     let w = World::new("sync-patch-failed").with_claude_md();
@@ -852,6 +879,7 @@ fn a_failed_patch_run_warns_once_and_sync_goes_on() {
     assert_eq!(patch_calls(&aws.calls.borrow()), PATCH_CHECK.to_vec());
 }
 
+#[cfg(windows)]
 #[test]
 fn a_later_rows_failure_after_a_failed_patch_run_fails_sync_with_its_message() {
     let w = World::new("sync-patch-failed-later").with_claude_md();
@@ -869,6 +897,7 @@ fn a_later_rows_failure_after_a_failed_patch_run_fails_sync_with_its_message() {
     assert!(say.lines().contains(&PATCH_FAILED.to_string()));
 }
 
+#[cfg(windows)]
 #[test]
 fn a_patch_run_that_never_finishes_fails_sync_at_thirty_minutes_before_row_5() {
     let w = World::new("sync-patch-deadline").with_claude_md();
@@ -896,6 +925,7 @@ fn a_patch_run_that_never_finishes_fails_sync_at_thirty_minutes_before_row_5() {
     assert_eq!(patch_calls(&aws.calls.borrow()).len(), 361 * 3);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_failed_send_command_is_a_check_that_was_not_ready() {
     // The fake answers every `send-command` the same way, so the wait goes on to its deadline,
@@ -925,6 +955,7 @@ fn a_failed_send_command_is_a_check_that_was_not_ready() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn a_failed_build_fails_before_its_copy() {
     let mut w = World::new("sync-build");
@@ -943,6 +974,7 @@ fn a_failed_build_fails_before_its_copy() {
     assert_eq!(say.lines().last().unwrap(), BUILDING);
 }
 
+#[cfg(windows)]
 #[test]
 fn an_operator_folder_that_cannot_be_written_fails_with_fa16_before_the_copy() {
     let w = World::new("sync-fa16");
@@ -961,6 +993,7 @@ fn an_operator_folder_that_cannot_be_written_fails_with_fa16_before_the_copy() {
     assert_eq!(remote.lines(), w.table()[..1].to_vec());
 }
 
+#[cfg(windows)]
 #[test]
 fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     let w = World::new("deploy").with_deploy_files();
@@ -1061,6 +1094,7 @@ fn a_stack_with_no_instance_id_output_leaves_no_cache() {
     assert_eq!(w.box_instance_id(), None);
 }
 
+#[cfg(windows)]
 #[test]
 fn deploy_fails_when_its_sync_fails() {
     let w = World::new("deploy-sync").with_deploy_files();
@@ -1077,6 +1111,7 @@ fn deploy_fails_when_its_sync_fails() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn deploys_messages_go_through_say_so_quiet_quiets_its_sync_too() {
     // Every line deploy and its sync print is a progress line through the one Say, which -Quiet
@@ -1485,6 +1520,7 @@ fn a_registry_that_is_not_valid_fails_sync_before_any_program_starts() {
     assert!(aws.calls.borrow().is_empty() && remote.lines().is_empty());
 }
 
+#[cfg(windows)]
 #[test]
 fn sync_all_syncs_ready_hosts_and_skips_the_others_with_their_line() {
     let w = World::new("sync-all-hosts");
@@ -1539,6 +1575,7 @@ fn sync_all_goes_on_past_a_failed_host_and_counts_the_failures() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn sync_all_does_not_count_a_failed_patch_run_as_a_failed_host() {
     let w = World::new("sync-all-patch-failed");
@@ -1557,6 +1594,7 @@ fn sync_all_does_not_count_a_failed_patch_run_as_a_failed_host() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn the_sign_in_message_at_the_patch_waits_send_ends_sync_all_at_once() {
     let w = World::new("sync-all-wait-sign-in");
@@ -1576,6 +1614,7 @@ fn the_sign_in_message_at_the_patch_waits_send_ends_sync_all_at_once() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn the_sign_in_message_ends_sync_all_at_once() {
     let w = World::new("sync-all-sign-in");
@@ -2307,6 +2346,7 @@ mod host_deploy_and_provision {
 
     /// Step 6's patch wait running out: the run logs `sync failed` with the deadline's message as
     /// its reason, leaves a `ready` host `ready`, prints no sign-in line, and runs no bootstrap.
+    #[cfg(windows)]
     #[test]
     fn a_patch_wait_that_runs_out_fails_step_6_with_its_message() {
         let w = World::new("prov-deadline").with_deploy_files();
@@ -2456,6 +2496,7 @@ mod host_deploy_and_provision {
         }
 
         /// A remote that notes whether the host's `provision.lock` was held at each call.
+        #[cfg(windows)]
         struct HeldRemote {
             inner: FakeRemote,
             home: PathBuf,
@@ -2464,6 +2505,7 @@ mod host_deploy_and_provision {
             held: Cell<usize>,
         }
 
+        #[cfg(windows)]
         impl Remote for HeldRemote {
             fn ssh(&self, o: &[&str], c: Option<&str>) -> Result<i32, Failure> {
                 self.note();
@@ -2475,6 +2517,7 @@ mod host_deploy_and_provision {
             }
         }
 
+        #[cfg(windows)]
         impl HeldRemote {
             fn note(&self) {
                 self.calls.set(self.calls.get() + 1);
@@ -2646,6 +2689,7 @@ mod host_deploy_and_provision {
             assert_eq!(record(&w, PROJECT).instance_type, None);
         }
 
+        #[cfg(windows)]
         #[test]
         fn a_record_holds_no_type_when_the_stack_changes_and_a_plain_deploy_keeps_it() {
             // With -InstanceType: swimcoach's record, with no type, is on disk when the stack
@@ -2949,6 +2993,7 @@ mod host_deploy_and_provision {
             assert!(aws.calls().is_empty());
         }
 
+        #[cfg(windows)]
         #[test]
         fn a_deploy_holds_its_lock_through_every_call_and_its_sync_and_frees_it_at_the_end() {
             let w = World::new("sized-lock-life").with_deploy_files();

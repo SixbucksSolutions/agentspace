@@ -242,7 +242,9 @@ fn handshake(
         } => (pid, process_started_at),
     };
 
-    // Step 7: once, with no wait, by PID, creation time and command line. A process that is gone,
+    // Step 7: by PID, creation time and command line, with no wait, but for K1's second read of
+    // the exit state, made on the same handle and waiting up to 1 second, only when a read after
+    // the first exit-state read failed (D138, K1; process.rs, `look`). A process that is gone,
     // or a running one that is not the holder the result names (created at another time, or a
     // command line the matcher refuses), is "exited at once". A process that cannot be opened may
     // well be running, and a holder still running by PID and creation time whose command line

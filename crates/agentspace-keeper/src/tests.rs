@@ -955,9 +955,10 @@ fn a_record_read_whole_and_not_valid_is_removed_and_the_turn_goes_on_as_with_no_
 }
 
 /// D134, R3: a record that could not be read is never removed, since it may be a valid record held
-/// open for a moment. The turn goes on as with no holder, as for a missing one, and the next pass
-/// reads it again and finds the holder it names.
-// Plant: r3-unreadable-removed
+/// open for a moment, and the next pass reads it again and finds the holder it names. D138, K2: it
+/// holds its host's turn, so with no lease ready the turn logs `idle`, and with one ready it starts
+/// nothing and logs no line.
+// Plant: r3-unreadable-removed, k2-start-allowed
 #[test]
 fn a_record_that_could_not_be_read_is_never_removed_and_the_next_pass_reads_it_again() {
     // None ready: idle, nothing removed, queried or stopped.
@@ -994,7 +995,7 @@ fn a_record_that_could_not_be_read_is_never_removed_and_the_next_pass_reads_it_a
     let r = pass(&w, &p);
     assert_eq!(r.action, Action::Kept(holder(10, ID_A, ALIAS_A)));
 
-    // One ready: a holder is started as for a missing record, and nothing is removed.
+    // One ready: nothing is started, removed or logged (K2), and the run exits 0.
     let (w, p) = (World::new(), Place::new());
     write_leases(
         &p.state,
@@ -1003,8 +1004,34 @@ fn a_record_that_could_not_be_read_is_never_removed_and_the_next_pass_reads_it_a
     *w.read_as.borrow_mut() = Some(RecordRead::Unreadable("in use".into()));
     let r = pass(&w, &p);
     assert_eq!(
-        (r.action, r.exit_code, count(&w, "remove record")),
-        (Action::Started(holder(4242, ID_A, ALIAS_A)), 0, 0)
+        (
+            r.action,
+            r.exit_code,
+            p.log(),
+            count(&w, "remove record"),
+            count_prefix(&w, "start "),
+        ),
+        (Action::Idle, 0, String::new(), 0, 0)
+    );
+
+    // A keeper that tracks a holder there: no `lost` line, nothing started or stopped (K2).
+    let (w, p) = (World::new(), Place::new());
+    write_leases(
+        &p.state,
+        &[lease(ID_A, "ready", Some("2026-11-18T06:00:00Z"), ALIAS_A)],
+    );
+    *w.read_as.borrow_mut() = Some(RecordRead::Unreadable("in use".into()));
+    let tracked = holder(10, ID_A, ALIAS_A);
+    let r = pass_with(&w, &p, Some(NOW), Some(&tracked));
+    assert_eq!(
+        (
+            r.action,
+            r.exit_code,
+            p.log(),
+            count_prefix(&w, "start "),
+            count_prefix(&w, "stop "),
+        ),
+        (Action::Idle, 0, String::new(), 0, 0)
     );
 }
 

@@ -123,6 +123,7 @@ fn a_failure_never_shows_a_runtimes_error_record() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn every_message_starts_with_agentspace_and_a_capital_after_it() {
     // Messages: a failure starts `agentspace: ` then the text the page gives, which starts with a

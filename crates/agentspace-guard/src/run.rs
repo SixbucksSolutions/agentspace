@@ -819,6 +819,7 @@ mod flow_tests {
         )));
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_unexplained_host_before_its_stop_time_is_logged_told_and_sent_its_horizon() {
         let w = World::new();

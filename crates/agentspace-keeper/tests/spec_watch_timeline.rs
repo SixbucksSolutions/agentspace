@@ -5,6 +5,7 @@
 //! 30 seconds for the interval and the first backoff, 300 for the longest backoff, 95 for the
 //! release grace and 60 for the proof of a holder. Each test fixes its own times: the first pass is
 //! at `at(0)`, and every sleep moves the fake clock on.
+#![cfg(windows)]
 
 mod common;
 mod watch;

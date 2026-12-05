@@ -297,11 +297,11 @@ fn deploy_with_an_instance_type_passes_it_to_the_hosts_existing_stack_and_then_s
             vec![
                 "deploy",
                 "-InstanceType",
-                "m7i.metal-24xl",
+                "m9g.metal-24xl",
                 "-Host",
                 "Agentspace",
             ],
-            "m7i.metal-24xl",
+            "m9g.metal-24xl",
         ),
     ] {
         let rig = two_hosts();

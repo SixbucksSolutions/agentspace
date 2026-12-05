@@ -103,6 +103,20 @@ pub fn not_an_instance_type(arg: &str) -> String {
         "agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '{arg}'."
     )
 }
+/// The family message (operator.md, Command line; D138, O2) for the platform the command runs
+/// on, its list written out as the page writes it, not derived, so a change to the size map's
+/// families shows here: `c9g, m9g or r9g` on `linux/arm64`, `c8a, m8a or r8a` on the amd64
+/// platforms.
+pub fn not_a_latest_family(platform: &str, arg: &str) -> String {
+    let families = if platform == "linux/arm64" {
+        "c9g, m9g or r9g"
+    } else {
+        "c8a, m8a or r8a"
+    };
+    format!(
+        "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} ({families}; never T class), not '{arg}'."
+    )
+}
 pub fn no_host(project: &str) -> String {
     format!("agentspace: Project '{project}' has no host; provision -Host {project} makes one.")
 }

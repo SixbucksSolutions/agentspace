@@ -6469,6 +6469,23 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
   - **K2 (#0340):** a holder record that could not be read holds its host's turn: no start, no
     `lost` line, and the next pass reads it again. From the third pass in a row that cannot read
     it, each pass writes one `failed step=record host=<p>` line, and still starts nothing.
+    **Ruled on the implementer's pin note (architect, 2026-12-03, for #0347):** K1 adds no line
+    text: the start's `failed` line keeps today's three reasons (exited at once, command line
+    unread, could not be opened), the exit state read once more on the same handle and never by
+    PID. **That read waits up to 1 second** (architect, the same day, on the implementer's
+    measurement): on real Windows an exiting process's command line is gone before its process
+    object is signaled, so a read that did not wait still said running, in 2 of 5 and 3 of 8 gated
+    runs; waiting, 20 of 20 passed. The wait is only on the path where a read after the first
+    failed, and a timeout reads as still running. K2's line is the pass's own `failed` form, not `step=record`, which is `idle.log`'s and the
+    guard's vocabulary: `<time> failed lease=- alias=- pid=- host=<host> reason=The holder record
+    could not be read in <n> passes in a row: Windows error <code>.`, from the third pass in a row,
+    the code a number alone. Passes 1 and 2 write no line of their own. The count is in the watching
+    keeper's memory, per host: a turn that reads the record resets it, as does a pass whose turns
+    leave out that host; a one-pass run never reaches 3.
+    **Amended on the review of #0347 (architect, 2026-12-03, 8:29pm Eastern):** the count resets on
+    every pass that reaches step 7 and does not fail to read that host's record, a pass with no
+    hosts at all included; a pass that stops before step 7 neither counts nor resets. As first
+    built, a pass reaching step 7 with no turns did neither.
   - **O1 (#0342):** `up` tries its host's `provision.lock` without waiting before it starts a
     stopped host. Held, it starts nothing, prints
     `agentspace: A provisioning run or resize for '<project>' is under way; the host was not started.`
@@ -6477,15 +6494,29 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     `agentspace-ssh-proxy`'s own `up` (lib.rs), not `operator up`'s; both call the shared
     start-and-wait step. The lock is tried in both `up`s, never in the shared step, since a
     provisioning run's own start runs there under the lock it holds. #0348's cases run both.
+    **Recorded at #0348's merge (architect, 2026-12-03, 9:23pm Eastern), on its reviewer's
+    caveat:** the try comes before the host's state is read, so a lock that cannot be tried (a
+    folder at its path) fails `up` on a running host too, where `up` succeeded before. That is
+    accepted as built: a lock that cannot be tried MUST NOT be read as free, and operator.md,
+    `up`, step 1a, says so. "A running host is unchanged" above holds for a lock that is held or
+    free.
   - **O2 (#0314):** `-InstanceType` refuses a type whose family (the part before the dot) is not
     one of the latest-generation C, M or R families the lease's size map uses (`c9g`, `m9g`,
     `r9g` on `linux/arm64`; `c8a`, `m8a`, `r8a` on `amd64`), T class among them, with a usage
     error that names the rule, before any AWS call. Its tests' `t3.micro` becomes a refused value.
+    **Ruled for #0348 (architect, 2026-12-03):** the families are per platform, `-Platform`
+    deciding (`linux/arm64`: `c9g`, `m9g`, `r9g`; `linux/amd64` and `windows/amd64`: `c8a`, `m8a`,
+    `r8a`), and the message names that platform's. The check comes after the "applies to deploy
+    alone" refusal, so a flag on the wrong command is reported as that whatever its value.
   - **S1 (#0325):** each warning the resync's `sync` gives reaches `provision.log` as a line of its
     own, `resync warning <message>`, masked as the log's other lines are, before `resync done`.
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
     files a list in its crate names. Any other file under its folder is not embedded and gives one
     `cargo:warning` naming it; a listed file that is missing fails the build.
+    **Ruled for #0349 (architect, 2026-12-03):** `agentspace-windows` leaves out its tracked
+    `box/windows/tests` folder with no warning only because its list names that exclusion, and the
+    sync crate's tests compare against the embedded set, the list, not a walk of every file, so the
+    build and the tests agree on what ships.
   - **B2 (#0344):** the Linux idle check takes a value that is not all digits, for any of its three
     settings, as missing, so it falls back to the script's own default (480, 6 and 15), as the
     Windows check does.
@@ -6493,7 +6524,7 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     it to Terry, and MUST NOT be retried otherwise (architect.md, Running a turn, step 12).
   - **C2 (#0345):** the case counts the passes the keeper's own log records, not a time window.
 - **#0330, the resident lease, approved (Q25):**
-  - **R1:** `agentspace lease create --resident` makes a resident lease. It takes size `xs` (D131);
+  - **R1 (amended by D139, E2: a resident lease takes `xs` or `m`):** `agentspace lease create --resident` makes a resident lease. It takes size `xs` (D131);
     `--resident` with another `--size`, or with `--plan`, is a usage error, exit 2. Its TTL defaults
     to 24 hours, the maximum (D24), and `--ttl` applies within the range.
   - **R2:** the lease's record and its document carry `"resident": true` for a resident lease and
@@ -6519,6 +6550,125 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     NOT wait out 8 hours of Terry's silence: S04's pin note proposes how it is run with a shorter
     threshold, and the architect rules on it before the install. Anything that changes his logon
     task needs his yes first. It replaces #0330's "2-hour gap", which predates D137.
+- **T01's close (Terry, 2:15am Eastern, 2026-12-04: "Close, carry S01"):** T01 reached its 10:00pm
+  cap with S02, S03 and S04 merged (#228, #227, #226). S01 (#0346, PR #225 at 49cf569) failed its
+  J2 loaded run 4 of 5; a 20-iteration reproduction showed two tests' wall-clock preconditions
+  failing under load (`ready.txt` and `root-done.txt` not reached inside the runner's 10 s bound),
+  never the kill (docs/runs/v1.2-t01.md). **S01 is carried into T02** as its first story, its PR
+  left open: the fix is in the tests, whose preconditions MUST be met under the two-heavy-lane
+  load with a margin, waiting on the markers as J2 says, and its 5 of 5 loaded run is redone at
+  the new head. T02-S04 (#0353), which #0346 blocks, waits on it within T02. T02's layout is
+  re-planned at its start (D29), and starts only on Terry's word.
+
+### D139. EC2-first development: the host sized for the session, a Linux-clean workspace, a Linux gate and a laptop runner
+
+**Decided, Terry, 2026-12-04:** "Set up first" (8:47pm Eastern), then his choices of the
+architect's two recommendations (8:52pm): "m all session" and "Laptop runner". He asked for as much
+development as possible on `linux/arm64` EC2, with the Windows laptop used only for
+Windows-specific work. RFC 2119 keywords; the capitals are load-bearing.
+
+**What was measured first, on agentspace's host from an archive of `main` at ab57aa7:**
+- **4,469 of the 4,527 crate tests that build on Linux pass** (corrected the same day by #0357's
+  dev lead and checked by the architect: the log printed `lease_plan`'s run a second time inside
+  the cli's isolation guard's failure, and the first count, 4,510 of 4,569 with 59 failing, took
+  it twice). The 58 that fail all assume
+  Windows: 42 make a key or CA kept from other users, which is built for Windows alone; 8 start
+  Windows PowerShell; 7 test the keeper's scheduled task; the rest expect Windows path or time
+  forms. None is a product defect on the laptop.
+- **Two pieces do not build on Linux:** the keeper's 20 integration test programs, whose shared
+  helper (`tests/common/guard.rs`) links `kernel32` unconditionally, and the operator's
+  `src/retire/tests.rs`, which uses `std::os::windows`.
+- **The conformance suite tests the Windows programs**, and `scripts\heavy-gate.ps1` uses
+  Windows mutexes, so both stay the laptop's.
+- **One debug build of the workspace's tests took 9.3 GB** and filled the then 20 GiB root
+  filesystem; with debug information off it took 3.3 GB. The host was grown to 50 GiB on Terry's
+  word (AGENTS.md, Growing the box's disk). `/tmp` on the host is a 1.9 GB tmpfs.
+
+**The rules:**
+- **E1, where work runs:** a turn runs on agentspace's EC2 host (D134). A story that changes a
+  program the laptop runs (the operator, the lease CLI, the keeper, `agentspace-ssh-proxy`) or the
+  conformance suite is built and tested on the host, and gets **a Windows check on the laptop at
+  its pull request's head before the merge** (E4). Only a story whose work cannot be done or
+  tested on Linux at all (a change to Windows-only code with no Linux-testable part, or the
+  conformance suite itself) MAY be laid out on the laptop, and its card MUST name why.
+- **E2, the host's size for a work session:** the keeper makes the architect's lease at `m`, not
+  `xs`, when Terry's work session starts, so a turn's plan lease of `m` or smaller is placed on
+  the same host with no resize (lease-api.md: a host is refused only when it is smaller than the
+  size asked). **D138's R1 is amended: a resident lease takes `xs` or `m`**, and `--resident`
+  with any other size, or with `--plan`, is a usage error, exit 2; #0352 builds it so. A plan
+  sized `l` or `xl` resizes the host, which restarts it and ends the architect's session, so such a
+  turn MUST be brought to Terry before its lease is asked. Between sessions the backstop releases
+  the lease as today (D122, D137).
+- **E3, a Linux-clean workspace:** `cargo test --workspace` MUST build and pass on
+  `linux/arm64`. Every test that needs Windows is gated `#[cfg(windows)]` (or its module is), and
+  none is deleted; the Windows counts MUST be unchanged on the laptop. The keeper's integration
+  tests, which drive a Windows program, are gated whole.
+- **E4, the laptop runner:** for a story under E1's Windows check, the keeper starts a laptop
+  session, `Agentspace Inception <release> <turn> Windows runner (laptop)`, once the story's PR is
+  open. From a `git archive` of the PR's head it runs, through `scripts\heavy-gate.ps1`, the
+  touched crates' tests (the Windows-only ones included), the conformance lanes the story names,
+  and any loaded run the story's rules ask, then posts the counts as a PR comment. It writes no
+  code and pushes nothing; a failure goes back to the dev lead. The architect merges only after
+  the comment.
+- **E5, the Linux gate:** `scripts/heavy-gate.sh` is the host's heavy-run gate, three slots as on
+  the laptop, held with `flock`, writing `<Out>/<Name>.exit` with the exit code and times as the
+  PowerShell one does. Each run builds in a folder of its own on the root filesystem, never under
+  `/tmp`, from its own `git archive` extraction (D138's finding on shared targets), with
+  `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` unless the story needs debug
+  information.
+- **E6, the layout:** the setup is v1.2's T02, ahead of the laid-out turn, which becomes T03 with
+  #0346's carry first in it (D138, T01's close). T02 runs on agentspace's EC2 host under an `m`
+  plan lease, after the architect's lease is moved to `m` (E2), which restarts the host once:
+  - **E1.2-T02-S01: the workspace's tests clean on Linux (E3).** Built on the host; its Windows
+    check (E4) shows every crate's Windows counts unchanged.
+  - **E1.2-T02-S02: the Linux heavy gate (E5)**, with tests of its own (three slots, a fourth run
+    waits, a dead holder's slot is free, the `.exit` file's form). Linux alone.
+  - The architect updates architect.md, the dev lead's brief and the keeper's handoff for E1, E2
+    and E4 beside the turn.
+  - **T03 is the turn laid out as T02 in D138**, its stories renamed `E1.2-T03-S01` to `-S04`,
+    with #0346's carry first; it is re-planned under E1 at its start, and starts only on Terry's
+    word.
+
+### D140. v1.2's last stories as two turns at once: T03 on the laptop, T04 on EC2
+
+**Decided, Terry, 2026-12-05:** "Let's restart all work" (10:02am Eastern), then his choice of the
+architect's recommendation, "Parallel" (10:03am), between running the laptop-only and EC2 halves
+side by side or one after the other. RFC 2119 keywords; the capitals are load-bearing.
+
+**Why:** D139's T03 was re-planned under E1 at its start, as D139 said. Two of its stories have no
+part Linux can build or test, and the rest are Linux-testable, so the turn splits by where it runs.
+
+**The rules:**
+- **P1, T03 on the laptop:** 3 hours, no lease, its dev lead `Agentspace Inception v1.2 T03 dev
+  lead (laptop)`, started by the keeper. Its stories:
+  - #0346 (E1.2-T01-S01, carried; PR #225 at 49cf569): the Windows job objects (J1), the tree test
+    (J2) and the linked `.claude` (L1). Its fix is known: the two tests whose wall-clock
+    preconditions failed under load (v1.2-T01's run record, S01) wait on markers the tree writes,
+    with a bound that holds under load; then the 5-of-5 loaded run is redone.
+  - #0351 (E1.2-T03-S02): the conformance harness's unmasked prints (C1) and the watch log's pass
+    count (C2). The conformance suite is the laptop's (D139 E1).
+- **P2, T04 on EC2:** 3 hours on agentspace's host under an `m` plan lease, its dev lead
+  `Agentspace Inception v1.2 T04 dev lead (EC2)`, started by the keeper. Its stories keep their
+  names, since a name carries the earliest turn whose entry requirements the story meets (D29):
+  - #0350 (E1.2-T03-S01): a resync's warnings in the provision log. Windows check: the sync and
+    operator crates, and the operator lane's provision files.
+  - #0352 (E1.2-T03-S03): the lease CLI's resident lease (R1 as D139 E2 amended it, R2, R3).
+    Windows check: the cli crate and the lease-cli lane.
+  - #0353 (E1.2-T03-S04): the keeper leaves a resident lease (R4 to R9). It also carries #0356,
+    keeper.md's Watching step 4 table, since it edits keeper.md's idle sections. It starts only
+    once #0346 is merged, as #0346 `blocks` it. Windows check: the keeper crate and the keeper lane.
+  - **E1.2-T03-S05, new: #0355**, the Linux idle check's cap on `IDLE_MINUTES` at 9 digits.
+    Linux alone: it changes no laptop program's code, and `box/tests` run on the host.
+- **P3, the Windows check on EC2 stories:** each story's laid-out runner subagent becomes the
+  laptop runner's run (D139 E4), over the crates and lanes P2 names. A conformance case is written
+  on the host and parse-checked there with PowerShell 7.7 (installed on agentspace's host by the
+  architect, 2026-12-05); it runs only on the laptop. A failure the runner finds goes back to T04's
+  dev lead.
+- **P4, two turns at once:** AGENTS.md's gate, a turn starts only when every PR of the turn before
+  is merged, is set aside for T03 and T04 on Terry's word. Each turn has its own dev lead, milestone
+  (`v1.2-T03`, `v1.2-T04`, 3 hours each) and watchdog. Their stories touch no file in common except
+  the keeper's idle code and keeper.md, which #0346's `blocks` on #0353 orders. `v1.2`'s cap is
+  unchanged at 16.98 hours, since the two turns share one 3-hour window in place of D139's T03.
 
 ## Keys
 

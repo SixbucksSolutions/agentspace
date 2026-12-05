@@ -6,7 +6,8 @@
 //! - **The map MUST live in this module alone.** Every other part of agentspace that needs it MUST
 //!   call [`SIZES`], [`instance_type_for`], [`meets`], [`resize_target`] or, from v0.12, their
 //!   platform's forms, [`instance_type_on`], [`meets_on`] and [`resize_target_keyed`], never
-//!   restate the table.
+//!   restate the table. A caller that needs the families a platform's types belong to calls
+//!   [`latest_families_on`] or [`is_latest_family_on`] (D138, O2).
 //! - **A size, a platform and an instance type MUST be compared exactly, with their case**
 //!   (driver.md, pins P17 and P33): the driver is only ever given normalized values, and a type
 //!   comes only from the host registry.
@@ -123,6 +124,38 @@ pub fn meets_on(platform: &str, instance_type: &str, size: &str) -> bool {
         (Some(have), Some(want)) => have >= want,
         _ => false,
     }
+}
+
+/// The latest-generation C, M and R families of `platform`'s column (D138, O2; #0314): for each
+/// type in the column, the part of its name before the dot with its class letter replaced by `c`,
+/// `m` and `r`, each family once, in the order the column and its types give them: `c9g`, `m9g`
+/// and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64`.
+/// **They are derived from [`COLUMNS`], never restated**, so a new generation in a column is a
+/// family here with no other change, and T class is never one. A platform the table has no column
+/// for has none. `-InstanceType`'s family check is this list, for the command's `-Platform`.
+pub fn latest_families_on(platform: &str) -> Vec<String> {
+    let mut families: Vec<String> = Vec::new();
+    for instance_type in column(platform).into_iter().flatten().flatten() {
+        let family = instance_type.split('.').next().unwrap_or("");
+        let mut chars = family.chars();
+        if chars.next().is_none() {
+            continue;
+        }
+        let generation = chars.as_str();
+        for class in ["c", "m", "r"] {
+            let derived = format!("{class}{generation}");
+            if !families.contains(&derived) {
+                families.push(derived);
+            }
+        }
+    }
+    families
+}
+
+/// Whether `family`, the part of an instance type before its dot, is one of
+/// [`latest_families_on`]`(platform)`, compared exactly, with its case.
+pub fn is_latest_family_on(platform: &str, family: &str) -> bool {
+    latest_families_on(platform).iter().any(|f| f == family)
 }
 
 /// Whether `platform`'s column holds `instance_type`: a type outside it meets no size (D67; pins
@@ -510,6 +543,59 @@ mod tests {
         assert_eq!(resize_target(&leases, "p"), Some("m9g.2xlarge"));
         assert_eq!(resize_target(&leases, "none"), None);
         assert_eq!(resize_target(&[], "p"), None);
+    }
+
+    #[test]
+    fn the_latest_families_are_the_maps_c_m_and_r_families_and_never_t_class() {
+        // D138, O2: derived from each platform's column, in its types' order.
+        assert_eq!(latest_families_on("linux/arm64"), ["c9g", "m9g", "r9g"]);
+        assert_eq!(latest_families_on("linux/amd64"), ["c8a", "m8a", "r8a"]);
+        assert_eq!(latest_families_on("windows/amd64"), ["c8a", "m8a", "r8a"]);
+        assert!(latest_families_on("windows/arm64").is_empty());
+        assert!(latest_families_on("").is_empty());
+        // Every type a platform's column holds is in one of that platform's families, and in none
+        // of another architecture's.
+        for (platform, column) in COLUMNS.iter() {
+            for instance_type in column.iter().flatten() {
+                assert!(
+                    is_latest_family_on(platform, family(instance_type)),
+                    "{platform} {instance_type}"
+                );
+            }
+        }
+        assert!(!is_latest_family_on("linux/arm64", "m8a"));
+        assert!(!is_latest_family_on("linux/amd64", "m9g"));
+        assert!(!is_latest_family_on("windows/amd64", "c9g"));
+        // The spec table's families, per architecture, are exactly the derived ones.
+        for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+            let derived = latest_families_on(platform);
+            assert_eq!(
+                derived,
+                latest_families(platform)
+                    .iter()
+                    .map(|f| f.to_string())
+                    .collect::<Vec<_>>(),
+                "{platform}"
+            );
+        }
+        for not in [
+            "t3",
+            "t4g",
+            "t3a",
+            "m8g",
+            "m7i",
+            "c8g",
+            "m9a",
+            "x9g",
+            "",
+            "M9G",
+            "m9g ",
+            "m9g.large",
+        ] {
+            for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+                assert!(!is_latest_family_on(platform, not), "{platform} {not:?}");
+            }
+        }
     }
 
     #[test]

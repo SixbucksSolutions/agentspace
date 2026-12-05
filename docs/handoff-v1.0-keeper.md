@@ -162,6 +162,28 @@ sessions will pass 80%.
   the reporter. T04's install, Terry's hosts.json script and the agentbox stack's delete wait for the
   morning.
 
+## EC2-first development (D139, 2026-12-04)
+
+Terry, 2026-12-04: "Set up first", choosing "m all session" and "Laptop runner". RFC 2119
+keywords; the capitals are load-bearing. Two acts are yours:
+
+- **The architect's lease is `m` during Terry's work session** (E2). When his session starts, make
+  it at `m`, not `xs`, the same way it is made today; until #0352 builds `--resident`, that is a
+  plain `m` lease. Between sessions the backstop releases it as before (D122, D137). An `m` lease
+  on a host now at `xs` resizes it, which restarts it and ends the architect's session once: tell
+  the architect before you ask it, and restart the architect's session after.
+- **The Windows runner** (E4). When the architect asks, once a story's PR is open, start a laptop
+  session named `Agentspace Inception <release> <turn> Windows runner (laptop)`, under you, in
+  `C:\Projects\agentspace`, raised to Opus/high and read back as for a dev lead (AGENTS.md,
+  "Models by role"). Its prompt names the PR, the head SHA the architect gave, and what to run.
+  From a `git archive` of that head (System32's `tar.exe`, the extraction checked not empty, its own
+  `CARGO_TARGET_DIR`), it runs through `scripts\heavy-gate.ps1` the touched crates' tests, the
+  conformance lanes the card names and any loaded run the card's rules ask, then posts the counts
+  as one PR comment that names the head SHA. It checks C: has at least 200 GB free before each build (AGENTS.md, "The laptop's disk").
+  It writes no code, pushes nothing, moves no card and
+  merges nothing; a failure goes to the dev lead and the architect with its masked text. Archive it once its comment
+  is posted, unless the architect asks for a rerun.
+
 ## When D122's backstop warns or acts
 
 **From #0297's install the installed keeper runs the backstop, and pushes nothing** (D130; R2 on

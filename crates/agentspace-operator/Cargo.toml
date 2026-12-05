@@ -38,6 +38,10 @@ agentspace-guard = { path = "../agentspace-guard" }
 # The program's main sets its process error mode first (#0225, #0226; D81).
 agentspace-launch = { path = "../agentspace-launch" }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+# The latest-generation C, M and R families of the size map, which `-InstanceType`'s family check
+# derives from the map and never restates (D138, O2; #0314). Already in the build through
+# agentspace-sync.
+agentspace-driver-ec2 = { path = "../agentspace-driver-ec2" }
 
 [dev-dependencies]
 tempfile = { version = "=3.23.0", default-features = false }
@@ -48,6 +52,5 @@ windows-sys = { version = "=0.61.2", default-features = false, features = ["Win3
 # `retire`'s pin P16 test (E0.12-T06-S01): a real EC2 driver place, made while retire's stack delete
 # is under way, against the record retire leaves, with a fake detached start. Each is already in
 # the build through agentspace-sync, so no new package is added.
-agentspace-driver-ec2 = { path = "../agentspace-driver-ec2" }
 agentspace-driver-api = { path = "../agentspace-driver-api" }
 agentspace-detach = { path = "../agentspace-detach" }

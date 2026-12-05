@@ -135,8 +135,8 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy.ps1' -Body {
   }
   Test-HostCase "${x}: deploy -Host <project> -InstanceType <type> of a new stack passes the creation parameters, with InstanceType=<type> last" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') @{
     Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m9g.2xlarge')), (Get-CallStack $stack)) } -Setup $setupNew
-  Test-HostCase "${x}: deploy -Host <project> -InstanceType <type> of a stack in REVIEW_IN_PROGRESS passes the creation parameters, with InstanceType=<type> last" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm7i.metal-24xl') @{
-    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m7i.metal-24xl')), (Get-CallStack $stack)) } -Setup {
+  Test-HostCase "${x}: deploy -Host <project> -InstanceType <type> of a stack in REVIEW_IN_PROGRESS passes the creation parameters, with InstanceType=<type> last" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.metal-24xl') @{
+    Exit = 1; Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack ($createOverrides + 'InstanceType=m9g.metal-24xl')), (Get-CallStack $stack)) } -Setup {
     Set-HostStack @((New-Step (New-StackDoc -StackName $stack -Status 'REVIEW_IN_PROGRESS')), $noOutput)
   }
   Test-HostCase "${x}: deploy -Quiet prints no Deploying line, and still prints a failure" @('deploy', '-Host', 'agentspace', '-Quiet') @{

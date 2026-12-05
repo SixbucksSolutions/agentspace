@@ -31,6 +31,9 @@ use agentspace_operator_api::{
 
 mod embedded;
 
+// The build script's own rule (D138, B1), compiled here so its unit tests run.
+#[cfg(test)]
+mod embed_list;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]

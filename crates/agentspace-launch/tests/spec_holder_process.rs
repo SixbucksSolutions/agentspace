@@ -171,6 +171,43 @@ fn the_holder_gets_the_logon_environment_and_never_the_keepers() {
     );
 }
 
+/// K1 (D138, #0269): a stand-in holder that exits at once, through the real starter and launcher,
+/// with a matcher that knows it. Step 7 finds it exited at its first read, or caught while it
+/// exits (running at the exit state's read, a later read failing, then exited at the second), or
+/// still running whole, which is recorded and found gone later (keeper.md, The handshake, step 7).
+/// The first two MUST give the exited-at-once report; none MAY say it runs unrecorded. Before K1
+/// the second gave `runs unrecorded`, 4 of 20 under load (#0268). Each run makes three starts.
+// Plant: k1-no-second-read (under load; the unit tests in src/win/process.rs fail it always)
+#[test]
+fn k1_a_holder_that_exits_at_once_is_reported_exited_never_unrecorded() {
+    let fx = Fixture::new("k1-exits");
+    let exe = common::stub_exe();
+    let matcher = common::FakeMatcher::stub("stub_exit");
+    let exited =
+        "The holder could not be started: The holder exited at once; see board-holder-ssh.log.";
+    for n in 1..=3 {
+        let lease = format!("0a1b2c3d-0000-4000-8000-00000000000{n}");
+        let alias = format!("agentspace-spec-k1-{n}");
+        match common::start_with(&fx, &common::testhost(), &exe, &matcher, &lease, &alias) {
+            Started::Failed(why) => assert_eq!(
+                why, exited,
+                "Start {n}: a holder that exits at once is reported exited at once, never unrecorded."
+            ),
+            Started::Holder(rec) => assert!(
+                common::wait_for(std::time::Duration::from_secs(30), || {
+                    (!common::running(rec.pid, &rec.process_started_at)).then_some(())
+                })
+                .is_some(),
+                "Start {n}: a holder recorded while it still ran is the stand-in, and it exits."
+            ),
+        }
+        assert!(
+            fx.launch_files().is_empty(),
+            "Start {n}: the three launch files were removed whatever happened."
+        );
+    }
+}
+
 #[test]
 fn a_holder_that_exits_at_once_fails_the_start_with_the_log_pointer() {
     // Item 7 and step 7: a holder that is not running, or not the one the result names, fails the

@@ -1,0 +1,29 @@
+# The files of box/windows that agentspace-windows embeds, one path a line (D138, B1).
+# A line starting ! names a tracked file that is deliberately not embedded, and not warned about:
+# sync does not carry the tests folder (operator.md), so each of its tracked files is named so.
+# Nothing else is left out: no folder, no pattern, no name in the build script.
+# Any other file under box/windows that is not named here, a cache planted in tests/ included, is
+# not embedded, and the build warns about it.
+# A file named here, embedded or excluded, that is missing fails the build.
+# A file added to box/windows MUST be added here in the same change, to embed it or to exclude it.
+agentspace-boot.ps1
+agentspace-idle-check.ps1
+agentspace-patch-check.ps1
+agentspace-patch.ps1
+agentspace-tools.ps1
+bootstrap.ps1
+cloudwatch-agent.json
+idle.conf
+install.ps1
+localswim
+localswim.ps1
+sshd_config.agentspace
+!tests/test-agentspace-boot.ps1
+!tests/test-agentspace-files.ps1
+!tests/test-agentspace-guard.ps1
+!tests/test-agentspace-idle-check.ps1
+!tests/test-agentspace-idle-horizon.ps1
+!tests/test-agentspace-install.ps1
+!tests/test-agentspace-patch-check.ps1
+!tests/test-agentspace-patch.ps1
+!tests/windows-test-common.ps1

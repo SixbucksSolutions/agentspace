@@ -332,6 +332,7 @@ impl FakeReach {
         self
     }
 
+    #[cfg(windows)]
     pub(crate) fn with_state_dir(mut self, state_dir: PathBuf) -> Self {
         self.state_dir = Some(state_dir);
         self

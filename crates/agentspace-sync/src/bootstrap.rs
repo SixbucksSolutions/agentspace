@@ -206,7 +206,9 @@ fn run_ssh(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{Scratch, ctx_in, raw_stand_in};
+    #[cfg(windows)]
+    use crate::tests::raw_stand_in;
+    use crate::tests::{Scratch, ctx_in};
     use agentspace_operator_api::HostPlatform;
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};

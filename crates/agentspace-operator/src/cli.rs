@@ -311,6 +311,24 @@ fn valid_instance_type(value: &str) -> bool {
     }
 }
 
+/// Whether the family of `value`, an instance type of the form above, the part before its dot, is
+/// one of the latest-generation C, M and R families of `platform` in the EC2 driver's size map
+/// (D138, O2). The families are the map's own, never restated here.
+fn latest_family_type(platform: &str, value: &str) -> bool {
+    let family = value.split('.').next().unwrap_or("");
+    agentspace_driver_ec2::is_latest_family_on(platform, family)
+}
+
+/// `platform`'s families as the family message lists them: `c9g, m9g or r9g`.
+fn families_text(platform: &str) -> String {
+    let families = agentspace_driver_ec2::latest_families_on(platform);
+    match families.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => String::new(),
+    }
+}
+
 /// `^[A-Za-z0-9._-]+\z`, case-sensitively, and not starting with `-`.
 fn valid_alias(alias: &str) -> bool {
     !alias.is_empty()
@@ -401,6 +419,8 @@ pub fn parse(args: &[String]) -> Parsed {
                                 shown(value)
                             ));
                         }
+                        // The family check is not made here: it needs -Platform, which may stand
+                        // after this value, and comes after the command's own check (below).
                         instance_type = Some(value.clone());
                     }
                     Param::Platform => match parse_platform(value) {
@@ -480,6 +500,20 @@ pub fn parse(args: &[String]) -> Parsed {
     }
     if instance_type.is_some() && command != Command::Deploy {
         return Parsed::Failure(INSTANCE_TYPE_APPLIES.to_string());
+    }
+    // The family check, right after the check above, so a flag given to the wrong command is
+    // reported as that whatever its value, and before any AWS call (operator.md, Command line;
+    // D138, O2; #0314). It holds the value to the families of the command's own platform,
+    // `-Platform` or its default `linux/arm64`, wherever `-Platform` stood on the line.
+    if let Some(value) = instance_type.as_deref() {
+        let on = platform.as_deref().unwrap_or(LINUX_ARM64);
+        if !latest_family_type(on, value) {
+            return Parsed::Failure(format!(
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {on} ({}; never T class), not '{}'.",
+                families_text(on),
+                shown(value)
+            ));
+        }
     }
     // Checks 6 and 7, from v0.12-T06 (D104; pins P1 and P21), after check 5, renumbering none.
     if confirm.is_some() && command != Command::Retire {
@@ -950,13 +984,173 @@ mod tests {
                 "{bad:?}"
             );
         }
-        for good in ["m9g.2xlarge", "m7i.metal-24xl", "t3.micro", "a.b"] {
+        for good in [
+            "m9g.2xlarge",
+            "m9g.metal-24xl",
+            "m9g.large",
+            "c9g.large",
+            "r9g.xlarge",
+        ] {
             assert!(
                 run(&["deploy", "-Host", "p", "-InstanceType", good])
                     .instance_type
-                    .is_some()
+                    .is_some(),
+                "{good}"
             );
         }
+        for good in ["m8a.large", "c8a.large", "r8a.4xlarge"] {
+            for platform in ["linux/amd64", "windows/amd64"] {
+                assert!(
+                    run(&[
+                        "deploy",
+                        "-Host",
+                        "p",
+                        "-Platform",
+                        platform,
+                        "-InstanceType",
+                        good
+                    ])
+                    .instance_type
+                    .is_some(),
+                    "{platform} {good}"
+                );
+            }
+        }
+    }
+
+    /// D138, O2 (#0314): a value of the form whose family is not one of the latest-generation C, M
+    /// and R families of the command's platform is refused with the family message, T class among
+    /// them. `-Platform` decides, defaulting to `linux/arm64`.
+    #[test]
+    fn an_instance_type_of_another_family_is_refused_with_the_rule() {
+        let arm = |bad: &str| {
+            format!(
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for linux/arm64 (c9g, m9g or r9g; never T class), not '{bad}'."
+            )
+        };
+        let amd = |platform: &str, bad: &str| {
+            format!(
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} (c8a, m8a or r8a; never T class), not '{bad}'."
+            )
+        };
+        for bad in [
+            "t3.micro",
+            "t4g.small",
+            "t3a.nano",
+            "m8g.large",
+            "m7i.metal-24xl",
+            "c8g.large",
+            "m9a.large",
+            "a.b",
+            "x2idn.16xlarge",
+        ] {
+            assert_eq!(
+                fails(&["deploy", "-Host", "p", "-InstanceType", bad]),
+                arm(bad),
+                "{bad:?}"
+            );
+            for platform in ["linux/amd64", "windows/amd64"] {
+                assert_eq!(
+                    fails(&[
+                        "deploy",
+                        "-Host",
+                        "p",
+                        "-Platform",
+                        platform,
+                        "-InstanceType",
+                        bad
+                    ]),
+                    amd(platform, bad),
+                    "{platform} {bad:?}"
+                );
+            }
+        }
+        // The form check comes first: a value of no instance type's form gets the form's message.
+        assert_eq!(
+            fails(&["deploy", "-Host", "p", "-InstanceType", "T3.micro"]),
+            "agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not 'T3.micro'."
+        );
+        // The platform decides: the other architecture's families are refused, wherever
+        // `-Platform` stands on the line (D138, O2).
+        assert_eq!(
+            fails(&["deploy", "-Host", "p", "-InstanceType", "m8a.large"]),
+            arm("m8a.large")
+        );
+        assert_eq!(
+            fails(&[
+                "deploy",
+                "-Host",
+                "p",
+                "-Platform",
+                "linux/arm64",
+                "-InstanceType",
+                "m8a.large"
+            ]),
+            arm("m8a.large")
+        );
+        assert_eq!(
+            fails(&[
+                "deploy",
+                "-Host",
+                "p",
+                "-InstanceType",
+                "m9g.large",
+                "-Platform",
+                "linux/amd64"
+            ]),
+            amd("linux/amd64", "m9g.large")
+        );
+        assert_eq!(
+            fails(&[
+                "deploy",
+                "-Platform",
+                "windows/amd64",
+                "-Host",
+                "p",
+                "-InstanceType",
+                "r9g.large"
+            ]),
+            amd("windows/amd64", "r9g.large")
+        );
+        for (platform, good) in [
+            ("linux/amd64", "m8a.large"),
+            ("linux/amd64", "c8a.xlarge"),
+            ("windows/amd64", "r8a.large"),
+            ("linux/arm64", "m9g.large"),
+        ] {
+            assert!(
+                run(&[
+                    "deploy",
+                    "-InstanceType",
+                    good,
+                    "-Host",
+                    "p",
+                    "-Platform",
+                    platform
+                ])
+                .instance_type
+                .is_some(),
+                "{platform} {good}"
+            );
+        }
+        // A flag given to the wrong command is reported as that, whatever its value, so the
+        // family check comes after the check that it applies to deploy alone (D138, O2).
+        assert_eq!(
+            fails(&["up", "-InstanceType", "t3.micro"]),
+            INSTANCE_TYPE_APPLIES
+        );
+        assert_eq!(
+            fails(&["status", "-Host", "p", "-InstanceType", "m7i.metal-24xl"]),
+            INSTANCE_TYPE_APPLIES
+        );
+        // The lists the message gives are the size map's own, per platform.
+        assert_eq!(families_text("linux/arm64"), "c9g, m9g or r9g");
+        assert_eq!(families_text("linux/amd64"), "c8a, m8a or r8a");
+        assert_eq!(families_text("windows/amd64"), "c8a, m8a or r8a");
+        assert_eq!(
+            agentspace_driver_ec2::latest_families_on("linux/arm64"),
+            ["c9g", "m9g", "r9g"]
+        );
     }
 
     #[test]

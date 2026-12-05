@@ -166,6 +166,17 @@ pub(crate) fn start_and_wait_with(
     Ok(())
 }
 
+/// Whether the shared step would start the instance: one `ec2 describe-instances`, and `true` for
+/// `stopped` and `stopping`, the two states the step starts it from. Every other state is `false`,
+/// left to the step, and a failed call or an answer with no state is the step's own failure
+/// (`describe_instance`'s). It starts nothing and takes no lock
+/// (operator.md, up, step 1a; D138, O1): it is what an `up` that finds its host's `provision.lock`
+/// held reads before it refuses, and **the shared step never calls it**.
+pub fn would_start(aws: &dyn Aws, instance_id: &str) -> Result<bool, Failure> {
+    let state = describe_instance(aws, instance_id, STATE_NAME)?;
+    Ok(matches!(state.as_str(), "stopped" | "stopping"))
+}
+
 /// One `ec2 describe-instances --instance-ids <id>` (JSON), and the one member this step reads
 /// from it (FB-08).
 fn describe_instance(aws: &dyn Aws, id: &str, member: answer::Member) -> Result<String, Failure> {
