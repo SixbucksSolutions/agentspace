@@ -43,6 +43,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0358, the Linux heavy gate, 2 hours on agentspace's EC2 host under an `m` plan lease. The turn
   laid out as T02 in D138 is now T03, its stories renamed `E1.2-T03-S01` to `-S04`, with #0346's
   carry first; it is re-planned under D139 E1 at its start. Each turn starts only when he says so.
+  **T02 ran 9:11pm to 1:11am Eastern, 2026-12-04 to 2026-12-05,** its cap extended to 6:00am on
+  his word: #0357 (61001ab) and #0358 (c80d17a) merged, its run record
+  [docs/runs/v1.2-t02.md](docs/runs/v1.2-t02.md). One Windows workspace test run took about 1 hour
+  30 minutes on the laptop, against 3 minutes on the host.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
