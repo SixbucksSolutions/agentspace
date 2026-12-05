@@ -6524,7 +6524,7 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     it to Terry, and MUST NOT be retried otherwise (architect.md, Running a turn, step 12).
   - **C2 (#0345):** the case counts the passes the keeper's own log records, not a time window.
 - **#0330, the resident lease, approved (Q25):**
-  - **R1:** `agentspace lease create --resident` makes a resident lease. It takes size `xs` (D131);
+  - **R1 (amended by D139, E2: a resident lease takes `xs` or `m`):** `agentspace lease create --resident` makes a resident lease. It takes size `xs` (D131);
     `--resident` with another `--size`, or with `--plan`, is a usage error, exit 2. Its TTL defaults
     to 24 hours, the maximum (D24), and `--ttl` applies within the range.
   - **R2:** the lease's record and its document carry `"resident": true` for a resident lease and
@@ -6559,6 +6559,72 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
   load with a margin, waiting on the markers as J2 says, and its 5 of 5 loaded run is redone at
   the new head. T02-S04 (#0353), which #0346 blocks, waits on it within T02. T02's layout is
   re-planned at its start (D29), and starts only on Terry's word.
+
+### D139. EC2-first development: the host sized for the session, a Linux-clean workspace, a Linux gate and a laptop runner
+
+**Decided, Terry, 2026-12-04:** "Set up first" (8:47pm Eastern), then his choices of the
+architect's two recommendations (8:52pm): "m all session" and "Laptop runner". He asked for as much
+development as possible on `linux/arm64` EC2, with the Windows laptop used only for
+Windows-specific work. RFC 2119 keywords; the capitals are load-bearing.
+
+**What was measured first, on agentspace's host from an archive of `main` at ab57aa7:**
+- **4,510 of the 4,569 crate tests that build on Linux pass.** The 59 that fail all assume
+  Windows: 42 make a key or CA kept from other users, which is built for Windows alone; 8 start
+  Windows PowerShell; 7 test the keeper's scheduled task; the rest expect Windows path or time
+  forms. None is a product defect on the laptop.
+- **Two pieces do not build on Linux:** the keeper's 20 integration test programs, whose shared
+  helper (`tests/common/guard.rs`) links `kernel32` unconditionally, and the operator's
+  `src/retire/tests.rs`, which uses `std::os::windows`.
+- **The conformance suite tests the Windows programs**, and `scripts\heavy-gate.ps1` uses
+  Windows mutexes, so both stay the laptop's.
+- **One debug build of the workspace's tests took 9.3 GB** and filled the then 20 GiB root
+  filesystem; with debug information off it took 3.3 GB. The host was grown to 50 GiB on Terry's
+  word (AGENTS.md, Growing the box's disk). `/tmp` on the host is a 1.9 GB tmpfs.
+
+**The rules:**
+- **E1, where work runs:** a turn runs on agentspace's EC2 host (D134). A story that changes a
+  program the laptop runs (the operator, the lease CLI, the keeper, `agentspace-ssh-proxy`) or the
+  conformance suite is built and tested on the host, and gets **a Windows check on the laptop at
+  its pull request's head before the merge** (E4). Only a story whose work cannot be done or
+  tested on Linux at all (a change to Windows-only code with no Linux-testable part, or the
+  conformance suite itself) MAY be laid out on the laptop, and its card MUST name why.
+- **E2, the host's size for a work session:** the keeper makes the architect's lease at `m`, not
+  `xs`, when Terry's work session starts, so a turn's plan lease of `m` or smaller is placed on
+  the same host with no resize (lease-api.md: a host is refused only when it is smaller than the
+  size asked). **D138's R1 is amended: a resident lease takes `xs` or `m`**, and `--resident`
+  with any other size, or with `--plan`, is a usage error, exit 2; #0352 builds it so. A plan
+  sized `l` or `xl` resizes the host, which restarts it and ends the architect's session, so such a
+  turn MUST be brought to Terry before its lease is asked. Between sessions the backstop releases
+  the lease as today (D122, D137).
+- **E3, a Linux-clean workspace:** `cargo test --workspace` MUST build and pass on
+  `linux/arm64`. Every test that needs Windows is gated `#[cfg(windows)]` (or its module is), and
+  none is deleted; the Windows counts MUST be unchanged on the laptop. The keeper's integration
+  tests, which drive a Windows program, are gated whole.
+- **E4, the laptop runner:** for a story under E1's Windows check, the keeper starts a laptop
+  session, `Agentspace Inception <release> <turn> Windows runner (laptop)`, once the story's PR is
+  open. From a `git archive` of the PR's head it runs, through `scripts\heavy-gate.ps1`, the
+  touched crates' tests (the Windows-only ones included), the conformance lanes the story names,
+  and any loaded run the story's rules ask, then posts the counts as a PR comment. It writes no
+  code and pushes nothing; a failure goes back to the dev lead. The architect merges only after
+  the comment.
+- **E5, the Linux gate:** `scripts/heavy-gate.sh` is the host's heavy-run gate, three slots as on
+  the laptop, held with `flock`, writing `<Out>/<Name>.exit` with the exit code and times as the
+  PowerShell one does. Each run builds in a folder of its own on the root filesystem, never under
+  `/tmp`, from its own `git archive` extraction (D138's finding on shared targets), with
+  `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` unless the story needs debug
+  information.
+- **E6, the layout:** the setup is v1.2's T02, ahead of the laid-out turn, which becomes T03 with
+  #0346's carry first in it (D138, T01's close). T02 runs on agentspace's EC2 host under an `m`
+  plan lease, after the architect's lease is moved to `m` (E2), which restarts the host once:
+  - **E1.2-T02-S01: the workspace's tests clean on Linux (E3).** Built on the host; its Windows
+    check (E4) shows every crate's Windows counts unchanged.
+  - **E1.2-T02-S02: the Linux heavy gate (E5)**, with tests of its own (three slots, a fourth run
+    waits, a dead holder's slot is free, the `.exit` file's form). Linux alone.
+  - The architect updates architect.md, the dev lead's brief and the keeper's handoff for E1, E2
+    and E4 beside the turn.
+  - **T03 is the turn laid out as T02 in D138**, its stories renamed `E1.2-T03-S01` to `-S04`,
+    with #0346's carry first; it is re-planned under E1 at its start, and starts only on Terry's
+    word.
 
 ## Keys
 

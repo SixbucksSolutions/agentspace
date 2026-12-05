@@ -37,7 +37,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   resident lease's design (D138, R1 to R9) and T01-S04's place on the laptop ("Yes to both", closing
   Q25 and Q26). **T01 ran 4:50pm to 10:00pm Eastern, 2026-12-03:** S02 to S04 merged; S01
   (#0346, PR #225) is carried into T02 on his word ("Close, carry S01", 2:15am, 2026-12-04; D138),
-  its run record [docs/runs/v1.2-t01.md](docs/runs/v1.2-t01.md). T02 starts only when he says so.
+  its run record [docs/runs/v1.2-t01.md](docs/runs/v1.2-t01.md).
+- **v1.2-T02 is the EC2-first setup, laid out on Terry's word** ("Set up first", 8:47pm Eastern,
+  2026-12-04; D139): #0357, the workspace's tests clean on `linux/arm64` with its Windows check, and
+  #0358, the Linux heavy gate, 2 hours on agentspace's EC2 host under an `m` plan lease. The turn
+  laid out as T02 in D138 is now T03, its stories renamed `E1.2-T03-S01` to `-S04`, with #0346's
+  carry first; it is re-planned under D139 E1 at its start. Each turn starts only when he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -379,7 +384,8 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **`xs`, 2 vCPUs and 4 GiB, is a resident lease's size** (D131): `c9g.large` on `linux/arm64` and
   `c8a.large` on `linux/amd64`, for a long-lived lease whose sessions build nothing, such as a
   resident architect's between turns. A plan MUST NOT be sized `xs`, and `windows/amd64` answers it
-  `unsatisfiable` with `unsupported_size`.
+  `unsatisfiable` with `unsupported_size`. A resident lease MAY also take `m` (D139 E2, amending
+  D138's R1), which is the architect's size during Terry's work sessions.
 - **The size is asked through the lease, never set by hand for a turn** (D69). The lease resizes the
   host when no ready lease holds it (D66, D68), which stops and starts the instance and keeps the
   disk. A host serving other leases at a smaller size answers `no_capacity`, so those leases are
@@ -392,6 +398,18 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   tool only the laptop has, such as the keeper's crates and conformance or the swimcoach reporter,
   and its card MUST name what. A live check at an install is the keeper's and does not by itself
   put a story on the laptop.
+- **A story that changes a program the laptop runs is still built and tested on EC2** (Terry,
+  2026-12-04: "I'd like to do as much dev on linux/arm64 EC2 as possible"; D139 E1, E4). It gets a
+  Windows check at its pull request's head before the merge: the keeper starts
+  `Agentspace Inception <release> <turn> Windows runner (laptop)` once the PR is open, which runs
+  the touched crates' tests, the named conformance lanes and any loaded run through
+  `scripts\heavy-gate.ps1` from a `git archive` of the head, posts the counts as a PR comment, and
+  writes no code. The architect MUST NOT merge such a PR before that comment. Only a story with no
+  Linux-testable part MAY be laid out on the laptop.
+- **The architect's resident lease is made at `m` when Terry's work session starts** (D139 E2), so
+  a turn's plan of `m` or smaller is placed on the same host with no resize. A plan sized `l` or
+  `xl` resizes the host, which restarts it and ends the architect's session, so such a turn MUST be
+  brought to Terry before its lease is asked.
 - **Each use is sized for its own peak**: the next lease at a smaller size brings the host back down
   once the larger lease is released. A lease whose sessions run no agents on the host, such as a
   live check from the laptop, asks `--size m`, the default, with no plan.
