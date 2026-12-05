@@ -6541,6 +6541,19 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     no `resident` member otherwise, so every record written before stays valid. `renew` keeps it,
     and nothing adds or removes it after `create`. The lease state schema gains the member.
   - **R3:** `get` and `list` show it, as a member of the document.
+    **Ruled for #0352 (architect, 2026-12-05), correcting the architect's acceptance of v1.2-T04's
+    pin P8 the same morning:** R2 and R3 add an output member, `resident`, and `resident`, a new
+    value of the error document's `field`, so by lease-api.md's Versioning they make **contract
+    v3**, as D87 made v2: every schema's `$id` and title carry `v3`, v2's schemas and samples are
+    kept unchanged under `schemas/v2/`, and lease-api.md gains "Changes from v2" in the form of
+    "Changes from v1", in place of P8's "Changes in v1.2, within v2". Every document v1.2 prints for
+    a command line without `--resident`, and every `get` and `list` with no resident lease in the
+    state file, MUST validate against v2's schemas as v1.1 left them, and a test shows it.
+    **The state file:** the state schema forbids unknown members, so a program built before v1.2
+    refuses a state file that holds a `resident` member. The design stands, as R2 approved it. At
+    the install, every program that links `agentspace-state` (`cargo tree -i agentspace-state`)
+    MUST be installed in one step, and docs/state.md MUST say that a rollback to a build before v1.2
+    first removes every `resident` member from the state file by hand.
   - **R4:** the backstop's act releases every ready or pending lease whose document has no
     `resident` member. Then, with no live resident lease left, it runs `down -All -Quiet` as today;
     with one or more, it runs `down -Host <project> -Platform <os/arch> -Quiet` for each running
