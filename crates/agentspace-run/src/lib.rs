@@ -638,36 +638,52 @@ const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// How often the ssh is asked whether it has exited while no stderr line arrives.
 const EXIT_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// What the stderr reader's [`agentspace_operator_api::pass_lines`] did, sent to the calling thread
-/// to be done there, in the order it was done.
-enum Passed {
-    Write(Vec<u8>),
-    Flush,
-    Line(Vec<u8>),
+/// One line of the ssh's stderr, as the reader thread's [`agentspace_operator_api::pass_lines`]
+/// passed it: `raw`, the bytes it wrote, the line ending as read included, and `line`, what it gave
+/// `on_line`. **A line is one message** (#0350, F2 of the re-review of 954d321): the calling thread
+/// writes, flushes and gives it in one step, with no check of the drain's bound between them, so a
+/// line is either both passed through and given, or neither. Sent as three messages, a write, a
+/// flush and a line, the bound could fall after the write and before the line, and an
+/// `install.sh: warning: ` line would reach stderr and never the log.
+struct Passed {
+    raw: Vec<u8>,
+    line: Vec<u8>,
 }
 
-/// The reader thread's writer: each write and flush is sent to the calling thread instead.
-struct SendWrites(std::sync::mpsc::Sender<Passed>);
+/// The reader thread's writer: what [`agentspace_operator_api::pass_lines`] writes is kept until
+/// it gives the line, and then sent with it as one [`Passed`]; its flush does nothing, since the
+/// calling thread flushes each line it writes.
+struct Pending<'a>(&'a std::cell::RefCell<Vec<u8>>);
 
-impl Write for SendWrites {
+impl Write for Pending<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .send(Passed::Write(buf.to_vec()))
-            .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+        self.0.borrow_mut().extend_from_slice(buf);
         Ok(buf.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.0
-            .send(Passed::Flush)
-            .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
         Ok(())
     }
 }
 
+/// Reads `stream` through [`agentspace_operator_api::pass_lines`] and sends each line it gives as
+/// one [`Passed`], the bytes it wrote for that line with it. `pass_lines` writes a line's bytes
+/// before it gives the line, so every byte it writes is sent with the line it belongs to.
+fn send_lines<R: std::io::Read>(stream: R, lines: &std::sync::mpsc::Sender<Passed>) {
+    let pending = std::cell::RefCell::new(Vec::new());
+    agentspace_operator_api::pass_lines(stream, &mut Pending(&pending), &mut |line| {
+        let raw = pending.take();
+        let _ = lines.send(Passed {
+            raw,
+            line: line.to_vec(),
+        });
+    });
+}
+
 /// Waits for `child`, whose stderr is piped, while its stderr is read on a thread of its own and
 /// passed through [`agentspace_operator_api::pass_lines`] to `writer` and `on_line`, both used on
-/// this thread alone, in the order the lines arrive (D138 S1). **The wait ends on the child's exit,
+/// this thread alone, in the order the lines arrive (D138 S1): each line is written and flushed,
+/// then given, in one step ([`Passed`]). **The wait ends on the child's exit,
 /// not on its stderr's end** (architect, 2026-12-05, ruling 4 on #0350): once the child has exited,
 /// its stderr is read for at most `drain` more, and a line still unread then is neither written
 /// nor given. The reader thread is then left behind, blocked until the pipe closes; nothing it
@@ -687,15 +703,7 @@ fn wait_watching_stderr(
         let lines = tx.clone();
         reading = std::thread::Builder::new()
             .name("ssh-stderr".into())
-            .spawn(move || {
-                agentspace_operator_api::pass_lines(
-                    stream,
-                    &mut SendWrites(lines.clone()),
-                    &mut |l| {
-                        let _ = lines.send(Passed::Line(l.to_vec()));
-                    },
-                );
-            })
+            .spawn(move || send_lines(stream, &lines))
             .is_ok();
     }
     drop(tx);
@@ -713,13 +721,11 @@ fn wait_watching_stderr(
             None => EXIT_POLL,
         };
         match rx.recv_timeout(wait) {
-            Ok(Passed::Write(bytes)) => {
-                let _ = writer.write_all(&bytes);
-            }
-            Ok(Passed::Flush) => {
+            Ok(Passed { raw, line }) => {
+                let _ = writer.write_all(&raw);
                 let _ = writer.flush();
+                on_line(&line);
             }
-            Ok(Passed::Line(line)) => on_line(&line),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => reading = false,
         }
@@ -1020,6 +1026,59 @@ mod tests {
         assert_eq!(exit_code(status), 4);
         assert_eq!(passed, b"first\n");
         assert_eq!(seen, [b"first".to_vec()]);
+    }
+
+    /// Ruling 4 on #0350: a child that keeps writing to the held stderr after the ssh has exited, a
+    /// line every 10 ms for about 4 s, does not hold the call past the drain's bound: the ssh's exit
+    /// is checked on every pass, not only when no line arrived. The bound is 300 ms here, and the
+    /// call MUST end in under 2 s with the ssh's exit code. The writer's loop ends by itself after
+    /// 400 lines, so it leaves nothing running. (plant poll-only-when-idle)
+    #[test]
+    fn a_busy_holder_of_stderr_after_the_exit_is_bounded_by_the_drain() {
+        let _serial = serial();
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "echo first >&2; (i=0; while [ $i -lt 400 ]; do echo chat >&2; sleep 0.01; i=$((i+1)); done) >/dev/null </dev/null & exit 5",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
+        let child = cmd.spawn().unwrap();
+        let began = std::time::Instant::now();
+        let mut passed: Vec<u8> = Vec::new();
+        let status = wait_watching_stderr(
+            child,
+            &mut passed,
+            &mut |_| {},
+            std::time::Duration::from_millis(300),
+        )
+        .unwrap();
+        let took = began.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(2) && exit_code(status) == 5,
+            "the call took {took:?} and gave {}",
+            exit_code(status)
+        );
+    }
+
+    /// F2 of the re-review of 954d321: the reader sends each line as one message, carrying the bytes
+    /// `pass_lines` wrote for it, its line ending as read, and the line it gave, so the calling
+    /// thread passes through and gives a line together or not at all. A CRLF line, a line that is
+    /// not UTF-8 and a last line with no line feed are each one message. (plant line-sent-split)
+    #[test]
+    fn each_stderr_line_is_sent_as_one_message_with_its_bytes_and_its_line() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        send_lines(&b"one\r\n\xfftwo\nthree"[..], &tx);
+        drop(tx);
+        let got: Vec<(Vec<u8>, Vec<u8>)> = rx.iter().map(|p| (p.raw, p.line)).collect();
+        assert_eq!(
+            got,
+            [
+                (b"one\r\n".to_vec(), b"one".to_vec()),
+                (b"\xfftwo\n".to_vec(), b"\xfftwo".to_vec()),
+                (b"three".to_vec(), b"three".to_vec()),
+            ]
+        );
     }
 
     #[test]
