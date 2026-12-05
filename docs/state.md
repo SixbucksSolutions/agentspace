@@ -904,16 +904,27 @@ and its record is what v1.0 wrote for it, byte for byte.
   reader tells a resident lease from another: the keeper's idle backstop reads it from
   `agentspace lease list`'s document, never from this file (D138 R4; #0353).
 
-**Its form, and programs built before v1.2** (architect, 2026-12-05, for v1.2-T04, pin P8): **the file's `version` stays
-`0`.** A program built before v1.2 refuses a lease state file that holds `resident` as not valid,
-by its schema, which allows no member it does not list, as one built before v0.10 refuses
-`sized_for` ([What a plan lease adds](#what-a-plan-lease-adds)): each of its lease commands fails
-with `internal`, "could not be read", and changes nothing; its keeper logs that it cannot read the
-file; and its guard stops no host. **So v1.2's programs that read this file MUST be installed
-together**: every program that links `agentspace-state`, which embeds the schema
-(`cargo tree -i agentspace-state` lists them), the lease CLI, the operator,
-`agentspace-ssh-proxy` and the keeper among them. **A return to v1.0's programs after a resident lease was created needs
-`resident` removed by hand from every record that holds it.**
+**Its form, and programs built before v1.2** (D138 R2 and R3, as the architect ruled R3 for #0352,
+2026-12-05, which keeps R2's design and replaces pin P8): **the file's `version` stays `0`.** A
+program built before v1.2 refuses a lease state file that holds `resident` as not valid, by its
+schema, which allows no member it does not list, as one built before v0.10 refuses `sized_for`
+([What a plan lease adds](#what-a-plan-lease-adds)): each of its lease commands fails with
+`internal`, "could not be read", and changes nothing; its keeper logs that it cannot read the file;
+its guard stops no host; and its `agentspace-ssh-proxy` refuses the file, so no lease's connection
+can be made through it.
+- **At the install, every program that links `agentspace-state` MUST be installed in one step**
+  (D138 R3, ruled for #0352): `cargo tree -i agentspace-state` lists them, the lease CLI, the
+  operator, `agentspace-ssh-proxy` and the keeper among them. None of them is installed while
+  another is still a build from before v1.2, since the first resident lease would break each one
+  left behind.
+- **A rollback to a build from before v1.2 first removes every `resident` member from the state
+  file by hand** (D138 R3, ruled for #0352), from every record that holds one, before any program of
+  that build is installed. No command forgets a lease or removes the member, and the record of a
+  resident lease without it is the record of a plain lease of the same size, which such a build
+  reads.
+- **The member is not part of the lease contract's versioning**, which this file is not part of
+  either ([lease-api.md, Schemas](lease-api.md#schemas)); the lease document's `resident` is
+  contract v3's ([lease-api.md, Changes from v2](lease-api.md#changes-from-v2)).
 
 ## Live leases and the lease horizon
 

@@ -391,3 +391,309 @@ fn create_with_resident_and_a_plan_or_a_size_it_does_not_take_fails_on_resident(
         assert!(!env.state_dir().join("leases.json").exists(), "{rest:?}");
     }
 }
+
+// ---- Contract v3 keeps v2 (lease-api.md, Versioning, "What v3 keeps of v2", and Schemas; D138 R3,
+// as the architect ruled it for #0352, 2026-12-05) ------------------------------------------------
+
+/// Contract v2's schemas, kept unchanged under `schemas/v2/` as v1.0 left them.
+fn v2(name: &str) -> jsonschema::Validator {
+    let text = match name {
+        "lease" => include_str!("../../../../../schemas/v2/lease.output.schema.json"),
+        "list" => include_str!("../../../../../schemas/v2/lease-list.output.schema.json"),
+        _ => include_str!("../../../../../schemas/v2/error.output.schema.json"),
+    };
+    jsonschema::draft202012::new(&serde_json::from_str::<Value>(text).unwrap()).unwrap()
+}
+
+/// Contract v3's schemas, at the top of `schemas/`.
+fn v3(name: &str) -> jsonschema::Validator {
+    let text = match name {
+        "lease" => include_str!("../../../../../schemas/lease.output.schema.json"),
+        "list" => include_str!("../../../../../schemas/lease-list.output.schema.json"),
+        _ => include_str!("../../../../../schemas/error.output.schema.json"),
+    };
+    jsonschema::draft202012::new(&serde_json::from_str::<Value>(text).unwrap()).unwrap()
+}
+
+/// A plan of one turn, `T01`, of one story of `subagents` that start together: `subagents` + 1
+/// agents at once.
+fn plan_of(subagents: usize) -> String {
+    let list: Vec<String> = (0..subagents)
+        .map(|i| format!("{{\"name\":\"a{i}\",\"model\":\"Opus\",\"effort\":\"high\"}}"))
+        .collect();
+    format!(
+        "{{\"name\":\"v3c\",\"turns\":[{{\"name\":\"T01\",\"stories\":[{{\"name\":\"S01\",\
+         \"subagents\":[{}]}}]}}]}}",
+        list.join(",")
+    )
+}
+
+/// A run's document and the kind of schema it is read against: `lease`, `list` or `error`.
+fn printed(out: &Outcome) -> (&'static str, Value) {
+    if out.exit_code == 0 {
+        let d = doc(out);
+        let kind = if d.get("leases").is_some() {
+            "list"
+        } else {
+            "lease"
+        };
+        (kind, d)
+    } else {
+        ("error", err(out))
+    }
+}
+
+/// Every document a command line without `--resident` prints validates against v2's schemas as v1.0
+/// left them, and against v3's: a lease in each state (ready, pending, unsatisfiable, expired,
+/// released), a plan's and a `plan_too_large` one, lists, and an error of each code, v2's `field`
+/// values among them. (plant c2-plain-doc-has-resident)
+#[test]
+fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas() {
+    let env = Env::new();
+    std::fs::write(env.dir.path().join("plan.json"), plan_of(2)).unwrap();
+    std::fs::write(env.dir.path().join("big.json"), plan_of(32)).unwrap();
+    let log = Log::default();
+    let mut outs = Vec::new();
+    let ids = [
+        "aaaaaaaa-0001-4000-8000-000000000001",
+        "aaaaaaaa-0002-4000-8000-000000000002",
+        "aaaaaaaa-0003-4000-8000-000000000003",
+        "aaaaaaaa-0004-4000-8000-000000000004",
+        "aaaaaaaa-0005-4000-8000-000000000005",
+    ];
+    for (line, id) in [
+        (&["lease", "create", "--project", "demo"][..], ids[0]),
+        (
+            &["lease", "create", "--project", "demo", "--size", "xs"][..],
+            ids[1],
+        ),
+        (
+            &[
+                "LEASE",
+                "Create",
+                "--PROJECT=Demo",
+                "--TTL=90m",
+                "--Size",
+                " M ",
+            ][..],
+            ids[2],
+        ),
+        (
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--plan",
+                "plan.json",
+            ][..],
+            ids[3],
+        ),
+        (
+            &["lease", "create", "--project", "demo", "--plan", "big.json"][..],
+            ids[4],
+        ),
+    ] {
+        outs.push(env.run(line, &fake(&log), &[id]));
+    }
+    // A pending lease and an unsatisfiable one, from drivers that answer so.
+    let mut f = Fake::new("fake", &log);
+    f.placed = Placed::Pending;
+    let pending: Vec<Box<dyn Driver>> = vec![Box::new(f)];
+    let id_pending = "aaaaaaaa-0006-4000-8000-000000000006";
+    outs.push(env.run(
+        &["lease", "create", "--project", "demo"],
+        &pending,
+        &[id_pending],
+    ));
+    let mut f = Fake::new("fake", &log);
+    f.placed = Placed::Unsatisfiable {
+        reasons: vec![Reason {
+            code: "unsupported_size",
+            message: "Size 'xxl' is not supported.".to_owned(),
+        }],
+    };
+    let unsat: Vec<Box<dyn Driver>> = vec![Box::new(f)];
+    outs.push(env.run(
+        &["lease", "create", "--project", "demo", "--size", "xxl"],
+        &unsat,
+        &["aaaaaaaa-0007-4000-8000-000000000007"],
+    ));
+    for line in [
+        &["lease", "get", ids[0]][..],
+        &["lease", "renew", ids[0]][..],
+        &["lease", "renew", ids[1], "--ttl", "2h"][..],
+        &["lease", "get", ids[3]][..],
+        &["lease", "get", ids[4]][..],
+        &["lease", "get", id_pending][..],
+        &["lease", "list"][..],
+        &["lease", "list", "--state", "ready,pending"][..],
+        &["lease", "release", ids[0]][..],
+        &["lease", "release", ids[0]][..],
+        &["lease", "get", ids[0]][..],
+        &["lease", "list", "--state", "released"][..],
+        &["lease", "list", "--project", "nobody"][..],
+        // Errors: usage, with and without a field, v2's field values among them.
+        &[][..],
+        &["lease", "create"][..],
+        &["lease", "create", "--project", "demo", "--size", ""][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--size",
+            "m",
+            "--size",
+            "l",
+        ][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--plan",
+            "plan.json",
+            "--size",
+            "m",
+        ][..],
+        &["lease", "create", "--project", "demo", "--board", "x"][..],
+        &["lease", "create", "--project", "demo", "--turn", "T01"][..],
+        &["lease", "create", "--project", "demo", "--bogus"][..],
+        &["lease", "get", ids[0], "--resident"][..],
+        // invalid_value, out_of_range, not_found and invalid_state.
+        &["lease", "create", "--project", "a b"][..],
+        &["lease", "create", "--project", "demo", "--ttl", "8"][..],
+        &[
+            "lease",
+            "create",
+            "--project",
+            "demo",
+            "--plan",
+            "missing.json",
+        ][..],
+        &["lease", "create", "--project", "demo", "--ttl", "48h"][..],
+        &["lease", "get", "aaaaaaaa-bbbb-4ccc-8ddd-000000000000"][..],
+        &["lease", "renew", ids[0]][..],
+    ] {
+        outs.push(env.run(line, &fake(&log), &[]));
+    }
+    // A ready lease past its expiry is expired.
+    let env2 = Env::new();
+    env2.put(vec![expired(ID_A)]);
+    outs.push(env2.run(&["lease", "get", ID_A], &[], &[]));
+    outs.push(env2.run(&["lease", "list"], &[], &[]));
+
+    let mut kinds = std::collections::BTreeMap::new();
+    let mut states = std::collections::BTreeSet::new();
+    for out in &outs {
+        let (kind, d) = printed(out);
+        *kinds.entry(kind).or_insert(0) += 1;
+        if kind == "lease" {
+            states.insert(d["state"].as_str().unwrap().to_owned());
+        }
+        assert!(d.get("resident").is_none(), "{d}");
+        assert!(v3(kind).is_valid(&d), "v3 refuses {d}");
+        assert!(v2(kind).is_valid(&d), "v2 refuses {d}");
+    }
+    for s in ["ready", "pending", "unsatisfiable", "expired", "released"] {
+        assert!(states.contains(s), "No {s} lease was printed: {states:?}");
+    }
+    assert!(
+        kinds["lease"] >= 15 && kinds["list"] >= 5 && kinds["error"] >= 15,
+        "{kinds:?}"
+    );
+}
+
+/// `get` and `list` of a state file that holds no resident lease print documents v2's schemas
+/// accept, whatever the records' states; and while a resident lease is in the file, `get` of a
+/// lease that is not resident still does. (plant c2-plain-doc-has-resident)
+#[test]
+fn get_and_list_with_no_resident_lease_validate_against_v2s_schemas() {
+    let ids = [
+        "bbbbbbbb-0001-4000-8000-000000000001",
+        "bbbbbbbb-0002-4000-8000-000000000002",
+        "bbbbbbbb-0003-4000-8000-000000000003",
+        "bbbbbbbb-0004-4000-8000-000000000004",
+        "bbbbbbbb-0005-4000-8000-000000000005",
+    ];
+    let plain = vec![
+        record(ids[0], "ready", Some("fake")),
+        record(ids[1], "pending", Some("fake")),
+        record(ids[2], "released", Some("fake")),
+        record(ids[3], "unsatisfiable", None),
+        expired(ids[4]),
+    ];
+    let env = Env::new();
+    env.put(plain.clone());
+    for id in ids {
+        let d = doc(&env.run(&["lease", "get", id], &[], &[]));
+        assert!(d.get("resident").is_none(), "{d}");
+        assert!(v2("lease").is_valid(&d) && v3("lease").is_valid(&d), "{d}");
+    }
+    for line in [
+        &["lease", "list"][..],
+        &["lease", "list", "--state", "expired"][..],
+        &[
+            "lease",
+            "list",
+            "--project",
+            "demo",
+            "--state",
+            "ready,released",
+        ][..],
+    ] {
+        let d = doc(&env.run(line, &[], &[]));
+        assert!(v2("list").is_valid(&d) && v3("list").is_valid(&d), "{d}");
+    }
+    // A resident lease beside them: the others' documents are still v2's.
+    let env = Env::new();
+    let mut all = plain;
+    all.push(resident(ID_A, "ready"));
+    env.put(all);
+    for id in ids {
+        let d = doc(&env.run(&["lease", "get", id], &[], &[]));
+        assert!(v2("lease").is_valid(&d), "{d}");
+    }
+    let d = doc(&env.run(&["lease", "list", "--state", "released"], &[], &[]));
+    assert!(v2("list").is_valid(&d), "{d}");
+}
+
+/// The control: a resident lease's document, alone and in a list, and an error naming `resident`,
+/// validate against v3's schemas and fail v2's, so a check above that accepted everything, or read
+/// v3's schemas as v2's, could not pass. (plant c1-v2-schemas-are-v3s)
+#[test]
+fn a_resident_lease_and_an_error_naming_resident_pass_v3s_schemas_and_fail_v2s() {
+    let env = Env::new();
+    let log = Log::default();
+    let mut docs = vec![doc(&env.run(
+        &["lease", "create", "--project", "demo", "--resident"],
+        &fake(&log),
+        &[ID_A],
+    ))];
+    docs.push(doc(&env.run(&["lease", "get", ID_A], &[], &[])));
+    docs.push(doc(&env.run(&["lease", "renew", ID_A], &fake(&log), &[])));
+    docs.push(doc(&env.run(&["lease", "release", ID_A], &fake(&log), &[])));
+    for d in &docs {
+        assert_eq!(d["resident"], Value::Bool(true), "{d}");
+        assert!(v3("lease").is_valid(d), "v3 refuses {d}");
+        assert!(!v2("lease").is_valid(d), "v2 accepts {d}");
+    }
+    let list = doc(&env.run(&["lease", "list"], &[], &[]));
+    assert!(v3("list").is_valid(&list), "v3 refuses {list}");
+    assert!(!v2("list").is_valid(&list), "v2 accepts {list}");
+    for rest in [
+        &["--resident=x"][..],
+        &["--resident", "--resident"][..],
+        &["--resident", "--plan", "p.json"][..],
+        &["--epic", "7", "--resident"][..],
+        &["--resident", "--size", "l"][..],
+    ] {
+        let mut args = vec!["lease", "create", "--project", "demo"];
+        args.extend_from_slice(rest);
+        let e = err(&env.run(&args, &fake(&log), &[ID_B]));
+        assert_eq!(e["field"], "resident", "{rest:?}");
+        assert!(v3("error").is_valid(&e), "v3 refuses {e}");
+        assert!(!v2("error").is_valid(&e), "v2 accepts {e}");
+    }
+}

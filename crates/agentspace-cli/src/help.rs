@@ -82,7 +82,7 @@ Options:
                         Not with --plan, --board or --epic.
   -h, --help            Print this help and exit
 
-In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
+In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
 windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs
 on linux/arm64 and linux/amd64.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.

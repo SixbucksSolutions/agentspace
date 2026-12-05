@@ -1,0 +1,327 @@
+#Requires -Version 7
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# A conformance check under D34 (E1.2-T03-S03, #0352): contract v3 keeps contract v2 (docs/lease-api.md, Versioning,
+# "What v3 keeps of v2", and Schemas; D138 R2 and R3, as the architect ruled R3 for #0352 at 11:00am Eastern,
+# 2026-12-05). Every document that a command line without `--resident` prints, on stdout or on stderr, and every `get`
+# and `list` whose output holds no resident lease, validates against v2's schema in `schemas/v2/` as well as against
+# v3's at the top of `schemas/`; and every document that holds a resident lease, and every error that names the field
+# `resident`, validates against v3's and fails v2's. It drives the lease CLI only as a separate process, through the
+# harness, in a throwaway home, with a stand-in provisioning run and a host registry the check seeds, as
+# test-v2-compatible.ps1 does. Every expectation is taken from docs/lease-api.md, never from a program's output.
+#
+# Groups:
+#   Without --resident   Lines that give no `--resident`, in a state file that holds no resident lease: a lease in each
+#                        state (ready, pending, expired, released, unsatisfiable), a plan lease, `plan_too_large`, lists,
+#                        and an error of each code (usage, invalid_value, out_of_range, not_found, invalid_state), each
+#                        validated against v3's and v2's schemas. test-v2-compatible.ps1 runs the whole of v2's set of
+#                        lines against both as well; this group is v3's own record of the promise.
+#   Beside a resident    The same kinds of line about leases that are not resident, while the state file holds resident
+#                        leases: `get`, `renew` and `release` of a plain lease, and a `list` whose filter leaves the
+#                        resident leases out, still print v2's documents (lease-api.md, "What v3 keeps of v2").
+#   v3's inputs          `create --resident` and what each command prints of a resident lease (ready, pending,
+#                        unsatisfiable, expired, released), and a `list` that holds one: validated against v3's schemas,
+#                        and each MUST fail v2's, which allow no `resident` member.
+#   Controls             Every error that names the field `resident` (a value given, given twice, with `--plan`,
+#                        `--board` or `--epic`, with a size other than xs or m) validates against v3's error schema and
+#                        fails v2's, v1's and v0's; so a validator that accepted everything, or a file whose v2 schemas
+#                        were v3's, could not pass.
+#
+# A result at the end shows that every state, every error code and a resident lease in every state were seen, and that
+# enough documents were made, so a run that made too few cannot pass.
+#
+# Plants (each one edit, made in a `git archive` extraction and never in a worktree; a plant's verdict is its tagged
+# cases failing AND no case tagged with it passing):
+#   c1-v2-schemas-are-v3s       schemas/v2/'s schemas replaced by the top level's (v3's): the v3 inputs' "fails v2's"
+#                               checks and the controls fail.
+#   c2-plain-doc-has-resident   Every lease document carries "resident": true: the groups without --resident and beside a
+#                               resident lease fail.
+# Each case names its plant as `(plant <tag>)` or `(no plant: <why>)`.
+#
+# SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home, and every create here
+# is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is given and makes no host.
+# Every write calls Assert-ConformancePath at the call. The program is run with the plans' folder as its working
+# folder, so an argument is a bare file name and no check name or message holds a path of the machine's. No program of
+# agentspace's but the lease CLI is started, and only through the harness. A failure reason is masked before it is
+# printed, and never quotes a value the stand-in captured. Nothing here reads Terry's receipt, credential or board, and
+# nothing connects to a port: every line that gives `--board` is refused as a usage error before any request is made,
+# and every LOCALSWIM_* variable is removed, by name, from every run.
+#
+# Run: pwsh -NoProfile -File conformance/lease-cli/test-v3-compatible.ps1
+# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (no CA, for the ready cases).
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'harness.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
+. (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'provision-standin.ps1')
+
+$script:V3Lab = $null
+$script:V3StandIn = $null
+$script:V3States = @{}
+$script:V3ResidentStates = @{}
+$script:V3Codes = @{}
+$script:V3Docs = 0
+$script:V3Uuid = '\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z'
+$script:V3LocalswimNames = @([Environment]::GetEnvironmentVariables().Keys | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'LOCALSWIM_*' })
+
+# A text for a failure reason: masked by the suite's mask first, then any drive path hidden, whitespace collapsed and the
+# length bounded.
+function Format-V3Text([string]$Text) {
+  $x = ConvertTo-ConformanceMasked ([string]$Text)
+  $x = $x -replace '[A-Za-z]:[\\/][^\s''"]*', '<path>'
+  $x = $x -replace '\s+', ' '
+  if ($x.Length -gt 260) { $x = $x.Substring(0, 260) + '...' }
+  return $x
+}
+
+function Complete-V3Check {
+  param([Parameter(Mandatory)][string]$Name, [AllowEmptyCollection()][System.Collections.Generic.List[string]]$Problems)
+  if ($null -eq $Problems -or $Problems.Count -eq 0) { Write-ConformanceResult -Name $Name -Status PASS }
+  else { Write-ConformanceResult -Name $Name -Status FAIL -Reason ((@($Problems | ForEach-Object { Format-V3Text $_ })) -join '; ') }
+}
+
+function Invoke-V3Cli {
+  param([Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Arguments)
+  $e = @{ AGENTSPACE_PROXY_COMMAND = $script:CcProxy; AGENTSPACE_PROVISION_CMD = $script:V3StandIn.Path }
+  foreach ($n in $script:V3LocalswimNames) { $e[$n] = $null }
+  return (Invoke-AgentspaceCli -ConformanceHome $script:V3Lab -Arguments $Arguments -Environment $e)
+}
+
+# The schemas of a kind of document, each by its path under schemas/: v3's at the top, v2's, v1's and v0's kept.
+function Get-V3Schemas([string]$Kind) {
+  switch ($Kind) {
+    'lease' { return @{ V3 = 'lease.output.schema.json'; V2 = 'v2/lease.output.schema.json'; V1 = 'v1/lease.output.schema.json'; V0 = 'v0/lease.output.schema.json' } }
+    'list' { return @{ V3 = 'lease-list.output.schema.json'; V2 = 'v2/lease-list.output.schema.json'; V1 = 'v1/lease-list.output.schema.json'; V0 = 'v0/lease-list.output.schema.json' } }
+    'error' { return @{ V3 = 'error.output.schema.json'; V2 = 'v2/error.output.schema.json'; V1 = 'v1/error.output.schema.json'; V0 = 'v0/error.output.schema.json' } }
+  }
+}
+
+# Runs a line and checks its document: as the contract says (the helpers validate it against the top level's schema,
+# v3's), then against v2's. -Resident marks a document that holds a resident lease, which MUST fail v2's; any other MUST
+# hold no `resident` member and MUST validate against v2's. Returns the parsed document, or $null when it did not pass.
+function Test-V3Line {
+  param(
+    [Parameter(Mandatory)][string]$Why, [Parameter(Mandatory)][AllowEmptyCollection()][AllowEmptyString()][string[]]$Arguments,
+    [Parameter(Mandatory)][ValidateSet('lease', 'list', 'error')][string]$Kind, [Parameter(Mandatory)][string]$Plant,
+    [switch]$Resident, [string]$Code, [string]$Field = '', [string]$State, [string]$LeaseId = '', [string]$ErrState = ''
+  )
+  $what = switch ($Kind) {
+    'lease' { "a$(if ($Resident) { ' resident' }) lease$(if ($State) { ", $State" })" }
+    'list' { "a list$(if ($Resident) { ' that holds a resident lease' })" }
+    'error' { "a $Code error$(if ($Field) { " for '$Field'" })" }
+  }
+  $verdict = if ($Resident) { "validates against v3's schema and fails v2's" } else { "validates against v3's schema and v2's" }
+  $name = "lease-api.md#versioning: $(Format-ConformanceLine $Arguments) prints $what ($Why) that $verdict $Plant"
+  $schemas = Get-V3Schemas $Kind
+  $p = [System.Collections.Generic.List[string]]::new()
+  $result = $null
+  try {
+    $run = Invoke-V3Cli -Arguments $Arguments
+    if ($Kind -ceq 'error') {
+      foreach ($x in (Get-ConformanceErrorProblems -Run $run -Code $Code -Field $Field -LeaseId $LeaseId -State $ErrState)) { $p.Add($x) }
+      $text = [string]$run.Stderr
+      $doc = $run.ErrorJson
+    } else {
+      foreach ($x in (Get-ConformanceSuccessProblems -Run $run -Schema $schemas.V3)) { $p.Add($x) }
+      $text = [string]$run.Stdout
+      $doc = $run.Json
+    }
+    if ($null -ne $doc) {
+      $script:V3Docs++
+      $v2 = Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V2
+      if ($Resident -and $v2) { $p.Add("The document validates against $($schemas.V2), contract v2's schema, which has no place for resident") }
+      if (-not $Resident -and -not $v2) { $p.Add("The document does not validate against $($schemas.V2), contract v2's schema") }
+      $leases = @()
+      if ($Kind -ceq 'lease') { $leases = @($doc) }
+      elseif ($Kind -ceq 'list') { $leases = @($doc['leases']) }
+      $any = $false
+      foreach ($l in $leases) {
+        if ($l -isnot [hashtable]) { continue }
+        if ($l.ContainsKey('resident')) {
+          $any = $true
+          if ($l['resident'] -isnot [bool] -or $l['resident'] -ne $true) { $p.Add('A resident member is not true') }
+          $script:V3ResidentStates[[string]$l['state']] = $true
+        } else { $script:V3States[[string]$l['state']] = $true }
+      }
+      if ($Kind -ne 'error' -and $Resident -and -not $any) { $p.Add('The document holds no resident lease') }
+      if ($Kind -ne 'error' -and -not $Resident -and $any) { $p.Add('The document holds a resident lease, which this line MUST NOT print') }
+      if ($Kind -ceq 'lease' -and $State -and $doc['state'] -cne $State) { $p.Add("The state is '$($doc['state'])', not '$State'") }
+      if ($Kind -ceq 'error') { $script:V3Codes[[string]$doc['code']] = $true }
+      if ($p.Count -eq 0) { $result = $doc }
+    }
+  } catch { $p.Add("It threw: $($_.Exception.Message)") }
+  Complete-V3Check -Name $name -Problems $p
+  return $result
+}
+
+function Skip-V3NoCa([string]$Name) {
+  Write-ConformanceResult -Name $Name -Status SKIPPED -Reason "No throwaway CA could be made: $($script:V3Lab.CaReason)"
+}
+
+function Get-V3Id($Doc) {
+  if ($Doc -is [hashtable] -and [string]$Doc['id'] -cmatch $script:V3Uuid) { return [string]$Doc['id'] }
+  return ''
+}
+
+function Write-V3Plan {
+  param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][string]$Text)
+  if (-not (Test-ConformanceSchema -Json $Text -Schema 'plan.input.schema.json')) { throw "The case wrote a plan, $File, that does not validate against its schema." }
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $script:V3Lab -Path (Join-Path $script:V3Dir $File)), [Text.UTF8Encoding]::new($false).GetBytes($Text))
+  return $File
+}
+
+# A plan of one turn of $Stories stories of one subagent each: $Stories + 1 agents at once.
+function New-V3PlanText([string]$Name, [int]$Stories) {
+  $st = @(1..$Stories | ForEach-Object { '{"name":"s' + $_ + '","subagents":[{"name":"a","model":"Opus","effort":"high"}]}' }) -join ','
+  return '{"name":"' + $Name + '","turns":[{"name":"T1","stories":[' + $st + ']}]}'
+}
+
+$c1 = '(plant c1-v2-schemas-are-v3s)'
+$c2 = '(plant c2-plain-doc-has-resident)'
+$lab = $null
+$savedCwd = [Environment]::CurrentDirectory
+try {
+  $lab = New-ConformanceHome
+  $script:V3Lab = $lab
+  $script:V3StandIn = New-PvStandIn -Lab $lab -Name 'v3-compatible'
+  $script:V3Dir = Join-Path $lab.Root 'plans'
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $script:V3Dir) | Out-Null
+  [Environment]::CurrentDirectory = (Assert-ConformancePath -ConformanceHome $lab -Path $script:V3Dir)
+  $notFound = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'
+  $boardId = '0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f'
+  # v3c-ready has a ready host at m's type; v3c-pend has a ready host whose size is not recorded, which answers pending;
+  # v3c-nocap has no host and is not on the project list, so it answers no_capacity (D54). v3c-res is the resident leases'
+  # own project, with a ready host at m's type, so that a list filtered to another project leaves them out. v3c-win has no
+  # host: xs on windows/amd64 is unsatisfiable with unsupported_size alone, as test-resident.ps1 shows for such a project.
+  [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-ready')
+  [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-pend' -NoInstanceType)
+  [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-res')
+  $okPlan = Write-V3Plan -File 'ok.json' -Text (New-V3PlanText 'v3c-plan' 2)
+  $bigPlan = Write-V3Plan -File 'big.json' -Text (New-V3PlanText 'v3c-big' 32)
+
+  # ===== Without --resident, and no resident lease in the state file =====
+  $idr = ''; $idx = ''
+  if ($lab.CaReady) {
+    $idr = Get-V3Id (Test-V3Line -Why 'a ready lease' -Arguments @('lease', 'create', '--project', 'v3c-ready') -Kind lease -State ready -Plant $c2)
+    $idx = Get-V3Id (Test-V3Line -Why 'a ready lease to make expired' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--ttl', '90m') -Kind lease -State ready -Plant $c2)
+    if ($idr) {
+      [void](Test-V3Line -Why 'a ready lease read back' -Arguments @('lease', 'get', $idr) -Kind lease -State ready -Plant $c2)
+      [void](Test-V3Line -Why 'a ready lease renewed' -Arguments @('lease', 'renew', $idr, '--ttl', '2h') -Kind lease -State ready -Plant $c2)
+    } else { Write-ConformanceResult -Name "lease-api.md#versioning: get and renew of a ready lease validate against v3's schema and v2's $c2" -Status FAIL -Reason 'The create printed no ready lease that validates' }
+    if ($idx -and (Set-ConformanceRecordMember -ConformanceHome $lab -Id $idx -Member 'expires_at' -Value '2020-01-01T00:00:00Z')) {
+      [void](Test-V3Line -Why 'an expired lease' -Arguments @('lease', 'get', $idx) -Kind lease -State expired -Plant $c2)
+      [void](Test-V3Line -Why 'an expired lease cannot be renewed' -Arguments @('lease', 'renew', $idx) -Kind error -Code invalid_state -LeaseId $idx -ErrState expired -Plant '(no plant: an error document has no lease in it)')
+    } else { Write-ConformanceResult -Name "lease-api.md#versioning: an expired lease validates against v3's schema and v2's $c2" -Status FAIL -Reason 'There was no ready lease to make expired' }
+  } else { Skip-V3NoCa "lease-api.md#versioning: a ready lease and an expired one validate against v3's schema and v2's $c2" }
+  $idp = Get-V3Id (Test-V3Line -Why 'a pending lease' -Arguments @('lease', 'create', '--project', 'v3c-pend') -Kind lease -State pending -Plant $c2)
+  if ($idp) { [void](Test-V3Line -Why 'a pending lease read back' -Arguments @('lease', 'get', $idp) -Kind lease -State pending -Plant $c2) }
+  [void](Test-V3Line -Why 'an unsupported size' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--size', 'xxl') -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'xs on windows/amd64, without --resident' -Arguments @('lease', 'create', '--project', 'v3c-win', '--platform', 'windows/amd64', '--size', 'xs') -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap') -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'a plan lease' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $okPlan) -Kind lease -State unsatisfiable -Plant $c2)
+  [void](Test-V3Line -Why 'a plan no size holds' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--plan', $bigPlan) -Kind lease -State unsatisfiable -Plant $c2)
+  if ($idp) { [void](Test-V3Line -Why 'a pending lease released' -Arguments @('lease', 'release', $idp) -Kind lease -State released -Plant $c2) }
+  [void](Test-V3Line -Why 'every lease' -Arguments @('lease', 'list') -Kind list -Plant $c2)
+  [void](Test-V3Line -Why 'two states' -Arguments @('lease', 'list', '--state', 'released,unsatisfiable') -Kind list -Plant $c2)
+  [void](Test-V3Line -Why 'no lease matches' -Arguments @('lease', 'list', '--project', 'nobody-has-this') -Kind list -Plant '(no plant: an empty list holds no lease)')
+  $noLease = '(no plant: an error document has no lease in it)'
+  foreach ($e in @(
+      @{ A = @(); F = '' }
+      @{ A = @('lease', 'create'); F = 'project' }
+      @{ A = @('lease', 'create', '--project', 'v3c-ready', '--size', ''); F = 'size' }
+      @{ A = @('lease', 'create', '--project', 'v3c-ready', '--plan', $okPlan, '--size', 'm'); F = 'plan' }
+      @{ A = @('lease', 'create', '--project', 'v3c-ready', '--board', $boardId); F = 'epic' }
+      @{ A = @('lease', 'create', '--project', 'v3c-ready', '--turn', 'T1'); F = 'turn' }
+      @{ A = @('lease', 'get', $notFound, '--resident'); F = '' }
+      @{ A = @('lease', 'list', '--resident'); F = '' }
+    )) {
+    [void](Test-V3Line -Why 'a usage error' -Arguments $e.A -Kind error -Code usage -Field $e.F -Plant $noLease)
+  }
+  [void](Test-V3Line -Why 'a value outside its form' -Arguments @('lease', 'create', '--project', 'a_b') -Kind error -Code invalid_value -Field project -Plant $noLease)
+  [void](Test-V3Line -Why 'a TTL out of range' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--ttl', '48h') -Kind error -Code out_of_range -Field ttl -Plant $noLease)
+  [void](Test-V3Line -Why 'a lease ID that names no lease' -Arguments @('lease', 'get', $notFound) -Kind error -Code not_found -LeaseId $notFound -Plant $noLease)
+
+  # ===== v3's inputs: resident leases, which v2's schemas MUST refuse =====
+  $ids = @{}
+  if ($lab.CaReady) {
+    # A plain lease first holds v3c-res's host at m, so that an xs lease is placed on it at once (driver.md, "On a ready
+    # host"), as test-resident.ps1 does.
+    $idHold = Get-V3Id (Test-V3Line -Why 'the plain lease that holds the resident project''s host at m' -Arguments @('lease', 'create', '--project', 'v3c-res') -Kind lease -State ready -Plant $c2)
+    $ids.Ready = Get-V3Id (Test-V3Line -Resident -Why 'create --resident' -Arguments @('lease', 'create', '--project', 'v3c-res', '--resident') -Kind lease -State ready -Plant $c1)
+    $ids.M = Get-V3Id (Test-V3Line -Resident -Why 'create --resident --size m' -Arguments @('lease', 'create', '--project', 'v3c-res', '--RESIDENT', '--size', 'M') -Kind lease -State ready -Plant $c1)
+    if ($ids.Ready) {
+      [void](Test-V3Line -Resident -Why 'get of a resident lease' -Arguments @('lease', 'get', $ids.Ready) -Kind lease -State ready -Plant $c1)
+      [void](Test-V3Line -Resident -Why 'renew of a resident lease' -Arguments @('lease', 'renew', $ids.Ready) -Kind lease -State ready -Plant $c1)
+    }
+    if ($ids.M -and (Set-ConformanceRecordMember -ConformanceHome $lab -Id $ids.M -Member 'expires_at' -Value '2020-01-01T00:00:00Z')) {
+      [void](Test-V3Line -Resident -Why 'an expired resident lease' -Arguments @('lease', 'get', $ids.M) -Kind lease -State expired -Plant $c1)
+      [void](Test-V3Line -Resident -Why 'an expired resident lease released' -Arguments @('lease', 'release', $ids.M) -Kind lease -State released -Plant $c1)
+    } else { Write-ConformanceResult -Name "lease-api.md#versioning: an expired resident lease validates against v3's schema and fails v2's $c1" -Status FAIL -Reason 'There was no ready resident lease of size m to make expired' }
+    # Beside the resident leases: what is printed of a plain lease is still v2's.
+    if ($idHold) {
+      [void](Test-V3Line -Why 'get of a plain lease while the state file holds resident leases' -Arguments @('lease', 'get', $idHold) -Kind lease -State ready -Plant $c2)
+      [void](Test-V3Line -Why 'renew of a plain lease while the state file holds resident leases' -Arguments @('lease', 'renew', $idHold) -Kind lease -State ready -Plant $c2)
+    }
+    [void](Test-V3Line -Why 'a list filtered to another project, while the state file holds resident leases' -Arguments @('lease', 'list', '--project', 'v3c-ready') -Kind list -Plant $c2)
+    [void](Test-V3Line -Resident -Why 'a list that holds the resident leases' -Arguments @('lease', 'list', '--project', 'v3c-res') -Kind list -Plant $c1)
+    if ($ids.Ready) { [void](Test-V3Line -Resident -Why 'release of a resident lease' -Arguments @('lease', 'release', $ids.Ready) -Kind lease -State released -Plant $c1) }
+    if ($idHold) { [void](Test-V3Line -Why 'release of a plain lease while the state file holds resident leases' -Arguments @('lease', 'release', $idHold) -Kind lease -State released -Plant $c2) }
+  } else { Skip-V3NoCa "lease-api.md#versioning: a ready resident lease, and what each command prints of it, validate against v3's schema and fail v2's $c1" }
+  $ids.Pend = Get-V3Id (Test-V3Line -Resident -Why 'create --resident on a host whose size is not recorded' -Arguments @('lease', 'create', '--project', 'v3c-pend', '--resident') -Kind lease -State pending -Plant $c1)
+  if ($ids.Pend) { [void](Test-V3Line -Resident -Why 'a pending resident lease released' -Arguments @('lease', 'release', $ids.Pend) -Kind lease -State released -Plant $c1) }
+  [void](Test-V3Line -Resident -Why 'create --resident on windows/amd64, which has no xs' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64') -Kind lease -State unsatisfiable -Plant $c1)
+  [void](Test-V3Line -Resident -Why 'create --resident with no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--resident', '--ttl', '2h') -Kind lease -State unsatisfiable -Plant $c1)
+  [void](Test-V3Line -Resident -Why 'every lease, the resident ones among them' -Arguments @('lease', 'list') -Kind list -Plant $c1)
+
+  # ===== Controls: every error that names resident passes v3's error schema and fails v2's, v1's and v0's =====
+  foreach ($c in @(
+      @{ Why = '--resident given a value'; A = @('--resident=yes') }
+      @{ Why = '--resident given twice'; A = @('--resident', '--Resident') }
+      @{ Why = '--resident with --plan'; A = @('--resident', '--plan', $okPlan) }
+      @{ Why = '--plan with --resident'; A = @('--plan', $okPlan, '--resident') }
+      @{ Why = '--resident with --board'; A = @('--resident', '--board', $boardId) }
+      @{ Why = '--epic with --resident'; A = @('--epic', '7', '--resident') }
+      @{ Why = '--resident with --size l'; A = @('--resident', '--size', 'l') }
+      @{ Why = '--size xxl with --resident'; A = @('--size', 'xxl', '--resident') }
+    )) {
+    $name = "lease-api.md#schemas: Control: $($c.Why) is a usage error for the field resident, which only contract v3 has, so it validates against v3's error schema and fails v2's, v1's and v0's $c1"
+    $p = [System.Collections.Generic.List[string]]::new()
+    try {
+      $run = Invoke-V3Cli -Arguments (@('lease', 'create', '--project', 'v3c-nocap') + $c.A)
+      foreach ($x in (Get-ConformanceErrorProblems -Run $run -Code usage -Field resident)) { $p.Add($x) }
+      $text = [string]$run.Stderr
+      $pair = Get-V3Schemas 'error'
+      if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
+      else {
+        if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        foreach ($v in 'V2', 'V1', 'V0') {
+          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for the field resident") }
+        }
+        $script:V3Codes['usage'] = $true
+      }
+    } catch { $p.Add("It threw: $($_.Exception.Message)") }
+    Complete-V3Check -Name $name -Problems $p
+  }
+
+  # --- Every state and code was seen, a resident lease in every state, and enough documents were made ---
+  $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($s in 'ready', 'pending', 'expired', 'released', 'unsatisfiable') {
+    if (-not $script:V3States.ContainsKey($s)) { $p.Add("No lease that is not resident was validated in the state $s") }
+    if (-not $script:V3ResidentStates.ContainsKey($s)) { $p.Add("No resident lease was validated in the state $s") }
+  }
+  foreach ($c in 'usage', 'invalid_value', 'out_of_range', 'not_found', 'invalid_state') { if (-not $script:V3Codes.ContainsKey($c)) { $p.Add("No error with the code $c was validated") } }
+  if ($script:V3Docs -lt 40) { $p.Add("Only $($script:V3Docs) documents were validated, not at least 40") }
+  $doneName = 'lease-api.md#versioning: Every state, a resident lease in every state and every error code was printed and validated, in at least 40 documents (no plant: it counts what the cases above saw)'
+  if ($p.Count -gt 0 -and -not $lab.CaReady) { Write-ConformanceResult -Name $doneName -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)" }
+  else { Complete-V3Check -Name $doneName -Problems $p }
+} catch {
+  Write-ConformanceResult -Name 'test-v3-compatible.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(Format-V3Text $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+} finally {
+  [Environment]::CurrentDirectory = $savedCwd
+  if ($lab) {
+    try { Clear-PvCleanup -Lab $lab } catch { }
+    Remove-ConformanceHome -ConformanceHome $lab
+  }
+}
+Exit-ConformanceRun

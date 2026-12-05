@@ -1,17 +1,17 @@
-# agentspace lease API, contract v2
+# agentspace lease API, contract v3
 
 RFC 2119 keywords; the capitals are load-bearing.
 
 **The reference for `agentspace lease`, written so that it can be built and used without reading any
 of agentspace's code (decision D20).** It names every command, flag, output field, state, error and
 exit code, and gives the `--help` text at every level word for word. The JSON schemas under
-[`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/` and
-`schemas/v1/`, which are contract v0's and contract v1's ([Schemas](#schemas)). Where this page and
-a schema disagree, both are wrong and MUST be fixed together. What agentspace's v1.2 release
-changes within contract v2 is in [Changes in v1.2, within v2](#changes-in-v12-within-v2), what its
-v1.0 release changes in [Changes in v1.0, within v2](#changes-in-v10-within-v2), what its
-v0.12 release changes in [Changes in v0.12, within v2](#changes-in-v012-within-v2), what
-contract v2 changes from v1 in [Changes from v1](#changes-from-v1), and what v1 changed from v0 in
+[`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
+`schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
+Where this page and a schema disagree, both are wrong and MUST be fixed together. What contract v3,
+agentspace's v1.2 release, changes from v2 is in [Changes from v2](#changes-from-v2), what the
+v1.0 release changed within v2 in [Changes in v1.0, within v2](#changes-in-v10-within-v2), what the
+v0.12 release changed within v2 in [Changes in v0.12, within v2](#changes-in-v012-within-v2), what
+contract v2 changed from v1 in [Changes from v1](#changes-from-v1), and what v1 changed from v0 in
 [Changes from v0](#changes-from-v0).
 
 **What it is for:** a project asks for a lease, which is compute for one agent for a bounded time,
@@ -46,7 +46,7 @@ of the change.
 
 ## Contents
 
-- [Changes in v1.2, within v2](#changes-in-v12-within-v2)
+- [Changes from v2](#changes-from-v2)
 - [Changes in v1.0, within v2](#changes-in-v10-within-v2)
 - [Changes in v0.12, within v2](#changes-in-v012-within-v2)
 - [Changes from v1](#changes-from-v1)
@@ -72,41 +72,47 @@ of the change.
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
 
-## Changes in v1.2, within v2
+## Changes from v2
 
-**agentspace's v1.2 release (#0331) keeps contract v2** (D138 R1 to R3, as D139 E2 amended R1;
-architect, 2026-12-05, for v1.2-T04, pin P8). It adds a resident lease: `create --resident` makes a long-lived lease, such
-as the architect's own, that a later idle backstop can tell apart from a turn's (#0330). Its one
-new output member, `resident`, is printed on a resident lease alone, and only a command line with
-`--resident` makes one, which v2 refused before v1.2.
+**Contract v3, as agentspace's v1.2 release (#0331) makes it, adds to contract v2, and changes no
+document or error a caller sees while it gives no `--resident` and reads no lease made with it**
+(D138 R1 to R3, as D139 E2 amended R1; D138 R3 as the architect ruled it for #0352, 2026-12-05). It
+adds a resident lease: `create --resident` makes a long-lived lease, such as the architect's own,
+that a later idle backstop can tell apart from a turn's (#0330). `create`'s help changes too, which
+is text, not a document ([Versioning](#versioning)). The contract's version and agentspace's
+release are two numbers, kept apart (D26). Why each change makes a new version, and what v3 keeps
+of v2, are in [Versioning](#versioning).
 
-| Change | Where | Could fail a v2 schema as v1.0 left it |
+| Change | Where | Could fail a v2 schema |
 |---|---|---|
 | `create --resident`, a switch that takes no value, makes a resident lease (D138 R1; architect, 2026-12-05, for v1.2-T04, pin P1) | [`create`](#agentspace-lease-create), [Command lines](#command-lines) | No: an input v2 refused |
-| A resident lease's size is `xs` by default, and MAY be `m`; any other `--size` is a `usage` error (D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4) | [Size](#size), [Command lines](#command-lines) | No: an input v2 refused |
+| A resident lease's size is `xs` by default, and MAY be `m`; any other `--size` is a `usage` error (D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4) | [Size](#size), [Command lines](#command-lines) | No: an input v2 refused, and sizes v2 printed |
 | A resident lease's TTL is 24 hours by default, the range's top; `--ttl` applies within the range, and every other default is unchanged (D138 R1, D24; architect, 2026-12-05, for v1.2-T04, pin P5) | [TTL](#ttl) | No: a TTL in v2's range |
-| `--resident` with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, and `--resident` given a value, are `usage` errors whose `field` is `resident`; given twice is "given twice", as for any flag (architect, 2026-12-05, for v1.2-T04, pins P1 to P3) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: `resident` is a new value of the error document's `field`, which only a command line with `--resident` prints |
-| `resident`, a new member of a resident lease's document, always `true`, in every state, printed by `create`, `get`, `renew`, `release` and `list` (D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pins P6 and P7) | [Fields](#fields) | Yes: the lease and list schemas forbid an unknown member, and only a resident lease carries it |
-| The lease, list and error schemas gain `resident`, and the create request schema a `resident` member and its refusals; new samples show each (architect, 2026-12-05, for v1.2-T04, pins P6 and P8) | [Schemas](#schemas) | No: each schema's version and `$id` stay v2's |
-| `create`'s help: its usage line's third line and a `--resident` row (architect, 2026-12-05, for v1.2-T04, pin P1) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+| `resident`, a new member of the `create` request document, and the create request schema's refusals of it beside a `plan`, `board`, `epic` or another size (D138 R1, D139 E2) | [`create`](#agentspace-lease-create), [Schemas](#schemas) | No: an input v2 refused |
+| `resident`, a new value of the error document's `field`, of `usage` alone: `--resident` given a value, given twice, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, in either order (architect, 2026-12-05, for v1.2-T04, pins P1 to P3) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: v2's `field` is an enum of eleven |
+| Three new cases in which `usage` carries `field`, sixteen in all, and `field` `resident` for `--resident` given twice (architect, 2026-12-05, for v1.2-T04, pins P1 to P3) | [Exit codes and errors](#exit-codes-and-errors) | Yes, through the new `field` value; which cases carry `field` is checked by conformance, since no schema can |
+| `resident`, a new member of a resident lease's document, always `true`, in every state, printed by `create`, `get`, `renew`, `release` and `list` (D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pins P6 and P7) | [Fields](#fields) | Yes: v2's lease and list schemas allow no member they do not list |
+| `create`'s help: its usage line's third line, a `--resident` row, and the line that begins `In v3 only`, which began `In v2 only` (architect, 2026-12-05, for v1.2-T04, pin P1; D138 R3, ruled for #0352) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+| Every schema's `$id` carries `v3`, and every schema's title says contract v3 (D138 R3, ruled for #0352) | [Schemas](#schemas) | No: no document carries an `$id` |
+| v2's schemas and samples are kept unchanged, as v1.0 left them, under `schemas/v2/` and `schemas/v2/samples/` (D138 R3, ruled for #0352) | [Schemas](#schemas) | No |
 
-- **Why it stays v2** (architect, 2026-12-05, for v1.2-T04, pin P8): every new output, the `resident` member and the `field`
-  value, comes only from a command line with `--resident`, or from a lease one made, and v2 refused
-  `--resident` before v1.2. **A command line without `--resident`, and every lease made without
-  it, prints what v1.0 printed, byte for byte**, and validates against v2's schemas as v1.0 left
-  them. This is narrower than [Versioning](#versioning)'s rule that a new output member makes a new
-  version, and is the architect's ruling for v1.2: every reader of a resident lease is
-  agentspace's own, its keeper among them (#0353), and a reader MUST validate a resident lease's
-  document against the v2 schemas as v1.2 leaves them.
+- **Nothing else changes.** No command, state, exit code, error code or reason code is added or
+  removed, and no member of v2's documents changes its meaning for a lease made without
+  `--resident`. **A command line without `--resident`, and every `get` and `list` whose output
+  holds no resident lease, prints what v1.0 printed, byte for byte, but for `create`'s help**, and
+  validates against v2's schemas as v1.0 left them ([Versioning](#versioning), "What v3 keeps of
+  v2").
 - **`resident` is never `false`.** A lease that is not resident has no `resident` member, so every
   record and document written before v1.2 stays valid unchanged, and a reader MUST read a missing
   member as not resident (architect, 2026-12-05, for v1.2-T04, pin P6).
 - **Readers MUST NOT depend on member order** ([Output](#output); architect, 2026-12-05, for v1.2-T04, pin P6). `resident`
   stands right after `size`, where a plan lease's `sized_for` stands, since no lease has both.
-- **Nothing else changes.** No command, state, exit code, error code or reason code is added or
-  removed. `renew` keeps `resident` as `create` wrote it, and its TTL's default is still the
-  lease's own `ttl_seconds`; `release` keeps it in the released lease; nothing adds or removes it
-  after `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
+- **`renew` keeps `resident` as `create` wrote it**, and its TTL's default is still the lease's own
+  `ttl_seconds`; `release` keeps it in the released lease; nothing adds or removes it after
+  `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
+- **The lease state file's schema is not part of this contract**, and gains `resident` too: a
+  program built before v1.2 refuses a state file that holds it ([docs/state.md, What a resident
+  lease adds](state.md#what-a-resident-lease-adds)).
 
 ## Changes in v1.0, within v2
 
@@ -136,8 +142,9 @@ every v2 schema already admits, and the footprint is not part of the contract
 
 **agentspace's v0.12 release (#0051) keeps contract v2** (D93). It supports two more platforms and
 a second profile, which the contract answered `unsatisfiable` before, and no schema's validation,
-version or `$id` changes: `schemas/` stays v2's, with no copy under `schemas/v2/`, and the one
-schema text that changes is the create request's `profile` description.
+version or `$id` changes: `schemas/` stays v2's, with no copy under `schemas/v2/` until contract
+v3 makes one ([Changes from v2](#changes-from-v2)), and the one schema text that changes is the
+create request's `profile` description.
 Why none of it is a new version is in [Versioning](#versioning). The contract's version and agentspace's release are two numbers, kept
 apart (D26).
 
@@ -248,7 +255,7 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   - Note on where this came from: the prototype is `scripts/lease-cli.ps1`, started by
     `bin/agentspace.cmd` from cmd and PowerShell, and by `bin/agentspace` from Git Bash and other
     POSIX shells.
-- **Contract v2's caller runs on Windows (D8)**, as v0's and v1's did, and runs `agentspace` from cmd,
+- **Contract v3's caller runs on Windows (D8)**, as v0's, v1's and v2's did, and runs `agentspace` from cmd,
   PowerShell or Git Bash. A caller on Linux or macOS is later, and not blocking: it comes with the
   hosted control plane (#0011).
 - **The program MUST receive its arguments exactly as the caller's shell passed them.** An
@@ -301,7 +308,7 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   - **On a system other than Windows, a stdout the caller closed MAY read as one that discards
     its output** (architect, 2026-11-19, from E0.05-T01-S01's review): Rust's runtime, for one,
     opens a closed standard stream on `/dev/null` before the program starts, so the program cannot
-    tell the two apart in safe code. Contract v2's caller is Windows (D8), and a full or broken
+    tell the two apart in safe code. Contract v3's caller is Windows (D8), and a full or broken
     stdout still fails there.
   - **A change the command already recorded stays recorded.** A `create`, `renew` or `release`
     whose record was written before its document failed to reach stdout has made its change, and
@@ -627,7 +634,7 @@ localswim's `docs/windows-operations.md`, "The credential folder" and "The crede
 - **No message carries the token, a part of it, or anything derived from it.**
 - **agentspace keeps no credential of its own for a board, and adds no file** (D86, Q17).
 - **On a system with no Windows data protection, the credential cannot be read**, and the read
-  fails as an unreadable credential does (below). Contract v2's caller runs on Windows (D8).
+  fails as an unreadable credential does (below). Contract v3's caller runs on Windows (D8).
 
 **The requests** (D86, D89 as changed for v0.11-T01; architect, 2026-11-25, for v0.11-T01, pins P2
 and P17; localswim's `docs/openapi.yaml`, operation `readBoard`):
@@ -2360,7 +2367,7 @@ Options:
                         Not with --plan, --board or --epic.
   -h, --help            Print this help and exit
 
-In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
+In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
 windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs
 on linux/arm64 and linux/amd64.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
@@ -2402,15 +2409,16 @@ v1.0-T03, rulings R3 and R7), and it stays contract v2's: the `--size` row, whic
 third lines read `subagents. Picks the smallest size that holds its busiest turn.` and
 `Not with --size.` and are now `subagents. Picks the smallest size that holds its busiest turn,` and
 `and at least m from 3 agents. Not with --size.`, since D131's floor gives a plan of 3 or more
-agents at least `m` (R7); and the line that begins
+agents at least `m` (R7); and the line that began
 `In v2 only`, whose second line read
 `windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.` and which is now three
 lines, naming the platforms that take `xs`. Every other byte of this help is as in v0.12.
 
-**Two parts of this help changed in v1.2** (#0331; D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1), and it
-stays contract v2's: the usage line's third line, which read
-`[--turn <name>] [--ttl <duration>]` and now ends ` [--resident]`, and the `--resident` row, of
-three lines, which is new and stands after the `--ttl` row. **The `--size` and `--ttl` rows are
+**Three parts of this help changed in v1.2** (#0331; D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1), with
+contract v3 (D138 R3, ruled for #0352): the usage line's third line, which read
+`[--turn <name>] [--ttl <duration>]` and now ends ` [--resident]`; the `--resident` row, of
+three lines, which is new and stands after the `--ttl` row; and the line that begins `In v3 only`,
+which began `In v2 only` and is otherwise as in v1.0. **The `--size` and `--ttl` rows are
 unchanged**, so their `Default m.` and `Default 8h` say what happens without `--resident`; with it,
 the `--resident` row gives its own defaults. Every other byte of this help is as in v1.0.
 
@@ -2851,13 +2859,13 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value` and `out_of_range`; `usage` in the sixteen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state` or `resident`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), and `resident` is new in v1.2, within v2 ([Changes in v1.2, within v2](#changes-in-v12-within-v2)), and named by `usage` alone. `out_of_range` names `ttl` alone. |
+| `field` | String | `invalid_value` and `out_of_range`; `usage` in the sixteen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state` or `resident`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), and `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and named by `usage` alone. `out_of_range` names `ttl` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
 **A `usage` error MUST carry `field` in exactly these sixteen cases, and MUST NOT otherwise**
 (the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
-last three from v1.2, architect, 2026-12-05, for v1.2-T04, pins P1 to P3):
+last three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag.
@@ -2902,7 +2910,7 @@ carry:
   check.
 - **A backend, a location or a machine (D1).**
 
-**The original error is not kept in contract v2, as in v0 and v1.** A build MAY drop it, as the
+**The original error is not kept in contract v3, as in v0, v1 and v2.** A build MAY drop it, as the
 prototype does, and MUST NOT put it in the error document, on stdout, or in any file
 [docs/state.md](state.md) lists. A place to keep it for diagnosis, such as a log, is later and not
 blocking. A message such as `agentspace lease create failed: The lease's credential could not be
@@ -3079,7 +3087,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     lease that has one without `sized_for` or with a `size` other than `xl` (D81; architect,
     2026-11-24, for v0.10-T01, pin P15). Conformance MUST check the same rule against what the
     CLI prints.
-  - **From v1.2, the lease and list schemas allow `resident` as `true` alone** (`const`), and
+  - **From contract v3 (v1.2), the lease and list schemas allow `resident` as `true` alone** (`const`), and
     refuse a resident lease with `sized_for` or with a `size` other than `xs` or `m` (D138 R2, D139
     E2; architect, 2026-12-05, for v1.2-T04, pin P6). A lease without the member validates as before.
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
@@ -3117,7 +3125,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   `epic` beside a `plan` or a `size`, a `plan` beside a `size`, and a `turn` with neither a `plan`
   nor a `board`, each counting `null` as not given. `turn` is matched exactly, with no whitespace
   allowed around it, as [Turn](#turn) is never trimmed; `board` and `epic` allow surrounding
-  whitespace, as the values they stand for do. **From v1.2 it refuses a `resident` of `true`
+  whitespace, as the values they stand for do. **From contract v3 (v1.2) it refuses a `resident` of `true`
   beside a `plan`, `board` or `epic`, or beside a `size` other than `xs` or `m`** (architect, 2026-12-05, for v1.2-T04).
 - **Input patterns accept whitespace as one character class that lists the `White_Space`
   characters of [Input tolerance](#input-tolerance) and no others**, written out as
@@ -3130,7 +3138,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
 - **An input schema MAY accept more than [Values](#values) does, and MUST NOT accept less.**
   Passing an input schema never makes a value acceptable: a TTL's range, for one, is checked
   after it is parsed, and [Values](#values) decides.
-- **The v2 CLI takes flags and arguments only, and never reads a JSON request.** The JSON it reads
+- **The v3 CLI takes flags and arguments only, and never reads a JSON request.** The JSON it reads
   is a plan, from the file `create --plan` names or from an epic's `agentspace-plan` block, and
   localswim's receipt, credential and answer for that epic ([The board read](#the-board-read)),
   none of which is a request ([Plan](#plan)). An input document defines a request: its members are the flags and arguments of
@@ -3153,21 +3161,21 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     PowerShell's `Test-Json`; on 2026-11-18 the samples were also checked with Python's
     `jsonschema` 4.19.
 - **A schema's `$id` names it and is not a download address.** Each top-level schema's `$id`
-  carries the contract version, `v2`:
-  `https://github.com/SixbucksSolutions/agentspace/schemas/v2/<file name>`, and its title says
-  contract v2 (D87, D89; as v1's did from v0.10, architect, 2026-11-24, for v0.10-T01, pin P9).
-- **agentspace's v1.2 release changes four schemas' validation within v2, and no version or
-  `$id`** (architect, 2026-12-05, for v1.2-T04, pin P8): the lease and list schemas gain `resident`, the error schema the
-  `field` value `resident`, which `usage` alone names, and the create request schema a `resident`
-  member and its refusals. **New samples show each:** `lease.output.resident-ready.json`,
+  carries the contract version, `v3`:
+  `https://github.com/SixbucksSolutions/agentspace/schemas/v3/<file name>`, and its title says
+  contract v3 (D138 R3, as the architect ruled it for #0352; as v2's did from v0.11, D87, D89).
+- **Contract v3, agentspace's v1.2 release, changes four schemas' validation from v2's**, and
+  every schema's `$id` and title (D138 R3, ruled for #0352): the lease and list schemas gain
+  `resident`, the error schema the `field` value `resident`, which `usage` alone names, and the
+  create request schema a `resident` member and its refusals. **New samples show each:** `lease.output.resident-ready.json`,
   `lease.output.resident-released-m.json`, `lease-list.output.resident.json`,
   `lease-create.input.resident.json`, `error.output.usage-resident-with-plan.json` and
   `error.output.usage-resident-with-size.json` MUST validate; under `invalid/`, a lease whose
   `resident` is `false`, a resident lease of size `l`, one with `sized_for`, a list whose lease has
   a `null` `resident`, an `invalid_value` naming `resident`, and a request with `resident` beside a
-  plan or a size `l`, MUST NOT. Every sample v1.0 had validates as before.
-- **agentspace's v0.12 release changes no schema's validation, version or `$id`, and `schemas/`
-  stays v2's** (D93), with no copy under `schemas/v2/`. The platform and profile patterns are
+  plan or a size `l`, MUST NOT. Every sample v1.0 had validates against v3's schemas as before.
+- **agentspace's v0.12 release changed no schema's validation, version or `$id`, and `schemas/`
+  stayed v2's** (D93), with no copy under `schemas/v2/` until contract v3. The platform and profile patterns are
   open, and `ssh.user`'s has allowed a Windows user name since v0, so every lease v0.12 prints
   validates against the v2 schemas as v0.11 left them. **Two samples show it:**
   `lease.output.ready-linux-amd64.json`, a `ready` `linux/amd64` lease with `agent-linux` and
@@ -3184,45 +3192,54 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   `lease-create.input.unsupported.json` asked for `linux/x86_64`, which is now supported, and asks
   for `windows/arm64` instead; `lease-create.input.amd64-alias.json` keeps a request whose
   architecture is written `x86_64` among the samples.
+- **Contract v2's schemas and samples are kept under `schemas/v2/`** (D138 R3, as the architect
+  ruled it for #0352): its nine schemas, and their samples under `schemas/v2/samples/`, the invalid
+  ones under `schemas/v2/samples/invalid/`, each byte for byte as v1.0 left them, `$id`s and titles
+  unchanged. They are not v3's schemas, and MUST NOT change.
+  - **They show what v3 keeps of v2** ([Versioning](#versioning)): every document that a command
+    line without `--resident` prints, error documents included, and every `get` and `list` whose
+    output holds no resident lease, MUST validate against its v2 schema as well as its v3 one, and
+    v3's conformance MUST check it (D138 R3, ruled for #0352).
+  - **They also show where v3 parts from v2:** v3's conformance MUST show that a resident lease's
+    document, alone and in a list, and an error naming `resident` validate against v3's schemas
+    and fail v2's, so a validator that accepted everything could not pass the check above.
 - **Contract v1's schemas and samples are kept under `schemas/v1/`** (D87, D89): its nine schemas,
   and their samples under `schemas/v1/samples/`, the invalid ones under
   `schemas/v1/samples/invalid/`, each byte for byte as in v1, `$id`s and titles unchanged. They are
-  not v2's schemas, and MUST NOT change.
+  not v2's or v3's schemas, and MUST NOT change.
   - **They show what v2 keeps of v1** ([Versioning](#versioning)): every document that a command
     line with none of `--board`, `--epic` and `--turn`, and with no `budget_minutes` member in its
     plan, prints, error documents included, MUST validate against its v1 schema as well as its v2 one,
-    and v2's conformance MUST check it (D87). **From v1.2 that holds for a command line without
-    `--resident` whose output holds no resident lease** (architect, 2026-12-05, for v1.2-T04, pin P8).
+    and v2's conformance MUST check it (D87). **From v3 that holds for a command line without
+    `--resident` whose output holds no resident lease**, which validates against its v3 schema too
+    (D138 R3, ruled for #0352).
   - **They also show where v2 parts from v1:** v2's conformance MUST show that an error naming
     `board`, `epic` or `turn` validates against v2's error schema and fails v1's, so a validator
     that accepted everything could not pass the check above.
 - **Contract v0's schemas and samples are kept under `schemas/v0/`** (D76; architect, 2026-11-24,
   for v0.10-T01, pin P9): its eight schemas, and their samples under `schemas/v0/samples/`, the
   invalid ones under `schemas/v0/samples/invalid/`, each byte for byte as in v0, `$id`s and titles
-  unchanged. They are not v1's or v2's schemas, and MUST NOT change.
+  unchanged. They are not v1's, v2's or v3's schemas, and MUST NOT change.
   - **They show what v2 keeps of v0:** every document that a command line with no `--plan` and none
     of `--board`, `--epic` and `--turn` prints, error documents included, MUST validate against
     its v0 schema as well as its v1 and v2 ones, and v2's conformance MUST check it (D76, D80,
-    D87), from v1.2 when it has no `--resident` either and its output holds no resident lease.
-- **A check of `schemas/` reads `schemas/v0/` and `schemas/v1/` each as its own set**, each schema
-  against its own samples, and never mixes two versions' schemas and samples.
+    D87), from v3 when it has no `--resident` either and its output holds no resident lease.
+- **A check of `schemas/` reads `schemas/v0/`, `schemas/v1/` and `schemas/v2/` each as its own
+  set**, each schema against its own samples, and never mixes two versions' schemas and samples.
 - **The lease state file's schema, `schemas/state/leases.state.schema.json`, is not part of this
   contract.** It is [docs/state.md](state.md)'s.
 
 ## Versioning
 
-**This is contract v2, which agentspace's v0.11 release (#0052) brings (D87).** Contract v0 was the
-MVP's, and stood until v0.10, the first release that changed an output; contract v1 was v0.10's
-(D76). The contract's version and agentspace's release are two numbers, kept apart (D26). Every
-change v2 makes is listed in [Changes from v1](#changes-from-v1), and every change v1 made in
-[Changes from v0](#changes-from-v0). **agentspace's v0.12 release (#0051) keeps contract v2**
-(D93), and what it changes within v2 is listed in
-[Changes in v0.12, within v2](#changes-in-v012-within-v2). **Its v1.0 release (#0053) keeps
-contract v2 too** (D131), and what it changes within v2 is listed in
-[Changes in v1.0, within v2](#changes-in-v10-within-v2). **Its v1.2 release keeps contract v2**,
-by the architect's ruling (architect, 2026-12-05, for v1.2-T04, pin P8), though it adds an output member and a `field`
-value, each printed only for a command line with `--resident` or a lease one made; why, and what it
-changes, is listed in [Changes in v1.2, within v2](#changes-in-v12-within-v2).
+**This is contract v3, which agentspace's v1.2 release (#0331) brings** (D138 R2 and R3, as the
+architect ruled R3 for #0352, 2026-12-05). Contract v0 was the MVP's, and stood until v0.10, the
+first release that changed an output; contract v1 was v0.10's (D76); contract v2 was v0.11's
+(D87), and agentspace's v0.12 and v1.0 releases kept it (D93, D131). The contract's version and
+agentspace's release are two numbers, kept apart (D26). Every change v3 makes is listed in
+[Changes from v2](#changes-from-v2), every change v2 made in [Changes from v1](#changes-from-v1),
+and every change v1 made in [Changes from v0](#changes-from-v0). What v0.12 and v1.0 changed within
+v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
+[Changes in v1.0, within v2](#changes-in-v10-within-v2).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -3258,6 +3275,55 @@ changes, is listed in [Changes in v1.2, within v2](#changes-in-v12-within-v2).
 - **agentspace's TTL factor is not part of the contract** (D85), as its footprint is not. A new
   factor changes which TTL a plan gets ([TTL](#ttl)), never what a field means, and is not a new
   version, so long as every TTL a plan gives stays inside the TTL's range.
+
+**What made v3** (D138 R2 and R3, ruled for #0352):
+- **`resident`, a new output member**, on every lease made with `create --resident`, in every
+  state, printed by `create`, `get`, `renew`, `release` and `list` ([Fields](#fields)). v2's lease
+  and list schemas allow no member they do not list, so a resident lease fails them.
+- **`resident`, a new value of `field` in error documents**, of `usage` alone
+  ([Exit codes and errors](#exit-codes-and-errors)). v2's error schema holds `field` to an enum of
+  eleven, so an error naming it fails it.
+- **The three new `usage` cases that carry it, and `--resident` given twice** (architect,
+  2026-12-05, for v1.2-T04, pins P1 to P3). They are new through their `field`, and which `usage`
+  errors carry `field` is a rule no schema can check, so conformance checks each of the sixteen
+  ([Schemas](#schemas)).
+
+**What is not a change** (D138 R3, ruled for #0352):
+- **`--resident` and the request document's `resident` are inputs that v2 refused**, which alone
+  would not make a new version.
+- **A resident lease's `size` and `ttl_seconds` are values v2 printed:** `xs` and `m` match v2's
+  `size` pattern, and 86400 is the top of v2's range.
+- **Staying v2, as the architect's acceptance of v1.2-T04's pin P8 first had it, was not taken**
+  (architect, 2026-12-05, correcting it the same morning): the rule above, that a new output member
+  and a new `field` value each make a new version, holds with no exception, and v0.11 made v2 for a
+  new `field` value alone (D87).
+
+**What v3 keeps of v2** (D138 R3, ruled for #0352):
+- **A command line without `--resident`, in any case and in either form, MUST print the JSON
+  document v2 printed for it as v1.0 left it, and MUST fail with the errors v2 failed with:** the
+  same members, meaning the same, and the same exit code, error code and `field`, its values
+  checked in v2's order ([Exit codes and errors](#exit-codes-and-errors)). v3 changes no message
+  that such a command prints. Its help is text, not a document, and `create`'s help changed in v3
+  ([`create`](#agentspace-lease-create)).
+  - **A command line without `--resident` whose output holds a resident lease is the one case that
+    differs:** `get`, `renew` and `release` of a resident lease, and a `list` that holds one, print
+    it with `resident`. Every other document such a command prints is v2's.
+  - **So every document a command line without `--resident` prints, and every `get` and `list`
+    whose output holds no resident lease, validates against v2's schema in `schemas/v2/` as well as
+    against v3's**, and against v1's and v0's where "What v2 keeps of v1" below says so, and v3's
+    conformance MUST show it ([Schemas](#schemas); D138 R3, ruled for #0352).
+- **A v2 client that reads leases fails no schema in v3 while it reads no resident lease**: a
+  resident lease's document, alone or in a list, fails v2's lease and list schemas. **A client that
+  reads resident leases MUST validate against v3's schemas**, as agentspace's keeper does (#0353).
+  **A v2 client fails v2's error schema only on an error naming `resident`**, which only a command
+  line with `--resident` prints. When v3 was made, every caller was agentspace's own: its
+  conformance suite, its keeper, the architect's live checks, and a person at the command line, so
+  no caller outside agentspace's repository had to move with v3.
+- **Output schemas stay strict** (D76, D87). No rule tells a client to ignore an unknown member, so
+  a later new output member is a new version again, as v3's is.
+
+**v2's history, kept as v2's:** "What made v2", its "What is not a change" and "What v2 keeps of
+v1", word for word as they stood in contract v2 at agentspace's v1.0 release.
 
 **What made v2** (D87):
 - **`board`, `epic` and `turn`, new values of `field` in error documents**, of `invalid_value` and
@@ -3311,9 +3377,7 @@ changes, is listed in [Changes in v1.2, within v2](#changes-in-v12-within-v2).
     plan schema allows no other member, and v2 accepts it. That is
     accepting an input the version before refused, which is not a new version.
 - **A v1 client that reads leases fails no schema in v2**: every lease document validates against
-  v1's lease and list schemas, **except, from v1.2, a resident lease's**, whose `resident` member
-  v1's and v2's schemas as v1.0 left them refuse (architect, 2026-12-05, for v1.2-T04, pin P8). A client that reads resident
-  leases MUST validate against v2's schemas as v1.2 leaves them. **A v1 client fails v1's error schema only on an error naming
+  v1's lease and list schemas. **A v1 client fails v1's error schema only on an error naming
   `board`, `epic` or `turn`**, which only a command line with one of the new flags prints. **A
   client that gives the new flags MUST validate errors against v2's schema.** When v2 was made,
   every caller was agentspace's own: its conformance suite, the architect's live checks, and a
@@ -3322,9 +3386,7 @@ changes, is listed in [Changes in v1.2, within v2](#changes-in-v12-within-v2).
 - **A lease made from an epic has `sized_for`, as a `--plan` lease has**, so a v0 client that reads
   one can fail its v0 schema, as for a `--plan` lease (D76).
 - **Output schemas stay strict** (D76, D87). No rule tells a client to ignore an unknown member, so
-  a later new output member is a new version again. **v1.2's `resident` is the one exception, by
-  the architect's ruling** (architect, 2026-12-05, for v1.2-T04, pin P8), for the reasons
-  [Changes in v1.2, within v2](#changes-in-v12-within-v2) gives.
+  a later new output member is a new version again.
 
 **v1's history, kept as v1's:** "What made v1" and "What v1 keeps of v0", word for word as they
 stood in contract v1.
