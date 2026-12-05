@@ -454,12 +454,14 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
     std::fs::write(env.dir.path().join("big.json"), plan_of(32)).unwrap();
     let log = Log::default();
     let mut outs = Vec::new();
+    // Each ID's first eight characters differ: a lease's alias is made from them, and `create`
+    // draws another ID when the alias is a ready lease's already.
     let ids = [
-        "aaaaaaaa-0001-4000-8000-000000000001",
-        "aaaaaaaa-0002-4000-8000-000000000002",
-        "aaaaaaaa-0003-4000-8000-000000000003",
-        "aaaaaaaa-0004-4000-8000-000000000004",
-        "aaaaaaaa-0005-4000-8000-000000000005",
+        "a0000001-0001-4000-8000-000000000001",
+        "a0000002-0002-4000-8000-000000000002",
+        "a0000003-0003-4000-8000-000000000003",
+        "a0000004-0004-4000-8000-000000000004",
+        "a0000005-0005-4000-8000-000000000005",
     ];
     for (line, id) in [
         (&["lease", "create", "--project", "demo"][..], ids[0]),
@@ -500,7 +502,7 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
     let mut f = Fake::new("fake", &log);
     f.placed = Placed::Pending;
     let pending: Vec<Box<dyn Driver>> = vec![Box::new(f)];
-    let id_pending = "aaaaaaaa-0006-4000-8000-000000000006";
+    let id_pending = "a0000006-0006-4000-8000-000000000006";
     outs.push(env.run(
         &["lease", "create", "--project", "demo"],
         &pending,
@@ -517,7 +519,7 @@ fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas()
     outs.push(env.run(
         &["lease", "create", "--project", "demo", "--size", "xxl"],
         &unsat,
-        &["aaaaaaaa-0007-4000-8000-000000000007"],
+        &["a0000007-0007-4000-8000-000000000007"],
     ));
     for line in [
         &["lease", "get", ids[0]][..],
