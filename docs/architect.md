@@ -112,6 +112,11 @@ first.**
    agents"; D73 to D75; by `--size` and the architect's count, D69, before v0.10's install), and plan
    the size-down at the turn's close: the next lease at the default brings it back. Before v0.09 a host kept its size until a deploy
    changed it, so v0.06-T01's `m9g.4xlarge` stayed until T05.
+   - **From D139 (2026-12-04) the architect's own lease is `m` during Terry's work session** (E2),
+     made by the keeper at the session's start, so a turn's plan of `m` or smaller is placed on
+     agentspace's host with no resize. A plan sized `l` or `xl` resizes the host, which restarts it
+     and ends the architect's session: such a turn MUST be brought to Terry before its lease is
+     asked.
 4. **If the turn is measured:** start the sampler before the dev lead, confirm it records the dev
    lead's session before giving the go, and arm the liveness watch at once.
 5. **If the turn changes Terry's laptop** (his ssh config, his task, his `PATH`): ask him once,
@@ -135,7 +140,13 @@ first.**
    for any move, Needs Terry included (AGENTS.md, "Roles and pull requests"); questions go to the
    architect, never to Terry; times and SHAs come only from a command's
    output; the identifier scan before every push; `C:\Projects\localswim\localswim.exe` by full
-   path; a status line at least every 10 minutes.
+   path on the laptop (on a host, `localswim` is agentspace's wrapper); a status line at least every
+   10 minutes.
+   - **A dev lead on EC2 (D139) is also told:** every heavy run goes through
+     `scripts/heavy-gate.sh` (from #0358's merge; before it, by hand under D139 E5's rules), each
+     from its own `git archive` extraction with its own build folder on the root filesystem, never
+     under `/tmp`, debug information off; and for a story under D139 E1's Windows check, it tells
+     the architect when the PR is open, so the keeper starts the laptop runner (E4).
 8. **Start the watchdog**: `scripts\watchdog.ps1 -Lead <name> -Reset`, then
    `scripts\watchdog.ps1 -Lead <name>` in the background. Reset it on every message and turn note
    from the dev lead.
@@ -790,7 +801,14 @@ reads before it prints it").
    and check its SHA against the message.
 2. **Read the diff**, and every doc that carries a decision. A spec defines behavior from outside
    (D34).
-3. **Run the touched checks yourself, on Windows**, in full, not only the dev lead's report. Where
+3. **Run the touched checks yourself**, in full, not only the dev lead's report: on agentspace's
+   host for a turn on EC2, through `scripts/heavy-gate.sh`, and on Windows for a laptop turn.
+   - **A story under D139 E1's Windows check is merged only after the laptop runner's PR comment**
+     (E4), from a `git archive` of the head the architect reviewed: the touched crates' tests, the
+     named conformance lanes and any loaded run, with counts. The architect asks the keeper to start
+     the runner, `Agentspace Inception <release> <turn> Windows runner (laptop)`, once the PR is
+     open, and reads the comment's head SHA against its own pin before step 8. A head pushed after
+     the comment needs a new one. Where
    the card claims a test fails without the change, show it fail: v0.06-T05-S02's conformance case
    was run against a build from before the fix and hung, then against the fix and passed. A run
    cut short by a timeout has not passed.
@@ -915,6 +933,10 @@ through `scripts\heavy-gate.ps1` like any other.
   for a load window, and the run itself through `scripts\live\wrap.ps1`. The architect's merge
   check in another checkout goes through it too, or holds a slot with `-HoldMinutes`, so the dev
   lead's runs count it.
+- **On agentspace's EC2 host, every heavy run goes through `scripts/heavy-gate.sh`** (D139 E5, from
+  #0358's merge): three slots held with `flock`, the same `<Out>/<Name>.exit` form, each run in its
+  own build folder on the root filesystem from its own extraction, debug information off. `/tmp` is
+  a 1.9 GB tmpfs, and one debug build of the workspace's tests took 9.3 GB.
 - **Every command a runner runs, short or long, MUST write its exit code to a file through a wrapper**
   (v0.08-T04), as live checks do ("Live checks on Terry's laptop and the box"), and the runner MUST
   wait for it in the foreground. A record cannot claim a result whose exit code was not kept.
@@ -925,4 +947,5 @@ through `scripts\heavy-gate.ps1` like any other.
 | The deadline case | `conformance\operator\test-unmet-start-paths.ps1 -Case deadline`, about 15 minutes | 5 passed in 905 seconds, the same day |
 | The crates | `cargo test --workspace --locked`, `cargo fmt --check` until v1.0-T02 and `scripts\fmt-check.ps1` from then (#0288), `cargo clippy --workspace --all-targets --locked -- -D warnings`, on Windows | 2,883 passed, 50 ignored helpers; fmt and clippy clean, the same day |
 | A build to test that is not installed | The same files with `AGENTSPACE_CMD`, `AGENTSPACE_OPERATOR_CMD`, `AGENTSPACE_SSH_PROXY_CMD` and `AGENTSPACE_KEEPER_CMD` naming `target\dist`'s programs, or `scripts\run-conformance-files.ps1` | 72 files and the deadline case, 2,640 passed, none failed or skipped; the crates 4,849 passed, 58 ignored, run alone; the box tests 172 OK in WSL; 2026-11-22 ([runs/e0.08-t04-s04.md](runs/e0.08-t04-s04.md)) |
+| The crates on `linux/arm64` | `cargo test --workspace --locked` with `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`, from an archive of `main`, on agentspace's host | 4,510 of 4,569 passed, the 59 others Windows-only, and two test sets that do not build, at ab57aa7, 2026-12-04 (D139); #0357 makes it clean |
 | The box tools | `python3 -I -m unittest discover -s box/tests -p 'test_agentspace_*.py'`, on the box | handoff-v0.04.md, "Checking that it still works" |
