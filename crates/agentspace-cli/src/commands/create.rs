@@ -37,6 +37,9 @@ struct Request {
     /// What a plan lease, from `--plan` or `--epic`, was sized for and from; `None` without a
     /// plan.
     plan: Option<Planned>,
+    /// Whether `--resident` was given (lease-api.md, `create`; D138 R1 to R3, D139 E2). The parser
+    /// gives it with no plan, and with no `--size` or one of `xs` and `m`.
+    resident: bool,
 }
 
 /// What a plan, from `--plan` or `--epic`, adds to a lease (lease-api.md, Plan, Turn and Fields;
@@ -189,16 +192,26 @@ fn request(
         }
         None => (None, None),
     };
+    // `--resident` takes no plan, which the parser refuses beside it, so `gives` is `None` for it.
+    let resident = flag(cmd, "resident").is_some();
     let size = match (size, &gives) {
         (Some(size), _) => size,
         (None, Some(gives)) => gives.size.to_owned(),
+        // A resident lease's default size is `xs` (lease-api.md, Size; D138 R1, pin P4).
+        (None, None) if resident => RESIDENT_SIZE.to_owned(),
         (None, None) => "m".to_owned(),
     };
-    // `--ttl` wins over the plan's, and a turn with no budget, or no plan, gives the default
-    // (lease-api.md, TTL; D24, D85).
+    // `--ttl` wins over the plan's, and a turn with no budget, or no plan, gives the default:
+    // 24 hours for a resident lease, and 8 otherwise (lease-api.md, TTL; D24, D85; D138 R1, pin
+    // P5).
+    let default_ttl = if resident {
+        RESIDENT_TTL_SECONDS
+    } else {
+        DEFAULT_TTL_SECONDS
+    };
     let ttl_seconds = ttl
         .or_else(|| gives.as_ref().and_then(|g| g.ttl_seconds))
-        .unwrap_or(DEFAULT_TTL_SECONDS);
+        .unwrap_or(default_ttl);
     Ok(Request {
         project,
         platform,
@@ -206,6 +219,7 @@ fn request(
         size,
         ttl_seconds,
         plan: planned,
+        resident,
     })
 }
 
@@ -222,6 +236,13 @@ fn default_profile(platform: &str) -> &'static str {
 
 /// The default TTL, 8 hours (lease-api.md, TTL; D24).
 const DEFAULT_TTL_SECONDS: u32 = 8 * 3600;
+
+/// A resident lease's default TTL, 24 hours, the range's top (lease-api.md, TTL; D24; D138 R1, pin
+/// P5).
+const RESIDENT_TTL_SECONDS: u32 = 24 * 3600;
+
+/// A resident lease's default size (lease-api.md, Size; D131; D138 R1, pin P4).
+const RESIDENT_SIZE: &str = "xs";
 
 /// Draws a new lease ID, again while a kept lease (in any state) has the same ID or the same
 /// alias, up to `MAX_DRAWS` draws (lease-api.md, Fields). Only records count, never files.
@@ -265,6 +286,9 @@ fn record_of(req: &Request, id: &str, now: i64, placed: Placed, driver: &str) ->
         plan: req.plan.as_ref().map(|p| p.document.clone()),
         // A board lease's alone (lease-api.md, What is recorded; pin P7).
         plan_source: req.plan.as_ref().and_then(|p| p.source.clone()),
+        // Only `create` sets it, once; `renew` and `release` keep it as they read it
+        // (docs/state.md, What a resident lease adds; D138 R2, pin P7).
+        resident: req.resident,
         id: id.to_owned(),
         project: req.project.clone(),
         state: String::new(),

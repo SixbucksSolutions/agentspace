@@ -17,9 +17,9 @@
       "pattern": "^[^\\u0000-\\u0020\\u007f][^\\u0000-\\u001f\\u007f]*$(?!\\n)"
     },
     "field": {
-      "description": "The flag or request member at fault, without dashes. plan is the --plan flag or the request's plan member: invalid_value names it for a plan that is not valid, and usage for --plan given with --size, as for any other flag a usage error names. board, epic and turn are the --board, --epic and --turn flags or the request members of those names: invalid_value names each for a value that is not valid, or that names no board, card or turn, or a card whose plan cannot be used; usage names one of them for a flag given with one it excludes or without one it needs, as docs/lease-api.md, Exit codes and errors, gives each case, so --board without --epic names epic. No other code names plan, board, epic or turn.",
+      "description": "The flag or request member at fault, without dashes. plan is the --plan flag or the request's plan member: invalid_value names it for a plan that is not valid, and usage for --plan given with --size, as for any other flag a usage error names. board, epic and turn are the --board, --epic and --turn flags or the request members of those names: invalid_value names each for a value that is not valid, or that names no board, card or turn, or a card whose plan cannot be used; usage names one of them for a flag given with one it excludes or without one it needs, as docs/lease-api.md, Exit codes and errors, gives each case, so --board without --epic names epic. No other code names plan, board, epic or turn. resident is the --resident switch, and only usage names it: for --resident given a value, given twice, given with --plan, --board or --epic, or given with a --size other than xs or m (D138 R1, D139 E2).",
       "type": "string",
-      "enum": ["id", "project", "platform", "profile", "size", "ttl", "state", "plan", "board", "epic", "turn"]
+      "enum": ["id", "project", "platform", "profile", "size", "ttl", "state", "plan", "board", "epic", "turn", "resident"]
     },
     "lease_id": {
       "description": "The normalized lease ID asked for: a UUIDv4 in lowercase.",
@@ -49,6 +49,10 @@
     {
       "if": { "required": ["code"], "properties": { "code": { "const": "out_of_range" } } },
       "then": { "properties": { "field": { "not": { "enum": ["plan", "board", "epic", "turn"] } } } }
+    },
+    {
+      "if": { "required": ["field"], "properties": { "field": { "const": "resident" } } },
+      "then": { "required": ["code"], "properties": { "code": { "const": "usage" } } }
     },
     {
       "if": { "required": ["code"], "properties": { "code": { "const": "not_found" } } },

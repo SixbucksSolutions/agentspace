@@ -7,8 +7,9 @@ of agentspace's code (decision D20).** It names every command, flag, output fiel
 exit code, and gives the `--help` text at every level word for word. The JSON schemas under
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/` and
 `schemas/v1/`, which are contract v0's and contract v1's ([Schemas](#schemas)). Where this page and
-a schema disagree, both are wrong and MUST be fixed together. What agentspace's v1.0 release
-changes within contract v2 is in [Changes in v1.0, within v2](#changes-in-v10-within-v2), what its
+a schema disagree, both are wrong and MUST be fixed together. What agentspace's v1.2 release
+changes within contract v2 is in [Changes in v1.2, within v2](#changes-in-v12-within-v2), what its
+v1.0 release changes in [Changes in v1.0, within v2](#changes-in-v10-within-v2), what its
 v0.12 release changes in [Changes in v0.12, within v2](#changes-in-v012-within-v2), what
 contract v2 changes from v1 in [Changes from v1](#changes-from-v1), and what v1 changed from v0 in
 [Changes from v0](#changes-from-v0).
@@ -45,6 +46,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.2, within v2](#changes-in-v12-within-v2)
 - [Changes in v1.0, within v2](#changes-in-v10-within-v2)
 - [Changes in v0.12, within v2](#changes-in-v012-within-v2)
 - [Changes from v1](#changes-from-v1)
@@ -69,6 +71,42 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.2, within v2
+
+**agentspace's v1.2 release (#0331) keeps contract v2** (D138 R1 to R3, as D139 E2 amended R1;
+architect, 2026-12-05, for v1.2-T04, pin P8). It adds a resident lease: `create --resident` makes a long-lived lease, such
+as the architect's own, that a later idle backstop can tell apart from a turn's (#0330). Its one
+new output member, `resident`, is printed on a resident lease alone, and only a command line with
+`--resident` makes one, which v2 refused before v1.2.
+
+| Change | Where | Could fail a v2 schema as v1.0 left it |
+|---|---|---|
+| `create --resident`, a switch that takes no value, makes a resident lease (D138 R1; architect, 2026-12-05, for v1.2-T04, pin P1) | [`create`](#agentspace-lease-create), [Command lines](#command-lines) | No: an input v2 refused |
+| A resident lease's size is `xs` by default, and MAY be `m`; any other `--size` is a `usage` error (D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4) | [Size](#size), [Command lines](#command-lines) | No: an input v2 refused |
+| A resident lease's TTL is 24 hours by default, the range's top; `--ttl` applies within the range, and every other default is unchanged (D138 R1, D24; architect, 2026-12-05, for v1.2-T04, pin P5) | [TTL](#ttl) | No: a TTL in v2's range |
+| `--resident` with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, and `--resident` given a value, are `usage` errors whose `field` is `resident`; given twice is "given twice", as for any flag (architect, 2026-12-05, for v1.2-T04, pins P1 to P3) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: `resident` is a new value of the error document's `field`, which only a command line with `--resident` prints |
+| `resident`, a new member of a resident lease's document, always `true`, in every state, printed by `create`, `get`, `renew`, `release` and `list` (D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pins P6 and P7) | [Fields](#fields) | Yes: the lease and list schemas forbid an unknown member, and only a resident lease carries it |
+| The lease, list and error schemas gain `resident`, and the create request schema a `resident` member and its refusals; new samples show each (architect, 2026-12-05, for v1.2-T04, pins P6 and P8) | [Schemas](#schemas) | No: each schema's version and `$id` stay v2's |
+| `create`'s help: its usage line's third line and a `--resident` row (architect, 2026-12-05, for v1.2-T04, pin P1) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+
+- **Why it stays v2** (architect, 2026-12-05, for v1.2-T04, pin P8): every new output, the `resident` member and the `field`
+  value, comes only from a command line with `--resident`, or from a lease one made, and v2 refused
+  `--resident` before v1.2. **A command line without `--resident`, and every lease made without
+  it, prints what v1.0 printed, byte for byte**, and validates against v2's schemas as v1.0 left
+  them. This is narrower than [Versioning](#versioning)'s rule that a new output member makes a new
+  version, and is the architect's ruling for v1.2: every reader of a resident lease is
+  agentspace's own, its keeper among them (#0353), and a reader MUST validate a resident lease's
+  document against the v2 schemas as v1.2 leaves them.
+- **`resident` is never `false`.** A lease that is not resident has no `resident` member, so every
+  record and document written before v1.2 stays valid unchanged, and a reader MUST read a missing
+  member as not resident (architect, 2026-12-05, for v1.2-T04, pin P6).
+- **Readers MUST NOT depend on member order** ([Output](#output); architect, 2026-12-05, for v1.2-T04, pin P6). `resident`
+  stands right after `size`, where a plan lease's `sized_for` stands, since no lease has both.
+- **Nothing else changes.** No command, state, exit code, error code or reason code is added or
+  removed. `renew` keeps `resident` as `create` wrote it, and its TTL's default is still the
+  lease's own `ttl_seconds`; `release` keeps it in the released lease; nothing adds or removes it
+  after `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
 
 ## Changes in v1.0, within v2
 
@@ -367,6 +405,16 @@ covers form only:
   feed included. The prototype treats `--project=<a value with a line feed>` as an unknown option
   instead, which is a defect, not behavior to copy (#0083).
 
+**A switch, from v1.2: `create --resident`** (D138 R1; architect, 2026-12-05, for v1.2-T04, pin P1). It is `create`'s one flag
+that takes no value, matched as any flag is, `--` and its name in any case:
+- **The argument after it is never its value.** It is read as it would be on its own: `--resident
+  yes` makes `yes` an unexpected positional argument, and `--resident -5m` makes `-5m` an unknown
+  option.
+- **`--resident=<x>` is a usage error, "takes no value", with `field` `resident`**, whatever `<x>`
+  is, an empty value after the `=` included.
+- **Given twice, in any case, it is "given twice"** with `field` `resident`, as any flag is.
+- **On any other subcommand it is an unknown option.**
+
 **Usage errors** (`usage`, exit 2):
 - **An unknown command or subcommand.** Reading stops there, so nothing after it is checked, a
   `--help` included: `agentspace lease frob --help` is a usage error, because there is no level
@@ -392,6 +440,14 @@ covers form only:
   is on the line, and otherwise `epic`**, as `--plan` with `--size` always names `plan`. Where the
   pair stands fixes only where the error ranks among the line's usage errors, never which `field`
   it carries (architect, 2026-11-25, for v0.11-T01, pin P4).
+- **From v1.2, `--resident` with `--plan`, `--board` or `--epic`**, to `create`, in either order,
+  because a resident lease has no plan, **and `--resident` with a `--size` whose value, normalized,
+  is neither `xs` nor `m`**, a value that is no size at all included, because a resident lease
+  takes those two sizes alone (D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3). Each pair is reported
+  where its later flag stands, and a later one with no value or an empty value is reported as
+  that instead. **Its `field` is `resident`, whichever order the pair is in and whatever else is
+  on the line.**
+- **From v1.2, `--resident` with a value** (`--resident=<x>`), with `field` `resident` (pin P1).
 - **An unexpected positional argument:** a second ID, or any positional argument to `create` or
   `list`.
 - **`agentspace` with no command, and `agentspace lease` with no subcommand**, so that a script
@@ -417,9 +473,10 @@ covers form only:
    unknown command `x`, not the unknown option `--project`.
 3. **Otherwise, the first of the other usage errors in line order is reported**: an unknown option,
    a flag with no value or an empty value, a flag given twice, a pair of flags that cannot be given
-   together, or an unexpected argument. The pairs are `--plan` with `--size`, and from v2 `--board`
-   or `--epic` with `--plan` or `--size`; each is placed in line order where its later flag stands,
-   as the list below says.
+   together, or an unexpected argument. The pairs are `--plan` with `--size`, from v2 `--board`
+   or `--epic` with `--plan` or `--size`, and from v1.2 `--resident` with `--plan`, `--board`,
+   `--epic` or a `--size` it does not take; each is placed in line order where its later flag
+   stands, as the list below says. From v1.2, `--resident` with a value is one of them too.
 4. **Otherwise, a missing command, subcommand, lease ID or `--project` is reported, and then, for
    `create` from v2, a missing partner of `--board`, `--epic` or `--turn`**, in the order of the
    list below.
@@ -431,7 +488,9 @@ P4). These are the order that steps 3 and 4 give them:
 1. **A pair of flags that cannot be given together is an error at the position of its later
    flag**, and takes its place in step 3's line order there, among the line's other usage errors.
    The pairs are `--plan` with `--size`, `--board` with `--plan`, `--board` with `--size`, `--epic`
-   with `--plan`, and `--epic` with `--size`.
+   with `--plan`, and `--epic` with `--size`, and from v1.2 `--resident` with `--plan`, `--board`,
+   `--epic`, or a `--size` whose normalized value is neither `xs` nor `m` (architect, 2026-12-05, for v1.2-T04, pins P2
+   and P3).
 2. **When the later flag of a pair has no value or an empty value, that is the error reported at
    its position**, not the pair, as for `--plan` with `--size` in v1.
 3. **When two pairs end at the same flag, the pair whose earlier flag stands first on the line is
@@ -444,7 +503,9 @@ P4). These are the order that steps 3 and 4 give them:
 5. **A pair's `field` is the board-side flag, never the one that stands later:** `board` whenever
    `--board` is on the line, `epic` when only `--epic` is, and `plan` for `--plan` with `--size`.
    So `create --project x --epic 7 --plan p.json --board B` reports `--epic` with `--plan`, at
-   `--plan`, with `field` `board`.
+   `--plan`, with `field` `board`. **A pair of `--resident`'s names `resident`**, whatever else is
+   on the line (architect, 2026-12-05, for v1.2-T04, pin P2): `create --project x --epic 7 --resident --board B` reports
+   `--resident` with `--epic`, at `--resident`, with `field` `resident`.
 6. **Only when step 3 finds nothing are the missing partners looked for**, in step 4, in this
    order: a missing command, subcommand, lease ID and `--project`; then `--board` without
    `--epic`; then `--epic` without `--board`; then `--turn` without `--plan` or `--epic`. So
@@ -452,7 +513,8 @@ P4). These are the order that steps 3 and 4 give them:
    `create --board B` with no `--project` reports the missing `--project`.
 7. **A pair's message names its two flags in a fixed order**, `--board` or `--epic` first and then
    `--plan` or `--size`, as `--plan` with `--size` is always named in that order, whichever stands
-   first on the line ([Messages](#messages)).
+   first on the line ([Messages](#messages)). **A pair of `--resident`'s names `--resident`
+   first** (architect, 2026-12-05, for v1.2-T04, pin P2).
 
 ### Concurrency and atomicity
 
@@ -721,6 +783,7 @@ array of them.** Its schema is [`lease.output.schema.json`](../schemas/lease.out
 | `sized_for.plan` | String, [name](#plan) | Inside `sized_for`, when the plan's `name` is given and not `null` | The plan's `name`, as written in the plan. |
 | `sized_for.turn` | String, [name](#plan) | Inside `sized_for` | The name of the turn the lease is for, as written in the plan: the one `--turn` named, or the plan's busiest turn (D84). |
 | `sized_for.agents` | Integer, 2 to 1025 | Inside `sized_for` | That turn's agents at once, its dev lead included. |
+| `resident` | Boolean, always `true` | Every lease created with `--resident`, in every state, from v1.2 | The lease is a resident lease ([`create`](#agentspace-lease-create); D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pin P6). Never `false`: a lease that is not resident has no `resident` member. |
 | `ttl_seconds` | Integer, 60 to 86400 | Always | The TTL of the current certificate, or of the one asked for if none was issued. |
 | `created_at` | String, [time](#times) | Always | When `create` recorded the lease: a whole second during the `create` command. |
 | `expires_at` | String, [time](#times) | `ready` and `expired`; `released` if it was ever ready | When the current certificate stops being accepted for new connections: its issue time plus `ttl_seconds`. An older certificate MAY outlive it; see "What expiry and release do not do" under [States](#states). |
@@ -783,6 +846,22 @@ every state (architect, 2026-11-24, for v0.10-T01, pin P10).
   [What is recorded](#what-is-recorded)).
 - **The plan itself, each subagent's model and effort, each turn's `budget_minutes`, and the
   board, ticket and revision a plan was read from are in no output** (D74, D86, D87).
+
+**`resident` says a lease was created with `create --resident`** (D138 R2 and R3; architect, 2026-12-05, for v1.2-T04,
+pins P6 and P7).
+- **`create` sets it, and nothing changes it afterwards:** `get`, `renew`, `release` and `list`
+  print it as `create` did, in every state, `expired` and `released` included. `renew` and
+  `release` keep it, and nothing adds it to a lease or removes it from one.
+- **It is always `true`, and a lease that is not resident has no `resident` member**, never one
+  that is `false`, so a lease made before v1.2, or without `--resident`, prints as it did in v1.0.
+  **A reader MUST read a missing member as not resident.**
+- **A resident lease has no `sized_for`**, since it has no plan, and its `size` is `xs` or `m`
+  ([Size](#size); D139 E2). The lease and list schemas refuse a `resident` that is not `true`, and
+  a resident lease with `sized_for` or another size.
+- **It changes nothing about the lease itself:** its states, credential, host and reasons are a
+  lease's like any other, and its driver is asked to place it as for a `--size` lease of its size.
+  What reads it is agentspace's idle backstop ([docs/keeper.md](keeper.md); D138 R4 to R8), which
+  reads it from `list`'s document.
 
 **Reason codes:**
 
@@ -1705,7 +1784,11 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
 - **Accepted:** 1 to 8 letters and digits, in any case, with surrounding whitespace.
 - **Normalized to:** lowercase, whitespace trimmed.
 - **Default:** `m`, for a `create` with no plan. With a plan, from `--plan` or `--epic`, the plan
-  picks the size, and `--size` MUST NOT be given ([Plan](#plan); D75, D86).
+  picks the size, and `--size` MUST NOT be given ([Plan](#plan); D75, D86). **From v1.2, `xs` for
+  `create --resident`**, which takes `xs` or `m` and no other size: any other `--size`, a value
+  that is no size included, is a `usage` error for `resident` ([Command lines](#command-lines);
+  D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4). A resident lease of `xs` on
+  `windows/amd64` is `unsatisfiable` with `unsupported_size`, as any `xs` lease there is.
 - **A size is a floor of vCPUs and memory** (D65): the compute that serves a lease of that size
   has at least that many vCPUs and at least that much memory. A size names nothing else, and never
   a machine type (D1).
@@ -1754,7 +1837,9 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
 **How long a lease's credential is valid, from the moment it is issued (D24).** It is a duration,
 never a clock time.
 - **Default:** for `create`, the TTL its plan gives (below), and 8 hours for a `create` with no
-  plan. For `renew`, the lease's current `ttl_seconds`, whatever gave it.
+  plan, **and from v1.2 24 hours, the range's top, for `create --resident`** (D138 R1, D24;
+  architect, 2026-12-05, for v1.2-T04, pin P5). For `renew`, the lease's current `ttl_seconds`, whatever gave it, a resident
+  lease's included (pin P7).
 - **Range:** at least 1 minute and at most 24 hours, both inclusive. A TTL outside it MUST be
   refused with `out_of_range`, and MUST NOT be clamped to the nearest limit.
 - **Accepted, short form:** one or more parts, each a whole number of decimal digits (leading zeros
@@ -2036,7 +2121,7 @@ Exit codes:
 ```
 agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                        [--turn <name>] [--ttl <duration>]
+                        [--turn <name>] [--ttl <duration>] [--resident]
 ```
 
 **Requests a lease for one agent of a project, and prints it.** The lease's state is `ready`,
@@ -2071,7 +2156,8 @@ names or else the busiest, no size holds is never given the largest size instead
 | `--epic <ticket>` | [Epic](#epic) | None | The epic's ticket number on that board; the lease's plan is the epic's ([The plan block](#the-plan-block)). With `--board`, and not with `--plan` or `--size`. From v0.11 (#0052; D83, D86). |
 | `--turn <name>` | [Turn](#turn) | The plan's busiest turn | The turn of the plan the lease is for. Only with `--plan` or `--epic`. From v0.11 (#0052; D84). |
 | `--size <size>` | [Size](#size) | `m`, without a plan | `s`, `m`, `l` and `xl` are supported in v2, as from v0.09 (#0049), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`. |
-| `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives ([TTL](#ttl)) | From 1 minute to 24 hours. |
+| `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
+| `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, and a TTL of 24 hours by default. Not with `--plan`, `--board` or `--epic`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
 **The flags stand in this table in the order their values are checked**: project, platform,
@@ -2080,7 +2166,25 @@ architect, 2026-11-25, for v0.11-T01, pin P20). A plan's file is read and checke
 place, as in v1, and the board is read, and `--turn` is matched against the plan, only once every value of the table
 has passed its own checks ([Exit codes and errors](#exit-codes-and-errors)). `--size` is never
 given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the other two
-([Command lines](#command-lines)).
+([Command lines](#command-lines)). `--resident` has no value to check; whether it goes with the
+line's other flags is a `usage` question, settled before any value is checked.
+
+**`--resident` makes a resident lease** (D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P7):
+a long-lived lease, such as the architect's own between turns, that agentspace's idle backstop
+can tell apart from a turn's.
+- **It is a switch, and takes no value** ([Command lines](#command-lines)).
+- **Its size is `xs` by default, and MAY be `m`**, given with `--size` in any of a size's accepted
+  spellings. **`--resident` with any other `--size`**, a value that is no size included, **or with
+  `--plan`, `--board` or `--epic`, is a `usage` error with `field` `resident`**, in either order,
+  since a resident lease has no plan ([Command lines](#command-lines)).
+- **Its TTL is 24 hours by default**, the range's top (D24), and `--ttl` applies within the range
+  as for any lease ([TTL](#ttl)).
+- **`--platform`, `--profile` and `--ttl` apply as they do without it.** It is placed exactly as a
+  `create --size` lease of its size would be, with the same states and reasons: the driver is
+  never told it is resident.
+- **Its document and its record carry `"resident": true`**, in every state, and a lease made
+  without it carries no `resident` member ([Fields](#fields);
+  [docs/state.md](state.md#what-a-resident-lease-adds)).
 
 **`--plan <file>` sizes the lease for a plan** (D74, D75):
 - **The file is read as one UTF-8 JSON document**, a plan as [Plan](#plan) defines it, which also
@@ -2163,7 +2267,8 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
 
 **Request document** (never read by the v2 CLI; see [Schemas](#schemas)):
 [`lease-create.input.schema.json`](../schemas/lease-create.input.schema.json), with members
-`project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size` and `ttl`.
+`project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl` and, from
+v1.2, `resident`.
 - **A `platform` that is `null` or absent means `linux/arm64`, and a `profile` that is `null` or
   absent means the platform's default profile** ([Platform](#platform), [Profile](#profile)): from
   agentspace's v0.12 release, `agent-windows` for `windows/amd64` and `agent-linux` for every other
@@ -2178,6 +2283,9 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
   absent, and never a JSON number**, as `ttl` is a string (architect, 2026-11-25, for v0.11-T01, pin P6).
 - **`turn` is a string, a turn name in [Turn](#turn)'s exact form, with no surrounding whitespace,
   or `null` or absent** (architect, 2026-11-25, for v0.11-T01, pin P6).
+- **`resident`, from v1.2, is `true` for a resident lease, and `false`, `null` or absent for
+  another** (architect, 2026-12-05, for v1.2-T04). A request is a document, where a boolean says what a switch's presence
+  says on the command line.
 - **The schema refuses each of these, as the command line does**, where "without" and "beside"
   count `null` and absence alike:
   - **A `plan` and a `size` both present and not `null`** (architect, 2026-11-24, for v0.10-T01,
@@ -2185,6 +2293,8 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
   - **A `board` without an `epic`, or an `epic` without a `board`** (architect, 2026-11-25, for v0.11-T01, pin P6).
   - **A `board` and `epic` beside a `plan` or a `size`** (architect, 2026-11-25, for v0.11-T01, pin P6).
   - **A `turn` with neither a `plan` nor a `board`** (architect, 2026-11-25, for v0.11-T01, pin P6).
+  - **From v1.2, a `resident` of `true` beside a `plan`, a `board` or an `epic`, or beside a `size`
+    that is not `xs` or `m`**, in any case and with surrounding whitespace allowed (architect, 2026-12-05, for v1.2-T04).
 - **A request's `board` and `epic` name the plan; they never carry it.** A request that holds the
   plan itself gives `plan`, and a request that names an epic gives `board` and `epic`; no request
   member carries a path or a credential.
@@ -2201,6 +2311,7 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
 | `usage` | `board` | `--board` with `--plan` or with `--size`, in either order; `--epic` with `--plan` or with `--size` when `--board` is on the line; and `--epic` without `--board` (architect, 2026-11-25, for v0.11-T01, pin P4). |
 | `usage` | `epic` | `--epic` with `--plan` or with `--size`, in either order, when `--board` is not on the line; and `--board` without `--epic` (architect, 2026-11-25, for v0.11-T01, pin P4). |
 | `usage` | `turn` | `--turn` without `--plan` or `--epic` (architect, 2026-11-25, for v0.11-T01, pin P4). |
+| `usage` | `resident` | From v1.2: `--resident` with a value, given twice, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, in either order (architect, 2026-12-05, for v1.2-T04, pins P1 to P3). |
 | `usage` | None | An unknown option, or any positional argument. |
 | `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
@@ -2215,7 +2326,7 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 ```
 Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                               [--turn <name>] [--ttl <duration>]
+                               [--turn <name>] [--ttl <duration>] [--resident]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -2244,6 +2355,9 @@ Options:
                         From 1m to 24h, never clamped.
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
                         A bare number is refused: give a unit.
+  --resident            A long-lived lease, such as an architect's between turns.
+                        Size xs by default, or m. TTL 24h by default.
+                        Not with --plan, --board or --epic.
   -h, --help            Print this help and exit
 
 In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
@@ -2292,6 +2406,13 @@ agents at least `m` (R7); and the line that begins
 `In v2 only`, whose second line read
 `windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.` and which is now three
 lines, naming the platforms that take `xs`. Every other byte of this help is as in v0.12.
+
+**Two parts of this help changed in v1.2** (#0331; D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1), and it
+stays contract v2's: the usage line's third line, which read
+`[--turn <name>] [--ttl <duration>]` and now ends ` [--resident]`, and the `--resident` row, of
+three lines, which is new and stands after the `--ttl` row. **The `--size` and `--ttl` rows are
+unchanged**, so their `Default m.` and `Default 8h` say what happens without `--resident`; with it,
+the `--resident` row gives its own defaults. Every other byte of this help is as in v1.0.
 
 ### agentspace lease get
 
@@ -2363,7 +2484,9 @@ agentspace lease renew <id> [--ttl <duration>]
   `create` was given: `renew` never reads the plan, the board or a budget again ([TTL](#ttl);
   architect, 2026-11-25, for v0.11-T01, pin P20).
 - **The key, the alias, the user, the ID and `created_at` do not change**, so clients that saved
-  the alias need nothing new.
+  the alias need nothing new. **Nor does `resident`, from v1.2:** a resident lease stays one, and
+  its TTL's default is its own `ttl_seconds`, as for any lease, never the 24 hours of its
+  `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
 - **A retry is safe:** each call sets a new expiry from its own time, and changes nothing else.
 - **There is no limit on how many times a lease is renewed.** Each certificate is limited by the
   maximum TTL, and that is what bounds a leaked one (D24).
@@ -2443,6 +2566,9 @@ agentspace lease release <id>
 | `pending` | Gives up the request, and sets `released_at`; the lease has no `expires_at`. It ends no connection, since a `pending` lease has no alias to connect through | `released` |
 | `released` | Ends any connection of the lease that remains on the caller's machine, then deletes whatever is left of the lease's key, certificate and alias, looking for connections again once the alias is gone as for `ready`, and changes nothing else; prints the lease with its first `released_at` | `released` |
 | `unsatisfiable` | Nothing; prints the lease unchanged | `unsatisfiable` |
+
+**From v1.2, a resident lease's `resident` is kept in every row above**, in the record and the
+document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7).
 
 **`release` ends the lease's connections on the caller's machine, before it removes the lease's
 credential (D59; architect, 2026-11-21, for v0.08-T01).** The mechanism is
@@ -2630,6 +2756,10 @@ and `state`.
 |---|---|---|---|
 | `leases` | Array of lease documents | Always | The matching leases, in the order above. |
 
+**Each lease document is the one `get` prints**, `resident` included on a resident lease from
+v1.2, which is how a reader tells a resident lease apart: by that member of `list`'s document
+(D138 R3; architect, 2026-12-05, for v1.2-T04, pin P6). `list` has no filter for it.
+
 **Exit codes:** 0, 1 and 2.
 
 **Errors:**
@@ -2662,7 +2792,7 @@ Options:
 |---|---|---|
 | 0 | None | The command did what was asked, or printed help. Stdout holds its document or help. |
 | 1 | `internal` | Anything that is not the caller's fault, such as a credential that could not be issued, lease records that could not be read, or a board that did not answer. |
-| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, or `--turn` without `--plan` or `--epic` ([Command lines](#command-lines)). |
+| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m` ([Command lines](#command-lines)). |
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)). |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v2, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
@@ -2721,12 +2851,13 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value` and `out_of_range`; `usage` in the thirteen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl` or `state`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), and `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)). `out_of_range` names `ttl` alone. |
+| `field` | String | `invalid_value` and `out_of_range`; `usage` in the sixteen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state` or `resident`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), and `resident` is new in v1.2, within v2 ([Changes in v1.2, within v2](#changes-in-v12-within-v2)), and named by `usage` alone. `out_of_range` names `ttl` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
-**A `usage` error MUST carry `field` in exactly these thirteen cases, and MUST NOT otherwise**
-(the first six as in v1; the last seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4):
+**A `usage` error MUST carry `field` in exactly these sixteen cases, and MUST NOT otherwise**
+(the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
+last three from v1.2, architect, 2026-12-05, for v1.2-T04, pins P1 to P3):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag.
@@ -2743,9 +2874,15 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 11. **`--board` without `--epic`:** `epic`, the flag that is missing.
 12. **`--epic` without `--board`:** `board`, the flag that is missing.
 13. **`--turn` without `--plan` or `--epic`:** `turn`.
+14. **`--resident` with a value** (`--resident=<x>`): `resident`. `--resident` given twice is case
+    3, naming `resident`.
+15. **`--resident` with `--plan`, `--board` or `--epic`**, in either order: `resident`, whether or
+    not `--board` is on the line.
+16. **`--resident` with a `--size` whose normalized value is neither `xs` nor `m`**, in either
+    order: `resident`.
 
-The error schema checks none of the thirteen, so conformance does, each by its own case
-([Schemas](#schemas)).
+The error schema checks none of the sixteen, so conformance does, each by its own case
+([Schemas](#schemas)). It does check that only `usage` names `resident`.
 
 **A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1).** A
 message SHOULD quote the value that was refused, and SHOULD say how to fix it, as in `TTL '8' has
@@ -2815,6 +2952,9 @@ them differently where this page does not say MUST.
 | `usage` | `--board` with `--size` (`create`), in either order | `Options --board and --size cannot be given together; the epic's plan picks the size. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--epic` with `--plan` (`create`), in either order | `Options --epic and --plan cannot be given together; the epic carries the plan. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--epic` with `--size` (`create`), in either order | `Options --epic and --size cannot be given together; the epic's plan picks the size. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
+| `usage` | `--resident` with a value (`create`) | `Option --resident takes no value. Run 'agentspace lease create --help'.` (architect, 2026-12-05, for v1.2-T04, pin P1) |
+| `usage` | `--resident` with `--plan`, `--board` or `--epic` (`create`), in either order | `Options --resident and --<flag> cannot be given together; a resident lease has no plan. Run 'agentspace lease create --help'.`, where `<flag>` is `plan`, `board` or `epic` (architect, 2026-12-05, for v1.2-T04, pin P2) |
+| `usage` | `--resident` with a `--size` other than `xs` or `m` (`create`), in either order | `Option --resident takes size xs or m, not '<value>'. Run 'agentspace lease create --help'.`, where `'<value>'` is the `--size` value as given (architect, 2026-12-05, for v1.2-T04, pin P3) |
 | `usage` | Unexpected argument | `Unexpected argument '<value>' for agentspace lease <sub>. Run 'agentspace lease <sub> --help'.` |
 | `usage` | No lease ID | `No lease ID given. Run 'agentspace lease <sub> --help'.` |
 | `usage` | No `--project` | `Option --project is required. Run 'agentspace lease create --help'.` |
@@ -2939,8 +3079,11 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     lease that has one without `sized_for` or with a `size` other than `xl` (D81; architect,
     2026-11-24, for v0.10-T01, pin P15). Conformance MUST check the same rule against what the
     CLI prints.
+  - **From v1.2, the lease and list schemas allow `resident` as `true` alone** (`const`), and
+    refuse a resident lease with `sized_for` or with a `size` other than `xs` or `m` (D138 R2, D139
+    E2; architect, 2026-12-05, for v1.2-T04, pin P6). A lease without the member validates as before.
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
-    any `usage` error and requires it on none, because the thirteen cases that MUST carry it
+    any `usage` error and requires it on none, because the sixteen cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
     wrong, which the document does not say in any member a schema can test. A conformance check
     MUST test that rule itself, case by case.
@@ -2974,7 +3117,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   `epic` beside a `plan` or a `size`, a `plan` beside a `size`, and a `turn` with neither a `plan`
   nor a `board`, each counting `null` as not given. `turn` is matched exactly, with no whitespace
   allowed around it, as [Turn](#turn) is never trimmed; `board` and `epic` allow surrounding
-  whitespace, as the values they stand for do.
+  whitespace, as the values they stand for do. **From v1.2 it refuses a `resident` of `true`
+  beside a `plan`, `board` or `epic`, or beside a `size` other than `xs` or `m`** (architect, 2026-12-05, for v1.2-T04).
 - **Input patterns accept whitespace as one character class that lists the `White_Space`
   characters of [Input tolerance](#input-tolerance) and no others**, written out as
   `[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`, never as `\s`. `\s`
@@ -3012,6 +3156,16 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   carries the contract version, `v2`:
   `https://github.com/SixbucksSolutions/agentspace/schemas/v2/<file name>`, and its title says
   contract v2 (D87, D89; as v1's did from v0.10, architect, 2026-11-24, for v0.10-T01, pin P9).
+- **agentspace's v1.2 release changes four schemas' validation within v2, and no version or
+  `$id`** (architect, 2026-12-05, for v1.2-T04, pin P8): the lease and list schemas gain `resident`, the error schema the
+  `field` value `resident`, which `usage` alone names, and the create request schema a `resident`
+  member and its refusals. **New samples show each:** `lease.output.resident-ready.json`,
+  `lease.output.resident-released-m.json`, `lease-list.output.resident.json`,
+  `lease-create.input.resident.json`, `error.output.usage-resident-with-plan.json` and
+  `error.output.usage-resident-with-size.json` MUST validate; under `invalid/`, a lease whose
+  `resident` is `false`, a resident lease of size `l`, one with `sized_for`, a list whose lease has
+  a `null` `resident`, an `invalid_value` naming `resident`, and a request with `resident` beside a
+  plan or a size `l`, MUST NOT. Every sample v1.0 had validates as before.
 - **agentspace's v0.12 release changes no schema's validation, version or `$id`, and `schemas/`
   stays v2's** (D93), with no copy under `schemas/v2/`. The platform and profile patterns are
   open, and `ssh.user`'s has allowed a Windows user name since v0, so every lease v0.12 prints
@@ -3037,7 +3191,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   - **They show what v2 keeps of v1** ([Versioning](#versioning)): every document that a command
     line with none of `--board`, `--epic` and `--turn`, and with no `budget_minutes` member in its
     plan, prints, error documents included, MUST validate against its v1 schema as well as its v2 one,
-    and v2's conformance MUST check it (D87).
+    and v2's conformance MUST check it (D87). **From v1.2 that holds for a command line without
+    `--resident` whose output holds no resident lease** (architect, 2026-12-05, for v1.2-T04, pin P8).
   - **They also show where v2 parts from v1:** v2's conformance MUST show that an error naming
     `board`, `epic` or `turn` validates against v2's error schema and fails v1's, so a validator
     that accepted everything could not pass the check above.
@@ -3048,7 +3203,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   - **They show what v2 keeps of v0:** every document that a command line with no `--plan` and none
     of `--board`, `--epic` and `--turn` prints, error documents included, MUST validate against
     its v0 schema as well as its v1 and v2 ones, and v2's conformance MUST check it (D76, D80,
-    D87).
+    D87), from v1.2 when it has no `--resident` either and its output holds no resident lease.
 - **A check of `schemas/` reads `schemas/v0/` and `schemas/v1/` each as its own set**, each schema
   against its own samples, and never mixes two versions' schemas and samples.
 - **The lease state file's schema, `schemas/state/leases.state.schema.json`, is not part of this
@@ -3064,7 +3219,10 @@ change v2 makes is listed in [Changes from v1](#changes-from-v1), and every chan
 (D93), and what it changes within v2 is listed in
 [Changes in v0.12, within v2](#changes-in-v012-within-v2). **Its v1.0 release (#0053) keeps
 contract v2 too** (D131), and what it changes within v2 is listed in
-[Changes in v1.0, within v2](#changes-in-v10-within-v2).
+[Changes in v1.0, within v2](#changes-in-v10-within-v2). **Its v1.2 release keeps contract v2**,
+by the architect's ruling (architect, 2026-12-05, for v1.2-T04, pin P8), though it adds an output member and a `field`
+value, each printed only for a command line with `--resident` or a lease one made; why, and what it
+changes, is listed in [Changes in v1.2, within v2](#changes-in-v12-within-v2).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -3153,7 +3311,9 @@ contract v2 too** (D131), and what it changes within v2 is listed in
     plan schema allows no other member, and v2 accepts it. That is
     accepting an input the version before refused, which is not a new version.
 - **A v1 client that reads leases fails no schema in v2**: every lease document validates against
-  v1's lease and list schemas. **A v1 client fails v1's error schema only on an error naming
+  v1's lease and list schemas, **except, from v1.2, a resident lease's**, whose `resident` member
+  v1's and v2's schemas as v1.0 left them refuse (architect, 2026-12-05, for v1.2-T04, pin P8). A client that reads resident
+  leases MUST validate against v2's schemas as v1.2 leaves them. **A v1 client fails v1's error schema only on an error naming
   `board`, `epic` or `turn`**, which only a command line with one of the new flags prints. **A
   client that gives the new flags MUST validate errors against v2's schema.** When v2 was made,
   every caller was agentspace's own: its conformance suite, the architect's live checks, and a
@@ -3162,7 +3322,9 @@ contract v2 too** (D131), and what it changes within v2 is listed in
 - **A lease made from an epic has `sized_for`, as a `--plan` lease has**, so a v0 client that reads
   one can fail its v0 schema, as for a `--plan` lease (D76).
 - **Output schemas stay strict** (D76, D87). No rule tells a client to ignore an unknown member, so
-  a later new output member is a new version again.
+  a later new output member is a new version again. **v1.2's `resident` is the one exception, by
+  the architect's ruling** (architect, 2026-12-05, for v1.2-T04, pin P8), for the reasons
+  [Changes in v1.2, within v2](#changes-in-v12-within-v2) gives.
 
 **v1's history, kept as v1's:** "What made v1" and "What v1 keeps of v0", word for word as they
 stood in contract v1.

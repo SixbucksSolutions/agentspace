@@ -1,0 +1,11 @@
+{
+  "id": "6d1e8b2a-4c3f-4a7e-9b5d-2e8f1a0c7b39",
+  "project": "agentspace",
+  "state": "pending",
+  "platform": "linux/arm64",
+  "profile": "agent-linux",
+  "size": "l",
+  "resident": true,
+  "ttl_seconds": 86400,
+  "created_at": "2026-12-05T15:00:00Z"
+}
