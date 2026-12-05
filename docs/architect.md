@@ -937,6 +937,19 @@ through `scripts\heavy-gate.ps1` like any other.
   #0358's merge): three slots held with `flock`, the same `<Out>/<Name>.exit` form, each run in its
   own build folder on the root filesystem from its own extraction, debug information off. `/tmp` is
   a 1.9 GB tmpfs, and one debug build of the workspace's tests took 9.3 GB.
+  - **Its forms:** `scripts/heavy-gate.sh --out <folder> --name <nnn-what> [--slots 1|2] -- <command...>`
+    for a run, and `scripts/heavy-gate.sh --hold-minutes <n> [--slots 1|2]` for a hold of a run made
+    elsewhere. The slots are lock files in `~/.agentspace-gate` (`HEAVY_GATE_DIR` names another
+    folder, and it MUST NOT be set outside the tests). The gate refuses an `--out` or a `CARGO_TARGET_DIR` under `/tmp` or on a
+    tmpfs, and sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` unless the caller
+    set them. It exits with the command's exit code, 2 for a usage error and 125 when the gate
+    itself fails. The command runs without the lock descriptors, so a gate killed with SIGKILL frees
+    its slot while its command may still run.
+  - **Its tests are `scripts/test-heavy-gate.sh`**: seven cases on a throwaway gate folder, about 20
+    seconds. `HEAVY_GATE_TEST_ROOT` MAY name the folder they work in (default
+    `~/.agentspace-gate-tests`), and it MUST NOT be under `/tmp`.
+  - **A gated command MUST NOT itself call the gate:** three such runs can hold every slot while
+    their inner calls wait, and none ends.
 - **Every command a runner runs, short or long, MUST write its exit code to a file through a wrapper**
   (v0.08-T04), as live checks do ("Live checks on Terry's laptop and the box"), and the runner MUST
   wait for it in the foreground. A record cannot claim a result whose exit code was not kept.
