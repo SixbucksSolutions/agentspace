@@ -314,7 +314,7 @@ try {
       Get-RsDocProblem $res24 $true 'xs' 86400
     }
     $over = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rscase', '--resident', '--ttl', '25h')
-    Test-Cc "$create`: create --resident --ttl 25h is out_of_range on field ttl, exit 2, as for any lease, and makes no record (plant rs11-ttl-ignored)" {
+    Test-Cc "$create`: create --resident --ttl 25h is out_of_range on field ttl, exit 2, as for any lease, and makes no record (no plant: the TTL's range is checked before the resident default)" {
       if (-not (Test-CcFailure $over -Exit 2 -Code 'out_of_range' -Members @{ field = 'ttl' })) { return "The run was not out_of_range for ttl: $(Format-CcRun $over)" }
       $n = @((Read-CcState $lab)['leases'] | Where-Object { $_['project'] -ceq 'rscase' }).Count
       if ($n -ne 7) { return "The state file holds $n records of the project, not the 7 that were made" }
