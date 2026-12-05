@@ -6513,6 +6513,13 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     **Ruled for #0350 (architect, 2026-12-05):** the line keeps provision.log's grammar,
     `<time> resync warning reason=<message>`, the message masked as every `reason=` is; operator.md's
     grammar gains only `warning` as an outcome of the `resync` step.
+    **Ruled again for #0350 (architect, 2026-12-05, on T04's dev lead's finding):** the swap step's
+    warning is not one of `sync`'s own warnings but `install.sh`'s stderr line, which `sync` passes
+    through, so S1 covers it this way: during the resync's install alone, the install's stderr is
+    read line by line, each line passed through to the run's stderr unchanged as it arrives, and
+    each line that starts `install.sh: warning: ` also gives `resync warning reason=<the rest of
+    the line>`, masked as every `reason=` is. No other line is logged, the exit code and the
+    passing through are unchanged, and `sync`'s own warnings stay logged as first built.
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
     files a list in its crate names. Any other file under its folder is not embedded and gives one
     `cargo:warning` naming it; a listed file that is missing fails the build.
