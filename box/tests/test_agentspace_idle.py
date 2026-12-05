@@ -9,7 +9,9 @@ The script is driven as a subprocess and MUST NOT be imported. Its path comes fr
 AGENTSPACE_IDLE_CHECK environment variable, defaulting to ../system/agentspace-idle-check
 relative to this file. The limit of most cases is the 60 of their own idle.conf (IDLE_CONF below), the
 configured limit of D11. D137 moved the limit of the repository's own idle.conf, and of a missing or
-silent one, to 480 minutes: DefaultLimit and ShippedLimit show each at 480 and 479. Each test builds a
+silent one, to 480 minutes: DefaultLimit and ShippedLimit show each at 480 and 479. D138's B2 and
+#0355 take an IDLE_MINUTES that is not all digits, or has more than 9, as missing: MalformedIdleMinutes
+and LongIdleMinutes show each at 480 and 479, and a 9-digit one as given. Each test builds a
 throwaway tree: a state folder, an idle.conf, a fake
 /proc/stat and a folder of stub commands (ss, pgrep, systemctl) put first on PATH. The
 real /run, /etc and /proc are never read, and `systemctl poweroff` is only ever a stub that
@@ -970,6 +972,54 @@ def add_idle_minutes_cases():
 
 
 add_idle_minutes_cases()
+
+
+class LongIdleMinutes(IdleCheckBase):
+    """#0355: an IDLE_MINUTES of more than 9 digits is taken as missing, so it gives 480, as the
+    Windows check does, and the host powers off at 480 minutes and not at 479 (plant: the script's
+    9-digit cap removed). A 9-digit value MUST still be taken as given."""
+
+    def conf_with(self, value):
+        with open(self.conf, "w") as fh:
+            fh.write(with_setting("IDLE_MINUTES", value))
+
+    def powered_off_at_480(self):
+        self.baseline()
+        self.set_last_active(480.5)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
+
+    def not_at_479(self):
+        self.baseline()
+        self.set_last_active(479.5)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Idle for 479 min of 480")
+
+    def test_10_digits_480_minutes_powers_off(self):
+        self.conf_with("9999999999")
+        self.powered_off_at_480()
+
+    def test_10_digits_479_minutes_does_not(self):
+        self.conf_with("9999999999")
+        self.not_at_479()
+
+    def test_20_digits_480_minutes_powers_off(self):
+        self.conf_with("99999999999999999999")
+        self.powered_off_at_480()
+
+    def test_20_digits_479_minutes_does_not(self):
+        self.conf_with("99999999999999999999")
+        self.not_at_479()
+
+    def test_9_digits_is_taken_as_given(self):
+        self.conf_with("999999999")
+        self.baseline()
+        self.set_last_active(480.5)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Idle for 480 min of 999999999")
 
 
 class MalformedBusyCpuSeconds(IdleCheckBase):
