@@ -1,8 +1,9 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# A conformance check under D34 (E1.2-T03-S03, #0352; D138 R1 to R3, as D139 E2 amended R1, and the pins P1 to P8 the
-# architect ruled at 10:33am Eastern, 2026-12-05): a resident lease, `agentspace lease create --resident`. It drives the
+# A conformance check under D34 (E1.2-T03-S03, #0352; D138 R1 to R3, as D139 E2 amended R1, and the pins P1 to P7 the
+# architect ruled at 10:33am Eastern, 2026-12-05; P8 was replaced by D138 R3's ruling for #0352 at 11:00am, which makes
+# contract v3, whose keeping of v2 is test-v3-compatible.ps1's): a resident lease, `agentspace lease create --resident`. It drives the
 # program AGENTSPACE_CMD names, only through the harness, as a separate process, in a throwaway home with a throwaway CA.
 # It reads the files docs/state.md names in that home alone, and loads no prototype code.
 #
@@ -22,9 +23,11 @@
 #
 # A case asserts a code, a field, an exit code, a member's presence, absence or value (never its position), a size and a TTL.
 # It never asserts the words of a message beyond that a pair's, a value's and an unknown option's message names `--resident`
-# (a pair's names it before the other flag). Each case carries its plant tag in the form scripts\plant-verdict.ps1 reads,
-# `(plant <id>-<name>)`, `(plants <id>-<name>, <id>-<name>)` or `(no plant: <why>)`, each tag under 32 characters. The plant
-# table is below, and docs/conformance.md's "v1.2-T03-S03's cases and plants" lists it.
+# (a pair's names it before the other flag), and that a value's says the switch "takes no value", as lease-api.md's
+# Messages gives it, which tells it from the empty-value message of a flag that takes one. Each case carries its plant tag
+# in the form scripts\plant-verdict.ps1 reads, `(plant <id>-<name>)`, `(plants <id>-<name>, <id>-<name>)` or
+# `(no plant: <why>)`, each tag under 32 characters. The plant table is below, and docs/conformance.md's row for this file
+# in the lease CLI's table points to it.
 #
 # THE PLANTS (rs1 to rs21; each is one edit to the lease CLI, made in a `git archive` extraction and never in a worktree;
 # a plant's verdict is its tagged cases failing AND no case tagged with it passing, `[control]` proves nothing):
@@ -57,6 +60,7 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 
 $create = 'lease-api.md#agentspace-lease-create'
@@ -84,17 +88,19 @@ function Get-RsMemberProblem {
 function Get-RsVerdict { param($Problem) if ($Problem) { return $Problem } return $true }
 
 # A usage run: the code usage and exit 2 with the field wanted ('' for none), through the suite's error checks, and that the
-# message names `--resident` when $Names, and names it before each of $Before (the other flags of a pair) when given.
+# message names `--resident` when $Names, and names it before each of $Before (the other flags of a pair) when given, and
+# says "takes no value" when $NoValue (lease-api.md, Messages: `Option --resident takes no value.`).
 function Test-RsUsage {
-  param($Lab, [string]$Name, [string[]]$Arguments, [string]$Field = '', [switch]$Names, [string[]]$Before = @())
+  param($Lab, [string]$Name, [string[]]$Arguments, [string]$Field = '', [switch]$Names, [string[]]$Before = @(), [switch]$NoValue)
   $r = Invoke-AgentspaceCli -ConformanceHome $Lab -Arguments $Arguments
   $p = Get-ConformanceErrorProblems -Run $r -Code usage -Field $Field
   $doc = $r.ErrorJson
-  if ($doc -and ($Names -or $Before.Count -gt 0)) {
+  if ($doc -and ($Names -or $Before.Count -gt 0 -or $NoValue)) {
     $m = [string]$doc['message']
     $at = $m.IndexOf('--resident', [StringComparison]::OrdinalIgnoreCase)
     if ($at -lt 0) { $p.Add('The message does not name --resident') }
     else { foreach ($b in $Before) { $o = $m.IndexOf($b, [StringComparison]::OrdinalIgnoreCase); if ($o -ge 0 -and $o -lt $at) { $p.Add("The message names $b before --resident") } } }
+    if ($NoValue -and $m.IndexOf('takes no value', [StringComparison]::OrdinalIgnoreCase) -lt 0) { $p.Add('The message does not say that --resident takes no value') }
   }
   Complete-ConformanceCheck -Name $Name -Problems $p
 }
@@ -126,8 +132,8 @@ try {
   $id = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'
 
   # P1: the switch takes no value.
-  Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident=x is a usage error on field resident, exit 2, and the message names --resident (plant rs1-flag-takes-value)" ($W + @('--resident=x')) -Field resident -Names
-  Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident= (an empty value) is a usage error on field resident, exit 2 (plant rs1-flag-takes-value)" ($W + @('--resident=')) -Field resident -Names
+  Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident=x is a usage error on field resident, exit 2, and the message names --resident and says it takes no value (plant rs1-flag-takes-value)" ($W + @('--resident=x')) -Field resident -Names -NoValue
+  Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident= (an empty value) is a usage error on field resident, exit 2, the message saying --resident takes no value, never that the value is empty (plant rs1-flag-takes-value)" ($W + @('--resident=')) -Field resident -Names -NoValue
   Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident yes is a usage error with no field, exit 2, yes being an unexpected positional (plant rs1-flag-takes-value)" ($W + @('--resident', 'yes'))
   Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident --resident is a usage error on field resident, exit 2, given twice (plant rs2-twice-allowed)" ($W + @('--resident', '--resident')) -Field resident -Names
   Test-RsUsage $lab "$usage`: agentspace lease create --project rscase --resident --Resident is given twice in any case, a usage error on field resident, exit 2 (plant rs2-twice-allowed)" ($W + @('--resident', '--Resident')) -Field resident -Names
@@ -166,7 +172,7 @@ try {
   Test-RsUsage $lab "$usage`: create --resident --size s extra reports the pair at --size, never the positional after it (plant rs7-pair-after-parse)" ($W + @('--resident', '--size', 's', 'extra')) -Field resident -Names
   Test-RsUsage $lab "$usage`: create --size s --resident --bogus reports the pair at --resident, never the unknown option after it (plant rs7-pair-after-parse)" ($W + @('--size', 's', '--resident', '--bogus')) -Field resident -Names
   Test-RsUsage $lab "$usage`: create --resident --plan ok.json --bogus reports the pair at --plan, never the unknown option after it (plant rs7-pair-after-parse)" ($W + @('--resident', '--plan', 'ok.json', '--bogus')) -Field resident -Names
-  Test-RsUsage $lab "$usage`: create --resident --bogus --size s reports the unknown option, which stands before the pair's later flag, with no field (plants rs7-pair-after-parse, rs8-pair-prescan)" ($W + @('--resident', '--bogus', '--size', 's'))
+  Test-RsUsage $lab "$usage`: create --resident --bogus --size s reports the unknown option, which stands before the pair's later flag, with no field (plant rs8-pair-prescan)" ($W + @('--resident', '--bogus', '--size', 's'))
   Test-RsUsage $lab "$usage`: create --bogus --resident --size s reports the unknown option, which stands before the pair, with no field (plant rs8-pair-prescan)" ($W + @('--bogus', '--resident', '--size', 's'))
   Test-RsUsage $lab "$usage`: create --resident extra --size s reports the unexpected positional, which stands before the pair's later flag, with no field (plant rs8-pair-prescan)" ($W + @('--resident', 'extra', '--size', 's'))
   Test-RsUsage $lab "$usage`: create --resident --plan --size s reports --plan with no value, field plan, which stands before the pair is complete (plant rs8-pair-prescan)" ($W + @('--resident', '--plan', '--size', 's')) -Field plan
@@ -234,7 +240,7 @@ try {
     if ($m) { return $m }
     $true
   }
-  Test-Cc "$list`: list holds the old record, with no resident member, and lists the plain lease the same way (plants rs15-list-hides, rs18-resident-false, rs20-old-record-refused)" {
+  Test-Cc "$list`: list holds the old record, with no resident member, and lists the plain lease the same way (plants rs18-resident-false, rs20-old-record-refused)" {
     if (-not $old) { return 'The plain lease made no record to take the old one from' }
     if (-not (Test-CcSuccess $oldList -Schema 'lease-list.output.schema.json')) { return "list was not a valid success: $(Format-CcRun $oldList)" }
     $d = ConvertFrom-CcJson $oldList.Stdout
@@ -246,7 +252,7 @@ try {
     }
     $true
   }
-  Test-Cc "$state`: get and list leave an old record byte for byte as it was, and add no resident member to it (plants rs18-resident-false, rs19-after-create-adds)" {
+  Test-Cc "$state`: get and list leave an old record byte for byte as it was, and add no resident member to it (no plant: get and list write nothing under any plant of this file)" {
     if (-not $old) { return 'The plain lease made no record to take the old one from' }
     if ($recBefore -cne $recAfter) { return 'The old record changed when it was read' }
     $true
@@ -260,7 +266,7 @@ try {
     # A plain lease first: the live lease that holds the host at m, so that an xs lease is placed on it at once (driver.md,
     # "On a ready host") instead of waiting for the host to be made smaller. It is also the lease that is not resident.
     $plain = New-RsCreate $lab @()
-    Test-Cc "$create`: A create with no --resident is ready, size m, ttl_seconds 28800, and carries no resident member in its document, never false (plants rs9-default-size-m, rs10-ttl-default-8h, rs18-resident-false)" {
+    Test-Cc "$create`: A create with no --resident is ready, size m, ttl_seconds 28800, and carries no resident member in its document, never false (plant rs18-resident-false)" {
       Get-RsDocProblem $plain $false 'm' 28800
     }
     Test-Cc "$state`: The plain lease's stored record carries no resident member (plant rs18-resident-false)" {
@@ -376,7 +382,7 @@ try {
     }
     Start-Sleep -Milliseconds 1100
     $rn2 = Invoke-CcLease -Lab $lab -Arguments @('renew', $res.Id, '--ttl', '2h')
-    Test-Cc "$renew`: renew --ttl 2h of a resident lease keeps resident true in its document and its record, and sets ttl_seconds 7200 (plants rs11-ttl-ignored, rs16-renew-drops)" {
+    Test-Cc "$renew`: renew --ttl 2h of a resident lease keeps resident true in its document and its record, and sets ttl_seconds 7200 (plant rs16-renew-drops)" {
       if (-not $res.Ok) { return 'There was no ready resident lease' }
       if (-not (Test-CcSuccess $rn2)) { return "renew was not a valid success: $(Format-CcRun $rn2)" }
       $d = ConvertFrom-CcJson $rn2.Stdout
