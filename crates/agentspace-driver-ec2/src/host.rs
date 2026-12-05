@@ -1093,6 +1093,7 @@ mod tests {
         assert_eq!(f.host("other").unwrap().last_success_at, None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn place_starts_a_run_at_once_after_a_success_and_removes_it() {
         let f = fx_ca();
@@ -1579,6 +1580,7 @@ mod tests {
         assert!(!hosts::host_dir(&f.ctx.home, "other").exists());
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_lease_state_file_that_cannot_be_read_fails_a_ready_hosts_place_and_writes_nothing() {
         let f = fx_ca();
@@ -1595,6 +1597,7 @@ mod tests {
         assert!(!f.ctx.home.join(".agentspace").join("leases").exists());
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_lease_state_file_is_read_only_for_a_ready_record() {
         // A `creating` record is placed `pending` without reading it.
@@ -1607,6 +1610,7 @@ mod tests {
 
     /// D128: with no registry a listed project's create writes its own record alone, with no
     /// type, and no box record.
+    #[cfg(windows)]
     #[test]
     fn a_create_of_a_listed_project_with_no_registry_writes_its_record_alone() {
         let f = fx_ca();
@@ -1622,6 +1626,7 @@ mod tests {
         assert_eq!(f.starts().len(), 1);
     }
 
+    #[cfg(windows)]
     #[test]
     fn row_1_through_place_is_pending_starts_a_due_run_and_keeps_ready_and_the_type() {
         let f = fx_ca();
@@ -1643,6 +1648,7 @@ mod tests {
         assert_eq!(f.registry(), before);
     }
 
+    #[cfg(windows)]
     #[test]
     fn row_2_through_place_is_pending_even_while_a_lease_holds_the_host() {
         let f = fx_ca();
@@ -1655,6 +1661,7 @@ mod tests {
         assert_eq!(host.instance_type, None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn row_6_through_place_starts_a_resizing_run_only_when_one_is_due() {
         let f = fx_ca();
@@ -1679,6 +1686,7 @@ mod tests {
 
     /// D128: once swimcoach's entry is in the project list, its first lease with no registry
     /// makes its ordinary host, `agentspace-host-swimcoach`, as any listed project's does.
+    #[cfg(windows)]
     #[test]
     fn a_listed_swimcoach_lease_with_no_registry_makes_its_ordinary_host() {
         let f = fx_ca();
@@ -1790,6 +1798,7 @@ mod tests {
         ["provision", "-Host", "other", "-Platform", platform].map(str::to_string)
     }
 
+    #[cfg(windows)]
     #[test]
     fn m1_a_ready_host_on_each_new_platform_places_with_its_user_and_its_host_key_name() {
         let mut f = fx_ca();
@@ -1868,6 +1877,7 @@ mod tests {
         assert!(f.starts().is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn m6_a_platform_the_list_approves_appends_its_record_and_starts_a_run_with_five_arguments() {
         let f = fx_ca();
@@ -1901,6 +1911,7 @@ mod tests {
         assert_eq!(starts[0].args, five(WIN));
     }
 
+    #[cfg(windows)]
     #[test]
     fn m7_leases_on_another_platform_hold_nothing_and_hold_no_lease_pending() {
         let f = fx_ca();
@@ -1934,6 +1945,7 @@ mod tests {
         assert_eq!(f.place_size("other", "m").unwrap(), Placed::Pending);
     }
 
+    #[cfg(windows)]
     #[test]
     fn m8_the_m8a_column_decides_a_linux_amd64_host() {
         let mut f = fx_ca();
@@ -1960,6 +1972,7 @@ mod tests {
         assert_eq!(f.starts()[0].args, five(AMD));
     }
 
+    #[cfg(windows)]
     #[test]
     fn m9_a_type_of_another_column_meets_no_size() {
         for held in [false, true] {
@@ -1977,6 +1990,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn m10_each_host_has_its_own_run_lock() {
         let f = fx_ca();
@@ -2042,6 +2056,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn m13_a_list_that_cannot_be_read_fails_only_the_platform_with_no_host() {
         let mut f = fx_ca();

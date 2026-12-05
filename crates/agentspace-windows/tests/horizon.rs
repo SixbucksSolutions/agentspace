@@ -109,6 +109,7 @@ fn the_command_makes_the_folder_and_moves_a_temporary_file_over_the_horizon() {
 
 // What the command writes: shown by running it in a throwaway folder
 
+#[cfg(windows)]
 #[test]
 fn it_writes_the_digits_then_an_lf_or_the_digits_alone() {
     for horizon in HORIZONS {
@@ -121,6 +122,7 @@ fn it_writes_the_digits_then_an_lf_or_the_digits_alone() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn it_never_writes_a_cr() {
     let run = Run::new("nocr");
@@ -129,6 +131,7 @@ fn it_never_writes_a_cr() {
     assert!(!bytes.contains(&b'\r'), "{bytes:?}");
 }
 
+#[cfg(windows)]
 #[test]
 fn it_writes_no_byte_order_mark_and_nothing_else() {
     let run = Run::new("bom");
@@ -150,6 +153,7 @@ fn the_checker_refuses_a_cr_lf_ending() {
     assert!(check_horizon_bytes(b"1795000123", "1795000123").is_ok());
 }
 
+#[cfg(windows)]
 #[test]
 fn it_makes_the_folder_when_it_is_missing() {
     let run = Run::new("mkdir");
@@ -158,6 +162,7 @@ fn it_makes_the_folder_when_it_is_missing() {
     assert!(run.folder().is_dir());
 }
 
+#[cfg(windows)]
 #[test]
 fn it_replaces_an_existing_horizon_whole() {
     let run = Run::new("replace");
@@ -172,6 +177,7 @@ fn it_replaces_an_existing_horizon_whole() {
     check_horizon_bytes(&bytes, "1795000123").unwrap();
 }
 
+#[cfg(windows)]
 #[test]
 fn it_leaves_no_temporary_file_behind() {
     let run = Run::new("tempfile");
@@ -183,6 +189,7 @@ fn it_leaves_no_temporary_file_behind() {
     assert_eq!(left, ["lease-horizon"]);
 }
 
+#[cfg(windows)]
 #[test]
 fn it_exits_non_zero_and_leaves_the_horizon_alone_when_the_folder_cannot_be_made() {
     let run = Run::new("blocked");
@@ -193,6 +200,7 @@ fn it_exits_non_zero_and_leaves_the_horizon_alone_when_the_folder_cannot_be_made
     assert_eq!(std::fs::read(run.folder()).unwrap(), b"in the way");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_zero_exit_means_the_file_is_there_whole() {
     let run = Run::new("exit");

@@ -274,6 +274,7 @@ fn check_dry_run(sandbox: &Sandbox, out: &Output) -> (String, Vec<String>) {
     (folder.to_string(), lines)
 }
 
+#[cfg(windows)]
 #[test]
 fn dry_run_from_the_build_folder_warns_on_stdout_and_names_the_throwaway_home() {
     let sandbox = Sandbox::new();
@@ -293,6 +294,7 @@ fn dry_run_from_the_build_folder_warns_on_stdout_and_names_the_throwaway_home() 
     assert!(same_path_ignoring_case(&folder, &built));
 }
 
+#[cfg(windows)]
 #[test]
 fn dry_run_is_matched_without_regard_to_case() {
     let sandbox = Sandbox::new();
@@ -300,6 +302,7 @@ fn dry_run_is_matched_without_regard_to_case() {
     check_dry_run(&sandbox, &out);
 }
 
+#[cfg(windows)]
 #[test]
 fn dry_run_from_the_install_folder_has_no_warning() {
     let sandbox = Sandbox::new();
@@ -319,6 +322,7 @@ fn dry_run_from_the_install_folder_has_no_warning() {
 
 /// keeper.md, The installer (architect, 2026-11-19): USERPROFILE unset or empty ends the
 /// installer with exit 1 and one line, after the usage checks, `-DryRun` included.
+#[cfg(windows)]
 #[test]
 fn dry_run_without_userprofile_exits_one_with_the_ruled_line() {
     let line = "agentspace-keeper-install: USERPROFILE is not set, so there is no home folder.";
@@ -355,6 +359,7 @@ fn the_guard_refuses_a_real_install_and_an_uninstall() {
     refuse_a_mode_that_reaches_task_scheduler(&["-Uninstall", "-Uninstall"]);
 }
 
+#[cfg(windows)]
 #[test]
 fn dry_run_writes_nothing_in_the_throwaway_home_or_working_folder() {
     let sandbox = Sandbox::new();

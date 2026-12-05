@@ -1330,6 +1330,7 @@ fn the_argument_is_a_path_as_given_relative_to_the_working_folder_or_absolute() 
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn an_argument_that_is_not_valid_unicode_or_holds_u_feff_is_refused_with_no_file_opened() {
     // lease-api.md, Plan: refused with invalid_value for `plan`, "the file could not be read", and

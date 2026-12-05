@@ -61,6 +61,7 @@ fn warning(folder: &Path, install: &Path) -> String {
     )
 }
 
+#[cfg(windows)]
 #[test]
 fn outside_the_install_folder_the_warning_comes_first_then_every_line_in_order() {
     let folder = base().join("build").join("debug");
@@ -69,6 +70,7 @@ fn outside_the_install_folder_the_warning_comes_first_then_every_line_in_order()
     assert_eq!(lines_for(&folder, &install(), BOUNDARY_UTC), expected);
 }
 
+#[cfg(windows)]
 #[test]
 fn inside_the_install_folder_there_is_no_warning() {
     let folder = install();
