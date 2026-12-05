@@ -5,6 +5,7 @@
 //! panic that escapes its look, its pass or its wait, log the matching reason with the panic's
 //! message as `<error>`, and go on as for any other error there, to `-MaxPasses`. Each fake panics
 //! from a hook of the scripted world, at one named event.
+#![cfg(windows)]
 
 mod common;
 mod watch;

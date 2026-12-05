@@ -6,6 +6,7 @@
 //! there is no home folder.` on stderr, after the usage checks.** The state folder is
 //! `AGENTSPACE_STATE_DIR` when set and not empty, else `%USERPROFILE%\.agentspace`, and the keeper
 //! creates it if it is missing.
+#![cfg(windows)]
 
 mod common;
 

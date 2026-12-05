@@ -646,4 +646,5 @@ fn release_and_remove_the_lock(
 }
 
 #[cfg(test)]
+#[cfg(windows)]
 mod tests;

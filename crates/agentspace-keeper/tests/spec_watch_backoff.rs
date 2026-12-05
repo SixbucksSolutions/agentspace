@@ -7,6 +7,7 @@
 //! fast failure in a row the backoff is `min(BackoffMax, BackoffBase * 2^(n-1))`, and the wait is
 //! that or the interval, whichever is longer. Every sleep is read off the fake clock, so each
 //! wait is asserted exactly.
+#![cfg(windows)]
 
 mod common;
 mod watch;

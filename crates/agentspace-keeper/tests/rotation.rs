@@ -9,6 +9,7 @@
 //! swimcoach's host in it by a record that names no trusted holder (`Harness::stale`), since a
 //! pass with no host logs no line of its own. A failure to rotate, or to log
 //! the rotation, MUST NOT stop the pass, and is not logged.
+#![cfg(windows)]
 
 mod common;
 

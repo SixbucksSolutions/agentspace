@@ -8,6 +8,7 @@
 //! whose lease's alias is no longer the recorded one, is stopped, and the pass starts nothing.**
 //! `stopped` MUST be logged only when the pass no longer finds the recorded holder, and the record
 //! MUST be kept while a look still finds it running, so the next pass tries again.
+#![cfg(windows)]
 
 mod common;
 

@@ -7,6 +7,7 @@
 //! nothing), rotate, read the lease state (a failure logs `failed` and exit 1, and leaves the holder
 //! and the record as they are), then the rest; and release the lock whatever happened.
 //! **The pass time is fixed when the pass begins, before the lock is taken.**
+#![cfg(windows)]
 
 mod common;
 

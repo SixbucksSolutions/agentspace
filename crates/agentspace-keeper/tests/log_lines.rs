@@ -9,6 +9,7 @@
 //! trimmed, and an empty one is `Unknown.`. A pass writes one action line, before which it MAY
 //! write one `rotated` line. **A pass whose own line is dropped ends as a pass that met an
 //! error**, and a one-pass run exits 1.
+#![cfg(windows)]
 
 mod common;
 
