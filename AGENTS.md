@@ -435,6 +435,14 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   `agentspace-operator status -All` that it is `stopped`. It MUST NOT wait for the idle stop (D11)
   or the guard (D56). v0.05-T01's box was stopped at its close, 3:00am Pacific.
 
+## The laptop's disk
+
+**Terry, 2026-12-05: "Keep c: with at least 200GB free, not 20".** A build or test run on the laptop
+(a dev lead's, a subagent's, the Windows runner's or the keeper's) MUST NOT start while C: has less
+than 200 GB free; the shortfall goes to the architect, which brings it to Terry. Each run's build
+folder is deleted once its result is recorded. Found in v1.2-T02 (2026-12-04): three Windows
+workspace builds at once, with about 25 GB free, filled C: (os error 112), and no test ran.
+
 ## Models by role
 
 **Terry, 2026-12-01: "I've flipped all agentspace keepers to sonnet/medium. Architects and dev

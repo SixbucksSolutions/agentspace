@@ -179,7 +179,8 @@ keywords; the capitals are load-bearing. Two acts are yours:
   From a `git archive` of that head (System32's `tar.exe`, the extraction checked not empty, its own
   `CARGO_TARGET_DIR`), it runs through `scripts\heavy-gate.ps1` the touched crates' tests, the
   conformance lanes the card names and any loaded run the card's rules ask, then posts the counts
-  as one PR comment that names the head SHA. It writes no code, pushes nothing, moves no card and
+  as one PR comment that names the head SHA. It checks C: has at least 200 GB free before each build (AGENTS.md, "The laptop's disk").
+  It writes no code, pushes nothing, moves no card and
   merges nothing; a failure goes to the dev lead and the architect with its masked text. Archive it once its comment
   is posted, unless the architect asks for a rerun.
 
