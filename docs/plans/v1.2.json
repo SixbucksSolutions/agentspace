@@ -28,21 +28,23 @@
  {"name":"E1.2-T01-S01","subagents":[
   {"name":"fixer","model":"Opus","effort":"high"},
   {"name":"reviewer","model":"Opus","effort":"high","after":["fixer"]}]},
- {"name":"E1.2-T03-S01","subagents":[
-  {"name":"implementer","model":"Sonnet","effort":"high"},
-  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
  {"name":"E1.2-T03-S02","subagents":[
   {"name":"implementer","model":"Sonnet","effort":"high"},
   {"name":"runner","model":"Sonnet","effort":"medium","after":["implementer"]},
-  {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]}]},
+{"name":"T04","budget_minutes":180,"stories":[
+ {"name":"E1.2-T03-S01","subagents":[
+  {"name":"implementer","model":"Sonnet","effort":"high"},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
  {"name":"E1.2-T03-S03","subagents":[
   {"name":"implementer","model":"Opus","effort":"high"},
   {"name":"conformance writer","model":"Sonnet","effort":"high"},
-  {"name":"runner","model":"Sonnet","effort":"medium","after":["implementer","conformance writer"]},
-  {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer","conformance writer"]}]},
  {"name":"E1.2-T03-S04","subagents":[
   {"name":"implementer","model":"Opus","effort":"high"},
   {"name":"conformance writer","model":"Sonnet","effort":"high"},
-  {"name":"runner","model":"Sonnet","effort":"medium","after":["implementer","conformance writer"]},
-  {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]}]}
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer","conformance writer"]}]},
+ {"name":"E1.2-T03-S05","subagents":[
+  {"name":"implementer","model":"Sonnet","effort":"high"},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]}]}
 ]}

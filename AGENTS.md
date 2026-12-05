@@ -47,6 +47,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   his word: #0357 (61001ab) and #0358 (c80d17a) merged, its run record
   [docs/runs/v1.2-t02.md](docs/runs/v1.2-t02.md). One Windows workspace test run took about 1 hour
   30 minutes on the laptop, against 3 minutes on the host.
+- **v1.2's last stories run as two turns at once** (Terry, 2026-12-05: "Let's restart all work",
+  then "Parallel"; D140): T03 on the laptop, #0346 (carried, PR #225) and #0351, which have no
+  Linux-testable part; and T04 on agentspace's EC2 host, #0350, #0352, #0353 (after #0346 merges,
+  carrying #0356) and #0359 (#0355), each laptop program's story with its Windows check. 3 hours
+  each, a dev lead each. Both start only when he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

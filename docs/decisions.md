@@ -6629,6 +6629,47 @@ Windows-specific work. RFC 2119 keywords; the capitals are load-bearing.
     with #0346's carry first; it is re-planned under E1 at its start, and starts only on Terry's
     word.
 
+### D140. v1.2's last stories as two turns at once: T03 on the laptop, T04 on EC2
+
+**Decided, Terry, 2026-12-05:** "Let's restart all work" (10:02am Eastern), then his choice of the
+architect's recommendation, "Parallel" (10:03am), between running the laptop-only and EC2 halves
+side by side or one after the other. RFC 2119 keywords; the capitals are load-bearing.
+
+**Why:** D139's T03 was re-planned under E1 at its start, as D139 said. Two of its stories have no
+part Linux can build or test, and the rest are Linux-testable, so the turn splits by where it runs.
+
+**The rules:**
+- **P1, T03 on the laptop:** 3 hours, no lease, its dev lead `Agentspace Inception v1.2 T03 dev
+  lead (laptop)`, started by the keeper. Its stories:
+  - #0346 (E1.2-T01-S01, carried; PR #225 at 49cf569): the Windows job objects (J1), the tree test
+    (J2) and the linked `.claude` (L1). Its fix is known: the two tests whose wall-clock
+    preconditions failed under load (v1.2-T01's run record, S01) wait on markers the tree writes,
+    with a bound that holds under load; then the 5-of-5 loaded run is redone.
+  - #0351 (E1.2-T03-S02): the conformance harness's unmasked prints (C1) and the watch log's pass
+    count (C2). The conformance suite is the laptop's (D139 E1).
+- **P2, T04 on EC2:** 3 hours on agentspace's host under an `m` plan lease, its dev lead
+  `Agentspace Inception v1.2 T04 dev lead (EC2)`, started by the keeper. Its stories keep their
+  names, since a name carries the earliest turn whose entry requirements the story meets (D29):
+  - #0350 (E1.2-T03-S01): a resync's warnings in the provision log. Windows check: the sync and
+    operator crates, and the operator lane's provision files.
+  - #0352 (E1.2-T03-S03): the lease CLI's resident lease (R1 as D139 E2 amended it, R2, R3).
+    Windows check: the cli crate and the lease-cli lane.
+  - #0353 (E1.2-T03-S04): the keeper leaves a resident lease (R4 to R9). It also carries #0356,
+    keeper.md's Watching step 4 table, since it edits keeper.md's idle sections. It starts only
+    once #0346 is merged, as #0346 `blocks` it. Windows check: the keeper crate and the keeper lane.
+  - **E1.2-T03-S05, new: #0355**, the Linux idle check's cap on `IDLE_MINUTES` at 9 digits.
+    Linux alone: it changes no laptop program's code, and `box/tests` run on the host.
+- **P3, the Windows check on EC2 stories:** each story's laid-out runner subagent becomes the
+  laptop runner's run (D139 E4), over the crates and lanes P2 names. A conformance case is written
+  on the host and parse-checked there with PowerShell 7.7 (installed on agentspace's host by the
+  architect, 2026-12-05); it runs only on the laptop. A failure the runner finds goes back to T04's
+  dev lead.
+- **P4, two turns at once:** AGENTS.md's gate, a turn starts only when every PR of the turn before
+  is merged, is set aside for T03 and T04 on Terry's word. Each turn has its own dev lead, milestone
+  (`v1.2-T03`, `v1.2-T04`, 3 hours each) and watchdog. Their stories touch no file in common except
+  the keeper's idle code and keeper.md, which #0346's `blocks` on #0353 orders. `v1.2`'s cap is
+  unchanged at 16.98 hours, since the two turns share one 3-hour window in place of D139's T03.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
