@@ -6568,7 +6568,10 @@ development as possible on `linux/arm64` EC2, with the Windows laptop used only 
 Windows-specific work. RFC 2119 keywords; the capitals are load-bearing.
 
 **What was measured first, on agentspace's host from an archive of `main` at ab57aa7:**
-- **4,510 of the 4,569 crate tests that build on Linux pass.** The 59 that fail all assume
+- **4,469 of the 4,527 crate tests that build on Linux pass** (corrected the same day by #0357's
+  dev lead and checked by the architect: the log printed `lease_plan`'s run a second time inside
+  the cli's isolation guard's failure, and the first count, 4,510 of 4,569 with 59 failing, took
+  it twice). The 58 that fail all assume
   Windows: 42 make a key or CA kept from other users, which is built for Windows alone; 8 start
   Windows PowerShell; 7 test the keeper's scheduled task; the rest expect Windows path or time
   forms. None is a product defect on the laptop.
