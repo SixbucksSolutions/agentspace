@@ -340,7 +340,7 @@ const CREATE_HELP_PARTS: [&[&str]; 5] = [
         "                        and at least m from 3 agents. Not with --size.",
     ],
     &[
-        "In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,",
+        "In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,",
         "windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs",
         "on linux/arm64 and linux/amd64.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
@@ -371,6 +371,8 @@ fn create_help_holds_the_v0_12_and_v1_0_parts_byte_for_byte() {
         "windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.\n",
         // The `--plan` row's second line before R7.
         "                        subagents. Picks the smallest size that holds its busiest turn.\n",
+        // v1.0's, replaced in v1.2 by contract v3 (D138 R3, ruled for #0352).
+        "In v2 only these can be met:",
     ] {
         assert!(!text.contains(old), "The help still holds {old:?}");
     }

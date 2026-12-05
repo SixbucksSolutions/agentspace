@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Option --resident takes no value.",
+  "field": "resident"
+}

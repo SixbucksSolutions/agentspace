@@ -70,6 +70,11 @@ pub struct Record {
     /// Where a board lease's plan came from: the board, the ticket and the card's revision read
     /// (docs/state.md; D86, D89). Stored last, after `plan` (pin P25), and never in any output.
     pub plan_source: Option<PlanSource>,
+    /// Whether the lease was created with `create --resident` (docs/state.md, What a resident lease
+    /// adds; D138 R2). Stored, and printed in the lease document, as `"resident":true` right after
+    /// `size` and `sized_for`, and left out when false, never written `false`, so a record written
+    /// before v1.2 reads as `false` and is written back byte for byte. Only `create` sets it.
+    pub resident: bool,
 }
 
 /// A board lease's `plan_source` (docs/state.md; D86, D89; architect, 2026-11-25, for v0.11-T01,
@@ -224,10 +229,23 @@ fn record_from(v: &Value) -> Option<Record> {
         None => None,
         Some(p) => Some(plan_source_from(p)?),
     };
+    // The schema allows `resident` only as `true`; anything else, which it refuses, is read as
+    // nothing here rather than accepted.
+    let resident = match o.get("resident") {
+        None => false,
+        Some(v) => {
+            if v.as_bool()? {
+                true
+            } else {
+                return None;
+            }
+        }
+    };
     Some(Record {
         sized_for,
         plan,
         plan_source,
+        resident,
         id: text(o, "id")?,
         project: text(o, "project")?,
         state: text(o, "state")?,
@@ -245,8 +263,8 @@ fn record_from(v: &Value) -> Option<Record> {
 }
 
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
-/// (Fields): `sized_for` right after `size`. `driver`, `plan` and `plan_source` are never among
-/// them (D1; pin P25).
+/// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2).
+/// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
     o.insert("id".into(), r.id.clone().into());
@@ -257,6 +275,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     o.insert("size".into(), r.size.clone().into());
     if let Some(s) = &r.sized_for {
         o.insert("sized_for".into(), sized_for_value(s));
+    }
+    if r.resident {
+        o.insert("resident".into(), true.into());
     }
     o.insert("ttl_seconds".into(), r.ttl_seconds.into());
     o.insert("created_at".into(), r.created_at.clone().into());
@@ -463,6 +484,10 @@ fn push_record(out: &mut String, r: &Record) {
         push_member(out, &mut first, "sized_for", |o| {
             push_value(o, &sized_for_value(s))
         });
+    }
+    // A resident lease's alone, and never `false` (state.md, What a resident lease adds; D138 R2).
+    if r.resident {
+        push_member(out, &mut first, "resident", |o| o.push_str("true"));
     }
     push_member(out, &mut first, "ttl_seconds", |o| {
         o.push_str(&r.ttl_seconds.to_string())
@@ -676,6 +701,7 @@ mod tests {
             sized_for: None,
             plan: None,
             plan_source: None,
+            resident: false,
         }
     }
 
@@ -685,6 +711,7 @@ mod tests {
             sized_for: Some(sized(Some("v0.10"))),
             plan: Some(plan_doc()),
             plan_source: None,
+            resident: false,
             ..plain()
         }
     }
@@ -909,6 +936,7 @@ mod tests {
             sized_for: None,
             plan: None,
             plan_source: None,
+            resident: false,
             ..too_large()
         };
         assert_eq!(change(without), not_valid);
@@ -1297,5 +1325,117 @@ mod tests {
         assert!(leases[1].get("sized_for").is_none());
         assert!(!doc.to_string().contains("\"turns\""));
         assert!(validate_output(OutputKind::LeaseList, &doc));
+    }
+
+    // A resident lease (state.md, What a resident lease adds; D138 R2, D139 E2; architect,
+    // 2026-12-05, for v1.2-T04, pins P6 and P7).
+
+    /// A `ready` lease made with `create --resident`, size `xs` for 24 hours.
+    fn resident() -> Record {
+        Record {
+            resident: true,
+            size: "xs".to_string(),
+            ttl_seconds: 86400,
+            ..ready(plain())
+        }
+    }
+
+    /// A resident record is written with `"resident":true` right after `size`, and read back as
+    /// resident (pin P6). No plant is named for it.
+    #[test]
+    fn a_resident_record_is_written_after_size_and_read_back() {
+        let text = text_of(&one(resident()));
+        assert!(
+            text.contains("\"size\":\"xs\",\"resident\":true,\"ttl_seconds\":86400,"),
+            "{text}"
+        );
+        let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+        assert!(r.resident);
+        assert_eq!(r, resident());
+    }
+
+    /// A record without the member, as every record before v1.2 is, reads as not resident and is
+    /// written back with no new bytes, never `false` (pin P6). (plant p6-member-always)
+    #[test]
+    fn a_record_without_resident_reads_as_not_resident_and_is_written_as_before() {
+        for before in [plain(), ready(plain()), planned()] {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("resident"), "{text}");
+            let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+            assert!(!r.resident);
+            assert_eq!(r, before);
+            let doc = lease_document(&r, at(CREATED));
+            assert!(doc.get("resident").is_none(), "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc));
+        }
+    }
+
+    /// The lease and list documents carry `"resident": true` for a resident lease, in every state,
+    /// expired included, and no member for another (pins P6 and P7). (plant p6-member-always)
+    #[test]
+    fn the_documents_carry_resident_true_and_never_false() {
+        let doc = lease_document(&resident(), at(CREATED));
+        assert_eq!(doc["resident"], json!(true));
+        assert!(validate_output(OutputKind::Lease, &doc));
+        let expired = lease_document(&resident(), at(EXPIRES));
+        assert_eq!(expired["state"], "expired");
+        assert_eq!(expired["resident"], json!(true));
+        let file = StateFile {
+            leases: vec![
+                resident(),
+                Record {
+                    id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".to_string(),
+                    ..plain()
+                },
+            ],
+        };
+        let list = list_document(&file, None, &[], at(CREATED));
+        let leases = list["leases"].as_array().unwrap();
+        assert_eq!(leases.len(), 2);
+        assert_eq!(
+            leases
+                .iter()
+                .filter(|l| l.get("resident").is_some())
+                .count(),
+            1
+        );
+        for l in leases {
+            assert!(l.get("resident").is_none_or(|v| v == &json!(true)), "{l}");
+        }
+        assert!(validate_output(OutputKind::LeaseList, &list));
+    }
+
+    /// No plant is named for it: a stored `resident` that is not `true` makes the
+    /// file not valid, and a resident record with a plan, or of a size other than `xs` or `m`, is
+    /// never written (pin P6; D139 E2).
+    #[test]
+    fn a_resident_member_out_of_its_rules_is_refused() {
+        let text = text_of(&one(resident()));
+        for to in ["\"resident\":false", "\"resident\":null", "\"resident\":1"] {
+            let bad = text.replace("\"resident\":true", to);
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        let not_valid = NotValid(WHY_CHANGE.to_string());
+        let with_plan = Record {
+            resident: true,
+            ..planned()
+        };
+        assert_eq!(serialize(&one(with_plan)).unwrap_err(), not_valid);
+        for size in ["s", "l", "xl"] {
+            let r = Record {
+                size: size.to_string(),
+                ..resident()
+            };
+            assert_eq!(serialize(&one(r)).unwrap_err(), not_valid, "{size}");
+        }
+        let m = Record {
+            size: "m".to_string(),
+            ..resident()
+        };
+        assert!(serialize(&one(m)).is_ok());
     }
 }

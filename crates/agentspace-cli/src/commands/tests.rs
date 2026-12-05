@@ -248,6 +248,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         sized_for: None,
         plan: None,
         plan_source: None,
+        resident: false,
         id: id.to_owned(),
         project: "demo".to_owned(),
         state: state.to_owned(),
@@ -1164,3 +1165,5 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
 mod board;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
+/// The lease CLI's `--resident` (E1.2-T03-S03, #0352).
+mod resident;

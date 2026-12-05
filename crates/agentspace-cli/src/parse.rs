@@ -73,12 +73,18 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project", "platform", "profile", "plan", "board", "epic", "turn", "size", "ttl",
+            SWITCH,
         ],
         Sub::Get | Sub::Release => &[],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state"],
     }
 }
+
+/// `create`'s one switch, a flag that takes no value: `--resident` (lease-api.md, Command lines;
+/// D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1). It is kept among the flags with
+/// an empty value.
+pub const SWITCH: &str = "resident";
 
 /// A flag of the subcommand, as it stands in one argument.
 struct FlagArg {
@@ -156,22 +162,44 @@ fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
 
 /// `create`'s pairs of flags that cannot be given together, each named in its message's order: the
 /// board-side flag, or `--plan`, first (lease-api.md, Command lines, "Which of create's pairs and
-/// partners is reported", rules 1 and 7; D75, D86).
-const PAIRS: [(&str, &str); 5] = [
+/// partners is reported", rules 1 and 7; D75, D86), and `--resident` first of its own four (D138
+/// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3).
+const PAIRS: [(&str, &str); 9] = [
     ("plan", "size"),
     ("board", "plan"),
     ("board", "size"),
     ("epic", "plan"),
     ("epic", "size"),
+    (SWITCH, "plan"),
+    (SWITCH, "board"),
+    (SWITCH, "epic"),
+    (SWITCH, "size"),
 ];
 
-/// The pair that a flag just read ends, when it ends one: of the pairs whose other flag already
-/// stands on the line, the one whose earlier flag stands first (rule 3). `earlier` holds the flags
-/// read so far, in line order.
-fn pair_ended_by(
-    name: &str,
-    earlier: &[(String, OsString)],
-) -> Option<(&'static str, &'static str)> {
+/// The sizes a resident lease takes, normalized (D139 E2, amending D138 R1; pin P3).
+const RESIDENT_SIZES: [&str; 2] = ["xs", "m"];
+
+/// Whether a `--size` value, as given, normalizes to a size a resident lease takes. A value that is
+/// not a size at all, or not Unicode, does not (pin P3: "an unknown size included").
+fn resident_takes(size: &OsString) -> bool {
+    size.to_str()
+        .and_then(|s| agentspace_values::size(s).ok())
+        .is_some_and(|s| RESIDENT_SIZES.contains(&s.as_str()))
+}
+
+/// A pair of flags that cannot be given together, as a flag just read ends it: its two names, in
+/// its message's order, and for `--resident` with `--size` the size as given, which its message
+/// quotes.
+struct Pair {
+    names: (&'static str, &'static str),
+    size: Option<OsString>,
+}
+
+/// The pair that a flag just read, with `value`, ends, when it ends one: of the pairs whose other
+/// flag already stands on the line, the one whose earlier flag stands first (rule 3). `earlier`
+/// holds the flags read so far, in line order. `--resident` with `--size` is a pair only when the
+/// size is not one a resident lease takes (pin P3).
+fn pair_ended_by(name: &str, value: &OsString, earlier: &[(String, OsString)]) -> Option<Pair> {
     PAIRS
         .iter()
         .filter_map(|&(a, b)| {
@@ -183,18 +211,47 @@ fn pair_ended_by(
                 return None;
             };
             let at = earlier.iter().position(|(n, _)| n == other)?;
-            Some((at, (a, b)))
+            let size = match (a, b) {
+                (SWITCH, "size") => {
+                    let size = if name == "size" {
+                        value
+                    } else {
+                        &earlier[at].1
+                    };
+                    if resident_takes(size) {
+                        return None;
+                    }
+                    Some(size.clone())
+                }
+                _ => None,
+            };
+            Some((
+                at,
+                Pair {
+                    names: (a, b),
+                    size,
+                },
+            ))
         })
-        .min_by_key(|&(at, _)| at)
+        .min_by_key(|(at, _)| *at)
         .map(|(_, pair)| pair)
 }
 
 /// A pair's usage error, with the `field` it carries before the whole line is read: `plan` for
-/// `--plan` with `--size`, and otherwise the pair's board-side flag. A pair with `--epic` names
-/// `board` instead once `--board` is found anywhere on the line (rule 5), which [`parse`] settles at
-/// the end.
-fn pair_error((a, b): (&str, &str)) -> LeaseError {
+/// `--plan` with `--size`, `resident` for each pair of `--resident`'s (pins P2 and P3), and
+/// otherwise the pair's board-side flag. A pair with `--epic` names `board` instead once `--board`
+/// is found anywhere on the line (rule 5), which [`parse`] settles at the end.
+fn pair_error(pair: &Pair) -> LeaseError {
+    let (a, b) = pair.names;
     let message = match (a, b) {
+        (SWITCH, "size") => format!(
+            "Option --resident takes size xs or m, not {}. Run 'agentspace lease create --help'.",
+            quote_os(&pair.size.clone().unwrap_or_default())
+        ),
+        (SWITCH, _) => format!(
+            "Options --resident and --{b} cannot be given together; a resident lease has no plan. \
+             Run 'agentspace lease create --help'."
+        ),
         ("plan", _) => "Options --plan and --size cannot be given together; the plan picks the \
                         size. Run 'agentspace lease create --help'."
             .to_owned(),
@@ -286,19 +343,37 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 board_on_line = true;
             }
 
-            // The flag's value: after an equals sign always, else the next argument unless it
-            // starts with `--` or asks for help (which is not consumed, and is read next).
-            let value: Option<Vec<u32>> = match flag.equals_value {
-                Some(value) => Some(value),
-                None => match args.get(i) {
-                    Some(next) if !next.is_help() && !next.starts_with_double_dash() => {
-                        i += 1;
-                        Some(next.units.clone())
-                    }
-                    _ => None,
-                },
-            };
             let sub_name = sub.name();
+            // The flag's value: after an equals sign always, else the next argument unless it
+            // starts with `--` or asks for help (which is not consumed, and is read next). A switch
+            // takes no value: in the `=` form it is a usage error, and the next argument is never
+            // taken as its value, so it is read as a word or an option of its own (pin P1).
+            let value: Option<Vec<u32>> = if flag.name == SWITCH {
+                if flag.equals_value.is_some() {
+                    first_error.get_or_insert_with(|| {
+                        usage(
+                            format!(
+                                "Option --{SWITCH} takes no value. Run 'agentspace lease \
+                                 {sub_name} --help'."
+                            ),
+                            Some(SWITCH),
+                        )
+                    });
+                    continue;
+                }
+                Some(Vec::new())
+            } else {
+                match flag.equals_value {
+                    Some(value) => Some(value),
+                    None => match args.get(i) {
+                        Some(next) if !next.is_help() && !next.starts_with_double_dash() => {
+                            i += 1;
+                            Some(next.units.clone())
+                        }
+                        _ => None,
+                    },
+                }
+            };
             let Some(value) = value else {
                 first_error.get_or_insert_with(|| {
                     usage(
@@ -311,7 +386,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 });
                 continue;
             };
-            if value.is_empty() {
+            if value.is_empty() && flag.name != SWITCH {
                 first_error.get_or_insert_with(|| {
                     usage(
                         format!(
@@ -335,14 +410,15 @@ pub fn parse(args: &[OsString]) -> Parsed {
             // A pair of `create`'s flags that cannot be given together, in either order, reported
             // where its later flag stands (lease-api.md, Command lines; D75, D86; pins P4, P6, P13
             // and P20). A later one with no value or an empty value was reported as that above.
-            if let Some(pair) = pair_ended_by(flag.name, &flags) {
+            let value = from_units(&value);
+            if let Some(pair) = pair_ended_by(flag.name, &value, &flags) {
                 if first_error.is_none() {
-                    first_error = Some(pair_error(pair));
-                    first_is_epic_pair = pair.0 == "epic";
+                    first_error = Some(pair_error(&pair));
+                    first_is_epic_pair = pair.names.0 == "epic";
                 }
                 continue;
             }
-            flags.push((flag.name.to_owned(), from_units(&value)));
+            flags.push((flag.name.to_owned(), value));
             continue;
         }
 
@@ -873,6 +949,252 @@ mod tests {
         assert!(
             e.message
                 .starts_with("Unknown option '--board' for agentspace lease list")
+        );
+    }
+
+    // `--resident` (D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P3).
+
+    const TAKES_NO_VALUE: &str =
+        "Option --resident takes no value. Run 'agentspace lease create --help'.";
+    const RES_PLAN: &str = "Options --resident and --plan cannot be given together; a resident \
+                            lease has no plan. Run 'agentspace lease create --help'.";
+    const RES_BOARD: &str = "Options --resident and --board cannot be given together; a resident \
+                             lease has no plan. Run 'agentspace lease create --help'.";
+    const RES_EPIC: &str = "Options --resident and --epic cannot be given together; a resident \
+                            lease has no plan. Run 'agentspace lease create --help'.";
+
+    fn res_size(quoted: &str) -> String {
+        format!(
+            "Option --resident takes size xs or m, not {quoted}. Run 'agentspace lease create \
+             --help'."
+        )
+    }
+
+    fn command_of_line(line: &[String]) -> ParsedCommand {
+        let refs: Vec<&str> = line.iter().map(String::as_str).collect();
+        match run(&refs) {
+            Parsed::Command(c) => c,
+            other => panic!("expected a command for {refs:?}, got {other:?}"),
+        }
+    }
+
+    fn has_resident(c: &ParsedCommand) -> bool {
+        c.flags.contains(&("resident".to_owned(), OsString::new()))
+    }
+
+    /// `--resident` alone, in any case and anywhere on `create`'s line, is kept as a switch, and the
+    /// argument after it is never its value: a word is an unexpected positional, and a value with
+    /// one dash an option of its own (pin P1). (plant p1-switch-grammar)
+    #[test]
+    fn resident_is_a_switch_and_the_argument_after_it_is_never_its_value() {
+        for rest in [
+            &["--resident"][..],
+            &["--RESIDENT"][..],
+            &["--resident", "--size", "m"][..],
+            &["--size", "xs", "--Resident", "--ttl", "1h"][..],
+        ] {
+            let c = command_of_line(&create(rest));
+            assert!(has_resident(&c), "{rest:?}: {:?}", c.flags);
+        }
+        let e = usage_of_line(&create(&["--resident", "yes"]));
+        assert_eq!(
+            message_and_field(&e),
+            (
+                "Unexpected argument 'yes' for agentspace lease create. Run 'agentspace lease \
+                 create --help'.",
+                None
+            )
+        );
+        let e = usage_of_line(&create(&["--resident", "-5m"]));
+        assert!(e.message.starts_with("Unknown option '-5m'"), "{e:?}");
+    }
+
+    /// `--resident=<x>`, an empty value after the `=` included, is a usage error on `resident`:
+    /// it takes no value (pin P1). (plant p1-switch-grammar)
+    #[test]
+    fn resident_with_an_equals_value_is_usage_for_resident() {
+        for tok in [
+            "--resident=yes",
+            "--resident=",
+            "--Resident=true",
+            "--resident=--help",
+        ] {
+            let e = usage_of_line(&create(&[tok]));
+            assert_eq!(e.code, ErrorCode::Usage, "{tok}");
+            assert_eq!(
+                message_and_field(&e),
+                (TAKES_NO_VALUE, Some("resident")),
+                "{tok}"
+            );
+        }
+    }
+
+    /// `--resident` given twice, whatever its case, is "given twice" on `resident` (pin P1).
+    /// (plant p1-switch-grammar)
+    #[test]
+    fn resident_given_twice_is_usage_for_resident() {
+        for rest in [
+            &["--resident", "--RESIDENT"][..],
+            &["--resident", "--size", "m", "--resident"][..],
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(
+                message_and_field(&e),
+                (
+                    "Option --resident is given twice. Give it once.",
+                    Some("resident")
+                ),
+                "{rest:?}"
+            );
+        }
+    }
+
+    /// No plant is named for it: `--resident` is `create`'s alone, an unknown
+    /// option on every other subcommand, and help still wins over it (pin P1).
+    #[test]
+    fn resident_is_an_unknown_option_on_every_other_subcommand_and_help_wins() {
+        for (line, sub) in [
+            (&["lease", "get", "x", "--resident"][..], "get"),
+            (&["lease", "renew", "--resident", "x"][..], "renew"),
+            (&["lease", "release", "x", "--resident"][..], "release"),
+            (&["lease", "list", "--resident"][..], "list"),
+        ] {
+            let e = usage_of(line);
+            assert_eq!(
+                message_and_field(&e),
+                (
+                    format!(
+                        "Unknown option '--resident' for agentspace lease {sub}. Run \
+                         'agentspace lease {sub} --help'."
+                    )
+                    .as_str(),
+                    None
+                ),
+                "{line:?}"
+            );
+        }
+        assert_eq!(
+            run(&["lease", "create", "--resident", "-h"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+        assert_eq!(
+            run(&["lease", "create", "--resident=x", "--plan", "p", "--help"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+    }
+
+    /// `--resident` with `--plan`, `--board` or `--epic`, in either order and any case, is a pair:
+    /// usage on `resident`, its message naming `--resident` first (pin P2).
+    /// (plant p23-resident-pairs)
+    #[test]
+    fn resident_with_plan_board_or_epic_is_usage_for_resident_in_either_order() {
+        let cases: [(&[&str], &str); 8] = [
+            (&["--resident", "--plan", "p"], RES_PLAN),
+            (&["--plan", "p", "--RESIDENT"], RES_PLAN),
+            (&["--resident", "--board", B], RES_BOARD),
+            (&["--Board", B, "--resident"], RES_BOARD),
+            (&["--resident", "--epic", "7"], RES_EPIC),
+            (&["--epic=7", "--resident"], RES_EPIC),
+            (&["--resident", "--board", B, "--epic", "7"], RES_BOARD),
+            (&["--resident", "--epic", "7", "--board", B], RES_EPIC),
+        ];
+        for (rest, message) in cases {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(
+                message_and_field(&e),
+                (message, Some("resident")),
+                "{rest:?}"
+            );
+        }
+    }
+
+    /// A pair of `--resident`'s stands where its later flag does, in line order among the line's
+    /// usage errors; two pairs ending at `--resident` report the one whose other flag stands first;
+    /// and a pair with `--epic` keeps `resident` though `--board` is on the line (pin P2, as rules 1,
+    /// 3 and 5 place the other pairs). (plant p23-resident-pairs)
+    #[test]
+    fn a_pair_of_residents_is_placed_as_the_other_pairs_are() {
+        let e = usage_of_line(&create(&["--resident", "--plan", "p", "--bogus"]));
+        assert_eq!(message_and_field(&e), (RES_PLAN, Some("resident")));
+        let e = usage_of_line(&create(&["--bogus", "--resident", "--plan", "p"]));
+        assert!(e.message.starts_with("Unknown option '--bogus'"), "{e:?}");
+        let e = usage_of_line(&create(&["--board", B, "--epic", "7", "--resident"]));
+        assert_eq!(message_and_field(&e), (RES_BOARD, Some("resident")));
+        let e = usage_of_line(&create(&["--epic", "7", "--board", B, "--resident"]));
+        assert_eq!(message_and_field(&e), (RES_EPIC, Some("resident")));
+        let e = usage_of_line(&create(&["--epic", "7", "--resident", "--board", B]));
+        assert_eq!(message_and_field(&e), (RES_EPIC, Some("resident")));
+        // A later flag with no value, or an empty one, is reported as that.
+        let e = usage_of_line(&create(&["--resident", "--plan"]));
+        assert_eq!(
+            message_and_field(&e),
+            (
+                "Option --plan needs a value. Run 'agentspace lease create --help'.",
+                Some("plan")
+            )
+        );
+        // `--plan` with `--size` that comes first is still that pair.
+        let e = usage_of_line(&create(&["--plan", "p", "--size", "m", "--resident"]));
+        assert_eq!(message_and_field(&e), (TOGETHER, Some("plan")));
+    }
+
+    /// `--resident` with a `--size` that is not `xs` or `m` once normalized, a value that is no size
+    /// at all included, is usage on `resident` in either order, placed as a pair, its message
+    /// quoting the size as given (pin P3). (plant p23-resident-pairs)
+    #[test]
+    fn resident_with_a_size_other_than_xs_or_m_is_usage_for_resident() {
+        for (size, quoted) in [
+            ("l", "'l'"),
+            ("xl", "'xl'"),
+            ("s", "'s'"),
+            ("S", "'S'"),
+            (" L ", "' L '"),
+            ("xxl", "'xxl'"),
+            ("huge-size", "'huge-size'"),
+            ("x s", "'x s'"),
+        ] {
+            for rest in [
+                vec!["--resident", "--size", size],
+                vec!["--size", size, "--resident"],
+            ] {
+                let e = usage_of_line(&create(&rest));
+                assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+                assert_eq!(
+                    message_and_field(&e),
+                    (res_size(quoted).as_str(), Some("resident")),
+                    "{rest:?}"
+                );
+            }
+        }
+        let e = usage_of_line(&create(&["--resident", "--size=l", "--bogus"]));
+        assert_eq!(
+            message_and_field(&e),
+            (res_size("'l'").as_str(), Some("resident"))
+        );
+    }
+
+    /// No plant is named for it: `xs` and `m`, in any case and with whitespace
+    /// around them, go with `--resident` in either order, and an empty `--size` is reported as
+    /// that (pin P3).
+    #[test]
+    fn resident_takes_xs_or_m_in_any_spelling_and_an_empty_size_is_that() {
+        for size in ["xs", "m", "XS", " M ", "\u{3000}xS"] {
+            for rest in [
+                vec!["--resident", "--size", size],
+                vec!["--size", size, "--resident"],
+            ] {
+                let c = command_of_line(&create(&rest));
+                assert!(has_resident(&c), "{rest:?}");
+            }
+        }
+        let e = usage_of_line(&create(&["--resident", "--size="]));
+        assert_eq!(
+            message_and_field(&e),
+            (
+                "Option --size has an empty value. Run 'agentspace lease create --help'.",
+                Some("size")
+            )
         );
     }
 

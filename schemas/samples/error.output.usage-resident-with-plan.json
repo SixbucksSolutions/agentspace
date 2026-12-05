@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --resident and --plan cannot be given together; a resident lease has no plan. Run 'agentspace lease create --help'.",
+  "field": "resident"
+}

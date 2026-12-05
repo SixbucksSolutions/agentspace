@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v2/lease-create.input.schema.json",
-  "title": "Create request (input, contract v2)",
-  "description": "A request to agentspace lease create. The CLI takes it as flags and arguments only and never reads this document; it defines the request for validation, and for the hosted API (#0011), which takes it as JSON. Tolerant in form (any case, surrounding whitespace, null for not given) and strict in meaning (unknown members and ambiguous values are refused). The TTL's range, 1 minute to 24 hours, is checked after parsing, not here. A plan and a size are never both given, since the plan picks the size. A board and an epic are given together or not at all, and never with a plan or a size, since the epic's plan, read from the board, picks the size. A turn is given only with a plan or a board, and is matched exactly, never trimmed or case-folded; that it names a turn of the plan is checked once the plan is read. The plan's $defs are copied word for word from plan.input.schema.json, because Test-Json -SchemaFile does not resolve a $ref to another file, and what that schema cannot check is checked after parsing. See docs/lease-api.md.",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/lease-create.input.schema.json",
+  "title": "Create request (input, contract v3)",
+  "description": "A request to agentspace lease create. The CLI takes it as flags and arguments only and never reads this document; it defines the request for validation, and for the hosted API (#0011), which takes it as JSON. Tolerant in form (any case, surrounding whitespace, null for not given) and strict in meaning (unknown members and ambiguous values are refused). The TTL's range, 1 minute to 24 hours, is checked after parsing, not here. A plan and a size are never both given, since the plan picks the size. A board and an epic are given together or not at all, and never with a plan or a size, since the epic's plan, read from the board, picks the size. A resident lease, from resident true, is given no plan, board or epic, and a size of xs or m or none (D138 R1, D139 E2). A turn is given only with a plan or a board, and is matched exactly, never trimmed or case-folded; that it names a turn of the plan is checked once the plan is read. The plan's $defs are copied word for word from plan.input.schema.json, because Test-Json -SchemaFile does not resolve a $ref to another file, and what that schema cannot check is checked after parsing. See docs/lease-api.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["project"],
@@ -25,6 +25,10 @@
           { "required": ["board"], "properties": { "board": { "not": { "type": "null" } } } }
         ]
       }
+    },
+    {
+      "if": { "required": ["resident"], "properties": { "resident": { "const": true } } },
+      "then": { "properties": { "plan": { "type": "null" }, "board": { "type": "null" }, "epic": { "type": "null" }, "size": { "anyOf": [{ "type": "null" }, { "type": "string", "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*([Xx][Ss]|[Mm])[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$" }] } } }
     }
   ],
   "properties": {
@@ -44,13 +48,13 @@
       "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(@0*[1-9][0-9]*)?[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
     },
     "size": {
-      "description": "1 to 8 letters and digits in any case. Null or absent means m, or, with a plan or a board, the size the plan picks. Refused with a plan or a board that is not null.",
+      "description": "1 to 8 letters and digits in any case. Null or absent means m, or, with a plan or a board, the size the plan picks, or, with resident true, xs. Refused with a plan or a board that is not null, and, with resident true, unless it is xs or m.",
       "type": ["string", "null"],
       "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9]{1,8}[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
     },
     "ttl": {
       "$ref": "#/$defs/ttl",
-      "description": "A duration with units. Null or absent means 8 hours, or, with a plan whose turn has a budget, the TTL that budget gives."
+      "description": "A duration with units. Null or absent means 8 hours, or, with a plan whose turn has a budget, the TTL that budget gives, or, with resident true, 24 hours."
     },
     "plan": {
       "description": "The plan document, as plan.input.schema.json defines it, from which the size is picked. On the command line, --plan names a file that holds it. Null or absent means no plan, or, with a board, the epic's plan. Refused with a board that is not null.",
@@ -69,6 +73,10 @@
     "turn": {
       "description": "The name of the plan's turn the lease is for, as a turn's name is written in a plan, never trimmed or case-folded. That the plan has a turn of this name is checked once the plan is read, not here. Refused without a plan or a board that is not null. Null or absent means the plan's busiest turn.",
       "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/plan_name" }]
+    },
+    "resident": {
+      "description": "true for a resident lease, as --resident asks (D138 R1, D139 E2). false, null or absent means a lease that is not resident. With true, plan, board and epic are refused unless null, and size, unless null, is xs or m, in any case, with surrounding whitespace allowed. Null or absent size means xs, and null or absent ttl means 24 hours.",
+      "type": ["boolean", "null"]
     }
   },
   "$defs": {
