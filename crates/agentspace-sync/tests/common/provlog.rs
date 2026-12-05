@@ -82,7 +82,12 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
         Some((o, f)) => (o, Some(f.to_string())),
         None => (outcome, None),
     };
-    if !["begun", "done", "failed", "refused", "left"].contains(&outcome) {
+    if !["begun", "done", "failed", "refused", "left", "warning"].contains(&outcome) {
+        return None;
+    }
+    // `warning` is `resync`'s alone, from v1.2 (D138 S1): one line for each warning the resync's
+    // sync gave, before its `done` or `failed`.
+    if outcome == "warning" && step != "resync" {
         return None;
     }
     // `refused` and `left` are `place`'s alone, from v0.09 (operator.md, provision, Its log; pin

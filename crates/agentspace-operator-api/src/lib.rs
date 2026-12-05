@@ -153,8 +153,51 @@ pub trait Remote {
     /// One ssh with `options`, then the remote command as one argument, the last; its stdout and
     /// stderr the operator's. Returns its exit code.
     fn ssh(&self, options: &[&str], remote_command: Option<&str>) -> Result<i32, Failure>;
+    /// [`Remote::ssh`], with its stderr read line by line (D138 S1, "Ruled again for #0350"): each
+    /// line is passed to the operator's own stderr unchanged, as it arrives, and then to `on_line`,
+    /// without its line ending. A real implementation MUST NOT hold the stream back until the
+    /// program ends; see [`pass_lines`]. The provided body starts the program as [`Remote::ssh`]
+    /// does and never calls `on_line`, for a stand-in that has no stderr to read.
+    fn ssh_watching_stderr(
+        &self,
+        options: &[&str],
+        remote_command: Option<&str>,
+        on_line: &mut dyn FnMut(&[u8]),
+    ) -> Result<i32, Failure> {
+        let _ = on_line;
+        self.ssh(options, remote_command)
+    }
     /// One scp with `args`; its stdout and stderr the operator's. Returns its exit code.
     fn scp(&self, args: &[&str]) -> Result<i32, Failure>;
+}
+
+/// Copies `reader` to `writer` one line at a time (D138 S1): each line, with its line ending, is
+/// written and flushed as soon as it is read, then given to `on_line` without its `\n` or `\r\n`.
+/// The bytes are never decoded, so a line that is not UTF-8 passes through unchanged, and a last
+/// line with no line feed is passed and given too. A read error ends the copy; a write error does
+/// not stop it, since a closed stderr MUST NOT make the program's own stream stall.
+pub fn pass_lines<R: std::io::Read, W: std::io::Write>(
+    reader: R,
+    writer: &mut W,
+    on_line: &mut dyn FnMut(&[u8]),
+) {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(reader);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let _ = writer.write_all(&line);
+        let _ = writer.flush();
+        let mut text = line.as_slice();
+        if let Some(rest) = text.strip_suffix(b"\n") {
+            text = rest.strip_suffix(b"\r").unwrap_or(rest);
+        }
+        on_line(text);
+    }
 }
 
 /// #0034's message, exactly (operator.md, AWS failures).
@@ -176,5 +219,60 @@ impl From<AwsError> for Failure {
                 caller: CallerFailure::CouldNotReach,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// What [`super::pass_lines`] did, in the order it did it.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Event {
+        Write(Vec<u8>),
+        Flush,
+        Line(Vec<u8>),
+    }
+
+    /// A writer that records each write and each flush in the events it shares with `on_line`.
+    struct Recorder(Rc<RefCell<Vec<Event>>>);
+
+    impl std::io::Write for Recorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().push(Event::Write(buf.to_vec()));
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.0.borrow_mut().push(Event::Flush);
+            Ok(())
+        }
+    }
+
+    /// D138 S1, condition 1: each line is written and flushed before it is given to `on_line`, and
+    /// before the next line is read, so nothing is held back until the stream ends: write 1,
+    /// flush, line 1, write 2, flush, line 2, and so on, a last line with no line feed included.
+    /// (plant passthru-held)
+    #[test]
+    fn each_line_is_written_and_flushed_before_it_is_given_and_before_the_next() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let mut writer = Recorder(Rc::clone(&events));
+        let input: &[u8] = b"one\ntwo\r\nthree";
+        super::pass_lines(input, &mut writer, &mut |line| {
+            events.borrow_mut().push(Event::Line(line.to_vec()))
+        });
+        let want = vec![
+            Event::Write(b"one\n".to_vec()),
+            Event::Flush,
+            Event::Line(b"one".to_vec()),
+            Event::Write(b"two\r\n".to_vec()),
+            Event::Flush,
+            Event::Line(b"two".to_vec()),
+            Event::Write(b"three".to_vec()),
+            Event::Flush,
+            Event::Line(b"three".to_vec()),
+        ];
+        assert_eq!(*events.borrow(), want);
     }
 }

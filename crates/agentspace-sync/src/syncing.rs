@@ -39,7 +39,7 @@ use agentspace_operator_api::{
 use crate::files::{self, Places};
 use crate::patch_wait::{self, PatchOutcome};
 use crate::registry::{self, RegistryCache};
-use crate::{Seams, check, go, host, scp, ssh_to, step_failed, text};
+use crate::{Seams, check, go, host, scp, ssh_to, ssh_watching_to, step_failed, text};
 
 /// The message of a localswim build that failed.
 const BUILD_FAILED: &str = "agentspace: Building the localswim CLI failed.";
@@ -153,6 +153,9 @@ impl Shared {
     }
 }
 
+/// What the resync gives the staged install's stderr lines to (D138 S1).
+pub(crate) type InstallWatch<'a> = dyn Fn(&[u8]) + 'a;
+
 /// `sync` for `target` over [`Seams`], and how its patch wait ended, which `provision`'s step 6
 /// logs.
 pub(crate) fn sync_target(
@@ -176,6 +179,7 @@ pub(crate) fn sync_target(
         remote,
         seams,
         &Shared::new(),
+        None,
     )
 }
 
@@ -189,6 +193,23 @@ pub(crate) fn sync_key(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<PatchOutcome, Failure> {
+    sync_key_watching(ctx, ca_env, key, say, aws, remote, seams, None)
+}
+
+/// [`sync_key`], with `watch` given each line of the staged install's stderr (step 5's ssh alone),
+/// as it arrives, after it has been passed to the run's stderr unchanged (D138 S1, "Ruled again
+/// for #0350"). Every other call keeps its streams as they are.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_key_watching(
+    ctx: &Context,
+    ca_env: &CaEnv,
+    key: &HostKey,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+    watch: Option<&InstallWatch<'_>>,
+) -> Result<PatchOutcome, Failure> {
     let places = Places::new(ctx);
     let plan = plan_keyed(&places, key)?;
     run(
@@ -201,6 +222,7 @@ pub(crate) fn sync_key(
         remote,
         seams,
         &Shared::new(),
+        watch,
     )
 }
 
@@ -242,7 +264,7 @@ pub(crate) fn sync_all(
         let plan = Plan::for_record(&places, record);
         // A part whose patch wait ended on `failed` is not a failed part (P21).
         if let Err(failure) = run(
-            ctx, ca_env, &places, &plan, say, aws, remote, seams, &shared,
+            ctx, ca_env, &places, &plan, say, aws, remote, seams, &shared, None,
         ) {
             // #0034's message ends the command at once: every later host's AWS call would fail the
             // same way.
@@ -287,6 +309,7 @@ fn run(
     remote: &dyn Remote,
     seams: &Seams,
     shared: &Shared,
+    watch: Option<&InstallWatch<'_>>,
 ) -> Result<PatchOutcome, Failure> {
     let alias = plan.alias.as_str();
     let platform = plan.platform()?;
@@ -344,10 +367,11 @@ fn run(
     )?;
 
     // Step 5: the staged install; the staging folder is removed only if it succeeded.
-    check(
-        ssh_to(remote, alias, &rows.install_command)?,
-        "agentspace: Install on the instance failed.",
-    )?;
+    let installed = match watch {
+        Some(watch) => ssh_watching_to(remote, alias, &rows.install_command, watch)?,
+        None => ssh_to(remote, alias, &rows.install_command)?,
+    };
+    check(installed, "agentspace: Install on the instance failed.")?;
 
     // Then, before step 6, the patch wait, only after an install that exited 0 (D61's change,
     // #0163): until the host answers `patched`, or `failed`, which warns and goes on (P21). Its

@@ -423,6 +423,61 @@ fn a_failed_patch_run_of_a_ready_host_leaves_it_ready() {
     failed_patch_run_case(Kind::Ready, vec![Check::Answer("failed")]);
 }
 
+/// D138 S1: a resync whose sync gave a warning (here its patch wait ending on `failed`) leaves
+/// `resync warning reason=<message>` in the log before `resync done`, the message masked as every
+/// reason is, and prints nothing of it: the run's one warning is step 6's own, none comes from the
+/// resync. (plants resync-warn-dropped, resync-warn-printed)
+#[test]
+fn a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed() {
+    let rig = prov_rig(Kind::NoRecord);
+    // Step 6's wait finds the host patched, the resync's finds it failed.
+    rig.script_checks(ID2, &[Check::Answer("patched"), Check::Answer("failed")]);
+    rig.run(|rig| {
+        let alias = alias_of(PROJECT);
+        let say = rig.say();
+        let clock = FakeClock::new();
+        rig.succeeded(
+            rig.do_provision_clocked(&say, PROJECT, &clock),
+            "A resync's warning MUST NOT fail a provisioning run",
+        );
+        let lines = rig.own_log_lines(PROJECT);
+        let names: Vec<String> = lines.iter().map(LogLine::name).collect();
+        rig.same_list(
+            "The run's own lines, the resync's warning between bootstrap and resync done",
+            &names,
+            &svec(&[
+                "run begun",
+                "deploy done",
+                "start done",
+                "sync done",
+                "bootstrap done",
+                "resync warning",
+                "resync done",
+                "record done",
+                "place done",
+                "run done",
+            ]),
+        );
+        let reason = lines
+            .iter()
+            .find(|l| l.name() == "resync warning")
+            .and_then(|l| l.reason.clone())
+            .unwrap_or_default();
+        rig.same_list(
+            "The warning's reason, the message without its `agentspace: ` prefix",
+            &[reason],
+            &[failed_warning_text(ID2, &alias)
+                .strip_prefix("agentspace: ")
+                .unwrap_or_default()
+                .to_string()],
+        );
+        rig.check(
+            say.warnings().is_empty(),
+            "The resync MUST stay quiet: the warning goes to the log alone, and step 6's wait found the host patched",
+        );
+    });
+}
+
 #[test]
 fn the_new_last_line_of_a_run_is_the_sign_in_pointer_byte_for_byte() {
     // A host that was not `ready` ends its run with exactly this line (pin P20), which sends a
