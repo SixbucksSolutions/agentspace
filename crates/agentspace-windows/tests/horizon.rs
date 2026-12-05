@@ -12,10 +12,14 @@
 
 mod common;
 
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::{Command, Stdio};
 
-use common::{PREFIX, base64_encode, platform, utf16le};
+use common::{PREFIX, platform};
+#[cfg(windows)]
+use common::{base64_encode, utf16le};
 
 const SYSTEM_FOLDER: &str = "C:\\ProgramData\\agentspace";
 const HORIZONS: [u64; 4] = [1_795_000_123, 7, 0, u64::MAX];
@@ -236,15 +240,18 @@ fn check_horizon_bytes(bytes: &[u8], digits: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
 struct Outcome {
     code: Option<i32>,
 }
 
 /// One throwaway home and one throwaway `ProgramData`, under the build's scratch folder.
+#[cfg(windows)]
 struct Run {
     base: PathBuf,
 }
 
+#[cfg(windows)]
 impl Run {
     fn new(name: &str) -> Run {
         let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -322,12 +329,14 @@ impl Run {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Run {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.base);
     }
 }
 
+#[cfg(windows)]
 fn replace_ignoring_case(text: &str, from: &str, to: &str) -> String {
     let folded = text.to_lowercase();
     let needle = from.to_lowercase();

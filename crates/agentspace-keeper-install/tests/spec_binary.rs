@@ -48,6 +48,7 @@ impl Sandbox {
         Sandbox { root, home, work }
     }
 
+    #[cfg(windows)]
     fn install_folder(&self) -> PathBuf {
         self.home.join(".agentspace").join("bin")
     }
@@ -147,6 +148,7 @@ fn the_first_failing_check_is_the_one_reported() {
 }
 
 /// Splits `Label: value` and returns the value of the first line with that label.
+#[cfg(windows)]
 fn value<'a>(lines: &'a [String], label: &str) -> &'a str {
     let prefix = format!("{label}: ");
     lines
@@ -156,6 +158,7 @@ fn value<'a>(lines: &'a [String], label: &str) -> &'a str {
 }
 
 /// The DOMAIN\user form: a backslash between two non-empty parts.
+#[cfg(windows)]
 fn assert_account_form(account: &str, what: &str) {
     let (domain, user) = account
         .split_once('\\')
@@ -167,6 +170,7 @@ fn assert_account_form(account: &str, what: &str) {
 
 /// Checks `YYYY-MM-DDTHH:MM:SSZ`: the boundary as the definition holds it, UTC with a `Z`
 /// (architect, 2026-11-19, correcting FA-17's first ruling of local time with an offset).
+#[cfg(windows)]
 fn assert_utc_time_form(time: &str) {
     let b = time.as_bytes();
     assert_eq!(b.len(), 20, "The registration time has the wrong length");
@@ -188,16 +192,19 @@ fn assert_utc_time_form(time: &str) {
     assert!(num(17, 19) < 61);
 }
 
+#[cfg(windows)]
 fn strip_verbatim(path: &str) -> &str {
     path.strip_prefix("\\\\?\\").unwrap_or(path)
 }
 
+#[cfg(windows)]
 fn same_path_ignoring_case(a: &str, b: &str) -> bool {
     strip_verbatim(a).eq_ignore_ascii_case(strip_verbatim(b))
 }
 
 /// Checks everything a dry run shares, whatever folder it ran from. Returns the folder it
 /// printed and the lines.
+#[cfg(windows)]
 fn check_dry_run(sandbox: &Sandbox, out: &Output) -> (String, Vec<String>) {
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stderr.is_empty(), "A dry run writes nothing to stderr");

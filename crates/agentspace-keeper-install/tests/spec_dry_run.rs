@@ -23,6 +23,7 @@ fn lines_for(folder: &Path, install: &Path, shown: &str) -> Vec<String> {
     dry_run_lines(&def, folder, install, shown)
 }
 
+#[cfg(windows)]
 fn expected_body(folder: &Path, shown: &str) -> Vec<String> {
     let f = folder.display();
     let p = profile();

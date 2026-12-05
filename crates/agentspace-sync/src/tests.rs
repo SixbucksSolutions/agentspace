@@ -72,6 +72,7 @@ fn hold_swimcoach(home: &Path) {
 }
 
 /// The alias every ssh and scp of swimcoach's host goes through (D47, D128).
+#[cfg(windows)]
 const ALIAS: &str = "agentspace-host.swimcoach";
 
 /// A made-up instance ID, outside the identifier scan's pattern.
@@ -462,6 +463,7 @@ impl World {
 
     /// The command's own folder under the operator's, `operator\<hex>\`: the one folder of a
     /// 32-hex-digit name that a run left (the seams here never remove it).
+    #[cfg(windows)]
     fn operator(&self) -> PathBuf {
         let root = self.operator_root();
         let mut found: Vec<PathBuf> = std::fs::read_dir(&root)
@@ -492,6 +494,7 @@ impl World {
     /// The retired instance-ID cache's path. Only the v0.06 deploy tests below still name it, and
     /// they are the deploy implementer's to move to the registry (`box_instance_id`,
     /// `seed_registry`).
+    #[cfg(windows)]
     fn cache(&self) -> PathBuf {
         std::path::absolute(self.home())
             .unwrap()
@@ -530,6 +533,7 @@ impl World {
 
     /// The nine calls of operator.md's table, as [`FakeRemote`] records them, each remote command
     /// the seam's `linux/arm64` row (E0.12-T03-S03 part 2 deleted this crate's copies; pin P1).
+    #[cfg(windows)]
     fn table(&self) -> Vec<String> {
         let home = std::path::absolute(self.home()).unwrap();
         let op = self.operator();
@@ -564,12 +568,14 @@ impl World {
 }
 
 /// The seam's `linux/arm64` sync row, whose remote commands `sync` sends to the host.
+#[cfg(windows)]
 fn linux_rows() -> agentspace_operator_api::SyncPlan {
     use agentspace_operator_api::HostPlatform;
     agentspace_platforms::LINUX_ARM64.sync_plan().unwrap()
 }
 
 /// The seam's `linux/arm64` patch question, which `sync`'s patch wait sends to the host.
+#[cfg(windows)]
 fn linux_question() -> String {
     use agentspace_operator_api::HostPlatform;
     agentspace_platforms::LINUX_ARM64
@@ -577,20 +583,31 @@ fn linux_question() -> String {
         .unwrap()
 }
 
+#[cfg(windows)]
 const READY: &str = "progress: Ready: i-1234567890abcdef0";
+#[cfg(windows)]
 const COPY_SYSTEM: &str = "progress: Copying box/system to the instance...";
+#[cfg(windows)]
 const COPY_CA: &str = "progress: Copying the agentspace SSH CA's public key (SHA256:fakefingerprint) to the instance...";
+#[cfg(windows)]
 const COPY_CLAUDE: &str = "progress: Copying ~/.claude/CLAUDE.md to the instance...";
+#[cfg(windows)]
 const BUILDING: &str = "progress: Building the localswim CLI for linux/arm64...";
+#[cfg(windows)]
 const COPY_CLI: &str = "progress: Copying the localswim CLI to the instance...";
+#[cfg(windows)]
 const SKIP: &str =
     "progress: Skipping the localswim CLI: Go or C:\\Projects\\localswim is missing on the laptop.";
 const CHECKING: &str =
     "progress: Checking that i-1234567890abcdef0 has finished this boot's patch run...";
+#[cfg(windows)]
 const PATCHED: &str = "progress: Patched: i-1234567890abcdef0";
+#[cfg(windows)]
 const PATCH_FAILED: &str = "warning: agentspace: The patch run on i-1234567890abcdef0 failed; sync goes on without it. Check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch";
+#[cfg(windows)]
 const PATCHING: &str = "progress: Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...";
 /// The patch wait's three calls, as [`FakeAws`] records them, for one check.
+#[cfg(windows)]
 const PATCH_CHECK: [&str; 3] = [
     "ssm describe-instance-information [json] --filters | Key=InstanceIds,Values=i-1234567890abcdef0",
     "ssm send-command [json] --instance-ids | i-1234567890abcdef0 | --document-name | AWS-RunShellScript | --comment | agentspace sync: patch check | --parameters | commands=",
@@ -598,6 +615,7 @@ const PATCH_CHECK: [&str; 3] = [
 ];
 
 /// The patch wait's calls among `calls`, with the question's text cut from `send-command`'s line.
+#[cfg(windows)]
 fn patch_calls(calls: &[String]) -> Vec<String> {
     calls
         .iter()
@@ -2478,6 +2496,7 @@ mod host_deploy_and_provision {
         }
 
         /// A remote that notes whether the host's `provision.lock` was held at each call.
+        #[cfg(windows)]
         struct HeldRemote {
             inner: FakeRemote,
             home: PathBuf,
@@ -2486,6 +2505,7 @@ mod host_deploy_and_provision {
             held: Cell<usize>,
         }
 
+        #[cfg(windows)]
         impl Remote for HeldRemote {
             fn ssh(&self, o: &[&str], c: Option<&str>) -> Result<i32, Failure> {
                 self.note();
@@ -2497,6 +2517,7 @@ mod host_deploy_and_provision {
             }
         }
 
+        #[cfg(windows)]
         impl HeldRemote {
             fn note(&self) {
                 self.calls.set(self.calls.get() + 1);

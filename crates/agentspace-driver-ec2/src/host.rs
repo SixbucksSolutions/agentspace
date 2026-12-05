@@ -1497,6 +1497,7 @@ mod tests {
     /// Makes the CA in the fixture's throwaway home with the operator's own `ca`, run in process,
     /// as the integration tests do: the context names the throwaway home and a made-up user and
     /// computer, and nothing of the real profile.
+    #[cfg(windows)]
     fn make_ca(home: &Path) {
         struct Quiet;
         impl agentspace_operator_api::Say for Quiet {
@@ -1526,6 +1527,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     fn fx_ca() -> Fx {
         let f = fx();
         make_ca(&f.ctx.home);
@@ -1779,6 +1781,7 @@ mod tests {
             )
             .cloned()
         }
+        #[cfg(windows)]
         fn alias_text(&self, id: &str) -> String {
             let alias = format!("agentspace-other-{}", &id[..8]);
             fs::read_to_string(self.ctx.ssh_dir.join("agentspace.d").join(alias)).unwrap()

@@ -19,9 +19,11 @@ mod fake_driver;
 mod lab;
 
 use agentspace_driver_api::Placed;
+#[cfg(windows)]
+use common::not_unicode;
 use common::{
     MSG_NO_PROJECT, Run, case, check_usage_cases, failure_problems, msg_empty_value,
-    msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub, not_unicode,
+    msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub,
 };
 use fake_driver::{Call, Handle, reason};
 use lab::{
