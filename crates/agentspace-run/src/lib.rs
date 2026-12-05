@@ -615,19 +615,119 @@ impl Remote for Runner {
             message: program.cannot_start.clone(),
             caller: CallerFailure::CouldNotReach,
         };
-        let mut child = start(&mut cmd).map_err(|_| cannot_start())?;
-        // Stdout is the operator's own, so only stderr is read here, on this thread, line by line
-        // as it arrives (D138 S1).
-        if let Some(stream) = child.stderr.take() {
-            agentspace_operator_api::pass_lines(stream, &mut std::io::stderr(), on_line);
-        }
-        child.wait().map(exit_code).map_err(|_| cannot_start())
+        let child = start(&mut cmd).map_err(|_| cannot_start())?;
+        // Stdout is the operator's own, so only stderr is read, line by line as it arrives (D138
+        // S1), and the call ends on the ssh's exit, not on its stderr's end (ruling 4 on #0350).
+        wait_watching_stderr(child, &mut std::io::stderr(), on_line, STDERR_DRAIN)
+            .map(exit_code)
+            .map_err(|_| cannot_start())
     }
 
     fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
         let program = program_or_default(&self.ctx, &*self.lookup, SCP_VAR, "scp.exe")?;
         let args: Vec<&OsStr> = args.iter().copied().map(OsStr::new).collect();
         self.run_remote(&program, &args)
+    }
+}
+
+/// How long a watched ssh's stderr is read after the ssh has exited (architect, 2026-12-05, ruling
+/// 4 on #0350): a descendant of the ssh, such as a ProxyCommand's own children on Windows, can hold
+/// the pipe open after the ssh ends, and the call MUST NOT wait on that.
+const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How often the ssh is asked whether it has exited while no stderr line arrives.
+const EXIT_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// What the stderr reader's [`agentspace_operator_api::pass_lines`] did, sent to the calling thread
+/// to be done there, in the order it was done.
+enum Passed {
+    Write(Vec<u8>),
+    Flush,
+    Line(Vec<u8>),
+}
+
+/// The reader thread's writer: each write and flush is sent to the calling thread instead.
+struct SendWrites(std::sync::mpsc::Sender<Passed>);
+
+impl Write for SendWrites {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .send(Passed::Write(buf.to_vec()))
+            .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0
+            .send(Passed::Flush)
+            .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+        Ok(())
+    }
+}
+
+/// Waits for `child`, whose stderr is piped, while its stderr is read on a thread of its own and
+/// passed through [`agentspace_operator_api::pass_lines`] to `writer` and `on_line`, both used on
+/// this thread alone, in the order the lines arrive (D138 S1). **The wait ends on the child's exit,
+/// not on its stderr's end** (architect, 2026-12-05, ruling 4 on #0350): once the child has exited,
+/// its stderr is read for at most `drain` more, and a line still unread then is neither written
+/// nor given. The reader thread is then left behind, blocked until the pipe closes; nothing it
+/// reads after that reaches `writer` or `on_line`, since only this thread writes and it has
+/// stopped reading what the thread sends.
+fn wait_watching_stderr(
+    mut child: Child,
+    writer: &mut dyn Write,
+    on_line: &mut dyn FnMut(&[u8]),
+    drain: std::time::Duration,
+) -> std::io::Result<ExitStatus> {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Instant;
+    let (tx, rx) = channel();
+    let mut reading = false;
+    if let Some(stream) = child.stderr.take() {
+        let lines = tx.clone();
+        reading = std::thread::Builder::new()
+            .name("ssh-stderr".into())
+            .spawn(move || {
+                agentspace_operator_api::pass_lines(
+                    stream,
+                    &mut SendWrites(lines.clone()),
+                    &mut |l| {
+                        let _ = lines.send(Passed::Line(l.to_vec()));
+                    },
+                );
+            })
+            .is_ok();
+    }
+    drop(tx);
+    let mut exited: Option<(ExitStatus, Instant)> = None;
+    while reading {
+        if exited.is_none() {
+            exited = child.try_wait()?.map(|status| (status, Instant::now()));
+        }
+        let bound = exited.map(|(_, at)| at + drain);
+        let wait = match bound {
+            Some(bound) => match bound.checked_duration_since(Instant::now()) {
+                Some(left) if !left.is_zero() => left,
+                _ => break,
+            },
+            None => EXIT_POLL,
+        };
+        match rx.recv_timeout(wait) {
+            Ok(Passed::Write(bytes)) => {
+                let _ = writer.write_all(&bytes);
+            }
+            Ok(Passed::Flush) => {
+                let _ = writer.flush();
+            }
+            Ok(Passed::Line(line)) => on_line(&line),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => reading = false,
+        }
+    }
+    drop(rx);
+    match exited {
+        Some((status, _)) => Ok(status),
+        None => child.wait(),
     }
 }
 
@@ -863,6 +963,63 @@ mod tests {
         );
         let got = std::fs::read_to_string(dir.join("ssh.args")).unwrap();
         assert_eq!(got, "4\n-o\nBatchMode=yes\ndevbox\ncat a\n");
+    }
+
+    /// Ruling 4 on #0350: a watched ssh whose child keeps its stderr open after the ssh has exited
+    /// (here a backgrounded `sleep 30` holding fd 2) returns within [`STDERR_DRAIN`] of the exit,
+    /// with the ssh's exit code, the line it printed before it exited given. Waiting on stderr's
+    /// end would take the sleep's 30 seconds. (plant resync-wait-eof)
+    #[test]
+    fn a_watched_ssh_returns_on_its_exit_while_a_child_holds_its_stderr() {
+        let _serial = serial();
+        let dir = temp_dir();
+        let ssh = script(
+            &dir,
+            "ssh",
+            "echo first >&2; sleep 30 >/dev/null </dev/null & exit 3",
+        );
+        let r = runner(&dir, &[(SSH_VAR, &ssh)]);
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        let began = std::time::Instant::now();
+        let code = r
+            .ssh_watching_stderr(&["devbox"], None, &mut |l| seen.push(l.to_vec()))
+            .unwrap();
+        let took = began.elapsed();
+        assert!(
+            took < STDERR_DRAIN + std::time::Duration::from_secs(3),
+            "the call took {took:?}"
+        );
+        assert_eq!(code, 3);
+        assert_eq!(seen, [b"first".to_vec()]);
+    }
+
+    /// Ruling 4 on #0350: once the ssh has exited, a line its child writes to the held stderr after
+    /// the drain's bound is neither passed through nor given, while a line written before the exit
+    /// is both. The bound is 300 ms here and the late line comes 2 s after the exit; the call has
+    /// ended, so nothing can be written or given afterwards. (plant resync-wait-eof)
+    #[test]
+    fn a_line_after_the_drain_bound_is_neither_passed_through_nor_given() {
+        let _serial = serial();
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "echo first >&2; (sleep 2; echo late >&2) >/dev/null </dev/null & exit 4",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
+        let child = cmd.spawn().unwrap();
+        let mut passed: Vec<u8> = Vec::new();
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        let status = wait_watching_stderr(
+            child,
+            &mut passed,
+            &mut |l| seen.push(l.to_vec()),
+            std::time::Duration::from_millis(300),
+        )
+        .unwrap();
+        assert_eq!(exit_code(status), 4);
+        assert_eq!(passed, b"first\n");
+        assert_eq!(seen, [b"first".to_vec()]);
     }
 
     #[test]

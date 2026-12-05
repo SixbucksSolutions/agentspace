@@ -4207,7 +4207,9 @@ changes.
 **RFC 2119 keywords again.** E1.2-T03-S01 (#0350, carrying #0325) is built to D138 S1 and its two
 rulings for #0350: each warning the resync's `sync` gives, and each `install.sh: warning: ` line of
 the resync's install stderr, reaches `provision.log` as `resync warning reason=<message>`, and the
-install's stderr still passes through unchanged as it arrives. Its cases are crate tests, not
+install's stderr still passes through unchanged as it arrives. By the architect's ruling 4 on #0350
+(2026-12-05), the resync's install ends on the ssh's exit, its stderr read for at most 5 seconds
+more, and a line unread then is neither passed through nor logged. Its cases are crate tests, not
 conformance files, and no conformance case changed. It changed the text `ds12-no-resync` plants, so
 `make-plants.ps1` and `patches/ds12.patch` were remade for it ([E1.0-T05-S02's
 plants](#e10-t05-s02s-plants)).
@@ -4231,6 +4233,7 @@ plants](#e10-t05-s02s-plants)).
 | `resync-swap-not-logged` | `log_install_warning` writes no line | `provision.rs` line 842 | `the_swap_warning_between_other_lines_is_logged_once_and_all_lines_pass_through`, `non_utf8_bytes_and_an_unterminated_last_warning_are_handled`, `install_warnings_and_sync_warnings_are_logged_in_arrival_order` and `an_install_warning_with_control_characters_is_masked_as_every_reason_is`. **4 cases**; `tests/provision.rs`'s `only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through` (Windows) fails on it untagged |
 | `resync-passthru-broken` | `pass_lines` writes a line other than as it was read | `crates/agentspace-operator-api/src/lib.rs` line 193 | `the_swap_warning_between_other_lines_is_logged_once_and_all_lines_pass_through`, `a_line_that_is_not_an_install_warning_is_passed_through_and_not_logged` and `non_utf8_bytes_and_an_unterminated_last_warning_are_handled`. **3 cases** |
 | `passthru-held` | `pass_lines` holds every line's write and flush until the stream ends, giving each line to `on_line` as it is read | `agentspace-operator-api`'s `lib.rs` lines 193 and 194 | `agentspace-operator-api`'s `each_line_is_written_and_flushed_before_it_is_given_and_before_the_next`. **1 case** |
+| `resync-wait-eof` | `wait_watching_stderr` reads the ssh's stderr to its end, its drain's bound never set (`let bound: Option<Instant> = None;`), so the call waits on stderr's end instead of the ssh's exit (ruling 4 on #0350) | `crates/agentspace-run/src/lib.rs` line 707, in `wait_watching_stderr` | `agentspace-run`'s unit tests `a_watched_ssh_returns_on_its_exit_while_a_child_holds_its_stderr` and `a_line_after_the_drain_bound_is_neither_passed_through_nor_given`. **2 cases** |
 | `resync-watch-unwired` | `run_keyed` passes `None` for the resync's watch, so its install's stderr is not read | `provision.rs` line 808 | `tests/provision.rs`'s `only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through` (Windows). **1 case** |
 | `resync-watch-in-step6` | Step 6's `sync` is given the same watch, through `sync_key_watching` | `provision.rs` line 782 | `only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through` (Windows). **1 case** |
 
