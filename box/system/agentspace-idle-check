@@ -31,6 +31,10 @@ proc_stat=${AGENTSPACE_PROC_STAT:-/proc/stat}
 # above, as the Windows check does (D138, B2). A negative IDLE_MINUTES would otherwise power the
 # box off at once. HORIZON_GRACE_MINUTES is checked where it is used, below, and falls back to 15.
 case "${IDLE_MINUTES-}" in '' | *[!0-9]*) IDLE_MINUTES=480 ;; esac
+# More than 9 digits is taken as missing too, so it is the default, 480, as the Windows check does
+# (#0355). A value past 64 bits MUST NOT reach the integer comparison below, where bash fails it as
+# an integer error and the check never powers the host off.
+case "$IDLE_MINUTES" in ??????????*) IDLE_MINUTES=480 ;; esac
 case "${BUSY_CPU_SECONDS-}" in '' | *[!0-9]*) BUSY_CPU_SECONDS=6 ;; esac
 mkdir -p "$state"
 now=$(date +%s)
