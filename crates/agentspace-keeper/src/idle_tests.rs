@@ -2723,10 +2723,10 @@ mod real {
     }
 
     /// The bounds a kill's test gives the runner in turn, each with a fresh tree, until the tree
-    /// has written its markers before the bound passed (D138, J2). Two whole-workspace builds held
-    /// a starting cmd.exe chain back past a 10-second bound (v1.2-T01's run 146), so no one bound
-    /// is a window the tree is sure to meet; the first is short, so an unloaded run takes about 10
-    /// seconds, and each hold in the tree outlasts the last.
+    /// has written its markers by the time the run returns (D138, J2). Two whole-workspace builds
+    /// held a starting cmd.exe chain back past a 10-second bound (v1.2-T01's run 146), so no one
+    /// bound is a window the tree is sure to meet. The first is short, so an unloaded run takes
+    /// about 10 seconds, and the tree's holds outlast the longest.
     const TREE_BOUNDS: [Duration; 3] = [
         Duration::from_secs(10),
         Duration::from_secs(60),
@@ -2744,7 +2744,8 @@ mod real {
     /// its tree had not reached the state the test kills when the bound passed, and its job was
     /// ended with it. The test so judges the kill only of a tree that had written its markers,
     /// whatever the load, and never on a wall-clock window being met. Panics when no bound saw
-    /// the markers.
+    /// the markers. A marker is written by a process in the job, so one written as the bound
+    /// passes is from a tree the kill still ends whole.
     fn run_tree_until_markers(
         root_exits: bool,
         markers: &[&str],
@@ -2762,8 +2763,8 @@ mod real {
     }
 
     /// The bound's kill takes the child's whole tree: a root still running at its bound, whose
-    /// grandchild had written its marker, `ready.txt`, before the bound passed, is killed with its
-    /// job, and the grandchild's `held.txt` is free.
+    /// grandchild had written its marker, `ready.txt`, by the time the run returned, is killed with
+    /// its job, and the grandchild's `held.txt` is free.
     #[test]
     fn the_bound_kills_the_childs_tree() {
         let (p, got) = run_tree_until_markers(false, &["ready.txt"]);
@@ -2777,7 +2778,7 @@ mod real {
     /// #0316, D138's J1: a grandchild that holds the child's stdout after the child itself has
     /// ended is killed at the bound, though no parent PID leads to it any more: it is in the job.
     /// The root ends only once the grandchild has written its marker, and the test judges a run
-    /// whose root had written `root-done.txt` before the bound passed. A kill that walks the tree
+    /// whose root had written `root-done.txt` by the time it returned. A kill that walks the tree
     /// from the child finds no child, and leaves it.
     #[test]
     fn a_grandchild_whose_parent_ended_is_killed_with_the_job() {
