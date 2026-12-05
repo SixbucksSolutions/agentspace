@@ -221,3 +221,58 @@ impl From<AwsError> for Failure {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// What [`super::pass_lines`] did, in the order it did it.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Event {
+        Write(Vec<u8>),
+        Flush,
+        Line(Vec<u8>),
+    }
+
+    /// A writer that records each write and each flush in the events it shares with `on_line`.
+    struct Recorder(Rc<RefCell<Vec<Event>>>);
+
+    impl std::io::Write for Recorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().push(Event::Write(buf.to_vec()));
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.0.borrow_mut().push(Event::Flush);
+            Ok(())
+        }
+    }
+
+    /// D138 S1, condition 1: each line is written and flushed before it is given to `on_line`, and
+    /// before the next line is read, so nothing is held back until the stream ends: write 1,
+    /// flush, line 1, write 2, flush, line 2, and so on, a last line with no line feed included.
+    /// (plant passthru-held)
+    #[test]
+    fn each_line_is_written_and_flushed_before_it_is_given_and_before_the_next() {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let mut writer = Recorder(Rc::clone(&events));
+        let input: &[u8] = b"one\ntwo\r\nthree";
+        super::pass_lines(input, &mut writer, &mut |line| {
+            events.borrow_mut().push(Event::Line(line.to_vec()))
+        });
+        let want = vec![
+            Event::Write(b"one\n".to_vec()),
+            Event::Flush,
+            Event::Line(b"one".to_vec()),
+            Event::Write(b"two\r\n".to_vec()),
+            Event::Flush,
+            Event::Line(b"two".to_vec()),
+            Event::Write(b"three".to_vec()),
+            Event::Flush,
+            Event::Line(b"three".to_vec()),
+        ];
+        assert_eq!(*events.borrow(), want);
+    }
+}

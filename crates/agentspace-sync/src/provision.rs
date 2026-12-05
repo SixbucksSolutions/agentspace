@@ -1461,7 +1461,7 @@ mod tests {
     }
 
     /// D138 S1: each warning the resync's sync gives is a line of its own, before `resync done`, in
-    /// the order given, its message masked as every reason is. (plants resync-warn-dropped, resync-warn-printed)
+    /// the order given, its message masked as every reason is. (plant resync-warn-dropped)
     #[test]
     fn a_resyncs_warnings_are_logged_before_resync_done_in_order() {
         let (lines, _) = resync_lines(
@@ -1480,7 +1480,7 @@ mod tests {
     }
 
     /// D138 S1: a warning given before the resync fails is not lost: its line comes before
-    /// `resync failed`. (plants resync-warn-dropped, resync-warn-printed)
+    /// `resync failed`. (plant resync-warn-dropped)
     #[test]
     fn a_resyncs_warning_is_logged_before_resync_failed() {
         let (lines, _) = resync_lines(
@@ -1498,7 +1498,7 @@ mod tests {
     }
 
     /// D138 S1: a warning's message is masked as every reason is: each control character is written
-    /// `?`, so the warning stays one line. (plants resync-warn-dropped, resync-warn-printed)
+    /// `?`, so the warning stays one line. (plant resync-warn-dropped)
     #[test]
     fn a_resync_warning_with_control_characters_is_masked_as_every_reason_is() {
         let (lines, _) = resync_lines(

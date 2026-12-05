@@ -407,6 +407,88 @@ fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
     });
 }
 
+/// The swap step's reason, as `install.sh` gives it after `install.sh: warning: ` on its stderr
+/// (D138 S1, "Ruled again for #0350").
+const SWAP_REASON: &str = "the swap file is not as pinned: no room left; the host is usable, and the next sync tries again";
+
+/// D138 S1, ruled again for #0350: step 6's install and the resync's both print the swap warning on
+/// their stderr between other lines. The resync's alone is logged, once, as `resync warning` with
+/// the text after the prefix as its reason, between `bootstrap done` and `resync done`; step 6's
+/// gives no line, so no `warning` line comes before `sync done`. Every stderr line of both installs
+/// reaches the run's stderr, in order. The installs are the first and second ssh whose remote
+/// command holds `install.sh` (the run's second and fifth ssh). The lines of `place` are left out,
+/// since its outcome is not this case's. (plants resync-watch-unwired, resync-watch-in-step6)
+#[test]
+fn only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through() {
+    let warning = format!("install.sh: warning: {SWAP_REASON}");
+    let step6 = [
+        "step6-install-before",
+        warning.as_str(),
+        "step6-install-after",
+    ];
+    let resync = [
+        "resync-install-before",
+        warning.as_str(),
+        "resync-install-after",
+    ];
+    let stderr_of = |lines: &[&str]| format!("{}\\n", lines.join("\\n"));
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        let out = format!("{INSTALL_OUT}\\n");
+        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&step6[..]));
+        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&resync[..]));
+    });
+    let Some(out) = rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
+        let lines = rig.own_log_lines(PROJECT);
+        let names: Vec<String> = lines
+            .iter()
+            .filter(|l| l.step != "place")
+            .map(LogLine::name)
+            .collect();
+        rig.same_list(
+            "The run's own lines but place's: one `resync warning`, between bootstrap and resync done, and none before sync done",
+            &names,
+            &svec(&[
+                "run begun",
+                "deploy done",
+                "start done",
+                "sync done",
+                "bootstrap done",
+                "resync warning",
+                "resync done",
+                "record done",
+                "run done",
+            ]),
+        );
+        let reasons: Vec<String> = lines
+            .iter()
+            .filter(|l| l.outcome == "warning")
+            .map(|l| l.reason.clone().unwrap_or_default())
+            .collect();
+        rig.same_list(
+            "The warning's reason: the install's line after `install.sh: warning: `",
+            &reasons,
+            &svec(&[SWAP_REASON]),
+        );
+    }) else {
+        return;
+    };
+    // The child's stderr holds the harness's lines too; only the installs' own lines are compared.
+    let planted: Vec<&str> = step6.iter().chain(resync.iter()).copied().collect();
+    let passed: Vec<String> = out
+        .stderr
+        .lines()
+        .filter(|l| planted.contains(l))
+        .map(str::to_string)
+        .collect();
+    rig.same_list(
+        "Both installs' stderr lines on the run's stderr, unchanged and in order",
+        &passed,
+        &svec(&planted),
+    );
+}
+
 /// A run on a host whose record is `kind` records it `creating` first and ends it `ready`.
 fn never_ready_case(kind: Kind) {
     let rig = prov_rig(kind);

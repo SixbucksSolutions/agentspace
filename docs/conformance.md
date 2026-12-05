@@ -4171,7 +4171,7 @@ conformance case changed but the provisioning runs' step lists (below).
 | `ds09-marker-early` | The marker's command moved before line 51's Rust step | `box/bootstrap.sh` line 97: the last command is `df -h /` | `BootstrapMarker`'s `test_the_marker_is_the_bootstraps_last_command` and `test_install_sh_reads_the_path_the_bootstrap_writes` (the path is the last command's last word). **2 cases** |
 | `ds10-marker-path` | The marker written at `/var/lib/agentspace/bootstrap-done` | `bootstrap.sh` line 97 | All three `BootstrapMarker` cases. **3 cases** |
 | `ds11-marker-nosudo` | The marker's command without `sudo` | `bootstrap.sh` line 97 | `test_the_marker_is_the_bootstraps_last_command`, `test_the_marker_is_written_exactly_as_pinned`; the path check reads the same path and passes. **2 cases** |
-| `ds12-no-resync` | The `resync` step's `match` removed | `crates/agentspace-sync/src/provision.rs` lines 805 to 808 | `provision.rs`'s `a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, and the step-order cases `a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order` and `a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throughout`. **4 cases**; every other test of a run's own lines fails on it untagged |
+| `ds12-no-resync` | The `resync` step's statements removed: from E1.2-T03-S01 (#0350) its `Quieted`, its install's watch and `log_resync_end`'s call of `sync_key_watching`, one `match` before it | `crates/agentspace-sync/src/provision.rs` lines 796 to 810 | `provision.rs`'s `a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, and the step-order cases `a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order` and `a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throughout`. **4 cases**; every other test of a run's own lines fails on it untagged |
 
 **What no case sees.** That the marker is written as root, mode 0644, on a real host, and that `resync`
 makes the swap file on a real new host, are a live check's: no case reaches a host. A `windows/amd64`
@@ -4201,6 +4201,42 @@ changes.
   carries each plant's counts.
 - **Not shown here:** a real host's start refused while a real provisioning run holds its lock,
   which is a live check's, since no case reaches a host.
+
+### E1.2-T03-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.2-T03-S01 (#0350, carrying #0325) is built to D138 S1 and its two
+rulings for #0350: each warning the resync's `sync` gives, and each `install.sh: warning: ` line of
+the resync's install stderr, reaches `provision.log` as `resync warning reason=<message>`, and the
+install's stderr still passes through unchanged as it arrives. Its cases are crate tests, not
+conformance files, and no conformance case changed. It changed the text `ds12-no-resync` plants, so
+`make-plants.ps1` and `patches/ds12.patch` were remade for it ([E1.0-T05-S02's
+plants](#e10-t05-s02s-plants)).
+
+- **A case that a plant MUST fail carries its tag** as `(plant <name>)` or `(plants <name>, <name>)`
+  in the `///` doc comment above its `fn`, each tag shorter than 32 characters. **These tags lack
+  the `<id>-` prefix** the other stories' plants carry (`ds12-no-resync`); they are kept as they were
+  written, unrenamed, and a verdict reads them by the names below.
+- **`[control]` proves nothing.** The table was checked rule by rule against the code at the story's
+  head: for each plant, the line its edit breaks, and a case is listed against it only when the
+  case's outcome changes through that line. A case MAY fail on a plant it does not carry, and the
+  verdict counts that failure as untagged. A plant's verdict is its tagged cases failing and none of
+  them passing.
+- **The cases marked Windows are in `#![cfg(windows)]` files** and run on the laptop alone; on
+  `linux/arm64` the plant's other cases, where it has any, hold it.
+
+| Plant | The edit | The line it breaks | Cases it MUST fail |
+|---|---|---|---|
+| `resync-warn-dropped` | `Quieted::warning` writes no log line | `crates/agentspace-sync/src/provision.rs` line 68 | `provision.rs`'s unit tests `a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed` and `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`; `tests/patch_wait_hosts.rs`'s `a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed` (Windows). **4 cases**; `install_warnings_and_sync_warnings_are_logged_in_arrival_order` fails on it untagged |
+| `resync-warn-printed` | `Quieted::warning` also calls `self.say.warning(person)`, its log line kept | `provision.rs` line 68 | `a_resyncs_warnings_are_not_printed`; `a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed` (Windows). **2 cases** |
+| `resync-swap-not-logged` | `log_install_warning` writes no line | `provision.rs` line 842 | `the_swap_warning_between_other_lines_is_logged_once_and_all_lines_pass_through`, `non_utf8_bytes_and_an_unterminated_last_warning_are_handled`, `install_warnings_and_sync_warnings_are_logged_in_arrival_order` and `an_install_warning_with_control_characters_is_masked_as_every_reason_is`. **4 cases**; `tests/provision.rs`'s `only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through` (Windows) fails on it untagged |
+| `resync-passthru-broken` | `pass_lines` writes a line other than as it was read | `crates/agentspace-operator-api/src/lib.rs` line 193 | `the_swap_warning_between_other_lines_is_logged_once_and_all_lines_pass_through`, `a_line_that_is_not_an_install_warning_is_passed_through_and_not_logged` and `non_utf8_bytes_and_an_unterminated_last_warning_are_handled`. **3 cases** |
+| `passthru-held` | `pass_lines` holds every line's write and flush until the stream ends, giving each line to `on_line` as it is read | `agentspace-operator-api`'s `lib.rs` lines 193 and 194 | `agentspace-operator-api`'s `each_line_is_written_and_flushed_before_it_is_given_and_before_the_next`. **1 case** |
+| `resync-watch-unwired` | `run_keyed` passes `None` for the resync's watch, so its install's stderr is not read | `provision.rs` line 808 | `tests/provision.rs`'s `only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through` (Windows). **1 case** |
+| `resync-watch-in-step6` | Step 6's `sync` is given the same watch, through `sync_key_watching` | `provision.rs` line 782 | `only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through` (Windows). **1 case** |
+
+- **Not shown here:** that the resync's watch reaches its staged install and no other call is shown
+  only by the Windows case, since every Linux test of a whole provisioning run stops before step 6.
+  That a real host's swap warning reaches a real run's log is a live check's.
 
 ## The gaps
 
