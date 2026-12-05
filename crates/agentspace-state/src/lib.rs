@@ -1341,7 +1341,7 @@ mod tests {
     }
 
     /// A resident record is written with `"resident":true` right after `size`, and read back as
-    /// resident (pin P6). No plant of this story's five breaks it.
+    /// resident (pin P6). No plant is named for it.
     #[test]
     fn a_resident_record_is_written_after_size_and_read_back() {
         let text = text_of(&one(resident()));
@@ -1405,7 +1405,7 @@ mod tests {
         assert!(validate_output(OutputKind::LeaseList, &list));
     }
 
-    /// No plant of this story's five breaks it: a stored `resident` that is not `true` makes the
+    /// No plant is named for it: a stored `resident` that is not `true` makes the
     /// file not valid, and a resident record with a plan, or of a size other than `xs` or `m`, is
     /// never written (pin P6; D139 E2).
     #[test]

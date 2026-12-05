@@ -1049,7 +1049,7 @@ mod tests {
         }
     }
 
-    /// No plant of this story's five breaks it: `--resident` is `create`'s alone, an unknown
+    /// No plant is named for it: `--resident` is `create`'s alone, an unknown
     /// option on every other subcommand, and help still wins over it (pin P1).
     #[test]
     fn resident_is_an_unknown_option_on_every_other_subcommand_and_help_wins() {
@@ -1174,7 +1174,7 @@ mod tests {
         );
     }
 
-    /// No plant of this story's five breaks it: `xs` and `m`, in any case and with whitespace
+    /// No plant is named for it: `xs` and `m`, in any case and with whitespace
     /// around them, go with `--resident` in either order, and an empty `--size` is reported as
     /// that (pin P3).
     #[test]

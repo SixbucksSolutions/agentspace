@@ -3,7 +3,8 @@
 //! lease adds; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P7).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. Each test names the plant of
-//! this story's run it MUST fail on, as `(plant <tag>)`, or says that none of them breaks it.
+//! this story's run it MUST fail on, as `(plant <tag>)`, or says that no plant is named for it,
+//! though a plant aimed at another rule MAY break it too.
 
 use super::*;
 
@@ -71,7 +72,7 @@ fn a_resident_lease_with_no_ttl_is_for_24_hours() {
     assert_eq!(env.records()[0].ttl_seconds, 86400);
 }
 
-/// No plant of this story's five breaks it: `--ttl` applies to a resident lease within the range,
+/// No plant is named for it: `--ttl` applies to a resident lease within the range,
 /// and one outside it is `out_of_range` with nothing recorded and no driver asked (pin P5).
 #[test]
 fn a_resident_lease_takes_its_ttl_within_the_range() {
@@ -121,7 +122,7 @@ fn a_resident_lease_takes_its_ttl_within_the_range() {
     }
 }
 
-/// No plant of this story's five breaks it: a resident lease takes `m`, in any spelling, and is
+/// No plant is named for it: a resident lease takes `m`, in any spelling, and is
 /// sized `m` (D139 E2; pin P3).
 #[test]
 fn a_resident_lease_takes_size_m() {
@@ -149,7 +150,7 @@ fn a_resident_lease_takes_size_m() {
     }
 }
 
-/// No plant of this story's five breaks it: `xs` on `windows/amd64` is the driver's to judge, as
+/// No plant is named for it: `xs` on `windows/amd64` is the driver's to judge, as
 /// for any `--size xs`, so `create --resident` asks it for `xs` there too (pin P4).
 #[test]
 fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xs() {
@@ -196,7 +197,7 @@ fn a_plain_lease_keeps_its_defaults_and_has_no_resident_member() {
     assert!(!state_text(&env).contains("resident"));
 }
 
-/// No plant of this story's five breaks it: `create --resident` prints `"resident": true` and
+/// No plant is named for it: `create --resident` prints `"resident": true` and
 /// writes it into the record, right after `size` (D138 R2; pin P6).
 #[test]
 fn create_prints_and_records_resident_true() {
@@ -218,7 +219,7 @@ fn create_prints_and_records_resident_true() {
     );
 }
 
-/// No plant of this story's five breaks it: a resident lease answered `pending` carries the member
+/// No plant is named for it: a resident lease answered `pending` carries the member
 /// as a `ready` one does (D138 R2; pin P6).
 #[test]
 fn a_pending_resident_lease_carries_it() {
@@ -286,7 +287,7 @@ fn renew_keeps_it_and_the_leases_own_ttl() {
     assert!(env.records()[0].resident);
 }
 
-/// No plant of this story's five breaks it: `release` keeps the member in the released record and
+/// No plant is named for it: `release` keeps the member in the released record and
 /// prints it, a second `release` too, and nothing adds it to a lease that lacks it (pin P7).
 #[test]
 fn release_keeps_it_in_the_released_record() {
