@@ -2744,10 +2744,18 @@ mod real {
     /// its tree had not reached the state the test kills when the bound passed, and its job was
     /// ended with it. The test so judges the kill only of a tree that had written its markers,
     /// whatever the load, and never on a wall-clock window being met. Each run writes one line
-    /// on stderr naming its bound and whether it was judged, so a run under `--nocapture` shows
-    /// which bound judged the kill. Panics, failing the test, when no bound saw the markers. A marker is written by a process in the job, so one written as the bound
+    /// on stderr naming `test`, its bound and whether it was judged, so a run under
+    /// `--nocapture` shows which bound judged the kill. Panics, failing the test, when no bound
+    /// saw the markers. A marker is written by a process in the job, so one written as the bound
     /// passes is from a tree the kill still ends whole.
+    ///
+    /// Every run, judged or not, MUST return `PastBound`: the tree's root never ends, or its
+    /// grandchild holds the root's stdout for about 10 minutes, so a sound runner can return
+    /// nothing else. The retry forgives only a slow tree, never what the runner returned (the
+    /// review of 7080496). A run that judges nothing but whose grandchild had started MUST also
+    /// have freed `held.txt`.
     fn run_tree_until_markers(
+        test: &str,
         root_exits: bool,
         markers: &[&str],
     ) -> (Place, Result<IdleRun, IdleRunError>) {
@@ -2756,14 +2764,29 @@ mod real {
             let p = place();
             let root = held_tree(&p.root, root_exits);
             let got = runner.run(&cmd_exe(), &batch_args(&root, &[]), &p.root, bound);
+            assert_eq!(
+                got,
+                Err(IdleRunError::PastBound),
+                "a run of the tree at its bound of {} s returned something other than PastBound",
+                bound.as_secs()
+            );
             if markers.iter().all(|m| p.root.join(m).exists()) {
-                eprintln!("The tree was judged at its bound of {} s.", bound.as_secs());
+                eprintln!(
+                    "{test}: The tree was judged at its bound of {} s.",
+                    bound.as_secs()
+                );
                 return (p, got);
             }
             eprintln!(
-                "The tree had not written its markers by its bound of {} s; that run judges nothing.",
+                "{test}: The tree had not written its markers by its bound of {} s; that run judges nothing.",
                 bound.as_secs()
             );
+            if p.root.join("ready.txt").exists() {
+                assert!(
+                    released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
+                    "the grandchild of a run that judged nothing still holds held.txt"
+                );
+            }
         }
         panic!("the tree never wrote {markers:?} before its bound passed, at any of the bounds");
     }
@@ -2773,7 +2796,8 @@ mod real {
     /// its job, and the grandchild's `held.txt` is free.
     #[test]
     fn the_bound_kills_the_childs_tree() {
-        let (p, got) = run_tree_until_markers(false, &["ready.txt"]);
+        let (p, got) =
+            run_tree_until_markers("the_bound_kills_the_childs_tree", false, &["ready.txt"]);
         assert_eq!(got, Err(IdleRunError::PastBound));
         assert!(
             released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
@@ -2788,7 +2812,11 @@ mod real {
     /// from the child finds no child, and leaves it.
     #[test]
     fn a_grandchild_whose_parent_ended_is_killed_with_the_job() {
-        let (p, got) = run_tree_until_markers(true, &["ready.txt", "root-done.txt"]);
+        let (p, got) = run_tree_until_markers(
+            "a_grandchild_whose_parent_ended_is_killed_with_the_job",
+            true,
+            &["ready.txt", "root-done.txt"],
+        );
         assert_eq!(
             got,
             Err(IdleRunError::PastBound),
