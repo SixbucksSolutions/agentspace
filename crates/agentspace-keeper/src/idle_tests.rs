@@ -942,6 +942,32 @@ fn a_projects_folder_that_is_a_junction_fails_step_laptop_and_starts_no_program(
     assert!(w.script.calls().is_empty());
 }
 
+/// L1 of D138 (#0319): `<home>\.claude` itself a junction, to a folder outside the home whose
+/// `projects` holds a transcript with input past T, fails step `laptop` as a link under `projects`
+/// does, and starts no program: a linked `.claude` is never read through.
+#[cfg(windows)]
+#[test]
+fn a_claude_folder_that_is_a_junction_fails_step_laptop_and_starts_no_program() {
+    let p = place();
+    p.leases();
+    let target = p.root.join("elsewhere");
+    let folder = target.join("projects").join("p");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("s.jsonl"),
+        format!("{}\n", human_line(now_ms() - 150 * MINUTE)),
+    )
+    .unwrap();
+    make_junction(&p.home.join(".claude"), &target);
+    let w = World::new();
+    check_once(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=laptop reason=A link was found."]
+    );
+    assert!(w.script.calls().is_empty());
+}
+
 /// R8 of v1.0-T03 (case I30): a junction under `projects` fails step `laptop`, with no path.
 #[cfg(windows)]
 #[test]
@@ -2595,8 +2621,8 @@ fn the_checks_lines_stay_out_of_the_keepers_log() {
 #[cfg(windows)]
 mod real {
     use super::*;
-    use crate::idle::ProcessIdleRunner;
-    use agentspace_keeper_win::WinProcesses;
+    use crate::idle::{ProcessIdleRunner, cmd_line};
+    use agentspace_keeper_win::KillJob;
 
     fn cmd_exe() -> PathBuf {
         let root = std::env::var_os("SystemRoot").expect("SystemRoot is set on Windows");
@@ -2614,83 +2640,232 @@ mod real {
         all
     }
 
-    /// A batch whose tree outlives a kill of its root alone: it starts a second cmd, which
-    /// writes `late.txt` in `dir` after about 5 seconds.
-    fn slow_tree(dir: &Path) -> PathBuf {
-        let batch = dir.join("slow.cmd");
+    /// A tree of three cmd.exe in `dir`, for the kill's tests (D138, J1 and J2). The root,
+    /// `root.cmd`, starts `hold.cmd` with `start /b`, so that the grandchild inherits the root's
+    /// stdout and stderr. The grandchild opens `held.txt`, then writes its marker, `ready.txt`, and
+    /// holds both the file and the root's streams for about 10 minutes. The root waits for the
+    /// marker; then, when `root_exits`, it writes `root-done.txt` and ends at once, and otherwise
+    /// it stays about 10 minutes too. Each hold starts only once the marker is written, so it
+    /// outlasts the longest of [`TREE_BOUNDS`] by construction. Each batch names the other by its
+    /// full path, since cmd.exe may be set not to look in the working folder. Returns the root's
+    /// path.
+    fn held_tree(dir: &Path, root_exits: bool) -> PathBuf {
+        let hold = dir.join("hold.cmd");
         std::fs::write(
-            &batch,
+            &hold,
+            "@echo off\r\n(\r\necho up>ready.txt\r\nping -n 601 127.0.0.1 >nul\r\n) 2>held.txt\r\n",
+        )
+        .unwrap();
+        let end = if root_exits {
+            "echo done>root-done.txt\r\nexit /b 0\r\n"
+        } else {
+            "ping -n 601 127.0.0.1 >nul\r\n"
+        };
+        let root = dir.join("root.cmd");
+        std::fs::write(
+            &root,
             format!(
-                "@echo off\r\ncd /d \"{}\"\r\ncmd /d /c \"ping -n 6 127.0.0.1 >nul & echo late>late.txt\"\r\n",
-                dir.display()
+                "@echo off\r\ncd /d \"{}\"\r\nstart \"\" /b cmd /d /c \"{}\"\r\n:w\r\n\
+                 if exist ready.txt goto up\r\nping -n 2 127.0.0.1 >nul\r\ngoto w\r\n:up\r\n{end}",
+                dir.display(),
+                hold.display()
             ),
         )
         .unwrap();
-        batch
+        root
+    }
+
+    /// `ERROR_SHARING_VIOLATION`.
+    const SHARING_VIOLATION: i32 = 32;
+
+    /// Whether `file` is held open by a process: an open of it that shares nothing is refused for
+    /// sharing. A file that does not exist is not held.
+    fn held(file: &Path) -> bool {
+        use std::os::windows::fs::OpenOptionsExt;
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(file)
+        {
+            Ok(_) => false,
+            Err(e) => e.raw_os_error() == Some(SHARING_VIOLATION),
+        }
+    }
+
+    /// Waits up to `limit` for `file` to be held no longer. The kill waits for the job's processes
+    /// to have ended, so this returns at once when it worked; the limit only ends a test that
+    /// fails.
+    fn released_within(file: &Path, limit: Duration) -> bool {
+        let until = std::time::Instant::now() + limit;
+        loop {
+            if !held(file) {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     #[test]
     fn a_child_past_its_bound_is_past_bound() {
         let p = place();
-        let batch = slow_tree(&p.root);
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
+        let root = held_tree(&p.root, false);
+        let runner = ProcessIdleRunner::new();
         let got = runner.run(
             &cmd_exe(),
-            &batch_args(&batch, &[]),
+            &batch_args(&root, &[]),
             &p.root,
             Duration::from_secs(1),
         );
         assert_eq!(got, Err(IdleRunError::PastBound));
     }
 
-    /// The bound's kill takes the child's whole tree: the second cmd never writes its file.
+    /// The bounds a kill's test gives the runner in turn, each with a fresh tree, until the tree
+    /// has written its markers by the time the run returns (D138, J2). Two whole-workspace builds
+    /// held a starting cmd.exe chain back past a 10-second bound (v1.2-T01's run 146), so no one
+    /// bound is a window the tree is sure to meet. The first is short, so an unloaded run takes
+    /// about 10 seconds, and the tree's holds outlast the longest.
+    const TREE_BOUNDS: [Duration; 3] = [
+        Duration::from_secs(10),
+        Duration::from_secs(60),
+        Duration::from_secs(300),
+    ];
+
+    /// How long a kill's test waits for `held.txt` to be free. A kill that worked has already
+    /// waited for the job's processes to end, so it is free at once; the limit only ends a test
+    /// that fails.
+    const RELEASE_LIMIT: Duration = Duration::from_secs(60);
+
+    /// Runs a fresh [`held_tree`] under the runner, with each of [`TREE_BOUNDS`] in turn, until a
+    /// run returns with every one of `markers` written by the tree, and returns that run's place
+    /// and result. A run that returns without them judges nothing and is not the test's outcome:
+    /// its tree had not reached the state the test kills when the bound passed, and its job was
+    /// ended with it. The test so judges the kill only of a tree that had written its markers,
+    /// whatever the load, and never on a wall-clock window being met. Each run writes one line
+    /// on stderr naming `test`, its bound and whether it was judged, so a run under
+    /// `--nocapture` shows which bound judged the kill. Panics, failing the test, when no bound
+    /// saw the markers. A marker is written by a process in the job, so one written as the bound
+    /// passes is from a tree the kill still ends whole.
+    ///
+    /// Every run, judged or not, MUST return `PastBound`: the tree's root never ends, or its
+    /// grandchild holds the root's stdout for about 10 minutes, so a sound runner can return
+    /// nothing else. The retry forgives only a slow tree, never what the runner returned (the
+    /// review of 7080496). A run that judges nothing but whose grandchild had started MUST also
+    /// have freed `held.txt`.
+    fn run_tree_until_markers(
+        test: &str,
+        root_exits: bool,
+        markers: &[&str],
+    ) -> (Place, Result<IdleRun, IdleRunError>) {
+        let runner = ProcessIdleRunner::new();
+        for bound in TREE_BOUNDS {
+            let p = place();
+            let root = held_tree(&p.root, root_exits);
+            let got = runner.run(&cmd_exe(), &batch_args(&root, &[]), &p.root, bound);
+            assert_eq!(
+                got,
+                Err(IdleRunError::PastBound),
+                "a run of the tree at its bound of {} s returned something other than PastBound",
+                bound.as_secs()
+            );
+            if markers.iter().all(|m| p.root.join(m).exists()) {
+                eprintln!(
+                    "{test}: The tree was judged at its bound of {} s.",
+                    bound.as_secs()
+                );
+                return (p, got);
+            }
+            eprintln!(
+                "{test}: The tree had not written its markers by its bound of {} s; that run judges nothing.",
+                bound.as_secs()
+            );
+            if p.root.join("ready.txt").exists() {
+                assert!(
+                    released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
+                    "the grandchild of a run that judged nothing still holds held.txt"
+                );
+            }
+        }
+        panic!("the tree never wrote {markers:?} before its bound passed, at any of the bounds");
+    }
+
+    /// The bound's kill takes the child's whole tree: a root still running at its bound, whose
+    /// grandchild had written its marker, `ready.txt`, by the time the run returned, is killed with
+    /// its job, and the grandchild's `held.txt` is free.
     #[test]
     fn the_bound_kills_the_childs_tree() {
-        let p = place();
-        let batch = slow_tree(&p.root);
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
-        let _ = runner.run(
-            &cmd_exe(),
-            &batch_args(&batch, &[]),
-            &p.root,
-            Duration::from_secs(1),
+        let (p, got) =
+            run_tree_until_markers("the_bound_kills_the_childs_tree", false, &["ready.txt"]);
+        assert_eq!(got, Err(IdleRunError::PastBound));
+        assert!(
+            released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
+            "the grandchild still holds held.txt"
         );
-        std::thread::sleep(Duration::from_secs(8));
-        assert!(!p.root.join("late.txt").exists());
     }
 
-    /// A `Processes` that finds nothing, so only the root is killed.
-    struct Blind;
-
-    impl Processes for Blind {
-        fn query(&self, _: u32) -> Query {
-            Query::Gone
-        }
-        fn stop(&self, _: &HolderRecord, _: &Path, _: &dyn Matcher) -> Stopped {
-            Stopped::Gone
-        }
+    /// #0316, D138's J1: a grandchild that holds the child's stdout after the child itself has
+    /// ended is killed at the bound, though no parent PID leads to it any more: it is in the job.
+    /// The root ends only once the grandchild has written its marker, and the test judges a run
+    /// whose root had written `root-done.txt` by the time it returned. A kill that walks the tree
+    /// from the child finds no child, and leaves it.
+    #[test]
+    fn a_grandchild_whose_parent_ended_is_killed_with_the_job() {
+        let (p, got) = run_tree_until_markers(
+            "a_grandchild_whose_parent_ended_is_killed_with_the_job",
+            true,
+            &["ready.txt", "root-done.txt"],
+        );
+        assert_eq!(
+            got,
+            Err(IdleRunError::PastBound),
+            "stdout was held past the bound"
+        );
+        assert!(
+            released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
+            "the grandchild still holds held.txt"
+        );
     }
 
-    /// The control: killing the root alone leaves the second cmd, which writes its file, so the
-    /// test above can fail.
+    /// The control, D138's J2: the tree outlives a kill of its root alone, so the two tests above
+    /// can fail. It waits on the grandchild's marker, `ready.txt`, written at its start once it
+    /// holds `held.txt`, never on a wall-clock window: the limit below, the longest of
+    /// [`TREE_BOUNDS`], only ends a test whose marker never comes. It then kills the root alone and
+    /// reaps it, and `held.txt` is still held. The tree runs in a job of the test's own, closed
+    /// when the test ends, so it leaves nothing behind.
     #[test]
     fn killing_the_root_alone_leaves_the_tree() {
+        use std::os::windows::process::CommandExt;
         let p = place();
-        let batch = slow_tree(&p.root);
-        let runner = ProcessIdleRunner::new(&Blind);
-        let _ = runner.run(
-            &cmd_exe(),
-            &batch_args(&batch, &[]),
-            &p.root,
-            Duration::from_secs(1),
-        );
-        let until = std::time::Instant::now() + Duration::from_secs(15);
-        while !p.root.join("late.txt").exists() && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(200));
+        let root = held_tree(&p.root, false);
+        let job = KillJob::new().expect("a job can be made");
+        let mut child = std::process::Command::new(cmd_exe())
+            .raw_arg("/d")
+            .raw_arg("/c")
+            .raw_arg(cmd_line(&[root.to_string_lossy().into_owned()]).unwrap())
+            .current_dir(&p.root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            // CREATE_NO_WINDOW | CREATE_SUSPENDED: the root joins the job before it runs.
+            .creation_flags(0x0800_0000 | 0x0000_0004)
+            .spawn()
+            .expect("cmd.exe can be started");
+        job.adopt_suspended(&child).expect("the root joins the job");
+        let marker = p.root.join("ready.txt");
+        let until = std::time::Instant::now() + TREE_BOUNDS[TREE_BOUNDS.len() - 1];
+        while !marker.exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
         }
-        assert!(p.root.join("late.txt").exists());
+        assert!(marker.exists(), "the grandchild wrote its marker");
+        child.kill().expect("the root can be killed");
+        let _ = child.wait();
+        assert!(
+            held(&p.root.join("held.txt")),
+            "the grandchild still holds held.txt"
+        );
+        let _ = job.terminate(Duration::from_secs(10));
     }
 
     /// A batch gets each argument whole, with its quotes doubled, and no `|` in one is cmd's.
@@ -2699,8 +2874,7 @@ mod real {
         let p = place();
         let batch = p.root.join("echo args.cmd");
         std::fs::write(&batch, b"@echo %*\r\n").unwrap();
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
+        let runner = ProcessIdleRunner::new();
         let got = runner
             .run(
                 &cmd_exe(),
@@ -2720,8 +2894,7 @@ mod real {
         let p = place();
         let batch = p.root.join("three.cmd");
         std::fs::write(&batch, b"@exit /b 3\r\n").unwrap();
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
+        let runner = ProcessIdleRunner::new();
         let got = runner
             .run(
                 &cmd_exe(),
@@ -2738,8 +2911,7 @@ mod real {
         let p = place();
         let batch = p.root.join("err.cmd");
         std::fs::write(&batch, b"@echo State     running 1>&2\r\n").unwrap();
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
+        let runner = ProcessIdleRunner::new();
         let got = runner
             .run(
                 &cmd_exe(),
@@ -2757,8 +2929,7 @@ mod real {
     #[test]
     fn a_program_that_does_not_exist_cannot_start() {
         let p = place();
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
+        let runner = ProcessIdleRunner::new();
         let got = runner.run(
             &p.root.join("missing.exe"),
             &[],
@@ -2776,8 +2947,7 @@ mod real {
         let p = place();
         let batch = p.root.join("echo.cmd");
         std::fs::write(&batch, b"@echo %*\r\n").unwrap();
-        let procs = WinProcesses::new();
-        let runner = ProcessIdleRunner::new(&procs);
+        let runner = ProcessIdleRunner::new();
         let got = runner.run(
             &cmd_exe(),
             &batch_args(&batch, &["%PATH%"]),

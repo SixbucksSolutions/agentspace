@@ -272,6 +272,157 @@ impl Os for Windows {
     }
 }
 
+/// A job object that ends every process in it when it is closed (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`),
+/// for one child of the keeper's idle runner and every process that child starts (keeper.md, The idle
+/// backstop, Its programs; D138, ruling J1). It allows no breakaway, so a descendant stays in it
+/// whatever its parent did: a process whose parent has ended is still in the job, and ends with it.
+/// Its handle is closed when it is dropped, which ends whatever is still in it.
+#[derive(Debug)]
+pub struct KillJob(OwnedHandle);
+
+/// How often [`KillJob::terminate`] looks whether the job's processes have ended.
+const JOB_POLL: Duration = Duration::from_millis(20);
+
+impl KillJob {
+    /// A new job, unnamed, with only `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` set.
+    pub fn new() -> std::io::Result<KillJob> {
+        use windows_sys::Win32::System::JobObjects::{
+            CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject,
+        };
+        // SAFETY: no security attributes and no name.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `job` was just created and is owned by nothing else.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        // SAFETY: plain data, for which all zeroes is valid.
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let size = u32::try_from(std::mem::size_of_val(&info)).unwrap_or(u32::MAX);
+        // SAFETY: `info` is a readable JOBOBJECT_EXTENDED_LIMIT_INFORMATION of the size given, and
+        // `job` is an open job handle.
+        let ok = unsafe {
+            SetInformationJobObject(
+                raw(&job),
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast::<core::ffi::c_void>(),
+                size,
+            )
+        };
+        if ok == FALSE {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(KillJob(job))
+    }
+
+    /// Puts `child`, created suspended (`CREATE_SUSPENDED`), into the job, and then lets it run, so
+    /// the child is in the job before it can start a process of its own. An error leaves the child
+    /// suspended; the caller ends it.
+    pub fn adopt_suspended(&self, child: &std::process::Child) -> std::io::Result<()> {
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        // SAFETY: both handles are open, the child's for as long as `child` lives.
+        let ok = unsafe { AssignProcessToJobObject(raw(&self.0), child.as_raw_handle() as HANDLE) };
+        if ok == FALSE {
+            return Err(std::io::Error::last_os_error());
+        }
+        resume_suspended(child)
+    }
+
+    /// Ends every process in the job, then waits up to `wait` for each of them to have ended. Says
+    /// whether none was left running when it returned.
+    pub fn terminate(&self, wait: Duration) -> bool {
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        // SAFETY: `self.0` is an open job handle with every right, as its creator holds it.
+        let _ = unsafe { TerminateJobObject(raw(&self.0), TERMINATED_EXIT_CODE) };
+        let until = std::time::Instant::now() + wait;
+        loop {
+            if self.active() == Some(0) {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(JOB_POLL);
+        }
+    }
+
+    /// The number of processes in the job that have not ended, or `None` when it cannot be read.
+    fn active(&self) -> Option<u32> {
+        use windows_sys::Win32::System::JobObjects::{
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+            QueryInformationJobObject,
+        };
+        // SAFETY: plain data, for which all zeroes is valid.
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        let size = u32::try_from(std::mem::size_of_val(&info)).unwrap_or(u32::MAX);
+        // SAFETY: `info` is a writable JOBOBJECT_BASIC_ACCOUNTING_INFORMATION of the size given,
+        // and `self.0` is an open job handle.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                raw(&self.0),
+                JobObjectBasicAccountingInformation,
+                (&raw mut info).cast::<core::ffi::c_void>(),
+                size,
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != FALSE).then_some(info.ActiveProcesses)
+    }
+}
+
+/// Lets a child created suspended (`CREATE_SUSPENDED`) run: resumes every thread of its process,
+/// found through a snapshot of the system's threads. A process created suspended has exactly one,
+/// its first; none found is an error. [`KillJob::adopt_suspended`] calls it once the child is in
+/// its job.
+pub fn resume_suspended(child: &std::process::Child) -> std::io::Result<()> {
+    let pid = child.id();
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    // SAFETY: no pointers.
+    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `snap` is a handle just opened and owned by nothing else.
+    let snap = unsafe { OwnedHandle::from_raw_handle(snap) };
+    // SAFETY: THREADENTRY32 is plain data, for which all zeroes is valid.
+    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+    entry.dwSize = u32::try_from(std::mem::size_of::<THREADENTRY32>()).unwrap_or(0);
+    let mut resumed = 0u32;
+    // SAFETY: `entry` is a writable THREADENTRY32 with its size set.
+    let mut ok = unsafe { Thread32First(raw(&snap), &mut entry) };
+    while ok != FALSE {
+        if entry.th32OwnerProcessID == pid {
+            // SAFETY: no pointers; `FALSE` makes the handle not inheritable.
+            let t = unsafe { OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID) };
+            if t.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            // SAFETY: `t` is a thread handle just opened and owned by nothing else.
+            let t = unsafe { OwnedHandle::from_raw_handle(t) };
+            // SAFETY: `t` is an open thread handle with the right to resume it.
+            if unsafe { ResumeThread(raw(&t)) } == u32::MAX {
+                return Err(std::io::Error::last_os_error());
+            }
+            resumed += 1;
+        }
+        // SAFETY: as above.
+        ok = unsafe { Thread32Next(raw(&snap), &mut entry) };
+    }
+    if resumed == 0 {
+        // ERROR_INVALID_PARAMETER: the process has no thread to resume.
+        return Err(std::io::Error::from_raw_os_error(
+            process::ERROR_INVALID_PARAMETER as i32,
+        ));
+    }
+    Ok(())
+}
+
 /// The text of the UNICODE_STRING at the start of `buf`, whose characters MUST lie inside `buf`.
 fn unicode_string_text(buf: &[u64]) -> Option<String> {
     let bytes = std::mem::size_of_val(buf);

@@ -5,7 +5,7 @@
 # THE IDLE BACKSTOP (v1.0-T03, docs/keeper.md, "The idle backstop": "Terry's input", "A running host's input", "The threshold",
 # "When it runs", "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases I1 to
 # I26 as the architect's ruling R2 scopes them, written by E1.0-T03-S01, card #0297; D130; I27 to I29 from the architect's rulings R4, R5 and
-# R6 of v1.0-T03, and I30 from its ruling R8; I31 and the default of I3 and I21 from E1.1-T02-S01, card #0341, D137). A keeper reads Terry's input from the
+# R6 of v1.0-T03, and I30 from its ruling R8; I31 and the default of I3 and I21 from E1.1-T02-S01, card #0341, D137; I32 from D138's ruling L1, E1.2-T01-S01, card #0346). A keeper reads Terry's input from the
 # laptop's transcripts and from each running host, and when he has typed nothing for -IdleSeconds (28800 by default since D137, 7200 before), and no running
 # turn's cap holds the deadline off, it warns, and no sooner than -IdleWarnSeconds later releases every live lease and runs
 # `down -All -Quiet`. Each result is one line of <state>\idle.log. It checks behavior that a keeper before #0297 does not have, so it is
@@ -68,6 +68,9 @@
 #       (R8: a link is never followed and never skipped). The case removes the junction itself.
 #   I31 No -IdleSeconds, input 7.5 hours ago (past the old 2 hours, inside the 8 of D137), a ready lease: no line, and no stand-in
 #       started; the control, -IdleSeconds 7200 over the same fixture, warns.
+#   I32 <home>\.claude itself a junction, made by the case with New-Item -ItemType Junction and pointing at another folder inside the case's
+#       home that holds projects\proj-x with input old, a live lease: idle failed step=laptop reason=A link was found.; no release, no
+#       down, no stand-in started (L1 of D138, #0319: a linked .claude is never read through). The case removes the junction itself.
 # Carded for later (R2): I4, one warning across several checks of one deadline, and I9, a host whose read gives no read-ok line.
 #
 # Controls: a case that shows that nothing happened (I1, I15, I16, I23, I27) is followed by a control, a second keeper over the same fixture
@@ -96,7 +99,7 @@
 #     The exit code of each keeper that ends by itself is asserted 0; nothing else of a pass is.
 #   - "Terry's input", the mark's bytes inside a JSON string: I6 holds one line with the escaped copy, which only the mark rule can tell
 #     from a real one. Byte order marks and case of the file extension are the crate's own tests. Of the links, a junction to a folder is
-#     I30; a symbolic link, to a folder or a file, is the crate's own tests.
+#     I30, and a junction at <home>\.claude itself is I32; a symbolic link, to a folder or a file, is the crate's own tests.
 #   - "Its log": the five tries of a locked log, and the dropped line of an acted or a failed line; the line forms are asserted, the bytes
 #     (no BOM, one LF) are not. I27 shows only what a dropped warning line causes, no act.
 #   - Every reason of keeper.md's table that a case does not bring about: leases, an unfound seam program, a missing SystemRoot,
@@ -184,6 +187,8 @@
 #                         the plant does not move.
 #   ki31-link-skipped     read_laptop: `return Err(LINK_FOUND.to_string());` becomes `continue;`. A link under <home>\.claude\projects fails
 #                         the check (R8 of v1.0-T03). Results: I30 (the failed lines; no release, no down; no stand-in started).
+#   ki33-claude-followed  read_laptop: `if is_link(&claude).map_err(listed)? {` becomes `if false {`. A <home>\.claude that is itself a link
+#                         fails the check (L1 of D138). Results: I32 (the failed lines; no release, no down; no stand-in started).
 #
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each stopped by a checked PID. The real
@@ -1151,6 +1156,37 @@ try {
     $seen = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'warning' }).Count -ge 1 } 40 $p2
     Stop-Watch $p2
     Add-IdleCheck $seen 'Control: with -IdleSeconds 7200 the same fixture warns, so the keeper was checking' -NoPlant 'control' -Why (Get-IdleLogReason)
+    Add-IdleTripwires
+  } }
+
+  # I32. <home>\.claude itself a junction (L1 of D138, #0319), pointing at another folder inside the case's home that holds projects\proj-x
+  # with input 3 hours ago, and a live lease, so a keeper that read through the link would warn and then act. Every check fails at step
+  # laptop with the link's reason, and acts on nothing. The case writes the transcript as every case does, moves the whole .claude folder to
+  # the target's name, and makes the junction at .claude with New-Item; it removes the junction itself, the link alone, never its target.
+  if (Test-Selected 'I32') { Invoke-IdleCase 'I32' {
+    $base = [DateTime]::UtcNow
+    Write-Leases @(New-ReadyRecord 'a' (Format-IdleTime $base.AddHours(8)))
+    $null = Write-HumanTranscript $base.AddHours(-3)
+    $claude = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:caseHome.UserProfile '.claude')
+    $target = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:caseHome.UserProfile 'claude-target')
+    [IO.Directory]::Move($claude, $target)
+    New-Item -ItemType Junction -Path $claude -Target $target | Out-Null
+    try {
+      if (-not ((Get-Item -LiteralPath $claude -Force).LinkType -ceq 'Junction')) { throw 'The junction was not made.' }
+      if (-not (Test-Path -LiteralPath (Join-Path $claude 'projects\proj-x\t1.jsonl') -PathType Leaf)) { throw 'The transcript is not reached through the junction.' }
+      $p = Start-IdleKeeper 8
+      $code = Wait-Watch $p 120
+    } finally {
+      if (Test-Path -LiteralPath $claude) { [IO.Directory]::Delete($claude, $false) }
+    }
+    Add-IdleExit $code
+    $entries = @(Get-IdleEntries)
+    $calls = @(Read-IdleCalls)
+    $allFail = $entries.Count -ge 1 -and @($entries | Where-Object { $_.Kind -ceq 'failed' -and $_.Step -ceq 'laptop' -and $_.HostName -ceq '' -and $_.Reason -ceq 'A link was found.' }).Count -eq $entries.Count
+    Add-IdleCheck $allFail 'Every line is idle failed step=laptop reason=A link was found.' -Plants 'ki33-claude-followed' -Why (Get-IdleLogReason)
+    Add-IdleCheck ((Get-Releases $calls).Count -eq 0 -and (Get-Downs $calls).Count -eq 0) 'Nothing is released and no host is stopped' -Plants 'ki33-claude-followed' -Why "Releases: $((Get-Releases $calls).Count); downs: $((Get-Downs $calls).Count)."
+    Add-IdleCheck (Test-NoCalls) 'No stand-in is started' -Plants 'ki33-claude-followed' -Why "Calls recorded: $(Get-CallCount)."
+    Add-IdleCheck ((Test-Path -LiteralPath (Join-Path $target 'projects\proj-x\t1.jsonl') -PathType Leaf) -and -not (Test-Path -LiteralPath $claude)) 'The junction is removed and its target folder is left' -NoPlant 'the case''s own cleanup, which no plant changes' -Why 'The junction or its target is not as the case left it.'
     Add-IdleTripwires
   } }
 } finally {

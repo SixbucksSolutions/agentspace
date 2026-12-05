@@ -3930,6 +3930,12 @@ later**, and keeper.md's rules for them bind all the same.
 `-IdleSeconds` is 28800, and its plant is `ki32-default-two-hours`, which turns it back to 7200 in
 `crates/agentspace-keeper/src/args.rs`. The keeper crate's own test of the default is the other check
 of it.
+
+**I32, `<home>\.claude` itself a junction, comes from D138's ruling L1 (E1.2-T01-S01, #0319)**: the
+case writes its transcript as every case does, moves the whole `.claude` folder to another name
+inside the case's home, makes the junction at `.claude` with `New-Item -ItemType Junction`, and
+removes the junction itself, never its target. Its plant is `ki33-claude-followed`. The keeper
+crate's own test of a linked `.claude` is the other check of it.
 - **No registry is written**, so the keeper holds nothing and its passes do nothing; each case's
   keeper runs `-Watch -IntervalSeconds 1 -MaxPasses <n> -IdleIntervalSeconds 2 -IdleWarnSeconds 2`
   (30 in I3, whose warning window is longer than the run, and in I28 and I29, whose cases act
@@ -4013,6 +4019,7 @@ and I9):
 | A warning's `acts=` is at least W after its line (R8) | `ki30-acts-without-w` | Step 9, the warning's `acts=`: `let acts = up_to_second(deadline.max(at.saturating_add(w_ms)));` becomes `let acts = up_to_second(deadline.max(at));` | I3 (the warning's `acts=` at least W after the line) |
 | The default threshold is 8 hours (D137) | `ki32-default-two-hours` | `args.rs`, `impl Default for WatchOptions`: `idle_seconds: 28800,` becomes `idle_seconds: 7200,` (the file's other `idle_seconds: 28800,` is a test's and is left) | I3 (the line's form: with 7200 the input lies outside the transcripts' window); I31 (no line; no stand-in started) |
 | A link under `<home>\.claude\projects` fails the check (R8) | `ki31-link-skipped` | `read_laptop`, the arm for a link: `return Err(LINK_FOUND.to_string());` becomes `continue;` | I30 (the failed line and its reason; no release, no `down`, no stand-in started) |
+| A `<home>\.claude` that is itself a link fails the check (L1 of D138) | `ki33-claude-followed` | `read_laptop`, the test of `.claude`'s own type: `if is_link(&claude).map_err(listed)? {` becomes `if false {` | I32 (the failed line and its reason; no release, no `down`, no stand-in started) |
 
 - **Each plant is checked against the code rule by rule**, never by a `[control]`: for each rule the
   line its edit breaks is named, and a result carries the plant only when its run passes through that

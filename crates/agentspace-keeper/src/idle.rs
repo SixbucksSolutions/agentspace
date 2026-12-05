@@ -26,11 +26,10 @@
 //!     order, then `down -All -Quiet`, then one `idle acted` line.
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
-//! a process unless it means to. The real one is [`ProcessIdleRunner`]: it bounds each child and
-//! kills it with its tree at the bound, the tree found by parent PID and creation time through the
-//! keeper's `Processes`. Its stop reads the root's command line, which decides nothing
-//! (`AnyCommandLine`), and when that cannot be read only the root is killed. A descendant that
-//! outlives a root which ended within its bound is not killed (#0316).
+//! a process unless it means to. The real one is [`ProcessIdleRunner`]: it runs each child in a
+//! Windows job object of its own that kills on close, joined before the child can start a process
+//! (D138, ruling J1), bounds it, and kills it with its tree at the bound by ending the job, so every
+//! descendant ends, a descendant whose parent has already ended included (#0316).
 //!
 //! **The lines go to `idle.log` in the keeper's state folder (P3)**, never to `board-holder.log`
 //! or stdout, and carry UTC times, counts and project or host names only: never a lease ID, an
@@ -40,7 +39,7 @@ use crate::Deps;
 use crate::args::is_batch;
 use crate::guard::{NO_INTERPRETER, full, non_empty};
 use crate::log::reason_text;
-use agentspace_keeper_api::{Clock, HolderRecord, Matcher, Processes, Query};
+use agentspace_keeper_api::Clock;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -160,60 +159,90 @@ pub trait IdleRunner {
     ) -> Result<IdleRun, IdleRunError>;
 }
 
-/// A matcher that takes any command line: the runner's child is found by its PID and creation
-/// time, and its handle, held by the runner, keeps its PID from being reused, so the command line
-/// decides nothing.
-struct AnyCommandLine;
+/// The real [`IdleRunner`]: a child started by `std::process`, with no window of its own, in a job
+/// object of its own that kills on close (D138, ruling J1), polled until its bound, and killed with
+/// its tree by ending that job. A `.cmd` or `.bat` reaches it as `cmd.exe /d /c <path> <args>`,
+/// which it passes to cmd.exe with every argument quoted for cmd.
+///
+/// **The job holds every descendant, whatever its parent did** (#0316): the child is created
+/// suspended, put in the job, and only then let run, so it is in the job before it can start a
+/// process of its own, and every process it starts, and every process those start, is in the job
+/// too. A grandchild whose parent has ended is still in it. The bound's kill ends the job, and the
+/// job's handle is closed when the run returns, which ends anything still in it, so no run leaves a
+/// process behind. On a target other than Windows, where the keeper never runs (keeper.md, Where it
+/// runs), there is no job, and only the child is killed.
+#[derive(Debug, Default)]
+pub struct ProcessIdleRunner;
 
-impl Matcher for AnyCommandLine {
-    fn holder_command(&self, _: &Path, _: &str) -> String {
-        String::new()
+impl ProcessIdleRunner {
+    /// The runner.
+    pub fn new() -> ProcessIdleRunner {
+        ProcessIdleRunner
     }
-    fn is_holder(&self, _: &str, _: &Path, _: &str) -> bool {
-        true
+}
+
+/// How long the kill waits for the job's processes to have ended, then for the child to be reaped:
+/// up to 15 seconds in all (keeper.md, When it runs).
+const JOB_END_WAIT: Duration = Duration::from_secs(10);
+const REAP_WAIT: Duration = Duration::from_secs(5);
+
+/// The child's job, on Windows; nothing elsewhere.
+#[cfg(windows)]
+type Job = agentspace_keeper_win::KillJob;
+#[cfg(not(windows))]
+struct Job;
+
+/// A new job for one child, before it is started, or the reason the child cannot be started.
+fn new_job() -> Result<Job, IdleRunError> {
+    #[cfg(windows)]
+    {
+        agentspace_keeper_win::KillJob::new()
+            .map_err(|e| IdleRunError::CannotStart(windows_error(&e)))
     }
-    fn self_check(&self) -> Result<(), String> {
+    #[cfg(not(windows))]
+    {
+        Ok(Job)
+    }
+}
+
+/// Puts the child, created suspended, in its job and lets it run. On an error the child, which never
+/// ran, is killed and reaped, and the run cannot start.
+fn join_job(job: &Job, child: &mut Child) -> Result<(), IdleRunError> {
+    #[cfg(windows)]
+    {
+        if let Err(e) = job.adopt_suspended(child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(IdleRunError::CannotStart(windows_error(&e)));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (job, child);
         Ok(())
     }
 }
 
-/// The real [`IdleRunner`]: a child started by `std::process`, with no window of its own, polled
-/// until its bound, and killed with its tree through the keeper's `Processes`, whose stop finds the
-/// tree by parent PID and creation time and holds every handle while it stops it (keeper.md,
-/// Stopping a holder). A `.cmd` or `.bat` reaches it as `cmd.exe /d /c <path> <args>`, which it
-/// passes to cmd.exe with every argument quoted for cmd.
-pub struct ProcessIdleRunner<'a> {
-    processes: &'a dyn Processes,
-}
-
-impl<'a> ProcessIdleRunner<'a> {
-    /// The runner, over the keeper's own `Processes` (`WinProcesses` on Windows).
-    pub fn new(processes: &'a dyn Processes) -> ProcessIdleRunner<'a> {
-        ProcessIdleRunner { processes }
+/// Kills the child with its tree: ends its job and waits for every process in it to have ended,
+/// then kills the child itself and reaps it, each wait bounded; a process that cannot be ended is
+/// left.
+fn kill_tree(job: &Job, child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let _ = job.terminate(JOB_END_WAIT);
     }
-
-    /// Kills the child and its tree: the tree first, through `Processes::stop` by the child's PID
-    /// and creation time, then the child itself, which a stop that could not find it leaves.
-    fn kill_tree(&self, child: &mut Child) {
-        let pid = child.id();
-        if let Query::Running(info) = self.processes.query(pid) {
-            let record = HolderRecord {
-                pid,
-                process_started_at: info.process_started_at,
-                lease_id: String::new(),
-                alias: String::new(),
-            };
-            let _ = self.processes.stop(&record, Path::new(""), &AnyCommandLine);
+    #[cfg(not(windows))]
+    {
+        let _ = (job, JOB_END_WAIT);
+    }
+    let _ = child.kill();
+    let until = Instant::now() + REAP_WAIT;
+    while Instant::now() < until {
+        if !matches!(child.try_wait(), Ok(None)) {
+            break;
         }
-        let _ = child.kill();
-        // Reaped within a bounded time; a child that cannot be ended is left.
-        let until = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < until {
-            if !matches!(child.try_wait(), Ok(None)) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -288,7 +317,7 @@ pub(crate) fn cmd_line(batch_and_args: &[String]) -> Option<String> {
     Some(format!("\"{}\"", parts.join(" ")))
 }
 
-impl IdleRunner for ProcessIdleRunner<'_> {
+impl IdleRunner for ProcessIdleRunner {
     fn run(
         &self,
         program: &Path,
@@ -328,12 +357,18 @@ impl IdleRunner for ProcessIdleRunner<'_> {
             /// `CREATE_NO_WINDOW`: a console child of a keeper with no console of its own would
             /// otherwise open a window on the desktop.
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
+            /// `CREATE_SUSPENDED`: the child runs only once it is in its job (J1).
+            const CREATE_SUSPENDED: u32 = 0x0000_0004;
+            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
         }
+        // The job is made first, so a job that cannot be made starts nothing. It is dropped, and
+        // its handle closed, when the run returns, which ends any process still in it.
+        let job = new_job()?;
         let deadline = Instant::now() + bound;
         let mut child = cmd
             .spawn()
             .map_err(|e| IdleRunError::CannotStart(windows_error(&e)))?;
+        join_job(&job, &mut child)?;
         let out = read_whole(child.stdout.take());
         let err = read_whole(child.stderr.take());
         let exit = loop {
@@ -341,24 +376,29 @@ impl IdleRunner for ProcessIdleRunner<'_> {
                 Ok(Some(status)) => break status.code().unwrap_or(-1),
                 Ok(None) => {}
                 Err(_) => {
-                    self.kill_tree(&mut child);
+                    kill_tree(&job, &mut child);
                     return Err(IdleRunError::PastBound);
                 }
             }
             let now = Instant::now();
             if now >= deadline {
-                self.kill_tree(&mut child);
+                kill_tree(&job, &mut child);
                 return Err(IdleRunError::PastBound);
             }
             std::thread::sleep(POLL.min(deadline - now));
         };
-        // A stream a descendant still holds open after the child ended is past the bound too.
-        let stdout = out
+        // A stream a descendant still holds open after the child ended is past the bound too, and
+        // that descendant is killed with the job, though its parent has ended (#0316).
+        let streams = out
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| IdleRunError::PastBound)?;
-        let stderr = err
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| IdleRunError::PastBound)?;
+            .and_then(|stdout| {
+                err.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .map(|stderr| (stdout, stderr))
+            });
+        let Ok((stdout, stderr)) = streams else {
+            kill_tree(&job, &mut child);
+            return Err(IdleRunError::PastBound);
+        };
         Ok(IdleRun {
             exit,
             stdout,
@@ -812,23 +852,34 @@ pub(crate) fn latest_in(reader: impl Read) -> io::Result<Option<i64>> {
 /// The reason of step `laptop` for a link under `<home>\.claude\projects` (R8 of v1.0-T03).
 const LINK_FOUND: &str = "A link was found.";
 
+/// Whether `path` is itself a link, a symbolic link or a junction, its own type read without
+/// following it. A missing path is not one; it is read_dir's to report.
+fn is_link(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(m) => Ok(m.file_type().is_symlink()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Terry's latest input on the laptop (P1): every `*.jsonl` under `<home>\.claude\projects`, at any
 /// depth, whose last write is no older than `window_ms` before `now_ms`. A missing folder, a folder
-/// that cannot be listed, a folder that is itself a link, an entry whose type cannot be read, a link
-/// under the folder, or a file in the window that cannot be opened or read is the reason of step
-/// `laptop`; a folder with no human line in the window is no input.
+/// that cannot be listed, a `<home>\.claude` or a folder that is itself a link, an entry whose type
+/// cannot be read, a link under the folder, or a file in the window that cannot be opened or read is
+/// the reason of step `laptop`; a folder with no human line in the window is no input.
 pub(crate) fn read_laptop(home: &Path, now_ms: i64, window_ms: i64) -> Result<Option<i64>, String> {
-    let root = home.join(".claude").join("projects");
+    let claude = home.join(".claude");
+    let root = claude.join("projects");
     let listed =
         |e: io::Error| format!("The transcripts could not be listed: {}", windows_error(&e));
-    // The folder's own type, read without following it: a folder that is itself a link fails the
-    // step as a link under it does (R9 of v1.0-T03). A missing folder is read_dir's to report.
-    let root_is_link = match fs::symlink_metadata(&root) {
-        Ok(m) => m.file_type().is_symlink(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-        Err(e) => return Err(listed(e)),
-    };
-    if root_is_link {
+    // `<home>\.claude` itself, then the folder, each read without following it: either one a link
+    // fails the step as a link under the folder does (L1 of D138; R9 of v1.0-T03). The home folder
+    // itself is not read (L1). `.claude` is read first, so the folder's own type is never read
+    // through a linked `.claude`.
+    if is_link(&claude).map_err(listed)? {
+        return Err(String::from(LINK_FOUND));
+    }
+    if is_link(&root).map_err(listed)? {
         return Err(String::from(LINK_FOUND));
     }
     let top = match fs::read_dir(&root) {

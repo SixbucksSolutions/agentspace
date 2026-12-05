@@ -14,10 +14,11 @@ agentspace-keeper-api = { path = "../agentspace-keeper-api" }
 # The lock files' names and the keeper lock's PID line.
 agentspace-keeper-files = { path = "../agentspace-keeper-files" }
 
-# The Windows half: processes, their tree and the system folder. The one module that calls it is
-# src/sys.rs. The version is the one already in Cargo.lock.
+# The Windows half: processes, their tree, the system folder and the idle runner's job object
+# (D138, J1). The one module that calls it is src/sys.rs. The version is the one already in
+# Cargo.lock.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Kernel", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version the other crates use.

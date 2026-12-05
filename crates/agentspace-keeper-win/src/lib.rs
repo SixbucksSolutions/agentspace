@@ -9,6 +9,7 @@
 //! | `WinProcesses` | The pinned `Processes`: `query` reads a process's creation time and command line (keeper.md, Trusting the record), and `stop` ends a trusted holder's tree and nothing else (keeper.md, Stopping a holder). |
 //! | `WinLocks` | The pinned `Locks`: `board-holder.lock` for a pass, with its 10-second wait, and `board-holder-keeper.lock` for a keeper, with its PID (keeper.md, Locks; state.md, The keeper's lock files). |
 //! | `system_folder` | The Windows system folder as Windows reports it, the `<System32>` of keeper.md's holder command. |
+//! | `KillJob` | A job object that ends every process in it when it is closed: the idle runner's child and every process it starts (keeper.md, The idle backstop, Its programs; D138, J1). |
 //!
 //! # Where it builds
 //!
@@ -39,7 +40,7 @@ mod win_tests;
 #[cfg(windows)]
 pub use lock::WinLocks;
 #[cfg(windows)]
-pub use sys::{WinProcesses, system_folder};
+pub use sys::{KillJob, WinProcesses, resume_suspended, system_folder};
 
 use std::time::Duration;
 
