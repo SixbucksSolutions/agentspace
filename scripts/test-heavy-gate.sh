@@ -199,7 +199,8 @@ case4() {
   if [ -z "$why" ]; then
     pass "$c" 'The .start, .out, .err and .exit files have the wrapper form, .exit last, and both lines carry h:mm:ssam.'
   else
-    fail "$c" "$why"
+    why=${why# }
+    fail "$c" "${why^}"
   fi
 }
 
@@ -238,7 +239,8 @@ case5() {
   if [ -z "$why" ]; then
     pass "$c" 'A used name, an --out under /tmp (also through .. and a symlink) and a CARGO_TARGET_DIR under /tmp were refused, nothing ran.'
   else
-    fail "$c" "$why"
+    why=${why# }
+    fail "$c" "${why^}"
   fi
 }
 
@@ -279,7 +281,8 @@ case6() {
   if [ -z "$why" ]; then
     pass "$c" 'The exit code passed through, a hold exited 0 and held its slots, and the debug defaults were set unless the caller set them.'
   else
-    fail "$c" "$why"
+    why=${why# }
+    fail "$c" "${why^}"
   fi
 }
 
@@ -313,7 +316,8 @@ case7() {
   if [ -z "$why" ]; then
     pass "$c" 'Every usage error exited 2 with a message on stderr, and none made a file.'
   else
-    fail "$c" "$why"
+    why=${why# }
+    fail "$c" "${why^}"
   fi
 }
 

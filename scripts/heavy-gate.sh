@@ -81,7 +81,13 @@ close_held_fds() {
 # lock is the process's, and it goes with the process.
 try_slot() {
   local i=$1 fd
-  exec {fd}>>"$GATE_DIR/slot-$i.lock" || return 1
+  # A slot file that cannot be opened is a broken gate, not a busy slot: waiting on it could wait
+  # forever, so the gate fails instead. The group's redirection keeps bash's own message, which
+  # names the path, out of the output.
+  if ! { exec {fd}>>"$GATE_DIR/slot-$i.lock"; } 2>/dev/null; then
+    echo "Heavy-gate: slot $i's lock file cannot be opened." >&2
+    exit 125
+  fi
   if flock -n -x "$fd"; then
     HELD_SLOTS+=("$i")
     HELD_FDS+=("$fd")
@@ -198,7 +204,7 @@ if [ -n "$HOLD" ]; then
 else
   if ! mkdir -p -- "$(dirname -- "$BASE")"; then
     release_slots
-    printf 'Heavy-gate: %s slot(s) freed at %s.\n' "$SLOTS" "$(gate_time)"
+    printf 'Heavy-gate: %s %s freed at %s.\n' "$SLOTS" "$slot_word" "$(gate_time)"
     echo 'Heavy-gate: the --out folder cannot be made.' >&2
     exit 125
   fi
@@ -208,7 +214,11 @@ else
   ) 2>/dev/null; then
     release_slots
     printf 'Heavy-gate: %s %s freed at %s.\n' "$SLOTS" "$slot_word" "$(gate_time)"
-    usage_error "Name $NAME already has a .start file; pick another name."
+    if [ -e "$BASE.start" ]; then
+      usage_error "Name $NAME already has a .start file; pick another name."
+    fi
+    echo 'Heavy-gate: the .start file cannot be written.' >&2
+    exit 125
   fi
   run_child "$BASE.out" "$BASE.err" "$@"
   printf 'exit=%s\nend_utc=%s\nend_local=%s\n' "$RC" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$(gate_time)" >"$BASE.exit.tmp"
