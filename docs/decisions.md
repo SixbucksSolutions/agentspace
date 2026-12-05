@@ -6510,6 +6510,9 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     alone" refusal, so a flag on the wrong command is reported as that whatever its value.
   - **S1 (#0325):** each warning the resync's `sync` gives reaches `provision.log` as a line of its
     own, `resync warning <message>`, masked as the log's other lines are, before `resync done`.
+    **Ruled for #0350 (architect, 2026-12-05):** the line keeps provision.log's grammar,
+    `<time> resync warning reason=<message>`, the message masked as every `reason=` is; operator.md's
+    grammar gains only `warning` as an outcome of the `resync` step.
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
     files a list in its crate names. Any other file under its folder is not embedded and gives one
     `cargo:warning` naming it; a listed file that is missing fails the build.
