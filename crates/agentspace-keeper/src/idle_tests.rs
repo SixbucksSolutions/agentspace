@@ -2743,8 +2743,9 @@ mod real {
     /// and result. A run that returns without them judges nothing and is not the test's outcome:
     /// its tree had not reached the state the test kills when the bound passed, and its job was
     /// ended with it. The test so judges the kill only of a tree that had written its markers,
-    /// whatever the load, and never on a wall-clock window being met. Panics when no bound saw
-    /// the markers. A marker is written by a process in the job, so one written as the bound
+    /// whatever the load, and never on a wall-clock window being met. Each run writes one line
+    /// on stderr naming its bound and whether it was judged, so a run under `--nocapture` shows
+    /// which bound judged the kill. Panics, failing the test, when no bound saw the markers. A marker is written by a process in the job, so one written as the bound
     /// passes is from a tree the kill still ends whole.
     fn run_tree_until_markers(
         root_exits: bool,
@@ -2756,8 +2757,13 @@ mod real {
             let root = held_tree(&p.root, root_exits);
             let got = runner.run(&cmd_exe(), &batch_args(&root, &[]), &p.root, bound);
             if markers.iter().all(|m| p.root.join(m).exists()) {
+                eprintln!("The tree was judged at its bound of {} s.", bound.as_secs());
                 return (p, got);
             }
+            eprintln!(
+                "The tree had not written its markers by its bound of {} s; that run judges nothing.",
+                bound.as_secs()
+            );
         }
         panic!("the tree never wrote {markers:?} before its bound passed, at any of the bounds");
     }
