@@ -64,6 +64,7 @@ fn ssh_dir(places: &Places, seams: &Seams) -> PathBuf {
 
 /// [`prepare_keyed`] for `project`'s `linux/arm64` host.
 #[cfg(test)]
+#[cfg(windows)]
 pub(crate) fn prepare(
     ctx: &Context,
     places: &Places,

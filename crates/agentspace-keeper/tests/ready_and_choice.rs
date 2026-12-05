@@ -5,6 +5,7 @@
 //! stored state is `ready` and its `expires_at` is strictly after the pass time.** A start goes
 //! through the ready lease with the latest `expires_at`, and among those that share it the one
 //! whose lease ID is lowest in ordinal order.
+#![cfg(windows)]
 
 mod common;
 

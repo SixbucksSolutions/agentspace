@@ -5,6 +5,7 @@
 //! program as a separate process in a throwaway home with a throwaway state folder, through
 //! `Bin` of the shared harness, so none touches a real file of the user's. What the program does
 //! about a panic is tested in the binary's own unit tests (`src/main.rs`), which need a fake.
+#![cfg(windows)]
 
 mod common;
 

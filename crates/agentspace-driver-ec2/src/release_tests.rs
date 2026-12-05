@@ -210,17 +210,46 @@ fn start_client(scope: &Path, alias: &str) -> Stand {
     if !exe.exists() {
         fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
     }
-    let child = Command::new(&exe)
+    let mut command = Command::new(&exe);
+    command
         .arg(alias)
         .arg("release_tests::stand_in_client")
         .arg("--test-threads=1")
         .env(STAND_IN, "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    Stand(child)
+        .stderr(Stdio::null());
+    Stand(spawn_stand_in(&mut command))
+}
+
+/// Starts the stand-in. On Windows, one plain `spawn`, as before.
+#[cfg(not(unix))]
+fn spawn_stand_in(command: &mut Command) -> Child {
+    command.spawn().unwrap()
+}
+
+/// Starts the stand-in, retrying while the exec fails with ETXTBSY (raw OS error 26).
+///
+/// The race: `fs::copy` holds the copy open for writing while it fills it, and a test on another
+/// thread that forks in that window gives its child a duplicate of that write descriptor, which
+/// the child keeps until its own exec closes it. While any process holds the copy open for
+/// writing, Linux refuses to exec it with ETXTBSY, so the spawn here can fail for a moment after
+/// the copy is closed. That is a flake of the test harness, not a finding; it passes within a few
+/// milliseconds, so the spawn is retried, at most 50 times, 10 ms apart.
+#[cfg(unix)]
+fn spawn_stand_in(command: &mut Command) -> Child {
+    const ETXTBSY: i32 = 26;
+    let mut tries = 0;
+    loop {
+        match command.spawn() {
+            Ok(child) => return child,
+            Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 49 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("The stand-in starts: {e:?}"),
+        }
+    }
 }
 
 fn lines_have_the_form(world: &World) {

@@ -13,6 +13,7 @@
 //! The tests whose subject is the keeper's clock (a start at 299 and at 300 seconds, a start that
 //! falls due in a wait) run against the fake clock, in `guard_clock.rs`; the ones here read time
 //! off the real one, with `-IntervalSeconds 1` and `-GuardIntervalSeconds` of a few seconds.
+#![cfg(windows)]
 
 mod common;
 

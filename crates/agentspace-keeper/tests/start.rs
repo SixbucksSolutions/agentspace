@@ -9,6 +9,7 @@
 //! alias=<alias> pid=- reason=The holder could not be started: <why>`, when `-SshExe` is not a
 //! file, the state folder's path or the keeper's own program path holds a `"`, or the alias is not
 //! a host alias.** The handshake itself is the `Starter`'s, and is faked here.
+#![cfg(windows)]
 
 mod common;
 

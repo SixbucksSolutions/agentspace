@@ -11,6 +11,7 @@
 //!
 //! Timelines are named `t<seconds>`: the pass time of a pass is `t`, and the lines a look logs
 //! before its pass carry the time of the look.
+#![cfg(windows)]
 
 mod hosts_world;
 

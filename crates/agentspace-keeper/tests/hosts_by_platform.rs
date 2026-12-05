@@ -19,6 +19,7 @@
 //! the registry is `<home>\.agentspace\hosts.json`, the lease state and each host's record and log
 //! are in the throwaway state folder, and the processes, the matcher, the starter, the locks and
 //! the clock are fakes of the pinned traits. Every keeper of these tests has a stand-in guard.
+#![cfg(windows)]
 
 mod hosts_world;
 

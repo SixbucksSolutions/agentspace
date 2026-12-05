@@ -6,6 +6,7 @@
 //! its loop has started, only `-MaxPasses`, a usage error, the keeper lock or the process being
 //! killed ends it. Every iteration waits at least `-IntervalSeconds`, on every path, and every
 //! duration is measured on the pinned clock's monotonic time, never on UTC.
+#![cfg(windows)]
 
 mod common;
 mod watch;

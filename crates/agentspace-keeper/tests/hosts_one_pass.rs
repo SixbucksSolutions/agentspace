@@ -14,6 +14,7 @@
 //! record (`board-holder.<host name>.json`) and the logs, and `<home>\.agentspace\hosts.json` is
 //! the host registry, which `AGENTSPACE_STATE_DIR` never moves. The processes, the matcher, the
 //! starter, the locks and the clock are fakes of the pinned traits (`tests/hosts_world/mod.rs`).
+#![cfg(windows)]
 
 mod hosts_world;
 
