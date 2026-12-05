@@ -794,9 +794,19 @@ pub(crate) fn run_keyed(
     // and changes nothing else: the host is usable, step 8 still records it `ready`, the run's exit
     // code is what it would have been, and the next `sync` makes the file.
     let quieted = Quieted { say, log: &log };
+    let install_warnings = |line: &[u8]| log_install_warning(&log, line);
     log_resync_end(
         &log,
-        crate::syncing::sync_key(ctx, ca_env, key, &quieted, aws, remote, seams),
+        crate::syncing::sync_key_watching(
+            ctx,
+            ca_env,
+            key,
+            &quieted,
+            aws,
+            remote,
+            seams,
+            Some(&install_warnings),
+        ),
     );
 
     // Step 8.
@@ -818,6 +828,19 @@ pub(crate) fn run_keyed(
     }
     log.line("run", "done", None);
     Ok(())
+}
+
+/// What `install.sh` starts a warning's line of stderr with (D138 S1, "Ruled again for #0350").
+const INSTALL_WARNING_PREFIX: &[u8] = b"install.sh: warning: ";
+
+/// One line of the resync's install stderr, already passed through to the run's stderr: a line
+/// that starts [`INSTALL_WARNING_PREFIX`] is written as `resync warning reason=<the rest of the
+/// line>`, masked as every reason is; any other line, one that only holds the prefix further along
+/// included, is not logged. A byte that is not UTF-8 is written as U+FFFD in the log alone.
+fn log_install_warning(log: &Log, line: &[u8]) {
+    if let Some(rest) = line.strip_prefix(INSTALL_WARNING_PREFIX) {
+        log.line("resync", "warning", Some(&String::from_utf8_lossy(rest)));
+    }
 }
 
 /// The resync's closing line, after any `resync warning` lines its sync gave (D138 S1): `resync
@@ -1502,6 +1525,128 @@ mod tests {
         let (lines, printed) = resync_lines("resync-no-warn", &[], Ok(()));
         assert_eq!(lines, ["resync done"]);
         assert!(printed.is_empty());
+    }
+
+    const SWAP_WARNING: &str = "install.sh: warning: the swap file is not as pinned: no room left; the host is usable, and the next sync tries again";
+
+    /// A resync's log lines without their times, and the bytes passed through to the run's stderr,
+    /// after the resync's install wrote `stderr`, which `steps` interleaves with warnings its
+    /// `sync` gave (D138 S1, "Ruled again for #0350"): `Some(w)` is a [`Say`] warning given when
+    /// the stream has had `n` lines read, in the order lines and warnings arrive.
+    fn install_run(
+        name: &str,
+        stderr: &[u8],
+        say_warnings: &[(usize, &str)],
+    ) -> (Vec<String>, Vec<u8>) {
+        let dir = Scratch::new(name);
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        let run_say = Warnings::default();
+        let quieted = Quieted {
+            say: &run_say,
+            log: &log,
+        };
+        let mut passed = Vec::new();
+        let mut read = 0;
+        let mut on_line = |line: &[u8]| {
+            log_install_warning(&log, line);
+            read += 1;
+            for (after, w) in say_warnings {
+                if *after == read {
+                    quieted.warning(w);
+                }
+            }
+        };
+        agentspace_operator_api::pass_lines(stderr, &mut passed, &mut on_line);
+        log_resync_end(&log, Ok::<(), Failure>(()));
+        drop(log);
+        let lines = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect();
+        (lines, passed)
+    }
+
+    /// D138 S1, ruled again for #0350, conditions 1, 2 and 4: an install that prints the swap
+    /// warning between other stderr lines gives exactly one `resync warning` line, before `resync
+    /// done`, and every line, the warning's included, reaches the run's stderr unchanged and in
+    /// order. (plants resync-swap-not-logged, resync-passthru-broken)
+    #[test]
+    fn the_swap_warning_between_other_lines_is_logged_once_and_all_lines_pass_through() {
+        let input = format!("Reading package lists...\n{SWAP_WARNING}\nsettings applied\n");
+        let (lines, passed) = install_run("swap-between", input.as_bytes(), &[]);
+        assert_eq!(
+            lines,
+            [
+                "resync warning reason=the swap file is not as pinned: no room left; the host is usable, and the next sync tries again",
+                "resync done",
+            ]
+        );
+        assert_eq!(passed, input.as_bytes());
+    }
+
+    /// Condition 2: a line that is not `install.sh: warning: ` at its start is passed through and
+    /// not logged, one that only holds the prefix further along and one with another `install.sh:`
+    /// prefix included. (plant resync-passthru-broken)
+    #[test]
+    fn a_line_that_is_not_an_install_warning_is_passed_through_and_not_logged() {
+        let input = format!(
+            "Reading package lists...\nnote: {SWAP_WARNING}\ninstall.sh: error: it broke\n  install.sh: warning: indented\ninstall.sh: warning:no space\n\n"
+        );
+        let (lines, passed) = install_run("swap-not-warning", input.as_bytes(), &[]);
+        assert_eq!(lines, ["resync done"]);
+        assert_eq!(passed, input.as_bytes());
+    }
+
+    /// Bytes that are not UTF-8 pass through unchanged and a last line with no line feed is
+    /// passed and considered: here the warning itself, with a CRLF line before it, which is
+    /// passed whole. (plants resync-swap-not-logged, resync-passthru-broken)
+    #[test]
+    fn non_utf8_bytes_and_an_unterminated_last_warning_are_handled() {
+        let mut input = b"caf\xe9 \xff\xfe\r\n".to_vec();
+        input.extend_from_slice(b"install.sh: warning: the swap file is not as pinned: no room");
+        let (lines, passed) = install_run("swap-bytes", &input, &[]);
+        assert_eq!(
+            lines,
+            [
+                "resync warning reason=the swap file is not as pinned: no room",
+                "resync done"
+            ]
+        );
+        assert_eq!(passed, input);
+    }
+
+    /// Condition 3: the install's warnings and `sync`'s own, as the resync gave them, are logged
+    /// in the order they arrived, before `resync done`. (plant resync-swap-not-logged)
+    #[test]
+    fn install_warnings_and_sync_warnings_are_logged_in_arrival_order() {
+        let input = format!("one\n{SWAP_WARNING}\ntwo\n");
+        let (lines, _) = install_run(
+            "swap-interleaved",
+            input.as_bytes(),
+            &[
+                (1, "agentspace: Before the swap warning."),
+                (3, "agentspace: After it."),
+            ],
+        );
+        assert_eq!(
+            lines,
+            [
+                "resync warning reason=Before the swap warning.",
+                "resync warning reason=the swap file is not as pinned: no room left; the host is usable, and the next sync tries again",
+                "resync warning reason=After it.",
+                "resync done",
+            ]
+        );
+    }
+
+    /// An install warning's text is masked as every reason is: a control character is written `?`.
+    /// (plant resync-swap-not-logged)
+    #[test]
+    fn an_install_warning_with_control_characters_is_masked_as_every_reason_is() {
+        let (lines, _) = install_run("swap-mask", b"install.sh: warning: a\x07b\x1b[0m\n", &[]);
+        assert_eq!(lines, ["resync warning reason=a?b?[0m", "resync done"]);
     }
 
     /// A `swimcoach` lease for step 9's lease state file, in the throwaway home's state folder.

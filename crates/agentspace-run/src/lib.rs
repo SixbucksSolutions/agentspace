@@ -591,6 +591,39 @@ impl Remote for Runner {
         self.run_remote(&program, &args)
     }
 
+    fn ssh_watching_stderr(
+        &self,
+        options: &[&str],
+        remote_command: Option<&str>,
+        on_line: &mut dyn FnMut(&[u8]),
+    ) -> Result<i32, Failure> {
+        if let Some(remote) = remote_command {
+            check_remote_command(remote)?;
+        }
+        let program = program_or_default(&self.ctx, &*self.lookup, SSH_VAR, "ssh.exe")?;
+        let mut cmd = command(&program.path);
+        cmd.args(
+            options
+                .iter()
+                .copied()
+                .chain(remote_command)
+                .map(OsStr::new),
+        )
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped());
+        let cannot_start = || Failure {
+            message: program.cannot_start.clone(),
+            caller: CallerFailure::CouldNotReach,
+        };
+        let mut child = start(&mut cmd).map_err(|_| cannot_start())?;
+        // Stdout is the operator's own, so only stderr is read here, on this thread, line by line
+        // as it arrives (D138 S1).
+        if let Some(stream) = child.stderr.take() {
+            agentspace_operator_api::pass_lines(stream, &mut std::io::stderr(), on_line);
+        }
+        child.wait().map(exit_code).map_err(|_| cannot_start())
+    }
+
     fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
         let program = program_or_default(&self.ctx, &*self.lookup, SCP_VAR, "scp.exe")?;
         let args: Vec<&OsStr> = args.iter().copied().map(OsStr::new).collect();
@@ -798,6 +831,38 @@ mod tests {
         assert_eq!(code, 0);
         let got = std::fs::read_to_string(dir.join("ssh.args")).unwrap();
         assert_eq!(got, "4\n-o\nBatchMode=yes\ndevbox\ncat a & echo b\n");
+    }
+
+    /// D138 S1: `ssh_watching_stderr` reads the ssh's stderr line by line as it arrives (the first
+    /// line is given before the ssh has ended), gives the exit code as `ssh` does, and takes the
+    /// remote command as one last argument as `ssh` does.
+    #[test]
+    fn a_watched_ssh_gives_each_stderr_line_live_and_the_exit_code() {
+        let _serial = serial();
+        let dir = temp_dir();
+        let ssh = script(
+            &dir,
+            "ssh",
+            "printf '%s\\n' \"$#\" \"$@\" > \"$0.args\"; echo first >&2; sleep 1; printf last >&2; exit 3",
+        );
+        let r = runner(&dir, &[(SSH_VAR, &ssh)]);
+        let mut seen: Vec<(Vec<u8>, std::time::Instant)> = Vec::new();
+        let code = r
+            .ssh_watching_stderr(
+                &["-o", "BatchMode=yes", "devbox"],
+                Some("cat a"),
+                &mut |l| seen.push((l.to_vec(), std::time::Instant::now())),
+            )
+            .unwrap();
+        assert_eq!(code, 3);
+        let lines: Vec<&[u8]> = seen.iter().map(|(l, _)| l.as_slice()).collect();
+        assert_eq!(lines, [&b"first"[..], &b"last"[..]]);
+        assert!(
+            seen[1].1.duration_since(seen[0].1) >= std::time::Duration::from_millis(500),
+            "the first line MUST arrive before the ssh ends"
+        );
+        let got = std::fs::read_to_string(dir.join("ssh.args")).unwrap();
+        assert_eq!(got, "4\n-o\nBatchMode=yes\ndevbox\ncat a\n");
     }
 
     #[test]

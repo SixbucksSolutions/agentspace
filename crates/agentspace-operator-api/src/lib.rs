@@ -153,8 +153,51 @@ pub trait Remote {
     /// One ssh with `options`, then the remote command as one argument, the last; its stdout and
     /// stderr the operator's. Returns its exit code.
     fn ssh(&self, options: &[&str], remote_command: Option<&str>) -> Result<i32, Failure>;
+    /// [`Remote::ssh`], with its stderr read line by line (D138 S1, "Ruled again for #0350"): each
+    /// line is passed to the operator's own stderr unchanged, as it arrives, and then to `on_line`,
+    /// without its line ending. A real implementation MUST NOT hold the stream back until the
+    /// program ends; see [`pass_lines`]. The provided body starts the program as [`Remote::ssh`]
+    /// does and never calls `on_line`, for a stand-in that has no stderr to read.
+    fn ssh_watching_stderr(
+        &self,
+        options: &[&str],
+        remote_command: Option<&str>,
+        on_line: &mut dyn FnMut(&[u8]),
+    ) -> Result<i32, Failure> {
+        let _ = on_line;
+        self.ssh(options, remote_command)
+    }
     /// One scp with `args`; its stdout and stderr the operator's. Returns its exit code.
     fn scp(&self, args: &[&str]) -> Result<i32, Failure>;
+}
+
+/// Copies `reader` to `writer` one line at a time (D138 S1): each line, with its line ending, is
+/// written and flushed as soon as it is read, then given to `on_line` without its `\n` or `\r\n`.
+/// The bytes are never decoded, so a line that is not UTF-8 passes through unchanged, and a last
+/// line with no line feed is passed and given too. A read error ends the copy; a write error does
+/// not stop it, since a closed stderr MUST NOT make the program's own stream stall.
+pub fn pass_lines<R: std::io::Read, W: std::io::Write>(
+    reader: R,
+    writer: &mut W,
+    on_line: &mut dyn FnMut(&[u8]),
+) {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(reader);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let _ = writer.write_all(&line);
+        let _ = writer.flush();
+        let mut text = line.as_slice();
+        if let Some(rest) = text.strip_suffix(b"\n") {
+            text = rest.strip_suffix(b"\r").unwrap_or(rest);
+        }
+        on_line(text);
+    }
 }
 
 /// #0034's message, exactly (operator.md, AWS failures).

@@ -2350,6 +2350,7 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
 | `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0; each warning the resync's `sync` gives logged as `resync warning reason=<message>` before `resync done` or `resync failed`, in the order given, masked as every reason is, a control character written `?`, and printed nowhere (D138 S1; #0325) | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), `crates/agentspace-sync/tests/patch_wait_hosts.rs` (`a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed`), `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed`, `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`, `a_resyncs_warnings_are_not_printed`), and every test of a run's own lines |
+| The resync's install stderr (D138 S1, ruled again for #0350): the swap warning between other lines logged as exactly one `resync warning reason=<the rest after the prefix>` before `resync done`, every line passed through unchanged and in order; a line that is not an `install.sh: warning: ` line, one holding the prefix mid-line included, passed through and not logged; non-UTF-8 bytes and an unterminated last line passed and read; install and `sync` warnings logged in the order they arrived; a control character written `?`; and `ssh_watching_stderr` giving each line before the ssh ends, with its exit code | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_swap_warning_between_other_lines_is_logged_once_and_all_lines_pass_through`, `a_line_that_is_not_an_install_warning_is_passed_through_and_not_logged`, `non_utf8_bytes_and_an_unterminated_last_warning_are_handled`, `install_warnings_and_sync_warnings_are_logged_in_arrival_order`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`), tagged `resync-swap-not-logged` or `resync-passthru-broken`, and `crates/agentspace-run/src/lib.rs`'s `a_watched_ssh_gives_each_stderr_line_live_and_the_exit_code` |
 
 **What v1.2-T01-S03 adds, `up`'s try of `provision.lock` and `-InstanceType`'s family check, is shown
 by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases that
@@ -3080,7 +3081,7 @@ holds `sync` until a person ends it.
 (P4; D127): a failure of the install's swap step is the one line
 `install.sh: warning: the swap file is not as pinned: <reason>; the host is usable, and the next sync tries again`,
 and the install still exits 0, so row 4 succeeds and `sync` goes on as for the agent's warning
-([What sync installs](#what-sync-installs)). `-Quiet` does not withhold it. A host whose root
+([What sync installs](#what-sync-installs)). `-Quiet` does not withhold it, and a provisioning run's resync also logs it as `resync warning` (step 7). A host whose root
 filesystem has no room prints it at every `sync` until the host is grown. **A new host's first
 `sync`, in its provisioning run before the toolchain bootstrap, prints it with the bootstrap's
 reason** (D132): `the toolchain bootstrap has not finished on this host (no
@@ -3573,7 +3574,16 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    through to the run's streams as step 6's does. **Each warning its `sync` gives MUST reach the log
    instead** (D138 S1; #0325): as a line of its own, `resync warning reason=<message>`, the message
    masked as every reason is, written as the warning is given, so it comes before `resync done` (or
-   `resync failed`) and in the order given, and a warning is not lost when the resync then fails. **It is what makes a new host's swap file**:
+   `resync failed`) and in the order given, and a warning is not lost when the resync then fails.
+   **The swap step's warning is `install.sh`'s own stderr line, not one of `sync`'s** (D138 S1,
+   "Ruled again for #0350"), so during the resync's staged install alone (its `sync`'s step 5 ssh;
+   step 6's `sync` and every other call keep their streams as they are) the install's stderr MUST
+   be read line by line: each line is passed through to the run's stderr unchanged, as it arrives
+   and never held back until the install ends, and each line that starts `install.sh: warning: `
+   (and no other line, one that only holds it further along included) is also logged as
+   `resync warning reason=<the rest of the line after that prefix>`, masked as every reason is.
+   The install's exit code, and what `-Quiet` withholds, are unchanged. A byte that is not UTF-8
+   passes through unchanged, and a last line with no line feed is passed and read too. **It is what makes a new host's swap file**:
    step 6's `sync` ran before the bootstrap's marker existed, so its swap step made nothing
    ([What sync installs](#what-sync-installs)). It logs `resync done`, or `resync failed` with the
    failure's message as its reason. **A failed `resync` ends nothing**: the host is usable, the run
@@ -3733,7 +3743,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<outcome>`** is `begun` (for `run` alone), `done`, `failed`, or, from v0.09, `refused` or
   `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from v1.2,
   `warning` (for `resync` alone; D138 S1), which is no step's closing line and takes the same
-  `reason=` as `failed` does, with no other field. A run's lines are
+  `reason=` as `failed` does, with no other field. Its reason is a warning `sync` gave, or the rest
+  of an `install.sh: warning: ` line of the resync's install stderr, in the order they arrived. A run's lines are
   `run begun`, then `done` or `failed` for each step it reached, in order, step 9's lines for each
   lease after its `place done` (below), then `success failed` when it could not write its success,
   then `run done` when it succeeded.
