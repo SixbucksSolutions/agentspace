@@ -2643,21 +2643,23 @@ mod real {
     /// A tree of three cmd.exe in `dir`, for the kill's tests (D138, J1 and J2). The root,
     /// `root.cmd`, starts `hold.cmd` with `start /b`, so that the grandchild inherits the root's
     /// stdout and stderr. The grandchild opens `held.txt`, then writes its marker, `ready.txt`, and
-    /// holds both the file and the root's streams for about 2 minutes. The root waits for the
+    /// holds both the file and the root's streams for about 10 minutes. The root waits for the
     /// marker; then, when `root_exits`, it writes `root-done.txt` and ends at once, and otherwise
-    /// it stays about 2 minutes too. Each batch names the other by its full path, since cmd.exe
-    /// may be set not to look in the working folder. Returns the root's path.
+    /// it stays about 10 minutes too. Each hold starts only once the marker is written, so it
+    /// outlasts the longest of [`TREE_BOUNDS`] by construction. Each batch names the other by its
+    /// full path, since cmd.exe may be set not to look in the working folder. Returns the root's
+    /// path.
     fn held_tree(dir: &Path, root_exits: bool) -> PathBuf {
         let hold = dir.join("hold.cmd");
         std::fs::write(
             &hold,
-            "@echo off\r\n(\r\necho up>ready.txt\r\nping -n 121 127.0.0.1 >nul\r\n) 2>held.txt\r\n",
+            "@echo off\r\n(\r\necho up>ready.txt\r\nping -n 601 127.0.0.1 >nul\r\n) 2>held.txt\r\n",
         )
         .unwrap();
         let end = if root_exits {
             "echo done>root-done.txt\r\nexit /b 0\r\n"
         } else {
-            "ping -n 121 127.0.0.1 >nul\r\n"
+            "ping -n 601 127.0.0.1 >nul\r\n"
         };
         let root = dir.join("root.cmd");
         std::fs::write(
@@ -2720,66 +2722,83 @@ mod real {
         assert_eq!(got, Err(IdleRunError::PastBound));
     }
 
-    /// The bound's kill takes the child's whole tree: once the grandchild has written its marker,
-    /// a root still running at its bound is killed with its job, and the grandchild's `held.txt`
-    /// is free.
+    /// The bounds a kill's test gives the runner in turn, each with a fresh tree, until the tree
+    /// has written its markers before the bound passed (D138, J2). Two whole-workspace builds held
+    /// a starting cmd.exe chain back past a 10-second bound (v1.2-T01's run 146), so no one bound
+    /// is a window the tree is sure to meet; the first is short, so an unloaded run takes about 10
+    /// seconds, and each hold in the tree outlasts the last.
+    const TREE_BOUNDS: [Duration; 3] = [
+        Duration::from_secs(10),
+        Duration::from_secs(60),
+        Duration::from_secs(300),
+    ];
+
+    /// How long a kill's test waits for `held.txt` to be free. A kill that worked has already
+    /// waited for the job's processes to end, so it is free at once; the limit only ends a test
+    /// that fails.
+    const RELEASE_LIMIT: Duration = Duration::from_secs(60);
+
+    /// Runs a fresh [`held_tree`] under the runner, with each of [`TREE_BOUNDS`] in turn, until a
+    /// run returns with every one of `markers` written by the tree, and returns that run's place
+    /// and result. A run that returns without them judges nothing and is not the test's outcome:
+    /// its tree had not reached the state the test kills when the bound passed, and its job was
+    /// ended with it. The test so judges the kill only of a tree that had written its markers,
+    /// whatever the load, and never on a wall-clock window being met. Panics when no bound saw
+    /// the markers.
+    fn run_tree_until_markers(
+        root_exits: bool,
+        markers: &[&str],
+    ) -> (Place, Result<IdleRun, IdleRunError>) {
+        let runner = ProcessIdleRunner::new();
+        for bound in TREE_BOUNDS {
+            let p = place();
+            let root = held_tree(&p.root, root_exits);
+            let got = runner.run(&cmd_exe(), &batch_args(&root, &[]), &p.root, bound);
+            if markers.iter().all(|m| p.root.join(m).exists()) {
+                return (p, got);
+            }
+        }
+        panic!("the tree never wrote {markers:?} before its bound passed, at any of the bounds");
+    }
+
+    /// The bound's kill takes the child's whole tree: a root still running at its bound, whose
+    /// grandchild had written its marker, `ready.txt`, before the bound passed, is killed with its
+    /// job, and the grandchild's `held.txt` is free.
     #[test]
     fn the_bound_kills_the_childs_tree() {
-        let p = place();
-        let root = held_tree(&p.root, false);
-        let runner = ProcessIdleRunner::new();
-        let got = runner.run(
-            &cmd_exe(),
-            &batch_args(&root, &[]),
-            &p.root,
-            Duration::from_secs(10),
-        );
+        let (p, got) = run_tree_until_markers(false, &["ready.txt"]);
         assert_eq!(got, Err(IdleRunError::PastBound));
         assert!(
-            p.root.join("ready.txt").exists(),
-            "the grandchild had started"
-        );
-        assert!(
-            released_within(&p.root.join("held.txt"), Duration::from_secs(30)),
+            released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
             "the grandchild still holds held.txt"
         );
     }
 
     /// #0316, D138's J1: a grandchild that holds the child's stdout after the child itself has
     /// ended is killed at the bound, though no parent PID leads to it any more: it is in the job.
-    /// A kill that walks the tree from the child finds no child, and leaves it.
+    /// The root ends only once the grandchild has written its marker, and the test judges a run
+    /// whose root had written `root-done.txt` before the bound passed. A kill that walks the tree
+    /// from the child finds no child, and leaves it.
     #[test]
     fn a_grandchild_whose_parent_ended_is_killed_with_the_job() {
-        let p = place();
-        let root = held_tree(&p.root, true);
-        let runner = ProcessIdleRunner::new();
-        let got = runner.run(
-            &cmd_exe(),
-            &batch_args(&root, &[]),
-            &p.root,
-            Duration::from_secs(10),
-        );
+        let (p, got) = run_tree_until_markers(true, &["ready.txt", "root-done.txt"]);
         assert_eq!(
             got,
             Err(IdleRunError::PastBound),
             "stdout was held past the bound"
         );
         assert!(
-            p.root.join("root-done.txt").exists(),
-            "the root reached its end"
-        );
-        assert!(
-            released_within(&p.root.join("held.txt"), Duration::from_secs(30)),
+            released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
             "the grandchild still holds held.txt"
         );
     }
 
     /// The control, D138's J2: the tree outlives a kill of its root alone, so the two tests above
     /// can fail. It waits on the grandchild's marker, `ready.txt`, written at its start once it
-    /// holds `held.txt`, never on a wall-clock window: the limit below only ends a test whose
-    /// marker never comes. It then kills the root alone and reaps it, and `held.txt` is still
-    /// held. The tree runs in a job of the test's own, closed when the test ends, so it leaves
-    /// nothing behind.
+    /// holds `held.txt`, never on a wall-clock window: the limit below, the longest of
+    /// [`TREE_BOUNDS`], only ends a test whose marker never comes. It then kills the root alone and
+    /// reaps it, and `held.txt` is still held. The tree runs in a job of the test's own, closed
+    /// when the test ends, so it leaves nothing behind.
     #[test]
     fn killing_the_root_alone_leaves_the_tree() {
         use std::os::windows::process::CommandExt;
@@ -2800,7 +2819,7 @@ mod real {
             .expect("cmd.exe can be started");
         job.adopt_suspended(&child).expect("the root joins the job");
         let marker = p.root.join("ready.txt");
-        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let until = std::time::Instant::now() + TREE_BOUNDS[TREE_BOUNDS.len() - 1];
         while !marker.exists() && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(100));
         }
