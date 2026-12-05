@@ -977,7 +977,8 @@ add_idle_minutes_cases()
 class LongIdleMinutes(IdleCheckBase):
     """#0355: an IDLE_MINUTES of more than 9 digits is taken as missing, so it gives 480, as the
     Windows check does, and the host powers off at 480 minutes and not at 479 (plant: the script's
-    9-digit cap removed). A 9-digit value MUST still be taken as given."""
+    9-digit cap removed, or loosened past 10 digits). A 9-digit value MUST still be taken as given,
+    which the 9-digit case alone shows (plant: the cap tightened below 9 digits)."""
 
     def conf_with(self, value):
         with open(self.conf, "w") as fh:
