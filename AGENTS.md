@@ -336,6 +336,12 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   four stories' Rust target folders took it from 31% to 87% in about 25 minutes. The keeper grew it
   34 to 50 GiB (`grow -Host itinerarywatch -GiB 16`, checked against `status -Host` first) at
   1:21pm Eastern: 48G, 28G used (59%), just under the floor on his word.
+- **agentspace's own host, ahead of EC2-first dev, on Terry's word** (2026-12-04, "Feel free to ask
+  keeper to grow the disk" to the architect at 8:02pm Eastern, and "Yes, grow to 50" to the keeper):
+  one Linux build of the whole workspace's tests took 9.3 GB of build output and filled the 20 GiB
+  root filesystem to 100%. The keeper grew it 20 to 50 GiB (`grow -Host agentspace -GiB 30`,
+  checked against `status -Host` first) at 8:03pm Eastern: 48G, 12G used (24%), below the floor on
+  his word. `/tmp` on this host is a 1.9 GB tmpfs, so a build folder MUST NOT be put under it.
 
 ## Sizing a host before it runs agents
 
