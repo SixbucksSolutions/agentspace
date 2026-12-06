@@ -244,6 +244,18 @@ function Invoke-ConformanceProgram {
   return $r
 }
 
+# Throws when a path holds a dollar sign or a percent sign, which is an unexpanded variable in either
+# shell ($H in PowerShell, %USERPROFILE% in cmd): such a path once made PowerShell take a folder inside
+# the checkout as USERPROFILE (D141 A13, #0369). The harness builds every home from $env:TEMP and never
+# makes a path with either character, so a legitimate path never holds one. The message names the fault
+# and prints the path only through the mask, never unmasked.
+function Assert-ConformanceNoVariableCharacter {
+  param([Parameter(Mandatory)][AllowEmptyString()][string]$Path, [Parameter(Mandatory)][string]$What)
+  if ($Path.Contains('$') -or $Path.Contains('%')) {
+    throw ('Refusing ' + $What + ' that holds a dollar sign or a percent sign, an unexpanded variable: ' + (ConvertTo-ConformanceMasked $Path))
+  }
+}
+
 # Checks a home's root before the home exists, and again when it is removed: returns the root's full
 # path, or throws unless it is a folder named agentspace-conformance-<something> directly under
 # $env:TEMP and, when it already exists, not a reparse point (a junction or a symbolic link), because
@@ -254,6 +266,8 @@ function Invoke-ConformanceProgram {
 function Assert-ConformanceHomeRoot {
   param([Parameter(Mandatory)][AllowEmptyString()][string]$Root)
   if ([string]::IsNullOrWhiteSpace($Root)) { throw 'Refusing an empty path: it is not a conformance home under the temp folder.' }
+  Assert-ConformanceNoVariableCharacter -Path $Root -What 'a conformance home'
+  Assert-ConformanceNoVariableCharacter -Path ([string]$env:TEMP) -What 'a temp folder'
   $full = [IO.Path]::GetFullPath($Root).TrimEnd('\')
   $temp = [IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')
   if ((Split-Path -Parent $full) -ne $temp -or (Split-Path -Leaf $full) -notlike 'agentspace-conformance-*') {
@@ -273,6 +287,8 @@ function Assert-ConformanceHomeRoot {
 # Every create and the one delete here is checked at the call: the root's by Assert-ConformanceHomeRoot,
 # and every folder under it by Assert-ConformancePath, once the root exists.
 function New-ConformanceHome {
+  # A temp folder that holds a dollar sign or a percent sign is refused before anything is made (D141 A13).
+  Assert-ConformanceNoVariableCharacter -Path ([string]$env:TEMP) -What 'a temp folder'
   $root = Join-Path $env:TEMP ('agentspace-conformance-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
   $userProfile = Join-Path $root 'home'
   $h = [pscustomobject]@{
@@ -332,7 +348,8 @@ function Remove-ConformanceHome {
   if (Test-Path -LiteralPath $root) { Write-Host "FAIL Remove-ConformanceHome: The throwaway home could not be removed: $(ConvertTo-ConformanceMasked $root)"; $global:ConformanceCounts['FAIL']++ }
 }
 
-# Resolves a path and returns it in full, or throws unless it is the home's root or under it. It also
+# Resolves a path and returns it in full, or throws unless it is the home's root or under it, or when
+# the root or the path holds a dollar sign or a percent sign (Assert-ConformanceNoVariableCharacter). It also
 # throws when the root itself, or any folder or file that exists between the root and the path, is a
 # reparse point (a junction or a symbolic link), because a write or a delete through one could reach
 # outside the home. The program under test is untrusted (docs/conformance.md), so every delete and
@@ -341,6 +358,8 @@ function Remove-ConformanceHome {
 function Assert-ConformancePath {
   param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][AllowEmptyString()][string]$Path)
   if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Refusing an empty path: it is not under the throwaway home.' }
+  Assert-ConformanceNoVariableCharacter -Path ([string]$ConformanceHome.Root) -What 'a throwaway home'
+  Assert-ConformanceNoVariableCharacter -Path $Path -What 'a path'
   $root = [IO.Path]::GetFullPath([string]$ConformanceHome.Root).TrimEnd('\')
   $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
   if (-not ($full -eq $root -or $full.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) {
