@@ -853,6 +853,12 @@ reads before it prints it").
    zeros (`i-00000000000000000`) is not a hit; the PR names each so the scan's hits read as expected
    (v0.07-T02).
 7. **Check every commit's author and committer** carry `main`'s identity.
+   - **A pull request that changes a tracked `.md` file is checked with `cargo xtask anchors`**
+     (D141 A7, from #0373's merge, 2026-12-06), run in a checkout of its head: it MUST exit 0 before
+     the merge. It gates by review, not by CI. Exit 1 names each broken link as `<file>:<line>:
+     <link>`, and the dev lead fixes them; exit 2 is a check that could not run, never a pass. It
+     is run again on `main` after the merge when `main` moved under the PR, since a heading another
+     merge renamed breaks a link the PR's head did not see.
 8. **Merge exactly the reviewed commit, and only then the rest, in one command that stops at the
    first failure** (AGENTS.md, "Roles and pull requests"):
    `gh pr merge <n> --squash --match-head-commit <sha>`, then confirm `MERGED`, then

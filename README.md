@@ -1035,8 +1035,8 @@ cargo xtask anchors
   in `crates/xtask/src/anchors.rs`.
 - **It exits 0 with no broken link, 1 with one `<file>:<line>: <link>` line per broken link, and 2
   when a file cannot be read**, the file named relative to the repository's root, or when git
-  cannot list the files, as outside a checkout. It runs wherever
-  cargo does, the host and the laptop alike.
+  cannot list the files, as outside a checkout. It runs wherever cargo does, the host and the
+  laptop alike.
 
 ### Install it
 
