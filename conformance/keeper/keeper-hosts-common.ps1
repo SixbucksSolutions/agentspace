@@ -206,10 +206,15 @@ function Write-HostRecord([string]$Project, [int]$ProcessId, [string]$StartedAt,
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Get-HostRecordPath $Project $FileName)), $text + "`n")
 }
 
+# A host's holder record, as a hashtable, or $null. A record that names a PID and its creation time is also
+# kept as one of the run's roots (Register-RecordRoot), as Read-Record keeps swimcoach's, so that its holder
+# is tied to the case while it runs and is found and stopped even after the record is gone (#0309).
 function Read-HostRecord([string]$Project) {
   $p = Get-HostRecordPath $Project
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
-  try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
+  $r = try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable -DateKind String } catch { $null }
+  Register-RecordRoot $r
+  $r
 }
 
 # A running holder the keeper would trust on a host: a stand-in with the holder's arguments, and the
