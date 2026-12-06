@@ -61,6 +61,15 @@
 #   by its PID, ProcessId and CreationDate alone. A read that fails throws, and so does a process found
 #   with no creation time; neither is read as no process. Test-RecordAlive is Test-Alive of the root a
 #   record names.
+# - What a case may have left is read from one snapshot of the three properties alone (#0309; D141 A12;
+#   Get-CaseLeftovers), at the end of every Stop-RunProcesses. A root registered while its process runs is
+#   pinned by a handle the run holds (AgentspaceTest.ProcessPin), so its PID cannot be reused, and a process
+#   below it is the case's own even once the root is gone. A launcher's claim, "launcher <pid>", is a root
+#   when the case's watcher pinned its PID at capture and the pinned process was created between its request's
+#   and its claim's creation times, within 1 ms. The case's own processes are ended, as roots. A process
+#   created in the case's window whose parent is gone and that no root ties to the case is possibly left
+#   behind: it is reported by a warning line that fails nothing, and it MUST NOT be ended, since it can be
+#   anything of Terry's started in that window.
 # - One case denies PROCESS_TERMINATE on a stub of its own, through the stub's DACL, so that the
 #   keeper cannot open it to stop it. Lock-Process records the stub's Process object, whose handle pins
 #   the PID, and its start time. Cleanup gives that right back, through that handle, to that stub
@@ -81,7 +90,8 @@ function Resolve-KeeperProgram {
 }
 
 # Sets a process's DACL, so that one case can deny PROCESS_TERMINATE on a stub of its own; and a
-# watcher that keeps a copy of the short-lived launch files a pass writes and removes. Compiled
+# watcher that keeps a copy of the short-lived launch files a pass writes and removes; a process's
+# running state and creation time read by its PID; and a pin, a handle held on a root's process. Compiled
 # before any environment variable is changed.
 if (-not ('AgentspaceTest.ProcessAcl' -as [type])) {
   Add-Type -TypeDefinition @'
@@ -114,22 +124,48 @@ namespace AgentspaceTest
     // IntervalMs milliseconds: 1 by default, for a watcher that lives for one pass and MUST see the
     // launch files however briefly they live; a case's own watcher of launch results (Start-CaseRootWatch)
     // looks every 100 ms, and never faster, since it runs for the whole case (R12, item 4).
+    // The case's own watcher also pins claims (#0309, pin note P8): for each file it keeps, it records the
+    // file's creation time, read through the handle it read the bytes with, and for a claim that reads
+    // "launcher <pid>" it opens that PID at once (ProcessPin.Open), while the launcher that wrote it may still
+    // run. Whether the pin makes the claim a root is decided later, against the request's creation time and
+    // the claim's (Register-ClaimRoot); this class decides nothing.
     public sealed class FileCapture
     {
         readonly string dir;
         readonly int intervalMs;
+        readonly bool pinClaims;
         Thread thread;
         volatile bool stop;
         readonly ConcurrentDictionary<string, byte[]> files = new ConcurrentDictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        readonly ConcurrentDictionary<string, long> created = new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        readonly ConcurrentDictionary<string, ProcessPin> pins = new ConcurrentDictionary<string, ProcessPin>(StringComparer.OrdinalIgnoreCase);
+        readonly ConcurrentDictionary<string, string> pinErrors = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public FileCapture(string dir) : this(dir, 1) { }
-        public FileCapture(string dir, int intervalMs)
+        public FileCapture(string dir, int intervalMs) : this(dir, intervalMs, false) { }
+        public FileCapture(string dir, int intervalMs, bool pinClaims)
         {
             if (intervalMs < 1) throw new ArgumentOutOfRangeException("intervalMs");
             this.dir = dir;
             this.intervalMs = intervalMs;
+            this.pinClaims = pinClaims;
         }
         // The time between two looks, in milliseconds.
         public int IntervalMs { get { return intervalMs; } }
+        // True for the case's own watcher, which records creation times and pins claims.
+        public bool PinsClaims { get { return pinClaims; } }
+        // The creation time, in UTC ticks, of a kept file, read right after its bytes; -1 when it is not
+        // known (a watcher that pins no claims, a file not kept, or a time that could not be read).
+        public long CreatedTicks(string name) { long t; return created.TryGetValue(name, out t) ? t : -1; }
+        // The pin a kept claim's "launcher <pid>" was given at capture, or null when its PID ran no process,
+        // could not be opened for want of access, or the claim was not of that shape. A pin read that failed
+        // in any other way throws here, so it is never taken for no process (P9, item 3).
+        public ProcessPin ClaimPin(string name)
+        {
+            string e;
+            if (pinErrors.TryGetValue(name, out e)) throw new InvalidOperationException("A claim's launcher could not be read: " + e);
+            ProcessPin p;
+            return pins.TryGetValue(name, out p) ? p : null;
+        }
         // True while the watcher's thread runs: false before Start, and once Stop has joined it.
         public bool IsAlive { get { Thread t = thread; return t != null && t.IsAlive; } }
         public void Start() { thread = new Thread(Run); thread.IsBackground = true; thread.Start(); }
@@ -154,7 +190,11 @@ namespace AgentspaceTest
                             {
                                 fs.CopyTo(ms);
                                 byte[] b = ms.ToArray();
-                                if (b.Length > 0 && b[b.Length - 1] == 10) files[name] = b;
+                                if (b.Length > 0 && b[b.Length - 1] == 10)
+                                {
+                                    if (pinClaims) Note(name, b, fs);
+                                    files[name] = b;
+                                }
                             }
                         }
                         catch (IOException) { }
@@ -165,6 +205,27 @@ namespace AgentspaceTest
                 catch (UnauthorizedAccessException) { }
                 Thread.Sleep(intervalMs);
             }
+        }
+        // Records a kept file's creation time, read through the handle its bytes were read with, and pins the
+        // PID of a claim that reads "launcher <pid>" and a line feed, at once. Never throws: a failure is kept
+        // and thrown by ClaimPin, on the caller's thread.
+        void Note(string name, byte[] bytes, FileStream fs)
+        {
+            try { created[name] = File.GetCreationTimeUtc(fs.SafeFileHandle).Ticks; }
+            catch (Exception) { }
+            if (!name.EndsWith(".claim", StringComparison.Ordinal)) return;
+            string text;
+            try { text = new System.Text.UTF8Encoding(false, true).GetString(bytes); } catch (Exception) { return; }
+            var m = System.Text.RegularExpressions.Regex.Match(text, "\\Alauncher ([0-9]{1,10})\n\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (!m.Success) return;
+            long id;
+            if (!long.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out id) || id <= 0 || id > int.MaxValue) return;
+            try
+            {
+                ProcessPin p = ProcessPin.Open((int)id);
+                if (p != null) pins[name] = p;
+            }
+            catch (Exception e) { pinErrors[name] = e.Message; }
         }
     }
 
@@ -208,6 +269,64 @@ namespace AgentspaceTest
                 return DateTime.FromFileTimeUtc(created).Ticks;
             }
             finally { CloseHandle(h); }
+        }
+    }
+
+    // A process pinned by a handle this run holds (#0309, pin note P7 and P8): Windows reuses no PID while a
+    // handle to its process is open, so a root that carries a pin names that one process for the whole run,
+    // even once it has exited. The handle is opened with the least access that reads the running state and
+    // the creation time, and it is held for the run: Release is called only for a pin that is not kept.
+    public sealed class ProcessPin
+    {
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr h, uint milliseconds);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        const uint SYNCHRONIZE = 0x100000;
+        const int ERROR_ACCESS_DENIED = 5;
+        const int ERROR_INVALID_PARAMETER = 87;
+        const uint WAIT_OBJECT_0 = 0;
+        const uint WAIT_TIMEOUT = 0x102;
+        IntPtr handle;
+        ProcessPin(int id, long creationUtcTicks, IntPtr h) { Id = id; CreationUtcTicks = creationUtcTicks; handle = h; }
+        // The PID the pin holds.
+        public int Id { get; private set; }
+        // The pinned process's creation time, in UTC ticks.
+        public long CreationUtcTicks { get; private set; }
+        // True until Release.
+        public bool IsHeld { get { return handle != IntPtr.Zero; } }
+        // Pins the process that runs with the PID now: null when none does (no process has the PID, or the one
+        // that has it has exited) and when it cannot be opened for want of access, so the root stays unpinned.
+        // Any other failure throws, so a read that fails is never taken for no process.
+        public static ProcessPin Open(int pid)
+        {
+            if (pid <= 0) return null;
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, pid);
+            if (h == IntPtr.Zero)
+            {
+                int e = Marshal.GetLastWin32Error();
+                if (e == ERROR_INVALID_PARAMETER || e == ERROR_ACCESS_DENIED) return null;
+                throw new Win32Exception(e);
+            }
+            bool keep = false;
+            try
+            {
+                uint w = WaitForSingleObject(h, 0);
+                if (w == WAIT_OBJECT_0) return null;
+                if (w != WAIT_TIMEOUT) throw new Win32Exception(Marshal.GetLastWin32Error());
+                long created, exited, kernel, user;
+                if (!GetProcessTimes(h, out created, out exited, out kernel, out user)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                keep = true;
+                return new ProcessPin(pid, DateTime.FromFileTimeUtc(created).Ticks, h);
+            }
+            finally { if (!keep) CloseHandle(h); }
+        }
+        // Closes the handle of a pin that is not kept; a second call does nothing.
+        public void Release()
+        {
+            IntPtr h = Interlocked.Exchange(ref handle, IntPtr.Zero);
+            if (h != IntPtr.Zero) CloseHandle(h);
         }
     }
 }
@@ -351,7 +470,14 @@ function Get-KeeperTripwireStarts([Parameter(Mandatory)][ValidateSet('guard', 'a
 # takes it; an empty value or $null removes the variable), and then gets no tripwire for that
 # variable: a case's own value wins. Returns the home object the harness takes:
 # Root (the run's folder), UserProfile, StateDir and SshDir. The state folder is beside the home.
+# Its first statement opens the case's window (#0309, pin note P2): a process created from then on, less
+# 1 ms, and before the snapshot that Get-CaseLeftovers reads, is in it. A cleanup in the middle of the case
+# (Stop-RunProcesses) MUST NOT reopen it. $script:caseOrdinal counts the cases of the run, for the report.
+$script:caseWindowStart = $null
+$script:caseOrdinal = 0
 function New-CaseHome([hashtable]$Environment = @{}) {
+  $script:caseWindowStart = [DateTime]::UtcNow
+  $script:caseOrdinal++
   $dir = Join-Path $temp ([guid]::NewGuid().ToString('N'))
   $userProfile = Join-Path $dir 'home'
   $h = [pscustomobject]@{ Root = $temp; UserProfile = $userProfile; StateDir = Join-Path $dir 'state'; SshDir = Join-Path $userProfile '.ssh' }
@@ -457,9 +583,10 @@ function New-OwnRoot([Parameter(Mandatory)][int]$Id, [Parameter(Mandatory)][date
   [pscustomobject]@{ Id = $Id; StartTime = $StartTime.ToUniversalTime() }
 }
 
-# A root's PID, its creation time in UTC, and whether the case holds a handle that pins its PID. Throws
-# for a PID alone (a number, or a string of digits), and for anything else that is not a root; the
-# message starts with the caller's name.
+# A root's PID, its creation time in UTC, and whether the case holds a handle that pins its PID: a Process
+# object, or a root that carries a held AgentspaceTest.ProcessPin for its PID (Register-OwnRoot,
+# Register-ClaimRoot; #0309, pin note P7 and P8). Throws for a PID alone (a number, or a string of digits),
+# and for anything else that is not a root; the message starts with the caller's name.
 function Get-RootIdentity($Root, [string]$Caller) {
   if ($null -eq $Root) { throw "$Caller refuses a root that is null." }
   if ($Root -is [Diagnostics.Process]) {
@@ -479,6 +606,8 @@ function Get-RootIdentity($Root, [string]$Caller) {
   if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [DateTime]::SpecifyKind($t, [DateTimeKind]::Utc) }
   $held = $Root.psobject.Properties['Process']
   $pinned = $null -ne $held -and $held.Value -is [Diagnostics.Process] -and $held.Value.Id -eq [int]$id.Value
+  $pin = $Root.psobject.Properties['Pin']
+  if (-not $pinned -and $null -ne $pin -and $pin.Value -is [AgentspaceTest.ProcessPin] -and $pin.Value.IsHeld -and $pin.Value.Id -eq [int]$id.Value) { $pinned = $true }
   [pscustomobject]@{ Id = [int]$id.Value; StartTime = $t.ToUniversalTime(); Pinned = $pinned }
 }
 
@@ -550,8 +679,10 @@ function Get-OwnCommandLine($Entry) {
 
 # The snapshot entries of the roots' trees, roots first. A root is in its tree only when the snapshot
 # holds its PID with a creation time within 1 ms of the root's; one whose time differs is not walked, and
-# nothing below it is in the tree. A Process root that has exited is walked from its pinned PID: a
-# process whose parent's PID is that PID and that was created no earlier than it can only be its child.
+# nothing below it is in the tree. A pinned root that has exited, a Process root or one that carries a held
+# pin (Get-RootIdentity), is walked from its pinned PID: a process whose parent's PID is that PID and that
+# was created no earlier than it can only be its child. A dead root that is not pinned is never walked
+# (#0309, pin note P7, item 3): its PID may have been reused by a process that also ended.
 # Below a root, a process is in the tree when its parent is, and it was created no earlier than that
 # parent. -SparingHolders leaves out every holder below a root, and what is below it.
 function Get-OwnTree([object[]]$Roots, [object[]]$Snapshot, [string]$Caller, [switch]$SparingHolders) {
@@ -624,12 +755,27 @@ $script:recordDirs = [System.Collections.Generic.List[string]]::new()
 $script:resultCaptures = [System.Collections.Generic.List[object]]::new()
 $script:rootFiles = [System.Collections.Generic.List[string]]::new()
 
-# Keeps a root for the run. A Process object is kept with the handle it holds, so its PID stays pinned.
+# Keeps a root for the run. A Process object is kept with the handle it holds, so its PID stays pinned, and
+# so is a root that carries a held pin (a claim's, Register-ClaimRoot). Any other root is pinned as it is
+# registered (#0309, pin note P7): its PID is opened at once, and the handle is kept, for the run, only when
+# the process runs and was created within 1 ms of the root's creation time; otherwise the root is kept
+# unpinned. A root is registered once, so one first read while its process was gone stays unpinned.
 function Register-OwnRoot($Root) {
   $r = Get-RootIdentity $Root 'Register-OwnRoot'
   if (-not $script:ownRootKeys.Add("$($r.Id)|$($r.StartTime.Ticks)|$($r.Pinned)")) { return }
-  if ($Root -is [Diagnostics.Process]) { $script:ownRoots.Add([pscustomobject]@{ Id = $r.Id; StartTime = $r.StartTime; Process = $Root }) }
-  else { $script:ownRoots.Add((New-OwnRoot -Id $r.Id -StartTime $r.StartTime)) }
+  if ($Root -is [Diagnostics.Process]) { $script:ownRoots.Add([pscustomobject]@{ Id = $r.Id; StartTime = $r.StartTime; Process = $Root }); return }
+  $kept = New-OwnRoot -Id $r.Id -StartTime $r.StartTime
+  $carried = @('Pin', 'Process' | ForEach-Object { $Root.psobject.Properties[$_] } | Where-Object { $null -ne $_ -and $null -ne $_.Value })
+  if ($r.Pinned -and $carried.Count -gt 0) {
+    foreach ($c in $carried) { $kept | Add-Member -NotePropertyName $c.Name -NotePropertyValue $c.Value }
+  } else {
+    $pin = [AgentspaceTest.ProcessPin]::Open($r.Id)
+    if ($null -ne $pin) {
+      if ([Math]::Abs($pin.CreationUtcTicks - $r.StartTime.Ticks) -lt 10000) { $kept | Add-Member -NotePropertyName Pin -NotePropertyValue $pin }
+      else { $pin.Release() }
+    }
+  }
+  $script:ownRoots.Add($kept)
 }
 
 # A time as the records write it (YYYY-MM-DDTHH:MM:SS.fffZ), as a UTC DateTime, or $null.
@@ -769,14 +915,38 @@ function Update-RunRoots {
       Register-RecordRoot (ConvertFrom-JsonBytes $bytes)
     }
   }
-  foreach ($cap in @($script:resultCaptures)) { Register-CapturedRoots $cap.Snapshot() }
+  foreach ($cap in @($script:resultCaptures)) { Register-CapturedRoots $cap.Snapshot() $cap }
   foreach ($r in @(Update-OwnRootFileChecks @($script:rootFiles))) { Register-OwnRoot $r }
 }
 
-function Register-CapturedRoots($Pairs) {
+# The roots of the files a watcher kept: each launch result's, and, given the case's own watcher as
+# $Capture, each claim's (Register-ClaimRoot).
+function Register-CapturedRoots($Pairs, $Capture = $null) {
   foreach ($kv in @($Pairs)) {
     if ([string]$kv.Key -cmatch '\Aboard-holder-launch\.[0-9a-f]{32}\.result\.json\z') { Register-RecordRoot (ConvertFrom-JsonBytes $kv.Value) }
+    if ($null -ne $Capture -and [string]$kv.Key -cmatch '\Aboard-holder-launch\.([0-9a-f]{32})\.claim\z') { Register-ClaimRoot $Capture $Matches[1] }
   }
+}
+
+# A launcher's claim as a root (#0309, pin note P8). The case's watcher pinned the PID a claim
+# "launcher <pid>" names when it kept the claim. The pin is kept, and the claim's launcher is a root, only
+# when the pinned process was created between its request's creation time and its claim's, each within
+# 1 ms: the launcher was running when it created its claim, so a process at its PID created no later than
+# the claim is the launcher, and one created before the request is not, since the pass writes the request
+# before the launcher is created (keeper.md, "Starting a holder"). A claim whose request the watcher did not
+# keep is no root, and a pin outside the bounds is released.
+function Register-ClaimRoot($Capture, [string]$Token) {
+  $claimName = "board-holder-launch.$Token.claim"
+  $pin = $Capture.ClaimPin($claimName)
+  if ($null -eq $pin -or -not $pin.IsHeld) { return }
+  $tClaim = $Capture.CreatedTicks($claimName)
+  $tRequest = $Capture.CreatedTicks("board-holder-launch.$Token.json")
+  if ($tClaim -lt 0 -or $tRequest -lt 0) { return }
+  $c = $pin.CreationUtcTicks
+  $afterRequest = $c -ge $tRequest - 10000
+  $beforeClaim = $c -le $tClaim + 10000
+  if (-not ($afterRequest -and $beforeClaim)) { $pin.Release(); return }
+  Register-OwnRoot ([pscustomobject]@{ Id = $pin.Id; StartTime = [DateTime]::new($c, [DateTimeKind]::Utc); Pin = $pin })
 }
 
 # The case's watcher of launch results (R12, item 4): it looks every 100 ms and never faster, and it is
@@ -789,7 +959,7 @@ $script:caseWatches = [System.Collections.Generic.List[object]]::new()
 
 # Starts a watcher on the case's state folder.
 function Start-CaseRootWatchThread {
-  $cap = [AgentspaceTest.FileCapture]::new($script:caseWatchDir, $script:caseWatchIntervalMs)
+  $cap = [AgentspaceTest.FileCapture]::new($script:caseWatchDir, $script:caseWatchIntervalMs, $true)
   $cap.Start()
   $script:resultCaptures.Add($cap)
   $script:caseWatches.Add($cap)
@@ -799,7 +969,7 @@ function Start-CaseRootWatchThread {
 function Stop-CaseRootWatch {
   foreach ($cap in @($script:resultCaptures)) {
     $caught = $cap.Stop()
-    Register-CapturedRoots ($caught.ToArray())
+    Register-CapturedRoots ($caught.ToArray()) $cap
   }
   $script:resultCaptures.Clear()
 }
@@ -894,15 +1064,95 @@ function Get-RunProcesses([object[]]$Root) {
   @(Get-OwnTree $Root (Get-ProcessSnapshot) 'Get-RunProcesses')
 }
 
+# ---- What a case may have left: its own, and possibly left behind (#0309; D141 A12; the pin note P1 to P6) ----
+#
+# Get-CaseLeftovers classifies one snapshot (Get-ProcessSnapshot: the three properties, no filter) against
+# the run's roots and the case's window, and ends nothing. Own, class (a): the roots' trees (Get-OwnTree),
+# a pinned dead root's children among them. PossiblyLeftBehind, class (b): each process outside those trees
+# that was created in the case's window and whose parent is gone (no process has its parent's PID, or the
+# one that has it was created after it, so the PID was reused), with the processes below it as one group.
+# Everything else, class (c), is left alone: a process created before the window, or one whose parent runs
+# and is not the case's. Class (b) MUST NOT be ended by any helper: it can be anything of Terry's started in
+# the window. A snapshot that cannot be read throws, and nothing is classified from it (R18, P9).
+$script:caseLeftoverSeen = [System.Collections.Generic.HashSet[string]]::new()
+$script:caseLeftoverReports = [System.Collections.Generic.List[object]]::new()
+
+function Get-CaseLeftovers([object[]]$Roots) {
+  if (-not $PSBoundParameters.ContainsKey('Roots')) { $Roots = @(Get-RunRoots) }
+  $leftSnap = @(Get-ProcessSnapshot)
+  $own = @(Get-OwnTree $Roots $leftSnap 'Get-CaseLeftovers')
+  $ownIds = [System.Collections.Generic.HashSet[int]]::new()
+  foreach ($e in $own) { $null = $ownIds.Add([int]$e.ProcessId) }
+  $byId = @{}
+  $kids = @{}
+  foreach ($e in $leftSnap) {
+    if ($null -eq $e -or $null -eq $e.CreationDate) { continue }
+    $byId[[int]$e.ProcessId] = $e
+    $pp = [int]$e.ParentProcessId
+    if (-not $kids.ContainsKey($pp)) { $kids[$pp] = [System.Collections.Generic.List[object]]::new() }
+    $kids[$pp].Add($e)
+  }
+  $from = $script:caseWindowStart
+  $groups = [System.Collections.Generic.List[object]]::new()
+  foreach ($e in @($byId.Values)) {
+    $id = [int]$e.ProcessId
+    if ($ownIds.Contains($id)) { continue }
+    $born = $e.CreationDate.ToUniversalTime()
+    $inWindow = $null -ne $from -and $born -ge $from.AddMilliseconds(-1)
+    if (-not $inWindow) { continue }
+    $parent = $byId[[int]$e.ParentProcessId]
+    $parentGone = $null -eq $parent -or $parent.CreationDate.ToUniversalTime() -gt $born
+    if (-not $parentGone) { continue }
+    $below = [System.Collections.Generic.List[int]]::new()
+    $walk = [System.Collections.Generic.List[object]]::new()
+    $walk.Add([pscustomobject]@{ Id = $id; Born = $born })
+    for ($i = 0; $i -lt $walk.Count; $i++) {
+      $up = $walk[$i]
+      if (-not $kids.ContainsKey($up.Id)) { continue }
+      foreach ($c in $kids[$up.Id]) {
+        $cid = [int]$c.ProcessId
+        if ($cid -eq $up.Id -or $cid -eq $id -or $ownIds.Contains($cid) -or $below.Contains($cid)) { continue }
+        $cBorn = $c.CreationDate.ToUniversalTime()
+        if ($cBorn -lt $up.Born) { continue }
+        $below.Add($cid)
+        $walk.Add([pscustomobject]@{ Id = $cid; Born = $cBorn })
+      }
+    }
+    $groups.Add([pscustomobject]@{ ProcessId = $id; ParentProcessId = [int]$e.ParentProcessId; CreationDate = $born; Below = $below.ToArray() })
+  }
+  [pscustomobject]@{ Own = $own; PossiblyLeftBehind = $groups.ToArray() }
+}
+
+# Prints each class (b) group once per run, when first found (pin note P6; the architect's ruling, Q3): one
+# warning line that carries the group's PID, the seconds from the case's start to its creation and the
+# case's ordinal, and nothing else, through the run's mask. It fails nothing. It is written to the host,
+# not to the pipeline, so a caller that keeps Stop-RunProcesses's output gets none, and it is kept in
+# $script:caseLeftoverReports for a check to read.
+function Write-CaseLeftovers($Groups) {
+  foreach ($g in @($Groups)) {
+    if ($null -eq $g) { continue }
+    $born = $g.CreationDate.ToUniversalTime()
+    if (-not $script:caseLeftoverSeen.Add("$([int]$g.ProcessId)|$($born.Ticks)")) { continue }
+    $seconds = if ($null -ne $script:caseWindowStart) { ($born - $script:caseWindowStart).TotalSeconds } else { 0 }
+    $line = ConvertTo-ConformanceMasked "Possibly left behind: PID $([int]$g.ProcessId), created $($seconds.ToString('0.0', $ci)) s into case $($script:caseOrdinal) of this run, whose parent has ended and cannot be tied to one of the run's roots. It was not ended."
+    $script:caseLeftoverReports.Add([pscustomobject]@{ ProcessId = [int]$g.ProcessId; CreationDate = $born; Line = $line })
+    Write-Host $line
+  }
+}
+
 # Stops the case's watcher of launch results and joins it, then stops every tree of the run's roots, and
 # waits up to 30 seconds for them to be gone. Every case's cleanup calls it, so the watcher never outlives
-# its case (R12, item 4).
+# its case (R12, item 4). Then it reads what the case may have left from a fresh snapshot
+# (Get-CaseLeftovers) and reports class (b) (Write-CaseLeftovers), ending none of it. A snapshot that cannot
+# be read throws, here as everywhere (R18; the architect's ruling, Q5): the file ends with exit 1.
 function Stop-RunProcesses {
   Update-RunRoots
   Stop-CaseRootWatch
   $roots = @(Get-RunRoots)
   if ($roots.Count -gt 0) { Stop-OwnTree -Roots $roots }
   Wait-Until { (Get-RunProcesses -Root @(Get-RunRoots)).Count -eq 0 } 30 | Out-Null
+  $left = Get-CaseLeftovers -Roots @(Get-RunRoots)
+  Write-CaseLeftovers $left.PossiblyLeftBehind
 }
 
 # True when a command line is ping's: the stub's child.

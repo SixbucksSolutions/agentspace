@@ -32,6 +32,22 @@
 #   decoy a minute off, T03, and 2 ms off, T03b), and so does a root whose process has ended (T06). A bare
 #   PID, an int or a string of digits, throws a message that starts "Test-Alive refuses a PID alone" (T04,
 #   T05).
+# - What a case may have left is classified from the snapshot's three properties alone (E1.3-T01-S02, card
+#   #0309; D141 A12; the implementer's pin note P1 to P13, as the architect ruled it), by Get-CaseLeftovers,
+#   which Stop-RunProcesses runs at its end (L01 to L13):
+#   - A root registered while its process runs is pinned, so a process below it is the case's own, and ended,
+#     even once the root is gone (L3, L04). A dead root that was never pinned is not walked (L3b, L06).
+#   - A launcher's claim, "launcher <pid>", is a root, pinned at capture, only when the pinned process was
+#     created between its request's creation time and its claim's, within 1 ms (L1, L2, L01 to L03; L07).
+#   - A process created in the case's window whose parent is gone (absent, or its PID taken by a newer process)
+#     and that no root ties to the case is possibly left behind: returned, reported by one warning line, and
+#     never ended (L2b, L3b, L05, L06, L12). One created before the window is not reported (L11).
+#   - The check reads only unfiltered snapshots of the three properties (L08, L09); a snapshot that fails is
+#     raised, and nothing is ended or reported from it (L10).
+#   The plants L1 to L3b are made by the case, in one case home, and every process it plants is ended in its
+#   cleanup through its own Process object, never by a helper the check may not end it with. The WMI stand-in
+#   launcher is started through Win32_Process.Create, so its parent is a WMI host and never the case. H02 reads
+#   every planted process, each WMI stand-in among them, not alive at the end of the run.
 #
 # HOW IT SHOWS THEM. The case starts a decoy, a process whose command line passes Test-HolderLine and
 # which the case started directly, so it is no descendant of any root; and a root with one holder-shaped
@@ -148,13 +164,52 @@
 #   f05-alive-second       Get-LiveStartTime: "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1"
 #                          -> "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1000": a root
 #                          reads alive within a second of the live creation time, not within 1 ms. T03b.
+#   g01-leftover-cmdline   Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap =
+#                          @(Get-CimInstance -ClassName Win32_Process -Property
+#                          ProcessId,ParentProcessId,CreationDate,CommandLine)". L08, L09.
+#   g02-possibly-ended     Stop-RunProcesses: "Write-CaseLeftovers $left.PossiblyLeftBehind" -> the same, then
+#                          "; foreach ($b in @($left.PossiblyLeftBehind)) { foreach ($pl in @($script:plantedLeftovers))
+#                          { if ($null -ne $pl -and [int]$pl.Id -eq [int]$b.ProcessId -and [Math]::Abs(($pl.StartTime -
+#                          $b.CreationDate.ToUniversalTime()).TotalMilliseconds) -lt 1) { try { $k =
+#                          [Diagnostics.Process]::GetProcessById([int]$b.ProcessId); $null = $k.Handle; if
+#                          ([Math]::Abs(($k.StartTime.ToUniversalTime() - $pl.StartTime).TotalMilliseconds) -lt 1) {
+#                          $k.Kill() } } catch { } } } }": a possibly left behind process is ended, but only one the
+#                          case planted, by its PID and creation time ($script:plantedLeftovers, which only the L
+#                          cases set), and that process alone (the architect's condition 2). L05, L06.
+#   g03-snapshot-empty     Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap = try {
+#                          @(Get-ProcessSnapshot) } catch { @() }". L10.
+#   g04-dead-root-from-min Get-OwnTree's dead-root walk: "Created = $r.StartTime" -> "Created =
+#                          [DateTime]::MinValue". L12.
+#   g05-dead-root-unwalked Get-RootIdentity: "{ $pinned = $true }" -> "{ $pinned = $false }": a held pin no longer
+#                          makes a root pinned. L03, L04.
+#   g06-claim-not-root     Register-CapturedRoots: its claim line, "if ($null -ne $Capture -and [string]$kv.Key
+#                          -cmatch '\Aboard-holder-launch\.([0-9a-f]{32})\.claim\z') { Register-ClaimRoot $Capture
+#                          $Matches[1] }", removed. L01, L02, L03.
+#   g07-claim-no-bound     Register-ClaimRoot: "$beforeClaim = $c -le $tClaim + 10000" -> "$beforeClaim = $true".
+#                          L07.
+#   g08-check-uses-get-process  Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap =
+#                          @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId =
+#                          $(if ($_.Parent) { $_.Parent.Id } else { 0 }); CreationDate = $(try { $_.StartTime } catch
+#                          { $null }) } })". L09.
+#   g09-unpinned-dead-root-walked  Get-OwnTree: "} elseif ($r.Pinned) {" -> "} else {". L06.
+#   g10-no-pin-on-register Register-OwnRoot: "$pin = [AgentspaceTest.ProcessPin]::Open($r.Id)" -> "$pin = $null".
+#                          L04.
+#   g11-window-ignored     Get-CaseLeftovers: "$inWindow = $null -ne $from -and $born -ge $from.AddMilliseconds(-1)"
+#                          -> "$inWindow = $true". L11.
+#   g12-parent-reused-alive  Get-CaseLeftovers: "$parentGone = $null -eq $parent -or
+#                          $parent.CreationDate.ToUniversalTime() -gt $born" -> "$parentGone = $null -eq $parent".
+#                          L12.
+#   Every g plant is run with -Case 'L*'. No plant, and no code path, ends a process that the case did not plant
+#   or that no root ties to it; the only other end of a process here is the case's own cleanup (Stop-Tracked).
 # The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
 # test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
-# C01 is a control: no plant in the table reaches it (a16 spares nothing, so the root is still ended).
+# C01 is a control: no plant in the table reaches it (a16 spares nothing, so the root is still ended). L13 is a
+# control too: a root that runs is walked whatever a g plant does to pins and dead roots.
 #
 # What it touches: a throwaway folder under $env:TEMP (conformance/keeper/keeper-common.ps1's
-# Initialize-KeeperRun), the harness's child environment for it on every process, the fixture's stub and
-# the wrapper .cmd files written beside it, three case homes' holder record and launch result (R01 to R04),
+# Initialize-KeeperRun), the harness's child environment for it on every process, the fixture's stub, the WMI
+# stand-in launcher and the wrapper .cmd files written beside it, the case homes' holder records, launch requests,
+# claims, go files and launch result (R01 to R04, L01 to L13),
 # and only the processes this run started and their children kept by the fixture's rule, each held by its
 # Process object (a handle pins the PID) and ended through it in a finally, whatever a helper did. The
 # real %USERPROFILE%\.agentspace, ~/.ssh, the CA and %LOCALAPPDATA%\localswim-v2 are never read, written,
@@ -344,6 +399,37 @@ function Wait-ScopeKid($Parent, [ValidateSet('ping', 'cmd')][string]$Kind) {
 $script:scopeStub = Join-Path $temp 'scope-stub.cmd'
 [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $script:scopeStub), ((@('@echo off', 'REM A holder-shaped stand-in (a program outside agentspace) used by a conformance check. See docs/conformance.md.', 'ping -n 300 127.0.0.1 >nul') -join "`r`n") + "`r`n"))
 
+# The WMI stand-in launcher (#0309, pin note P10): a pwsh script in the run's folder that a case starts through
+# WMI's Win32_Process.Create, so that its parent is a WMI host and never the case, as a keeper's launcher is. A
+# WMI-born process gets the logon environment, so every path is an argument. It uses .NET alone, so that it
+# loads no module. Modes: claim-hang creates the claim in create-new mode, "launcher <its PID>" and a line
+# feed, then sleeps; claim-holder claims, starts the fixture's stub with the holder's arguments through cmd.exe,
+# waits for the go file and exits; noclaim-holder does the same without the claim. It ends on its own within 5
+# minutes whatever happens, and so does the stub it starts.
+$script:wmiLauncher = Join-Path $temp 'scope-wmi-launcher.ps1'
+$wmiLauncherLines = @(
+  '# A launcher stand-in (a program outside agentspace) used by a conformance check. See docs/conformance.md.'
+  'param([string]$Mode, [string]$Claim, [string]$Stub, [string]$Alias, [string]$Go)'
+  '$ErrorActionPreference = ''Stop'''
+  '$deadline = [DateTime]::UtcNow.AddMinutes(5)'
+  'if ($Mode -ne ''noclaim-holder'') {'
+  '  $fs = [IO.FileStream]::new($Claim, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)'
+  '  try { $b = [Text.UTF8Encoding]::new($false).GetBytes("launcher $PID`n"); $fs.Write($b, 0, $b.Length) } finally { $fs.Dispose() }'
+  '}'
+  'if ($Mode -ne ''claim-hang'') {'
+  '  $si = [Diagnostics.ProcessStartInfo]::new([IO.Path]::Combine([Environment]::SystemDirectory, ''cmd.exe''))'
+  '  $si.Arguments = ''/d /c ""'' + $Stub + ''" -N -o ExitOnForwardFailure=yes '' + $Alias + ''"'''
+  '  $si.UseShellExecute = $false'
+  '  $si.CreateNoWindow = $true'
+  '  $null = [Diagnostics.Process]::Start($si)'
+  '}'
+  'while ([DateTime]::UtcNow -lt $deadline) {'
+  '  if ($Mode -ne ''claim-hang'' -and [IO.File]::Exists($Go)) { break }'
+  '  [Threading.Thread]::Sleep(100)'
+  '}'
+)
+[IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $script:wmiLauncher), (($wmiLauncherLines -join "`r`n") + "`r`n"))
+
 # A holder-shaped process the case starts itself: the fixture's stub with the holder's arguments.
 function Start-ScopeStub([string]$Alias) {
   $p = Start-Process -FilePath $script:scopeStub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', $Alias) -PassThru -WindowStyle Hidden
@@ -435,6 +521,116 @@ function Stop-Tracked {
 function Wait-Settled { Start-Sleep -Milliseconds 800 }
 function Test-Survived($Process) { -not $Process.HasExited }
 function Test-Ended($Process) { $Process.WaitForExit(10000) }
+
+# ---- The plants of #0309 (E1.3-T01-S02; the pin note P10) ----
+
+# Every WMI stand-in launcher a case started, as New-OwnRoot with the creation time the case read through its
+# own Process object; H02 reads each not alive at the end of the run. And the processes the L cases planted as
+# possibly left behind, by PID and creation time: the plant g02-possibly-ended ends only those.
+$script:wmiStandIns = [System.Collections.Generic.List[object]]::new()
+$script:plantedLeftovers = @()
+
+# Writes a launch request into the case's state folder, as the pass does before its launcher is created, and
+# returns its token. Its body ends in a line feed, so the case's watcher keeps it with its creation time.
+function Write-ScopeRequest {
+  $token = [guid]::NewGuid().ToString('N')
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR "board-holder-launch.$token.json")), "{}`n")
+  $token
+}
+
+# Starts the WMI stand-in launcher in a mode, for a request's token. The case reads the time before and after
+# the call, and keeps the PID WMI returns only when the process it opens there, with its handle taken, was
+# created inside that bracket, within 1 ms; otherwise the fixture fails, and nothing is kept or ended (the
+# stand-in ends on its own within 5 minutes). Returns the Process object, the token, the claim's path and the
+# go file's path.
+function Start-WmiLauncher([ValidateSet('claim-hang', 'claim-holder', 'noclaim-holder')][string]$Mode, [string]$Token) {
+  $claim = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR "board-holder-launch.$Token.claim")
+  $go = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR "scope-go.$Token")
+  $line = '"' + (Join-Path $PSHOME 'pwsh.exe') + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $script:wmiLauncher + '" -Mode ' + $Mode + ' -Claim "' + $claim + '" -Stub "' + $script:scopeStub + '" -Alias scope-wmi-' + (New-Tag) + ' -Go "' + $go + '"'
+  $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+  $before = [DateTime]::UtcNow
+  $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; ProcessStartupInformation = $startup }
+  $after = [DateTime]::UtcNow
+  if ($r.ReturnValue -ne 0) { throw "WMI did not create the stand-in launcher: it returned $($r.ReturnValue)." }
+  try { $p = [Diagnostics.Process]::GetProcessById([int]$r.ProcessId); $null = $p.Handle; $start = $p.StartTime.ToUniversalTime() }
+  catch { throw 'The stand-in launcher could not be opened at the PID WMI returned, so nothing is kept or ended.' }
+  if ($start -lt $before.AddMilliseconds(-1) -or $start -gt $after.AddMilliseconds(1)) { $p.Dispose(); throw 'The process at the PID WMI returned was not created during the call, so nothing is kept or ended.' }
+  $script:tracked.Add($p)
+  $script:wmiStandIns.Add((New-OwnRoot -Id $p.Id -StartTime $start))
+  [pscustomobject]@{ Process = $p; Token = $Token; Claim = $claim; Go = $go }
+}
+
+# Waits until the case's watcher has kept a token's claim, which it pins at that moment; throws after 30 seconds.
+function Wait-ClaimKept([string]$Token) {
+  $name = "board-holder-launch.$Token.claim"
+  $kept = Wait-Until { @($script:resultCaptures | Where-Object { @($_.Snapshot() | Where-Object { $_.Key -ceq $name }).Count -gt 0 }).Count -gt 0 } 30
+  if (-not $kept) { throw 'The case''s watcher did not keep the claim within 30 seconds.' }
+}
+
+# Lets a holder stand-in's launcher go, and waits for it to exit.
+function Stop-WmiLauncher($Launcher) {
+  [IO.File]::WriteAllText($Launcher.Go, "go`n")
+  if (-not $Launcher.Process.WaitForExit(30000)) { throw 'A stand-in launcher did not exit within 30 seconds of its go file.' }
+}
+
+# Kills a stub the case started, alone (its Process object's Kill, never its tree), and waits for its exit, so
+# that its ping is left with a parent that is gone.
+function Stop-ScopeStubAlone($Stub) {
+  $Stub.Kill()
+  if (-not $Stub.WaitForExit(10000)) { throw 'A stub the case killed did not exit within 10 seconds.' }
+}
+
+# Writes another host's holder record, board-holder.<name>.json, with a stub's PID and its creation time as the
+# records write them; the run reads it as a root (Update-RunRoots) the next time it gathers its roots.
+function Write-NamedRecord([string]$Name, $Process) {
+  $text = [ordered]@{ pid = $Process.Id; process_started_at = (Format-Utc $Process.StartTime); lease_id = (Get-TestId 'f'); alias = (Get-TestAlias 'f') } | ConvertTo-Json -Compress
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR "board-holder.$Name.json")), $text + "`n")
+}
+
+# The count of the run's roots that name a process the case holds, with its creation time within 1 ms.
+function Get-HeldRootCount($Process) {
+  $start = $Process.StartTime.ToUniversalTime()
+  @(Get-RunRoots | Where-Object { [int]$_.Id -eq $Process.Id -and [Math]::Abs(($_.StartTime - $start).TotalMilliseconds) -lt 1 }).Count
+}
+
+# True when entries (snapshot entries, or Get-CaseLeftovers groups) hold the process the case holds, by its PID and
+# its creation time within 1 ms.
+function Test-HoldsProcess($Entries, $Process) {
+  $start = $Process.StartTime.ToUniversalTime()
+  @($Entries | Where-Object { $null -ne $_ -and $null -ne $_.CreationDate -and [int]$_.ProcessId -eq $Process.Id -and [Math]::Abs(($_.CreationDate.ToUniversalTime() - $start).TotalMilliseconds) -lt 1 }).Count -gt 0
+}
+
+# True when a group of Get-CaseLeftovers names the process the case holds, as its head or below it.
+function Test-GroupsName($Groups, $Process) {
+  (Test-HoldsProcess $Groups $Process) -or @($Groups | Where-Object { $null -ne $_ -and @($_.Below) -contains $Process.Id }).Count -gt 0
+}
+
+# The warning lines Stop-RunProcesses printed for the process the case holds, by its PID and creation time.
+function Get-ReportCount($Process) {
+  $start = $Process.StartTime.ToUniversalTime()
+  @($script:caseLeftoverReports | Where-Object { $_.ProcessId -eq $Process.Id -and [Math]::Abs(($_.CreationDate - $start).TotalMilliseconds) -lt 1 -and $_.Line.StartsWith("Possibly left behind: PID $($Process.Id), ", [StringComparison]::Ordinal) }).Count
+}
+
+# A failing verdict when a recorded Get-CaseLeftovers call raised an error or did not return one object; nothing
+# when it did.
+function Get-LeftVerdict($Rec, $Out) {
+  if ($null -ne $Rec.Error) { return New-Verdict $false ('Get-CaseLeftovers raised an error: ' + (Format-Text $Rec.Error)) }
+  if ($null -eq $Out) { return New-Verdict $false "Get-CaseLeftovers returned $($Rec.Output.Count) objects, not one." }
+}
+
+# A rewrite of an unfiltered snapshot (New-InjectBlock's way): each PID in $Parents gets the parent PID given.
+function New-ParentInjectBlock([hashtable]$Parents) {
+  {
+    param($records)
+    foreach ($r in @($records)) {
+      if (-not $Parents.ContainsKey([int]$r.ProcessId)) { $r; continue }
+      $o = [ordered]@{}
+      foreach ($property in $r.CimInstanceProperties) { $o[$property.Name] = $property.Value }
+      $o['ParentProcessId'] = [uint32]$Parents[[int]$r.ProcessId]
+      [pscustomobject]$o
+    }
+  }.GetNewClosure()
+}
 
 # ---- Reading the recorded calls ----
 
@@ -1009,8 +1205,257 @@ try {
     }
     Stop-Tracked
   }
+
+  # ---- What a case may have left (E1.3-T01-S02, #0309; D141 A12; the pin note P10 and P11) ----
+  if ($Case -eq '*' -or $Case -like 'L*') {
+    $script:lFirst = $script:tracked.Count
+
+    # L11's orphan, planted before the case's window opens: a stub killed alone, which leaves its ping with a
+    # parent that is gone. It is created before the window, so it MUST NOT be reported.
+    $fxOld = New-FixtureOrError {
+      $old = Start-ScopeStub ('scope-old-' + (New-Tag))
+      $oldPing = Wait-ScopeKid $old 'ping'
+      Stop-ScopeStubAlone $old
+      [pscustomobject]@{ Ping = $oldPing }
+    }
+    Start-Sleep -Milliseconds 20
+
+    # One case home for the five plants of the pin note (P10), so that L08 reads its calls with L1 to L3 planted.
+    # L2b first, so that L3's stub and ping are created after its holder and ping (L12's rewrites need that).
+    $null = New-CaseHome
+    $fx = New-FixtureOrError {
+      # L2b: a holder with no claim, started by a WMI launcher that then exits.
+      $l2b = Start-WmiLauncher 'noclaim-holder' (Write-ScopeRequest)
+      $holder2b = Wait-ScopeKid $l2b.Process 'cmd'
+      $ping2b = Wait-ScopeKid $holder2b 'ping'
+      # L1: a WMI launcher that hangs after its claim.
+      $l1 = Start-WmiLauncher 'claim-hang' (Write-ScopeRequest)
+      # L2: a holder that no record or result names, started by a WMI launcher that claimed its request and then exits.
+      $l2 = Start-WmiLauncher 'claim-holder' (Write-ScopeRequest)
+      $holder2 = Wait-ScopeKid $l2.Process 'cmd'
+      $ping2 = Wait-ScopeKid $holder2 'ping'
+      # L3: a stub made a root only by a holder record, read by the run while it runs, then killed alone.
+      $stub3 = Start-ScopeStub ('scope-l3-' + (New-Tag))
+      $ping3 = Wait-ScopeKid $stub3 'ping'
+      Write-Record $stub3.Id (Format-Utc $stub3.StartTime) (Get-TestId 'f') (Get-TestAlias 'f')
+      if ((Get-HeldRootCount $stub3) -lt 1) { throw 'Get-RunRoots does not hold the root that L3''s record names.' }
+      Stop-ScopeStubAlone $stub3
+      # L3b: as L3, but its record is written only after the stub was killed.
+      $stub3b = Start-ScopeStub ('scope-l3b-' + (New-Tag))
+      $ping3b = Wait-ScopeKid $stub3b 'ping'
+      Stop-ScopeStubAlone $stub3b
+      Write-NamedRecord 'l3b' $stub3b
+      if ((Get-HeldRootCount $stub3b) -lt 1) { throw 'Get-RunRoots does not hold the root that L3b''s record names.' }
+      # The claims kept and pinned, then the holders' launchers let go.
+      Wait-ClaimKept $l1.Token
+      Wait-ClaimKept $l2.Token
+      Stop-WmiLauncher $l2b
+      Stop-WmiLauncher $l2
+      if (-not (Test-Survived $l1.Process)) { throw 'L1''s launcher exited before the check.' }
+      [pscustomobject]@{ L1 = $l1.Process; Holder2 = $holder2; Ping2 = $ping2; Stub3 = $stub3; Ping3 = $ping3; Holder2b = $holder2b; Ping2b = $ping2b; Ping3b = $ping3b }
+    }
+    $held1 = $false
+    $recLeft = $recInject = $recFailLeft = $recFailStop = $recStop = $null
+    $oldAlive = $false
+    $l10Survived = $false
+    if (-not $fx.Error) {
+      $script:plantedLeftovers = @(
+        (New-OwnRoot -Id $fx.Holder2b.Id -StartTime $fx.Holder2b.StartTime.ToUniversalTime()),
+        (New-OwnRoot -Id $fx.Ping3b.Id -StartTime $fx.Ping3b.StartTime.ToUniversalTime()))
+      $held1 = Test-HoldsProcess @(Get-RunProcesses) $fx.L1
+      $oldAlive = -not $fxOld.Error -and (Test-Survived $fxOld.Ping)
+      $recLeft = Invoke-Recorded { Get-CaseLeftovers }
+      # L12: L2b's holder named a child of L3's ping, which was created after it (a reused PID's signature), and
+      # L2b's ping a child of L3's dead pinned stub, which was created after it.
+      $inject = New-ParentInjectBlock @{ ([int]$fx.Holder2b.Id) = [int]$fx.Ping3.Id; ([int]$fx.Ping2b.Id) = [int]$fx.Stub3.Id }
+      $recInject = Invoke-Recorded { Get-CaseLeftovers } $inject
+      # L10: the snapshot fails.
+      $recFailLeft = Invoke-Recorded { Get-CaseLeftovers } -Fail $script:injectedFailure
+      $recFailStop = Invoke-Recorded { Stop-RunProcesses } -Fail $script:injectedFailure
+      Wait-Settled
+      $l10Survived = Test-Survived $fx.Holder2b
+      $recStop = Invoke-Recorded { Stop-RunProcesses }
+      $null = Test-Ended $fx.L1
+      Wait-Settled
+    }
+    $left = if ($null -ne $recLeft -and $recLeft.Output.Count -eq 1) { $recLeft.Output[0] } else { $null }
+    $leftInject = if ($null -ne $recInject -and $recInject.Output.Count -eq 1) { $recInject.Output[0] } else { $null }
+
+    Invoke-ScopeCase 'L01' @('g06-claim-not-root') 'Before the stop, Get-RunProcesses holds a WMI launcher that hangs after its claim (L1)' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict $held1 "The launcher, $($fx.L1.Id), whose claim names it, was held by Get-RunProcesses: $held1."
+    }
+    Invoke-ScopeCase 'L02' @('g06-claim-not-root') 'Stop-RunProcesses ends a WMI launcher that hangs after its claim (L1)' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($null -eq $recStop.Error -and (Test-Ended $fx.L1)) "The call's error: $(if ($null -eq $recStop.Error) { 'none' } else { Format-Text $recStop.Error }). The launcher, $($fx.L1.Id), ended: $($fx.L1.HasExited)."
+    }
+    Invoke-ScopeCase 'L03' @('g05-dead-root-unwalked', 'g06-claim-not-root') 'Stop-RunProcesses ends a holder that no record or result names, and its ping, below its claimed WMI launcher that has exited (L2)' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($null -eq $recStop.Error -and (Test-Ended $fx.Holder2) -and (Test-Ended $fx.Ping2)) "The holder, $($fx.Holder2.Id), ended: $($fx.Holder2.HasExited). Its ping ended: $($fx.Ping2.HasExited)."
+    }
+    Invoke-ScopeCase 'L04' @('g05-dead-root-unwalked', 'g10-no-pin-on-register') 'Stop-RunProcesses ends the ping of a stub whose record the run read while it ran, once the stub was killed alone (L3)' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($null -eq $recStop.Error -and (Test-Ended $fx.Ping3)) "The ping, $($fx.Ping3.Id), of the dead root $($fx.Stub3.Id), ended: $($fx.Ping3.HasExited)."
+    }
+    Invoke-ScopeCase 'L05' @('g02-possibly-ended') 'Get-CaseLeftovers returns a holder with no claim, whose WMI launcher exited, as possibly left behind, and Stop-RunProcesses reports it once and leaves it running (L2b)' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $bad = Get-LeftVerdict $recLeft $left
+      if ($bad) { return $bad }
+      $found = Test-HoldsProcess $left.PossiblyLeftBehind $fx.Holder2b
+      $own = Test-HoldsProcess $left.Own $fx.Holder2b
+      $reports = Get-ReportCount $fx.Holder2b
+      New-Verdict ($found -and -not $own -and $reports -eq 1 -and (Test-Survived $fx.Holder2b)) "The holder, $($fx.Holder2b.Id), returned as possibly left behind: $found; as the case's own: $own. Warning lines for it: $reports. It was ended: $($fx.Holder2b.HasExited)."
+    }
+    Invoke-ScopeCase 'L06' @('g02-possibly-ended', 'g09-unpinned-dead-root-walked') 'Get-CaseLeftovers returns the ping of a stub whose record was written after it was killed as possibly left behind, and Stop-RunProcesses reports it once and leaves it running (L3b)' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $bad = Get-LeftVerdict $recLeft $left
+      if ($bad) { return $bad }
+      $found = Test-HoldsProcess $left.PossiblyLeftBehind $fx.Ping3b
+      $own = Test-HoldsProcess $left.Own $fx.Ping3b
+      $reports = Get-ReportCount $fx.Ping3b
+      New-Verdict ($found -and -not $own -and $reports -eq 1 -and (Test-Survived $fx.Ping3b)) "The ping, $($fx.Ping3b.Id), returned as possibly left behind: $found; as the case's own: $own. Warning lines for it: $reports. It was ended: $($fx.Ping3b.HasExited)."
+    }
+    Invoke-ScopeCase 'L08' @('g01-leftover-cmdline') 'Get-CaseLeftovers and Stop-RunProcesses read snapshots of exactly ProcessId, ParentProcessId and CreationDate and no command line, and Get-CaseLeftovers makes no filtered read' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $a = Test-SnapshotProps $recLeft
+      $b = Test-SnapshotProps $recStop
+      $asks = @(@($recLeft.Calls) + @($recStop.Calls) | Where-Object { Test-AsksCommandLine $_ }).Count
+      $filtered = @($recLeft.Calls | Where-Object { $_.HasFilter }).Count
+      New-Verdict ($a.Ok -and $b.Ok -and $asks -eq 0 -and $filtered -eq 0) "Get-CaseLeftovers: $($a.Why) Stop-RunProcesses: $($b.Why) Calls that ask a command line, an image path, every property or no list: $asks. Filtered calls by Get-CaseLeftovers: $filtered."
+    }
+    Invoke-ScopeCase 'L10' @('g03-snapshot-empty') 'With the snapshot failing, Get-CaseLeftovers and Stop-RunProcesses raise its error and return nothing, and a holder possibly left behind still runs' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $leftRaised = $recFailLeft.Error -ceq $script:injectedFailure
+      $stopRaised = $recFailStop.Error -ceq $script:injectedFailure
+      New-Verdict ($leftRaised -and $stopRaised -and $recFailLeft.Output.Count -eq 0 -and $recFailStop.Output.Count -eq 0 -and $l10Survived) "Get-CaseLeftovers raised the injected failure: $leftRaised, and returned $($recFailLeft.Output.Count) objects. Stop-RunProcesses raised it: $stopRaised, and returned $($recFailStop.Output.Count). L2b's holder, $($fx.Holder2b.Id), still ran: $l10Survived."
+    }
+    Invoke-ScopeCase 'L11' @('g11-window-ignored') 'An orphan created before the case''s window opened is not reported' {
+      if ($fxOld.Error) { return Get-FixtureVerdict $fxOld }
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $bad = Get-LeftVerdict $recLeft $left
+      if ($bad) { return $bad }
+      $named = Test-GroupsName $left.PossiblyLeftBehind $fxOld.Ping
+      $reports = Get-ReportCount $fxOld.Ping
+      New-Verdict ($oldAlive -and -not $named -and $reports -eq 0) "The orphan, $($fxOld.Ping.Id), ran at the read: $oldAlive. It was returned as possibly left behind: $named. Warning lines for it: $reports."
+    }
+    Invoke-ScopeCase 'L12' @('g04-dead-root-from-min', 'g12-parent-reused-alive') 'A holder whose parent''s PID a newer process has is possibly left behind, and a process older than a dead pinned root that names it as its parent is not the case''s own' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      $bad = Get-LeftVerdict $recInject $leftInject
+      if ($bad) { return $bad }
+      $snaps = @($recInject.Calls | Where-Object { -not $_.HasFilter }).Count
+      $holderLeft = Test-HoldsProcess $leftInject.PossiblyLeftBehind $fx.Holder2b
+      $olderOwn = Test-HoldsProcess $leftInject.Own $fx.Ping2b
+      New-Verdict ($snaps -ge 1 -and $holderLeft -and -not $olderOwn) "Snapshot reads rewritten: $snaps. L2b's holder, $($fx.Holder2b.Id), named a child of the newer $($fx.Ping3.Id), returned as possibly left behind: $holderLeft. L2b's ping, $($fx.Ping2b.Id), named a child of the dead root $($fx.Stub3.Id), returned as the case's own: $olderOwn."
+    }
+    Stop-Tracked
+    $script:plantedLeftovers = @()
+
+    # L07: a claim whose PID names a decoy started after the claim file was created. The case creates the claim
+    # in create-new mode, starts the decoy, then writes "launcher <the decoy's PID>" into it.
+    $null = New-CaseHome
+    $fx7 = New-FixtureOrError {
+      $token = Write-ScopeRequest
+      $claim = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR "board-holder-launch.$token.claim")
+      Start-Sleep -Milliseconds 20
+      $fs = [IO.FileStream]::new($claim, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+      try {
+        Start-Sleep -Milliseconds 20
+        $f = New-DecoyFixture
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes("launcher $($f.Decoy.Id)`n")
+        $fs.Write($bytes, 0, $bytes.Length)
+      } finally { $fs.Dispose() }
+      Wait-ClaimKept $token
+      $f
+    }
+    $roots7 = -1
+    $stop7 = $null
+    if (-not $fx7.Error) {
+      $roots7 = Get-HeldRootCount $fx7.Decoy
+      $stop7 = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'L07' @('g07-claim-no-bound') 'A claim whose PID names a process created after the claim file is no root, and that process is not ended' {
+      if ($fx7.Error) { return Get-FixtureVerdict $fx7 }
+      New-Verdict ($roots7 -eq 0 -and $null -eq $stop7 -and (Test-Survived $fx7.Decoy) -and (Test-Survived $fx7.DecoyPing)) "Roots of the run that name the decoy, $($fx7.Decoy.Id): $roots7. The call's error: $(if ($null -eq $stop7) { 'none' } else { Format-Text $stop7 }). The decoy was ended: $($fx7.Decoy.HasExited). Its ping was ended: $($fx7.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # L13, the control: a root that runs, pinned as the run reads its record, and its child are the case's own
+    # and ended; the decoy beside them, which no root names, is not.
+    $null = New-CaseHome
+    $fx13 = New-FixtureOrError {
+      $f = New-DecoyFixture
+      $stub = Start-ScopeStub ('scope-l13-' + (New-Tag))
+      $ping = Wait-ScopeKid $stub 'ping'
+      Write-Record $stub.Id (Format-Utc $stub.StartTime) (Get-TestId 'f') (Get-TestAlias 'f')
+      if ((Get-HeldRootCount $stub) -lt 1) { throw 'Get-RunRoots does not hold the root that the record names.' }
+      $f | Add-Member -NotePropertyName Stub -NotePropertyValue $stub -Force
+      $f | Add-Member -NotePropertyName StubPing -NotePropertyValue $ping -Force
+      $f
+    }
+    $left13 = $null
+    $stop13 = $null
+    if (-not $fx13.Error) {
+      $left13 = try { Get-CaseLeftovers } catch { $null }
+      $stop13 = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
+      $null = Test-Ended $fx13.Stub
+      Wait-Settled
+    }
+    Invoke-ScopeCase 'L13' 'control' 'A root that runs and its child are the case''s own and ended, and a decoy that no root names is not' {
+      if ($fx13.Error) { return Get-FixtureVerdict $fx13 }
+      $own = $null -ne $left13 -and (Test-HoldsProcess $left13.Own $fx13.Stub) -and (Test-HoldsProcess $left13.Own $fx13.StubPing)
+      $ended = (Test-Ended $fx13.Stub) -and (Test-Ended $fx13.StubPing)
+      New-Verdict ($own -and $null -eq $stop13 -and $ended -and (Test-Survived $fx13.Decoy) -and (Test-Survived $fx13.DecoyPing)) "The root and its child returned as the case's own: $own. The call's error: $(if ($null -eq $stop13) { 'none' } else { Format-Text $stop13 }). Both ended: $ended. The decoy was ended: $($fx13.Decoy.HasExited). Its ping was ended: $($fx13.DecoyPing.HasExited)."
+    }
+    Stop-Tracked
+
+    # L09, static: the text of the check, the pins and the dead-root walk, read by the PowerShell parser.
+    $fx9 = New-FixtureOrError {
+      $tokens = $null
+      $errors = $null
+      $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'keeper-common.ps1'), [ref]$tokens, [ref]$errors)
+      $findFunction = { param($n) $ast.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq $n }, $true) }
+      $pieces = [ordered]@{}
+      foreach ($n in 'Get-CaseLeftovers', 'Register-OwnRoot', 'Register-ClaimRoot') { $f = & $findFunction $n; $pieces[$n] = if ($null -ne $f) { $f.Extent.Text } else { $null } }
+      $walk = $null
+      $ownTree = & $findFunction 'Get-OwnTree'
+      if ($null -ne $ownTree) {
+        foreach ($if in @($ownTree.FindAll({ param($a) $a -is [System.Management.Automation.Language.IfStatementAst] }, $true))) {
+          foreach ($clause in $if.Clauses) { if ($clause.Item1.Extent.Text -cmatch '\A\$r\.Pinned\z') { $walk = $clause.Item1.Extent.Text + ' ' + $clause.Item2.Extent.Text } }
+        }
+      }
+      $pieces['the dead-root walk'] = $walk
+      $cs = $ast.Find({ param($a) $a -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $a.Value.Contains('public sealed class ProcessPin') }, $true)
+      $csText = if ($null -ne $cs) { $cs.Value } else { '' }
+      $i = $csText.IndexOf('public sealed class FileCapture', [StringComparison]::Ordinal)
+      $j = $csText.IndexOf('public static class ProcessIdentity', [StringComparison]::Ordinal)
+      $k = $csText.IndexOf('public sealed class ProcessPin', [StringComparison]::Ordinal)
+      $pieces['FileCapture'] = if ($i -ge 0 -and $j -gt $i) { $csText.Substring($i, $j - $i) } else { $null }
+      $pieces['ProcessPin'] = if ($k -ge 0) { $csText.Substring($k) } else { $null }
+      # The instrument is shown to find each name before its silence is believed: every pattern MUST match its probe.
+      $known = @('Get-OwnCommandLine', 'Get-OwnTree' | ForEach-Object { $g = & $findFunction $_; if ($null -ne $g) { $g.Extent.Text } }) -join "`n"
+      $probe = $known + "`n" + 'Get-Process -Id 1; [Diagnostics.Process]::GetProcesses(); ExecutablePath'
+      [pscustomobject]@{ ParseErrors = @($errors).Count; Pieces = $pieces; Probe = $probe }
+    }
+    Invoke-ScopeCase 'L09' @('g01-leftover-cmdline', 'g08-check-uses-get-process') 'The text of Get-CaseLeftovers, the pins and the dead-root walk names no command line, image path or other process read, and calls Get-CimInstance nowhere' {
+      if ($fx9.Error) { return Get-FixtureVerdict $fx9 }
+      $patterns = [ordered]@{ 'CommandLine' = 'CommandLine'; 'ExecutablePath' = 'ExecutablePath'; 'Get-Process' = 'Get-Process(?![A-Za-z])'; 'GetProcesses' = 'GetProcesses'; 'Get-OwnCommandLine' = 'Get-OwnCommandLine'; '-SparingHolders' = '-SparingHolders'; 'Get-CimInstance' = 'Get-CimInstance' }
+      $blind = @($patterns.Keys | Where-Object { $fx9.Probe -notmatch $patterns[$_] })
+      $missing = @($fx9.Pieces.Keys | Where-Object { [string]::IsNullOrEmpty($fx9.Pieces[$_]) })
+      $hits = @(foreach ($piece in $fx9.Pieces.Keys) { foreach ($name in $patterns.Keys) { if ($fx9.Pieces[$piece] -match $patterns[$name]) { "$piece names $name" } } })
+      New-Verdict ($fx9.ParseErrors -eq 0 -and $blind.Count -eq 0 -and $missing.Count -eq 0 -and $hits.Count -eq 0) "Parse errors: $($fx9.ParseErrors). Patterns that missed their probe: $(Format-Pids $blind). Pieces not found: $(Format-Pids $missing). Found: $(Format-Pids $hits)."
+    }
+  }
 } finally {
   Stop-Tracked
+  # The processes the L cases planted, each by its PID and the creation time read through the case's own Process
+  # object, which still holds its handle: H02 reads each not alive at the end of the run.
+  if ($null -ne $script:lFirst) {
+    $script:lPlanted = @(for ($t = $script:lFirst; $t -lt $script:tracked.Count; $t++) {
+        $p = $script:tracked[$t]
+        try { New-OwnRoot -Id $p.Id -StartTime $p.StartTime.ToUniversalTime() } catch { }
+      })
+  }
   Restore-CaseEnvironment
   $leftBehind = @($script:tracked | Where-Object { -not $_.HasExited }).Count
   if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1018,4 +1463,16 @@ try {
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'conformance.md#the-harness: H01 The run leaves no process it started behind [harness]' -Status PASS }
 else { Write-ConformanceResult -Name 'conformance.md#the-harness: H01 The run leaves no process it started behind [harness]' -Status FAIL -Reason "$leftBehind process(es) this run started were still running after the cleanup." }
+# H02 (#0309, the architect's condition 1): every process the L cases planted, each WMI stand-in launcher among
+# them, was ended by the case through its own Process object in its cleanup, and reads not alive at the end of the
+# run by its PID and the creation time the case read (Test-Alive).
+if ($null -ne $script:lPlanted) {
+  $h02 = 'conformance.md#the-harness: H02 Every process the L cases planted, each WMI stand-in launcher among them, reads not alive at the end of the run [harness]'
+  $standIns = @($script:wmiStandIns)
+  $planted = @($script:lPlanted)
+  $aliveStandIns = @($standIns | Where-Object { Test-Alive $_ }).Count
+  $alivePlanted = @($planted | Where-Object { Test-Alive $_ }).Count
+  if ($standIns.Count -ge 3 -and $planted.Count -ge $standIns.Count -and $aliveStandIns -eq 0 -and $alivePlanted -eq 0) { Write-ConformanceResult -Name $h02 -Status PASS }
+  else { Write-ConformanceResult -Name $h02 -Status FAIL -Reason "WMI stand-in launchers recorded: $($standIns.Count), still running: $aliveStandIns. Planted processes recorded: $($planted.Count), still running: $alivePlanted." }
+}
 Exit-ConformanceRun
