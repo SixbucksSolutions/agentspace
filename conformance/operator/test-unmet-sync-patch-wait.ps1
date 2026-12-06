@@ -691,8 +691,9 @@ function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
   @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
   # The resync after the bootstrap (D132): the start and wait, then sync again, whose wait finds the stand-in's last
-  # answer at once, one round.
-  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $round + @('ssh:sync', 'scp', 'ssh:push')
+  # answer at once, one round. Its install is followed by the one scp that reads back the install's warnings
+  # (D138 S1, ruled a third time for #0350), before the wait's calls.
+  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $round + @('ssh:sync', 'scp', 'ssh:push')
 }
 $pv = 'operator.md#provision'
 $provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
