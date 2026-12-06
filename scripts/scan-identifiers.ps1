@@ -14,12 +14,22 @@
 # and the number of distinct hits, never a value, so its output MAY be pasted anywhere. Every hit MUST
 # then be looked at, and each SHOULD be a planted or documentation value the PR names. AWS's example
 # instance IDs and an all-zero ID are not counted.
+#
+# The computer name comes from $env:COMPUTERNAME, else [Environment]::MachineName, and the user name from
+# $env:USERNAME, else [Environment]::UserName, which hold on Linux and Windows alike (D141 A8, #0365). A name
+# still empty after both fails the scan with exit 2 and a one-line message naming which name, never its value,
+# before any git or gh call, since an empty name makes a pattern that matches every line.
 param(
   [Parameter(Mandatory)][string]$Head,
   [string]$Base = 'main',
   [int]$Pr
 )
 $ErrorActionPreference = 'Stop'
+
+$computerName = if ($env:COMPUTERNAME) { $env:COMPUTERNAME } else { [Environment]::MachineName }
+$userName = if ($env:USERNAME) { $env:USERNAME } else { [Environment]::UserName }
+if ([string]::IsNullOrWhiteSpace($computerName)) { 'The computer name is empty, so the scan cannot tell a leak from noise.'; exit 2 }
+if ([string]::IsNullOrWhiteSpace($userName)) { 'The user name is empty, so the scan cannot tell a leak from noise.'; exit 2 }
 
 $patterns = [ordered]@{
   'instance id'   = 'i-[0-9a-f]{8,17}\b'
@@ -35,8 +45,8 @@ $patterns = [ordered]@{
   'key text'      = '-----BEGIN [A-Z ]*PRIVATE KEY-----|ssh-(ed25519|rsa) AAAA[0-9A-Za-z+/]{20,}'
   'uuid'          = '\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b'
   'lease alias'   = '\bagentspace-[a-z0-9-]+-[0-9a-f]{8}\b'
-  'computer name' = '(?i)\b' + [regex]::Escape($env:COMPUTERNAME) + '\b'
-  'user name'     = '(?i)\b' + [regex]::Escape($env:USERNAME) + '\b'
+  'computer name' = '(?i)\b' + [regex]::Escape($computerName) + '\b'
+  'user name'     = '(?i)\b' + [regex]::Escape($userName) + '\b'
 }
 $planted = @{
   'instance id' = 'i-0abc1234def567890'; '12 digits' = 'acct 123456789012 here'; 'private ip' = '10.1.2.3'
@@ -44,7 +54,7 @@ $planted = @{
   'sg' = 'sg-0abc1234'; 'arn' = 'arn:aws:iam::x'; 'token assign' = 'token = "abcdefghijklmnopqrstu"'
   'key text' = '-----BEGIN OPENSSH PRIVATE KEY-----'; 'uuid' = '3a9c5e21-6b7d-4c8e-9f01-2d3e4f5a6b7c'
   'lease alias' = 'agentspace-swimcoach-3a9c5e21'
-  'computer name' = "x $env:COMPUTERNAME x"; 'user name' = "x $env:USERNAME x"
+  'computer name' = "x $computerName x"; 'user name' = "x $userName x"
 }
 foreach ($k in $patterns.Keys) {
   if ($planted[$k] -notmatch $patterns[$k]) { throw "Pattern '$k' misses its planted value." }
