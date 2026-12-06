@@ -7025,6 +7025,26 @@ load-bearing.
   takes S03 (#0377). Readers `agentspace-v1.3-t03`, `-t03b`, `-t03c`, each with its own watchdog. The
   plan lease stays one `m` lease for the turn: three dev leads and a peak of four subagents fit `m`.
 
+### D143. v1.3's found cards: three into v1.5, eight into v1.4
+
+**Decided, Terry, 2026-12-06, by 6:42pm Eastern: "approved"**, his yes to the architect's
+recommendation over a new hardening epic. RFC 2119 keywords; the capitals are load-bearing.
+
+- **The cards:** the eleven v1.3's turns found and left in Backlog (AGENTS.md, The board: a card
+  found during a turn is folded into the release epic it fits when that turn closes). Only three
+  fit an existing epic.
+- **Into v1.5 (#0334):** #0381, #0384 and #0385, the sampler's own box tests that fail under load or
+  on a second run in one extraction. v1.5 is the sampler's release, and its measurements MUST stand
+  on tests that hold.
+- **Into v1.4 (#0333):** #0378, #0379, #0380, #0382, #0383, #0386, #0387 and #0388, v1.3's test and
+  conformance hygiene: flakes, a fallback's long form, leftover homes, a panic on a closed pipe,
+  warning noise and a leaning test. They are low risk like v1.4's four, and v1.4 is next, so the
+  flakes that slow every turn are fixed soonest. v1.4's title gains "and v1.3's test hygiene".
+- **Why not a new epic:** the releases are named v1.2 to v1.9, each blocking the next (D136); a new
+  epic would renumber them or add a v1.10 and redo the chain.
+- **Done:** each card's text is folded into its epic's description, each card carries a comment
+  saying where, and each is archived, as D136 did.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
