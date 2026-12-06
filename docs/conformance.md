@@ -3780,11 +3780,13 @@ architect's rulings R12, R13, R14, R17 and R18.
   recorded nor seen by the watcher, and an orphan of a dead record root are found by no root, so
   the left-behind check cannot see them; a read of a command line by `Get-Process`, .NET or
   P/Invoke is outside the `Get-CimInstance` stand-in, and is held off by the reviewer's static check
-  of the helpers' text instead. **E1.3-T01-S02 (#0309) closed the first three, as far as the
-  snapshot's three properties reach**: a launcher that hangs after its claim, a holder below a
-  claimed launcher, and an orphan of a dead root registered while it ran are the case's own and
-  ended, and an orphan no root ties to the case is reported as possibly left behind. What it leaves
-  open is its section's "Known gaps"
+  of the helpers' text instead. **E1.3-T01-S02 (#0309) closed part of the first three, as far as
+  the snapshot's three properties reach**: a launcher that hangs after its claim and a holder below a
+  claimed launcher are the case's own and ended when the case's watcher pinned the claim while the
+  launcher still ran; an orphan of a dead root registered while it ran is the case's own and ended;
+  and an orphan no root ties to the case is reported as possibly left behind, never ended. A holder
+  neither recorded nor seen by the watcher, and a launcher whose claim was not pinned, are still
+  found by no root. What it leaves open is its section's "Known gaps"
   ([below](#e13-t01-s02-what-a-case-may-have-left-0309)); L09 now makes part of the static check a
   case.
 - **Known gaps of R18** (item 5):
@@ -3890,8 +3892,9 @@ request's body).
   L2b, a holder with no claim; and L3b, the orphan of a stub whose record was written after it was killed.
   L01 to L04 show the first three found and ended, L05 and L06 the last two returned, reported once and
   left running, L07 a claim that names a process created after the claim file refused as a root, L08 and
-  L09 the check's reads (through the `Get-CimInstance` stand-in, and from the parsed text of the check, the
-  pins and the dead-root walk, each pattern first shown to find its probe), L10 a failed snapshot, L11 an
+  L09 the check's reads (through the `Get-CimInstance` stand-in, and from the parsed text of the check,
+  `Write-CaseLeftovers`, `Stop-RunProcesses`, the pins and the dead-root walk, each pattern first shown to
+  find its probe), L10 a failed snapshot, L11 an
   orphan created before the window not reported, L12 a reused parent PID and a process older than a dead
   pinned root, and L13, a control, a root that runs ended and a decoy beside it not.
 - **Every process a case plants is ended by the case, in its cleanup, through its own Process object,
@@ -3900,9 +3903,25 @@ request's body).
   read, through `Test-Alive`.
 - **The plants `g01` to `g12` are in the file's plant table**, each one edit to `keeper-common.ps1`, run
   with `-Case 'L*'`. **No plant, and no code path, MAY end a process that the case did not plant or that
-  no root ties to it** (the architect's condition 2): `g02-possibly-ended` ends a possibly left behind
-  process only when its PID and creation time are in the case's own planted list, `$script:plantedLeftovers`,
-  which only the L cases set, and ends that process alone.
+  no root ties to it** (the architect's condition 2). A plant MAY change what `Get-CaseLeftovers`, which
+  ends nothing, reports; it MUST NOT make `Stop-OwnTree` or `Stop-RunProcesses` end anything more. Checked
+  plant by plant, as the file's plant table records:
+  - `g01`, `g03`, `g08`, `g11` and `g12` change only `Get-CaseLeftovers`'s own snapshot or its class (b)
+    test.
+  - `g04-dead-root-from-min` and `g09-unpinned-dead-root-walked` change `Get-OwnTree`'s walk only when its
+    caller is `Get-CaseLeftovers`; a stop path walks as the head does.
+  - `g05`, `g06` and `g10` only take roots or pins away, so a stop path ends less.
+  - `g02-possibly-ended` ends a possibly left behind process only when its PID and creation time are in the
+    case's own planted list, `$script:plantedLeftovers`, which only the L cases set, and ends that process
+    alone; `g07-claim-no-bound` ignores a claim's bound only for a process the case planted and still holds
+    running (`$script:tracked`).
+- **A dead pinned root's walk starts from the pin's own creation time**, to the tick, when a held pin
+  makes it pinned (`Get-RootIdentity`'s `WalkFrom`), not from a record's time cut to the millisecond.
+- **`Read-HostRecord`, in `keeper-hosts-common.ps1`, registers its record's root as `Read-Record` does**,
+  so another host's holder is tied to the case, and pinned, while it runs.
+- **The file prints three `Possibly left behind:` warning lines in every run, by design**: L2b's holder
+  (L05 asserts it), L3b's ping (L06 asserts it), and the console host of L3b's killed stub, orphaned with
+  it, which no case asserts.
 - **Known gaps** (Q4, Q6), each needing more than the three properties:
   - **A launcher born through WMI that hangs before its claim is found by nothing**: its parent, a WMI
     host, runs, so it is a process of no case. Closing it needs the launcher to say who it is before its
@@ -3911,11 +3930,19 @@ request's body).
   - **A grandchild whose parent died unpinned is reported, never ended**: the dead parent is not in the
     snapshot and its PID is not known, so the chain to a root is broken. Closing it needs a sampler of the
     tree during the case, a second process read outside the `Get-CimInstance` stand-in.
+  - **A claim is a root only when the case's watcher sees its launcher still running at its next look**,
+    which comes every 100 ms and never sooner (R12, item 4). A launcher that exits before that look leaves
+    its holder tied to the case only by its launch result or its record. In the keeper lane's run 762,
+    `test-keeper.ps1`'s watcher pinned 27 of the 54 claims it kept.
+  - **Concurrent activity on the laptop shows up as class (b) warnings**, which fail nothing: another lane,
+    another session or anything of Terry's that starts a process whose parent ends inside a case's window.
+    A busy run printed 149 such lines, against 14 in a quiet one.
 
 | File | What changed | Card |
 |---|---|---|
 | `conformance/keeper/keeper-common.ps1` | `AgentspaceTest.ProcessPin`; the case's watcher records each kept file's creation time and pins claims; `Register-OwnRoot` pins a root; `Get-RootIdentity` counts a held pin as pinned, so a pinned dead root is walked; `Register-ClaimRoot`; the window in `New-CaseHome`; `Get-CaseLeftovers` and `Write-CaseLeftovers`; `Stop-RunProcesses` runs and reports them | #0309 |
 | `conformance/keeper/test-keeper-helpers-scope.ps1` | The WMI stand-in launcher, L01 to L13, H02 and the plants `g01` to `g12` (63 results in all) | #0309 |
+| `conformance/keeper/keeper-hosts-common.ps1` | `Read-HostRecord` registers its record's root (`Register-RecordRoot`) | #0309 |
 
 ### v1.0-T04-S01's cases and plants
 

@@ -178,20 +178,27 @@
 #                          cases set), and that process alone (the architect's condition 2). L05, L06.
 #   g03-snapshot-empty     Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap = try {
 #                          @(Get-ProcessSnapshot) } catch { @() }". L10.
-#   g04-dead-root-from-min Get-OwnTree's dead-root walk: "Created = $r.StartTime" -> "Created =
-#                          [DateTime]::MinValue". L12.
+#   g04-dead-root-from-min Get-OwnTree's dead-root walk: "Created = $r.WalkFrom" -> "Created = $(if ($Caller -ceq
+#                          'Get-CaseLeftovers') { [DateTime]::MinValue } else { $r.WalkFrom })": for the
+#                          classifier alone, which ends nothing, a dead pinned root's walk starts from the earliest
+#                          time. L12.
 #   g05-dead-root-unwalked Get-RootIdentity: "{ $pinned = $true }" -> "{ $pinned = $false }": a held pin no longer
 #                          makes a root pinned. L03, L04.
 #   g06-claim-not-root     Register-CapturedRoots: its claim line, "if ($null -ne $Capture -and [string]$kv.Key
 #                          -cmatch '\Aboard-holder-launch\.([0-9a-f]{32})\.claim\z') { Register-ClaimRoot $Capture
 #                          $Matches[1] }", removed. L01, L02, L03.
-#   g07-claim-no-bound     Register-ClaimRoot: "$beforeClaim = $c -le $tClaim + 10000" -> "$beforeClaim = $true".
-#                          L07.
+#   g07-claim-no-bound     Register-ClaimRoot: "$beforeClaim = $c -le $tClaim + 10000" -> "$beforeClaim = $c -le
+#                          $tClaim + 10000 -or @($script:tracked | Where-Object { $null -ne $_ -and -not $_.HasExited
+#                          -and $_.Id -eq $pin.Id }).Count -gt 0": the claim's bound is ignored, but only for a
+#                          pinned process the case planted and still holds running ($script:tracked), so the root it
+#                          makes, and its tree that Stop-RunProcesses ends, are the case's own. L07.
 #   g08-check-uses-get-process  Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap =
 #                          @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId =
 #                          $(if ($_.Parent) { $_.Parent.Id } else { 0 }); CreationDate = $(try { $_.StartTime } catch
 #                          { $null }) } })". L09.
-#   g09-unpinned-dead-root-walked  Get-OwnTree: "} elseif ($r.Pinned) {" -> "} else {". L06.
+#   g09-unpinned-dead-root-walked  Get-OwnTree: "} elseif ($r.Pinned) {" -> "} elseif ($r.Pinned -or $Caller -ceq
+#                          'Get-CaseLeftovers') {": for the classifier alone, which ends nothing, a dead root that
+#                          was never pinned is walked. L06; L09 fails too, untagged, as it no longer finds the walk.
 #   g10-no-pin-on-register Register-OwnRoot: "$pin = [AgentspaceTest.ProcessPin]::Open($r.Id)" -> "$pin = $null".
 #                          L04.
 #   g11-window-ignored     Get-CaseLeftovers: "$inWindow = $null -ne $from -and $born -ge $from.AddMilliseconds(-1)"
@@ -199,8 +206,17 @@
 #   g12-parent-reused-alive  Get-CaseLeftovers: "$parentGone = $null -eq $parent -or
 #                          $parent.CreationDate.ToUniversalTime() -gt $born" -> "$parentGone = $null -eq $parent".
 #                          L12.
-#   Every g plant is run with -Case 'L*'. No plant, and no code path, ends a process that the case did not plant
-#   or that no root ties to it; the only other end of a process here is the case's own cleanup (Stop-Tracked).
+#   Every g plant is run with -Case 'L*'. A g plant MAY change what the classifier, Get-CaseLeftovers, reports, and
+#   MUST NOT make a stop path (Stop-OwnTree, Stop-RunProcesses) end a process that the case did not plant or that
+#   no root ties to it (the architect's condition 2). Each, checked against that rule:
+#   - g01, g03, g08, g11 and g12 change only Get-CaseLeftovers's own snapshot or its class (b) test, and it ends
+#     nothing.
+#   - g04 and g09 change Get-OwnTree's walk for the caller Get-CaseLeftovers alone; for Stop-OwnTree,
+#     Get-RunProcesses and every other caller the walk is the head's.
+#   - g05, g06 and g10 only take roots or pins away, so a stop path ends less, never more.
+#   - g02 ends only a process in $script:plantedLeftovers, by its PID and creation time, and g07 makes a root only
+#     of a process the case planted and still holds running ($script:tracked).
+#   The only other end of a process here is the case's own cleanup (Stop-Tracked).
 # The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
 # test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
 # C01 is a control: no plant in the table reaches it (a16 spares nothing, so the root is still ended). L13 is a
@@ -216,7 +232,10 @@
 # listed or hashed, and nothing prints a command line or a path.
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, then one summary line; exit 0 when every check
-# passed, 1 when any failed.
+# passed, 1 when any failed. Each run also prints three "Possibly left behind:" warning lines by design, from
+# the L cases' plants: L2b's holder (asserted by L05), L3b's ping (asserted by L06), and the console host of
+# L3b's killed stub, which is orphaned with it and asserted by no case. More than three on a busy laptop are
+# other activity's, created in a case's window, and fail nothing.
 # Run:  pwsh -NoProfile -File conformance\keeper\test-keeper-helpers-scope.ps1 [-Case <wildcard on a case's ID>]
 param([string]$Case = '*')
 $ErrorActionPreference = 'Stop'
@@ -1409,14 +1428,15 @@ try {
     }
     Stop-Tracked
 
-    # L09, static: the text of the check, the pins and the dead-root walk, read by the PowerShell parser.
+    # L09, static: the text of the check, its report, Stop-RunProcesses, the pins and the dead-root walk, read by
+    # the PowerShell parser.
     $fx9 = New-FixtureOrError {
       $tokens = $null
       $errors = $null
       $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'keeper-common.ps1'), [ref]$tokens, [ref]$errors)
       $findFunction = { param($n) $ast.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq $n }, $true) }
       $pieces = [ordered]@{}
-      foreach ($n in 'Get-CaseLeftovers', 'Register-OwnRoot', 'Register-ClaimRoot') { $f = & $findFunction $n; $pieces[$n] = if ($null -ne $f) { $f.Extent.Text } else { $null } }
+      foreach ($n in 'Get-CaseLeftovers', 'Write-CaseLeftovers', 'Stop-RunProcesses', 'Register-OwnRoot', 'Register-ClaimRoot') { $f = & $findFunction $n; $pieces[$n] = if ($null -ne $f) { $f.Extent.Text } else { $null } }
       $walk = $null
       $ownTree = & $findFunction 'Get-OwnTree'
       if ($null -ne $ownTree) {
@@ -1437,7 +1457,7 @@ try {
       $probe = $known + "`n" + 'Get-Process -Id 1; [Diagnostics.Process]::GetProcesses(); ExecutablePath'
       [pscustomobject]@{ ParseErrors = @($errors).Count; Pieces = $pieces; Probe = $probe }
     }
-    Invoke-ScopeCase 'L09' @('g01-leftover-cmdline', 'g08-check-uses-get-process') 'The text of Get-CaseLeftovers, the pins and the dead-root walk names no command line, image path or other process read, and calls Get-CimInstance nowhere' {
+    Invoke-ScopeCase 'L09' @('g01-leftover-cmdline', 'g08-check-uses-get-process') 'The text of Get-CaseLeftovers, Write-CaseLeftovers, Stop-RunProcesses, the pins and the dead-root walk names no command line, image path or other process read, and calls Get-CimInstance nowhere' {
       if ($fx9.Error) { return Get-FixtureVerdict $fx9 }
       $patterns = [ordered]@{ 'CommandLine' = 'CommandLine'; 'ExecutablePath' = 'ExecutablePath'; 'Get-Process' = 'Get-Process(?![A-Za-z])'; 'GetProcesses' = 'GetProcesses'; 'Get-OwnCommandLine' = 'Get-OwnCommandLine'; '-SparingHolders' = '-SparingHolders'; 'Get-CimInstance' = 'Get-CimInstance' }
       $blind = @($patterns.Keys | Where-Object { $fx9.Probe -notmatch $patterns[$_] })

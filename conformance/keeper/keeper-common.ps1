@@ -585,13 +585,16 @@ function New-OwnRoot([Parameter(Mandatory)][int]$Id, [Parameter(Mandatory)][date
 
 # A root's PID, its creation time in UTC, and whether the case holds a handle that pins its PID: a Process
 # object, or a root that carries a held AgentspaceTest.ProcessPin for its PID (Register-OwnRoot,
-# Register-ClaimRoot; #0309, pin note P7 and P8). Throws for a PID alone (a number, or a string of digits),
-# and for anything else that is not a root; the message starts with the caller's name.
+# Register-ClaimRoot; #0309, pin note P7 and P8). WalkFrom is the creation time a dead pinned root's walk
+# starts from (Get-OwnTree): the pin's own, to the tick, when a held pin makes the root pinned, since a
+# record's time is cut to the millisecond; the root's creation time otherwise. Throws for a PID alone (a
+# number, or a string of digits), and for anything else that is not a root; the message starts with the
+# caller's name.
 function Get-RootIdentity($Root, [string]$Caller) {
   if ($null -eq $Root) { throw "$Caller refuses a root that is null." }
   if ($Root -is [Diagnostics.Process]) {
     try { $start = $Root.StartTime.ToUniversalTime() } catch { throw "$Caller cannot read the start time of a Process object it was given." }
-    return [pscustomobject]@{ Id = [int]$Root.Id; StartTime = $start; Pinned = $true }
+    return [pscustomobject]@{ Id = [int]$Root.Id; StartTime = $start; Pinned = $true; WalkFrom = $start }
   }
   $code = [int][Type]::GetTypeCode($Root.GetType())
   if (($code -ge 5 -and $code -le 15) -or ($Root -is [string] -and $Root -match '\A\s*[+-]?\d+\s*\z')) {
@@ -608,7 +611,9 @@ function Get-RootIdentity($Root, [string]$Caller) {
   $pinned = $null -ne $held -and $held.Value -is [Diagnostics.Process] -and $held.Value.Id -eq [int]$id.Value
   $pin = $Root.psobject.Properties['Pin']
   if (-not $pinned -and $null -ne $pin -and $pin.Value -is [AgentspaceTest.ProcessPin] -and $pin.Value.IsHeld -and $pin.Value.Id -eq [int]$id.Value) { $pinned = $true }
-  [pscustomobject]@{ Id = [int]$id.Value; StartTime = $t.ToUniversalTime(); Pinned = $pinned }
+  $walkFrom = $t.ToUniversalTime()
+  if ($pinned -and $null -ne $pin -and $pin.Value -is [AgentspaceTest.ProcessPin] -and $pin.Value.Id -eq [int]$id.Value) { $walkFrom = [DateTime]::new($pin.Value.CreationUtcTicks, [DateTimeKind]::Utc) }
+  [pscustomobject]@{ Id = [int]$id.Value; StartTime = $t.ToUniversalTime(); Pinned = $pinned; WalkFrom = $walkFrom }
 }
 
 # The one read of every process: its PID, its parent's PID and its creation time, and nothing else. A
@@ -681,7 +686,8 @@ function Get-OwnCommandLine($Entry) {
 # holds its PID with a creation time within 1 ms of the root's; one whose time differs is not walked, and
 # nothing below it is in the tree. A pinned root that has exited, a Process root or one that carries a held
 # pin (Get-RootIdentity), is walked from its pinned PID: a process whose parent's PID is that PID and that
-# was created no earlier than it can only be its child. A dead root that is not pinned is never walked
+# was created no earlier than it (its WalkFrom, the pin's own creation time when it has one) can only be its
+# child. A dead root that is not pinned is never walked
 # (#0309, pin note P7, item 3): its PID may have been reused by a process that also ended.
 # Below a root, a process is in the tree when its parent is, and it was created no earlier than that
 # parent. -SparingHolders leaves out every holder below a root, and what is below it.
@@ -706,7 +712,7 @@ function Get-OwnTree([object[]]$Roots, [object[]]$Snapshot, [string]$Caller, [sw
       if ([Math]::Abs(($created - $r.StartTime).TotalMilliseconds) -ge 1) { continue }
       if ($seen.Add($r.Id)) { $tree.Add($live); $walk.Add([pscustomobject]@{ Id = $r.Id; Created = $created }) }
     } elseif ($r.Pinned) {
-      $walk.Add([pscustomobject]@{ Id = $r.Id; Created = $r.StartTime })
+      $walk.Add([pscustomobject]@{ Id = $r.Id; Created = $r.WalkFrom })
     }
   }
   for ($i = 0; $i -lt $walk.Count; $i++) {
@@ -934,14 +940,14 @@ function Register-CapturedRoots($Pairs, $Capture = $null) {
 # 1 ms: the launcher was running when it created its claim, so a process at its PID created no later than
 # the claim is the launcher, and one created before the request is not, since the pass writes the request
 # before the launcher is created (keeper.md, "Starting a holder"). A claim whose request the watcher did not
-# keep is no root, and a pin outside the bounds is released.
+# keep is no root, and its pin is released, as is a pin outside the bounds.
 function Register-ClaimRoot($Capture, [string]$Token) {
   $claimName = "board-holder-launch.$Token.claim"
   $pin = $Capture.ClaimPin($claimName)
   if ($null -eq $pin -or -not $pin.IsHeld) { return }
   $tClaim = $Capture.CreatedTicks($claimName)
   $tRequest = $Capture.CreatedTicks("board-holder-launch.$Token.json")
-  if ($tClaim -lt 0 -or $tRequest -lt 0) { return }
+  if ($tClaim -lt 0 -or $tRequest -lt 0) { $pin.Release(); return }
   $c = $pin.CreationUtcTicks
   $afterRequest = $c -ge $tRequest - 10000
   $beforeClaim = $c -le $tClaim + 10000
