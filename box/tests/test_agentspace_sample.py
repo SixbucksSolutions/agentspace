@@ -1032,6 +1032,67 @@ class TestStartRefusals(SampleTestBase):
         self.assertFalse(os.path.exists(self.record_path("snorecord")))
 
 
+class TestStartWait(SampleTestBase):
+    """Start waits START_WAIT_S, 15 seconds (D141, A2, #0354), for the detached sampler's start line,
+    then sends it SIGTERM and exits 1 with its message. The wait is the product's own and no seam, so
+    the case waits it out.
+
+    The sampler that never writes a start line is the real one, held where it reads the free-space
+    seam (AGENTSPACE_SAMPLE_TEST_FREE) before it creates its record: the seam names a FIFO with no
+    writer, and the sampler blocks opening it, with its lock held and no start line written. It gets
+    its free space only when the test writes to the FIFO afterwards, and the end line it then writes
+    shows the SIGTERM it was sent. No sampler code or seam is added for it."""
+
+    def sampler_pid(self):
+        """The PID of this test's detached sampler (`_sample`), found by its command line and its HOME."""
+        want = [os.path.abspath(SCRIPT), "_sample"]
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            try:
+                with open("/proc/%s/cmdline" % name, "rb") as f:
+                    argv = f.read().decode(errors="replace").split("\0")
+                with open("/proc/%s/environ" % name, "rb") as f:
+                    environ = f.read().decode(errors="replace").split("\0")
+            except OSError:
+                continue
+            if argv[1:3] == want and "HOME=" + self.home in environ:
+                return int(name)
+        return None
+
+    def test_a_sampler_with_no_start_line_is_sent_sigterm_and_start_exits_1(self):
+        # Plant: S-WAIT-HALF (START_WAIT_S set to 0.5, so start gives up before 15 seconds).
+        # Plant: S-NOTERM (the SIGTERM after the wait removed, so the sampler runs on).
+        stub = self.make_stub()
+        fifo = os.path.join(self.tmp, "free.fifo")
+        os.mkfifo(fifo)
+        self.runs.append("nostart")
+        began = time.monotonic()
+        rc, so, se = self.sample("start", "nostart", "--interval", "1", "--match", stub.match,
+                                 env=dict(self.env, **{SEAM_FREE: fifo}))
+        waited = time.monotonic() - began
+        pid = self.sampler_pid()
+        if pid is not None:
+            self.pids.append(pid)
+        self.assertEqual((rc, so), (1, ""), "start: err=%r" % se)
+        self.assertEqual(
+            se, "The sampler wrote no start line within 15 seconds; it was sent SIGTERM.\n")
+        self.assertGreaterEqual(waited, 15, "Start gave up after %.1f s" % waited)
+        self.assertLess(waited, 30, "Start waited %.1f s" % waited)
+        self.assertIsNotNone(pid, "The sampler was not found running")
+        self.assertFalse(os.path.exists(self.record_path("nostart")))
+        # Give the held sampler its free space: it writes its start line, finds the SIGTERM it was
+        # sent, and ends its run with reason signal.
+        fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            os.write(fd, b"10737418240\n")
+        finally:
+            os.close(fd)
+        end = self.wait_end("nostart", 20)
+        self.assertEqual(end["reason"], "signal")
+        self.wait_gone(pid)
+
+
 class TestWriteFailure(SampleTestBase):
     """A failed write ends the sampler with a last line that says so (pin 2).
 

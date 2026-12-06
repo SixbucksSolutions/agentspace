@@ -7007,6 +7007,9 @@ with a space or text in it. `IDLE_MINUTES` then is 480 and `BUSY_CPU_SECONDS` is
 `IDLE_MINUTES` MUST NOT power the host off at once, and `HORIZON_GRACE_MINUTES` is 15, as follows.
 **An `IDLE_MINUTES` of more than 9 digits MUST be taken as missing too** (#0355), so it is 480, as on
 Windows; bash cannot compare a value past 64 bits, and the check would never power the host off.
+**A `BUSY_CPU_SECONDS` of more than 9 digits MUST be taken as missing too** (#0360, D141 A3), so it
+is 6, as on Windows; bash cannot compare one past 64 bits either, and the check would never count
+CPU work as activity.
 The Windows check does the same ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)).
 
 **A `HORIZON_GRACE_MINUTES` that is not 1 to 6 decimal digits** is replaced by 15, and the check
