@@ -6578,6 +6578,14 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
   - **R5:** **the resident cap.** Once Terry's last input is older than `-ResidentSeconds`
     (hidden, 86400 by default, at least `-IdleSeconds`), the act treats every lease as plain: a
     resident lease is released and `down -All -Quiet` runs, after a warning `W` ahead as today.
+    **Ruled for #0353 (architect, 2026-12-05, on T04's second dev lead's pin note):** a warning
+    records the act it announces (the plain act at the idle deadline, or the whole act at the
+    cap), and lapses when the act due changes; an act runs only after a warning for that same act
+    at least `W` ahead. While a resident lease is live, the transcripts are read over
+    `-ResidentSeconds` plus 1 hour. R4's per-host down runs for every host it chose even when one
+    fails, and the check then fails at `step=down` naming the first failure's exit, so one failed
+    down never leaves the others running. A lease's host is matched by its project and platform
+    against `status -All`'s host names, and the order is the registry's, pinned in the PR.
   - **R6:** every `idle warning` and `idle acted` line gains `resident=<n>`, the live resident
     leases the act leaves (0 past the cap), and names no lease ID or alias.
   - **R7:** the guard (D56) is unchanged, since a resident lease is a live lease and explains its
