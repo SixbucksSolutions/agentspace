@@ -97,6 +97,39 @@ mod tests {
     use super::*;
     use crate::tests::{Scratch, exit_stand_in};
     use agentspace_operator_api::HostPlatform;
+    use std::process::ExitStatus;
+
+    /// Runs the stand-in `go`. On Windows, one plain `status`, as before.
+    #[cfg(not(unix))]
+    fn status_of_stand_in(command: &mut Command) -> ExitStatus {
+        command.status().unwrap()
+    }
+
+    /// Runs the stand-in `go`, retrying while the exec fails with ETXTBSY (raw OS error 26).
+    ///
+    /// The race: `fs::write` holds the stand-in open for writing while it fills it, and a test on
+    /// another thread that forks in that window gives its child a duplicate of that write
+    /// descriptor, which the child keeps until its own exec closes it. While any process holds the
+    /// stand-in open for writing, Linux refuses to exec it with ETXTBSY, so the run here can fail
+    /// for a moment after the write is closed. That is a flake of the test harness, not a finding;
+    /// it passes within a few milliseconds, so the run is retried, at most 50 times, 10 ms apart.
+    #[cfg(unix)]
+    fn status_of_stand_in(command: &mut Command) -> ExitStatus {
+        use std::time::Duration;
+
+        const ETXTBSY: i32 = 26;
+        let mut tries = 0;
+        loop {
+            match command.status() {
+                Ok(status) => return status,
+                Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 49 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("The stand-in runs: {e:?}"),
+            }
+        }
+    }
 
     /// The localswim target of `platform`'s sync row.
     fn target_of(platform: &dyn HostPlatform) -> LocalswimTarget {
@@ -157,10 +190,8 @@ mod tests {
         let out = dir.path().join("out").join("localswim-linux-arm64");
         let mut cmd = Command::new(&go);
         cmd.env("ABC_POSIX_FD_STATE", "x");
-        let status = build_command(cmd, &checkout, &out, &arm64())
-            .stdout(Stdio::null())
-            .status()
-            .unwrap();
+        let status =
+            status_of_stand_in(build_command(cmd, &checkout, &out, &arm64()).stdout(Stdio::null()));
         assert!(status.success());
         let got = std::fs::read_to_string(&record).unwrap();
         let lines: Vec<&str> = got.lines().map(str::trim_end).collect();
@@ -229,10 +260,9 @@ mod tests {
             (arm64(), "goos=linux goarch=arm64 cgo=0"),
         ] {
             let out = dir.path().join(target.file_name);
-            let status = build_command(Command::new(&go), &checkout, &out, &target)
-                .stdout(Stdio::null())
-                .status()
-                .unwrap();
+            let status = status_of_stand_in(
+                build_command(Command::new(&go), &checkout, &out, &target).stdout(Stdio::null()),
+            );
             assert!(status.success());
             let got = std::fs::read_to_string(&record).unwrap();
             assert_eq!(got.trim_end(), want);
