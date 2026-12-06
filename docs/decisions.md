@@ -6960,6 +6960,19 @@ load-bearing.
   - **E1.3-T01-S01 `blocks` E1.3-T01-S02.**
   - **T03's wait on T02 is the turn gate**, not a card's dependency, so no `blocks` carries it.
   - **Each story cites its folded cards**, which stay archived in #0332's description (D136).
+- **L10, two dev leads a turn** (architect, 2026-12-06, at T01's and T02's start, on Terry's "Start
+  T01 and T02"; it amends L6). The worktree guard runs one dev lead's subagents one at a time
+  across its stories (AGENTS.md, Roles and pull requests), so one dev lead would run T02's five
+  stories in about 5 hours against its 4, and T01's four in about 8.5 against its 6. v1.2-T04 met
+  the same thing and added a second dev lead mid-turn. Each turn has two, each with stories that
+  share no files with the other's:
+  - **T01:** `Agentspace Inception v1.3 T01 dev lead (laptop)` takes S01 then S02 (#0366, #0367),
+    and `Agentspace Inception v1.3 T01 dev lead 2 (laptop)` takes S03 and S04 (#0368, #0369).
+  - **T02:** `Agentspace Inception v1.3 T02 dev lead (EC2)` takes S01, S02 and S05 (#0370, #0371,
+    #0374), and `Agentspace Inception v1.3 T02 dev lead 2 (EC2)` takes S03 and S04 (#0372, #0373).
+  - **Each has its own watcher reader** (`agentspace-v1.3-t01`, `-t01b`, `-t02`, `-t02b`) **and
+    its own watchdog.** A turn's milestone and cap are unchanged. Each plan lease is still asked
+    from the turn's plan; two dev leads add one agent to T02's peak, which stays `m`.
 
 ## Keys
 
