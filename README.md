@@ -1010,6 +1010,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ```bat
 cargo xtask dist [--release]
+cargo xtask anchors
 ```
 
 - **`cargo xtask dist` builds the workspace's programs and writes `target\dist\`**, which holds
@@ -1024,6 +1025,18 @@ cargo xtask dist [--release]
 - **The output folder is for checks.** A lease that a CLI in it creates names that folder in its
   alias file, so a clean-up breaks the lease's connections. Real leases SHOULD come from the install
   ([operator.md, The install folder](docs/operator.md#the-install-folder)).
+- **`cargo xtask anchors` checks the fragment links of every tracked `.md` file** (D141 A7). It
+  MUST be run inside a git checkout, since it lists the files with `git ls-files` from the
+  repository that holds the current folder, and it reads them as they are in that checkout. A link
+  is checked when it carries a `#` fragment and points at the same file or at a `.md` file; its
+  fragment MUST name a heading of the target, by GitHub's slug rule (a repeated heading gaining
+  `-1`, `-2`), or an explicit id (`<a id="...">` or `<a name="...">`). A link in a code span or a
+  fenced block is not checked, nor a URL, nor a link with no fragment. Each rule's edge cases are
+  in `crates/xtask/src/anchors.rs`.
+- **It exits 0 with no broken link, 1 with one `<file>:<line>: <link>` line per broken link, and 2
+  when a file cannot be read**, the file named relative to the repository's root, or when git
+  cannot list the files, as outside a checkout. It runs wherever
+  cargo does, the host and the laptop alike.
 
 ### Install it
 
