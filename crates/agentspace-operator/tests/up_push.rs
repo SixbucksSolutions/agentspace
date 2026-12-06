@@ -22,11 +22,11 @@ const NO_ZONE: &str =
 
 /// A rig with a cache, an old running host signed for as every host is (D128), a receipt and a
 /// credential.
-fn pushing_rig() -> Rig {
-    let rig = Rig::signed();
+fn pushing_rig() -> Option<Rig> {
+    let rig = Rig::signed()?;
     rig.write_box_id(ID);
     rig.localswim();
-    rig
+    Some(rig)
 }
 
 /// Makes the stand-in ssh answer as the box does: the hash of what it was sent, then the zone.
@@ -45,7 +45,9 @@ fn ssh_calls(rig: &Rig) -> Vec<Call> {
 
 #[test]
 fn a_due_push_goes_over_the_alias_with_the_content_on_stdin_alone() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some(ZONE));
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
@@ -111,7 +113,9 @@ fn a_due_push_goes_over_the_alias_with_the_content_on_stdin_alone() {
 
 #[test]
 fn the_token_is_nowhere_but_the_pushs_stdin() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some(ZONE));
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
@@ -141,7 +145,9 @@ fn the_token_is_nowhere_but_the_pushs_stdin() {
 
 #[test]
 fn the_alias_is_the_one_given() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some(ZONE));
     let out = rig.run(&["up", "-Host", "swimcoach", "-Alias", "dev-box.2_x"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -152,7 +158,9 @@ fn the_alias_is_the_one_given() {
 
 #[test]
 fn a_matching_stamp_means_nothing_is_sent_and_nothing_is_printed() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     rig.write_stamp_for(ZONE);
     let before = rig.stamp_bytes();
     let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -175,7 +183,9 @@ fn a_push_is_due_when_the_stamp_is_missing_unreadable_or_different() {
             br#"{"version":1,"stamp":"0000000000000000000000000000000000000000000000000000000000000000"}"#.to_vec(),
         )),
         ("another zone", Some({
-            let rig = pushing_rig();
+            let Some(rig) = pushing_rig() else {
+                return;
+            };
             rig.stamp_file("Europe/Paris")
         })),
         ("another instance", Some(
@@ -192,7 +202,9 @@ fn a_push_is_due_when_the_stamp_is_missing_unreadable_or_different() {
         })),
     ];
     for (what, bytes) in cases {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         box_confirms(&rig, Some(ZONE));
         if let Some(b) = bytes {
             std::fs::create_dir_all(rig.stamp_path().parent().unwrap()).unwrap();
@@ -211,7 +223,9 @@ fn a_push_is_due_when_the_stamp_is_missing_unreadable_or_different() {
 
 #[test]
 fn a_stamp_for_another_token_makes_a_push_due() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some(ZONE));
     let old_content = format!(
         "LOCALSWIM_URL={BASE}\nLOCALSWIM_TOKEN=an-older-dummy-token-AAAAAAAAAAAAAAAAAAAAAA\n"
@@ -233,7 +247,9 @@ fn a_stamp_for_another_token_makes_a_push_due() {
 
 #[test]
 fn the_zone_is_mapped_checked_and_sent() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some("Asia/Kolkata"));
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
@@ -263,7 +279,9 @@ fn a_zone_that_fails_the_check_is_not_sent_and_warns() {
         "Europe/Pa ris",
         "$(id)",
     ] {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         box_confirms(&rig, None);
         let out = rig
             .op(&["up", "-Host", "swimcoach"])
@@ -303,7 +321,9 @@ fn an_ssh_that_fails_warns_and_up_still_succeeds() {
         "no hash line",
         "a wrong hash",
     ] {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         let right = sha256_hex(rig.content().as_bytes());
         let (out_text, code) = match what {
             "exit 255" => (String::new(), 255),
@@ -352,7 +372,9 @@ zone {ZONE}
 
 #[test]
 fn a_banner_before_the_hash_line_and_an_upper_case_hash_are_fine() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     let hash = sha256_hex(rig.content().as_bytes()).to_ascii_uppercase();
     rig.answer(
         "ssh",
@@ -385,7 +407,9 @@ fn a_banner_before_the_hash_line_and_an_upper_case_hash_are_fine() {
 #[test]
 fn a_zone_the_box_did_not_take_warns_and_records_nothing() {
     for zone_line in ["zone-failed\n", ""] {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         let hash = sha256_hex(rig.content().as_bytes());
         rig.answer(
             "ssh",
@@ -413,7 +437,9 @@ fn a_zone_the_box_did_not_take_warns_and_records_nothing() {
 
 #[test]
 fn an_ssh_that_cannot_be_started_warns_like_any_other_failure() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     let missing = rig.root().join("no-such-ssh.exe");
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
@@ -435,7 +461,9 @@ fn an_ssh_that_cannot_be_started_warns_like_any_other_failure() {
 
 #[test]
 fn a_stamp_that_cannot_be_written_warns_and_up_still_succeeds() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some(ZONE));
     std::fs::create_dir_all(rig.stamp_path()).unwrap();
     let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -451,7 +479,9 @@ fn a_stamp_that_cannot_be_written_warns_and_up_still_succeeds() {
 #[test]
 fn quiet_hides_every_push_message_and_warning() {
     for confirmed in [true, false] {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         if confirmed {
             box_confirms(&rig, Some(ZONE));
         } else {
@@ -462,7 +492,9 @@ fn quiet_hides_every_push_message_and_warning() {
         assert_eq!(out.err(), "", "confirmed {confirmed}");
         assert_eq!(ssh_calls(&rig).len(), 1, "-Quiet still pushes");
     }
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, None);
     let out = rig
         .op(&["up", "-Host", "swimcoach", "-Quiet"])
@@ -476,7 +508,9 @@ fn quiet_hides_every_push_message_and_warning() {
 #[test]
 fn a_nested_up_does_not_push_and_does_not_read_the_receipt_for_a_message() {
     for value in ["1", "yes", "0"] {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         box_confirms(&rig, Some(ZONE));
         let out = rig
             .op(&["up", "-Host", "swimcoach"])
@@ -503,7 +537,9 @@ fn a_nested_up_does_not_push_and_does_not_read_the_receipt_for_a_message() {
 #[test]
 fn a_nested_up_is_not_told_of_a_bad_credential() {
     // The push never starts, so a credential that could not be read is not reported either.
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     std::fs::write(rig.credential_dir().join("bot.json"), "garbage").unwrap();
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
@@ -515,7 +551,9 @@ fn a_nested_up_is_not_told_of_a_bad_credential() {
 
 #[test]
 fn an_empty_agentspace_nested_does_not_count_as_set() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     box_confirms(&rig, Some(ZONE));
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
@@ -533,7 +571,9 @@ fn an_empty_agentspace_nested_does_not_count_as_set() {
 
 #[test]
 fn no_receipt_means_no_push_and_no_message() {
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     rig.write_box_id(ID);
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0));
@@ -542,7 +582,9 @@ fn no_receipt_means_no_push_and_no_message() {
 
     // LOCALAPPDATA unset or empty is the same, and fails no command.
     for how in ["unset", "empty", "blank"] {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         box_confirms(&rig, Some(ZONE));
         let op = rig.op(&["up", "-Host", "swimcoach"]);
         let out = match how {
@@ -611,7 +653,9 @@ fn a_receipt_or_credential_that_cannot_be_read_warns_and_sends_nothing() {
         ),
     ];
     for (what, breaker) in breakages {
-        let rig = pushing_rig();
+        let Some(rig) = pushing_rig() else {
+            return;
+        };
         box_confirms(&rig, Some(ZONE));
         breaker(&rig);
         let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -629,7 +673,9 @@ fn a_receipt_or_credential_that_cannot_be_read_warns_and_sends_nothing() {
 #[test]
 fn the_credential_is_read_even_when_the_stamp_says_nothing_is_due() {
     // The stamp covers the token, so a credential that cannot be read warns at every up.
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     rig.write_stamp_for(ZONE);
     std::fs::write(rig.credential_dir().join("bot.json"), "garbage").unwrap();
     let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -642,7 +688,9 @@ fn the_credential_is_read_even_when_the_stamp_says_nothing_is_due() {
 
 #[test]
 fn quiet_hides_the_could_not_read_warning() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     std::fs::write(rig.credential_dir().join("bot.json"), "garbage").unwrap();
     let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0));
@@ -653,7 +701,9 @@ fn quiet_hides_the_could_not_read_warning() {
 
 #[test]
 fn nothing_up_starts_writes_to_stdout() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     rig.instance("stopping");
     rig.answer("ec2-wait", None, Some("WAIT-STDOUT\n"), None, Some(0));
     rig.answer(
@@ -675,7 +725,9 @@ fn nothing_up_starts_writes_to_stdout() {
 
 #[test]
 fn no_program_up_starts_gets_the_operators_stdin_but_the_push_gets_its_own() {
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     rig.instance("stopped");
     box_confirms(&rig, Some(ZONE));
     let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -703,7 +755,9 @@ fn up_does_not_wait_for_its_stdin() {
     // The stdin is open and empty for the whole run; a run that read it, or let a program read
     // it, would wait until the rig's time limit (90 seconds, which holds beside a parallel build;
     // #0189) and fail there.
-    let rig = pushing_rig();
+    let Some(rig) = pushing_rig() else {
+        return;
+    };
     rig.instance("stopped");
     box_confirms(&rig, Some(ZONE));
     let out = rig.op(&["up", "-Host", "swimcoach"]).hold_stdin().run();

@@ -171,7 +171,9 @@ fn down_of_swimcoachs_arm64_host_is_the_same_command_whatever_platform_is_beside
         ],
     ] {
         let rig = three_platforms();
-        rig.signing();
+        if !rig.signing() {
+            return;
+        }
         let out = rig.run(&args);
         assert_eq!(out.code, Some(0), "{args:?}: {:?}", out.err());
         assert_eq!(out.err(), format!("Stopping {ID}.\n"), "{args:?}");

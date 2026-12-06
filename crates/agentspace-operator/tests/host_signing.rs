@@ -4,7 +4,8 @@
 //! certificate, A host's operator alias). `ssh-keygen` has no seam variable (operator.md, The test
 //! seam, "Not covered"), so these runs use the real `SystemRoot` and a throwaway CA that the real
 //! `ca` makes in the rig's throwaway home: nothing real is read, signed or reached. A test process
-//! that is elevated makes no CA (`ca` refuses), and each test then says so and returns.
+//! that is elevated makes no CA (`ca` refuses), and each test then prints the one skip line and
+//! returns; any other failure of `ca` fails the test (`common/ca_verdict.rs`, D141 A10).
 //!
 //! The operator runs from a copy in the rig's own folder with a stand-in file named
 //! `agentspace-ssh-proxy.exe` beside it, which is all the alias's ProxyCommand line needs to name.
@@ -35,11 +36,9 @@ impl Signing {
         let rig = Rig::standard();
         rig.write_box_and("agentspace", "ready", ID, Some(OTHER_ID));
         let out = rig.op(&["ca"]).real_windows().run();
-        if out.err().contains("elevated shell") {
-            eprintln!("skipped: the test process is elevated, so ca refuses to create a CA");
+        if !ca_verdict::settle(out.code, &out.err(), |text| rig.mask(text)) {
             return None;
         }
-        assert_eq!(out.code, Some(0), "ca: {:?}", out.err());
         let operator = rig.operator_with_proxy();
         Some(Signing { rig, operator })
     }

@@ -11,10 +11,10 @@ mod rig;
 use rig::*;
 
 /// swimcoach's record with its instance ID, signed for as every host is (D128).
-fn cached_rig() -> Rig {
-    let rig = Rig::signed();
+fn cached_rig() -> Option<Rig> {
+    let rig = Rig::signed()?;
     rig.write_box_id(ID);
-    rig
+    Some(rig)
 }
 
 fn growing(from: u32, to: u32) -> String {
@@ -34,7 +34,9 @@ fn online_failed(new: u32) -> String {
 
 #[test]
 fn a_running_host_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok(
         "ec2-modify-volume",
         "{\"VolumeModification\":{\"ModificationState\":\"modifying\"}}\n",
@@ -121,7 +123,9 @@ fn a_running_host_gets_its_volume_changed_and_then_one_ssh_after_10_seconds() {
 
 #[test]
 fn gib_sets_the_growth() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok("ec2-describe-volumes", "{\"Volumes\":[{\"Size\":20}]}");
     let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "5"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -144,7 +148,9 @@ fn gib_sets_the_growth() {
 #[test]
 fn a_gib_of_one_asks_aws_for_the_size_plus_one() {
     // D61, #0164: -GiB 1 is the smallest value `grow` accepts (grow_refusal.rs has the refusals).
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "1"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -160,7 +166,9 @@ fn a_size_that_aws_refuses_for_another_reason_fails_with_the_clis_text() {
     // A positive -GiB is passed to AWS, which may still refuse the change (the 6-hour rule, a
     // volume that is not modifiable); that refusal is the CLI's text, as step 2 says.
     for gib in ["1", "5"] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.fail(
             "ec2-modify-volume",
             "An error occurred (InvalidParameterValue): not modifiable now\n",
@@ -189,7 +197,9 @@ fn a_host_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_start
         "shutting-down",
         "terminated",
     ] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance(state);
         let out = rig.run(&["grow", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
@@ -223,7 +233,9 @@ fn a_host_that_is_not_running_grows_its_filesystem_at_next_boot_and_is_not_start
 #[test]
 fn an_online_step_that_fails_fails_grow_and_says_the_volume_stands() {
     for code in [1, 2, 255] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.answer(
             "ssh",
             None,
@@ -254,7 +266,9 @@ fn an_online_step_that_fails_fails_grow_and_says_the_volume_stands() {
 
 #[test]
 fn a_refused_change_fails_with_the_clis_text_and_starts_no_ssh() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.fail(
         "ec2-modify-volume",
         "An error occurred (VolumeModificationRateExceeded): wait 6 hours\n",
@@ -290,7 +304,9 @@ fn an_expired_sign_in_gets_the_sign_in_message_at_each_call() {
         "ec2-describe-volumes",
         "ec2-modify-volume",
     ] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.fail(key, "Your session has expired\n", 255);
         assert_fails_with(&rig.run(&["grow", "-Host", "swimcoach"]), SIGN_IN, key);
     }
@@ -300,7 +316,9 @@ fn an_expired_sign_in_gets_the_sign_in_message_at_each_call() {
 fn grow_reads_only_the_members_it_needs() {
     // FB-08: grow reads State.Name, RootDeviceName and the root volume's id; not the type or the
     // launch time.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok(
         "ec2-describe-instances",
         &instance_json(
@@ -314,7 +332,9 @@ fn grow_reads_only_the_members_it_needs() {
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
 
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok(
         "ec2-describe-instances",
         &instance_json(
@@ -331,7 +351,9 @@ fn grow_reads_only_the_members_it_needs() {
         "no root device name",
     );
 
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok("ec2-describe-volumes", "{\"Volumes\":[{}]}");
     assert_fails_with(
         &rig.run(&["grow", "-Host", "swimcoach"]),
@@ -347,7 +369,9 @@ fn grow_reads_only_the_members_it_needs() {
 
 #[test]
 fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.answer("ssh", None, Some("DF-OUT\n"), Some("DF-ERR\n"), Some(0));
     let out = rig.run(&["grow", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -362,14 +386,18 @@ fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
         "the wait still happens"
     );
 
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["-Quiet", "grow"]);
     assert_eq!(out.code, Some(0));
     assert_eq!(out.err(), "");
     assert_eq!(out.out(), "");
 
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.answer("ssh", None, None, None, Some(255));
     let out = rig.run(&["grow", "-Host", "swimcoach", "-Quiet"]);
     assert_fails_with(&out, &online_failed(10), "quiet failure");
@@ -378,7 +406,9 @@ fn quiet_hides_the_progress_but_not_the_remote_steps_output_nor_a_failure() {
 
 #[test]
 fn grow_without_a_registry_reads_the_stack_first() {
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -391,7 +421,9 @@ fn an_answer_of_modify_volume_that_is_not_json_does_not_fail_grow() {
     // Operator.md, What is read from each answer: `ec2 modify-volume`'s answer is not read
     // beyond its exit code, so a CLI that exits 0 with text on stdout still succeeds.
     for answer in ["not json at all\n", ""] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance("stopped");
         rig.ok("ec2-modify-volume", answer);
         let out = rig.run(&["grow", "-Host", "swimcoach"]);

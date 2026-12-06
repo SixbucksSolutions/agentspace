@@ -28,10 +28,9 @@ fn standard_for(command: &str) -> Rig {
 
 /// [`standard_for`] signed for ([`Rig::signing`]), for a case whose command succeeds on
 /// swimcoach's host, which signs as every host does (D128).
-fn signed_for(command: &str) -> Rig {
+fn signed_for(command: &str) -> Option<Rig> {
     let rig = standard_for(command);
-    rig.signing();
-    rig
+    rig.signing().then_some(rig)
 }
 
 fn registry_message(rig: &Rig) -> (String, String) {
@@ -71,7 +70,9 @@ fn assert_unreadable(rig: &Rig, out: &Out, what: &str) {
 #[test]
 fn a_record_without_an_id_is_read_from_its_stack_and_the_first_change_writes_its_instance_id() {
     // The rig's registry holds swimcoach's ordinary record, with no instance ID (D128).
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(
@@ -102,7 +103,9 @@ fn a_record_without_an_id_is_read_from_its_stack_and_the_first_change_writes_its
 fn every_command_writes_the_instance_id_into_a_record_without_one_and_the_same_file() {
     // D128: a line with no -Host is refused (host_required.rs), so each command names swimcoach.
     for command in AWS_COMMANDS {
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         let out = rig.run(&[command, "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
         assert_eq!(
@@ -136,7 +139,9 @@ fn r3_a_missing_registry_reads_as_no_records_and_no_command_makes_one() {
 #[test]
 fn a_registry_whose_record_holds_its_id_is_never_rewritten_by_a_command_that_needs_no_change() {
     for command in AWS_COMMANDS {
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         rig.write_box_id(ID);
         let before = rig.hosts_bytes();
         let out = rig.run(&[command]);
@@ -149,7 +154,9 @@ fn a_registry_whose_record_holds_its_id_is_never_rewritten_by_a_command_that_nee
 #[test]
 fn a_record_that_holds_an_id_is_trusted_over_the_stack_for_every_command() {
     for command in AWS_COMMANDS {
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         rig.write_box_id(OTHER_ID);
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());
@@ -362,7 +369,9 @@ fn ca_never_reads_the_registry() {
 #[test]
 fn a_registry_with_a_byte_order_mark_and_whitespace_is_read() {
     for command in AWS_COMMANDS {
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         let mut bytes = vec![0xEF, 0xBB, 0xBF];
         bytes.extend_from_slice(
             format!(
@@ -465,7 +474,9 @@ fn a_hosts_stack_with_no_instance_id_output_fails_by_its_own_name_and_changes_no
 fn a_record_without_an_instance_id_gets_only_that_member_and_every_other_record_is_left_as_read() {
     let other = r#"{"project":"zeta","stack":"agentspace-host-zeta","state":"creating","last_attempt_at":"2026-11-20T10:00:00Z"}"#;
     let ready = host_rec("agentspace", "ready", Some(OTHER_ID));
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     rig.write_hosts(&[
         rec("swimcoach", "agentspace-host-swimcoach", "ready", None),
         ready.clone(),
@@ -521,7 +532,9 @@ fn a_hosts_record_without_an_instance_id_is_filled_from_its_own_stack_by_a_comma
 fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
     for command in AWS_COMMANDS {
         // With no instance ID in the record the ID comes from the stack, never from the file.
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         rig.write_leftover_cache(OTHER_ID);
         let before = rig.leftover_cache_bytes();
         let out = rig.run(&[command]);
@@ -550,7 +563,9 @@ fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
         );
 
         // With a record that holds one, the record's ID is used, and the file is still left alone.
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         rig.write_leftover_cache(OTHER_ID);
         rig.write_box_id(ID);
         let before = rig.leftover_cache_bytes();
@@ -569,7 +584,9 @@ fn a_leftover_instance_id_cache_is_ignored_and_left_as_it_was() {
 fn a_leftover_cache_that_cannot_be_read_fails_nothing() {
     // v0.06's "cannot read the instance-ID cache" failure is gone with the cache (D45).
     for command in AWS_COMMANDS {
-        let rig = signed_for(command);
+        let Some(rig) = signed_for(command) else {
+            return;
+        };
         std::fs::create_dir_all(rig.leftover_cache_path()).expect("a folder at the old path");
         let out = rig.run(&[command]);
         assert_eq!(out.code, Some(0), "{command}: {:?}", out.err());

@@ -10,6 +10,8 @@
 //! it started by its own PID, under a timeout, and works only in a throwaway home.
 #![cfg(windows)]
 
+#[path = "common/ca_verdict.rs"]
+mod ca_verdict;
 #[path = "common/warm.rs"]
 mod warm;
 
@@ -65,17 +67,22 @@ impl Home {
     /// target folder is often inside the checkout); it holds a CA that the real `ca` made; and it
     /// holds a copy of the operator with a file named `agentspace-ssh-proxy.exe` beside it, which
     /// is all a host's operator alias needs to name. [`operator_in`] runs that copy.
-    fn signed(name: &str) -> Home {
+    ///
+    /// `None` when the test process is elevated: `ca` then refuses to make the CA, the one skip
+    /// line is printed, and the case MUST return at once (D141 A10). Any other failure of `ca`
+    /// fails the case here, with its stderr masked; `common/ca_verdict.rs` is the one judgment.
+    fn signed(name: &str) -> Option<Home> {
         let home = Home::under(&std::env::temp_dir(), name);
         let out = operator(&home, &["ca"])
             .stdin(Stdio::null())
             .output()
             .expect("ca runs");
-        assert!(
-            out.status.success(),
-            "ca MUST make the home's CA for a signed host; an elevated test process cannot: {}",
-            home.mask(&String::from_utf8_lossy(&out.stderr))
-        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if !ca_verdict::settle(out.status.code(), &stderr, |text| {
+            ca_verdict::mask_process_names(&home.mask(text))
+        }) {
+            return None;
+        }
         let install = home.folder("install");
         let copy = install.join("agentspace-operator.exe");
         fs::copy(env!("CARGO_BIN_EXE_agentspace-operator"), &copy).expect("A copy of the operator");
@@ -92,7 +99,7 @@ impl Home {
             ],
         );
         home.file("install/agentspace-ssh-proxy.exe", b"not a program");
-        home
+        Some(home)
     }
 
     /// A path inside the home, written with `\` between its parts as Windows and the program
@@ -404,7 +411,9 @@ fn judge_push(outcome: &Outcome) -> Result<(), String> {
 
 #[test]
 fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
-    let home = Home::signed("up");
+    let Some(home) = Home::signed("up") else {
+        return;
+    };
     let aws = aws_stand_in(&home);
     let ssh = not_a_program(&home, "bin/ssh.exe");
     localswim_stand_in(&home);
@@ -438,7 +447,9 @@ fn up_with_an_ssh_that_is_not_a_program_warns_and_goes_on_at_once() {
 
 #[test]
 fn bootstrap_with_an_ssh_that_is_not_a_program_fails_at_once() {
-    let home = Home::signed("bootstrap");
+    let Some(home) = Home::signed("bootstrap") else {
+        return;
+    };
     let aws = aws_stand_in(&home);
     let ssh = not_a_program(&home, "bin/ssh.exe");
     let mut cmd = operator_in(&home, &["bootstrap", "-Host", "swimcoach"]);

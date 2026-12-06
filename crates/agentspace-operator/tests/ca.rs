@@ -49,11 +49,16 @@ fn icacls() -> PathBuf {
 }
 
 /// Runs `ca`. Returns `None`, saying why, when the test process is elevated: `ca` then refuses to
-/// create a CA, and these tests have nothing to show.
+/// create a CA, and these tests have nothing to show. Every other outcome is the case's to judge,
+/// so only the elevated refusal is read here, by the one judgment (`common/ca_verdict.rs`).
 fn make_ca(rig: &Rig, args: &[&str]) -> Option<Out> {
-    let out = rig.op(args).real_windows().run();
-    if out.err().contains("elevated shell") {
-        eprintln!("skipped: the test process is elevated, so ca refuses to create a CA");
+    skip_if_elevated(rig.op(args).real_windows().run())
+}
+
+/// `None`, once the one skip line is printed, when `out` is `ca`'s elevated refusal; else `out`.
+fn skip_if_elevated(out: Out) -> Option<Out> {
+    if ca_verdict::judge_ca(out.code, &out.err()) == ca_verdict::CaVerdict::Elevated {
+        eprintln!("{}", ca_verdict::SKIP_LINE);
         return None;
     }
     Some(out)
@@ -64,12 +69,7 @@ fn make_ca_with(rig: &Rig, env: &[(&str, &str)]) -> Option<Out> {
     for (k, v) in env {
         op = op.env(k, v);
     }
-    let out = op.run();
-    if out.err().contains("elevated shell") {
-        eprintln!("skipped: the test process is elevated, so ca refuses to create a CA");
-        return None;
-    }
-    Some(out)
+    skip_if_elevated(op.run())
 }
 
 fn fingerprint_by_ssh_keygen(public: &Path) -> String {
@@ -581,7 +581,11 @@ fn a_files_in_the_way_of_the_ca_folder_does_not_panic_and_fails_with_an_agentspa
         "a file where the folder has to be",
     )
     .unwrap();
-    let out = rig.op(&["ca"]).real_windows().run();
+    // `ca` checks the process's elevation (its step 4) before it makes the folder, so an elevated
+    // test process gets the elevated refusal here, and the case skips.
+    let Some(out) = skip_if_elevated(rig.op(&["ca"]).real_windows().run()) else {
+        return;
+    };
     assert_eq!(out.code, Some(1), "{:?}", out.err());
     // The whole line, with the system's own words alone: Rust's ` (os error <n>)` is dropped
     // (operator.md, Exit codes: architect, 2026-11-19). The throwaway path, which carries the

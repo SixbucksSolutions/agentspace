@@ -13,10 +13,10 @@ use std::path::PathBuf;
 use rig::*;
 
 /// swimcoach's record with its instance ID, signed for as every host is (D128).
-fn cached_rig() -> Rig {
-    let rig = Rig::signed();
+fn cached_rig() -> Option<Rig> {
+    let rig = Rig::signed()?;
     rig.write_box_id(ID);
-    rig
+    Some(rig)
 }
 
 // ---- The rig's own eyes ----
@@ -26,7 +26,9 @@ fn the_stand_in_sees_a_leaked_stdin_a_leaked_variable_and_a_leaked_secret() {
     // Without this, a test that shows "nothing leaked" could pass because nothing could be seen.
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     std::fs::write(rig.ctl.join("secret.txt"), "a-dummy-secret-text").unwrap();
     let mut child = Command::new(rig.aws_exe())
         .args(["ec2", "describe-instances"])
@@ -66,7 +68,9 @@ fn an_aws_variable_that_names_nothing_runnable_fails_the_command_and_never_falls
             "a folder",
             "a file the system cannot start",
         ] {
-            let rig = cached_rig();
+            let Some(rig) = cached_rig() else {
+                return;
+            };
             let value: PathBuf = match kind {
                 "a folder" => rig.work.clone(),
                 "a file the system cannot start" => {
@@ -99,7 +103,9 @@ fn an_aws_variable_that_names_nothing_runnable_fails_the_command_and_never_falls
 #[test]
 fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog() {
     let bound = std::time::Duration::from_secs(10);
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     rig.write_box_id(ID);
     let value = rig.work.join("not-a-program.exe");
     std::fs::write(&value, "this is not an executable").unwrap();
@@ -123,7 +129,9 @@ fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog
 
 #[test]
 fn the_ssh_variable_naming_nothing_runnable_fails_grow_and_warns_in_up() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     let value = rig.work.join("no-such-ssh.exe");
     let out = rig
         .op(&["grow", "-Host", "swimcoach"])
@@ -140,7 +148,9 @@ fn the_ssh_variable_naming_nothing_runnable_fails_grow_and_warns_in_up() {
     assert!(rig.calls_of("ssh").is_empty());
 
     // `up` over a missing ssh pushes nothing and still succeeds (up_push.rs has the warning).
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.localswim();
     let out = rig
         .op(&["up", "-Host", "swimcoach", "-Quiet"])
@@ -154,7 +164,9 @@ fn a_variable_that_no_command_reaches_is_never_read() {
     // A stopped host: grow starts no ssh, so a broken AGENTSPACE_SSH_CMD and AGENTSPACE_SCP_CMD do
     // not matter; down and status start neither.
     for command in [vec!["down"], vec!["status"], vec!["up"]] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance("stopped");
         let bad = rig.work.join("nothing-here.exe");
         let out = rig
@@ -164,7 +176,9 @@ fn a_variable_that_no_command_reaches_is_never_read() {
             .run();
         assert_eq!(out.code, Some(0), "{command:?}: {:?}", out.err());
     }
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     let bad = rig.work.join("nothing-here.exe");
     let out = rig
@@ -178,7 +192,9 @@ fn a_variable_that_no_command_reaches_is_never_read() {
 #[test]
 fn a_relative_value_is_resolved_against_the_working_folder_and_spaces_are_part_of_it() {
     // The working folder is `work`; the stand-ins are in a sibling folder whose name has a space.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
         .env("AGENTSPACE_AWS_CMD", "..\\stand ins\\aws.exe")
@@ -194,7 +210,9 @@ fn a_relative_value_is_resolved_against_the_working_folder_and_spaces_are_part_o
 fn the_default_ssh_is_windows_openssh_by_full_path_and_is_not_found_on_path() {
     // SystemRoot holds nothing, and PATH holds a folder with an `ssh.exe` stand-in. A program
     // found on PATH would run (and be recorded); the full path does not exist.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     let ssh = rig
         .system_root
         .join("System32")
@@ -216,7 +234,9 @@ fn the_default_ssh_is_windows_openssh_by_full_path_and_is_not_found_on_path() {
     assert!(rig.calls_of("ssh").is_empty(), "ssh was found through PATH");
 
     // The push warns as for any failure, and starts nothing found on PATH.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.localswim();
     let out = rig
         .op(&["up", "-Host", "swimcoach"])
@@ -242,7 +262,9 @@ fn every_program_gets_nested_set_and_no_posix_fd_state_variable() {
         "ANOTHER_POSIX_FD_STATE",
     ];
     for command in [vec!["up"], vec!["down"], vec!["status"], vec!["grow"]] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.localswim();
         rig.instance("stopped");
         if command[0] == "grow" {
@@ -274,7 +296,9 @@ fn every_program_gets_nested_set_and_no_posix_fd_state_variable() {
 #[test]
 fn a_nested_value_of_the_operators_own_is_not_what_children_get() {
     // The operator sets AGENTSPACE_NESTED to 1 for everything it starts, whatever it read.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     let out = rig
         .op(&["down", "-Host", "swimcoach"])
         .env("AGENTSPACE_NESTED", "yes")
@@ -288,7 +312,9 @@ fn a_nested_value_of_the_operators_own_is_not_what_children_get() {
 #[test]
 fn no_program_a_command_starts_gets_the_operators_stdin() {
     for command in [vec!["up"], vec!["down"], vec!["status"], vec!["grow"]] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance("stopped");
         let out = rig.run(&command);
         assert_eq!(out.code, Some(0), "{command:?}: {:?}", out.err());
@@ -310,7 +336,9 @@ fn no_program_a_command_starts_gets_the_operators_stdin() {
 #[test]
 fn no_command_waits_for_its_stdin() {
     for command in [vec!["up"], vec!["down"], vec!["status"], vec!["grow"]] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance("stopped");
         // A run that read its held stdin would never end; the rig's 90-second limit shows it, and
         // holds beside a parallel build (#0189).
@@ -360,7 +388,9 @@ fn write_cmd(path: &std::path::Path, lines: &[&str]) {
 fn a_cmd_file_can_stand_in_for_the_aws_cli() {
     let rig = Rig::new();
     rig.write_box_id(ID);
-    rig.signing();
+    if !rig.signing() {
+        return;
+    }
     let dir = &rig.standins;
     std::fs::write(dir.join("di.json"), full_instance("running", &old_launch())).unwrap();
     std::fs::write(dir.join("dv.json"), "{\"Volumes\":[{\"Size\":8}]}").unwrap();
@@ -394,7 +424,9 @@ fn a_cmd_file_can_stand_in_for_the_aws_cli() {
 #[test]
 fn a_cmd_stand_in_for_ssh_gets_the_remote_command_as_one_quoted_argument() {
     // FA-15: one pair of double quotes gives the remote command back whole to a .cmd stand-in.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.localswim();
     let cmd = rig.standins.join("ssh.cmd");
     write_cmd(
