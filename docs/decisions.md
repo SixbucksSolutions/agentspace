@@ -6867,6 +6867,13 @@ the capitals are load-bearing.
   - **Where:** it is written on the host and compile-checked there for `x86_64-pc-windows-msvc`,
     since the keeper's integration tests build only on Windows (D139 E3).
   - **Windows check:** the keeper crate's tests.
+  - **Changed 2026-12-06 (architect, at #0377's review, PR #244):** the marking is opt-in. The
+    fake marks a lease released only in a test that asks for it (`World::releases_mark`), and only
+    on a release answered exit 0 or 3, as `idle.rs` counts one; every other test's releases change
+    nothing, as before. The test, a unit test in `idle_tests.rs`, runs on Linux, so its plant (a
+    fake that marks nothing) was run on the host, and "Where" above applies only to the Windows
+    compile check. `after_an_act_the_warning_is_forgotten` still leans on a fake that never
+    releases; it is #0388.
 - **A12, #0311 then #0309: processes by identity alone, and nothing ended that cannot be tied to
   a root.**
   - **#0311 first:** `keeper-common.ps1`'s `Test-Alive` takes a root, a `Process` with its handle
