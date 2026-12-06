@@ -19,6 +19,8 @@
 #![allow(dead_code)]
 #![allow(unsafe_code)]
 
+#[path = "ca_verdict.rs"]
+pub mod ca_verdict;
 #[path = "host_given.rs"]
 mod host_given;
 #[path = "warm.rs"]
@@ -565,11 +567,11 @@ impl Rig {
     }
 
     /// [`Rig::standard`] with [`Rig::signing`]: swimcoach's host is signed for, as every host is
-    /// (D128).
-    pub fn signed() -> Rig {
+    /// (D128). `None` when the test process is elevated, once the skip line is printed: the case
+    /// MUST then return at once (`let Some(rig) = Rig::signed() else { return };`).
+    pub fn signed() -> Option<Rig> {
         let rig = Rig::standard();
-        rig.signing();
-        rig
+        rig.signing().then_some(rig)
     }
 
     /// Puts a copy of the machine's own `ssh-keygen.exe` in the rig's `SystemRoot`, the one file
@@ -578,9 +580,14 @@ impl Rig {
     /// and from then on runs the operator from a copy with its proxy beside it. A command given a
     /// host then makes the host's key, signs a fresh certificate and writes its alias, against the
     /// rig's own CA in the throwaway home, as `host_signing.rs` shows. Nothing real is read,
-    /// signed or reached, and the rig's `SystemRoot` still holds no `ssh.exe`. An elevated test
-    /// process makes no CA (`ca` refuses), and the case then fails here, saying so.
-    pub fn signing(&self) {
+    /// signed or reached, and the rig's `SystemRoot` still holds no `ssh.exe`.
+    ///
+    /// Returns `true` when the rig is signed. An elevated test process makes no CA (`ca` refuses):
+    /// this then prints [`ca_verdict::SKIP_LINE`] to stderr and returns `false`, and the case MUST
+    /// return at once (D141 A10). Any other failure of `ca` fails the case here, with its stderr
+    /// masked; [`ca_verdict::settle`] is the one judgment.
+    #[must_use]
+    pub fn signing(&self) -> bool {
         let openssh = self.system_root.join("System32").join("OpenSSH");
         fs::create_dir_all(&openssh).expect("the rig's OpenSSH folder");
         let real = Path::new(&std::env::var_os("SystemRoot").expect("SystemRoot"))
@@ -589,14 +596,20 @@ impl Rig {
             .join("ssh-keygen.exe");
         fs::copy(&real, openssh.join("ssh-keygen.exe")).expect("a copy of ssh-keygen.exe");
         let out = self.op_raw(&["ca"]).run();
-        assert_eq!(
-            out.code,
-            Some(0),
-            "ca MUST make the rig's CA for a signed host; an elevated test process cannot: {:?}",
-            out.err()
-        );
+        if !ca_verdict::settle(out.code, &out.err(), |text| self.mask(text)) {
+            return false;
+        }
         let operator = self.operator_with_proxy();
         *self.signer.borrow_mut() = Some(operator);
+        true
+    }
+
+    /// Hides, in text that is shown, the rig's own folder (under the temp folder, so under the
+    /// profile) and the test process's own profile and Windows names
+    /// ([`ca_verdict::mask_process_names`]).
+    pub fn mask(&self, text: &str) -> String {
+        let root = self.root().to_string_lossy().into_owned();
+        ca_verdict::mask_process_names(&text.replace(&root, "<rig>"))
     }
 
     pub fn root(&self) -> &Path {

@@ -1349,7 +1349,9 @@ fn status_of_one_host_prints_the_five_lines_alone_and_never_reads_the_lease_stat
     // named and signed for as every host is.
     let args = ["status", "-Host", "swimcoach"];
     for setup in 0..3 {
-        let rig = Rig::signed();
+        let Some(rig) = Rig::signed() else {
+            return;
+        };
         rig.write_box_id(ID);
         // A running host that no lease explains, with no launch time: `status -All` would fail
         // it, and a lease state file that is not valid would be its message.
@@ -1377,7 +1379,9 @@ fn status_of_one_host_prints_the_five_lines_alone_and_never_reads_the_lease_stat
 
 #[test]
 fn status_makes_no_new_call_and_reads_no_launch_time_without_all() {
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     rig.write_box_id(ID);
     write_leases(&rig, &[]);
     let out = rig.run(&["status", "-Host", "swimcoach"]);

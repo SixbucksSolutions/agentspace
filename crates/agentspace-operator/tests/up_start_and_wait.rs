@@ -25,17 +25,19 @@ fn ssm_describe_args() -> Vec<String> {
 
 /// The stack's answers and a registry whose swimcoach record holds the instance ID, signed for as
 /// every host is (D128).
-fn cached_rig() -> Rig {
-    let rig = Rig::signed();
+fn cached_rig() -> Option<Rig> {
+    let rig = Rig::signed()?;
     rig.write_box_id(ID);
-    rig
+    Some(rig)
 }
 
 // ---- The happy path, and what it asks ----
 
 #[test]
 fn an_old_running_box_is_asked_its_state_twice_and_then_it_is_ready() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "stderr {:?}", out.err());
     assert_eq!(out.out(), "", "up writes nothing to stdout");
@@ -56,7 +58,9 @@ fn an_old_running_box_is_asked_its_state_twice_and_then_it_is_ready() {
 fn the_second_describe_is_for_the_launch_time_and_runs_only_for_a_running_box() {
     // FB-09: a box that was not `running` waits without the second describe.
     for state in ["stopped", "pending"] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance(state);
         let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
@@ -67,7 +71,9 @@ fn the_second_describe_is_for_the_launch_time_and_runs_only_for_a_running_box() 
 
 #[test]
 fn a_record_that_holds_an_id_is_trusted_over_the_stack() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.write_box_id(OTHER_ID);
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -89,7 +95,9 @@ fn a_record_that_holds_an_id_is_trusted_over_the_stack() {
 
 #[test]
 fn a_stopped_box_is_started_and_then_waited_for() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -115,7 +123,9 @@ fn a_stopped_box_is_started_and_then_waited_for() {
 
 #[test]
 fn the_patch_question_goes_through_run_command_with_its_comment() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     assert_eq!(rig.run(&["up", "-Host", "swimcoach"]).code, Some(0));
     let send = &rig.calls_of("ssm-send-command")[0];
@@ -155,7 +165,9 @@ fn the_patch_question_goes_through_run_command_with_its_comment() {
 
 #[test]
 fn a_pending_box_is_not_started_and_is_waited_for() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("pending");
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -169,7 +181,9 @@ fn a_pending_box_is_not_started_and_is_waited_for() {
 
 #[test]
 fn a_stopping_box_is_waited_on_without_checking_the_waits_exit_code_and_then_started() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopping");
     rig.answer(
         "ec2-wait",
@@ -218,7 +232,9 @@ fn a_stopping_box_is_waited_on_without_checking_the_waits_exit_code_and_then_sta
 
 #[test]
 fn when_the_wait_gave_up_the_start_request_is_the_check() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopping");
     rig.fail("ec2-wait", "Waiter timed out\n", 255);
     rig.fail(
@@ -237,7 +253,9 @@ fn when_the_wait_gave_up_the_start_request_is_the_check() {
 #[test]
 fn any_other_state_fails_with_its_name() {
     for state in ["shutting-down", "terminated"] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance(state);
         let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_fails_with(
@@ -255,7 +273,9 @@ fn any_other_state_fails_with_its_name() {
 
 #[test]
 fn a_failure_ends_the_command_at_once() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     rig.fail("ec2-start-instances", "Something broke\n", 1);
     let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -276,7 +296,9 @@ fn an_answer_of_start_instances_that_is_not_json_does_not_fail_up() {
     // Operator.md, What is read from each answer: `ec2 start-instances`'s answer is not read
     // beyond its exit code, so a CLI that exits 0 with text on stdout still succeeds.
     for answer in ["not json at all\n", ""] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance("stopped");
         rig.ok("ec2-start-instances", answer);
         let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -294,7 +316,9 @@ fn an_answer_of_start_instances_that_is_not_json_does_not_fail_up() {
 #[test]
 fn a_running_box_launched_within_20_minutes_is_waited_for() {
     for seconds_ago in [60, 19 * 60, -3600] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.ok(
             "ec2-describe-instances",
             &full_instance("running", &iso_ago(seconds_ago)),
@@ -323,7 +347,9 @@ fn a_running_box_launched_20_minutes_ago_or_more_is_not_waited_for() {
         iso_ago(3 * 86_400),
         "2020-06-01T10:00:00-07:00".to_string(),
     ] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.ok("ec2-describe-instances", &full_instance("running", &launch));
         let out = rig.run(&["up", "-Host", "swimcoach"]);
         assert_eq!(out.code, Some(0), "{launch}: {:?}", out.err());
@@ -347,7 +373,9 @@ fn an_answer_other_than_pending_is_ready() {
         "{\"Status\":\"Success\"}",
         "{\"Status\":\"Success\",\"StandardOutputContent\":\"  patched \\n\"}",
     ] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance("pending");
         rig.ok("ssm-get-command-invocation", stdout_content);
         let out = rig.run(&["up", "-Host", "swimcoach"]);
@@ -363,7 +391,9 @@ fn an_answer_other_than_pending_is_ready() {
 
 #[test]
 fn an_invocation_that_is_not_readable_yet_or_not_ended_is_polled_again_each_second() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("pending");
     rig.fail_nth(
         "ssm-get-command-invocation",
@@ -408,7 +438,9 @@ fn an_invocation_that_is_not_readable_yet_or_not_ended_is_polled_again_each_seco
 fn each_phase_of_the_wait_is_shown_once() {
     // Two checks find the agent offline, then two find the patch run pending, then it is done.
     // The pauses between checks are 5 seconds each, so this takes 15 seconds.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("pending");
     rig.ok_nth(
         "ssm-describe-instance-information",
@@ -460,7 +492,9 @@ fn each_phase_of_the_wait_is_shown_once() {
 #[test]
 fn a_session_manager_agent_that_is_not_online_is_not_asked_the_patch_question() {
     // A box whose agent is offline once: the question is sent only after the agent is Online.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("pending");
     rig.ok_nth(
         "ssm-describe-instance-information",
@@ -489,7 +523,9 @@ fn a_session_manager_agent_that_is_not_online_is_not_asked_the_patch_question() 
 #[test]
 fn up_reads_only_the_members_it_needs_from_describe_instances() {
     // FB-08: `up` reads State.Name, and LaunchTime for a running box; the others do not fail it.
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok(
         "ec2-describe-instances",
         &instance_json("running", Some(&old_launch()), None, None, &[]),
@@ -501,7 +537,9 @@ fn up_reads_only_the_members_it_needs_from_describe_instances() {
 
 #[test]
 fn a_member_that_up_reads_and_is_missing_fails_with_its_path() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok(
         "ec2-describe-instances",
         "{\"Reservations\":[{\"Instances\":[{}]}]}",
@@ -513,7 +551,9 @@ fn a_member_that_up_reads_and_is_missing_fails_with_its_path() {
         "no state",
     );
     for launch in [None, Some("2020-01-01T00:00:00")] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.ok(
             "ec2-describe-instances",
             &instance_json(
@@ -540,7 +580,9 @@ fn a_member_that_up_reads_and_is_missing_fails_with_its_path() {
 
 #[test]
 fn an_answer_that_is_not_json_fails_with_the_calls_name() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.ok("ec2-describe-instances", "this is not json\n");
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
@@ -548,7 +590,9 @@ fn an_answer_that_is_not_json_fails_with_the_calls_name() {
         "agentspace: Unexpected answer from ec2 describe-instances: not JSON.",
         "not JSON",
     );
-    let rig = Rig::signed();
+    let Some(rig) = Rig::signed() else {
+        return;
+    };
     rig.ok("cloudformation-describe-stacks", "<html/>");
     let out = rig.run(&["up", "-Host", "swimcoach"]);
     assert_fails_with(
@@ -577,7 +621,9 @@ fn an_expired_sign_in_gets_agentspaces_own_message_at_every_call_up_makes() {
             ("ssm-describe-instance-information", false, "pending"),
             ("ssm-send-command", false, "pending"),
         ] {
-            let rig = Rig::signed();
+            let Some(rig) = Rig::signed() else {
+                return;
+            };
             if !no_cache {
                 rig.write_box_id(ID);
             }
@@ -596,7 +642,9 @@ fn any_other_failure_gives_the_cli_text_trimmed() {
         ("ec2-start-instances", "stopped"),
         ("ssm-describe-instance-information", "pending"),
     ] {
-        let rig = cached_rig();
+        let Some(rig) = cached_rig() else {
+            return;
+        };
         rig.instance(state);
         rig.fail(
             key,
@@ -614,7 +662,9 @@ fn any_other_failure_gives_the_cli_text_trimmed() {
 
 #[test]
 fn the_error_text_is_stderr_then_stdout_then_the_exit_code() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.answer(
         "ec2-describe-instances",
         None,
@@ -627,14 +677,18 @@ fn the_error_text_is_stderr_then_stdout_then_the_exit_code() {
         "agentspace: from stdout",
         "stderr blank, stdout text",
     );
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.answer("ec2-describe-instances", None, None, None, Some(3));
     assert_fails_with(
         &rig.run(&["up", "-Host", "swimcoach"]),
         "agentspace: The AWS CLI failed with exit code 3.",
         "both empty",
     );
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.answer(
         "ec2-describe-instances",
         None,
@@ -653,7 +707,9 @@ fn the_error_text_is_stderr_then_stdout_then_the_exit_code() {
 
 #[test]
 fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -664,7 +720,9 @@ fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
         "the host is still started"
     );
 
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("stopping");
     let out = rig.run(&["-Quiet", "up"]);
     assert_eq!(out.code, Some(0));
@@ -674,7 +732,9 @@ fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
         out.err()
     );
 
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("terminated");
     let out = rig.run(&["up", "-Host", "swimcoach", "-Quiet"]);
     assert_fails_with(
@@ -687,7 +747,9 @@ fn quiet_suppresses_progress_and_ready_and_a_failure_still_prints() {
 
 #[test]
 fn quiet_hides_each_wait_message_too() {
-    let rig = cached_rig();
+    let Some(rig) = cached_rig() else {
+        return;
+    };
     rig.instance("pending");
     rig.ok_nth(
         "ssm-describe-instance-information",

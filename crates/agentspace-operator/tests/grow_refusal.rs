@@ -32,10 +32,10 @@ const REFUSED: [&str; 9] = [
 
 /// A rig whose answers would let `grow` go on if it ever asked: swimcoach's running host, signed
 /// for as every host is (D128), with a volume of 8.
-fn rig_with_a_box() -> Rig {
-    let rig = Rig::signed();
+fn rig_with_a_box() -> Option<Rig> {
+    let rig = Rig::signed()?;
     rig.write_box_id(ID);
-    rig
+    Some(rig)
 }
 
 /// Asserts the refusal for `args`, run exactly as given with no `-Host` added (ruling R4 of
@@ -59,7 +59,9 @@ fn assert_refused(rig: &Rig, args: &[&str], arg: &str) {
 #[test]
 fn grow_given_a_gib_of_zero_or_less_is_refused_and_makes_no_aws_call() {
     for gib in REFUSED {
-        let rig = rig_with_a_box();
+        let Some(rig) = rig_with_a_box() else {
+            return;
+        };
         assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", gib], gib);
     }
 }
@@ -72,12 +74,18 @@ fn the_refusal_names_the_value_as_given_whatever_the_parameter_s_case() {
         ("-GiB", "+0"),
         ("-gIb", "-0"),
     ] {
-        let rig = rig_with_a_box();
+        let Some(rig) = rig_with_a_box() else {
+            return;
+        };
         assert_refused(&rig, &["grow", "-Host", "swimcoach", name, gib], gib);
     }
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     assert_refused(&rig, &["GROW", "-GiB", "0"], "0");
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     assert_refused(&rig, &["-GiB", "-5", "grow"], "-5");
 }
 
@@ -99,7 +107,9 @@ fn nothing_is_read_made_or_written_before_the_refusal() {
     );
 
     // A registry that is there is left as it was, byte for byte.
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     let before = rig.hosts_bytes();
     let tree = rig.tree(&rig.profile);
     assert_refused(&rig, &["grow", "-Host", "swimcoach", "-GiB", "-1"], "-1");
@@ -119,7 +129,9 @@ fn the_refusal_is_found_before_the_host_registry_is_read() {
         Some(&b"{ this is not json"[..])
     );
 
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     assert_refused(&rig, &["grow", "-Host", "nobody", "-GiB", "0"], "0");
     let rig = Rig::standard();
     assert_refused(&rig, &["grow", "-Host", "nobody", "-GiB", "-3"], "-3");
@@ -145,7 +157,9 @@ fn with_host_no_key_certificate_or_alias_is_written() {
 fn the_refusal_needs_neither_the_home_nor_the_system_folder() {
     // As every usage error does (operator.md: `grow -GiB 0` with `USERPROFILE` unset gives the
     // refusal). Nothing is started, so the missing variables are never reached.
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     for name in ["USERPROFILE", "SystemRoot"] {
         let out = rig
             .op_raw(&["grow", "-Host", "swimcoach", "-GiB", "0"])
@@ -163,7 +177,9 @@ fn the_refusal_needs_neither_the_home_nor_the_system_folder() {
 
 #[test]
 fn quiet_does_not_hide_the_refusal() {
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     let out = rig.run_raw(&["grow", "-Host", "swimcoach", "-GiB", "0", "-Quiet"]);
     rig::assert_fails_with(&out, &cli::gib_not_positive("0"), "-Quiet");
     let out = rig.run_raw(&["-Quiet", "grow", "-GiB", "-1"]);
@@ -175,7 +191,9 @@ fn quiet_does_not_hide_the_refusal() {
 fn the_refusal_comes_after_every_other_check_and_before_the_home() {
     // operator.md, Command line: help, then the arguments, then the two `-Alias` checks, then the
     // five host checks, then `grow`'s `-GiB` check.
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     let cases: [(&[&str], &str); 8] = [
         (
             &["grow", "-Host", "swimcoach", "-Alias", "x", "-GiB", "0"],
@@ -235,18 +253,24 @@ fn the_refusal_comes_after_every_other_check_and_before_the_home() {
 fn only_grow_refuses_a_gib_of_zero_or_less() {
     // operator.md: every other command checks the form alone and ignores the value, so each of
     // these reaches its command and makes its calls.
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["status", "-Host", "swimcoach", "-GiB", "0"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys()[0], "ec2-describe-instances");
 
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     let out = rig.run(&["down", "-Host", "swimcoach", "-GiB", "-5"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(rig.keys(), ["ec2-stop-instances"]);
 
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     let out = rig.run(&["status", "-GiB", "-2147483648", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert!(!rig.calls().is_empty());
@@ -254,7 +278,9 @@ fn only_grow_refuses_a_gib_of_zero_or_less() {
 
 #[test]
 fn a_gib_of_one_is_not_refused_and_asks_ec2_for_the_size_plus_one() {
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach", "-GiB", "1"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -266,7 +292,9 @@ fn a_gib_of_one_is_not_refused_and_asks_ec2_for_the_size_plus_one() {
 
 #[test]
 fn the_default_of_two_passes() {
-    let rig = rig_with_a_box();
+    let Some(rig) = rig_with_a_box() else {
+        return;
+    };
     rig.instance("stopped");
     let out = rig.run(&["grow", "-Host", "swimcoach"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());

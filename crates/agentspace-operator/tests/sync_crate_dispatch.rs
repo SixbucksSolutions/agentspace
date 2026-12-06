@@ -73,7 +73,9 @@ fn bootstrap_of_swimcoach_in_any_case_starts_it_signs_and_runs_one_ssh_over_its_
         vec!["bootstrap", "-Host", " SwimCoach "],
     ] {
         let rig = two_hosts();
-        rig.signing();
+        if !rig.signing() {
+            return;
+        }
         let out = rig.run(&line);
         assert_eq!(out.code, Some(0), "{line:?}: {:?}", out.err());
         assert_eq!(
@@ -111,7 +113,9 @@ fn bootstrap_of_swimcoach_in_any_case_starts_it_signs_and_runs_one_ssh_over_its_
 #[test]
 fn bootstrap_with_quiet_prints_none_of_its_progress() {
     let rig = two_hosts();
-    rig.signing();
+    if !rig.signing() {
+        return;
+    }
     let out = rig.run(&["bootstrap", "-Host", "swimcoach", "-Quiet"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), "");

@@ -49,11 +49,16 @@ fn icacls() -> PathBuf {
 }
 
 /// Runs `ca`. Returns `None`, saying why, when the test process is elevated: `ca` then refuses to
-/// create a CA, and these tests have nothing to show.
+/// create a CA, and these tests have nothing to show. Every other outcome is the case's to judge,
+/// so only the elevated refusal is read here, by the one judgment (`common/ca_verdict.rs`).
 fn make_ca(rig: &Rig, args: &[&str]) -> Option<Out> {
-    let out = rig.op(args).real_windows().run();
-    if out.err().contains("elevated shell") {
-        eprintln!("skipped: the test process is elevated, so ca refuses to create a CA");
+    skip_if_elevated(rig.op(args).real_windows().run())
+}
+
+/// `None`, once the one skip line is printed, when `out` is `ca`'s elevated refusal; else `out`.
+fn skip_if_elevated(out: Out) -> Option<Out> {
+    if ca_verdict::judge_ca(out.code, &out.err()) == ca_verdict::CaVerdict::Elevated {
+        eprintln!("{}", ca_verdict::SKIP_LINE);
         return None;
     }
     Some(out)
@@ -64,12 +69,7 @@ fn make_ca_with(rig: &Rig, env: &[(&str, &str)]) -> Option<Out> {
     for (k, v) in env {
         op = op.env(k, v);
     }
-    let out = op.run();
-    if out.err().contains("elevated shell") {
-        eprintln!("skipped: the test process is elevated, so ca refuses to create a CA");
-        return None;
-    }
-    Some(out)
+    skip_if_elevated(op.run())
 }
 
 fn fingerprint_by_ssh_keygen(public: &Path) -> String {
