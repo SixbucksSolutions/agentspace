@@ -1433,7 +1433,7 @@ try {
       $pieces['FileCapture'] = if ($i -ge 0 -and $j -gt $i) { $csText.Substring($i, $j - $i) } else { $null }
       $pieces['ProcessPin'] = if ($k -ge 0) { $csText.Substring($k) } else { $null }
       # The instrument is shown to find each name before its silence is believed: every pattern MUST match its probe.
-      $known = @('Get-OwnCommandLine', 'Get-OwnTree' | ForEach-Object { $g = & $findFunction $_; if ($null -ne $g) { $g.Extent.Text } }) -join "`n"
+      $known = @('Get-OwnCommandLine', 'Get-OwnTree', 'Stop-OwnTree' | ForEach-Object { $g = & $findFunction $_; if ($null -ne $g) { $g.Extent.Text } }) -join "`n"
       $probe = $known + "`n" + 'Get-Process -Id 1; [Diagnostics.Process]::GetProcesses(); ExecutablePath'
       [pscustomobject]@{ ParseErrors = @($errors).Count; Pieces = $pieces; Probe = $probe }
     }
