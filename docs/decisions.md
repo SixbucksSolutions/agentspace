@@ -6888,6 +6888,22 @@ the capitals are load-bearing.
     as clean), and how a case shows no other property is read. The architect rules on the note
     before the code.
   - **#0311 `blocks` #0309**, since #0309 uses #0311's root.
+  - **The architect's ruling on #0309's pin note** (2026-12-06, for E1.3-T01-S02, #0367; the note is
+    in its PR body):
+    - **A claim is a root when it is tied by time** (Q1): `launcher <pid>` is pinned at capture, and
+      kept only when the PID's creation time falls between its request's and its claim's, within
+      1 ms. A hung launcher and a holder with neither record nor result are then the case's own.
+    - **Only a pinned dead root is walked** (Q2), which narrows the bullet above: a root registered
+      while its process ran is pinned by a handle, so its PID cannot be reused and its children are
+      its own. The children of a dead root that was never pinned are reported as possibly left
+      behind and MUST NOT be ended, since its PID may have been reused by a process that also ended.
+    - **Possibly left behind is a warning line that fails nothing** (Q3), carrying a PID and seconds
+      into the case alone. The plant cases are where the finding is asserted.
+    - **An unreadable snapshot throws, and the file exits 1** (Q5), so the lane fails; nothing is
+      ended or reported from a failed read.
+    - **Two gaps are recorded in conformance.md, not closed** (Q4, Q6): a WMI-born launcher that
+      hangs before its claim, and a grandchild whose parent died unpinned. Each needs more than the
+      three properties.
 - **A13, #0312: the cause first, then a guard either way.**
   - **The search:** T01's dev lead searches the laptop's session transcripts for `$H` around
     10:58pm Eastern, 2026-11-28, during v1.0-T00-S01, and reports the command's shape alone,
