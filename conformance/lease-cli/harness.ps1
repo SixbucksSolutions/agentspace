@@ -257,11 +257,11 @@ function Assert-ConformanceHomeRoot {
   $full = [IO.Path]::GetFullPath($Root).TrimEnd('\')
   $temp = [IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')
   if ((Split-Path -Parent $full) -ne $temp -or (Split-Path -Leaf $full) -notlike 'agentspace-conformance-*') {
-    throw "Refusing a folder that is not a conformance home under the temp folder: $full"
+    throw "Refusing a folder that is not a conformance home under the temp folder: $(ConvertTo-ConformanceMasked $full)"
   }
   $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
   if ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw "Refusing a conformance home that is a junction or symbolic link: $full"
+    throw "Refusing a conformance home that is a junction or symbolic link: $(ConvertTo-ConformanceMasked $full)"
   }
   return $full
 }
@@ -344,7 +344,7 @@ function Assert-ConformancePath {
   $root = [IO.Path]::GetFullPath([string]$ConformanceHome.Root).TrimEnd('\')
   $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
   if (-not ($full -eq $root -or $full.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) {
-    throw "Refusing a path that is not under the throwaway home: $full"
+    throw "Refusing a path that is not under the throwaway home: $(ConvertTo-ConformanceMasked $full)"
   }
   $reparse = [IO.FileAttributes]::ReparsePoint
   $step = $root
@@ -354,7 +354,7 @@ function Assert-ConformancePath {
     if ($part -ne '') { $step = $step + '\' + $part }
     $item = Get-Item -LiteralPath $step -Force -ErrorAction SilentlyContinue
     if ($null -eq $item) { break }
-    if (($item.Attributes -band $reparse) -ne 0) { throw "Refusing a path through a junction or symbolic link: $step" }
+    if (($item.Attributes -band $reparse) -ne 0) { throw "Refusing a path through a junction or symbolic link: $(ConvertTo-ConformanceMasked $step)" }
   }
   return $full
 }

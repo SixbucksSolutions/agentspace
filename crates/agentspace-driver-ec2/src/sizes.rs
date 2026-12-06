@@ -295,6 +295,7 @@ mod tests {
             sized_for: None,
             plan: None,
             plan_source: None,
+            resident: false,
             id: "id".to_string(),
             project: project.to_string(),
             state: state.to_string(),

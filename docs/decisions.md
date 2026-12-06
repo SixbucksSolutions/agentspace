@@ -6510,6 +6510,33 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     alone" refusal, so a flag on the wrong command is reported as that whatever its value.
   - **S1 (#0325):** each warning the resync's `sync` gives reaches `provision.log` as a line of its
     own, `resync warning <message>`, masked as the log's other lines are, before `resync done`.
+    **Ruled for #0350 (architect, 2026-12-05):** the line keeps provision.log's grammar,
+    `<time> resync warning reason=<message>`, the message masked as every `reason=` is; operator.md's
+    grammar gains only `warning` as an outcome of the `resync` step.
+    **Ruled again for #0350 (architect, 2026-12-05, on T04's dev lead's finding):** the swap step's
+    warning is not one of `sync`'s own warnings but `install.sh`'s stderr line, which `sync` passes
+    through, so S1 covers it this way: during the resync's install alone, the install's stderr is
+    read line by line, each line passed through to the run's stderr unchanged as it arrives, and
+    each line that starts `install.sh: warning: ` also gives `resync warning reason=<the rest of
+    the line>`, masked as every `reason=` is. No other line is logged, the exit code and the
+    passing through are unchanged, and `sync`'s own warnings stay logged as first built.
+    **Ruled a third time for #0350 (architect, 2026-12-05, replacing the line-by-line reading
+    above and ruling 4's drain):** the Windows check of PR #232 found that the operator built with
+    a watched ssh (a piped stderr read on a thread of its own) took about 4.5 s longer at every
+    child start, aws and ssh alike, on Terry's laptop, while the watched ssh itself was never
+    called on those paths; the cost followed the code's presence in the binary, not its running
+    (PR #232's comments, steps (a) to (h)). So the operator MUST NOT read a child's stderr through
+    a pipe for S1. Instead: `install.sh` writes each `install.sh: warning: ` line to its stderr as
+    before and also appends it to a warnings file on the host, which it empties as its first
+    action, and whose write failure never changes its exit status; after the resync's install
+    exits 0, the operator copies that file back with one plain `scp` and logs each such line as
+    `<time> resync warning reason=<the rest of the line>`, masked as every `reason=` is, before
+    `resync done`. A failed copy or read logs one `resync warning` saying the warnings could not be
+    read back, and the resync still ends `done`. A failed install makes no copy. A platform with no
+    warnings file (`windows/amd64`) makes no copy. The install's stderr passes through unchanged,
+    inherited as for every other ssh. `agentspace-run` and `agentspace-operator-api` gain no
+    watched ssh. An install of this change MUST rebuild and install every program that embeds
+    `box/` (AGENTS.md, the #0341 rule).
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
     files a list in its crate names. Any other file under its folder is not embedded and gives one
     `cargo:warning` naming it; a listed file that is missing fails the build.
@@ -6531,6 +6558,19 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     no `resident` member otherwise, so every record written before stays valid. `renew` keeps it,
     and nothing adds or removes it after `create`. The lease state schema gains the member.
   - **R3:** `get` and `list` show it, as a member of the document.
+    **Ruled for #0352 (architect, 2026-12-05), correcting the architect's acceptance of v1.2-T04's
+    pin P8 the same morning:** R2 and R3 add an output member, `resident`, and `resident`, a new
+    value of the error document's `field`, so by lease-api.md's Versioning they make **contract
+    v3**, as D87 made v2: every schema's `$id` and title carry `v3`, v2's schemas and samples are
+    kept unchanged under `schemas/v2/`, and lease-api.md gains "Changes from v2" in the form of
+    "Changes from v1", in place of P8's "Changes in v1.2, within v2". Every document v1.2 prints for
+    a command line without `--resident`, and every `get` and `list` with no resident lease in the
+    state file, MUST validate against v2's schemas as v1.1 left them, and a test shows it.
+    **The state file:** the state schema forbids unknown members, so a program built before v1.2
+    refuses a state file that holds a `resident` member. The design stands, as R2 approved it. At
+    the install, every program that links `agentspace-state` (`cargo tree -i agentspace-state`)
+    MUST be installed in one step, and docs/state.md MUST say that a rollback to a build before v1.2
+    first removes every `resident` member from the state file by hand.
   - **R4:** the backstop's act releases every ready or pending lease whose document has no
     `resident` member. Then, with no live resident lease left, it runs `down -All -Quiet` as today;
     with one or more, it runs `down -Host <project> -Platform <os/arch> -Quiet` for each running

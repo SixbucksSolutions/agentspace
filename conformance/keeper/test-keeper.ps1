@@ -649,32 +649,80 @@ try {
   # -Watch, a log that cannot be written: board-holder.log is held without write sharing from before
   # the first pass until after the second try, then released. -Watch MUST go on through it, and
   # finish its passes with exit 0. The hold ends on the second try, which the stub counts, never on a delay.
+  #
+  # The passes are counted exactly, from the keeper's own log (#0345, D138 C2), never from a time window or
+  # from the stub's starts:
+  # - Every pass made while the log is held is a failed start, so one fast failure. The host's record is
+  #   planted not valid and held open sharing read alone: each such pass reads it, cannot remove it, which
+  #   changes nothing (keeper.md, "Trusting the record", item 1, R4), starts a holder, cannot write the
+  #   record over the held file, so stops the holder and logs `failed` (keeper.md, "The handshake", step 9).
+  #   No holder is tracked, so no look sets a hold-off, and each backoff ends before the next pass's turn
+  #   (keeper.md, "The keeper's wait"), so no such pass is in a hold-off.
+  # - So the backoff line after the first pass the log records counts the passes up to it: after the n-th
+  #   fast failure in a row it says max(IntervalSeconds, min(BackoffMaxSeconds, BackoffBaseSeconds *
+  #   2^(n-1))) (keeper.md, "Fast failures and backoff"), here 2^(n-1), one value for each n from 1 to 6. The
+  #   n - 1 passes before it are those whose lines were dropped (keeper.md, "Log lines").
+  # - The record is held until that backoff line is logged, then released: a later pass starts a holder
+  #   that lives, and every pass after it keeps it. Once the log is free each pass logs one line, its own or
+  #   the `failed` line in its place, so the passes the log records and the n - 1 it could not MUST add to
+  #   8. A keeper that ran one pass fewer, or a pass that logged nothing, fails that sum.
   Invoke-Case 'Watch: a log that cannot be written does not end the loop' 'keeper.md#watching' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
-    $fail = New-FailStub $false
-    $logPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.log'
-    $max = if ($script:mut) { '2' } else { '8' }
+    # It counts its starts, then lives about 10 minutes unless the keeper stops it.
+    $live = New-FailStub $false 600
+    $logPath = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.log')
+    $recordPath = Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json')
+    $passes = 8
+    $max = if ($script:mut) { [string]($passes - 1) } else { [string]$passes }
+    $passRx = '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (started|kept|stopped|lost|idle|failed) lease=\S+ alias=\S+ pid=\S+ host=swimcoach( reason=.*)?\z'
+    $holdRx = '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (backoff|grace) seconds=\d+ host=swimcoach\z'
+    # The index of the first pass line among the lines given, or -1. Read-LogLines returns its array as one
+    # object (`return , $lines`), so the lines are walked by index and never piped.
+    $firstPass = { param($Lines) for ($i = 0; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -cmatch $passRx) { return $i } }; -1 }
     $first = $false
     $triesHeld = 0
     $running = $false
-    $held = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $runHome -Path $logPath), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    [IO.File]::WriteAllText($recordPath, '{ this is not a holder record')
+    $record = [IO.FileStream]::new($recordPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     try {
-      $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', $max, '-BackoffBaseSeconds', '1', '-BackoffMaxSeconds', '2') $fail
-      $first = Wait-Until { (Get-StartCount) -ge 1 } 60 $p
-      # The first start fails at once, and its backoff of 1 second falls inside this hold: the second
-      # try is the proof that the loop went on while its log could not be written.
-      Wait-Until { (Get-StartCount) -ge 2 } 60 $p | Out-Null
-      $triesHeld = Get-StartCount
-      $running = -not $p.HasExited
-    } finally { $held.Dispose() }
+      $held = [IO.FileStream]::new($logPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+      try {
+        $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', $max, '-BackoffBaseSeconds', '1', '-BackoffMaxSeconds', '64') $live
+        $first = Wait-Until { (Get-StartCount) -ge 1 } 60 $p
+        # The first start fails, and its backoff of 1 second falls inside this hold: the second try is the
+        # proof that the loop went on while its log could not be written.
+        Wait-Until { (Get-StartCount) -ge 2 } 60 $p | Out-Null
+        $triesHeld = Get-StartCount
+        $running = -not $p.HasExited
+      } finally { $held.Dispose() }
+      # The record is released once the first pass line the log records has a line after it: its backoff.
+      Wait-Until { $l = Read-LogLines; $i = & $firstPass $l; $i -ge 0 -and $i + 1 -lt $l.Count } 180 $p | Out-Null
+    } finally { $record.Dispose() }
     $code = Wait-Watch $p 240
     Write-Result $first 'Watch log held: The keeper tried a holder while the log was held'
     Write-Result ($triesHeld -ge 2) "Watch log held: The keeper tried again after a backoff while the log was held (tries $triesHeld)"
     Write-Result $running 'Watch log held: -Watch is still running when the log is released'
     Write-Result ($code -eq 0) "Watch log held: The loop ends on its own with exit 0 (got $code)"
-    $n = Get-StartCount
-    Write-Result ($n -eq 8) "Watch log held: All 8 passes ran, one try each (tries $n)"
-    Write-Result (@(Read-LogLines | Where-Object { $_ -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ backoff seconds=\d+ host=swimcoach\z' }).Count -ge 1) 'Watch log held: Backoff lines are logged once the log is free'
+
+    $lines = Read-LogLines
+    $i0 = & $firstPass $lines
+    $passLines = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -cmatch $passRx) { $lines[$i] } })
+    $other = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -cnotmatch $passRx -and $lines[$i] -cnotmatch $holdRx) { $lines[$i] } })
+    $seconds = -1
+    if ($i0 -ge 0 -and $i0 + 1 -lt $lines.Count -and $lines[$i0 + 1] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ backoff seconds=(\d+) host=swimcoach\z') { $seconds = [int]$Matches[1] }
+    $pairOk = $i0 -ge 0 -and $lines[$i0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ failed lease=' -and $seconds -ge 1
+    Write-Result $pairOk 'Watch log held: The first pass the log records is a failed start, and its backoff line comes next' "The first pass line is at index $i0 of $($lines.Count) lines, and the line after it gives backoff seconds $seconds."
+    # The pass that backoff follows: the one n from 1 to 8 with max(1, min(64, 2^(n-1))) equal to it, which
+    # is one n only below the cap of 64.
+    $ns = @(1..$passes | Where-Object { [Math]::Max(1, [Math]::Min(64, [Math]::Pow(2, $_ - 1))) -eq $seconds })
+    $nth = if ($ns.Count -eq 1 -and $seconds -lt 64) { $ns[0] } else { 0 }
+    Write-Result ($nth -ge 2) "Watch log held: The first pass's line was dropped while the log was held, so the first pass the log records is a later one (pass $nth, from backoff seconds $seconds)"
+    $dropped = [Math]::Max(0, $nth - 1)
+    Write-Result ($nth -ge 2 -and $passLines.Count + $dropped -eq $passes) "Watch log held: The log records one line for each of the $passes passes but the $dropped made before it was free (recorded $($passLines.Count), dropped $dropped)"
+    $passTimes = @($passLines | ForEach-Object { $_.Substring(0, 20) } | Select-Object -Unique)
+    Write-Result ($passTimes.Count -eq $passLines.Count) "Watch log held: Each recorded pass logged one line, at its own pass time (lines $($passLines.Count), pass times $($passTimes.Count))"
+    Write-Result ($other.Count -eq 0) "Watch log held: Every line logged is a pass's line or a backoff or grace line for the host, so none is miscounted (others $($other.Count))" "Other lines: $($other -join ' | ')"
+    Write-Result ($seconds -ge 1) 'Watch log held: Backoff lines are logged once the log is free'
   }
 
   # -Watch, -MaxPasses: the process ends by itself after that many passes.

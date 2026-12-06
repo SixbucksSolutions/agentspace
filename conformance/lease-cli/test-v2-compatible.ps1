@@ -1,7 +1,8 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# A conformance check under D34 (E0.11-T04-S01, #0239): contract v2 keeps contract v1, and v0 where v1 kept it
+# A conformance check under D34 (E0.11-T04-S01, #0239; its v2 schemas moved by E1.2-T03-S03, #0352): contract v2 keeps
+# contract v1, and v0 where v1 kept it
 # (docs/lease-api.md, Versioning, "What v2 keeps of v1", and Schemas; D76, D87). Every document that a command line
 # with none of `--board`, `--epic` and `--turn`, and with no `budget_minutes` in its plan, prints, on stdout or on
 # stderr, validates against v1's schema in `schemas/v1/` as well as against v2's at the top of `schemas/`, and one
@@ -31,6 +32,15 @@
 #
 # A result at the end shows that every state, every reason and every error code above was seen, and enough documents
 # were made, so a run that made too few cannot pass.
+#
+# Since contract v3 (D138 R3, as the architect ruled it for #0352, 2026-12-05) the schemas at the top level of `schemas/`
+# are v3's, so this file's v2 schemas are v2's under `schemas/v2/`, each by its path under `schemas/`, as
+# test-v1-compatible.ps1's v1 schemas moved to `schemas/v1/` when v2 was made. Every document above is validated against
+# the top level's (v3's) as well, by the suite's helpers, so this file also shows that v3 keeps what v2 printed for each of
+# its lines, none of which gives `--resident` (lease-api.md, Versioning, "What v3 keeps of v2"). v3's own promise, with its
+# resident leases, is test-v3-compatible.ps1's. A last control shows that this file's v2 schemas are v2's and not v3's: an
+# error that names the field `resident`, which only v3 has, validates against `schemas/` and fails `schemas/v2/`,
+# `schemas/v1/` and `schemas/v0/`.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home, and every create here
 # is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is given and makes no host.
@@ -91,12 +101,13 @@ function Invoke-VkCli {
   return (Invoke-AgentspaceCli -ConformanceHome $script:VkLab -Arguments $Arguments -Environment $e)
 }
 
-# The schemas of a kind of document, each by its path under schemas/: v2's at the top, v1's under v1/, v0's under v0/.
+# The schemas of a kind of document, each by its path under schemas/: v3's at the top from v1.2, v2's under v2/, v1's
+# under v1/, v0's under v0/. The top level is never this file's v2.
 function Get-VkSchemas([string]$Kind) {
   switch ($Kind) {
-    'lease' { return @{ V2 = 'lease.output.schema.json'; V1 = 'v1/lease.output.schema.json'; V0 = 'v0/lease.output.schema.json' } }
-    'list' { return @{ V2 = 'lease-list.output.schema.json'; V1 = 'v1/lease-list.output.schema.json'; V0 = 'v0/lease-list.output.schema.json' } }
-    'error' { return @{ V2 = 'error.output.schema.json'; V1 = 'v1/error.output.schema.json'; V0 = 'v0/error.output.schema.json' } }
+    'lease' { return @{ V3 = 'lease.output.schema.json'; V2 = 'v2/lease.output.schema.json'; V1 = 'v1/lease.output.schema.json'; V0 = 'v0/lease.output.schema.json' } }
+    'list' { return @{ V3 = 'lease-list.output.schema.json'; V2 = 'v2/lease-list.output.schema.json'; V1 = 'v1/lease-list.output.schema.json'; V0 = 'v0/lease-list.output.schema.json' } }
+    'error' { return @{ V3 = 'error.output.schema.json'; V2 = 'v2/error.output.schema.json'; V1 = 'v1/error.output.schema.json'; V0 = 'v0/error.output.schema.json' } }
   }
 }
 
@@ -116,12 +127,16 @@ function Get-VkProblems {
     $text = [string]$Run.Stderr
     $doc = $Run.ErrorJson
   } else {
-    foreach ($x in (Get-ConformanceSuccessProblems -Run $Run -Schema $schemas.V2)) { $p.Add($x) }
+    # The helper validates against the top level's schema, which is v3's: v2's is checked below beside v1's.
+    foreach ($x in (Get-ConformanceSuccessProblems -Run $Run -Schema $schemas.V3)) { $p.Add($x) }
     $text = [string]$Run.Stdout
     $doc = $Run.Json
   }
   if ($null -eq $doc) { return , $p }
   $script:VkDocs++
+  # The error helper above reads the top level's error schema, which is v3's, as the success helper does: v2's is this
+  # file's, checked here for both.
+  if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V2)) { $p.Add("The document does not validate against $($schemas.V2), contract v2's schema") }
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1), contract v1's schema") }
   if (-not $Plan -and -not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V0)) { $p.Add("The document does not validate against $($schemas.V0), contract v0's schema") }
   $leases = @()
@@ -507,6 +522,25 @@ try {
     } catch { $p.Add("It threw: $($_.Exception.Message)") }
     Complete-VkCheck -Name $name -Problems $p
   }
+  # The last control: this file's v2 schemas are v2's. A usage error for --resident with --plan names the field `resident`,
+  # which only contract v3 has (lease-api.md, Changes from v2), so it validates against schemas/ (v3's) and fails
+  # schemas/v2/, schemas/v1/ and schemas/v0/. A file whose v2 schemas were v3's would accept it.
+  $name = "lease-api.md#schemas: Control: an error that names the field resident, which contract v3 added, validates against v3's error schema and fails v2's, v1's and v0's, so this file's v2 schemas are v2's"
+  $p = [System.Collections.Generic.List[string]]::new()
+  try {
+    $run = Invoke-VkCli -Arguments @('lease', 'create', '--project', 'v2c-nocap', '--resident', '--plan', $okPlan)
+    $text = [string]$run.Stderr
+    $pair = Get-VkSchemas 'error'
+    if ($run.ExitCode -ne 2) { $p.Add("Exit $($run.ExitCode), not 2") }
+    if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
+    else {
+      if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+      foreach ($v in 'V2', 'V1', 'V0') {
+        if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for the field resident") }
+      }
+    }
+  } catch { $p.Add("It threw: $($_.Exception.Message)") }
+  Complete-VkCheck -Name $name -Problems $p
 
   # --- Every state, reason and error code was seen, and enough documents were made ---
   $p = [System.Collections.Generic.List[string]]::new()

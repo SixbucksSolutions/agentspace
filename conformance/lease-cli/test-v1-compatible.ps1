@@ -19,13 +19,15 @@
 #   under `schemas/v1/` for v1 and v0's under `schemas/v0/` for v0, each by its path under `schemas/`. v2's own
 #   promise, that it keeps v1 and v0, is test-v2-compatible.ps1's. A lease and a list are validated against the v1
 #   schema by Get-ConformanceSuccessProblems, and an error against it by this file itself: the helper's error test
-#   reads the top level's error schema, which is v2's, so the error's v1 pair is checked here beside it.
+#   reads the top level's error schema, which is v2's, so the error's v1 pair is checked here beside it. From contract v3
+#   (D138 R3, ruled for #0352) the top level is v3's and v2's are under `schemas/v2/`; nothing else here changes.
 # - A last group of controls makes the check show it can fail (conformance.md, "Running the suite": a check is proved
 #   able to fail): a lease made with `--plan` and an error that names the field `plan` MUST validate against v1's
 #   schema and MUST NOT validate against v0's, because v0's schemas allow no member and no field they did not have.
 #   Without them, a validator that accepted everything would pass this file. A fifth control shows that the file's
 #   v1 schemas are v1's and not v2's: an error that names the field `turn`, which only v2 has, validates against
-#   `schemas/` and fails `schemas/v1/` and `schemas/v0/` (E0.11-T04-S01).
+#   `schemas/` and fails `schemas/v1/` and `schemas/v0/` (E0.11-T04-S01). From contract v3 it is read against v2's own
+#   error schema, under `schemas/v2/`, where it said `schemas/` (E1.2-T03-S03, #0352).
 # - A result at the end shows that every state, every reason and every error code above was seen, so a run that made
 #   too few documents cannot pass.
 # - Test-ConformanceSchema reaches a schema under schemas/ by its path under that folder, so `v0/error.output.schema.json`
@@ -81,7 +83,7 @@ function Invoke-VcCli {
 }
 
 # The schema pairs of a kind of document: v1's under schemas/v1/, and v0's under schemas/v0/ (lease-api.md, Schemas).
-# The top level of schemas/ is v2's from E0.11-T01-S02 on, and is never a pair of this file.
+# The top level of schemas/ is v2's from E0.11-T01-S02 on, v3's from E1.2-T03-S03 on, and is never a pair of this file.
 function Get-VcSchemas([string]$Kind) {
   switch ($Kind) {
     'lease' { return @{ V1 = 'v1/lease.output.schema.json'; V0 = 'v0/lease.output.schema.json' } }
@@ -104,7 +106,7 @@ function Get-VcProblems {
     foreach ($x in (Get-ConformanceErrorProblems -Run $Run -Code $Code -Field $Field -LeaseId $LeaseId -State $ErrState)) { $p.Add($x) }
     $text = [string]$Run.Stderr
     $doc = $Run.ErrorJson
-    # The helper above reads the top level's error schema, which is v2's: v1's is this file's pair, checked here.
+    # The helper above reads the top level's error schema, which is v3's: v1's is this file's pair, checked here.
     if ($null -ne $Run.ErrorJson -and -not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $schemas.V1)) { $p.Add("The document does not validate against $($schemas.V1), contract v1's schema") }
   } else {
     foreach ($x in (Get-ConformanceSuccessProblems -Run $Run -Schema $schemas.V1)) { $p.Add($x) }
@@ -383,8 +385,8 @@ try {
     Complete-VcCheck -Name $name -Problems $p
   }
   # A fifth control: the v1 schemas this file reads are v1's. A usage error for --turn without a plan names the field
-  # `turn`, which only contract v2 has (lease-api.md, Changes from v1), so it validates against schemas/ (v2's) and fails
-  # schemas/v1/ and schemas/v0/. A file whose v1 pair were v2's schemas would accept it.
+  # `turn`, which only contract v2 has (lease-api.md, Changes from v1), so it validates against schemas/v2/ (v2's) and
+  # fails schemas/v1/ and schemas/v0/. A file whose v1 pair were v2's schemas would accept it.
   $name = "lease-api.md#schemas: Control: an error that names the field turn, which contract v2 added, validates against v2's error schema and fails v1's and v0's, so this file's v1 schemas are v1's"
   $p = [System.Collections.Generic.List[string]]::new()
   try {
@@ -395,7 +397,7 @@ try {
     if ($run.ExitCode -ne 2) { $p.Add("Exit $($run.ExitCode), not 2") }
     if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
     else {
-      if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'error.output.schema.json')) { $p.Add('The document does not validate against error.output.schema.json, contract v2''s schema') }
+      if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'v2/error.output.schema.json')) { $p.Add('The document does not validate against v2/error.output.schema.json, contract v2''s schema') }
       if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V1) { $p.Add("The document validates against $($pair.V1), the schema this file reads as v1's, which has no place for the field turn") }
       if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V0) { $p.Add("The document validates against $($pair.V0), the schema this file reads as v0's, which has no place for the field turn") }
     }

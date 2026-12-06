@@ -6974,6 +6974,8 @@ readable. Each has a default in the check itself, used when the file is missing 
 (D138, B2; #0344): an empty one, a signed one such as `-5` or `+60`, a decimal such as `1.5`, one
 with a space or text in it. `IDLE_MINUTES` then is 480 and `BUSY_CPU_SECONDS` is 6, so a negative
 `IDLE_MINUTES` MUST NOT power the host off at once, and `HORIZON_GRACE_MINUTES` is 15, as follows.
+**An `IDLE_MINUTES` of more than 9 digits MUST be taken as missing too** (#0355), so it is 480, as on
+Windows; bash cannot compare a value past 64 bits, and the check would never power the host off.
 The Windows check does the same ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)).
 
 **A `HORIZON_GRACE_MINUTES` that is not 1 to 6 decimal digits** is replaced by 15, and the check

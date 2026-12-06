@@ -808,7 +808,14 @@ reads before it prints it").
      named conformance lanes and any loaded run, with counts. The architect asks the keeper to start
      the runner, `Agentspace Inception <release> <turn> Windows runner (laptop)`, once the PR is
      open, and reads the comment's head SHA against its own pin before step 8. A head pushed after
-     the comment needs a new one. Where
+     the comment needs a new one.
+   - **Before such a PR goes to the runner, its Windows code MUST be compile-checked on the host**
+     (architect, 2026-12-05, v1.2-T04): `cargo check --tests` and `cargo clippy --tests -- -D
+     warnings`, each with `--target x86_64-pc-windows-msvc` and the touched crates, through
+     `scripts/heavy-gate.sh` with its own build folder. Neither links or runs anything, and a
+     planted `compile_error!` under `#[cfg(windows)]` in `agentspace-keeper-win` failed the check,
+     so it sees Windows-only code. A compile error found there costs minutes; found by the runner,
+     it costs a round. The runner stays the only run of the Windows tests. Where
    the card claims a test fails without the change, show it fail: v0.06-T05-S02's conformance case
    was run against a build from before the fix and hung, then against the fix and passed. A run
    cut short by a timeout has not passed.
@@ -948,6 +955,9 @@ through `scripts\heavy-gate.ps1` like any other.
   - **Its tests are `scripts/test-heavy-gate.sh`**: seven cases on a throwaway gate folder, about 20
     seconds. `HEAVY_GATE_TEST_ROOT` MAY name the folder they work in (default
     `~/.agentspace-gate-tests`), and it MUST NOT be under `/tmp`.
+  - **The host's toolchain has the `x86_64-pc-windows-msvc` target** (installed by the architect,
+    2026-12-05), for the compile check of Windows code that review step 3 names. A host rebuilt
+    from scratch needs `rustup target add x86_64-pc-windows-msvc` again.
   - **A gated command MUST NOT itself call the gate:** three such runs can hold every slot while
     their inner calls wait, and none ends.
 - **Every command a runner runs, short or long, MUST write its exit code to a file through a wrapper**

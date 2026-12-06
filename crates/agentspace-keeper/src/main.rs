@@ -12,7 +12,7 @@
 //! | `Matcher` | `agentspace-keeper-files`' `HolderMatcher`, for the system folder Windows reports |
 //! | `Records` | `FileRecords`, the holder record's file |
 //! | `Clock` | the system's |
-//! | `IdleRunner` | `ProcessIdleRunner` over the same `Processes`, which kills a child's tree at its bound (D130) |
+//! | `IdleRunner` | `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1) |
 //! | `GuardStarter` | `DetachGuard` over `agentspace-detach`'s `WmiDetach` (Windows; `NoDetach` elsewhere), with the names of the keeper's own environment variables |
 //!
 //! **The launcher role comes first.** The keeper's own program is the launcher a start creates, run
@@ -202,7 +202,7 @@ fn keeper(args: &[String]) -> i32 {
     #[cfg(not(windows))]
     let detach = std::sync::Arc::new(agentspace_detach::NoDetach);
     let guard = DetachGuard::new(detach, names);
-    let idle = ProcessIdleRunner::new(&processes);
+    let idle = ProcessIdleRunner::new();
     let deps = Deps {
         processes: &processes,
         matcher: &matcher,
