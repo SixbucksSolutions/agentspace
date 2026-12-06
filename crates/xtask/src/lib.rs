@@ -1,5 +1,5 @@
 //! The bytes and the folder of `cargo xtask dist` (docs/operator.md, "The programs" and "The
-//! install folder").
+//! install folder"), and the checker of `cargo xtask anchors`, in [`anchors`] (D141 A7).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing.
 //!
@@ -16,6 +16,8 @@
 use std::fmt;
 use std::fs;
 use std::path::Path;
+
+pub mod anchors;
 
 /// The lease CLI's file name.
 pub const PROGRAM_FILE: &str = "agentspace.exe";
@@ -246,16 +248,22 @@ pub enum Request {
         /// Build with the release profile.
         release: bool,
     },
+    /// Check every tracked Markdown file's fragment links (D141 A7).
+    Anchors,
 }
 
 /// The usage text.
 pub const USAGE: &str = "\
 Usage: cargo xtask dist [--release]
+       cargo xtask anchors
 
-Builds the workspace's programs and writes target\\dist\\ with exactly eight files: the six
-programs, the agentspace wrapper and the forwarder agentspace-ssh-proxy.cmd.
+dist     Builds the workspace's programs and writes target\\dist\\ with exactly eight files: the
+         six programs, the agentspace wrapper and the forwarder agentspace-ssh-proxy.cmd.
+anchors  Checks every fragment link of the repository's tracked .md files against its target's
+         headings and explicit ids. Exits 0 with none broken, 1 with one <file>:<line>: <link>
+         line per broken link, and 2 when a file cannot be listed or read.
 
-  --release   Builds with the release profile.
+  --release   Builds with the release profile (dist only).
   -h, --help  Prints this text.
 ";
 
@@ -271,6 +279,13 @@ where
     match first.as_str() {
         "-h" | "--help" => return Ok(Request::Help),
         "dist" => {}
+        "anchors" => {
+            return match args.next().as_deref() {
+                None => Ok(Request::Anchors),
+                Some("-h" | "--help") => Ok(Request::Help),
+                Some(other) => Err(format!("Unknown argument '{other}'.")),
+            };
+        }
         other => return Err(format!("Unknown command '{other}'.")),
     }
     let mut release = false;
