@@ -162,6 +162,9 @@ struct Script {
     downs: RefCell<Vec<Answer>>,
     /// `status -All` panics.
     panics: Cell<bool>,
+    /// The lease state file a release marks, when a test opts in (`World::releases_mark`); none by
+    /// default, so a release answers and changes nothing.
+    marks: RefCell<Option<PathBuf>>,
     /// How long each run takes on the fake clock, in milliseconds; none by default.
     run_ms: Cell<i64>,
     calls: RefCell<Vec<Call>>,
@@ -177,6 +180,7 @@ impl Script {
             down: RefCell::new(exit(0)),
             downs: RefCell::new(Vec::new()),
             panics: Cell::new(false),
+            marks: RefCell::new(None),
             run_ms: Cell::new(0),
             calls: RefCell::new(Vec::new()),
         }
@@ -211,6 +215,7 @@ impl IdleRunner for World {
             bound,
         };
         let kind = call.kind();
+        let named = call.own().get(2).cloned();
         self.script.calls.borrow_mut().push(call);
         self.clock.advance(self.script.run_ms.get());
         let s = &self.script;
@@ -224,8 +229,16 @@ impl IdleRunner for World {
             "status-host" => s.status_host.borrow().clone(),
             "ssh" => s.ssh.borrow().clone(),
             "release" => {
-                let mut r = s.releases.borrow_mut();
-                if r.is_empty() { exit(0) } else { r.remove(0) }
+                let answer = {
+                    let mut r = s.releases.borrow_mut();
+                    if r.is_empty() { exit(0) } else { r.remove(0) }
+                };
+                // Exit 3 is `not_found`, which the check counts as released (case I14).
+                let released = matches!(&answer, Ok(r) if r.exit == 0 || r.exit == 3);
+                if let (true, Some(file), Some(id)) = (released, s.marks.borrow().as_ref(), named) {
+                    mark_released(file, &id);
+                }
+                answer
             }
             "down" => {
                 let mut d = s.downs.borrow_mut();
@@ -309,7 +322,30 @@ impl GuardStarter for World {
     }
 }
 
+/// What the real lease CLI leaves behind (lease-api.md, release): the lease `id` in the state file
+/// `file` reads `"state": "released"`, with a `released_at` and no `ssh`, which the state file's
+/// schema refuses on a released lease. The other leases and members stay as they were.
+fn mark_released(file: &Path, id: &str) {
+    let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    for lease in doc["leases"].as_array_mut().unwrap() {
+        if lease["id"] == id {
+            lease["state"] = "released".into();
+            lease["released_at"] = NOW.into();
+            lease.as_object_mut().unwrap().remove("ssh");
+        }
+    }
+    std::fs::write(file, doc.to_string()).unwrap();
+}
+
 impl World {
+    /// Makes the fake lease CLI do what the real one does: a release that answers exit 0 or 3 marks
+    /// its lease released in `p`'s `leases.json`, so the next check reads it so. A test MUST ask for
+    /// it, since most tests' releases leave the file as it was; a failed release (any other exit,
+    /// or no answer) changes nothing.
+    fn releases_mark(&self, p: &Place) {
+        *self.script.marks.borrow_mut() = Some(p.state.join("leases.json"));
+    }
+
     fn new() -> World {
         World {
             clock: FakeClock::new(),
@@ -1754,11 +1790,16 @@ fn a_down_past_its_bound_fails_step_down() {
     );
 }
 
-/// A failed down leaves the warning, so the next check acts again on what is still live.
+/// A failed down is left to the guard (D56), not retried by the backstop (D138 R4, 1f79af7; D141
+/// A11). The act released the leases before its down failed, as the real lease CLI leaves them
+/// released, so the next check finds no live lease and forgets the warning: it runs no down again.
+/// An earlier form of this test asserted a second down, which a fake that released nothing allowed
+/// and the real CLI does not.
 #[test]
-fn a_failed_down_leaves_the_warning() {
+fn a_failed_down_is_left_to_the_guard() {
     let p = idle_place();
     let w = World::new();
+    w.releases_mark(&p);
     *w.script.down.borrow_mut() = exit(1);
     let mut state = IdleState::default();
     check(&p, &w, &mut state);
@@ -1766,7 +1807,17 @@ fn a_failed_down_leaves_the_warning() {
     check(&p, &w, &mut state);
     w.clock.advance(300_000);
     check(&p, &w, &mut state);
-    assert_eq!(w.script.of("down").len(), 2);
+    assert_eq!(
+        (p.lines(), w.script.of("down").len()),
+        (
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"
+                    .to_string(),
+                "idle failed step=down reason=down -All exited 1.".to_string()
+            ],
+            1
+        )
+    );
 }
 
 /// After a whole act the keeper forgets its warning: a lease still live at the next check gets a
