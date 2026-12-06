@@ -325,7 +325,9 @@ fn provisions_step_6_makes_the_waits_calls_after_the_install_and_before_the_boot
 }
 
 /// A provisioning run whose patch wait ends on `failed`: the step's line says so, the host is
-/// recorded `ready`, and the run exits 0.
+/// recorded `ready`, and the run exits 0. The resync's own `sync` waits again and finds the run
+/// failed too, so its warning is logged as `resync warning` between `bootstrap done` and
+/// `resync done` (D138 S1), its reason the patch run's failure, and it is not printed.
 fn failed_patch_run_case(kind: Kind, checks: Vec<Check>) {
     let rig = prov_rig(kind);
     rig.script_checks(ID2, &checks);
@@ -339,25 +341,39 @@ fn failed_patch_run_case(kind: Kind, checks: Vec<Check>) {
         );
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
-        rig.check(
-            names.len() == 9
-                && names[..7]
-                    == svec(&[
-                        "run begun",
-                        "deploy done",
-                        "start done",
-                        "sync done",
-                        "bootstrap done",
-                        "resync done",
-                        "record done",
-                    ])[..]
-                && names[8] == "run done",
-            &format!("The run MUST go on through every step; its own lines were {names:?}"),
+        rig.same_list(
+            "The run MUST go on through every step, the resync's warning between bootstrap and resync done",
+            &names,
+            &svec(&[
+                "run begun",
+                "deploy done",
+                "start done",
+                "sync done",
+                "bootstrap done",
+                "resync warning",
+                "resync done",
+                "record done",
+                "place done",
+                "run done",
+            ]),
         );
         rig.check(
             lines.iter().map(|l| l.patch_failed).collect::<Vec<_>>()
-                == [false, false, false, true, false, false, false, false, false],
+                == [false, false, false, true, false, false, false, false, false, false],
             "Step 6's line alone MUST carry the patch run's failure",
+        );
+        let reason = lines
+            .iter()
+            .find(|l| l.name() == "resync warning")
+            .and_then(|l| l.reason.clone())
+            .unwrap_or_default();
+        rig.same_list(
+            "The resync's warning's reason, the patch run's failure without its `agentspace: ` prefix",
+            &[reason],
+            &[failed_warning_text(ID2, &alias)
+                .strip_prefix("agentspace: ")
+                .unwrap_or_default()
+                .to_string()],
         );
         rig.check(
             log_texts(rig)
