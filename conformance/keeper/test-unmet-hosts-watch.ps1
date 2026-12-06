@@ -105,8 +105,8 @@ function Invoke-LostCase([string]$Id, [string]$LostProject, [string]$LostTag, [s
       $g = if ($after[2] -cmatch $graceRx) { [int]$Matches[1] } else { -1 }
       Add-HostCheck ($g -ge ($graceSeconds - 2) -and $g -le $graceSeconds) "The grace line says grace seconds=$graceSeconds less rounding, with host=$LostProject" "Line: $($after[2])"
       Add-HostCheck (@($after[0..2] | Where-Object { $_ -cmatch ' started ' }).Count -eq 0) 'That pass starts no holder' "Lines: $($after[0..2] -join ' | ')"
-      Add-HostCheck ((Test-Alive ([int]$recLost['pid']))) 'The process of the host whose record went is left running' 'It was stopped.'
-      Add-HostCheck ((Test-Alive ([int]$recKept['pid'])) -and [IO.File]::ReadAllText($keptRecordPath) -ceq $keptRecordBefore) 'The other host''s holder is running and its record is unchanged' 'It was stopped or changed.'
+      Add-HostCheck ((Test-RecordAlive $recLost)) 'The process of the host whose record went is left running' 'It was stopped.'
+      Add-HostCheck ((Test-RecordAlive $recKept) -and [IO.File]::ReadAllText($keptRecordPath) -ceq $keptRecordBefore) 'The other host''s holder is running and its record is unchanged' 'It was stopped or changed.'
     } finally {
       if ($held) { $held.Dispose() }
       Stop-Watch $proc
@@ -153,7 +153,7 @@ try {
     $boxStarted = @($log | Where-Object { $_ -cmatch ' started ' -and $_ -cmatch ' host=swimcoach' })
     $recB = Read-HostRecord $boxProject
     Add-HostCheck ($boxStarted.Count -eq 1 -and $null -ne $recB -and (Test-HostLine $boxStarted[0] 'started' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$recB['pid']) $boxProject)) 'swimcoach''s holder is started once' "swimcoach started lines: $($boxStarted.Count)."
-    Add-HostCheck ($null -ne $recB -and (Test-Alive ([int]$recB['pid']))) 'swimcoach''s holder is still running' 'It is not.'
+    Add-HostCheck ($null -ne $recB -and (Test-RecordAlive $recB)) 'swimcoach''s holder is still running' 'It is not.'
     # Between the keeper's second and third backoff line for agentspace its hold-off is 4 seconds, and the keeper's interval is 1:
     # swimcoach's turn goes on in every pass.
     $bIdx = @(0..([Math]::Max($log.Count, 1) - 1) | Where-Object { $_ -lt $log.Count -and $log[$_] -cmatch ' backoff seconds=\d+ host=agentspace\z' })

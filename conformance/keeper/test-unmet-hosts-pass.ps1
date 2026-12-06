@@ -108,7 +108,7 @@ try {
     Add-HostCheck ($code -eq 0) 'With swimcoach''s ordinary record and its holder recorded, the pass exits 0' "The exit code was $code."
     $log = Read-LogLines
     Add-HostCheck (@($log | Where-Object { Test-HostLine $_ 'stopped' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$hb.Pid) $boxProject }).Count -eq 1) 'swimcoach''s turn logs one stopped line naming the lease, host=swimcoach (plant R10-keeper-names)' "Log: $($log -join ' | ')"
-    Add-HostCheck (Wait-Until { -not (Test-Alive $hb.Pid) } 30) 'The holder recorded in board-holder.swimcoach.json is stopped (plant R10-keeper-names)' 'The stub is still running.'
+    Add-HostCheck (Wait-Until { -not (Test-Alive $hb.Process) } 30) 'The holder recorded in board-holder.swimcoach.json is stopped (plant R10-keeper-names)' 'The stub is still running.'
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-HostRecordPath $boxProject))) 'board-holder.swimcoach.json is removed (plant R10-keeper-names)' 'The record is still there.'
   } }
 
@@ -170,7 +170,7 @@ try {
     Add-HostCheck ($log.Count -eq 2 -and $st.Count -eq 2) 'Two started lines are logged, and nothing else' "Log: $($log -join ' | ')"
     Add-HostCheck ($st.Count -ge 1 -and $null -ne $recB -and (Test-HostLine $st[0] 'started' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$recB['pid']) $boxProject)) 'The first started line is swimcoach''s, the registry''s first host, ending in host=swimcoach'
     Add-HostCheck ($st.Count -ge 2 -and $null -ne $recP -and (Test-HostLine $st[1] 'started' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$recP['pid']) $pProject)) 'The second started line is agentspace''s, ending in host=agentspace'
-    Add-HostCheck ($null -ne $recB -and $null -ne $recP -and [int]$recB['pid'] -ne [int]$recP['pid'] -and (Test-Alive ([int]$recB['pid'])) -and (Test-Alive ([int]$recP['pid']))) 'Board-holder.swimcoach.json and board-holder.agentspace.json name two different running holders' 'A record is absent, or a holder is not running.'
+    Add-HostCheck ($null -ne $recB -and $null -ne $recP -and [int]$recB['pid'] -ne [int]$recP['pid'] -and (Test-RecordAlive $recB) -and (Test-RecordAlive $recP)) 'Board-holder.swimcoach.json and board-holder.agentspace.json name two different running holders' 'A record is absent, or a holder is not running.'
     Add-HostCheck (-not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) 'No v0.06 board-holder.json is written (D128)' 'A board-holder.json was found.'
     Add-HostCheck (Test-RequestLog (Get-CapturedRequest $r 0) 'board-holder-ssh.swimcoach.log') 'The first start''s launch request names board-holder-ssh.swimcoach.log' 'The first request names another log.'
     Add-HostCheck (Test-RequestLog (Get-CapturedRequest $r 1) 'board-holder-ssh.agentspace.log') 'The second start''s launch request names board-holder-ssh.agentspace.log' 'The second request names another log.'
@@ -247,7 +247,7 @@ try {
     $log = Read-LogLines
     Add-HostCheck ($log.Count -eq 2 -and (Test-HostLine $log[0] 'kept' (Get-HostLeaseId 'b1') (Get-HostAlias $boxProject 'b1') ([string]$hb.Pid) $boxProject)) 'swimcoach''s turn, the registry''s first, logs kept, host=swimcoach, first' "Log: $($log -join ' | ')"
     Add-HostCheck ($log.Count -eq 2 -and (Test-HostLine $log[1] 'stopped' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$hp.Pid) $pProject)) 'agentspace''s turn logs stopped, host=agentspace, and no holder is started' "Log: $($log -join ' | ')"
-    $gone = Wait-Until { -not (Test-Alive $hp.Pid) } 30
+    $gone = Wait-Until { -not (Test-Alive $hp.Process) } 30
     Add-HostCheck $gone 'agentspace''s holder process is gone' 'The stub is still running.'
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-HostRecordPath $pProject))) 'board-holder.agentspace.json is removed' 'The record is still there.'
     Add-HostCheck ((Test-TreeAlive $hb) -and (Test-Path -LiteralPath $recordB) -and [IO.File]::ReadAllText($recordB) -ceq $before) 'swimcoach''s holder is still running and its record is unchanged' 'swimcoach''s holder was stopped or its record changed.'
@@ -263,7 +263,7 @@ try {
     $log = Read-LogLines
     Add-HostCheck ($log.Count -eq 1) 'swimcoach''s host, with nothing to do, takes no turn: the stopped line is the pass''s one line (D128)' "Log: $($log -join ' | ')"
     Add-HostCheck ($log.Count -eq 1 -and (Test-HostLine $log[0] 'stopped' (Get-HostLeaseId 'd1') (Get-HostAlias $qProject 'd1') ([string]$hq.Pid) $qProject)) 'The turn of the project with no record stops its holder: stopped, host=zeta' "Log: $($log -join ' | ')"
-    Add-HostCheck (Wait-Until { -not (Test-Alive $hq.Pid) } 30) 'The holder process is gone' 'The stub is still running.'
+    Add-HostCheck (Wait-Until { -not (Test-Alive $hq.Process) } 30) 'The holder process is gone' 'The stub is still running.'
     Add-HostCheck (-not (Test-Path -LiteralPath (Get-HostRecordPath $qProject))) 'board-holder.zeta.json is removed' 'The record is still there.'
   } }
 

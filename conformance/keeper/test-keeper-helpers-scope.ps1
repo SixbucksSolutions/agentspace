@@ -26,6 +26,12 @@
 #   (R12; R18, item 2; R01 to R04).
 # - A snapshot read that fails MUST fail the case that made it: Get-ProcessSnapshot throws, and a helper
 #   that reads it never answers as though no process were running (R18, item 4; S01, S02).
+# - Test-Alive takes a root and never a PID alone (E1.3-T01-S01, card #0311; D141 A12): a Process root the case
+#   started, or New-OwnRoot, reads alive only while a process runs with its PID and was created within 1 ms of
+#   its creation time, so a live process at the root's PID with another creation time reads not alive (the
+#   decoy a minute off, T03, and 2 ms off, T03b), and so does a root whose process has ended (T06). A bare
+#   PID, an int or a string of digits, throws a message that starts "Test-Alive refuses a PID alone" (T04,
+#   T05).
 #
 # HOW IT SHOWS THEM. The case starts a decoy, a process whose command line passes Test-HolderLine and
 # which the case started directly, so it is no descendant of any root; and a root with one holder-shaped
@@ -38,12 +44,13 @@
 # throw in place of an unfiltered read, so that the snapshot fails (S02).
 # A case asserts on the recorded calls and on which processes are still running, never on a command line.
 #
-# THE ADAPTER. Invoke-ScopedHolders, Invoke-ScopedRun, Invoke-ScopedStop and New-ScopeRoot call the
-# helpers with the pinned parameters when the helper has them, and with main's shape when it does not
-# (Get-HolderProcesses with no -Root, Stop-OwnTree with [int[]] process IDs, a plain object with an Id for
-# New-OwnRoot). They exist so that the same case runs against both helpers and, against the old one, fails
-# by the assertion that names the fault (the decoy returned, a command line read from everywhere, the
-# decoy ended), and not by a parameter-binding error that proves nothing.
+# THE ADAPTER. Invoke-ScopedHolders, Invoke-ScopedRun, Invoke-ScopedStop, Invoke-ScopedAlive and New-ScopeRoot
+# call the helpers with the pinned parameters when the helper has them, and with main's shape when it does
+# not (Get-HolderProcesses with no -Root, Stop-OwnTree with [int[]] process IDs, Test-Alive with a root's PID,
+# a plain object with an Id for New-OwnRoot). They exist so that the same case runs against both helpers and,
+# against the old one, fails by the assertion that names the fault (the decoy returned, a command line read
+# from everywhere, the decoy ended, the decoy read alive, a bare PID accepted), and not by a parameter-binding
+# error that proves nothing.
 #
 # THE TAGS (the architect's ruling R17). Each case names, in its name, the plants it is meant to fail on,
 # as (plant <id>-<name>) or (plants <id>-<name>, <id>-<name>), the form scripts\plant-verdict.ps1 reads. A
@@ -83,7 +90,7 @@
 #                          [Diagnostics.Process]::GetProcessById. B01, B02, B03, B04, M01, M02, M03.
 #   a10-barepid-string-accepted  As a09, for a string of digits only. B03, B04.
 #   a11-refusal-text       Get-RootIdentity: "refuses a PID alone: a root is a Process" -> "refuses a bare
-#                          PID: a root is a Process". B01, B03, M01.
+#                          PID: a root is a Process". B01, B03, M01, T04, T05.
 #   a12-no-start-compare   Get-OwnTree: the line "if ([Math]::Abs(($created - $r.StartTime).TotalMilliseconds)
 #                          -ge 1) { continue }" removed. K11, K12, B05, B06, B07.
 #   a13-mismatch-walked    Get-OwnTree: that line's "{ continue }" -> "{ $walk.Add([pscustomobject]@{ Id =
@@ -127,6 +134,20 @@
 #                          failed.' }" -> the one line "$s = try { @(Get-CimInstance -ClassName Win32_Process
 #                          -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop) } catch { @() }":
 #                          a failed read taken for no process, as the helper did before R18. S02.
+#   f01-alive-no-start     Get-LiveStartTime: "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1"
+#                          -> "$same = $true": any process at the root's PID reads alive, whatever its creation
+#                          time. T03, T03b.
+#   f02-alive-barepid      Test-Alive: "function Test-Alive($Root) { $null -ne" -> "function Test-Alive($Root) { if
+#                          ($Root -is [int] -or ($Root -is [string] -and $Root -match '\A\d+\z')) { $Root =
+#                          [Diagnostics.Process]::GetProcessById([int]$Root) }; $null -ne": a bare PID, an int or a
+#                          string of digits, taken for the process that has it now. T04, T05.
+#   f03-alive-any-root     Test-Alive: "(Get-LiveStartTime $Root 'Test-Alive')" -> "(Get-RootIdentity $Root
+#                          'Test-Alive')": every root reads alive, its process running or not. T03, T03b, T06.
+#   f04-alive-never        Get-LiveStartTime: "  if (-not $same) { return $null }" -> "  return $null": no root
+#                          reads alive. T01, T02.
+#   f05-alive-second       Get-LiveStartTime: "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1"
+#                          -> "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1000": a root
+#                          reads alive within a second of the live creation time, not within 1 ms. T03b.
 # The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
 # test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
 # C01 is a control: no plant in the table reaches it (a16 spares nothing, so the root is still ended).
@@ -218,6 +239,20 @@ function Invoke-ScopedRun($Root) {
 function New-ScopeRoot([int]$ProcessId, [datetime]$StartTime) {
   if (Get-Command -Name New-OwnRoot -CommandType Function -ErrorAction SilentlyContinue) { New-OwnRoot -Id $ProcessId -StartTime $StartTime }
   else { [pscustomobject]@{ Id = $ProcessId; StartTime = $StartTime } }
+}
+
+# Test-Alive with the root as it is when the helper takes a root; with main's shape, a PID, when it does not: a
+# Process or New-OwnRoot root's Id, and a bare PID as it is. $Root is a Process object, a New-OwnRoot object, an
+# int or a string of digits.
+function Invoke-ScopedAlive($Root) {
+  if (Test-HasParameter 'Test-Alive' 'Root') { return (Test-Alive $Root) }
+  if ($null -ne $Root -and -not ($Root -is [string]) -and $null -ne $Root.PSObject.Properties['Id']) { Test-Alive ([int]$Root.Id) } else { Test-Alive $Root }
+}
+
+# What Test-Alive answered for a root, through the adapter: Alive, and Threw with the error's Message when it threw.
+function Read-ScopedAlive($Root) {
+  try { [pscustomobject]@{ Alive = [bool](Invoke-ScopedAlive $Root); Threw = $false; Message = '' } }
+  catch { [pscustomobject]@{ Alive = $false; Threw = $true; Message = [string]$_.Exception.Message } }
 }
 
 # $Roots is an array of Process objects, New-OwnRoot objects, ints or strings of digits.
@@ -909,6 +944,70 @@ try {
       $snaps = @($recFail.Calls | Where-Object { -not $_.HasFilter }).Count
       New-Verdict ($snaps -ge 1 -and $recFail.Error -ceq $script:injectedFailure) "Snapshot reads made: $snaps. The call's error: $(if ($null -eq $recFail.Error) { 'none' } elseif ($recFail.Error -ceq $script:injectedFailure) { 'the injected failure' } else { Format-Text $recFail.Error }). Processes returned: $($recFail.Output.Count)."
     }
+  }
+
+  # ---- Test-Alive: a root, never a PID alone (E1.3-T01-S01, #0311; D141 A12) ----
+  if ($Case -eq '*' -or $Case -like 'T*') {
+    # A live decoy read six ways: by its Process object, by New-OwnRoot with its live creation time, by New-OwnRoot with
+    # its PID and a creation time one minute earlier (a reused PID's signature: the decoy stands for the process that
+    # took the PID after the root's ended), by New-OwnRoot with its PID and a creation time 2 ms earlier (the pinned
+    # tolerance is 1 ms), and by its bare PID, an int and a string of digits. The live creation time is the Process
+    # object's StartTime, which .NET reads from GetProcessTimes, the FILETIME that Get-LiveStartTime reads too, both in
+    # 100 ns ticks; and AddMilliseconds(-2) is exactly 20000 ticks. So the 2 ms root differs from the live time by
+    # exactly 2 ms, with no rounding that could bring it under 1 ms.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    $aProc = $aOwn = $aStale = $aNear = $aInt = $aText = $null
+    if (-not $fx.Error) {
+      $live = $fx.Decoy.StartTime.ToUniversalTime()
+      $aProc = Read-ScopedAlive $fx.Decoy
+      $aOwn = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $live)
+      $aStale = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $live.AddMinutes(-1))
+      $aNear = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $live.AddMilliseconds(-2))
+      $aInt = Read-ScopedAlive ([int]$fx.Decoy.Id)
+      $aText = Read-ScopedAlive ([string]$fx.Decoy.Id)
+    }
+    Invoke-ScopeCase 'T01' @('f04-alive-never') 'Test-Alive reads a running Process root the case started as alive' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (-not $aProc.Threw -and $aProc.Alive) "Alive: $($aProc.Alive). Threw: $($aProc.Threw) $(Format-Text $aProc.Message 60)"
+    }
+    Invoke-ScopeCase 'T02' @('f04-alive-never') 'Test-Alive reads a New-OwnRoot root with the live creation time as alive' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (-not $aOwn.Threw -and $aOwn.Alive) "Alive: $($aOwn.Alive). Threw: $($aOwn.Threw) $(Format-Text $aOwn.Message 60)"
+    }
+    Invoke-ScopeCase 'T03' @('f01-alive-no-start', 'f03-alive-any-root') 'Test-Alive reads a root whose PID a live process has, created a minute after the root''s creation time, as not alive' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (-not $aStale.Threw -and -not $aStale.Alive) "The decoy, $($fx.Decoy.Id), running at the root's PID with another creation time, read alive: $($aStale.Alive). Threw: $($aStale.Threw) $(Format-Text $aStale.Message 60)"
+    }
+    Invoke-ScopeCase 'T03b' @('f01-alive-no-start', 'f03-alive-any-root', 'f05-alive-second') 'Test-Alive reads a root whose PID a live process has, created 2 ms after the root''s creation time, as not alive' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (-not $aNear.Threw -and -not $aNear.Alive) "The decoy, $($fx.Decoy.Id), running at the root's PID with a creation time 2 ms after the root's, read alive: $($aNear.Alive). Threw: $($aNear.Threw) $(Format-Text $aNear.Message 60)"
+    }
+    Invoke-ScopeCase 'T04' @('a11-refusal-text', 'f02-alive-barepid') 'Test-Alive refuses a bare PID, an int, with a message that starts "Test-Alive refuses a PID alone"' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($aInt.Threw -and $aInt.Message.StartsWith('Test-Alive refuses a PID alone', [StringComparison]::Ordinal)) "Threw: $($aInt.Threw). Message starts: $(Format-Text $aInt.Message 60). Read alive: $($aInt.Alive)."
+    }
+    Invoke-ScopeCase 'T05' @('a11-refusal-text', 'f02-alive-barepid') 'Test-Alive refuses a bare PID, a string of digits, with a message that starts "Test-Alive refuses a PID alone"' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($aText.Threw -and $aText.Message.StartsWith('Test-Alive refuses a PID alone', [StringComparison]::Ordinal)) "Threw: $($aText.Threw). Message starts: $(Format-Text $aText.Message 60). Read alive: $($aText.Alive)."
+    }
+    Stop-Tracked
+
+    # A decoy that has ended, read by its Process object and by New-OwnRoot with the creation time it had.
+    $fx = New-FixtureOrError { New-DecoyFixture }
+    $ended = $false
+    $aDeadProc = $aDeadOwn = $null
+    if (-not $fx.Error) {
+      $had = $fx.Decoy.StartTime.ToUniversalTime()
+      Stop-Tracked
+      $ended = (Test-Ended $fx.Decoy) -and (Test-Ended $fx.DecoyPing)
+      $aDeadProc = Read-ScopedAlive $fx.Decoy
+      $aDeadOwn = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $had)
+    }
+    Invoke-ScopeCase 'T06' @('f03-alive-any-root') 'Test-Alive reads a root whose process has ended, a Process object and New-OwnRoot, as not alive' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict ($ended -and -not $aDeadProc.Threw -and -not $aDeadProc.Alive -and -not $aDeadOwn.Threw -and -not $aDeadOwn.Alive) "The decoy, $($fx.Decoy.Id), ended: $ended. Its Process object read alive: $($aDeadProc.Alive), threw: $($aDeadProc.Threw). Its New-OwnRoot read alive: $($aDeadOwn.Alive), threw: $($aDeadOwn.Threw)."
+    }
+    Stop-Tracked
   }
 } finally {
   Stop-Tracked

@@ -145,7 +145,7 @@ function Stop-RecordedHolder($Record, [scriptblock]$AfterKill = {}) {
   if ((Format-Utc $p.StartTime) -cne $Record['process_started_at']) { return $false }
   Stop-OwnTree -Roots $root
   & $AfterKill
-  Wait-Until { -not (Test-Alive $holderPid) } 30
+  Wait-Until { -not (Test-Alive $root) } 30
 }
 
 # The keeper's lines after the index, once the pass's line and the wait's line are both there, or the
@@ -250,7 +250,7 @@ try {
         $after = Get-Outcome $p $index
         if (Test-WindowMissed $after) { $missed = "A pass ran before the record was removed: the first line after the started one is '$(if ($after.Count) { $after[0] } else { 'nothing' })'."; continue }
         $concluded = $true
-        Add-Check ($holderPid -gt 0 -and (Test-Alive $holderPid)) 'The tracked holder was still running when the pass did not find it trusted' 'The holder had ended.'
+        Add-Check ($holderPid -gt 0 -and (Test-RecordAlive $rec)) 'The tracked holder was still running when the pass did not find it trusted' 'The holder had ended.'
         Test-GraceFollows $p $index $after $released $holderPid
       } finally {
         if ($held) { $held.Dispose() }

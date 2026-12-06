@@ -3786,9 +3786,61 @@ architect's rulings R12, R13, R14, R17 and R18.
     it, since a launch result is lost only when no watcher runs while it exists.
   - **The one-pass watchers in `test-keeper.ps1` and `keeper-hosts-common.ps1` have no
     stopped-and-joined check of their own**; only `test-unmet-launch-request-full-paths.ps1`'s has one.
-  - **`Test-Alive` and `test-keeper.ps1`'s `Get-Process -Id` (its line 234) are allowed as a read of
+  - **`Test-Alive` and `test-keeper.ps1`'s `Get-Process -Id` (its line 234) were allowed as a read of
     whether a PID exists and of its start time only**, and MUST NOT be followed by a stop on the PID
-    alone. The reviewer's static check reports both lines, as reads with no creation-time match first.
+    alone. The reviewer's static check reported both lines, as reads with no creation-time match first.
+    **E1.3-T01-S01 (#0311) closed this gap**: both now read a root ([below](#e13-t01-s01-test-alive-by-root-0311)).
+
+### E1.3-T01-S01: `Test-Alive` by root (#0311)
+
+**RFC 2119 keywords again.** E1.3-T01-S01 (card #0311; D141 A12, its first part) makes the keeper
+checks' `Test-Alive` read a root, never a PID alone, so that a PID another process took is never read
+as the process a case was waiting on, and a wait never ends or times out on it falsely under load.
+- **`Test-Alive` MUST be given a root**: a Process object the case started, with its handle taken, or
+  `New-OwnRoot`'s PID and creation time. **A PID alone, an int or a string of digits, MUST be refused
+  with a throw** whose message starts `Test-Alive refuses a PID alone`, the same root check
+  (`Get-RootIdentity`) that `Stop-OwnTree` makes; anything else that is not a root throws too.
+- **A root is alive only while a process runs with its PID and was created within 1 ms of its
+  creation time.** A live process at the PID with another creation time reads not alive, and so does
+  a root whose process has ended. `Get-LiveStartTime` makes the read: it opens the PID's process once,
+  with the least access that reads them (`PROCESS_QUERY_LIMITED_INFORMATION` and `SYNCHRONIZE`), and
+  reads its running state and creation time through that one handle, so both answers are of one
+  process. A process it may not open is read from `Win32_Process` by its PID, `ProcessId` and
+  `CreationDate` alone: no entry there reads as no process. **A read that fails MUST throw, and so MUST
+  an entry with no `CreationDate`**; neither is ever taken for no process (R18, item 4), so a failed
+  read fails the case that made it.
+- **Every caller passes a root** (43 calls on 36 lines in 8 files): a stub's Process object (`Start-Stub`'s
+  `Process`), a stub's children as roots (`Start-Stub`'s `Children`, each `New-OwnRoot` with the
+  creation time the snapshot gives it), a record's root through `Test-RecordAlive` (the record's `pid`
+  and `process_started_at`, `ConvertTo-RecordRoot`; a record that names no root is not alive), or a
+  guard stand-in's root from its own `guard-self.log`. **No case's assertion changed but G11's last
+  check** (the next bullet).
+  `test-keeper.ps1`'s start-time read ("Start: The record holds exactly that process's start time")
+  reads the record's root through `Get-LiveStartTime` in place of `Get-Process -Id`.
+- **G11's last check in `test-unmet-keeper-guard.ps1` counts a stand-in as still running unless its
+  own `guard-self.log` line matched the running process when first read and its root now reads not
+  alive** (`Test-StandInMayRun`): a stand-in the case cannot tie to the creation time it recorded is
+  never shown ended by its PID alone.
+- **`test-keeper-helpers-scope.ps1` holds the cases, T01 to T06 and T03b**, in its own style, through an
+  adapter, `Invoke-ScopedAlive`, that gives `main`'s `Test-Alive` a root's PID, so that against `main` the
+  cases fail by their assertions and not by a binding error. **T03 is the decoy case**: a live decoy at
+  the root's PID, with a creation time one minute earlier in the root, MUST read not alive; against
+  `main`'s helper it reads alive, and T04 and T05, a bare PID, do not throw. **T03b pins the 1 ms
+  tolerance**: the same decoy, with a creation time 2 ms earlier in the root, MUST read not alive. The
+  root's time is the decoy's Process `StartTime`, the same `GetProcessTimes` value in 100 ns ticks that
+  `Get-LiveStartTime` reads, so the two differ by exactly 2 ms and no rounding brings them under 1 ms.
+  T01 and T02 (a live Process root and `New-OwnRoot`, alive) and T06 (an ended decoy's two roots, not
+  alive) pass against `main` and fail on their plants. The plants `f01-alive-no-start`,
+  `f02-alive-barepid`, `f03-alive-any-root`, `f04-alive-never` and `f05-alive-second` (a tolerance of
+  1 s in place of 1 ms, which T03b catches) are in the file's plant table, and `a11-refusal-text` now
+  names T04 and T05 too. The lane runs the file by name, as before
+  (`scripts\run-conformance-files.ps1 -Files`), so no list of the lane's files changed.
+
+| File | What changed | Card |
+|---|---|---|
+| `conformance/keeper/keeper-common.ps1` | `Test-Alive` takes a root and refuses a PID alone; `Get-LiveStartTime`, `Test-RecordAlive` and the `AgentspaceTest.ProcessIdentity` read are new; `Start-Stub`'s `Children` are roots; `Test-TreeAlive` reads roots | #0311 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1` | T01 to T06 and T03b, the adapter `Invoke-ScopedAlive`, and the plants `f01` to `f05` (49 cases in all) | #0311 |
+| `test-keeper.ps1`, `test-unmet-holder-dies-mid-pass.ps1`, `test-unmet-hosts-pass.ps1`, `test-unmet-hosts-watch.ps1`, `test-unmet-invalid-holder-record.ps1`, `test-unmet-keeper-guard.ps1` and `test-unmet-platform-holders.ps1` | No new case: each passes a root where it passed a PID, and keeps its count. `test-unmet-platform-holders.ps1`'s check that agentspace's holder is gone also fails when its record names no root, rather than passing at once | #0311 |
 
 ### v1.0-T04-S01's cases and plants
 
