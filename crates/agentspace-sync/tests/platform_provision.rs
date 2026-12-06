@@ -444,7 +444,8 @@ fn a_windows_runs_resync_copies_nothing_back() {
 }
 
 /// D138 S1, ruled a third time for #0350 (pin P4): `linux/amd64`'s resync copies the host's install
-/// warnings file back once, as `linux/arm64`'s does; an empty file logs no warning. (plant rb-none)
+/// warnings file back once, as `linux/arm64`'s does; an empty file logs no warning.
+/// (plants rb-none, rb-in-step6)
 #[test]
 fn a_linux_amd64_runs_resync_copies_its_warnings_back_once() {
     read_back_case(AMD64, 1);

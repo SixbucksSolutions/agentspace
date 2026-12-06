@@ -1764,7 +1764,7 @@ mod tests {
     }
 
     /// P6: a local copy left by an earlier run is removed before the scp, so it is never read as
-    /// this run's, and the copy is gone after. (plants rb-none, rb-unread-silent)
+    /// this run's, and the copy is gone after. (plants rb-none, rb-unread-silent, rb-stale-read)
     #[test]
     fn a_stale_local_copy_is_removed_before_the_copy_and_never_read() {
         let stale = format!("{SWAP_WARNING}\n");
@@ -1834,7 +1834,7 @@ mod tests {
     }
 
     /// P6: the copy is split at each line feed, a carriage return before one dropped, and a last
-    /// line with no line feed kept; an empty file has no line.
+    /// line with no line feed kept; an empty file has no line. (plant rb-cr-kept)
     #[test]
     fn the_copied_file_is_split_into_lines_as_pinned() {
         use crate::syncing::warning_file_lines;
@@ -1851,7 +1851,7 @@ mod tests {
     }
 
     /// Bytes that are not UTF-8 are read, a CRLF line is one line, and a last warning with no line
-    /// feed is logged. (plants rb-none, rb-all-lines, resync-swap-not-logged)
+    /// feed is logged. (plants rb-none, rb-all-lines, resync-swap-not-logged, rb-cr-kept)
     #[test]
     fn non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read() {
         let mut file = b"caf\xe9 \xff\xfe\r\n".to_vec();

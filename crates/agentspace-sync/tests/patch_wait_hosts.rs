@@ -496,7 +496,7 @@ fn a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed() {
 
 /// D138 S1, ruled a third time for #0350 (pin P9): when the resync's install left a warning on the
 /// host and its own patch wait then ended on `failed`, the read-back's line comes first, then the
-/// wait's, both before `resync done`. (plant rb-none)
+/// wait's, both before `resync done`. (plants rb-none, rb-in-step6)
 #[test]
 fn the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {

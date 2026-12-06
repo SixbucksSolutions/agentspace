@@ -3130,7 +3130,7 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
   checked as [What the laptop checks](#what-the-laptop-checks) says, never failing `sync`. An ssh that fails to connect exits
   255, which fails its row the same way.
 - **So a `sync` starts at least five ssh and scp processes** (1, 2, 3, 4 and 9) and at most nine,
-  and makes as many Session Manager sessions.
+  ten for a provisioning run's resync (below), and makes as many Session Manager sessions.
 - **The patch wait runs between rows 4 and 5, and only when row 4 exited 0.** It starts no ssh or
   scp and opens no Session Manager session: its calls are the AWS CLI's, through Run Command
   ([The patch wait](#the-patch-wait); [Calls by command](#calls-by-command)).
@@ -5071,7 +5071,8 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    3. **The files of the host's folder, `%USERPROFILE%\.agentspace\hosts\<host name>\`, but its
       `provision.lock`**: exactly the files [state.md, A host's folder](state.md#a-hosts-folder)
       names, `id_ed25519`, `id_ed25519.pub`, `id_ed25519-cert.pub`, `provision.log`,
-      `localswim-pushed.json`, and the temporary files state.md names beside them
+      `localswim-pushed.json`, `install-warnings` (a copy a provisioning run's resync left, D138
+      S1, ruled a third time for #0350), and the temporary files state.md names beside them
       (`sign-<hex>.pub`, `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`). **Any other
       file there is a person's, and is left** (pin P20).
 

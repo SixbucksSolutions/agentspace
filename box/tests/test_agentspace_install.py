@@ -567,8 +567,9 @@ class WithNoSeam(unittest.TestCase):
     """
 
     def test_with_neither_seam_variable_the_install_stops_at_the_ca_check(self):
-        # (plant is-not-emptied, for its last check alone.) As root, a script whose CA check were broken would go on to write /etc; as any other
-        # user it cannot, so the real /etc stays out of reach however the script behaves.
+        # (plant is-not-emptied; its last check alone) As root, a script whose CA check were
+        # broken would go on to write /etc; as any other user it cannot, so the real /etc stays
+        # out of reach however the script behaves.
         if os.geteuid() == 0:
             self.skipTest("MUST NOT run as root: a broken CA check would reach the real /etc")
         root = tempfile.mkdtemp(prefix="install-noseam-")
@@ -3086,13 +3087,15 @@ class InstallWarnings(SwapBase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.read_warnings(), b"")
 
-    def test_the_file_and_its_folder_are_made_mode_0644(self):
+    def test_the_file_is_made_mode_0644_with_its_folder(self):
         # (plant is-not-emptied) A folder that does not exist yet, as /var/lib/agentspace on a host
         # whose bootstrap has not run.
         self.warnings = os.path.join(os.path.dirname(self.warnings), "var", "lib",
                                      "install-warnings")
+        self.assertFalse(os.path.exists(os.path.dirname(self.warnings)))
         code, _, err = self.run_step()
         self.assertEqual((code, err), (0, ""))
+        self.assertTrue(os.path.isdir(os.path.dirname(self.warnings)), "Its folder is made")
         self.assertEqual((self.read_warnings(), stat.S_IMODE(os.stat(self.warnings).st_mode)),
                          (b"", 0o644))
 
