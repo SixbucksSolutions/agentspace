@@ -1069,10 +1069,14 @@ add_busy_cpu_cases()
 
 class LongBusyCpuSeconds(IdleCheckBase):
     """#0360, D141 A3: a BUSY_CPU_SECONDS of more than 9 digits is taken as missing, so it gives 6,
-    and 7 CPU-seconds a check is activity and 5 is not (plant: the script's 9-digit cap removed, or
-    loosened past 10 digits). A 9-digit value MUST still be taken as given, which the 9-digit case
-    alone shows: at 7 CPU-seconds, under 999999999, the host is idle (plant: the cap tightened
-    below 9 digits). The test's idle.conf limit is 60 minutes, and the host has been idle for 90."""
+    and 7 CPU-seconds a check is activity and 5 is not. Without the cap a long value is a threshold
+    no check reaches, or one bash cannot compare, so the host reads idle at 7 and at 5 alike: the
+    7-CPU-second cases fail the plant that removes the script's 9-digit cap, or loosens it past 10
+    digits (plant: B-NOCAP), and the 5-CPU-second cases pass it. The 5-CPU-second cases fail a cap
+    whose default is 5 or less (plant: B-CAP-DEFAULT-5). A 9-digit value MUST still be taken as
+    given, which the 9-digit case alone shows: at 7 CPU-seconds, under 999999999, the host is idle
+    (plant: B-CAP-8, the cap tightened below 9 digits). The test's idle.conf limit is 60 minutes,
+    and the host has been idle for 90."""
 
     def setUp(self):
         super().setUp()

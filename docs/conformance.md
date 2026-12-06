@@ -2353,6 +2353,9 @@ host, never a program of the laptop that the harness starts, so the harness, the
 - **From E1.2-T03-S05 (#0359; #0355) `LongIdleMinutes` shows an `IDLE_MINUTES` of more than 9 digits taken as
   missing**: one of 10 digits and one of 20 each power the host off at 480 minutes and not at 479, as
   the Windows check's 9-digit cap does, and one of 9 digits is taken as given.
+- **From E1.3-T02-S03 (#0372; #0360, D141 A3) `LongBusyCpuSeconds` shows a `BUSY_CPU_SECONDS` of more
+  than 9 digits taken as missing**: one of 10 digits and one of 20 each read 7 CPU-seconds as activity
+  and 5 as not, as the Windows check's 9-digit cap does, and one of 9 digits is taken as given.
 - **`box/tests/test_agentspace_install.py` is `install.sh`'s own test** (E0.12-T02-S03, #0252; #0193),
   in the same folder, run by the same whole discovery and, like this file, not a conformance file.
   **E0.12-T02-S03 wrote it with 60 cases in five classes** (`NoPathLine` 10, `ExistingPathLine` 28,
