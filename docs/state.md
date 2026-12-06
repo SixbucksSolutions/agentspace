@@ -371,7 +371,10 @@ these, and retries them within the bounds above:
   the writer's bounds, and then fails with `the file stayed in use: Windows error 5`.
   The writer MUST tell it from a read-only file by the file's attributes, read without opening the
   file (from its folder's entry, `FindFirstFileW`), since a file whose deletion is pending cannot
-  be opened. **Access denied on a read-only file, a folder, a link or a missing file is a real
+  be opened. A verbatim path (`\\?\...`) MUST be given to `FindFirstFileW` as it stands, and an
+  absolute path of 260 UTF-16 units or more without that prefix MUST be given it (`\\?\UNC\` in
+  place of a share's leading `\\`), so that both are read; a `*` or `?` after any prefix, or a NUL
+  anywhere, MUST be refused, and any other form is given as it stands (D141 A6). **Access denied on a read-only file, a folder, a link or a missing file is a real
   fault**, and waiting does not change it.
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
   classic rename semantics report a held file as any of the three.
