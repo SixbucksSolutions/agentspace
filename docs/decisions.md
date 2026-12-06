@@ -6598,6 +6598,18 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     NOT wait out 8 hours of Terry's silence: S04's pin note proposes how it is run with a shorter
     threshold, and the architect rules on it before the install. Anything that changes his logon
     task needs his yes first. It replaces #0330's "2-hour gap", which predates D137.
+    **Ruled for #0353 (architect, 2026-12-05):** the check creates no lease. A second keeper runs
+    by hand beside Terry's, whose logon task is untouched, with the real `USERPROFILE` and a
+    throwaway `AGENTSPACE_STATE_DIR` and `AGENTSPACE_SSH_DIR`. The state folder holds a hand-written
+    `leases.json` of two driverless `pending` records for agentspace, one with `"resident": true`.
+    `AGENTSPACE_GUARD_CMD` is a stand-in, and `AGENTSPACE_IDLE_OPERATOR_CMD` is a wrapper that passes
+    `status` to the real operator and refuses every `down` with exit 1, recording each refused down
+    as a count and project names only. The keeper runs `-Watch` with `-IdleSeconds 120` and a short
+    warning lead. Passing means `idle warning ... resident=1`, then `idle acted ... released=1 of=1
+    down=0 resident=1`, no down asked, and the plain record released while the resident one stays.
+    `AGENTSPACE_STATE_DIR` does not move `hosts.json` or `projects.json` (state.md), so the
+    programs read the real registry in place, and a `lease create` under the throwaway state could
+    resize or provision against a lease file that lacks the real leases, which is why none is made.
 - **T01's close (Terry, 2:15am Eastern, 2026-12-04: "Close, carry S01"):** T01 reached its 10:00pm
   cap with S02, S03 and S04 merged (#228, #227, #226). S01 (#0346, PR #225 at 49cf569) failed its
   J2 loaded run 4 of 5; a 20-iteration reproduction showed two tests' wall-clock preconditions
