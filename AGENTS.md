@@ -76,6 +76,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/runs/v1.3-t01.md](docs/runs/v1.3-t01.md) to [docs/runs/v1.3-t03.md](docs/runs/v1.3-t03.md).
   The eleven cards its turns found are folded into v1.4 and v1.5 on his word (D143). v1.4 (#0333)
   is next in order; it MUST NOT be laid out until Terry says so.
+  **The architect who lays out v1.4 reads [docs/handoff-v1.3.md](docs/handoff-v1.3.md) first**;
+  it stands alone, and its "Start here" and "The scope ahead: v1.4" say what comes next.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
