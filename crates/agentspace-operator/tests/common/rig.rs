@@ -21,6 +21,8 @@
 
 #[path = "host_given.rs"]
 mod host_given;
+#[path = "warm.rs"]
+mod warm;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -991,6 +993,7 @@ impl Rig {
         fs::create_dir_all(&dir).expect("an install folder");
         let operator = dir.join("agentspace-operator.exe");
         fs::copy(env!("CARGO_BIN_EXE_agentspace-operator"), &operator).expect("a copy");
+        self.warm(&operator);
         fs::write(dir.join("agentspace-ssh-proxy.exe"), b"not a program").expect("a stand-in");
         operator
     }
@@ -1001,7 +1004,23 @@ impl Rig {
         fs::create_dir_all(&dir).expect("an install folder");
         let operator = dir.join("agentspace-operator.exe");
         fs::copy(env!("CARGO_BIN_EXE_agentspace-operator"), &operator).expect("a copy");
+        self.warm(&operator);
         operator
+    }
+
+    /// Starts a fresh copy of the operator once, untimed, in this rig's throwaway world, so that no
+    /// timed run pays Windows' first start of a new executable (warm.rs says why).
+    fn warm(&self, operator: &Path) {
+        warm::warm(
+            operator,
+            &[
+                ("USERPROFILE", self.profile.as_os_str()),
+                ("HOME", self.home.as_os_str()),
+                ("TEMP", self.temp.as_os_str()),
+                ("TMP", self.temp.as_os_str()),
+                ("SystemRoot", self.system_root.as_os_str()),
+            ],
+        );
     }
 
     /// Runs the command, with [`Rig::op`]'s rule for `-Host`, and returns what it did.
