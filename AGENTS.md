@@ -52,6 +52,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Linux-testable part; and T04 on agentspace's EC2 host, #0350, #0352, #0353 (after #0346 merges,
   carrying #0356) and #0359 (#0355), each laptop program's story with its Windows check. 3 hours
   each, a dev lead each. Both start only when he says so.
+- **T03 and T04 ran from 10:09am Eastern, 2026-12-05** (D140). T03 merged #0346 (09e98af) and
+  #0351 (9df63b4) and closed at 1:31pm, its run record [docs/runs/v1.2-t03.md](docs/runs/v1.2-t03.md).
+  T04, its cap extended to 6:30am on Terry's word, merged #0359, #0352, #0353 and #0350, the last as
+  f173fed at 12:56am, 2026-12-06, its run record [docs/runs/v1.2-t04.md](docs/runs/v1.2-t04.md).
+  **v1.2's epic, #0331, is in Ready For Review** (12:57am, 2026-12-06), all 11 of its stories
+  merged; the installs of #0350, #0352 and #0353 are the keeper's, and AGENTS.md's D122 rule
+  changes to D138 R4 and R5 at #0353's (R8). What comes after v1.2 MUST NOT be laid out until
+  Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
