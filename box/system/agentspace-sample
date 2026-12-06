@@ -56,8 +56,10 @@ MAX_INTERVAL_S = 60.0
 DEFAULT_FOR_S = 8 * 3600
 MAX_FOR_S = 12 * 3600
 
-# How long start waits for the detached sampler's start line.
-START_WAIT_S = 5.0
+# How long start waits for the detached sampler's start line (D141, A2: 15, not 5, since a sampler
+# slowed by load took longer than 5 seconds to write it, #0354). It is the product's own wait and
+# no test seam: the case that shows a sampler with no start line waits it out.
+START_WAIT_S = 15.0
 # The longest the sampler sleeps between looks at its stop file, its deadline and its signal flag.
 SLICE_S = 0.5
 

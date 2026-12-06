@@ -514,6 +514,10 @@ now counts the unit given under "The turn that was measured".
   not write its record, or found the disk under the floor, is also said on `start`'s stderr, and
   `start` exits 1. The journal is on the root disk too, and the floor leaves it room. On a root
   disk already full, a journal line may reach only journald's memory.
+- **`start` waits up to 15 seconds for the sampler's start line** (D141, A2). A sampler slowed by
+  load MAY take several seconds to write it, and `start` MUST NOT refuse a sound start for that. A
+  sampler that writes no start line in 15 seconds is sent SIGTERM, and `start` exits 1 with
+  `The sampler wrote no start line within 15 seconds; it was sent SIGTERM.` on its stderr.
 - **`stop` names the end reason, and says when the record is partial** (README,
   ["Measure a turn"](../README.md#measure-a-turn), step 4).
 - **`agentspace-footprint` notes an early end.** For a `disk-floor` or `write-failed` end, its

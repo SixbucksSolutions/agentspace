@@ -465,7 +465,7 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      existing record, the agent MUST pick a new `<run>` and repeat step 1. For a running sampler,
      it MUST run `agentspace-sample status` the same way, MUST NOT stop a run it did not start,
      and MUST wait for that run to end or ask agentspace's architect.
-   - **Exit 1** means the sampler did not start: it exited, or wrote no start line within 5
+   - **Exit 1** means the sampler did not start: it exited, or wrote no start line within 15
      seconds and was stopped. The agent MUST report the message, which names
      `~/agentspace-samples/<run>.error` when the sampler left one, and the journal
      (`journalctl -t agentspace-sample`) when the sampler could not write its record or the
