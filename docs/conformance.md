@@ -4046,7 +4046,7 @@ and I9):
 | Past the cap the act comes W after its warning (R5) | `ki49-cap-acts-unwarned` | `check`, step 9: after `state.warning = Some(Warning { ... });` the statement `if residents > 0 && act == Act::Whole { let _ = self.act_whole(&live, last); }` is added | I37 |
 | `resident=` counts resident leases only (R6) | `ki50-resident-counts-all` | `check`, step 8: `Act::Plain => residents,` and `Act::Whole => 0,` both become `live.len(),`; and `act_plain`, the acted line: `live.len() - plain.len(),` becomes `live.len(),` | I2, I33, I34, I36, I39 |
 
-**The edits of ki34 to ki50, exactly** (pinned against the crate at `43432a4`, the head the cases were written against, and re-pinned against the plain act of ruling 2b, the architect, 2026-12-05, for #0353, in which a failed `down -Host` does not stop the others: `ki48` changed with it, and every other plant's old text was found once there again). Each block names its plant and file, then gives each edit as the lines of its old text, each after a `-`, and the lines of its new text, each after a `+`, with the file's own indentation kept after the marker; `@@` separates a plant's edits, and a plant with no `+` line deletes its old text. **Each edit's old text MUST be found once in the file it names**, as every plant's is, and it was: each was counted in the head's `idle.rs` or `args.rs`, and each plant was applied alone to a copy of the keeper crate, which then passed `cargo check -p agentspace-keeper`. `ki36` and `ki39` leave an unused variable warning (`kept`, `platform`), and no other plant warns. **A change of `idle.rs` or `args.rs` that moves one of these texts MUST change this block with it.**
+**The edits of ki34 to ki50, exactly** (pinned against the crate at `43432a4`, the head the cases were written against, and re-pinned against the plain act of D138 R5, ruled for #0353, in which a failed `down -Host` does not stop the others: `ki48` changed with it, and every other plant's old text was found once there again). Each block names its plant and file, then gives each edit as the lines of its old text, each after a `-`, and the lines of its new text, each after a `+`, with the file's own indentation kept after the marker; `@@` separates a plant's edits, and a plant with no `+` line deletes its old text. **Each edit's old text MUST be found once in the file it names**, as every plant's is, and it was: each was counted in the head's `idle.rs` or `args.rs`, and each plant was applied alone to a copy of the keeper crate, which then passed `cargo check -p agentspace-keeper`. `ki36` and `ki39` leave an unused variable warning (`kept`, `platform`), and no other plant warns. **A change of `idle.rs` or `args.rs` that moves one of these texts MUST change this block with it.**
 
 ```text
 ki34-resident-released (idle.rs)
@@ -4232,15 +4232,19 @@ resident lease is size `xs` with a 24-hour `ttl_seconds`.
 - **What is not asserted**, for the keeper crate's own tests: the check at which the cap passes after
   a plain act left a resident lease (a second warning, a second act, in one run); the transcripts'
   window for a cap past T; the upper side of `-ResidentSeconds`' default; a `down -Host` that exits
-  other than 0, and the downs that still follow it (ruling 2b, below); and a resident lease on a host
-  off `linux/arm64` (I26's rule).
-- **A failed `down -Host` does not stop the others** (the architect, 2026-12-05, for #0353, ruling
-  2b), and **no case asserts it**: `idle-operator-stub.cmd` answers every `down` with the one exit
-  its `down.exit` holds, so no case can fail one host's down alone without new stand-in machinery,
-  which this story does not add. The keeper crate's own tests show it, among them
+  other than 0, and the downs that still follow it (D138 R5, ruled for #0353; below); and a
+  resident lease on a host off `linux/arm64` (I26's rule).
+- **A failed `down -Host` does not stop the others** (D138 R5, ruled for #0353), and **no case
+  asserts it**: `idle-operator-stub.cmd` answers every `down` with the one exit its `down.exit`
+  holds, so no case can fail one host's down alone without new stand-in machinery, which this story
+  does not add. The keeper crate's own tests show it, among them
   `a_failed_down_host_does_not_stop_the_next`, with the plant `kr14-plain-down-stops-at-first-failure`
   (in `act_plain`, `first_failure.get_or_insert(why);` gains a `break;` after it), and the file's
-  header names it under "Gaps:".
+  header names it under "Gaps:". **The backstop does not try a failed `down -Host` again**: the
+  plain act is no longer due once its leases are released, so the host is left to the guard (D56)
+  and the act due is the whole act at `C` ([keeper.md, A check](keeper.md#a-check), step 10). The
+  crate's `a_failed_down_host_is_left_to_the_guard_and_the_cap_is_next` shows it, with the lease
+  file showing the plain leases released before the next check.
 - **A case reads the calls and the log at once when it sees the acted line**, before it stops the keeper:
   the stand-ins never change the lease file, so a later cycle of the same keeper would release the same
   live lease again, and only the first act is asserted.

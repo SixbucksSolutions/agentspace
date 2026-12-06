@@ -1547,8 +1547,9 @@ impl Check<'_> {
     /// order, that no live resident lease is on, then the `acted` line with `resident=` the live
     /// resident leases it leaves. A down that fails does not stop the others: every host chosen is
     /// downed, and then, when any failed, one `step=down` line names the first failure and no
-    /// `acted` line is written (the architect, 2026-12-05, for #0353, ruling 2b). Says whether it
-    /// wrote the `acted` line's act whole.
+    /// `acted` line is written (D138 R5, ruled for #0353). A host whose down failed is not downed
+    /// again by a later check, whose plain leases are then released: it is left to the guard (D56).
+    /// Says whether it wrote the `acted` line's act whole.
     fn act_plain(&self, live: &[Live], hosts: &[ReportedHost], last: Option<i64>) -> bool {
         let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();
         let kept: Vec<&str> = live

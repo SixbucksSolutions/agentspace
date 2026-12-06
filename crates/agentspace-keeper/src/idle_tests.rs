@@ -2341,11 +2341,21 @@ impl Place {
     /// `leases.json` with these `(id, state, project, resident)`, each `linux/arm64`; a resident
     /// one carries `"resident": true` (D138 R2), a plain one no `resident` member.
     fn leases_full(&self, leases: &[(&str, &str, &str, bool)]) {
+        let on: Vec<(&str, &str, &str, &str, bool)> = leases
+            .iter()
+            .map(|&(id, state, project, resident)| (id, state, project, "linux/arm64", resident))
+            .collect();
+        self.leases_on(&on);
+    }
+
+    /// `leases.json` with these `(id, state, project, platform, resident)`, as `leases_full` writes
+    /// them but each on its own platform.
+    fn leases_on(&self, leases: &[(&str, &str, &str, &str, bool)]) {
         let list: Vec<serde_json::Value> = leases
             .iter()
-            .map(|(id, state, project, resident)| {
+            .map(|(id, state, project, platform, resident)| {
                 let mut l = serde_json::json!({
-                    "id": id, "project": project, "state": state, "platform": "linux/arm64",
+                    "id": id, "project": project, "state": state, "platform": platform,
                     "profile": "agent-linux", "size": "m", "ttl_seconds": 86400,
                     "created_at": "2026-12-01T08:00:00Z", "driver": "ec2"
                 });
@@ -2381,12 +2391,13 @@ impl Place {
     }
 }
 
-/// `status -All`'s report: `agentspace`, `demo` and `spare` running, `other` stopped, in that order
-/// between them (`spare` has no lease at all).
+/// `status -All`'s report: `agentspace`, `spare` and `demo` running, `other` stopped, in the order
+/// `agentspace`, `spare`, `other`, `demo`, which is not the names' order, so a down sorted by name
+/// is told from one in the report's order (`spare` has no lease at all).
 const FOUR_HOSTS: &str = "Host      agentspace (agentspace-host-agentspace), ready\nInstance  i-0\nState     running\n\
-Host      demo (agentspace-host-demo), ready\nInstance  i-1\nState     running\n\
+Host      spare (agentspace-host-spare), ready\nInstance  i-3\nState     running\n\
 Host      other (agentspace-host-other), ready\nInstance  i-2\nState     stopped\n\
-Host      spare (agentspace-host-spare), ready\nInstance  i-3\nState     running\n";
+Host      demo (agentspace-host-demo), ready\nInstance  i-1\nState     running\n";
 
 /// A world whose `status -All` gives [`FOUR_HOSTS`].
 fn four_hosts() -> World {
@@ -2428,8 +2439,9 @@ fn the_act_at_d_releases_the_plain_leases_alone() {
 }
 
 /// R4: then `down -Host` for each running host that holds no live resident lease, in `status
-/// -All`'s order, `-Platform linux/arm64` for a host with no Platform line; the resident lease's
-/// host, a plain lease of its own on it included, and the stopped host are left.
+/// -All`'s order, `spare` before `demo`, never sorted by name, `-Platform linux/arm64` for a host
+/// with no Platform line; the resident lease's host, a plain lease of its own on it included, and
+/// the stopped host are left.
 #[test]
 fn the_act_at_d_stops_each_running_host_without_a_resident_lease() {
     let p = resident_place();
@@ -2441,7 +2453,7 @@ fn the_act_at_d_stops_each_running_host_without_a_resident_lease() {
             vec![
                 "down",
                 "-Host",
-                "demo",
+                "spare",
                 "-Platform",
                 "linux/arm64",
                 "-Quiet"
@@ -2449,12 +2461,52 @@ fn the_act_at_d_stops_each_running_host_without_a_resident_lease() {
             vec![
                 "down",
                 "-Host",
-                "spare",
+                "demo",
                 "-Platform",
                 "linux/arm64",
                 "-Quiet"
             ],
         ]
+    );
+}
+
+/// R4 and D91: a host is held by its project and its platform. A resident lease on `demo`'s
+/// `linux/amd64` host, which is not running, does not hold `demo`'s running `linux/arm64` host,
+/// which a plain lease is on: that host is downed, with `-Platform linux/arm64`.
+#[test]
+fn a_resident_lease_holds_its_own_platforms_host_alone() {
+    let p = place();
+    p.leases_on(&[
+        (LEASE_RESIDENT, "ready", "demo", "linux/amd64", true),
+        (LEASE_PLAIN, "ready", "demo", "linux/arm64", false),
+    ]);
+    p.input_ago(150 * MINUTE);
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      demo (agentspace-host-demo), ready\nInstance  i-1\nState     running\n\
+         Host      demo.linux-amd64 (agentspace-linux-amd64-host-demo), ready\nPlatform  linux/amd64\nInstance  i-2\nState     stopped\n",
+    );
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (released_ids(&w), downs(&w), p.lines()),
+        (
+            vec![LEASE_PLAIN.to_string()],
+            vec![vec![
+                "down".to_string(),
+                "-Host".to_string(),
+                "demo".to_string(),
+                "-Platform".to_string(),
+                "linux/arm64".to_string(),
+                "-Quiet".to_string()
+            ]],
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                    .to_string(),
+                "idle acted last=2026-12-01T09:30:00Z released=1 of=1 down=0 resident=1"
+                    .to_string()
+            ]
+        )
     );
 }
 
@@ -2541,7 +2593,7 @@ fn with_every_running_host_holding_a_resident_lease_no_down_runs() {
 }
 
 /// R4: a `down -Host` that fails fails the check at step down, with no acted line; every host
-/// chosen is still downed (ruling 2b), and the releases made stand.
+/// chosen is still downed (D138 R5, ruled for #0353), and the releases made stand.
 #[test]
 fn a_failed_down_host_fails_step_down() {
     let p = resident_place();
@@ -2562,9 +2614,9 @@ fn a_failed_down_host_fails_step_down() {
     );
 }
 
-/// Ruling 2b (the architect, 2026-12-05, for #0353): two hosts are chosen and the first's down
-/// fails; the second is still downed, in `status -All`'s order, and the check fails at step down
-/// with the first's exit, with no acted line.
+/// D138 R5, ruled for #0353: two hosts are chosen and the first's down fails; the second is still
+/// downed, in `status -All`'s order, and the check fails at step down with the first's exit, with
+/// no acted line.
 #[test]
 fn a_failed_down_host_does_not_stop_the_next() {
     let p = resident_place();
@@ -2576,14 +2628,14 @@ fn a_failed_down_host_does_not_stop_the_next() {
         (p.lines()[1..].to_vec(), hosts, released_ids(&w).len()),
         (
             vec!["idle failed step=down reason=down -Host exited 1.".to_string()],
-            vec!["demo".to_string(), "spare".to_string()],
+            vec!["spare".to_string(), "demo".to_string()],
             2
         )
     );
 }
 
-/// Ruling 2b: with two downs failing, the line names the first failure, never a later one, and a
-/// down past its bound does not stop the next either.
+/// D138 R5, ruled for #0353: with two downs failing, the line names the first failure, never a
+/// later one, and a down past its bound does not stop the next either.
 #[test]
 fn the_failed_line_names_the_first_failed_down_host() {
     let p = resident_place();
@@ -2602,27 +2654,56 @@ fn the_failed_line_names_the_first_failed_down_host() {
     );
 }
 
-/// Ruling 2b: a failed plain act leaves the warning, so the next check due acts again, downing
-/// every host chosen once more, and writes the acted line once every down exits 0.
+/// D138 R5, ruled for #0353: a failed `down -Host` is not tried again. The plain act released the
+/// plain leases before its downs, and the lease file shows them released at the next check, which
+/// finds the resident lease alone: the plain act is no longer due, so no further down runs and no
+/// line is written while the checks run every 5 minutes to 13:10, and the next line is the cap's
+/// warning at `C - W`, 13:15, for the whole act at `C`. The failed host is left to the guard (D56).
 #[test]
-fn a_failed_down_host_is_tried_again_at_the_next_check() {
-    let p = resident_place();
+fn a_failed_down_host_is_left_to_the_guard_and_the_cap_is_next() {
+    let p = place();
+    p.resident_and_plain();
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
     let w = four_hosts();
     *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
     let mut state = IdleState::default();
+    // 12:00, the warning; 12:15, the act, whose first down fails.
     check_r(&p, &w, &mut state);
     w.clock.advance(15 * MINUTE);
     check_r(&p, &w, &mut state);
+    // The lease CLI released the plain leases.
+    p.leases_full(&[
+        (LEASE_RESIDENT, "ready", "agentspace", true),
+        (LEASE_PLAIN, "released", "demo", false),
+        (LEASE_PLAIN_BESIDE, "released", "agentspace", false),
+    ]);
+    // Every 5 minutes, 12:20 to 13:10, short of C - W.
+    for _ in 0..11 {
+        w.clock.advance(5 * MINUTE);
+        check_r(&p, &w, &mut state);
+    }
+    let before_cap = (p.lines(), downs(&w).len(), released_ids(&w).len());
+    // 13:15, C - W.
     w.clock.advance(5 * MINUTE);
     check_r(&p, &w, &mut state);
     assert_eq!(
-        (p.lines().last().cloned(), downs(&w).len()),
+        (before_cap, p.lines().last().cloned(), downs(&w).len()),
         (
+            (
+                vec![
+                    "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                        .to_string(),
+                    "idle failed step=down reason=down -Host exited 1.".to_string()
+                ],
+                2,
+                2
+            ),
             Some(
-                "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=1"
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:30:00Z resident=0"
                     .to_string()
             ),
-            4
+            2
         )
     );
 }

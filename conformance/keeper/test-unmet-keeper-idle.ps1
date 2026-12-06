@@ -124,8 +124,8 @@
 #     (no BOM, one LF) are not. I27 shows only what a dropped warning line causes, no act.
 #   - Every reason of keeper.md's table that a case does not bring about: leases, an unfound seam program, a missing SystemRoot,
 #     a program that cannot be started, and a panic.
-#   - "A check", step 10, a `down -Host` of the plain act that fails, and the downs that still follow it (the architect, 2026-12-05, for #0353,
-#     ruling 2b): idle-operator-stub.cmd answers every down with the one exit in down.exit, so no case can fail one host's down alone
+#   - "A check", step 10, a `down -Host` of the plain act that fails, and the downs that still follow it (D138 R5, ruled for #0353):
+#     idle-operator-stub.cmd answers every down with the one exit in down.exit, so no case can fail one host's down alone
 #     without new stand-in machinery. They are the keeper crate's own tests.
 #
 # THE PLANT TABLE. Each plant is one edit to the keeper's source, made in a copy of the tree (a `git archive` of the head, under
@@ -214,7 +214,7 @@
 #                         fails the check (L1 of D138). Results: I32 (the failed lines; no release, no down; no stand-in started).
 #
 # The plants of the resident cases (E1.2-T03-S04, #0353; D138 R4 to R6), pinned against the crate at 43432a4 and re-pinned against the plain act of
-# ruling 2b (the architect, 2026-12-05, for #0353: a failed `down -Host` does not stop the others), which changed ki48. Each one is the fault, in the rule it
+# D138 R5, ruled for #0353 (a failed `down -Host` does not stop the others), which changed ki48. Each one is the fault, in the rule it
 # breaks; where an edit spans lines, the lines are joined with ` / ` below, each with the file's own indentation, and docs/conformance.md ("The edits
 # of ki34 to ki50, exactly") gives every edit line by line. Each old text is found once in the file it names. All are in idle.rs but ki42 to ki44.
 #   ki34-resident-released  act_plain: `let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();` becomes `let plain: Vec<&Live> =
