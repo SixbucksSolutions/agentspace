@@ -567,7 +567,7 @@ class WithNoSeam(unittest.TestCase):
     """
 
     def test_with_neither_seam_variable_the_install_stops_at_the_ca_check(self):
-        # As root, a script whose CA check were broken would go on to write /etc; as any other
+        # (plant is-not-emptied, for its last check alone.) As root, a script whose CA check were broken would go on to write /etc; as any other
         # user it cannot, so the real /etc stays out of reach however the script behaves.
         if os.geteuid() == 0:
             self.skipTest("MUST NOT run as root: a broken CA check would reach the real /etc")

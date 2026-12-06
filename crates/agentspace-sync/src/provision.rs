@@ -1764,7 +1764,7 @@ mod tests {
     }
 
     /// P6: a local copy left by an earlier run is removed before the scp, so it is never read as
-    /// this run's, and the copy is gone after. (plants rb-none, rb-unread-silent, rb-copy-kept)
+    /// this run's, and the copy is gone after. (plants rb-none, rb-unread-silent)
     #[test]
     fn a_stale_local_copy_is_removed_before_the_copy_and_never_read() {
         let stale = format!("{SWAP_WARNING}\n");
