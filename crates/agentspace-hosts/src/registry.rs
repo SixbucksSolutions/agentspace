@@ -18,6 +18,9 @@ use std::path::Path;
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 /// The gap between tries; a rewrite MAY pick its own.
 const RETRY_EVERY: Duration = Duration::from_millis(20);
+/// How long a replace of the host registry that finds the file held is tried again: 10 seconds,
+/// and a writer MUST stop within it (docs/state.md, Replacing a file).
+const REPLACE_WAIT: Duration = Duration::from_secs(10);
 
 /// The host registry lock, held until this is dropped. The operating system lets the lock go when
 /// the handle closes, however the process ends, so a crashed command never leaves it held.
@@ -117,19 +120,39 @@ fn load(home: &Path) -> Result<Option<Hosts>, HostsError> {
 }
 
 /// Writes `<home>\.agentspace\hosts.json` atomically, through `hosts.json.<hex>.tmp` in the same
-/// folder, flushed before the rename, by agentspace-state's `write_atomically`. A change that
+/// folder, flushed before the rename, by agentspace-state's `write_atomically_within`, which tries
+/// a rename that finds the file held again for 10 seconds (`REPLACE_WAIT`). A change that
 /// would not be valid is refused before anything is written. `.agentspace` is made first when
 /// missing. `_held` is the proof that the caller holds the lock; it is not checked against `home`.
 ///
 /// The writer MUST hold the lock from before it read the file until after this returns, and MUST
 /// change only the record or records its change is about (docs/state.md): a caller that found no
 /// file starts from the registry with no records, which `read` gives.
-pub fn write(home: &Path, hosts: &Hosts, _held: &HostsLock) -> Result<(), HostsError> {
+pub fn write(home: &Path, hosts: &Hosts, held: &HostsLock) -> Result<(), HostsError> {
+    write_with(
+        home,
+        hosts,
+        held,
+        &mut agentspace_state::write_atomically_within,
+    )
+}
+
+/// The replace `write` makes: agentspace-state's `write_atomically_within`, or a stand-in in a test.
+type Writer<'a> = dyn FnMut(&Path, &[u8], Duration) -> std::io::Result<()> + 'a;
+
+/// `write` over `writer`, which a test passes in place of agentspace-state's, so that the wait
+/// `write` gives it can be seen. `writer` is called with the path, the bytes and the wait.
+fn write_with(
+    home: &Path,
+    hosts: &Hosts,
+    _held: &HostsLock,
+    writer: &mut Writer,
+) -> Result<(), HostsError> {
     let bytes =
         serialize(hosts).map_err(|why| HostsError::Unwritable(Failure::ChangeNotValid(why)))?;
     folder::ensure(&agentspace_dir(home)).map_err(HostsError::Unwritable)?;
     let path = hosts_path(home);
-    agentspace_state::write_atomically(&path, &bytes).map_err(|_| {
+    writer(&path, &bytes, REPLACE_WAIT).map_err(|_| {
         HostsError::Unwritable(if path.is_dir() {
             Failure::NotAFile
         } else {
@@ -303,6 +326,26 @@ mod tests {
                 last_attempt_at: None,
             }],
         }
+    }
+
+    #[test]
+    fn the_registrys_replace_wait_is_ten_seconds() {
+        // docs/state.md, Replacing a file: 10 seconds for the host registry.
+        assert_eq!(REPLACE_WAIT, Duration::from_secs(10));
+    }
+
+    #[test]
+    fn write_passes_the_registrys_replace_wait_to_the_writer() {
+        let t = home();
+        let held = lock(t.path()).unwrap();
+        let mut seen: Vec<(std::path::PathBuf, Duration)> = Vec::new();
+        let mut recording = |path: &Path, _bytes: &[u8], wait: Duration| {
+            seen.push((path.to_path_buf(), wait));
+            Ok(())
+        };
+        write_with(t.path(), &one(), &held, &mut recording).unwrap();
+        drop(held);
+        assert_eq!(seen, [(hosts_path(t.path()), Duration::from_secs(10))]);
     }
 
     #[test]
