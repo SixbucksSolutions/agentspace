@@ -15,8 +15,10 @@
 # step alone, its checks and its Installed: line included, and exits with its status;
 # AGENTSPACE_INSTALL_ONLY=cloudwatch runs the CloudWatch agent step alone, its line or its warning
 # included, and exits 0 whatever the step did (D121, C-FAIL); AGENTSPACE_INSTALL_ONLY=swap runs the
-# swap step alone in the same way (D127). Each touches nothing else: no CA check, no other step's
-# file. Unset or empty, the files are the host's own and every step runs, as on a host.
+# swap step alone in the same way (D127). Each touches nothing else but the warnings file: no CA
+# check, no other step's file. AGENTSPACE_INSTALL_WARNINGS, for box/tests alone too (D63), names
+# the warnings file in place of /var/lib/agentspace/install-warnings (D138 S1). Unset or empty,
+# the files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
@@ -26,6 +28,24 @@ case $install_only in
     exit 1
     ;;
 esac
+
+# The warnings file (D138 S1, "Ruled a third time for #0350"): every warning this run prints is
+# also appended to it, and a provisioning run's resync copies it back with one scp and logs each
+# line, since it reads no child's stderr through a pipe.
+# - It MUST be emptied as this run's first action, before any step and whatever
+#   AGENTSPACE_INSTALL_ONLY says, so it holds this run's warnings alone: made empty, mode 0644 and
+#   owned by the user this runs as (root on a host), its folder made when missing.
+# - A failure to empty it or to append to it MUST NOT print anything or change this script's exit
+#   status: the warning itself still reaches stderr either way.
+install_warnings=${AGENTSPACE_INSTALL_WARNINGS:-/var/lib/agentspace/install-warnings}
+install -D -m 0644 /dev/null "$install_warnings" 2>/dev/null || true
+
+# Prints one warning line on stderr, byte for byte as given and with one line feed, then appends
+# the same line and a line feed to the warnings file, that append's failure silenced.
+warn() {
+  echo "$1" >&2
+  { printf '%s\n' "$1" >>"$install_warnings"; } 2>/dev/null || true
+}
 
 # The CloudWatch agent's pins (D120, D121): one version, and the SHA-256 of each architecture's
 # .deb, read from Amazon's packages for that version, each verified against Amazon's signing key.
@@ -199,7 +219,7 @@ cloudwatch_record_name=/etc/agentspace/cloudwatch-agent.json
 cloudwatch_unit=amazon-cloudwatch-agent.service
 
 cloudwatch_warn() {
-  echo "install.sh: warning: the CloudWatch agent was not set up: $1; memory is not reported, the host is usable, and the next sync tries again" >&2
+  warn "install.sh: warning: the CloudWatch agent was not set up: $1; memory is not reported, the host is usable, and the next sync tries again"
 }
 
 # Prints dpkg-query's status and version of the package, tab-separated, or nothing when it has none.
@@ -345,7 +365,7 @@ swap_marker_name=/var/lib/agentspace/bootstrapped
 swap_unit=swapfile.swap
 
 swap_warn() {
-  echo "install.sh: warning: the swap file is not as pinned: $1; the host is usable, and the next sync tries again" >&2
+  warn "install.sh: warning: the swap file is not as pinned: $1; the host is usable, and the next sync tries again"
 }
 
 # Sets swap_listed to yes when /proc/swaps has a line whose first field is the path and whose

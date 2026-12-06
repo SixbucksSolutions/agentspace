@@ -1802,7 +1802,6 @@ mod tests {
     /// back and logs no warning.
     #[test]
     fn windows_amd64s_resync_copies_nothing_back() {
-        use agentspace_operator_api::HostPlatform;
         let rows = agentspace_platforms::for_platform("windows/amd64")
             .unwrap()
             .sync_plan()
