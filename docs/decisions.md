@@ -6853,7 +6853,7 @@ the capitals are load-bearing.
     wrong. `xs` on `linux/arm64` takes `size_unmet`'s `Some` arm, so only `xs` asked on a platform
     that is not supported reaches line 101; the tagged cases are Z2 and M2, each `xs` on
     `windows/arm64`, and no case was added. p17's one definition is its `$defs` entry in
-    `conformance/lease-cli/plants/make-plants.ps1`, and no patch of it MUST be kept, since two forms
+    `conformance/lease-cli/plants/make-plants.ps1`, and a patch of it MUST NOT be kept, since two forms
     of one plant can drift. The runner's p17 lane failed exactly those 4 results (plant-verdict
     exit 0).
 - **A10, #0321: the signed rig skips as `host_signing` does.**
