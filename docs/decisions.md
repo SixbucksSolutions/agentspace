@@ -6849,6 +6849,13 @@ the capitals are load-bearing.
     row.
   - **Where:** the tags and the row are written on the host and parse-checked there; the lease-cli
     lane and the plant run go to the laptop runner (D140 P3).
+  - **Changed 2026-12-06 (architect, at #0375's review, PR #245):** the fallback example above was
+    wrong. `xs` on `linux/arm64` takes `size_unmet`'s `Some` arm, so only `xs` asked on a platform
+    that is not supported reaches line 101; the tagged cases are Z2 and M2, each `xs` on
+    `windows/arm64`, and no case was added. p17's one definition is its `$defs` entry in
+    `conformance/lease-cli/plants/make-plants.ps1`, and no patch of it MUST be kept, since two forms
+    of one plant can drift. The runner's p17 lane failed exactly those 4 results (plant-verdict
+    exit 0).
 - **A10, #0321: the signed rig skips as `host_signing` does.**
   - **The skip:** when `ca` refuses because the test process is elevated, `Rig::signing` prints
     `skipped: the test process is elevated, so ca refuses to create a CA`, and every case that uses
