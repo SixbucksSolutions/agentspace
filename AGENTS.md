@@ -508,9 +508,15 @@ stopped.**
 - **His input is a message he typed into a Claude Code session**, on the laptop or on a running
   host: a transcript entry whose origin is human. Peer messages, notifications and hooks don't
   count.
-- **A resident lease, the architect's own included, is released like any other** until #0330's
-  exemption is built (Terry, 2026-12-02; D135), and the keeper makes a new one at Terry's next work
-  session. A milestone MUST NOT be made only to hold the backstop off.
+- **A resident lease is left by the backstop while Terry's last input is under 24 hours** (D138 R4
+  and R5, from #0353's install at 1:01am Eastern, 2026-12-06; by R8 it replaces D135's "released
+  like any other"). A lease made with `agentspace lease create --resident` (R1 to R3) is kept: the
+  act releases every ready or pending lease with no `resident` member, then runs `down -All -Quiet`
+  when no live resident lease is left, or else `down -Host <project> -Platform <os/arch> -Quiet` for
+  each running host that holds none. Once his last input is older than the keeper's
+  `-ResidentSeconds` (86400 by default), every lease is treated as plain, released, and every host
+  stopped, after a warning of its own. Every `idle warning` and `idle acted` line carries
+  `resident=<n>`. A milestone MUST NOT be made only to hold the backstop off.
 - **A turn's dev lead MAY use the turn's whole time budget without Terry's input** (Terry,
   2026-11-30: "dev lead is allowed to use all five hours of his time, don't shut down in two
   hours, let it finish first"; D129). The backstop MUST NOT act on a lease or host before a running

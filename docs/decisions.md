@@ -6332,6 +6332,10 @@ capitals are load-bearing.
 
 ### D135. A resident lease is released by the idle backstop until an exemption is built (#0330)
 
+**Ended at #0353's install (1:01am Eastern, 2026-12-06), by D138 R8:** the backstop now leaves a
+resident lease under D138 R4 and R5, and AGENTS.md's rule says so. What follows is the decision as
+it stood.
+
 **Decided, Terry, 2026-12-02: "all recommendations accepted"**, on the architect's recommendation,
 after his "Keep your agentspace lease" met D122's backstop. RFC 2119 keywords; the capitals are
 load-bearing.
