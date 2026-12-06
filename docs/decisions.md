@@ -6798,6 +6798,13 @@ the capitals are load-bearing.
   - **A `*` or `?` after any prefix is still refused**, as today, and any other form is unchanged.
   - **Cases:** a delete-pending target at a verbatim path and one at a long path are each waited
     out and then replaced. A plant that restores today's refusal fails both.
+  - **The POSIX rename's absolute name takes the same prefix** (architect, 2026-12-06, for
+    E1.3-T01-S03): with only `FindFirstFileW` changed, the long-path case still failed, because
+    `SetFileInformationByHandle` with `FileRenameInfoEx` refused the long unprefixed name with
+    Windows error 206 (`ERROR_FILENAME_EXCED_RANGE`), read as Other, before the target was reached.
+    One rule, `long_form`, MUST give both calls their name. The `MoveFileExW` fallback, used only on
+    a file system that refuses POSIX semantics, keeps the classic limit; #0380 holds it. `long_form`
+    does not normalize `/` or `..`.
   - **On the laptop:** the change and its cases are Windows-only code with no Linux-testable part
     (D139 E1).
 - **A7, #0323: one anchors checker, `cargo xtask anchors`.**
