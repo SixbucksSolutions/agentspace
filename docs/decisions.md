@@ -6584,7 +6584,7 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     at least `W` ahead. While a resident lease is live, the transcripts are read over
     `-ResidentSeconds` plus 1 hour. R4's per-host down runs for every host it chose even when one
     fails, and the check then fails at `step=down` naming the first failure's exit, so one failed
-    down never leaves the others running. The backstop does not retry a failed down: once the plain leases are released, that host holds no live lease, and the guard (D56) stops it after its grace. A lease's host is matched by its project and platform
+    down never leaves the others running. The backstop does not retry a failed down: once the plain leases are released, that host holds no live lease, and the guard (D56) stops it after its grace; and once every plain release has succeeded, the plain act's warning is forgotten even when a down fails, so a lease made later gets a warning of its own, `W` ahead. A lease's host is matched by its project and platform
     against `status -All`'s host names, and the order is the registry's, pinned in the PR.
   - **R6:** every `idle warning` and `idle acted` line gains `resident=<n>`, the live resident
     leases the act leaves (0 past the cap), and names no lease ID or alias.
