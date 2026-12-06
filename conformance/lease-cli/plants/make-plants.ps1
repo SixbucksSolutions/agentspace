@@ -1,5 +1,7 @@
 #Requires -Version 7
-# Rebuilds the stable alias plants pl01 to pl15 (conformance/lease-cli/plants/README.md). Process
+# Rebuilds the stable alias plants pl01 to pl15 (conformance/lease-cli/plants/README.md), and p17, the
+# lease-cli's R7.1 plant of E1.3-T03-S01 (#0375), whose tag is p17-size-all-platforms and whose cases
+# and row are in docs/conformance.md's plan-size plant table. Process
 # tool, not product (D28). A plant is a test asset and MUST NOT be applied to a build that ships.
 #
 # RFC 2119 keywords; the capitals are load-bearing.
@@ -11,7 +13,7 @@
 #            <Out>\patches\<plNN>.patch.
 #   -Ref     The commit whose tree is planted; HEAD by default. The patches beside this script were
 #            made against f1f3858.
-#   -Plants  The plants to make; all fifteen by default.
+#   -Plants  The plants to make; pl01 to pl15 and p17 by default.
 #
 # Each plant is one exact edit: its text MUST be found exactly once in its file, and the file's hash
 # MUST change, or the script stops (a plant that changes nothing would read as a pass). It prints one
@@ -19,7 +21,7 @@
 param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Ref = 'HEAD',
-  [string[]]$Plants = @('pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14', 'pl15')
+  [string[]]$Plants = @('pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14', 'pl15', 'p17')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -44,6 +46,7 @@ $defs = @{
   pl13 = @{ File = $stable; Old = "format!(`"{MARK_PREFIX}{project} {platform}; {STABLE_ALIAS_COMMENT}`")"; New = "format!(`"{MARK_PREFIX}{project} {}; {STABLE_ALIAS_COMMENT}`", platform.replace('/', `"-`"))" }
   pl14 = @{ File = $stable; Old = "    out.extend_from_slice(tail);`n"; New = "    out.extend_from_slice(String::from_utf8_lossy(tail).replace(alias, name).as_bytes());`n" }
   pl15 = @{ File = $stable; Old = "    if exists_and_not_a_folder(ssh_dir) {`n        return Err(StableWhy::SshDirIsFile);`n    }`n    if exists_and_not_a_folder(&alias_dir(ssh_dir)) {"; New = "    if false && exists_and_not_a_folder(ssh_dir) {`n        return Err(StableWhy::SshDirIsFile);`n    }`n    if false && exists_and_not_a_folder(&alias_dir(ssh_dir)) {" }
+  p17 = @{ File = 'crates/agentspace-driver-ec2/src/reasons.rs'; Old = "        None => !PLATFORMS`n            .iter()`n            .any(|p| instance_type_on(p.name, size).is_some()),"; New = "        None => !PLATFORMS`n            .iter()`n            .all(|p| instance_type_on(p.name, size).is_some())," }
 }
 
 New-Item -ItemType Directory -Force (Join-Path $Out 'patches') | Out-Null

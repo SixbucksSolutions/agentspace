@@ -13,6 +13,12 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 - **`patches\plNN.patch` are the fifteen plants made against f1f3858**, each one edit to one file
   under `crates/`, as a diff relative to the tree's root. They apply to a later commit only while
   the edited lines are unchanged there.
+- **p17 is made by the same script, and a patch of it MUST NOT be kept here**: its one definition
+  is its exact edit in the script, checked against 455e161, since two forms of one plant can drift
+  (the `<Out>\patches\p17.patch` a run writes is that run's output alone). It is the lease-cli's
+  R7.1 plant of E1.3-T03-S01 (#0375; D141 A9), tagged
+  `p17-size-all-platforms`; its cases and its row are in
+  [conformance.md](../../../docs/conformance.md)'s plan-size plant table.
 - **`make-plants.ps1` rebuilds them** against any commit:
   `pwsh -NoProfile -File conformance\lease-cli\plants\make-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants pl03,pl06]`.
   It runs `git -C <repo> archive`, so it MUST be run from a git checkout, never from a `git archive` extract.
@@ -43,3 +49,4 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 | pl13 | `agentspace-alias/src/stable.rs` | The owner mark writes the platform with `-` for `/` |
 | pl14 | `agentspace-alias/src/stable.rs` | The copied tail's ProxyCommand names the stable alias |
 | pl15 | `agentspace-alias/src/stable.rs` | A file where the ssh folder or `agentspace.d` belongs is not refused |
+| p17 | `agentspace-driver-ec2/src/reasons.rs` | On a platform that is not supported, a size is `unsupported_size` unless every supported platform takes it, so `xs`, which `windows/amd64` lacks, gains `unsupported_size` there |

@@ -101,7 +101,7 @@ $m2 = @(
   @{ Key = 'with --profile agent-linux@1 --size xxl the reasons are unsupported_platform, unsupported_profile (naming windows/arm64) and unsupported_size, in that order, each message byte for byte (D131: the size message names xs and the platforms that take it) (plant p14-msg-no-xs)'
     Extra = @('--platform', $wa, '--profile', 'agent-linux@1', '--size', 'xxl'); Codes = @('unsupported_platform', 'unsupported_profile', 'unsupported_size')
     Messages = @((Get-LpPlatformMessage $wa), (Get-LpProfileMessage 'agent-linux@1' $wa), (Get-LpSizeMessage 'xxl')); Platform = $wa; ProfileName = 'agent-linux@1'; Size = 'xxl' }
-  @{ Key = 'with --size xs, a size that linux/arm64 and linux/amd64 take, the one reason is the same, never unsupported_size beside it (plant p12-xs-unsupported)'
+  @{ Key = 'with --size xs, a size that linux/arm64 and linux/amd64 take, the one reason is the same, never unsupported_size beside it (plants p12-xs-unsupported, p17-size-all-platforms)'
     Extra = @('--platform', $wa, '--size', 'xs'); Codes = @('unsupported_platform'); Messages = @((Get-LpPlatformMessage $wa)); Platform = $wa; ProfileName = 'agent-linux'; Size = 'xs' }
   @{ Key = 'the platform is normalized before it is quoted: --platform '' Windows/ARM64 '' gives the same message as windows/arm64'
     Extra = @('--platform', ' Windows/ARM64 '); Codes = @('unsupported_platform'); Messages = @((Get-LpPlatformMessage $wa)); Platform = $wa; ProfileName = 'agent-linux' }
