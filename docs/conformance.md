@@ -3780,7 +3780,13 @@ architect's rulings R12, R13, R14, R17 and R18.
   recorded nor seen by the watcher, and an orphan of a dead record root are found by no root, so
   the left-behind check cannot see them; a read of a command line by `Get-Process`, .NET or
   P/Invoke is outside the `Get-CimInstance` stand-in, and is held off by the reviewer's static check
-  of the helpers' text instead.
+  of the helpers' text instead. **E1.3-T01-S02 (#0309) closed the first three, as far as the
+  snapshot's three properties reach**: a launcher that hangs after its claim, a holder below a
+  claimed launcher, and an orphan of a dead root registered while it ran are the case's own and
+  ended, and an orphan no root ties to the case is reported as possibly left behind. What it leaves
+  open is its section's "Known gaps"
+  ([below](#e13-t01-s02-what-a-case-may-have-left-0309)); L09 now makes part of the static check a
+  case.
 - **Known gaps of R18** (item 5):
   - **Removing `Resume-CaseRootWatch` cannot fail a case unless a pass is missed**: no case shows
     it, since a launch result is lost only when no watcher runs while it exists.
@@ -3841,6 +3847,75 @@ as the process a case was waiting on, and a wait never ends or times out on it f
 | `conformance/keeper/keeper-common.ps1` | `Test-Alive` takes a root and refuses a PID alone; `Get-LiveStartTime`, `Test-RecordAlive` and the `AgentspaceTest.ProcessIdentity` read are new; `Start-Stub`'s `Children` are roots; `Test-TreeAlive` reads roots | #0311 |
 | `conformance/keeper/test-keeper-helpers-scope.ps1` | T01 to T06 and T03b, the adapter `Invoke-ScopedAlive`, and the plants `f01` to `f05` (49 cases in all) | #0311 |
 | `test-keeper.ps1`, `test-unmet-holder-dies-mid-pass.ps1`, `test-unmet-hosts-pass.ps1`, `test-unmet-hosts-watch.ps1`, `test-unmet-invalid-holder-record.ps1`, `test-unmet-keeper-guard.ps1` and `test-unmet-platform-holders.ps1` | No new case: each passes a root where it passed a PID, and keeps its count. `test-unmet-platform-holders.ps1`'s check that agentspace's holder is gone also fails when its record names no root, rather than passing at once | #0311 |
+
+### E1.3-T01-S02: What a case may have left (#0309)
+
+**RFC 2119 keywords again.** E1.3-T01-S02 (card #0367, carrying #0309; D141 A12, its second part) makes
+the keeper checks read what a case may have left from the snapshot's three properties alone, built to
+the implementer's pin note P1 to P13 as the architect ruled it (2026-12-06; the note is in the pull
+request's body).
+- **The check reads one snapshot, `ProcessId`, `ParentProcessId` and `CreationDate` asked for by name,
+  with no filter, and no other property.** `Get-CaseLeftovers` classifies it against the run's roots and
+  the case's window, and ends nothing. `Stop-RunProcesses` runs it at its end, every time it is called, so
+  every case's cleanup and each mid-case cleanup runs it. The check reads no command line or image path,
+  and calls no other process read for its sweep.
+- **The case's window opens at `New-CaseHome`'s first statement**, on the system clock in UTC, and a
+  mid-case cleanup MUST NOT reopen it. A process is in it when it was created no earlier than 1 ms before
+  the window opened.
+- **A root registered while its process runs is pinned**: `Register-OwnRoot` opens its PID and keeps the
+  handle (`AgentspaceTest.ProcessPin`) for the run when the process runs and was created within 1 ms of
+  the root's creation time. Windows reuses no PID while a handle to its process is open, so **a process
+  below a pinned root, created no earlier than it, is the case's own even once the root is gone**, and
+  is ended as a root's tree is. **A dead root that was never pinned MUST NOT be walked** (Q2): its PID
+  may have been reused by a process that also ended, so its children are reported, never ended.
+- **A launcher's claim is a root when it is tied by time** (Q1). The case's own watcher records the
+  creation time of each launch file it keeps, and pins the PID a claim `launcher <pid>` names at the
+  moment it keeps the claim. The pin is kept only when the pinned process was created between the
+  request's creation time and the claim's, each within 1 ms; a claim whose request the watcher did not
+  keep is no root. A launcher that hangs after its claim, and a holder below a claimed launcher that has
+  exited, are then the case's own and ended.
+- **A process created in the case's window whose parent is gone, and that no root ties to the case, is
+  possibly left behind, and MUST NOT be ended by any helper**: it can be anything of Terry's started in
+  that window. A parent is gone when no process has its PID, or the one that has it was created after
+  the child. **It is reported by one warning line that fails nothing** (Q3), printed once per run:
+  `Possibly left behind: PID <n>, created <s.s> s into case <k> of this run, whose parent has ended and
+  cannot be tied to one of the run's roots. It was not ended.` It carries the PID, the seconds into the
+  case and the case's ordinal, and nothing else, through the run's mask.
+- **A snapshot that cannot be read throws, and nothing is ended or reported from it** (Q5): `Stop-RunProcesses`
+  raises the error, the case's `finally` does not catch it, and the file exits 1, so the lane fails.
+- **`test-keeper-helpers-scope.ps1` holds the cases, L01 to L13**, in its own style. One case home holds the
+  five plants of the pin note: L1, a launcher started through WMI's `Win32_Process.Create` (so its parent
+  is a WMI host, never the case) that hangs after its claim; L2, a holder that no record or result names,
+  below such a launcher that then exits; L3, the orphan of a stub whose record the run read while it ran;
+  L2b, a holder with no claim; and L3b, the orphan of a stub whose record was written after it was killed.
+  L01 to L04 show the first three found and ended, L05 and L06 the last two returned, reported once and
+  left running, L07 a claim that names a process created after the claim file refused as a root, L08 and
+  L09 the check's reads (through the `Get-CimInstance` stand-in, and from the parsed text of the check, the
+  pins and the dead-root walk, each pattern first shown to find its probe), L10 a failed snapshot, L11 an
+  orphan created before the window not reported, L12 a reused parent PID and a process older than a dead
+  pinned root, and L13, a control, a root that runs ended and a decoy beside it not.
+- **Every process a case plants is ended by the case, in its cleanup, through its own Process object,
+  whether or not the case passed** (the architect's condition 1). **H02** reads every one, each WMI
+  stand-in launcher among them, not alive at the end of the run, by its PID and the creation time the case
+  read, through `Test-Alive`.
+- **The plants `g01` to `g12` are in the file's plant table**, each one edit to `keeper-common.ps1`, run
+  with `-Case 'L*'`. **No plant, and no code path, MAY end a process that the case did not plant or that
+  no root ties to it** (the architect's condition 2): `g02-possibly-ended` ends a possibly left behind
+  process only when its PID and creation time are in the case's own planted list, `$script:plantedLeftovers`,
+  which only the L cases set, and ends that process alone.
+- **Known gaps** (Q4, Q6), each needing more than the three properties:
+  - **A launcher born through WMI that hangs before its claim is found by nothing**: its parent, a WMI
+    host, runs, so it is a process of no case. Closing it needs the launcher to say who it is before its
+    claim, which is the product's contract ([state.md, A holder's launch files](state.md#a-holders-launch-files),
+    "The claim"), not a check's.
+  - **A grandchild whose parent died unpinned is reported, never ended**: the dead parent is not in the
+    snapshot and its PID is not known, so the chain to a root is broken. Closing it needs a sampler of the
+    tree during the case, a second process read outside the `Get-CimInstance` stand-in.
+
+| File | What changed | Card |
+|---|---|---|
+| `conformance/keeper/keeper-common.ps1` | `AgentspaceTest.ProcessPin`; the case's watcher records each kept file's creation time and pins claims; `Register-OwnRoot` pins a root; `Get-RootIdentity` counts a held pin as pinned, so a pinned dead root is walked; `Register-ClaimRoot`; the window in `New-CaseHome`; `Get-CaseLeftovers` and `Write-CaseLeftovers`; `Stop-RunProcesses` runs and reports them | #0309 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1` | The WMI stand-in launcher, L01 to L13, H02 and the plants `g01` to `g12` (63 results in all) | #0309 |
 
 ### v1.0-T04-S01's cases and plants
 
