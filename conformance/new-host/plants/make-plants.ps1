@@ -65,10 +65,10 @@ $defs = [ordered]@{
   ds10 = @{ File = $boot; Old = $marker; New = "sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrap-done`n" }
   # ds11: the bootstrap writes the marker without sudo, which the login user cannot.
   ds11 = @{ File = $boot; Old = $marker; New = "install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped`n" }
-  # ds12: provision runs no resync. From E1.2-T03-S01 (#0350; D138 S1) the resync is three
-  # statements, its Quieted, its install's watch and log_resync_end's call of sync_key_watching, and
-  # all three are removed.
-  ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    let quieted = Quieted { say, log: &log };`n    let install_warnings = |line: &[u8]| log_install_warning(&log, line);`n    log_resync_end(`n        &log,`n        crate::syncing::sync_key_watching(`n            ctx,`n            ca_env,`n            key,`n            &quieted,`n            aws,`n            remote,`n            seams,`n            Some(&install_warnings),`n        ),`n    );`n"; New = '' }
+  # ds12: provision runs no resync. From E1.2-T03-S01 (#0350; D138 S1, ruled a third time) the resync
+  # is its Quieted, its install warnings' hook (the copy's path, the line and unread callbacks and the
+  # InstallWatch over them) and log_resync_end's call of sync_key_watching, and all are removed.
+  ds12 = @{ File = 'crates/agentspace-sync/src/provision.rs'; Old = "    let quieted = Quieted { say, log: &log };`n    let copy = install_warnings_copy(&home, key);`n    let line = |line: &[u8]| log_install_warning(&log, line);`n    let unread = || log_unread_warnings(&log);`n    let watch = crate::syncing::InstallWatch {`n        copy: &copy,`n        line: &line,`n        unread: &unread,`n    };`n    log_resync_end(`n        &log,`n        crate::syncing::sync_key_watching(`n            ctx,`n            ca_env,`n            key,`n            &quieted,`n            aws,`n            remote,`n            seams,`n            Some(&watch),`n        ),`n    );`n"; New = '' }
 }
 
 New-Item -ItemType Directory -Force (Join-Path $Out 'patches') | Out-Null

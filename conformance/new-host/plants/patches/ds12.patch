@@ -1,13 +1,20 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 54f3479..c459ed1 100644
+index a0b97da..c5e028e 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -793,21 +793,6 @@ pub(crate) fn run_keyed(
-     // marker is there, makes the swap file on a new host. Its failure is logged as `resync failed`
-     // and changes nothing else: the host is usable, step 8 still records it `ready`, the run's exit
-     // code is what it would have been, and the next `sync` makes the file.
+@@ -795,28 +795,6 @@ pub(crate) fn run_keyed(
+     // code is what it would have been, and the next `sync` makes the file. Its install's warnings
+     // are read back from the host and logged before its last line (D138 S1, "Ruled a third time
+     // for #0350").
 -    let quieted = Quieted { say, log: &log };
--    let install_warnings = |line: &[u8]| log_install_warning(&log, line);
+-    let copy = install_warnings_copy(&home, key);
+-    let line = |line: &[u8]| log_install_warning(&log, line);
+-    let unread = || log_unread_warnings(&log);
+-    let watch = crate::syncing::InstallWatch {
+-        copy: &copy,
+-        line: &line,
+-        unread: &unread,
+-    };
 -    log_resync_end(
 -        &log,
 -        crate::syncing::sync_key_watching(
@@ -18,7 +25,7 @@ index 54f3479..c459ed1 100644
 -            aws,
 -            remote,
 -            seams,
--            Some(&install_warnings),
+-            Some(&watch),
 -        ),
 -    );
  
