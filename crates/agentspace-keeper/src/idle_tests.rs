@@ -158,6 +158,8 @@ struct Script {
     /// The releases' answers in order; exit 0 when the list runs out.
     releases: RefCell<Vec<Answer>>,
     down: RefCell<Answer>,
+    /// The downs' answers in order, ahead of `down`, which answers once the list runs out.
+    downs: RefCell<Vec<Answer>>,
     /// `status -All` panics.
     panics: Cell<bool>,
     /// How long each run takes on the fake clock, in milliseconds; none by default.
@@ -173,6 +175,7 @@ impl Script {
             ssh: RefCell::new(stdout(0, "read-ok\n")),
             releases: RefCell::new(Vec::new()),
             down: RefCell::new(exit(0)),
+            downs: RefCell::new(Vec::new()),
             panics: Cell::new(false),
             run_ms: Cell::new(0),
             calls: RefCell::new(Vec::new()),
@@ -224,7 +227,14 @@ impl IdleRunner for World {
                 let mut r = s.releases.borrow_mut();
                 if r.is_empty() { exit(0) } else { r.remove(0) }
             }
-            "down" => s.down.borrow().clone(),
+            "down" => {
+                let mut d = s.downs.borrow_mut();
+                if d.is_empty() {
+                    s.down.borrow().clone()
+                } else {
+                    d.remove(0)
+                }
+            }
             _ => exit(99),
         }
     }
@@ -478,6 +488,7 @@ fn options() -> IdleOptions {
         threshold_secs: 7200,
         warn_secs: 900,
         interval_secs: 300,
+        resident_secs: 86400,
     }
 }
 
@@ -635,7 +646,7 @@ fn no_turns_folder_leaves_the_two_hours() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -776,7 +787,7 @@ fn only_a_line_with_the_mark_is_input() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -795,7 +806,7 @@ fn an_escaped_mark_is_not_input() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=none acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=none acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -812,7 +823,7 @@ fn an_unterminated_last_line_is_not_read() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -845,7 +856,7 @@ fn a_transcript_older_than_the_window_is_not_read() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=none acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=none acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -862,7 +873,7 @@ fn a_transcript_in_a_deeper_folder_is_read() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -876,7 +887,7 @@ fn an_empty_projects_folder_is_no_input() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=none acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=none acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -1439,7 +1450,7 @@ fn ssh_with_read_ok_alone_is_no_input() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -1498,7 +1509,7 @@ fn input_inside_the_warning_window_warns_once() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T10:10:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T10:10:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -1631,8 +1642,8 @@ fn the_act_writes_its_line_after_the_warning() {
     warn_then_act(&p, &w);
     assert_eq!(
         p.log(),
-        "2026-12-01T12:00:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z\n\
-         2026-12-01T12:15:00Z idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0\n"
+        "2026-12-01T12:00:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0\n\
+         2026-12-01T12:15:00Z idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=0\n"
     );
 }
 
@@ -1705,7 +1716,7 @@ fn a_release_exiting_3_counts_as_released() {
     warn_then_act(&p, &w);
     assert_eq!(
         p.lines()[1],
-        "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0"
+        "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=0"
     );
 }
 
@@ -1773,7 +1784,8 @@ fn after_an_act_the_warning_is_forgotten() {
     assert_eq!(
         (p.lines()[2].clone(), w.script.of("release").len()),
         (
-            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z".to_string(),
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z resident=0"
+                .to_string(),
             2
         )
     );
@@ -1803,8 +1815,10 @@ fn a_check_with_no_live_lease_forgets_the_warning() {
         (p.lines(), w.script.of("release").len()),
         (
             vec![
-                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z".to_string(),
-                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:30:00Z".to_string()
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"
+                    .to_string(),
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:30:00Z resident=0"
+                    .to_string()
             ],
             0
         )
@@ -1975,7 +1989,7 @@ fn a_dropped_warning_is_written_at_the_next_check() {
     check(&p, &w, &mut state);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:20:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:20:00Z resident=0"]
     );
 }
 
@@ -2007,7 +2021,7 @@ fn a_warnings_acts_counts_from_its_lines_own_time() {
     check_once(&p, &w);
     assert_eq!(
         p.log(),
-        "2026-12-01T12:02:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:17:00Z\n"
+        "2026-12-01T12:02:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:17:00Z resident=0\n"
     );
 }
 
@@ -2041,8 +2055,8 @@ fn with_no_newer_input_and_the_same_deadline_the_warning_stands() {
     assert_eq!(
         p.lines(),
         vec![
-            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z",
-            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0"
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0",
+            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=0"
         ]
     );
 }
@@ -2078,8 +2092,8 @@ fn a_later_deadline_warns_again_at_its_own_d_less_w() {
     assert_eq!(
         p.lines(),
         vec![
-            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z",
-            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:00:00Z"
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0",
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:00:00Z resident=0"
         ]
     );
 }
@@ -2116,8 +2130,8 @@ fn an_earlier_deadline_acts_at_acts() {
     assert_eq!(
         p.lines(),
         vec![
-            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z",
-            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0"
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0",
+            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=0"
         ]
     );
 }
@@ -2141,7 +2155,7 @@ fn a_spent_turn_does_not_count() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -2154,7 +2168,7 @@ fn a_release_milestone_is_not_a_turn() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -2180,7 +2194,7 @@ fn the_earlier_turn_alone_warns_at_its_end() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -2232,7 +2246,7 @@ fn a_running_turns_cap_widens_the_window() {
     check_once(&p, &w);
     assert_eq!(
         p.lines(),
-        vec!["idle warning last=2026-12-01T06:30:00Z acts=2026-12-01T12:15:00Z"]
+        vec!["idle warning last=2026-12-01T06:30:00Z acts=2026-12-01T12:15:00Z resident=0"]
     );
 }
 
@@ -2260,22 +2274,25 @@ fn every_line_has_one_of_the_pinned_forms() {
     *w.script.down.borrow_mut() = exit(1);
     warn_then_act(&p, &w);
     let time = |s: &str| idle::parse_ms(s).is_some() && s.len() == 20;
+    let count = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let ok = p.log().lines().all(|l| {
         let parts: Vec<&str> = l.split(' ').collect();
         time(parts[0])
             && parts[1] == "idle"
             && match parts[2] {
                 "warning" => {
-                    parts.len() == 5
+                    parts.len() == 6
                         && parts[3].strip_prefix("last=").is_some_and(time)
                         && parts[4].strip_prefix("acts=").is_some_and(time)
+                        && parts[5].strip_prefix("resident=").is_some_and(count)
                 }
                 "acted" => {
-                    parts.len() == 7
+                    parts.len() == 8
                         && parts[3].strip_prefix("last=").is_some_and(time)
                         && parts[4].strip_prefix("released=").is_some()
                         && parts[5].strip_prefix("of=").is_some()
                         && parts[6].strip_prefix("down=").is_some()
+                        && parts[7].strip_prefix("resident=").is_some_and(count)
                 }
                 "failed" => {
                     parts[3].starts_with("step=") && parts.iter().any(|x| x.starts_with("reason="))
@@ -2284,6 +2301,795 @@ fn every_line_has_one_of_the_pinned_forms() {
             }
     });
     assert!(ok, "{}", p.log());
+}
+
+// ---------------------------------------------------------------------------------------------
+// D138 R4 to R6: a resident lease, kept by the act at D, released at the resident cap.
+
+/// A resident lease on `agentspace`'s host.
+const LEASE_RESIDENT: &str = "5c1e0a7b-1111-4222-8333-444455556666";
+/// A second resident lease, on `itw`'s host.
+const LEASE_RESIDENT_2: &str = "5c1e0a7c-1111-4222-8333-444455556666";
+/// A plain lease on `demo`'s host.
+const LEASE_PLAIN: &str = "5c1e0a7d-1111-4222-8333-444455556666";
+/// A plain lease on `agentspace`'s host, beside the resident one.
+const LEASE_PLAIN_BESIDE: &str = "5c1e0a7e-1111-4222-8333-444455556666";
+
+/// The checks' settings with a resident cap of 4 hours: T 2 hours, W 15 minutes, I 5 minutes.
+fn resident_options() -> IdleOptions {
+    IdleOptions {
+        resident_secs: 14400,
+        ..options()
+    }
+}
+
+/// One check with [`resident_options`].
+fn check_r(p: &Place, w: &World, state: &mut IdleState) {
+    let setup = p.setup();
+    idle::check(&setup, &w.deps(), resident_options(), state);
+}
+
+/// Warns at the first check, then acts at a second check `W` later, with [`resident_options`].
+fn warn_then_act_r(p: &Place, w: &World) {
+    let mut state = IdleState::default();
+    check_r(p, w, &mut state);
+    w.clock.advance(15 * MINUTE);
+    check_r(p, w, &mut state);
+}
+
+impl Place {
+    /// `leases.json` with these `(id, state, project, resident)`, each `linux/arm64`; a resident
+    /// one carries `"resident": true` (D138 R2), a plain one no `resident` member.
+    fn leases_full(&self, leases: &[(&str, &str, &str, bool)]) {
+        let on: Vec<(&str, &str, &str, &str, bool)> = leases
+            .iter()
+            .map(|&(id, state, project, resident)| (id, state, project, "linux/arm64", resident))
+            .collect();
+        self.leases_on(&on);
+    }
+
+    /// `leases.json` with these `(id, state, project, platform, resident)`, as `leases_full` writes
+    /// them but each on its own platform.
+    fn leases_on(&self, leases: &[(&str, &str, &str, &str, bool)]) {
+        let list: Vec<serde_json::Value> = leases
+            .iter()
+            .map(|(id, state, project, platform, resident)| {
+                let mut l = serde_json::json!({
+                    "id": id, "project": project, "state": state, "platform": platform,
+                    "profile": "agent-linux", "size": "m", "ttl_seconds": 86400,
+                    "created_at": "2026-12-01T08:00:00Z", "driver": "ec2"
+                });
+                if *resident {
+                    l["resident"] = true.into();
+                }
+                if *state == "ready" {
+                    l["expires_at"] = "2026-12-02T12:00:00Z".into();
+                    l["ssh"] = serde_json::json!({
+                        "host_alias": format!("agentspace-{project}-{}", &id[..8]),
+                        "user": "ubuntu"
+                    });
+                }
+                if *state == "released" {
+                    l["expires_at"] = "2026-12-02T12:00:00Z".into();
+                    l["released_at"] = "2026-12-01T09:00:00Z".into();
+                }
+                l
+            })
+            .collect();
+        let doc = serde_json::json!({"version": 0, "leases": list});
+        std::fs::write(self.state.join("leases.json"), doc.to_string()).unwrap();
+    }
+
+    /// A resident lease on `agentspace`, then a plain one on `demo` and a plain one on
+    /// `agentspace`, all ready.
+    fn resident_and_plain(&self) {
+        self.leases_full(&[
+            (LEASE_RESIDENT, "ready", "agentspace", true),
+            (LEASE_PLAIN, "ready", "demo", false),
+            (LEASE_PLAIN_BESIDE, "ready", "agentspace", false),
+        ]);
+    }
+}
+
+/// `status -All`'s report: `agentspace`, `spare` and `demo` running, `other` stopped, in the order
+/// `agentspace`, `spare`, `other`, `demo`, which is not the names' order, so a down sorted by name
+/// is told from one in the report's order (`spare` has no lease at all).
+const FOUR_HOSTS: &str = "Host      agentspace (agentspace-host-agentspace), ready\nInstance  i-0\nState     running\n\
+Host      spare (agentspace-host-spare), ready\nInstance  i-3\nState     running\n\
+Host      other (agentspace-host-other), ready\nInstance  i-2\nState     stopped\n\
+Host      demo (agentspace-host-demo), ready\nInstance  i-1\nState     running\n";
+
+/// A world whose `status -All` gives [`FOUR_HOSTS`].
+fn four_hosts() -> World {
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(0, FOUR_HOSTS);
+    w
+}
+
+/// The lease IDs released, in order.
+fn released_ids(w: &World) -> Vec<String> {
+    w.script
+        .of("release")
+        .iter()
+        .map(|c| c.args[2].clone())
+        .collect()
+}
+
+/// Each down's arguments.
+fn downs(w: &World) -> Vec<Vec<String>> {
+    w.script.of("down").iter().map(|c| c.args.clone()).collect()
+}
+
+/// A place with a resident and two plain leases, input at 9:30: past `T` (D 11:30), short of the
+/// cap (C 13:30).
+fn resident_place() -> Place {
+    let p = place();
+    p.resident_and_plain();
+    p.input_ago(150 * MINUTE);
+    p
+}
+
+/// R4: the act at D releases the plain leases, in the file's order, and not the resident one.
+#[test]
+fn the_act_at_d_releases_the_plain_leases_alone() {
+    let p = resident_place();
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    assert_eq!(released_ids(&w), vec![LEASE_PLAIN, LEASE_PLAIN_BESIDE]);
+}
+
+/// R4: then `down -Host` for each running host that holds no live resident lease, in `status
+/// -All`'s order, `spare` before `demo`, never sorted by name, `-Platform linux/arm64` for a host
+/// with no Platform line; the resident lease's host, a plain lease of its own on it included, and
+/// the stopped host are left.
+#[test]
+fn the_act_at_d_stops_each_running_host_without_a_resident_lease() {
+    let p = resident_place();
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        downs(&w),
+        vec![
+            vec![
+                "down",
+                "-Host",
+                "spare",
+                "-Platform",
+                "linux/arm64",
+                "-Quiet"
+            ],
+            vec![
+                "down",
+                "-Host",
+                "demo",
+                "-Platform",
+                "linux/arm64",
+                "-Quiet"
+            ],
+        ]
+    );
+}
+
+/// R4 and D91: a host is held by its project and its platform. A resident lease on `demo`'s
+/// `linux/amd64` host, which is not running, does not hold `demo`'s running `linux/arm64` host,
+/// which a plain lease is on: that host is downed, with `-Platform linux/arm64`.
+#[test]
+fn a_resident_lease_holds_its_own_platforms_host_alone() {
+    let p = place();
+    p.leases_on(&[
+        (LEASE_RESIDENT, "ready", "demo", "linux/amd64", true),
+        (LEASE_PLAIN, "ready", "demo", "linux/arm64", false),
+    ]);
+    p.input_ago(150 * MINUTE);
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      demo (agentspace-host-demo), ready\nInstance  i-1\nState     running\n\
+         Host      demo.linux-amd64 (agentspace-linux-amd64-host-demo), ready\nPlatform  linux/amd64\nInstance  i-2\nState     stopped\n",
+    );
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (released_ids(&w), downs(&w), p.lines()),
+        (
+            vec![LEASE_PLAIN.to_string()],
+            vec![vec![
+                "down".to_string(),
+                "-Host".to_string(),
+                "demo".to_string(),
+                "-Platform".to_string(),
+                "linux/arm64".to_string(),
+                "-Quiet".to_string()
+            ]],
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                    .to_string(),
+                "idle acted last=2026-12-01T09:30:00Z released=1 of=1 down=0 resident=1"
+                    .to_string()
+            ]
+        )
+    );
+}
+
+/// R4: no `down -All` while a resident lease is live, and each down comes after the last release.
+#[test]
+fn the_act_at_d_runs_no_down_all_and_releases_first() {
+    let p = resident_place();
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    let acted: Vec<&str> = w
+        .script
+        .kinds()
+        .into_iter()
+        .filter(|k| *k == "release" || *k == "down")
+        .collect();
+    assert_eq!(acted, vec!["release", "release", "down", "down"]);
+}
+
+/// R6: the warning and the acted line of the act at D each carry `resident=1`, last.
+#[test]
+fn the_act_at_d_writes_resident_on_its_lines() {
+    let p = resident_place();
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        p.log(),
+        "2026-12-01T12:00:00Z idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1\n\
+         2026-12-01T12:15:00Z idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=1\n"
+    );
+}
+
+/// R6: `resident=` counts the live resident leases the act leaves: two live ones, a released one
+/// and an expired one, the latter two not counted.
+#[test]
+fn resident_counts_the_live_resident_leases() {
+    let p = place();
+    p.leases_full(&[
+        (LEASE_RESIDENT, "ready", "agentspace", true),
+        (LEASE_RESIDENT_2, "pending", "itw", true),
+        (LEASE_RELEASED, "released", "agentspace", true),
+        (LEASE_PLAIN, "ready", "demo", false),
+    ]);
+    // An expired resident lease: ready, its expires_at before the check's time.
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(p.state.join("leases.json")).unwrap()).unwrap();
+    let mut expired = doc["leases"][0].clone();
+    expired["id"] = LEASE_LATER.into();
+    expired["expires_at"] = "2026-12-01T11:00:00Z".into();
+    expired["ssh"]["host_alias"] = "agentspace-agentspace-5c1e0a7a".into();
+    doc["leases"].as_array_mut().unwrap().push(expired);
+    std::fs::write(p.state.join("leases.json"), doc.to_string()).unwrap();
+    p.input_ago(150 * MINUTE);
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=2",
+            "idle acted last=2026-12-01T09:30:00Z released=1 of=1 down=0 resident=2"
+        ]
+    );
+}
+
+/// R4: a running host that a resident lease is on is never stopped by the act at D, though a plain
+/// lease is on it too; with every running host holding one, no down runs, and the line says
+/// `down=0`.
+#[test]
+fn with_every_running_host_holding_a_resident_lease_no_down_runs() {
+    let p = resident_place();
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        0,
+        "Host      agentspace (agentspace-host-agentspace), ready\nInstance  i-0\nState     running\n\
+         Host      demo (agentspace-host-demo), ready\nInstance  i-1\nState     stopped\n",
+    );
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (downs(&w).len(), p.lines()[1].clone()),
+        (
+            0,
+            "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=1".to_string()
+        )
+    );
+}
+
+/// R4: a `down -Host` that fails fails the check at step down, with no acted line; every host
+/// chosen is still downed (D138 R5, ruled for #0353), and the releases made stand.
+#[test]
+fn a_failed_down_host_fails_step_down() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.down.borrow_mut() = exit(1);
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (
+            p.lines()[1..].to_vec(),
+            downs(&w).len(),
+            released_ids(&w).len()
+        ),
+        (
+            vec!["idle failed step=down reason=down -Host exited 1.".to_string()],
+            2,
+            2
+        )
+    );
+}
+
+/// D138 R5, ruled for #0353: two hosts are chosen and the first's down fails; the second is still
+/// downed, in `status -All`'s order, and the check fails at step down with the first's exit, with
+/// no acted line.
+#[test]
+fn a_failed_down_host_does_not_stop_the_next() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
+    warn_then_act_r(&p, &w);
+    let hosts: Vec<String> = downs(&w).iter().map(|a| a[2].clone()).collect();
+    assert_eq!(
+        (p.lines()[1..].to_vec(), hosts, released_ids(&w).len()),
+        (
+            vec!["idle failed step=down reason=down -Host exited 1.".to_string()],
+            vec!["spare".to_string(), "demo".to_string()],
+            2
+        )
+    );
+}
+
+/// D138 R5, ruled for #0353: with two downs failing, the line names the first failure, never a
+/// later one, and a down past its bound does not stop the next either.
+#[test]
+fn the_failed_line_names_the_first_failed_down_host() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![Err(IdleRunError::PastBound), exit(5)];
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (p.lines()[1..].to_vec(), downs(&w).len()),
+        (
+            vec![
+                "idle failed step=down reason=down -Host did not end within 120 seconds."
+                    .to_string()
+            ],
+            2
+        )
+    );
+}
+
+/// D138 R5, ruled for #0353: a failed `down -Host` is not tried again. The plain act released the
+/// plain leases before its downs, and the lease file shows them released at the next check, which
+/// finds the resident lease alone: the plain act is no longer due, so no further down runs and no
+/// line is written while the checks run every 5 minutes to 13:10, and the next line is the cap's
+/// warning at `C - W`, 13:15, for the whole act at `C`. The failed host is left to the guard (D56).
+#[test]
+fn a_failed_down_host_is_left_to_the_guard_and_the_cap_is_next() {
+    let p = place();
+    p.resident_and_plain();
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
+    let mut state = IdleState::default();
+    // 12:00, the warning; 12:15, the act, whose first down fails.
+    check_r(&p, &w, &mut state);
+    w.clock.advance(15 * MINUTE);
+    check_r(&p, &w, &mut state);
+    // The lease CLI released the plain leases.
+    p.leases_full(&[
+        (LEASE_RESIDENT, "ready", "agentspace", true),
+        (LEASE_PLAIN, "released", "demo", false),
+        (LEASE_PLAIN_BESIDE, "released", "agentspace", false),
+    ]);
+    // Every 5 minutes, 12:20 to 13:10, short of C - W.
+    for _ in 0..11 {
+        w.clock.advance(5 * MINUTE);
+        check_r(&p, &w, &mut state);
+    }
+    let before_cap = (p.lines(), downs(&w).len(), released_ids(&w).len());
+    // 13:15, C - W.
+    w.clock.advance(5 * MINUTE);
+    check_r(&p, &w, &mut state);
+    assert_eq!(
+        (before_cap, p.lines().last().cloned(), downs(&w).len()),
+        (
+            (
+                vec![
+                    "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                        .to_string(),
+                    "idle failed step=down reason=down -Host exited 1.".to_string()
+                ],
+                2,
+                2
+            ),
+            Some(
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:30:00Z resident=0"
+                    .to_string()
+            ),
+            2
+        )
+    );
+}
+
+/// D138 R4, ruled for #0353: once every plain release has succeeded, the plain act's warning is
+/// forgotten even when a down fails. The act at 12:15 releases both plain leases and its first
+/// down, `spare`'s, fails; the resident lease stays live. At 12:20, before Terry types, a new plain
+/// lease is ready on `demo`. No act runs at 12:20: a warning of its own is written, `resident=1`,
+/// for 12:35, a full `W` later, and nothing more happens until then. At 12:35 the new act releases
+/// the new lease alone and downs `spare` and `demo` again, `spare` downed for the second time only
+/// by that act. Every warning and acted line holds `resident=`.
+#[test]
+fn a_lease_made_after_a_failed_down_host_gets_its_own_warning() {
+    let p = place();
+    p.resident_and_plain();
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
+    let mut state = IdleState::default();
+    // 12:00, the warning; 12:15, the act, whose first down fails.
+    check_r(&p, &w, &mut state);
+    w.clock.advance(15 * MINUTE);
+    check_r(&p, &w, &mut state);
+    // The lease CLI released the plain leases, and a new plain lease is made on `demo`.
+    p.leases_full(&[
+        (LEASE_RESIDENT, "ready", "agentspace", true),
+        (LEASE_PLAIN, "released", "demo", false),
+        (LEASE_PLAIN_BESIDE, "released", "agentspace", false),
+        (LEASE_LATER, "ready", "demo", false),
+    ]);
+    // 12:20, 12:25 and 12:30: the new lease's warning, then nothing.
+    let mut short_of_acts = Vec::new();
+    for _ in 0..3 {
+        w.clock.advance(5 * MINUTE);
+        check_r(&p, &w, &mut state);
+        short_of_acts.push((released_ids(&w).len(), downs(&w).len()));
+    }
+    let lines_before = p.lines();
+    // 12:35, the new warning's acts=.
+    w.clock.advance(5 * MINUTE);
+    check_r(&p, &w, &mut state);
+    let hosts: Vec<String> = downs(&w).iter().map(|a| a[2].clone()).collect();
+    let lines = p.lines();
+    assert_eq!(
+        (
+            short_of_acts,
+            lines_before,
+            released_ids(&w),
+            hosts,
+            lines.last().cloned()
+        ),
+        (
+            vec![(2, 2), (2, 2), (2, 2)],
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                    .to_string(),
+                "idle failed step=down reason=down -Host exited 1.".to_string(),
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z resident=1"
+                    .to_string(),
+            ],
+            vec![
+                LEASE_PLAIN.to_string(),
+                LEASE_PLAIN_BESIDE.to_string(),
+                LEASE_LATER.to_string()
+            ],
+            vec![
+                "spare".to_string(),
+                "demo".to_string(),
+                "spare".to_string(),
+                "demo".to_string()
+            ],
+            Some(
+                "idle acted last=2026-12-01T09:30:00Z released=1 of=1 down=0 resident=1"
+                    .to_string()
+            )
+        )
+    );
+    assert!(
+        lines
+            .iter()
+            .filter(|l| l.starts_with("idle warning") || l.starts_with("idle acted"))
+            .all(|l| l.contains(" resident=")),
+        "Every warning and acted line holds resident=."
+    );
+    // The new warning's line comes at 12:20, and its act a full W later.
+    assert_eq!(
+        p.log()
+            .lines()
+            .filter(|l| l.contains("idle warning") || l.contains("idle acted"))
+            .map(|l| &l[..20])
+            .collect::<Vec<_>>(),
+        vec![
+            "2026-12-01T12:00:00Z",
+            "2026-12-01T12:20:00Z",
+            "2026-12-01T12:35:00Z"
+        ]
+    );
+}
+
+/// R4: a `down -Host` past its bound is said as `down -Host`'s.
+#[test]
+fn a_down_host_past_its_bound_fails_step_down() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.down.borrow_mut() = Err(IdleRunError::PastBound);
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        p.lines()[1],
+        "idle failed step=down reason=down -Host did not end within 120 seconds."
+    );
+}
+
+/// R4: `down -Host` is bounded as `down -All` is.
+#[test]
+fn a_down_host_is_bounded_at_120_seconds() {
+    let p = resident_place();
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    assert_eq!(w.script.of("down")[0].bound, DOWN_BOUND);
+}
+
+/// R4: a host's `down -Host` arguments: the project before the host name's first `.`, and the
+/// report's platform, or `linux/arm64` with no Platform line.
+#[test]
+fn a_hosts_down_arguments_come_from_its_name_and_platform() {
+    let report = "Host      a (agentspace-host-a), ready\nState     running\n\
+                  Host      a.linux-amd64 (x), ready\nPlatform  linux/amd64\nState     running\n";
+    let hosts = idle::parse_status_all(report.as_bytes());
+    assert_eq!(
+        hosts.iter().map(idle::down_host_args).collect::<Vec<_>>(),
+        vec![
+            ("a".to_string(), "linux/arm64".to_string()),
+            ("a".to_string(), "linux/amd64".to_string())
+        ]
+    );
+}
+
+/// After the act at D, with the resident lease alone live, nothing more is read until the cap's
+/// warning can fall due: the gate counts from `L + R` (R5).
+#[test]
+fn with_resident_leases_alone_the_gate_counts_from_the_cap() {
+    let p = place();
+    p.leases_full(&[(LEASE_RESIDENT, "ready", "agentspace", true)]);
+    p.input_ago(150 * MINUTE);
+    let w = four_hosts();
+    check_r(&p, &w, &mut IdleState::default());
+    assert!(w.script.calls().is_empty() && p.lines().is_empty());
+}
+
+/// R5: with the resident lease alone live, the cap's warning comes at `C - W` (13:15 for a cap at
+/// 13:30), with `resident=0`, and none before.
+#[test]
+fn the_caps_warning_comes_at_c_less_w() {
+    let p = place();
+    p.leases_full(&[(LEASE_RESIDENT, "ready", "agentspace", true)]);
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
+    let w = four_hosts();
+    let mut state = IdleState::default();
+    // 13:10: short of C - W.
+    w.clock.advance(70 * MINUTE);
+    check_r(&p, &w, &mut state);
+    let before = p.lines().len();
+    // 13:15.
+    w.clock.advance(5 * MINUTE);
+    check_r(&p, &w, &mut state);
+    assert_eq!(
+        (before, p.lines()),
+        (
+            0,
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:30:00Z resident=0"
+                    .to_string()
+            ]
+        )
+    );
+}
+
+/// R5: past the cap every lease is plain: the resident and the plain leases released, in the
+/// file's order, then `down -All -Quiet` once, and `resident=0` on both lines.
+#[test]
+fn past_the_cap_every_lease_is_released_and_down_all_runs() {
+    let p = place();
+    p.resident_and_plain();
+    // Input 4 hours 10 minutes ago: C, 11:50, has passed.
+    p.input_ago(250 * MINUTE);
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (released_ids(&w), downs(&w), p.lines()),
+        (
+            vec![
+                LEASE_RESIDENT.to_string(),
+                LEASE_PLAIN.to_string(),
+                LEASE_PLAIN_BESIDE.to_string()
+            ],
+            vec![vec![
+                "down".to_string(),
+                "-All".to_string(),
+                "-Quiet".to_string()
+            ]],
+            vec![
+                "idle warning last=2026-12-01T07:50:00Z acts=2026-12-01T12:15:00Z resident=0"
+                    .to_string(),
+                "idle acted last=2026-12-01T07:50:00Z released=3 of=3 down=0 resident=0"
+                    .to_string()
+            ]
+        )
+    );
+}
+
+/// R5: the cap after the act at D: the resident lease kept at 12:15, then warned of at 13:15 and
+/// released at 13:30 with `down -All`.
+#[test]
+fn the_resident_lease_kept_at_d_is_released_at_the_cap() {
+    let p = place();
+    p.resident_and_plain();
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
+    let w = four_hosts();
+    let mut state = IdleState::default();
+    check_r(&p, &w, &mut state);
+    w.clock.advance(15 * MINUTE);
+    check_r(&p, &w, &mut state);
+    // The lease CLI released the plain leases.
+    p.leases_full(&[
+        (LEASE_RESIDENT, "ready", "agentspace", true),
+        (LEASE_PLAIN, "released", "demo", false),
+        (LEASE_PLAIN_BESIDE, "released", "agentspace", false),
+    ]);
+    // Every 5 minutes to 13:30.
+    for _ in 0..15 {
+        w.clock.advance(5 * MINUTE);
+        check_r(&p, &w, &mut state);
+    }
+    assert_eq!(
+        (released_ids(&w), downs(&w).last().cloned(), p.lines()),
+        (
+            vec![
+                LEASE_PLAIN.to_string(),
+                LEASE_PLAIN_BESIDE.to_string(),
+                LEASE_RESIDENT.to_string()
+            ],
+            Some(vec![
+                "down".to_string(),
+                "-All".to_string(),
+                "-Quiet".to_string()
+            ]),
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                    .to_string(),
+                "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=1"
+                    .to_string(),
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T13:30:00Z resident=0"
+                    .to_string(),
+                "idle acted last=2026-12-01T09:30:00Z released=1 of=1 down=0 resident=0"
+                    .to_string()
+            ]
+        )
+    );
+}
+
+/// R5: the cap's warning comes `W` ahead of it even while a plain lease is live: with the cap 5
+/// minutes off (input 3 hours 55 minutes ago), the act due is the whole one, at the cap.
+#[test]
+fn near_the_cap_the_whole_act_is_due_with_a_plain_lease_live() {
+    let p = place();
+    p.resident_and_plain();
+    p.input_ago(235 * MINUTE);
+    let w = four_hosts();
+    check_r(&p, &w, &mut IdleState::default());
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T08:05:00Z acts=2026-12-01T12:15:00Z resident=0"]
+    );
+}
+
+/// R5: with a resident lease live, the transcripts' window reaches an hour past R, not T: input 3
+/// hours 30 minutes ago, outside T's window of 3 hours, is found, so the act due is the one at D,
+/// not the cap's.
+#[test]
+fn a_resident_lease_widens_the_window_to_r() {
+    let p = place();
+    p.resident_and_plain();
+    p.input_ago(210 * MINUTE);
+    let w = four_hosts();
+    check_r(&p, &w, &mut IdleState::default());
+    assert_eq!(
+        p.lines(),
+        vec!["idle warning last=2026-12-01T08:30:00Z acts=2026-12-01T12:15:00Z resident=1"]
+    );
+}
+
+/// R5, "honoring running turns' ends": a running turn whose end is past `L + R` holds the cap off
+/// to its end, as it holds `D`. Input at 7:50 puts `L + R` at 11:50; a turn ending at 12:18 passes
+/// the gate at 12:00 (12:18 less W and I is 11:58), and its end less `W`, 12:03, is not yet come,
+/// so no warning.
+#[test]
+fn a_running_turn_holds_the_cap_off() {
+    let p = place();
+    p.leases_full(&[(LEASE_RESIDENT, "ready", "agentspace", true)]);
+    p.input_ago(250 * MINUTE);
+    p.turns(&[("v1.2-T01", now_ms() - HOUR, 78.0 / 60.0)]);
+    let w = four_hosts();
+    check_r(&p, &w, &mut IdleState::default());
+    assert_eq!((w.script.of("status-all").len(), p.lines().len()), (1, 0));
+}
+
+/// R5: a warning written for the act at D lapses when the act due changes: the resident lease
+/// released by hand after it makes the whole act due at the same D, which gets a warning of its own
+/// and its own `W`, and nothing is released at the first warning's `acts=`.
+#[test]
+fn a_warning_lapses_when_the_act_due_changes() {
+    let p = resident_place();
+    let w = four_hosts();
+    let mut state = IdleState::default();
+    check_r(&p, &w, &mut state);
+    p.leases_full(&[
+        (LEASE_RESIDENT, "released", "agentspace", true),
+        (LEASE_PLAIN, "ready", "demo", false),
+        (LEASE_PLAIN_BESIDE, "ready", "agentspace", false),
+    ]);
+    w.clock.advance(15 * MINUTE);
+    check_r(&p, &w, &mut state);
+    assert_eq!(
+        (p.lines(), released_ids(&w).len()),
+        (
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                    .to_string(),
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:30:00Z resident=0"
+                    .to_string()
+            ],
+            0
+        )
+    );
+}
+
+/// R5: a cap equal to the threshold leaves nothing resident: the whole act, at D.
+#[test]
+fn a_cap_equal_to_the_threshold_releases_every_lease_at_d() {
+    let p = resident_place();
+    let w = four_hosts();
+    let options = IdleOptions {
+        resident_secs: 7200,
+        ..options()
+    };
+    let mut state = IdleState::default();
+    idle::check(&p.setup(), &w.deps(), options, &mut state);
+    w.clock.advance(15 * MINUTE);
+    idle::check(&p.setup(), &w.deps(), options, &mut state);
+    assert_eq!(
+        (released_ids(&w).len(), p.lines()[1].clone()),
+        (
+            3,
+            "idle acted last=2026-12-01T09:30:00Z released=3 of=3 down=0 resident=0".to_string()
+        )
+    );
+}
+
+/// R6 and P3: the lines of a resident act hold no lease ID, alias or path, and each has its pinned
+/// form, `resident=` last.
+#[test]
+fn a_resident_acts_lines_hold_no_id_alias_or_path() {
+    let p = resident_place();
+    let w = four_hosts();
+    warn_then_act_r(&p, &w);
+    let log = p.log();
+    let root = p.root.to_string_lossy().into_owned();
+    let found: Vec<&str> = [
+        LEASE_RESIDENT,
+        LEASE_PLAIN,
+        LEASE_PLAIN_BESIDE,
+        "agentspace-agentspace-",
+        "agentspace-demo-",
+        &root,
+        "\\",
+    ]
+    .into_iter()
+    .filter(|s| log.contains(s))
+    .collect();
+    assert!(
+        found.is_empty() && log.lines().count() == 2,
+        "{found:?} {log}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
