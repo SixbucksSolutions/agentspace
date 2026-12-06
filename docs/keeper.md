@@ -2229,6 +2229,9 @@ C = max(L + R, the latest start + cap_hours of the running turns)
   gate of [A check](#a-check)'s step 5, which counts from `R` with resident leases alone, is this
   implementation's reading under that ruling**, whose text does not name the gate: with resident
   leases alone the act due is the whole act at `C`, so no warning can fall due before `C - W`.
+  **The plain act's warning MUST be forgotten once every plain release has succeeded, even when a
+  `down -Host` failed** (D138 R4, ruled for #0353), so a plain lease made later gets a warning of
+  its own, a full `W` ahead ([A check](#a-check), steps 9 and 10).
 - **The plain act's hosts are stopped in `status -All`'s order, which is the registry's file
   order** ([operator.md, Every host at once: `-All`](operator.md#every-host-at-once--all), pin P46;
   the operator's tests `tests/all_hosts.rs` and `tests/platform_status_all.rs` show it), so it is
@@ -2329,12 +2332,16 @@ against it, as a pass uses its pass time.
    - When `D` has already passed (no input and no running turn), it is the same `D` at every check,
      and one warning serves it.
    - **A warning records the act it announces, the plain act or the whole act, and it MUST lapse
-     when the act due changes** (the architect, 2026-12-05, for #0353; D138 R5), whatever `D`
+     when the act due changes** (D138 R5, ruled for #0353), whatever `D`
      does, and is forgotten. **An act MUST run only after a warning for that same act, written at
      least `W` ahead of it**, so a changed act gets a fresh warning and its own `W`: a warning of
      the plain act, with its `resident=<n>`, never leads to the whole act, and the reverse. The new
      warning is due as for a lapsed one. A change in the count of live resident leases alone, the
      act due unchanged, does not lapse it; the `acted` line gives the count the act left.
+   - **The plain act's warning MUST be forgotten once every plain release has succeeded, even when
+     a `down -Host` failed** (D138 R4, ruled for #0353; step 10). A plain lease made later, before
+     Terry types, then gets a warning of its own, a full `W` ahead, and MUST NOT be released on the
+     old one. A failed release leaves the warning standing, and the next check tries again.
 10. **Act only when a warning stands and `now` is at or after the later of `D` and the warning's
     `acts=`** (R5 of v1.0-T03): never sooner than the time Terry was told, a `D` that moved earlier
     included. Since `acts=` is at least `W` after the warning's line, the act comes no sooner than
@@ -2365,10 +2372,13 @@ against it, as a pass uses its pass time.
        failure's** (`down -Host exited <n>.`, `down -Host did not end within 120 seconds.` or the
        other reasons of [Its log](#its-log)), and no `acted` line is written. **The releases and
        the stops already made stand.** A `down -Host` runs only once every plain release has
-       succeeded, so **the plain act is no longer due once its leases are released**: the next
-       check finds resident leases alone, the warning of the plain act leads to no further act
-       (step 9), and the act due is then the whole act at `C`. **The backstop does not try a failed
-       `down -Host` again: a host whose `down -Host` failed is left to the guard (D56)**, which
+       succeeded, so **the plain act is no longer due once its leases are released**, and **its
+       warning MUST be forgotten then, even when a `down -Host` failed** (D138 R4, ruled
+       for #0353). With no new plain lease, the next check finds resident leases alone, and the act
+       due is then the whole act at `C`. A plain lease made later, before Terry types, gets a warning
+       of its own, a full `W` ahead (step 9), and its own act, which downs the hosts that act
+       chooses. **The backstop does not try a failed `down -Host` again on the same warning: a
+       host whose `down -Host` failed is left to the guard (D56)**, which
        stops a running host that no live lease explains once its grace has passed. With no such
        host, no `down` runs. The whole act's `down -All` is one call, and nothing follows it to be
        stopped.
@@ -2381,9 +2391,11 @@ against it, as a pass uses its pass time.
     plain act**, so the resident lease's own sessions run on; the guard does not stop it either,
     since a live lease explains it (D56; D138 R7), and its own idle stop is unchanged (D11, D137). **After an act the keeper forgets its warning**, so a
     lease made later gets its own warning and at least `W` before it is released (R4 of
-    v1.0-T03).
+    v1.0-T03). **After a plain act whose releases all succeeded and one of whose `down -Host`
+    calls failed, it MUST forget it too** (D138 R4, ruled for #0353).
 
-**A step that fails leaves the warning as it was**: a warning stands until it lapses (step 9), a
+**A step that fails leaves the warning as it was**, but for the plain act's `step=down`, which
+forgets it (step 10, part 2; D138 R4, ruled for #0353): a warning stands until it lapses (step 9), a
 check finds no live lease (step 3), or an act uses it. **An error that escapes the check, a panic included, is caught** and written as
 `idle failed step=check reason=The check stopped on an error: <error>` (pin P8), and the check
 counts as one for the next due time.
@@ -2516,6 +2528,9 @@ apart, and a line that still cannot be written is dropped. It is created with it
   never a later one's (D138 R5, ruled for #0353): with the first host's down exiting 1 and the
   second's 0, it is
   `<time> idle failed step=down reason=down -Host exited 1.`
+  **No `acted` line follows it, and the plain act's warning MUST be forgotten with it** (D138 R4,
+  ruled for #0353), since every plain release has succeeded: a plain lease made later gets its
+  own `idle warning` line, a full `W` before its act.
 - **`resident=<n>`, always last on a warning and an acted line,** is the number of live resident
   leases the act leaves (D138 R6): on a warning, those step 3 found, for the plain act it warns of,
   and 0 for the whole act; on an acted line, those the act left, and 0 for the whole act, past the

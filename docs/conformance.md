@@ -4240,11 +4240,20 @@ resident lease is size `xs` with a 24-hour `ttl_seconds`.
   does not add. The keeper crate's own tests show it, among them
   `a_failed_down_host_does_not_stop_the_next`, with the plant `kr14-plain-down-stops-at-first-failure`
   (in `act_plain`, `first_failure.get_or_insert(why);` gains a `break;` after it), and the file's
-  header names it under "Gaps:". **The backstop does not try a failed `down -Host` again**: the
-  plain act is no longer due once its leases are released, so the host is left to the guard (D56)
-  and the act due is the whole act at `C` ([keeper.md, A check](keeper.md#a-check), step 10). The
-  crate's `a_failed_down_host_is_left_to_the_guard_and_the_cap_is_next` shows it, with the lease
-  file showing the plain leases released before the next check.
+  header names it under "Gaps:". **The backstop does not try a failed `down -Host` again on the
+  same warning**: the plain act is no longer due once its leases are released, so the host is left
+  to the guard (D56) and the act due is the whole act at `C` ([keeper.md, A check](keeper.md#a-check),
+  step 10). The crate's `a_failed_down_host_is_left_to_the_guard_and_the_cap_is_next` shows it,
+  with the lease file showing the plain leases released before the next check.
+- **Once every plain release has succeeded, the plain act's warning MUST be forgotten even when a
+  `down -Host` fails** (D138 R4, ruled for #0353), so a plain lease made later gets a warning of its
+  own, a full `W` ahead, and is never released on the old one. No case asserts it, for the reason
+  above. The crate's `a_lease_made_after_a_failed_down_host_gets_its_own_warning` shows it: after
+  the failed down, the lease file shows the plain leases released and a new ready plain lease at
+  12:20; no act runs then, a fresh `idle warning ... resident=1` is written for 12:35, and only that
+  act downs the failed host again. The plant `kr15-warning-kept-after-failed-down` (in `act_plain`,
+  the `return true;` after the `step=down` line becomes `return false;`, so the warning is kept)
+  is caught by it.
 - **A case reads the calls and the log at once when it sees the acted line**, before it stops the keeper:
   the stand-ins never change the lease file, so a later cycle of the same keeper would release the same
   live lease again, and only the first act is asserted.

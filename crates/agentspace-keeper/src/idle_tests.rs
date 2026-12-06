@@ -2708,6 +2708,102 @@ fn a_failed_down_host_is_left_to_the_guard_and_the_cap_is_next() {
     );
 }
 
+/// D138 R4, ruled for #0353: once every plain release has succeeded, the plain act's warning is
+/// forgotten even when a down fails. The act at 12:15 releases both plain leases and its first
+/// down, `spare`'s, fails; the resident lease stays live. At 12:20, before Terry types, a new plain
+/// lease is ready on `demo`. No act runs at 12:20: a warning of its own is written, `resident=1`,
+/// for 12:35, a full `W` later, and nothing more happens until then. At 12:35 the new act releases
+/// the new lease alone and downs `spare` and `demo` again, `spare` downed for the second time only
+/// by that act. Every warning and acted line holds `resident=`.
+#[test]
+fn a_lease_made_after_a_failed_down_host_gets_its_own_warning() {
+    let p = place();
+    p.resident_and_plain();
+    let t = now_ms() - 150 * MINUTE;
+    p.transcript("s.jsonl", &format!("{}\n", human_line(t)), now_ms());
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
+    let mut state = IdleState::default();
+    // 12:00, the warning; 12:15, the act, whose first down fails.
+    check_r(&p, &w, &mut state);
+    w.clock.advance(15 * MINUTE);
+    check_r(&p, &w, &mut state);
+    // The lease CLI released the plain leases, and a new plain lease is made on `demo`.
+    p.leases_full(&[
+        (LEASE_RESIDENT, "ready", "agentspace", true),
+        (LEASE_PLAIN, "released", "demo", false),
+        (LEASE_PLAIN_BESIDE, "released", "agentspace", false),
+        (LEASE_LATER, "ready", "demo", false),
+    ]);
+    // 12:20, 12:25 and 12:30: the new lease's warning, then nothing.
+    let mut short_of_acts = Vec::new();
+    for _ in 0..3 {
+        w.clock.advance(5 * MINUTE);
+        check_r(&p, &w, &mut state);
+        short_of_acts.push((released_ids(&w).len(), downs(&w).len()));
+    }
+    let lines_before = p.lines();
+    // 12:35, the new warning's acts=.
+    w.clock.advance(5 * MINUTE);
+    check_r(&p, &w, &mut state);
+    let hosts: Vec<String> = downs(&w).iter().map(|a| a[2].clone()).collect();
+    let lines = p.lines();
+    assert_eq!(
+        (
+            short_of_acts,
+            lines_before,
+            released_ids(&w),
+            hosts,
+            lines.last().cloned()
+        ),
+        (
+            vec![(2, 2), (2, 2), (2, 2)],
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:15:00Z resident=1"
+                    .to_string(),
+                "idle failed step=down reason=down -Host exited 1.".to_string(),
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z resident=1"
+                    .to_string(),
+            ],
+            vec![
+                LEASE_PLAIN.to_string(),
+                LEASE_PLAIN_BESIDE.to_string(),
+                LEASE_LATER.to_string()
+            ],
+            vec![
+                "spare".to_string(),
+                "demo".to_string(),
+                "spare".to_string(),
+                "demo".to_string()
+            ],
+            Some(
+                "idle acted last=2026-12-01T09:30:00Z released=1 of=1 down=0 resident=1"
+                    .to_string()
+            )
+        )
+    );
+    assert!(
+        lines
+            .iter()
+            .filter(|l| l.starts_with("idle warning") || l.starts_with("idle acted"))
+            .all(|l| l.contains(" resident=")),
+        "Every warning and acted line holds resident=."
+    );
+    // The new warning's line comes at 12:20, and its act a full W later.
+    assert_eq!(
+        p.log()
+            .lines()
+            .filter(|l| l.contains("idle warning") || l.contains("idle acted"))
+            .map(|l| &l[..20])
+            .collect::<Vec<_>>(),
+        vec![
+            "2026-12-01T12:00:00Z",
+            "2026-12-01T12:20:00Z",
+            "2026-12-01T12:35:00Z"
+        ]
+    );
+}
+
 /// R4: a `down -Host` past its bound is said as `down -Host`'s.
 #[test]
 fn a_down_host_past_its_bound_fails_step_down() {

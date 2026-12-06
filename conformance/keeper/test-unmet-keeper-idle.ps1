@@ -126,7 +126,8 @@
 #     a program that cannot be started, and a panic.
 #   - "A check", step 10, a `down -Host` of the plain act that fails, and the downs that still follow it (D138 R5, ruled for #0353):
 #     idle-operator-stub.cmd answers every down with the one exit in down.exit, so no case can fail one host's down alone
-#     without new stand-in machinery. They are the keeper crate's own tests.
+#     without new stand-in machinery, and the warning that is forgotten after it once every plain release has succeeded (D138 R4,
+#     ruled for #0353). They are the keeper crate's own tests.
 #
 # THE PLANT TABLE. Each plant is one edit to the keeper's source, made in a copy of the tree (a `git archive` of the head, under
 # target\<role>\planted-*), never in a worktree. Each plant's edit text MUST be found once in the file it names, and its verdict is read

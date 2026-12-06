@@ -31,7 +31,8 @@
 //!     released, in file order, then `down -All -Quiet`. The plain act (D138 R4): each live plain
 //!     lease released, in file order, then `down -Host <project> -Platform <os/arch> -Quiet` for
 //!     each running host that holds no live resident lease, in `status -All`'s order. Then one
-//!     `idle acted` line.
+//!     `idle acted` line. The warning is forgotten after a whole act, and after a plain act once
+//!     every plain release has succeeded, even when a down failed (D138 R4, ruled for #0353).
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
 //! a process unless it means to. The real one is [`ProcessIdleRunner`]: it runs each child in a
@@ -1454,12 +1455,15 @@ impl Check<'_> {
             return;
         }
         // After a whole act the keeper forgets its warning, so a lease made later gets a warning
-        // of its own (keeper.md, A check, step 10). A step that fails leaves it as it was.
-        let done = match act {
+        // of its own (keeper.md, A check, step 10). After the plain act it MUST forget it once
+        // every plain release has succeeded, even when a down failed (D138 R4, ruled for #0353):
+        // a plain lease made later then gets a warning of its own, a full W ahead, and is never
+        // released on the old one. Any other failed step leaves the warning as it was.
+        let forget = match act {
             Act::Whole => self.act_whole(&live, last),
             Act::Plain => self.act_plain(&live, &hosts, last),
         };
-        if done {
+        if forget {
             state.warning = None;
         }
     }
@@ -1548,8 +1552,10 @@ impl Check<'_> {
     /// resident leases it leaves. A down that fails does not stop the others: every host chosen is
     /// downed, and then, when any failed, one `step=down` line names the first failure and no
     /// `acted` line is written (D138 R5, ruled for #0353). A host whose down failed is not downed
-    /// again by a later check, whose plain leases are then released: it is left to the guard (D56).
-    /// Says whether it wrote the `acted` line's act whole.
+    /// again on the same warning, since its plain leases are then released: it is left to the guard
+    /// (D56), and is downed again only by a later act on a warning of its own. Says whether every
+    /// plain release succeeded, the downs aside, so that the check forgets the warning (D138 R4,
+    /// ruled for #0353); a failed release says `false`, and the warning stands for the next check.
     fn act_plain(&self, live: &[Live], hosts: &[ReportedHost], last: Option<i64>) -> bool {
         let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();
         let kept: Vec<&str> = live
@@ -1579,8 +1585,9 @@ impl Check<'_> {
             }
         }
         if let Some(why) = first_failure {
+            // Every plain release succeeded, so the warning is forgotten all the same.
             self.failed(Step::Down, None, &why);
-            return false;
+            return true;
         }
         let _ = self.log(&acted_text(
             last,
