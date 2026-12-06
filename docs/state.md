@@ -105,6 +105,12 @@ ruled it on the spec writer's pins (P11 and P12 for v1.0-T00b), and each ruling 
 "architect, 2026-11-29, for v1.0-T00b, pin S-x (P11)" where it stands**, so no fact of that
 section carries the mark "architect's to confirm".
 
+**A resident lease (v1.2, D138 R2, #0352).** A lease created with `create --resident` keeps one
+more member in its record, `"resident": true`, which its lease document prints too, and a lease
+made without it has none ([What a resident lease adds](#what-a-resident-lease-adds)). **Where
+D138 and D139 E2 left a point open, the architect ruled it on the dev lead's pins for v1.2-T04,
+and each ruling is cited "architect, 2026-12-05, for v1.2-T04, pin Pn" where it stands.**
+
 **Defects carried in.** #0041's second and third points (a record without its driver; the order
 of renew's and release's writes) are carried into this page as requirements on behavior (D28,
 D34), where they touch the files; the rest of #0041, and #0029, are
@@ -143,7 +149,8 @@ the conformance file for each of these points passes against it. The last column
   [replacing a file](#replacing-a-file)
 - [Every file at a glance](#every-file-at-a-glance)
 - [The lease state file](#the-lease-state-file), with
-  [what a plan lease adds](#what-a-plan-lease-adds), and
+  [what a plan lease adds](#what-a-plan-lease-adds),
+  [what a resident lease adds](#what-a-resident-lease-adds), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -536,6 +543,10 @@ differences:
   a board lease's plan was read from, on the record of a lease created with `--board` and `--epic`,
   in every state, and on no other. It MUST NOT reach any output (D87; architect, 2026-11-25, for
   v0.11-T01, pin P7; [What a plan lease adds](#what-a-plan-lease-adds)).
+- **`resident`**, from v1.2, is the lease document's member of that name
+  ([lease-api.md](lease-api.md#fields)), `true`, on the record of every lease created with
+  `create --resident`, in every state, and on no other (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). Its rules are
+  in [What a resident lease adds](#what-a-resident-lease-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -576,7 +587,9 @@ when it was released from `pending`. **`sized_for` and `plan` are neither requir
 by a state**: a plan lease's record carries both in every state, and every other record carries
 neither. **Nor is `plan_source`, from v0.11**: a board lease's record carries it in every state,
 beside `sized_for` and `plan` ([What a plan lease adds](#what-a-plan-lease-adds); architect,
-2026-11-25, for v0.11-T01, pin P7). **An `unsatisfiable` record whose `reasons` hold `plan_too_large` has rules of its own**
+2026-11-25, for v0.11-T01, pin P7). **Nor is `resident`, from v1.2**: a resident lease's record
+carries it in every state ([What a resident lease adds](#what-a-resident-lease-adds); architect, 2026-12-05, for v1.2-T04,
+pin P7). **An `unsatisfiable` record whose `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
 **The driver is kept for as long as the lease is (#0041, point 2).** `renew` and `release` hand it
@@ -604,7 +617,8 @@ point (2026-11-18):
 
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
-  `size`, then, from v0.10, `sized_for` for a lease created with a plan, then `ttl_seconds` and
+  `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
+  `resident` for a lease created with `--resident`, then `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
   ([What a plan lease adds](#what-a-plan-lease-adds)). **An `unsatisfiable` lease's record is all
@@ -629,8 +643,9 @@ point (2026-11-18):
   `ready` and adds `expires_at` and `ssh`, before it releases the lock and takes it again for the
   next lease. So no hold spans several placements. It keeps every other member as it was: `id`,
   `project`, `platform`, `profile`, `size`, `ttl_seconds`, `created_at` and `driver`, and, from
-  v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), and from v0.11
-  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7). **A record
+  v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
+  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident`
+  (architect, 2026-12-05, for v1.2-T04, pin P7). **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
   [driver.md](driver.md#place_pending)'s.
@@ -640,8 +655,9 @@ point (2026-11-18):
   holds the host, is answered `unsatisfiable` with the one reason `no_capacity`. Under the lease
   state lock, taken and re-read for that lease as for a placement, it sets `state` to
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
-  included, from v0.10 `sized_for` and `plan` (pin P17), and from v0.11 `plan_source` (architect,
-  2026-11-25, for v0.11-T01, pin P7); it adds no `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
+  included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
+  2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7); it adds no
+  `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
   leftovers, as driver.md says (pin P21).
@@ -649,16 +665,18 @@ point (2026-11-18):
   truncated to the whole second, and either MAY come first
   ([lease-api.md](lease-api.md#fields)). The prototype reads `created_at` after signing.
 - **`renew`** sets `expires_at` to the new certificate's valid-before time and `ttl_seconds` to the
-  TTL used, and changes nothing else, `sized_for` and `plan` included (pin P17), and from v0.11
-  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7).
+  TTL used, and changes nothing else, `sized_for` and `plan` included (pin P17), from v0.11
+  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04,
+  pin P7). Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's
+  included.
 - **`release` of a stored `ready` or `pending` record** sets `state` to `released`, adds
   `released_at`, and removes `ssh`, keeping `expires_at`. **`release` of a `released` record**
   changes nothing in it, keeping its first `released_at`, though it removes the files a failed
   release left, which the prototype does not
   ([Release, and what it leaves](#release-and-what-it-leaves)). **`release` of an
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
-  were** (pin P17), **and from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
-  P7).
+  were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
+  P7), **and from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -857,6 +875,56 @@ v0.10-T01, pin P27):
   read", as above. **So v0.11's programs MUST be installed together, and a return to v0.10's
   programs after a lease was created with `--board` needs `plan_source` removed by hand from every
   record that holds it.** The `plan` beside it stays, since v0.10's schema knows it.
+
+### What a resident lease adds
+
+**From v1.2 the record of a lease created with `create --resident` says so** (D138 R1 to R3, as
+D139 E2 amended R1; architect, 2026-12-05, for v1.2-T04, pins P6 and P7). A lease created without it has no such member,
+and its record is what v1.0 wrote for it, byte for byte.
+
+**`resident`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
+- **It is `true`, the JSON literal, and nothing else.** A record that is not resident has no
+  `resident` member: `false`, `null` and any other value make the file not valid, as any value
+  outside the schema does ([The lease state file](#the-lease-state-file)). **A reader MUST read a
+  missing member as not resident**, so every record written before v1.2 stays valid and means
+  what it meant.
+- **It stands right after `size`**, where a plan lease's `sized_for` stands, since no record holds
+  both, and before `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT depend on member
+  order (architect, 2026-12-05, for v1.2-T04, pin P6).
+- **A resident record holds no `sized_for`, `plan` or `plan_source`, and its `size` is `xs` or
+  `m`** (D139 E2): `create --resident` takes no plan and no other size
+  ([lease-api.md, Command lines](lease-api.md#command-lines)). The schema refuses each. It carries
+  `driver`, as every record `create` writes does.
+- **Only `create` writes it, once, in the record it appends** (architect, 2026-12-05, for v1.2-T04, pin P7). `renew`,
+  `release`, and a provisioning run's `place_pending`, placing a lease or answering it
+  `unsatisfiable`, keep it exactly as they read it. **No writer adds it to a record or removes
+  it**, and a record is never rewritten to drop it.
+- **It reaches every lease document of its lease**, `create`'s, `get`'s, `renew`'s, `release`'s
+  and each of `list`'s, as stored, in every state, `expired` included (D138 R3). It is how a
+  reader tells a resident lease from another: the keeper's idle backstop reads it from
+  `agentspace lease list`'s document, never from this file (D138 R4; #0353).
+
+**Its form, and programs built before v1.2** (D138 R2 and R3, as the architect ruled R3 for #0352,
+2026-12-05, which keeps R2's design and replaces pin P8): **the file's `version` stays `0`.** A
+program built before v1.2 refuses a lease state file that holds `resident` as not valid, by its
+schema, which allows no member it does not list, as one built before v0.10 refuses `sized_for`
+([What a plan lease adds](#what-a-plan-lease-adds)): each of its lease commands fails with
+`internal`, "could not be read", and changes nothing; its keeper logs that it cannot read the file;
+its guard stops no host; and its `agentspace-ssh-proxy` refuses the file, so no lease's connection
+can be made through it.
+- **At the install, every program that links `agentspace-state` MUST be installed in one step**
+  (D138 R3, ruled for #0352): `cargo tree -i agentspace-state` lists them, the lease CLI, the
+  operator, `agentspace-ssh-proxy` and the keeper among them. None of them is installed while
+  another is still a build from before v1.2, since the first resident lease would break each one
+  left behind.
+- **A rollback to a build from before v1.2 first removes every `resident` member from the state
+  file by hand** (D138 R3, ruled for #0352), from every record that holds one, before any program of
+  that build is installed. No command forgets a lease or removes the member, and the record of a
+  resident lease without it is the record of a plain lease of the same size, which such a build
+  reads.
+- **The member is not part of the lease contract's versioning**, which this file is not part of
+  either ([lease-api.md, Schemas](lease-api.md#schemas)); the lease document's `resident` is
+  contract v3's ([lease-api.md, Changes from v2](lease-api.md#changes-from-v2)).
 
 ## Live leases and the lease horizon
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v2/lease.output.schema.json",
-  "title": "Lease (output, contract v2)",
-  "description": "One lease, as printed by agentspace lease create, get, renew and release. Strict: anchored patterns end with $(?!\\n), since $ alone matches before a final line feed in .NET. Every value is in its one canonical form, and each state requires and forbids its own fields. A lease created with a plan carries sized_for, in every state; a lease whose reasons hold plan_too_large holds it alone, has sized_for and has size xl. Whether a lease was created with a plan, and whether its size is the one its sized_for gives, are not checked here. See docs/lease-api.md.",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/lease.output.schema.json",
+  "title": "Lease (output, contract v3)",
+  "description": "One lease, as printed by agentspace lease create, get, renew and release. Strict: anchored patterns end with $(?!\\n), since $ alone matches before a final line feed in .NET. Every value is in its one canonical form, and each state requires and forbids its own fields. A lease created with a plan carries sized_for, in every state; a lease whose reasons hold plan_too_large holds it alone, has sized_for and has size xl. A lease created with --resident carries resident, always true, in every state, and has no sized_for and a size of xs or m. Whether a lease was created with a plan, and whether its size is the one its sized_for gives, are not checked here. See docs/lease-api.md.",
   "$ref": "#/$defs/lease",
   "$defs": {
     "lease": {
@@ -35,12 +35,20 @@
             { "contains": { "properties": { "code": { "const": "no_capacity" } } }, "minContains": 0, "maxContains": 1 }
           ]
         },
-        "sized_for": { "$ref": "#/$defs/sized_for" }
+        "sized_for": { "$ref": "#/$defs/sized_for" },
+        "resident": {
+          "description": "On a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other lease (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). A resident lease has no plan, so no sized_for, and its size is xs or m (D139 E2). Readers MUST NOT depend on where it stands among the members.",
+          "const": true
+        }
       },
       "allOf": [
         {
           "if": { "required": ["reasons"], "properties": { "reasons": { "contains": { "required": ["code"], "properties": { "code": { "const": "plan_too_large" } } } } } },
           "then": { "required": ["state", "size", "sized_for"], "properties": { "state": { "const": "unsatisfiable" }, "size": { "const": "xl" }, "reasons": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "required": ["resident"] },
+          "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m"] }, "sized_for": false } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },

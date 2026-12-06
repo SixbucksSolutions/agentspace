@@ -1,0 +1,23 @@
+{
+  "project": "agentspace",
+  "resident": true,
+  "plan": {
+    "turns": [
+      {
+        "name": "T01",
+        "stories": [
+          {
+            "name": "S01",
+            "subagents": [
+              {
+                "name": "a",
+                "model": "Opus",
+                "effort": "high"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

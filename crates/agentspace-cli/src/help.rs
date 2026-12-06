@@ -48,7 +48,7 @@ Exit codes:
 
 pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                               [--turn <name>] [--ttl <duration>]
+                               [--turn <name>] [--ttl <duration>] [--resident]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -77,9 +77,12 @@ Options:
                         From 1m to 24h, never clamped.
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
                         A bare number is refused: give a unit.
+  --resident            A long-lived lease, such as an architect's between turns.
+                        Size xs by default, or m. TTL 24h by default.
+                        Not with --plan, --board or --epic.
   -h, --help            Print this help and exit
 
-In v2 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
+In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
 windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs
 on linux/arm64 and linux/amd64.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.

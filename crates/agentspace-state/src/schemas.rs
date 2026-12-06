@@ -1,6 +1,7 @@
 //! The fifteen schemas, embedded at build time, and the validator that checks against them:
-//! contract v1's nine, `schemas/*.schema.json` (lease-api.md, Schemas; D76), and six state schemas.
-//! v0's kept schemas, under `schemas/v0/`, are not embedded.
+//! the contract's nine, `schemas/*.schema.json`, v3's from v1.2 (lease-api.md, Schemas; D76, D87;
+//! D138 R3, ruled for #0352), and six state schemas. The kept schemas of v0, v1 and v2, under
+//! `schemas/v0/`, `schemas/v1/` and `schemas/v2/`, are not embedded.
 //!
 //! The validator is draft 2020-12 and fetches nothing: the `jsonschema` crate is built without its
 //! `resolve-http` and `resolve-file` features, and every schema here is self-contained, so a
@@ -114,11 +115,11 @@ mod tests {
         assert_eq!(names.len(), 15);
     }
 
-    /// The embedded contract schemas are v2's (D86, D89): every one of the nine in `schemas/` is
-    /// embedded, under its file's name, and each carries a v2 `$id`
-    /// (lease-api.md, Schemas). None of v0's kept schemas is embedded.
+    /// The embedded contract schemas are v3's (D138 R3, as the architect ruled it for #0352): every
+    /// one of the nine in `schemas/` is embedded, under its file's name, and each carries a v3
+    /// `$id` (lease-api.md, Schemas). None of the kept schemas of v0, v1 and v2 is embedded.
     #[test]
-    fn the_embedded_contract_schemas_are_v2s_nine() {
+    fn the_embedded_contract_schemas_are_v3s_nine() {
         let contract: Vec<&(&str, &str)> = SCHEMAS
             .iter()
             .filter(|(n, _)| !n.ends_with(".state"))
@@ -148,7 +149,7 @@ mod tests {
             assert_eq!(
                 id,
                 format!(
-                    "https://github.com/SixbucksSolutions/agentspace/schemas/v2/{name}.schema.json"
+                    "https://github.com/SixbucksSolutions/agentspace/schemas/v3/{name}.schema.json"
                 ),
                 "{name}"
             );

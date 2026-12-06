@@ -1143,7 +1143,8 @@ fn as_run(ran: &Ran) -> Run {
 }
 
 /// The problems with a run that was meant to end in this error: the shape and the exit code of
-/// lease-api.md's Output, the message given, and the error document against v2's error schema.
+/// lease-api.md's Output, the message given, and the error document against the top level's error
+/// schema, contract v3's.
 fn error_problems(
     root: &Path,
     ran: &Ran,
@@ -5277,7 +5278,7 @@ fn the_check_that_no_board_was_read_sees_a_read() {
 // ---- Contract v1 and v0 are kept ------------------------------------------------------------------------------------
 
 fn both_versions(schema: &str, doc: &Value) -> Vec<String> {
-    let mut p: Vec<String> = schema_problems(schema, doc)
+    let mut p: Vec<String> = schema_problems(&format!("v2/{schema}"), doc)
         .into_iter()
         .map(|e| format!("v2: {e}"))
         .collect();
@@ -5295,7 +5296,7 @@ fn both_versions(schema: &str, doc: &Value) -> Vec<String> {
 }
 
 fn v2_and_v1(schema: &str, doc: &Value) -> Vec<String> {
-    let mut p: Vec<String> = schema_problems(schema, doc)
+    let mut p: Vec<String> = schema_problems(&format!("v2/{schema}"), doc)
         .into_iter()
         .map(|e| format!("v2: {e}"))
         .collect();
@@ -5541,7 +5542,7 @@ fn an_error_naming_board_epic_or_turn_validates_against_v2_and_fails_v1() {
                 doc["code"], doc["field"]
             ));
         }
-        for p in schema_problems("error.output.schema.json", &doc) {
+        for p in schema_problems("v2/error.output.schema.json", &doc) {
             problems.push(format!("{what}: v2: {p}"));
         }
         if schema_problems("v1/error.output.schema.json", &doc).is_empty() {
@@ -5553,7 +5554,8 @@ fn an_error_naming_board_epic_or_turn_validates_against_v2_and_fails_v1() {
 
 // ---- The built program, with the real DPAPI, in a moved home -----------------------------------------------------
 
-/// The lease document a successful run of the built program printed, checked against v2's schema.
+/// The lease document a successful run of the built program printed, checked against the top
+/// level's schema, contract v3's, and v1's.
 #[track_caller]
 fn run_doc(run: &Run) -> Value {
     assert_eq!(

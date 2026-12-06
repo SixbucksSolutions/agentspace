@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --resident takes size xs or m, not 'l'. Run 'agentspace lease create --help'.",
+  "field": "resident"
+}

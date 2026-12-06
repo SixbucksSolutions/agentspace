@@ -605,6 +605,7 @@ mod tests {
             sized_for: None,
             plan: None,
             plan_source: None,
+            resident: false,
             id: "3a9c5e21-0000-4000-8000-000000000001".to_string(),
             project: "agentspace".to_string(),
             state: "released".to_string(),
