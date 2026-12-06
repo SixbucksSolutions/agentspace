@@ -12,18 +12,26 @@
 //! with nothing done:
 //! 1. `leases.json`, read without a lock; not readable or not valid: step `leases`.
 //! 2. The turns, from every `*.json` in `<state folder>\milestones\` (P4): step `turns`.
-//! 3. The live leases: stored `ready` with `expires_at` after now, and stored `pending`. None: the
-//!    check ends, with no line and no program, and forgets any warning (R6 of v1.0-T03).
+//! 3. The live leases: stored `ready` with `expires_at` after now, and stored `pending`, each
+//!    resident (`"resident": true`, D138 R2) or plain. None: the check ends, with no line and no
+//!    program, and forgets any warning (R6 of v1.0-T03).
 //! 4. Terry's input on the laptop, from `<home>\.claude\projects` (P1): step `laptop`.
 //! 5. The gate: nothing more while the deadline is too far off to warn or act before the next check.
 //! 6. `status -All` (P7.1): step `status`.
 //! 7. Each running host, in the file's order: `status -Host` and the ssh read (P2): step `host`.
-//! 8. The deadline `D = max(L + T, latest end of a running turn)` (P4).
+//! 8. The deadlines `D = max(L + T, latest end of a running turn)` (P4) and, with a live resident
+//!    lease, the resident cap `C = max(L + R, latest end of a running turn)` (D138 R5), and the act
+//!    they give: the plain act at `D` while a plain lease is live and `C - W` has not come, else the
+//!    whole act at `C` (at `D` with no live resident lease, as before D138).
 //! 9. A warning, kept only once its line is written (R4 of v1.0-T03), which stands while no newer
-//!    input is found and the deadline moves no later (R5 of v1.0-T03).
+//!    input is found, the deadline moves no later (R5 of v1.0-T03) and the act it was written for
+//!    is still the one due.
 //! 10. The act, at the later of the deadline and the warning's `acts=` (R5 of v1.0-T03), so never
-//!     sooner than `-IdleWarnSeconds` after the warning's line: each live lease released, in file
-//!     order, then `down -All -Quiet`, then one `idle acted` line.
+//!     sooner than `-IdleWarnSeconds` after the warning's line. The whole act: each live lease
+//!     released, in file order, then `down -All -Quiet`. The plain act (D138 R4): each live plain
+//!     lease released, in file order, then `down -Host <project> -Platform <os/arch> -Quiet` for
+//!     each running host that holds no live resident lease, in `status -All`'s order. Then one
+//!     `idle acted` line.
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
 //! a process unless it means to. The real one is [`ProcessIdleRunner`]: it runs each child in a
@@ -79,8 +87,13 @@ pub const SSH_BOUND: Duration = Duration::from_secs(90);
 /// each, so 120 seconds holds both with room to start the program.
 pub const RELEASE_BOUND: Duration = Duration::from_secs(120);
 /// `down -All`'s bound, pinned by the implementer: one AWS call per host and no wait for the stop
-/// (operator.md, down), so `status -All`'s 120 seconds.
+/// (operator.md, down), so `status -All`'s 120 seconds. `down -Host`'s too (D138 R4): one host's
+/// stop, then its alias and a one-hour certificate (operator.md, down), well inside it.
 pub const DOWN_BOUND: Duration = Duration::from_secs(120);
+
+/// The platform of a host whose part of `status -All`'s report has no `Platform` line (operator.md,
+/// status), which `down -Host` is given as `-Platform` (D138 R4).
+const DEFAULT_PLATFORM: &str = "linux/arm64";
 
 /// The exact bytes of a human entry's mark (P1).
 pub(crate) const MARK: &[u8] = br#""origin":{"kind":"human"}"#;
@@ -637,19 +650,27 @@ fn last_text(last: Option<i64>) -> String {
     last.map_or_else(|| "none".to_string(), time_text)
 }
 
-/// `idle warning last=<time|none> acts=<time>`, without its time.
-pub(crate) fn warning_text(last: Option<i64>, acts_ms: i64) -> String {
+/// `idle warning last=<time|none> acts=<time> resident=<n>`, without its time: `resident=` last,
+/// the live resident leases the act it warns of leaves (D138 R6; 0 for the whole act).
+pub(crate) fn warning_text(last: Option<i64>, acts_ms: i64, resident: usize) -> String {
     format!(
-        "idle warning last={} acts={}",
+        "idle warning last={} acts={} resident={resident}",
         last_text(last),
         time_text_up(acts_ms)
     )
 }
 
-/// `idle acted last=<time|none> released=<n> of=<m> down=<exit>`, without its time.
-pub(crate) fn acted_text(last: Option<i64>, released: usize, of: usize, down: i32) -> String {
+/// `idle acted last=<time|none> released=<n> of=<m> down=<exit> resident=<n>`, without its time:
+/// `resident=` last, the live resident leases the act left (D138 R6; 0 for the whole act).
+pub(crate) fn acted_text(
+    last: Option<i64>,
+    released: usize,
+    of: usize,
+    down: i32,
+    resident: usize,
+) -> String {
     format!(
-        "idle acted last={} released={released} of={of} down={down}",
+        "idle acted last={} released={released} of={of} down={down} resident={resident}",
         last_text(last)
     )
 }
@@ -1024,24 +1045,38 @@ pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
 // ---------------------------------------------------------------------------------------------
 // The check (P6).
 
-/// The settings of the check (P5): `-IdleSeconds`, `-IdleWarnSeconds` and `-IdleIntervalSeconds`.
+/// The settings of the check (P5): `-IdleSeconds`, `-IdleWarnSeconds`, `-IdleIntervalSeconds` and
+/// `-ResidentSeconds` (D138 R5), which is at least `-IdleSeconds`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IdleOptions {
     pub threshold_secs: u32,
     pub warn_secs: u32,
     pub interval_secs: u32,
+    pub resident_secs: u32,
 }
 
-/// The warning a check wrote (P6, step 9): the deadline and the latest input it was written for,
-/// and its `acts=` time, whole seconds, as its line gives it. It is kept only once its line is
-/// written (R4 of v1.0-T03), and stands while no newer input is found and the deadline is no later
-/// than its own (R5 of v1.0-T03). A check that finds no live lease forgets it, as an act does (R6
-/// of v1.0-T03).
+/// Which act a deadline is for (D138 R4 and R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Act {
+    /// Every live lease released, then `down -All -Quiet`: the act with no live resident lease, as
+    /// before D138, and the act past the resident cap.
+    Whole,
+    /// Every live plain lease released, then `down -Host` for each running host that holds no live
+    /// resident lease: the act at `D` while a resident lease is live and the cap is not near.
+    Plain,
+}
+
+/// The warning a check wrote (P6, step 9): the deadline, the latest input and the act it was
+/// written for, and its `acts=` time, whole seconds, as its line gives it. It is kept only once its
+/// line is written (R4 of v1.0-T03), and stands while no newer input is found, the deadline is no
+/// later than its own (R5 of v1.0-T03) and the act due is still its own (D138 R5). A check that
+/// finds no live lease forgets it, as an act does (R6 of v1.0-T03).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Warning {
     deadline_ms: i64,
     last: Option<i64>,
     acts_ms: i64,
+    act: Act,
 }
 
 /// The check's state between checks, in the keeper's process alone (P6, step 9).
@@ -1060,8 +1095,18 @@ pub(crate) fn deadline(last: Option<i64>, t_ms: i64, turn_end: Option<i64>) -> i
         .unwrap_or(i64::MIN)
 }
 
-/// One live lease: its ID, which goes to `lease release` and nowhere else.
-fn live_ids(leases: &[agentspace_state::Record], now_ms: i64) -> Vec<String> {
+/// One live lease: its ID, which goes to `lease release` and nowhere else; whether it is resident
+/// (D138 R2); and the name of the host it is on, from its project and platform (keeper.md, A
+/// host's key and name), which is the name `status -All` gives that host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Live {
+    id: String,
+    resident: bool,
+    host: String,
+}
+
+/// The live leases, in the file's order.
+fn live_leases(leases: &[agentspace_state::Record], now_ms: i64) -> Vec<Live> {
     leases
         .iter()
         .filter(|r| match r.state.as_str() {
@@ -1073,8 +1118,29 @@ fn live_ids(leases: &[agentspace_state::Record], now_ms: i64) -> Vec<String> {
                 .is_some_and(|e| e.saturating_mul(1000) > now_ms),
             _ => false,
         })
-        .map(|r| r.id.clone())
+        .map(|r| Live {
+            id: r.id.clone(),
+            resident: r.resident,
+            host: agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str())
+                .host_name(),
+        })
         .collect()
+}
+
+/// A running host's `down -Host` arguments (D138 R4): its project, the host name before its first
+/// `.` (a project holds none, keeper.md, A host's key and name), and its platform, the report's
+/// `Platform` line or `linux/arm64` when it has none.
+pub(crate) fn down_host_args(host: &ReportedHost) -> (String, String) {
+    let project = host
+        .name
+        .split_once('.')
+        .map_or(host.name.as_str(), |(p, _)| p)
+        .to_string();
+    let platform = host
+        .platform
+        .clone()
+        .unwrap_or_else(|| DEFAULT_PLATFORM.to_string());
+    (project, platform)
 }
 
 /// The words a call's failure is said with.
@@ -1194,6 +1260,10 @@ impl Check<'_> {
     /// The whole check, steps 1 to 10.
     fn check(&self, state: &mut IdleState) {
         let t_ms = i64::from(self.options.threshold_secs) * 1000;
+        // R, at least T (D138 R5; args.rs refuses less).
+        let r_ms = i64::from(self.options.resident_secs)
+            .max(i64::from(self.options.threshold_secs))
+            * 1000;
         let w_ms = i64::from(self.options.warn_secs) * 1000;
         let i_ms = i64::from(self.options.interval_secs) * 1000;
 
@@ -1235,19 +1305,24 @@ impl Check<'_> {
         // 3. The live leases. None: nothing, no line, no program, and the warning is forgotten, as
         // an act forgets it: a warning is about the leases it would release, so a lease made later
         // gets a warning of its own and its own W (R6 of v1.0-T03).
-        let live = live_ids(&leases, now);
+        let live = live_leases(&leases, now);
         if live.is_empty() {
             state.warning = None;
             return;
         }
+        // The live resident and plain leases (D138 R4).
+        let residents = live.iter().filter(|l| l.resident).count();
+        let plains = live.len() - residents;
         let running: Vec<Turn> = turns
             .into_iter()
             .filter(|t| t.start_ms <= now && now < t.end_ms)
             .collect();
         let turn_end = running.iter().map(|t| t.end_ms).max();
-        // The effective threshold: T, or the longest cap of a running turn (D129), and the
-        // transcripts' window an hour past it (P1).
-        let threshold = running.iter().map(|t| t.cap_ms).fold(t_ms, i64::max);
+        // The effective threshold: T, or R while a resident lease is live, since its cap counts
+        // from an input up to R old (D138 R5), or the longest cap of a running turn (D129), and
+        // the transcripts' window an hour past it (P1).
+        let base = if residents > 0 { r_ms } else { t_ms };
+        let threshold = running.iter().map(|t| t.cap_ms).fold(base, i64::max);
         let window_ms = threshold.saturating_add(WINDOW_EXTRA_MS);
 
         // 4. The laptop's transcripts; no program has started yet.
@@ -1260,9 +1335,15 @@ impl Check<'_> {
         };
 
         // 5. The gate: the deadline is at least max(L_laptop + T, the latest turn end), since a
-        // host's input can only move it later. While a warning cannot fall due before the next
-        // check, nothing more is read.
-        let lower = [laptop.map(|l| l.saturating_add(t_ms)), turn_end]
+        // host's input can only move it later; with resident leases alone live, the deadline is the
+        // cap's, at least max(L_laptop + R, the latest turn end) (D138 R5). While a warning cannot
+        // fall due before the next check, nothing more is read.
+        let gate_ms = if residents > 0 && plains == 0 {
+            r_ms
+        } else {
+            t_ms
+        };
+        let lower = [laptop.map(|l| l.saturating_add(gate_ms)), turn_end]
             .into_iter()
             .flatten()
             .max();
@@ -1310,19 +1391,39 @@ impl Check<'_> {
             }
         };
 
-        // 8. The deadline. Every step compares against the check's one time, `now`.
+        // 8. The deadlines and the act due. Every step compares against the check's one time, `now`.
+        // With no live resident lease: the whole act at D, as before D138. With one: the plain act
+        // at D while a plain lease is live and the cap's warning is not yet due, else the whole act
+        // at the cap C (D138 R4, R5). R >= T, so C >= D.
         let last = [laptop, hosts_latest].into_iter().flatten().max();
-        let deadline = deadline(last, t_ms, turn_end);
+        let plain_deadline = deadline(last, t_ms, turn_end);
+        let (deadline, act) = if residents == 0 {
+            (plain_deadline, Act::Whole)
+        } else {
+            let cap = deadline(last, r_ms, turn_end);
+            if plains > 0 && now < cap.saturating_sub(w_ms) {
+                (plain_deadline, Act::Plain)
+            } else {
+                (cap, Act::Whole)
+            }
+        };
+        // The live resident leases the act leaves (D138 R6).
+        let leaves = match act {
+            Act::Plain => residents,
+            Act::Whole => 0,
+        };
 
         // 9. The warning (R5 of v1.0-T03). A warning stands while there is no newer input and the
         // deadline is no later than the one it was written for: a turn that ends, or a milestone
         // file that drops one, brings the deadline sooner, and an input that has left the window is
         // older, not newer; the warning already written covers both, with its acts= time. A newer
         // input, or a later deadline, lapses it, and it is forgotten: a new one is due at the new
-        // deadline less W. `None`, no input, is older than any input.
+        // deadline less W. `None`, no input, is older than any input. A warning of another act than
+        // the one now due lapses too (D138 R5), so an act never comes on a warning that announced
+        // another.
         let standing = state
             .warning
-            .filter(|w| last <= w.last && deadline <= w.deadline_ms);
+            .filter(|w| last <= w.last && deadline <= w.deadline_ms && w.act == act);
         state.warning = standing;
         let Some(warned) = standing else {
             if now >= deadline.saturating_sub(w_ms) {
@@ -1333,12 +1434,13 @@ impl Check<'_> {
                 // A warning counts only once its line is written (R4 of v1.0-T03): a dropped line
                 // is no warning, and the next check tries again, so the act never comes before a
                 // warning Terry could see, and never while idle.log cannot be written.
-                let written = self.log_at(at, &warning_text(last, acts));
+                let written = self.log_at(at, &warning_text(last, acts, leaves));
                 if written {
                     state.warning = Some(Warning {
                         deadline_ms: deadline,
                         last,
                         acts_ms: acts,
+                        act,
                     });
                 }
             }
@@ -1353,24 +1455,28 @@ impl Check<'_> {
         }
         // After a whole act the keeper forgets its warning, so a lease made later gets a warning
         // of its own (keeper.md, A check, step 10). A step that fails leaves it as it was.
-        if self.act(&live, last) {
+        let done = match act {
+            Act::Whole => self.act_whole(&live, last),
+            Act::Plain => self.act_plain(&live, &hosts, last),
+        };
+        if done {
             state.warning = None;
         }
     }
 
-    /// Step 10's releases, then `down -All -Quiet`, then the `acted` line. Says whether it wrote
-    /// the `acted` line's act whole, every release and the down.
-    fn act(&self, live: &[String], last: Option<i64>) -> bool {
+    /// Releases each of `leases`, in order, through the lease CLI. Says how many were released, or
+    /// `None` when one failed, its `step=release` line written and no further release made.
+    fn release(&self, leases: &[&Live]) -> Option<usize> {
         let cli = match self.setup.program(&self.setup.lease) {
             Ok(p) => p,
             Err(why) => {
                 self.failed(Step::Release, None, &why);
-                return false;
+                return None;
             }
         };
         let mut released = 0;
-        for id in live {
-            match self.run(&cli, &["lease", "release", id], RELEASE_BOUND) {
+        for lease in leases {
+            match self.run(&cli, &["lease", "release", &lease.id], RELEASE_BOUND) {
                 // 3 is `not_found`: nothing left to release (lease-api.md, release).
                 Ok(r) if r.exit == 0 || r.exit == 3 => released += 1,
                 Ok(r) => {
@@ -1379,7 +1485,7 @@ impl Check<'_> {
                         None,
                         &format!("lease release exited {}.", r.exit),
                     );
-                    return false;
+                    return None;
                 }
                 Err(e) => {
                     self.failed(
@@ -1387,17 +1493,23 @@ impl Check<'_> {
                         None,
                         &call_reason("lease release", RELEASE_BOUND, &e),
                     );
-                    return false;
+                    return None;
                 }
             }
         }
+        Some(released)
+    }
+
+    /// One `down` with `args`, named `what` in its reason. Says whether it exited 0; otherwise its
+    /// `step=down` line is written.
+    fn down(&self, args: &[&str], what: &str) -> bool {
         // A down that fails fails the check at step down, with no acted line (keeper.md, Its log:
         // an acted line carries down=0); the releases already made stand.
         let reason = match self.setup.program(&self.setup.operator) {
-            Ok(op) => match self.run(&op, &["down", "-All", "-Quiet"], DOWN_BOUND) {
+            Ok(op) => match self.run(&op, args, DOWN_BOUND) {
                 Ok(r) if r.exit == 0 => None,
-                Ok(r) => Some(format!("down -All exited {}.", r.exit)),
-                Err(e) => Some(call_reason("down -All", DOWN_BOUND, &e)),
+                Ok(r) => Some(format!("{what} exited {}.", r.exit)),
+                Err(e) => Some(call_reason(what, DOWN_BOUND, &e)),
             },
             Err(why) => Some(why),
         };
@@ -1406,11 +1518,65 @@ impl Check<'_> {
                 self.failed(Step::Down, None, &why);
                 false
             }
-            None => {
-                let _ = self.log(&acted_text(last, released, live.len(), 0));
-                true
+            None => true,
+        }
+    }
+
+    /// The whole act: every live lease released, in the file's order, then `down -All -Quiet`,
+    /// then the `acted` line with `resident=0`. Says whether it wrote the `acted` line's act whole,
+    /// every release and the down.
+    fn act_whole(&self, live: &[Live], last: Option<i64>) -> bool {
+        let all: Vec<&Live> = live.iter().collect();
+        let Some(released) = self.release(&all) else {
+            return false;
+        };
+        if !self.down(&["down", "-All", "-Quiet"], "down -All") {
+            return false;
+        }
+        let _ = self.log(&acted_text(last, released, all.len(), 0, 0));
+        true
+    }
+
+    /// The plain act (D138 R4): every live plain lease released, in the file's order, then
+    /// `down -Host <project> -Platform <os/arch> -Quiet` for each running host of `hosts`, in its
+    /// order, that no live resident lease is on, then the `acted` line with `resident=` the live
+    /// resident leases it leaves. The first down that fails ends it, as the first failed release
+    /// does. Says whether it wrote the `acted` line's act whole.
+    fn act_plain(&self, live: &[Live], hosts: &[ReportedHost], last: Option<i64>) -> bool {
+        let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();
+        let kept: Vec<&str> = live
+            .iter()
+            .filter(|l| l.resident)
+            .map(|l| l.host.as_str())
+            .collect();
+        let Some(released) = self.release(&plain) else {
+            return false;
+        };
+        for host in hosts
+            .iter()
+            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
+        {
+            let (project, platform) = down_host_args(host);
+            let args = [
+                "down",
+                "-Host",
+                project.as_str(),
+                "-Platform",
+                platform.as_str(),
+                "-Quiet",
+            ];
+            if !self.down(&args, "down -Host") {
+                return false;
             }
         }
+        let _ = self.log(&acted_text(
+            last,
+            released,
+            plain.len(),
+            0,
+            live.len() - plain.len(),
+        ));
+        true
     }
 }
 

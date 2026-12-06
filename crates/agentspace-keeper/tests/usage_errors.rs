@@ -211,7 +211,7 @@ fn a_value_is_skipped_and_never_read_as_a_name() {
 
 // ---- Check 2: the numbers ----
 
-const WATCH_ONLY: [&str; 10] = [
+const WATCH_ONLY: [&str; 11] = [
     "-IntervalSeconds",
     "-MaxPasses",
     "-BackoffBaseSeconds",
@@ -223,6 +223,8 @@ const WATCH_ONLY: [&str; 10] = [
     "-IdleSeconds",
     "-IdleIntervalSeconds",
     "-IdleWarnSeconds",
+    // The resident cap (D138 R5).
+    "-ResidentSeconds",
 ];
 
 #[test]
@@ -544,6 +546,52 @@ fn the_backoff_order_comes_before_the_ssh_path_and_an_equal_pair_passes_it() {
     expect_usage(
         &b,
         &["-Watch", "-BackoffMaxSeconds", "30", "-SshExe", "ssh.exe"],
+        "SshExe 'ssh.exe' is not a full path.",
+    );
+}
+
+// ---- Check 4: the resident cap (D138 R5) ----
+
+#[test]
+fn a_resident_cap_less_than_the_threshold_is_refused() {
+    let b = Bin::new();
+    let msg = "-ResidentSeconds is less than -IdleSeconds.";
+    expect_usage(
+        &b,
+        &["-Watch", "-IdleSeconds", "600", "-ResidentSeconds", "599"],
+        msg,
+    );
+    // Defaults count: the threshold is 28800.
+    expect_usage(&b, &["-Watch", "-ResidentSeconds", "28799"], msg);
+    // After the backoff order, and before -SshExe's check 5.
+    expect_usage(
+        &b,
+        &[
+            "-Watch",
+            "-BackoffMaxSeconds",
+            "29",
+            "-ResidentSeconds",
+            "1",
+        ],
+        "-BackoffMaxSeconds is less than -BackoffBaseSeconds.",
+    );
+    expect_usage(
+        &b,
+        &["-Watch", "-ResidentSeconds", "1", "-SshExe", "ssh.exe"],
+        msg,
+    );
+    // Equal is not less, so check 5 is the next to fail.
+    expect_usage(
+        &b,
+        &[
+            "-Watch",
+            "-IdleSeconds",
+            "600",
+            "-ResidentSeconds",
+            "600",
+            "-SshExe",
+            "ssh.exe",
+        ],
         "SshExe 'ssh.exe' is not a full path.",
     );
 }

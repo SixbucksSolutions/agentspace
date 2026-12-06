@@ -654,6 +654,7 @@ fn idle_attempt(keeping: &Keeping, deps: &Deps, state: &mut State, began: Durati
         threshold_secs: keeping.options.idle_seconds,
         warn_secs: keeping.options.idle_warn_seconds,
         interval_secs: keeping.options.idle_interval_seconds,
+        resident_secs: keeping.options.resident_seconds,
     };
     let idle_state = &mut state.idle;
     if let Err(message) = guarded(|| idle::check(&keeping.idle, deps, options, idle_state)) {
