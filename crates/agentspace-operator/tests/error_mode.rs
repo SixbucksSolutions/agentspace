@@ -10,6 +10,9 @@
 //! it started by its own PID, under a timeout, and works only in a throwaway home.
 #![cfg(windows)]
 
+#[path = "common/warm.rs"]
+mod warm;
+
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Read;
@@ -74,11 +77,20 @@ impl Home {
             home.mask(&String::from_utf8_lossy(&out.stderr))
         );
         let install = home.folder("install");
-        fs::copy(
-            env!("CARGO_BIN_EXE_agentspace-operator"),
-            install.join("agentspace-operator.exe"),
-        )
-        .expect("A copy of the operator");
+        let copy = install.join("agentspace-operator.exe");
+        fs::copy(env!("CARGO_BIN_EXE_agentspace-operator"), &copy).expect("A copy of the operator");
+        // Windows' first start of a new executable is not timed (common/warm.rs says why).
+        let system_root = std::env::var_os("SystemRoot").unwrap_or_default();
+        warm::warm(
+            &copy,
+            &[
+                ("USERPROFILE", home.root.as_os_str()),
+                ("HOME", home.root.as_os_str()),
+                ("TEMP", home.folder("temp").as_os_str()),
+                ("TMP", home.folder("temp").as_os_str()),
+                ("SystemRoot", system_root.as_os_str()),
+            ],
+        );
         home.file("install/agentspace-ssh-proxy.exe", b"not a program");
         home
     }

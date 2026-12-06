@@ -34,6 +34,10 @@ pub(crate) const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
 /// colon (pin P9 of v0.12-T03).
 pub(crate) const LOCALSWIM_STAGING: &str = "/tmp/localswim";
 
+/// `install.sh`'s warnings file, which a provisioning run's resync copies back (D138 S1, "Ruled a
+/// third time for #0350"; pin P1 of E1.2-T03-S01).
+pub(crate) const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings";
+
 /// `agentspace-sync` `steps.rs`, `INSTALL_LOCALSWIM`.
 pub(crate) const INSTALL_LOCALSWIM: &str = r"sudo -n install -d -o root -g root -m 0755 /usr/local/lib/localswim && sudo -n install -o root -g root -m 0755 /tmp/localswim /usr/local/lib/localswim/localswim && sudo -n rm -f -- /tmp/localswim";
 

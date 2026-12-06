@@ -691,11 +691,15 @@ function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
   @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
   @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
   # The resync after the bootstrap (D132): the start and wait, then sync again, whose wait finds the stand-in's last
-  # answer at once, one round.
-  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $round + @('ssh:sync', 'scp', 'ssh:push')
+  # answer at once, one round. Its install is followed by the one scp that reads back the install's warnings
+  # (D138 S1, ruled a third time for #0350), before the wait's calls.
+  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $round + @('ssh:sync', 'scp', 'ssh:push')
 }
 $pv = 'operator.md#provision'
 $provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
+# A failed patch run's provision: the resync's own sync waits again and finds the run failed too, so its warning is
+# logged as resync warning between bootstrap done and resync done (D138 S1), and is not printed a second time.
+$failedProvisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,place done placed=0,run done'
 $signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
 function Initialize-ProvisionHome {
   param($H, $S, [object[]]$Get, [switch]$Ready, [string]$Launch = '2020-01-01T00:00:00+00:00')
@@ -750,7 +754,10 @@ if (Get-Selected 'failed-provision') {
       $p = New-HpProblems
       Add-HpRunProblems $p $r 0
       Add-SequenceProblems $p $calls (Get-ProvisionWant ($round + $round) -Create:(-not $ready)) 'a provisioning run whose host answers pending and then failed'
-      if ((Get-HpLogShape $log) -cne $provisionSteps) { $p.Add("The log's lines are not: $provisionSteps") }
+      if ((Get-HpLogShape $log) -cne $failedProvisionSteps) { $p.Add("The log's lines are not: $failedProvisionSteps") }
+      $rw = @($log.Lines | Where-Object { $_.Step -eq 'resync' -and $_.Outcome -eq 'warning' })
+      $rwWant = ' reason=' + (Get-FailedWarning $hostId $alias).Substring('agentspace: '.Length)
+      if ($rw.Count -ne 1 -or $rw[0].Rest -cne $rwWant) { $p.Add('The resync warning line''s reason is not the patch run''s failure without its agentspace: prefix') }
       $syncLines = @($log.Lines | Where-Object { $_.Step -eq 'sync' })
       if ($syncLines.Count -ne 1) { $p.Add("The log holds $($syncLines.Count) sync lines, not one") }
       elseif ($syncLines[0].Raw -cnotmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ sync done; the patch run failed, see the host''s journal$') { $p.Add('The sync line is not exactly <time> sync done; the patch run failed, see the host''s journal') }
@@ -763,7 +770,7 @@ if (Get-Selected 'failed-provision') {
       if (-not ($lines -ccontains "Bootstrapped: $hostId")) { $p.Add('The run did not go on to bootstrap') }
       if ($ready) { if ($lines | Where-Object { $_ -like 'Sign in on this host*' }) { $p.Add('The sign-in line was printed for a host that was ready') } }
       elseif ($lines.Count -eq 0 -or $lines[-1] -cne $signInLine) { $p.Add('The last line of stderr is not the sign-in line') }
-      Write-HpProblems "${pv}: a failed patch run does not fail provision: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field, the run goes on to bootstrap, logs the rest of its steps, records the host ready and exits 0, for $label (step 6; its log; P21, P27)" $p
+      Write-HpProblems "${pv}: a failed patch run does not fail provision: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field, the run goes on to bootstrap, logs the rest of its steps with the resync's own warning between bootstrap done and resync done, records the host ready and exits 0, for $label (step 6; its log; P21, P27; D138 S1)" $p
     }
   }
 }

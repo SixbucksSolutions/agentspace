@@ -58,6 +58,7 @@ conformance/new-host/plants/tag-results.ps1 has put the tag on the case's result
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -105,11 +106,21 @@ OTHER_LINES = (b"# A comment that says PATH=\"/must/not/change\"\n"
                b"# caf\xe9 \xff\n")
 
 
+def throwaway_warnings(case):
+    """A path for install.sh's warnings file (AGENTSPACE_INSTALL_WARNINGS, D138 S1) in a throwaway
+    folder of its own, outside the case's tree: every run sets it, so no case touches /var/lib, and
+    no snapshot of the case's tree sees the file."""
+    folder = tempfile.mkdtemp(prefix="install-warnings-")
+    case.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+    return os.path.join(folder, "install-warnings")
+
+
 class InstallBase(unittest.TestCase):
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="install-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.warnings = throwaway_warnings(self)
         self.etc = os.path.join(self.root, "etc")
         self.cwd = os.path.join(self.root, "cwd")
         self.home = os.path.join(self.root, "home")
@@ -135,6 +146,7 @@ class InstallBase(unittest.TestCase):
             "LC_ALL": "C",
             "AGENTSPACE_ENVIRONMENT_FILE": self.envfile,
             "AGENTSPACE_INSTALL_ONLY": "environment",
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
         argv = [SCRIPT]
         if not os.access(SCRIPT, os.X_OK):
@@ -555,8 +567,9 @@ class WithNoSeam(unittest.TestCase):
     """
 
     def test_with_neither_seam_variable_the_install_stops_at_the_ca_check(self):
-        # As root, a script whose CA check were broken would go on to write /etc; as any other
-        # user it cannot, so the real /etc stays out of reach however the script behaves.
+        # (plant is-not-emptied; its last check alone) As root, a script whose CA check were
+        # broken would go on to write /etc; as any other user it cannot, so the real /etc stays
+        # out of reach however the script behaves.
         if os.geteuid() == 0:
             self.skipTest("MUST NOT run as root: a broken CA check would reach the real /etc")
         root = tempfile.mkdtemp(prefix="install-noseam-")
@@ -572,7 +585,11 @@ class WithNoSeam(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(folder, "agentspace_ca.pub")),
                          "the folder MUST hold no CA key")
         self.assertEqual(os.listdir(folder), ["install.sh"])
-        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home, "TMPDIR": tmp, "LC_ALL": "C"}
+        # The warnings file's seam alone is set, to a throwaway path outside the tree, so the run
+        # never reaches /var/lib (D138 S1); it is emptied before the CA check, as the first action.
+        warnings = throwaway_warnings(self)
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": home, "TMPDIR": tmp, "LC_ALL": "C",
+               "AGENTSPACE_INSTALL_WARNINGS": warnings}
         before = sorted(os.path.relpath(os.path.join(d, f), root)
                         for d, _, files in os.walk(root) for f in files)
         r = subprocess.run(["bash", copy], env=env, cwd=root, stdin=subprocess.DEVNULL,
@@ -583,6 +600,8 @@ class WithNoSeam(unittest.TestCase):
         self.assertEqual(r.stdout, b"", "stdout")
         self.assertEqual(r.returncode, 1, "exit code")
         self.assertEqual(after, before, "the run MUST write nothing")
+        with open(warnings, "rb") as fh:
+            self.assertEqual(fh.read(), b"", "the warnings file MUST be made empty")
 
 
 # The CloudWatch agent step (E1.0-T00-S03, #0287). Every expected value below is written from
@@ -786,6 +805,7 @@ class CloudWatchBase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="install-cw-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.warnings = throwaway_warnings(self)
         self.system = os.path.join(self.root, "system")
         self.stubs = os.path.join(self.root, "stubs")
         self.etc = os.path.join(self.root, "etc")
@@ -859,6 +879,7 @@ class CloudWatchBase(unittest.TestCase):
             "LC_ALL": "C",
             "AGENTSPACE_INSTALL_ONLY": only,
             "AGENTSPACE_CLOUDWATCH_RECORD": self.record,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
         r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
@@ -1529,7 +1550,8 @@ class CloudWatchScript(unittest.TestCase):
     def test_no_file_sync_installs_or_runs_sets_the_seam_variables(self):
         # Plants: L-D63, S-D63 (a file that sync installs naming AGENTSPACE_SWAP_ROOT). D63: no
         # unit, script or file that sync installs or runs sets a seam.
-        names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT")
+        names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT",
+                 "AGENTSPACE_INSTALL_WARNINGS")
         found = []
         for path in seam_scan_files():
             with open(path, encoding="utf-8", errors="replace") as fh:
@@ -1814,6 +1836,7 @@ class SwapBase(unittest.TestCase):
                           "swap and /etc")
         self.root = tempfile.mkdtemp(prefix="install-swap-test-")
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.warnings = throwaway_warnings(self)
         self.system = os.path.join(self.root, "system")
         self.stubs = os.path.join(self.root, "stubs")
         self.sroot = os.path.join(self.root, "sroot")
@@ -1972,6 +1995,7 @@ class SwapBase(unittest.TestCase):
             "LC_ALL": "C",
             "AGENTSPACE_INSTALL_ONLY": only,
             "AGENTSPACE_SWAP_ROOT": self.sroot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
         }
         r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
@@ -3010,6 +3034,128 @@ class SwapScript(unittest.TestCase):
             [w in flat for w in ("AGENTSPACE_SWAP_ROOT and AGENTSPACE_INSTALL_ONLY are for "
                                  "box/tests alone (D63)", "AGENTSPACE_INSTALL_ONLY=swap")],
             [True, True])
+
+
+# The warnings file (D138 S1, "Ruled a third time for #0350"; pins P1 to P3 of E1.2-T03-S01): each
+# install.sh: warning: line is also appended to a file on the host, emptied as the run's first act,
+# which a provisioning run's resync copies back. Written from the ruling and the pins, never from
+# the script's code. Each case's tag names the plants of docs/conformance.md that MUST fail it.
+
+
+def warnings_snippet():
+    """install.sh's own warnings-file lines, from its assignment to the end of warn(), run alone
+    to show warn()'s order and bytes with more than one warning in one run."""
+    text = script_text()
+    start = text.index("install_warnings=${AGENTSPACE_INSTALL_WARNINGS")
+    end = text.index("\n}\n", text.index("warn() {", start)) + 3
+    return text[start:end]
+
+
+class InstallWarnings(SwapBase):
+    """install.sh's warnings file, through AGENTSPACE_INSTALL_WARNINGS."""
+
+    def read_warnings(self):
+        with open(self.warnings, "rb") as fh:
+            return fh.read()
+
+    def test_a_warning_is_appended_byte_for_byte_as_printed(self):
+        # (plant is-not-appended)
+        self.no_marker()
+        code, out, err = self.run_step()
+        self.assertEqual((code, out, err), (0, "", sw_warning(SW_NOT_BOOTSTRAPPED) + "\n"))
+        self.assertEqual(self.read_warnings(), err.encode())
+
+    def test_two_warnings_are_appended_in_order_byte_for_byte(self):
+        # (plant is-not-appended) warn() alone, from the script's own text, given two lines.
+        first = "install.sh: warning: one  with  two spaces, a \\ and a %s"
+        second = "install.sh: warning: two"
+        script = ("set -euo pipefail\n" + warnings_snippet()
+                  + "\nwarn %s\nwarn %s\n" % (shlex.quote(first), shlex.quote(second)))
+        r = subprocess.run(["bash", "-c", script], env={
+            "PATH": "/usr/local/bin:/usr/bin:/bin", "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        want = (first + "\n" + second + "\n").encode()
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", want))
+        self.assertEqual(self.read_warnings(), want)
+
+    def test_a_pre_filled_file_is_emptied_by_a_run_with_no_warning(self):
+        # (plant is-not-emptied)
+        with open(self.warnings, "wb") as fh:
+            fh.write(b"install.sh: warning: an earlier run's\n")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.read_warnings(), b"")
+
+    def test_the_file_is_made_mode_0644_with_its_folder(self):
+        # (plant is-not-emptied) A folder that does not exist yet, as /var/lib/agentspace on a host
+        # whose bootstrap has not run.
+        self.warnings = os.path.join(os.path.dirname(self.warnings), "var", "lib",
+                                     "install-warnings")
+        self.assertFalse(os.path.exists(os.path.dirname(self.warnings)))
+        code, _, err = self.run_step()
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(os.path.isdir(os.path.dirname(self.warnings)), "Its folder is made")
+        self.assertEqual((self.read_warnings(), stat.S_IMODE(os.stat(self.warnings).st_mode)),
+                         (b"", 0o644))
+
+    def test_an_environment_run_empties_it_too(self):
+        # (plant is-not-emptied) Whatever AGENTSPACE_INSTALL_ONLY says: environment here, its file
+        # in this case's tree; swap above, and cloudwatch in InstallWarningsCloudWatch.
+        with open(self.warnings, "wb") as fh:
+            fh.write(b"install.sh: warning: an earlier run's\n")
+        env = {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": "environment",
+            "AGENTSPACE_ENVIRONMENT_FILE": os.path.join(self.tmp, "environment"),
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
+        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual((r.returncode, r.stderr), (0, b""))
+        self.assertEqual(self.read_warnings(), b"")
+
+    def test_a_file_that_cannot_be_written_changes_neither_the_exit_nor_stderr(self):
+        # (plant is-write-fatal) The seam names a path under a regular file, so neither the
+        # emptying nor the append can make it; the run is as it would be with a writable file.
+        self.no_marker()
+        code, out, err = self.run_step()
+        blocker = os.path.join(os.path.dirname(self.warnings), "a-file")
+        with open(blocker, "w") as fh:
+            fh.write("not a folder\n")
+        self.warnings = os.path.join(blocker, "install-warnings")
+        self.assertEqual(self.run_step(), (code, out, err))
+        self.assertEqual((code, err), (0, sw_warning(SW_NOT_BOOTSTRAPPED) + "\n"))
+        self.assertFalse(os.path.exists(self.warnings))
+
+
+class InstallWarningsCloudWatch(CloudWatchBase):
+    """The CloudWatch agent step's warning goes to the warnings file too, and its one-step run
+    empties the file first, as every run does."""
+
+    def read_warnings(self):
+        with open(self.warnings, "rb") as fh:
+            return fh.read()
+
+    def test_a_cloudwatch_warning_is_appended_byte_for_byte_as_printed(self):
+        # (plant is-not-appended)
+        self.stub_file("curl-exit", "22\n")
+        out, err = self.step()
+        self.assertEqual((out, len(err.splitlines())), ("", 1))
+        self.assertTrue(err.startswith("install.sh: warning: "), err)
+        self.assertEqual(self.read_warnings(), err.encode())
+
+    def test_a_cloudwatch_run_with_no_warning_empties_it(self):
+        # (plant is-not-emptied)
+        with open(self.warnings, "wb") as fh:
+            fh.write(b"install.sh: warning: an earlier run's\n")
+        self.set_already_there()
+        _, err = self.step()
+        self.assertEqual(err, "")
+        self.assertEqual(self.read_warnings(), b"")
 
 
 # The bootstrap's marker (D132, pin P3), written from the pin, never from box/bootstrap.sh's text.

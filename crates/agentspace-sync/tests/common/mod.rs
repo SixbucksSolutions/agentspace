@@ -573,6 +573,17 @@ impl Rig {
             ));
     }
 
+    /// Makes every download of the stand-in `scp` that exits 0 (`<host>:<path>` then a local path,
+    /// as a resync's read-back of the host's install warnings makes; D138 S1) write `text` to its
+    /// local path (`\n` is a line feed). Without it, such a download writes an empty file.
+    pub fn serve_download(&self, text: &str) {
+        self.rules
+            .borrow_mut()
+            .entry("scp".to_string())
+            .or_default()
+            .push(format!("download={text}"));
+    }
+
     /// A scripted answer for a stand-in: the first call whose arguments contain `contains` (not
     /// empty) takes the first `seq` of that `contains`, the second call the second, and so on; a
     /// call past the last takes the last again. It is tried in the order the rules were added,

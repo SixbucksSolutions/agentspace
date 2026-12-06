@@ -26,7 +26,7 @@
 
 use std::cell::RefCell;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use agentspace_box::start_and_wait_on;
 use agentspace_ca::CaEnv;
@@ -153,6 +153,21 @@ impl Shared {
     }
 }
 
+/// The resync's hook (D138 S1, "Ruled a third time for #0350"): after its staged install exited 0,
+/// the host's install warnings file is copied back to `copy` with one plain `scp`, and each of its
+/// lines is given to `line`, in file order; when the copy or its read failed, `unread` is called
+/// once instead. Only a provisioning run's resync is given one: step 6's `sync`, `sync`, `sync
+/// -All` and `deploy` copy nothing back.
+pub(crate) struct InstallWatch<'a> {
+    /// The local copy's path: `install-warnings` in the host's own folder, beside its
+    /// `provision.log`.
+    pub(crate) copy: &'a Path,
+    /// Given each line of the copied file, without its line feed or a carriage return before it.
+    pub(crate) line: &'a dyn Fn(&[u8]),
+    /// Called once when the file could not be copied back or read.
+    pub(crate) unread: &'a dyn Fn(),
+}
+
 /// `sync` for `target` over [`Seams`], and how its patch wait ended, which `provision`'s step 6
 /// logs.
 pub(crate) fn sync_target(
@@ -176,6 +191,7 @@ pub(crate) fn sync_target(
         remote,
         seams,
         &Shared::new(),
+        None,
     )
 }
 
@@ -189,6 +205,23 @@ pub(crate) fn sync_key(
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<PatchOutcome, Failure> {
+    sync_key_watching(ctx, ca_env, key, say, aws, remote, seams, None)
+}
+
+/// [`sync_key`], with `watch` given the host's install warnings after the staged install exited 0
+/// (D138 S1, "Ruled a third time for #0350"; [`install_step`]). Every call's streams, the install's
+/// included, are inherited as they are for every other ssh.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_key_watching(
+    ctx: &Context,
+    ca_env: &CaEnv,
+    key: &HostKey,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+    watch: Option<&InstallWatch<'_>>,
+) -> Result<PatchOutcome, Failure> {
     let places = Places::new(ctx);
     let plan = plan_keyed(&places, key)?;
     run(
@@ -201,6 +234,7 @@ pub(crate) fn sync_key(
         remote,
         seams,
         &Shared::new(),
+        watch,
     )
 }
 
@@ -242,7 +276,7 @@ pub(crate) fn sync_all(
         let plan = Plan::for_record(&places, record);
         // A part whose patch wait ended on `failed` is not a failed part (P21).
         if let Err(failure) = run(
-            ctx, ca_env, &places, &plan, say, aws, remote, seams, &shared,
+            ctx, ca_env, &places, &plan, say, aws, remote, seams, &shared, None,
         ) {
             // #0034's message ends the command at once: every later host's AWS call would fail the
             // same way.
@@ -287,6 +321,7 @@ fn run(
     remote: &dyn Remote,
     seams: &Seams,
     shared: &Shared,
+    watch: Option<&InstallWatch<'_>>,
 ) -> Result<PatchOutcome, Failure> {
     let alias = plan.alias.as_str();
     let platform = plan.platform()?;
@@ -343,11 +378,9 @@ fn run(
         "agentspace: Copying the CA's public key to the instance failed.",
     )?;
 
-    // Step 5: the staged install; the staging folder is removed only if it succeeded.
-    check(
-        ssh_to(remote, alias, &rows.install_command)?,
-        "agentspace: Install on the instance failed.",
-    )?;
+    // Step 5: the staged install; the staging folder is removed only if it succeeded. For the
+    // resync alone, its warnings are then read back from the host (D138 S1).
+    install_step(remote, alias, &rows, watch)?;
 
     // Then, before step 6, the patch wait, only after an install that exited 0 (D61's change,
     // #0163): until the host answers `patched`, or `failed`, which warns and goes on (P21). Its
@@ -375,6 +408,80 @@ fn run(
     let push_host = plan.push_host();
     (seams.push)(ctx, say, &instance_id, alias, &push_host);
     Ok(outcome)
+}
+
+/// The message of a staged install that did not exit 0.
+const INSTALL_FAILED: &str = "agentspace: Install on the instance failed.";
+
+/// Step 5: the staged install, its streams inherited, which fails with [`INSTALL_FAILED`] unless it
+/// exited 0. Only then, and only when `watch` is given and the platform's install keeps a warnings
+/// file, are the install's warnings read back from the host ([`read_back_warnings`]; D138 S1,
+/// "Ruled a third time for #0350"). A failed install copies nothing back.
+pub(crate) fn install_step(
+    remote: &dyn Remote,
+    alias: &str,
+    rows: &SyncPlan,
+    watch: Option<&InstallWatch<'_>>,
+) -> Result<(), Failure> {
+    check(
+        ssh_to(remote, alias, &rows.install_command)?,
+        INSTALL_FAILED,
+    )?;
+    if let (Some(watch), Some(path)) = (watch, rows.install_warnings_path.as_deref()) {
+        read_back_warnings(remote, alias, path, watch);
+    }
+    Ok(())
+}
+
+/// The read-back of the host's install warnings (D138 S1, "Ruled a third time for #0350"): the
+/// local copy is removed first, a missing one ignored; then one `scp -o ClearAllForwardings=yes -q
+/// <alias>:<path> <copy>`, its streams inherited; then each line of the copy is given to
+/// `watch.line`, in file order ([`warning_file_lines`]), and the copy is removed, a failure
+/// ignored. An `scp` that cannot be started or does not exit 0, or a copy that cannot be read,
+/// calls `watch.unread` once and gives no line. It never fails the step: whatever happens, `sync`
+/// goes on.
+pub(crate) fn read_back_warnings(
+    remote: &dyn Remote,
+    alias: &str,
+    path: &str,
+    watch: &InstallWatch<'_>,
+) {
+    let _ = remove_if_there(watch.copy);
+    let source = format!("{alias}:{path}");
+    let copied = matches!(scp(remote, &[&source, &text(watch.copy)]), Ok(true));
+    match copied.then(|| std::fs::read(watch.copy).ok()).flatten() {
+        Some(bytes) => {
+            for line in warning_file_lines(&bytes) {
+                (watch.line)(line);
+            }
+        }
+        None => (watch.unread)(),
+    }
+    let _ = remove_if_there(watch.copy);
+}
+
+/// Removes the file at `path`; a file that is not there is not an error.
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// The lines of a copied warnings file, in order: split at each line feed, a carriage return just
+/// before it dropped, and a last line with no line feed kept as it is. An empty file has no line.
+pub(crate) fn warning_file_lines(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut lines = Vec::new();
+    let mut rest = bytes;
+    while let Some(at) = rest.iter().position(|b| *b == b'\n') {
+        let line = &rest[..at];
+        lines.push(line.strip_suffix(b"\r").unwrap_or(line));
+        rest = &rest[at + 1..];
+    }
+    if !rest.is_empty() {
+        lines.push(rest);
+    }
+    lines
 }
 
 /// The host's files written out into the command's folder, once per platform for one command:

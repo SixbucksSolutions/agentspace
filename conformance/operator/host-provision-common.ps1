@@ -19,6 +19,12 @@
 #     of a run.
 #     The three `ssm` calls of a finished patch check have default answers, `Online`, a command ID of
 #     zeros and `patched` (docs/operator.md, The patch wait), which a scenario's own key replaces.
+#     A download `scp`, whose arguments hold `<alias>:<remote path>` and then a local path, is logged with the
+#     class `download`, and when it exits 0 it creates the local file: empty by default, or holding the text of
+#     its rule's `file` member, written as given in UTF-8 with no byte order mark, so that a case can put
+#     `\r\n` or no last line feed in it. A rule's non-zero `code` makes it exit with that code and write nothing,
+#     and the file is written under the home's root alone (E1.2-T03-S01, #0350: the resync's read-back of the
+#     install's warnings, docs/operator.md, provision, step 7).
 #   - A box that answers the token push as docs/operator.md, "What the box does", says.
 #   - Seeding of the throwaway home (the host registry, the project list, the stack parameters, the
 #     public key, a fake localswim receipt and credential), reading of the registry and the log, and
@@ -83,6 +89,14 @@ if ($kind -eq 'ssh') {
   elseif ($stdin.Length -gt 0) { $class = 'bootstrap' }
   else { $class = 'sync' }
 }
+# A download scp names `<alias>:<remote path>` before its last argument, a local path, where an upload ends on the
+# remote. Its class is `download`, so that a rule can name it (with `nth`, the count among downloads alone), and an
+# upload keeps the empty class it always had.
+$download = $false
+if ($kind -eq 'scp' -and $a.Count -ge 2 -and $a[$a.Count - 1] -match '^[A-Za-z]:[\\/]') {
+  for ($di = 0; $di -lt $a.Count - 1; $di++) { if ($a[$di] -match '^[A-Za-z0-9._-]{2,}:') { $download = $true; break } }
+}
+if ($download) { $class = 'download' }
 
 # What each local path argument holds right now.
 $paths = @()
@@ -202,6 +216,17 @@ if ($kind -eq 'go' -and $code -eq 0) {
     if ($outPath.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) { [IO.File]::WriteAllText($outPath, 'fake localswim build') }
   }
 }
+# A download scp that exits 0 creates its local file, empty unless the rule's `file` gives the text, and only under
+# the home's root. One that exits non-zero writes nothing.
+if ($download -and $code -eq 0) {
+  $dlFull = [IO.Path]::GetFullPath($a[$a.Count - 1])
+  $rootFull = [IO.Path]::GetFullPath([string]$cfg['root']).TrimEnd('\') + '\'
+  if ($dlFull.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) {
+    $dlBytes = [byte[]]@()
+    if ($null -ne $step -and $step.ContainsKey('file') -and $null -ne $step['file']) { $dlBytes = [Text.UTF8Encoding]::new($false).GetBytes([string]$step['file']) }
+    [IO.File]::WriteAllBytes($dlFull, $dlBytes)
+  }
+}
 # The box's half of the token push (docs/operator.md, "What the box does"), unless a rule answered it.
 if ($kind -eq 'ssh' -and $class -eq 'push' -and ($null -eq $step) -and $code -eq 0) {
   $text = [Text.Encoding]::UTF8.GetString($stdin).Replace("`r", '')
@@ -262,7 +287,8 @@ function New-HpStandIns {
 
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
-# scp), go (one step) and zone. A step is @{ out; err; code; hook }.
+# scp), go (one step) and zone. A step is @{ out; err; code; hook }, and a rule for a download scp (class
+# 'download') MAY add file, the text the local copy holds when the scp exits 0.
 function Set-HpScenario {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [hashtable]$Scenario = @{}, [string]$LockProject = '')
   foreach ($f in @(Get-ChildItem -LiteralPath $S.Dir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'calls.jsonl', 'seq.txt' -or $_.Name -like '*-calls.log' -or $_.Name -like 'hook-*' -or $_.Name -in 'snap', 'stdin' })) {

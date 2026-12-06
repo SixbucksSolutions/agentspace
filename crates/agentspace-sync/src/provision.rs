@@ -47,22 +47,29 @@ use crate::deploy::{self, full_home, read_hosts};
 use crate::patch_wait::PatchOutcome;
 use crate::{Seams, step_failed};
 
-/// The resync's [`Say`] (D132; Q1's ruling): the run's own, with every progress line and every
-/// warning suppressed, as `-Quiet` suppresses them, so the second `sync` repeats none of the
-/// first's lines. Its mode and its detail are the run's.
-struct Quieted<'a>(&'a dyn Say);
+/// The resync's [`Say`] (D132; Q1's ruling; D138 S1): the run's own, with every progress line
+/// suppressed, as `-Quiet` suppresses them, so the second `sync` repeats none of the first's lines.
+/// A warning is not printed either, but it is not lost: each is written to the run's log as
+/// `resync warning reason=<message>` the moment it is given, so it comes before the step's
+/// `resync done` or `resync failed` line, in the order given. Its mode and its detail are the run's.
+struct Quieted<'a> {
+    say: &'a dyn Say,
+    log: &'a Log,
+}
 
 impl Say for Quieted<'_> {
     fn mode(&self) -> Mode {
-        self.0.mode()
+        self.say.mode()
     }
 
     fn progress(&self, _person: &str, _caller: Option<CallerLine>) {}
 
-    fn warning(&self, _person: &str) {}
+    fn warning(&self, person: &str) {
+        self.log.line("resync", "warning", Some(person));
+    }
 
     fn detail(&self, text: &str) {
-        self.0.detail(text);
+        self.say.detail(text);
     }
 }
 
@@ -785,11 +792,31 @@ pub(crate) fn run_keyed(
     // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's
     // marker is there, makes the swap file on a new host. Its failure is logged as `resync failed`
     // and changes nothing else: the host is usable, step 8 still records it `ready`, the run's exit
-    // code is what it would have been, and the next `sync` makes the file.
-    match crate::syncing::sync_key(ctx, ca_env, key, &Quieted(say), aws, remote, seams) {
-        Ok(_) => log.line("resync", "done", None),
-        Err(f) => log.failed("resync", &f),
-    }
+    // code is what it would have been, and the next `sync` makes the file. Its install's warnings
+    // are read back from the host and logged before its last line (D138 S1, "Ruled a third time
+    // for #0350").
+    let quieted = Quieted { say, log: &log };
+    let copy = install_warnings_copy(&home, key);
+    let line = |line: &[u8]| log_install_warning(&log, line);
+    let unread = || log_unread_warnings(&log);
+    let watch = crate::syncing::InstallWatch {
+        copy: &copy,
+        line: &line,
+        unread: &unread,
+    };
+    log_resync_end(
+        &log,
+        crate::syncing::sync_key_watching(
+            ctx,
+            ca_env,
+            key,
+            &quieted,
+            aws,
+            remote,
+            seams,
+            Some(&watch),
+        ),
+    );
 
     // Step 8.
     record_ready_for(&home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;
@@ -810,6 +837,45 @@ pub(crate) fn run_keyed(
     }
     log.line("run", "done", None);
     Ok(())
+}
+
+/// What `install.sh` starts a warning's line with, on its stderr and in its warnings file (D138 S1,
+/// "Ruled again for #0350" and "Ruled a third time for #0350").
+const INSTALL_WARNING_PREFIX: &[u8] = b"install.sh: warning: ";
+
+/// The local copy of the host's install warnings file: `install-warnings` in the host's own folder,
+/// beside its `provision.log` (D138 S1, "Ruled a third time for #0350").
+fn install_warnings_copy(home: &Path, key: &HostKey) -> PathBuf {
+    agentspace_hosts::host_log_path_keyed(home, key).with_file_name("install-warnings")
+}
+
+/// The one line a read-back that failed gives, as its reason (D138 S1, "Ruled a third time for
+/// #0350").
+const WARNINGS_UNREAD: &str = "The install's warnings could not be read back from the host.";
+
+/// One line of the resync's install warnings file, as the read-back copied it: a line that starts
+/// [`INSTALL_WARNING_PREFIX`] is written as `resync warning reason=<the rest of the line>`, masked
+/// as every reason is; any other line, one that only holds the prefix further along included, is
+/// not logged. A byte that is not UTF-8 is written as U+FFFD.
+fn log_install_warning(log: &Log, line: &[u8]) {
+    if let Some(rest) = line.strip_prefix(INSTALL_WARNING_PREFIX) {
+        log.line("resync", "warning", Some(&String::from_utf8_lossy(rest)));
+    }
+}
+
+/// A read-back of the resync's install warnings that failed: one `resync warning reason=` line
+/// with [`WARNINGS_UNREAD`], and nothing printed (D138 S1, "Ruled a third time for #0350").
+fn log_unread_warnings(log: &Log) {
+    log.line("resync", "warning", Some(WARNINGS_UNREAD));
+}
+
+/// The resync's closing line, after any `resync warning` lines its sync gave (D138 S1): `resync
+/// done`, or `resync failed` with the failure's message as its reason.
+fn log_resync_end<T>(log: &Log, outcome: Result<T, Failure>) {
+    match outcome {
+        Ok(_) => log.line("resync", "done", None),
+        Err(f) => log.failed("resync", &f),
+    }
 }
 
 /// Step 10's line for a host of `platform`: [`SIGN_IN_LINE`] on both Linux platforms, byte for
@@ -1383,6 +1449,434 @@ mod tests {
 
     fn no_env(_: &str) -> Option<OsString> {
         None
+    }
+
+    /// A resync's log lines without their times, after its sync gave `warnings` through a
+    /// [`Quieted`] over a run's own `Say`, and then `outcome`; and the warnings the run's own `Say`
+    /// was given.
+    fn resync_lines(
+        name: &str,
+        warnings: &[&str],
+        outcome: Result<(), Failure>,
+    ) -> (Vec<String>, Vec<String>) {
+        let dir = Scratch::new(name);
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        let run_say = Warnings::default();
+        {
+            let quieted = Quieted {
+                say: &run_say,
+                log: &log,
+            };
+            for w in warnings {
+                quieted.warning(w);
+            }
+            quieted.progress("A progress line.", None);
+        }
+        log_resync_end(&log, outcome);
+        drop(log);
+        let lines = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let (time, rest) = l.split_once(' ').unwrap();
+                assert!(agentspace_state::parse_time(time).is_some(), "{l}");
+                rest.to_string()
+            })
+            .collect();
+        (lines, run_say.0.into_inner())
+    }
+
+    /// D138 S1: each warning the resync's sync gives is a line of its own, before `resync done`, in
+    /// the order given, its message masked as every reason is. (plant resync-warn-dropped)
+    #[test]
+    fn a_resyncs_warnings_are_logged_before_resync_done_in_order() {
+        let (lines, _) = resync_lines(
+            "resync-warn-done",
+            &["agentspace: First warning.", "agentspace: Second warning."],
+            Ok(()),
+        );
+        assert_eq!(
+            lines,
+            [
+                "resync warning reason=First warning.",
+                "resync warning reason=Second warning.",
+                "resync done",
+            ]
+        );
+    }
+
+    /// D138 S1: a warning given before the resync fails is not lost: its line comes before
+    /// `resync failed`. (plant resync-warn-dropped)
+    #[test]
+    fn a_resyncs_warning_is_logged_before_resync_failed() {
+        let (lines, _) = resync_lines(
+            "resync-warn-failed",
+            &["agentspace: The patch run failed."],
+            Err(step_failed("agentspace: Install on the instance failed.")),
+        );
+        assert_eq!(
+            lines,
+            [
+                "resync warning reason=The patch run failed.",
+                "resync failed reason=Install on the instance failed.",
+            ]
+        );
+    }
+
+    /// D138 S1: a warning's message is masked as every reason is: each control character is written
+    /// `?`, so the warning stays one line. (plant resync-warn-dropped)
+    #[test]
+    fn a_resync_warning_with_control_characters_is_masked_as_every_reason_is() {
+        let (lines, _) = resync_lines(
+            "resync-warn-mask",
+            &["agentspace: A\u{7}B\nC\u{1b}[0m"],
+            Ok(()),
+        );
+        assert_eq!(lines, ["resync warning reason=A?B?C?[0m", "resync done"]);
+    }
+
+    /// D138 S1: the resync stays quiet on screen: no warning reaches the run's own `Say`, and no
+    /// progress line either. (plant resync-warn-printed)
+    #[test]
+    fn a_resyncs_warnings_are_not_printed() {
+        let (lines, printed) =
+            resync_lines("resync-warn-quiet", &["agentspace: A warning."], Ok(()));
+        assert_eq!(printed, Vec::<String>::new());
+        assert_eq!(lines.len(), 2, "{lines:?}");
+    }
+
+    /// A resync that gave no warning logs `resync done` alone. (no plant: the case guards the log's grammar)
+    #[test]
+    fn a_resync_without_warnings_logs_resync_done_alone() {
+        let (lines, printed) = resync_lines("resync-no-warn", &[], Ok(()));
+        assert_eq!(lines, ["resync done"]);
+        assert!(printed.is_empty());
+    }
+
+    const SWAP_WARNING: &str = "install.sh: warning: the swap file is not as pinned: no room left; the host is usable, and the next sync tries again";
+    const SWAP_REASON: &str = "the swap file is not as pinned: no room left; the host is usable, and the next sync tries again";
+    const CW_WARNING: &str = "install.sh: warning: the CloudWatch agent was not set up: the download failed; memory is not reported, the host is usable, and the next sync tries again";
+    const CW_REASON: &str = "the CloudWatch agent was not set up: the download failed; memory is not reported, the host is usable, and the next sync tries again";
+    /// The unread line, as the log holds it without its time (D138 S1, "Ruled a third time for
+    /// #0350"; pin P7 of E1.2-T03-S01).
+    const UNREAD_LINE: &str =
+        "resync warning reason=The install's warnings could not be read back from the host.";
+    const RB_ALIAS: &str = "agentspace-host.demo";
+
+    /// What the read-back's `scp` does: exit with a code, writing the served bytes to its local
+    /// path when it exits 0 and has some to serve; or fail to start.
+    enum Copy {
+        Exits(i32, Option<Vec<u8>>),
+        CannotStart,
+    }
+
+    /// An ssh and scp for the read-back's cases: each call recorded as one line, `ssh <options> |
+    /// <remote command>` or `scp <args>`; every ssh exits `install`, and every scp does as `copy`
+    /// says.
+    struct ReadBackRemote {
+        calls: std::cell::RefCell<Vec<String>>,
+        install: i32,
+        copy: Copy,
+    }
+
+    impl ReadBackRemote {
+        fn new(install: i32, copy: Copy) -> ReadBackRemote {
+            ReadBackRemote {
+                calls: std::cell::RefCell::default(),
+                install,
+                copy,
+            }
+        }
+
+        /// A remote whose install exits 0 and whose scp serves `bytes`.
+        fn serving(bytes: &[u8]) -> ReadBackRemote {
+            ReadBackRemote::new(0, Copy::Exits(0, Some(bytes.to_vec())))
+        }
+    }
+
+    impl Remote for ReadBackRemote {
+        fn ssh(&self, options: &[&str], remote_command: Option<&str>) -> Result<i32, Failure> {
+            self.calls.borrow_mut().push(format!(
+                "ssh {} | {}",
+                options.join(" "),
+                remote_command.unwrap_or("<none>")
+            ));
+            Ok(self.install)
+        }
+        fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
+            self.calls
+                .borrow_mut()
+                .push(format!("scp {}", args.join(" ")));
+            match &self.copy {
+                Copy::CannotStart => Err(step_failed(
+                    "agentspace: AGENTSPACE_SCP_CMD names x, which cannot be run.",
+                )),
+                Copy::Exits(code, served) => {
+                    if let (0, Some(bytes)) = (code, served) {
+                        std::fs::write(args.last().unwrap(), bytes).unwrap();
+                    }
+                    Ok(*code)
+                }
+            }
+        }
+    }
+
+    /// The `linux/arm64` seam's sync row.
+    fn linux_rows() -> agentspace_operator_api::SyncPlan {
+        use agentspace_operator_api::HostPlatform;
+        agentspace_platforms::LINUX_ARM64.sync_plan().unwrap()
+    }
+
+    /// What one staged install did with the resync's hook (or without it, when `hooked` is false):
+    /// the log's lines without their times, its `resync done` or `resync failed` last; the ssh and
+    /// scp calls; and whether the local copy was there after it.
+    struct ReadBack {
+        lines: Vec<String>,
+        calls: Vec<String>,
+        copy_left: bool,
+        copy: PathBuf,
+    }
+
+    /// Runs `sync`'s step 5 over `remote` with `rows`, as a resync runs it when `hooked`, with the
+    /// local copy in a throwaway host folder, `stale` written there first when given; then logs
+    /// the step's end as the resync does.
+    fn read_back_with(
+        name: &str,
+        remote: &ReadBackRemote,
+        rows: &agentspace_operator_api::SyncPlan,
+        hooked: bool,
+        stale: Option<&[u8]>,
+    ) -> ReadBack {
+        let dir = Scratch::new(name);
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        let copy = path.with_file_name("install-warnings");
+        if let Some(stale) = stale {
+            std::fs::write(&copy, stale).unwrap();
+        }
+        let line = |line: &[u8]| log_install_warning(&log, line);
+        let unread = || log_unread_warnings(&log);
+        let watch = crate::syncing::InstallWatch {
+            copy: &copy,
+            line: &line,
+            unread: &unread,
+        };
+        let outcome =
+            crate::syncing::install_step(remote, RB_ALIAS, rows, hooked.then_some(&watch));
+        log_resync_end(&log, outcome);
+        drop(log);
+        let lines = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect();
+        ReadBack {
+            lines,
+            calls: remote.calls.borrow().clone(),
+            copy_left: copy.exists(),
+            copy,
+        }
+    }
+
+    /// [`read_back_with`] on `linux/arm64`, hooked, with no stale copy.
+    fn read_back(name: &str, remote: &ReadBackRemote) -> ReadBack {
+        read_back_with(name, remote, &linux_rows(), true, None)
+    }
+
+    /// The install's ssh, as [`ReadBackRemote`] records it.
+    fn install_call(rows: &agentspace_operator_api::SyncPlan) -> String {
+        format!(
+            "ssh -o ClearAllForwardings=yes {RB_ALIAS} | {}",
+            rows.install_command
+        )
+    }
+
+    /// D138 S1, ruled a third time for #0350: each `install.sh: warning: ` line of the copied file
+    /// is logged as `resync warning reason=<the rest>`, in file order, before `resync done`; a line
+    /// that is not one, one holding the prefix further along, another `install.sh:` prefix and the
+    /// prefix with no space after it included, is not logged; and the local copy is gone after.
+    /// (plants rb-none, rb-all-lines, rb-copy-kept, resync-swap-not-logged)
+    #[test]
+    fn the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not() {
+        let file = format!(
+            "{SWAP_WARNING}\nReading package lists...\nnote: {SWAP_WARNING}\ninstall.sh: error: it broke\n  install.sh: warning: indented\ninstall.sh: warning:no space\n\n{CW_WARNING}\n"
+        );
+        let got = read_back("rb-order", &ReadBackRemote::serving(file.as_bytes()));
+        assert_eq!(
+            got.lines,
+            [
+                format!("resync warning reason={SWAP_REASON}"),
+                format!("resync warning reason={CW_REASON}"),
+                "resync done".to_string(),
+            ]
+        );
+        assert!(
+            !got.copy_left,
+            "The local copy MUST be removed after it is read"
+        );
+    }
+
+    /// P6: after the install's ssh, exactly one scp, `-o ClearAllForwardings=yes -q
+    /// <alias>:/var/lib/agentspace/install-warnings <the local copy's full path>`, and nothing
+    /// else; the copy is `install-warnings` beside the host's `provision.log`. (plant rb-none)
+    #[test]
+    fn the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install() {
+        let rows = linux_rows();
+        let got = read_back("rb-args", &ReadBackRemote::serving(b""));
+        assert_eq!(
+            got.calls,
+            [
+                install_call(&rows),
+                format!(
+                    "scp -o ClearAllForwardings=yes -q {RB_ALIAS}:/var/lib/agentspace/install-warnings {}",
+                    got.copy.display()
+                ),
+            ]
+        );
+        assert!(got.copy.is_absolute());
+        assert_eq!(got.lines, ["resync done"]);
+    }
+
+    /// P7: an scp that exits 1 logs the one unread line, before `resync done`, and nothing else;
+    /// the step does not fail. (plants rb-none, rb-unread-silent)
+    #[test]
+    fn a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done() {
+        let got = read_back("rb-scp-1", &ReadBackRemote::new(0, Copy::Exits(1, None)));
+        assert_eq!(got.lines, [UNREAD_LINE, "resync done"]);
+        assert_eq!(got.calls.len(), 2);
+        assert!(!got.copy_left);
+    }
+
+    /// P7: an scp that cannot be started is a failed copy too. (plants rb-none, rb-unread-silent)
+    #[test]
+    fn an_scp_that_cannot_start_logs_the_one_unread_line() {
+        let got = read_back("rb-scp-start", &ReadBackRemote::new(0, Copy::CannotStart));
+        assert_eq!(got.lines, [UNREAD_LINE, "resync done"]);
+    }
+
+    /// P7: an scp that exits 0 but leaves no copy to read logs the one unread line.
+    /// (plants rb-none, rb-unread-silent)
+    #[test]
+    fn a_copy_that_cannot_be_read_logs_the_one_unread_line() {
+        let got = read_back("rb-no-copy", &ReadBackRemote::new(0, Copy::Exits(0, None)));
+        assert_eq!(got.lines, [UNREAD_LINE, "resync done"]);
+    }
+
+    /// P6: a local copy left by an earlier run is removed before the scp, so it is never read as
+    /// this run's, and the copy is gone after. (plants rb-none, rb-unread-silent, rb-stale-read)
+    #[test]
+    fn a_stale_local_copy_is_removed_before_the_copy_and_never_read() {
+        let stale = format!("{SWAP_WARNING}\n");
+        let got = read_back_with(
+            "rb-stale",
+            &ReadBackRemote::new(0, Copy::Exits(0, None)),
+            &linux_rows(),
+            true,
+            Some(stale.as_bytes()),
+        );
+        assert_eq!(got.lines, [UNREAD_LINE, "resync done"]);
+        assert!(!got.copy_left, "The local copy MUST NOT be left");
+    }
+
+    /// P5: a failed install copies nothing back: `resync failed`, and no scp.
+    /// (plant rb-after-failed-install)
+    #[test]
+    fn a_failed_install_copies_nothing_back() {
+        let rows = linux_rows();
+        let got = read_back(
+            "rb-install-1",
+            &ReadBackRemote::new(
+                1,
+                Copy::Exits(0, Some(format!("{SWAP_WARNING}\n").into_bytes())),
+            ),
+        );
+        assert_eq!(got.calls, [install_call(&rows)]);
+        assert_eq!(
+            got.lines,
+            ["resync failed reason=Install on the instance failed."]
+        );
+    }
+
+    /// P4, P5: `windows/amd64`'s install keeps no warnings file, so its resync copies nothing
+    /// back and logs no warning.
+    #[test]
+    fn windows_amd64s_resync_copies_nothing_back() {
+        let rows = agentspace_platforms::for_platform("windows/amd64")
+            .unwrap()
+            .sync_plan()
+            .unwrap();
+        let got = read_back_with(
+            "rb-windows",
+            &ReadBackRemote::serving(format!("{SWAP_WARNING}\n").as_bytes()),
+            &rows,
+            true,
+            None,
+        );
+        assert_eq!(got.calls, [install_call(&rows)]);
+        assert_eq!(got.lines, ["resync done"]);
+    }
+
+    /// P5: an install given no hook (step 6's `sync`, `sync`, `sync -All`, `deploy`) copies nothing
+    /// back.
+    #[test]
+    fn an_install_without_the_resyncs_hook_copies_nothing_back() {
+        let rows = linux_rows();
+        let got = read_back_with(
+            "rb-unhooked",
+            &ReadBackRemote::serving(format!("{SWAP_WARNING}\n").as_bytes()),
+            &rows,
+            false,
+            None,
+        );
+        assert_eq!(got.calls, [install_call(&rows)]);
+        assert_eq!(got.lines, ["resync done"]);
+    }
+
+    /// P6: the copy is split at each line feed, a carriage return before one dropped, and a last
+    /// line with no line feed kept; an empty file has no line. (plant rb-cr-kept)
+    #[test]
+    fn the_copied_file_is_split_into_lines_as_pinned() {
+        use crate::syncing::warning_file_lines;
+        let none: [&[u8]; 0] = [];
+        assert_eq!(warning_file_lines(b""), none);
+        assert_eq!(warning_file_lines(b"a\n"), [b"a" as &[u8]]);
+        assert_eq!(
+            warning_file_lines(b"a\r\nb\n\nc"),
+            [b"a" as &[u8], b"b", b"", b"c"]
+        );
+        assert_eq!(warning_file_lines(b"\n"), [b"" as &[u8]]);
+        assert_eq!(warning_file_lines(b"x\ry\n"), [b"x\ry" as &[u8]]);
+        assert_eq!(warning_file_lines(b"z\r"), [b"z\r" as &[u8]]);
+    }
+
+    /// Bytes that are not UTF-8 are read, a CRLF line is one line, and a last warning with no line
+    /// feed is logged. (plants rb-none, rb-all-lines, resync-swap-not-logged, rb-cr-kept)
+    #[test]
+    fn non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read() {
+        let mut file = b"caf\xe9 \xff\xfe\r\n".to_vec();
+        file.extend_from_slice(b"install.sh: warning: the swap file is not as pinned: no room\r\n");
+        file.extend_from_slice(b"install.sh: warning: last");
+        let got = read_back("rb-bytes", &ReadBackRemote::serving(&file));
+        assert_eq!(
+            got.lines,
+            [
+                "resync warning reason=the swap file is not as pinned: no room",
+                "resync warning reason=last",
+                "resync done",
+            ]
+        );
+    }
+
+    /// An install warning's text is masked as every reason is: a control character is written `?`.
+    /// (plants rb-none, resync-swap-not-logged)
+    #[test]
+    fn an_install_warning_with_control_characters_is_masked_as_every_reason_is() {
+        let got = read_back(
+            "rb-mask",
+            &ReadBackRemote::serving(b"install.sh: warning: a\x07b\x1b[0m\n"),
+        );
+        assert_eq!(got.lines, ["resync warning reason=a?b?[0m", "resync done"]);
     }
 
     /// A `swimcoach` lease for step 9's lease state file, in the throwaway home's state folder.

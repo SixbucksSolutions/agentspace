@@ -325,7 +325,9 @@ fn provisions_step_6_makes_the_waits_calls_after_the_install_and_before_the_boot
 }
 
 /// A provisioning run whose patch wait ends on `failed`: the step's line says so, the host is
-/// recorded `ready`, and the run exits 0.
+/// recorded `ready`, and the run exits 0. The resync's own `sync` waits again and finds the run
+/// failed too, so its warning is logged as `resync warning` between `bootstrap done` and
+/// `resync done` (D138 S1), its reason the patch run's failure, and it is not printed.
 fn failed_patch_run_case(kind: Kind, checks: Vec<Check>) {
     let rig = prov_rig(kind);
     rig.script_checks(ID2, &checks);
@@ -339,25 +341,39 @@ fn failed_patch_run_case(kind: Kind, checks: Vec<Check>) {
         );
         let lines = rig.own_log_lines(PROJECT);
         let names: Vec<String> = lines.iter().map(LogLine::name).collect();
-        rig.check(
-            names.len() == 9
-                && names[..7]
-                    == svec(&[
-                        "run begun",
-                        "deploy done",
-                        "start done",
-                        "sync done",
-                        "bootstrap done",
-                        "resync done",
-                        "record done",
-                    ])[..]
-                && names[8] == "run done",
-            &format!("The run MUST go on through every step; its own lines were {names:?}"),
+        rig.same_list(
+            "The run MUST go on through every step, the resync's warning between bootstrap and resync done",
+            &names,
+            &svec(&[
+                "run begun",
+                "deploy done",
+                "start done",
+                "sync done",
+                "bootstrap done",
+                "resync warning",
+                "resync done",
+                "record done",
+                "place done",
+                "run done",
+            ]),
         );
         rig.check(
             lines.iter().map(|l| l.patch_failed).collect::<Vec<_>>()
-                == [false, false, false, true, false, false, false, false, false],
+                == [false, false, false, true, false, false, false, false, false, false],
             "Step 6's line alone MUST carry the patch run's failure",
+        );
+        let reason = lines
+            .iter()
+            .find(|l| l.name() == "resync warning")
+            .and_then(|l| l.reason.clone())
+            .unwrap_or_default();
+        rig.same_list(
+            "The resync's warning's reason, the patch run's failure without its `agentspace: ` prefix",
+            &[reason],
+            &[failed_warning_text(ID2, &alias)
+                .strip_prefix("agentspace: ")
+                .unwrap_or_default()
+                .to_string()],
         );
         rig.check(
             log_texts(rig)
@@ -421,6 +437,98 @@ fn a_failed_patch_run_after_pending_is_logged_the_same_way() {
 #[test]
 fn a_failed_patch_run_of_a_ready_host_leaves_it_ready() {
     failed_patch_run_case(Kind::Ready, vec![Check::Answer("failed")]);
+}
+
+/// D138 S1: a resync whose sync gave a warning (here its patch wait ending on `failed`) leaves
+/// `resync warning reason=<message>` in the log before `resync done`, the message masked as every
+/// reason is, and prints nothing of it: the run's one warning is step 6's own, none comes from the
+/// resync. (plants resync-warn-dropped, resync-warn-printed)
+#[test]
+fn a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed() {
+    let rig = prov_rig(Kind::NoRecord);
+    // Step 6's wait finds the host patched, the resync's finds it failed.
+    rig.script_checks(ID2, &[Check::Answer("patched"), Check::Answer("failed")]);
+    rig.run(|rig| {
+        let alias = alias_of(PROJECT);
+        let say = rig.say();
+        let clock = FakeClock::new();
+        rig.succeeded(
+            rig.do_provision_clocked(&say, PROJECT, &clock),
+            "A resync's warning MUST NOT fail a provisioning run",
+        );
+        let lines = rig.own_log_lines(PROJECT);
+        let names: Vec<String> = lines.iter().map(LogLine::name).collect();
+        rig.same_list(
+            "The run's own lines, the resync's warning between bootstrap and resync done",
+            &names,
+            &svec(&[
+                "run begun",
+                "deploy done",
+                "start done",
+                "sync done",
+                "bootstrap done",
+                "resync warning",
+                "resync done",
+                "record done",
+                "place done",
+                "run done",
+            ]),
+        );
+        let reason = lines
+            .iter()
+            .find(|l| l.name() == "resync warning")
+            .and_then(|l| l.reason.clone())
+            .unwrap_or_default();
+        rig.same_list(
+            "The warning's reason, the message without its `agentspace: ` prefix",
+            &[reason],
+            &[failed_warning_text(ID2, &alias)
+                .strip_prefix("agentspace: ")
+                .unwrap_or_default()
+                .to_string()],
+        );
+        rig.check(
+            say.warnings().is_empty(),
+            "The resync MUST stay quiet: the warning goes to the log alone, and step 6's wait found the host patched",
+        );
+    });
+}
+
+/// D138 S1, ruled a third time for #0350 (pin P9): when the resync's install left a warning on the
+/// host and its own patch wait then ended on `failed`, the read-back's line comes first, then the
+/// wait's, both before `resync done`. (plants rb-none, rb-in-step6)
+#[test]
+fn the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning() {
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        rig.serve_download("install.sh: warning: the swap file is not as pinned: no room left\\n");
+    });
+    // Step 6's wait finds the host patched, the resync's finds it failed.
+    rig.script_checks(ID2, &[Check::Answer("patched"), Check::Answer("failed")]);
+    rig.run(|rig| {
+        let alias = alias_of(PROJECT);
+        let say = rig.say();
+        let clock = FakeClock::new();
+        rig.succeeded(rig.do_provision_clocked(&say, PROJECT, &clock), "provision");
+        let lines = rig.own_log_lines(PROJECT);
+        let resync: Vec<String> = lines
+            .iter()
+            .filter(|l| l.step == "resync")
+            .map(|l| format!("{} {}", l.name(), l.reason.clone().unwrap_or_default()))
+            .collect();
+        let patch = failed_warning_text(ID2, &alias);
+        rig.same_list(
+            "The resync's lines: the read-back's warning, the patch wait's, then resync done",
+            &resync,
+            &[
+                "resync warning the swap file is not as pinned: no room left".to_string(),
+                format!(
+                    "resync warning {}",
+                    patch.strip_prefix("agentspace: ").unwrap_or_default()
+                ),
+                "resync done ".to_string(),
+            ],
+        );
+    });
 }
 
 #[test]

@@ -1424,6 +1424,31 @@ fn an_alias_that_is_not_agentspaces_and_a_persons_file_are_left_with_left_lines(
     assert_eq!(w.record(), None);
 }
 
+/// A copy of the host's install warnings that a killed provisioning run or a failed removal left
+/// (D138 S1, ruled a third time for #0350) is agentspace's file, not a person's: `retire` removes
+/// it and then the folder, and prints no line that the folder holds files not agentspace's.
+#[test]
+fn a_leftover_install_warnings_copy_is_removed_and_its_folder_with_it() {
+    let w = World::new("retire-install-warnings", LINUX_ARM64);
+    w.make_laptop_files();
+    let copy = w.folder().join("install-warnings");
+    fs::write(&copy, b"install.sh: warning: left by a killed run\n").unwrap();
+    let aws = HookAws::new(vec![gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            "Stack 'agentspace-host-demo' does not exist; removing the host's record and laptop files.".to_string(),
+            "Retired 'demo': its stack 'agentspace-host-demo', its record and its laptop files are gone.".to_string(),
+        ]
+    );
+    assert!(!copy.exists(), "The leftover copy is removed");
+    assert!(!w.folder().exists(), "The folder is removed whole");
+    assert_eq!(w.left(), Vec::<PathBuf>::new());
+    assert_eq!(w.record(), None);
+}
+
 #[test]
 fn a_folder_at_the_alias_is_left_and_never_followed() {
     let w = World::new("retire-left-folder", LINUX_ARM64);
