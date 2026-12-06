@@ -7002,6 +7002,14 @@ load-bearing.
   - **Each has its own watcher reader** (`agentspace-v1.3-t01`, `-t01b`, `-t02`, `-t02b`) **and
     its own watchdog.** A turn's milestone and cap are unchanged. Each plan lease is still asked
     from the turn's plan; two dev leads add one agent to T02's peak, which stays `m`.
+- **L11, three dev leads for T03, one a story** (architect, 2026-12-06, at T03's start on Terry's
+  "Yes start"; it amends L10 for T03). T03's stories are 2, 2.75 and 1.5 hours, 6.25 in all, against
+  its 5-hour cap, and the worktree guard runs a dev lead's subagents one at a time. Each story
+  touches its own crate and lane (the lease-cli lane and `agentspace-driver-ec2`, the operator crate,
+  the keeper crate), so no two share a file. `Agentspace Inception v1.3 T03 dev lead (EC2)` takes S02
+  (#0376), the longest; `... T03 dev lead 2 (EC2)` takes S01 (#0375); `... T03 dev lead 3 (EC2)`
+  takes S03 (#0377). Readers `agentspace-v1.3-t03`, `-t03b`, `-t03c`, each with its own watchdog. The
+  plan lease stays one `m` lease for the turn: three dev leads and a peak of four subagents fit `m`.
 
 ## Keys
 
