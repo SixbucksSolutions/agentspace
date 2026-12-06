@@ -52,6 +52,10 @@ fn isolated(program: impl AsRef<std::ffi::OsStr>, scratch: &Scratch, folder: &Pa
         .env("XDG_CONFIG_HOME", scratch.home().join("config"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CEILING_DIRECTORIES", &scratch.0)
+        // A global file or command-line configuration named in the environment wins over HOME.
+        .env_remove("GIT_CONFIG_GLOBAL")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("GIT_CONFIG_COUNT")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE");

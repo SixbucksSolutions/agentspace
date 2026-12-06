@@ -52,6 +52,18 @@
 //!   does.
 //! - **An explicit id** is the `id` or `name` attribute of an `<a>` tag outside code, quoted with
 //!   `"` or `'` or unquoted.
+//!
+//! Known gaps from GitHub's rendering, found in #0373's review and not tested here: no tracked file
+//! has one, and every tracked heading's slug matched a CommonMark rendering of it at the review.
+//!
+//! - **An unpaired underscore beside punctuation or at a word's end** (`A_*_B`, `foo_bar_`) is
+//!   dropped, where GitHub keeps it.
+//! - **A `<`, then a letter, `/` or `!`, up to the next `>`** drops as a tag even when CommonMark
+//!   keeps it as text (`<os/arch>` outside a code span). Only the entities above are decoded.
+//! - **A combining mark** (U+0308) drops, where GitHub keeps it.
+//! - **A heading inside a block quote or a list item** (`> ## x`, `- ## x`) is not read.
+//! - **A code span is paired within a run of lines with no blank line**, so a backtick in one list
+//!   item or table row MAY pair with one in the next, where CommonMark pairs only within one block.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
