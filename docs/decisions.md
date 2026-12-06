@@ -6520,6 +6520,23 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     each line that starts `install.sh: warning: ` also gives `resync warning reason=<the rest of
     the line>`, masked as every `reason=` is. No other line is logged, the exit code and the
     passing through are unchanged, and `sync`'s own warnings stay logged as first built.
+    **Ruled a third time for #0350 (architect, 2026-12-05, replacing the line-by-line reading
+    above and ruling 4's drain):** the Windows check of PR #232 found that the operator built with
+    a watched ssh (a piped stderr read on a thread of its own) took about 4.5 s longer at every
+    child start, aws and ssh alike, on Terry's laptop, while the watched ssh itself was never
+    called on those paths; the cost followed the code's presence in the binary, not its running
+    (PR #232's comments, steps (a) to (h)). So the operator MUST NOT read a child's stderr through
+    a pipe for S1. Instead: `install.sh` writes each `install.sh: warning: ` line to its stderr as
+    before and also appends it to a warnings file on the host, which it empties as its first
+    action, and whose write failure never changes its exit status; after the resync's install
+    exits 0, the operator copies that file back with one plain `scp` and logs each such line as
+    `<time> resync warning reason=<the rest of the line>`, masked as every `reason=` is, before
+    `resync done`. A failed copy or read logs one `resync warning` saying the warnings could not be
+    read back, and the resync still ends `done`. A failed install makes no copy. A platform with no
+    warnings file (`windows/amd64`) makes no copy. The install's stderr passes through unchanged,
+    inherited as for every other ssh. `agentspace-run` and `agentspace-operator-api` gain no
+    watched ssh. An install of this change MUST rebuild and install every program that embeds
+    `box/` (AGENTS.md, the #0341 rule).
   - **B1 (#0343):** each of `agentspace-platforms` and `agentspace-windows` embeds exactly the
     files a list in its crate names. Any other file under its folder is not embedded and gives one
     `cargo:warning` naming it; a listed file that is missing fails the build.
