@@ -124,6 +124,9 @@
 #     (no BOM, one LF) are not. I27 shows only what a dropped warning line causes, no act.
 #   - Every reason of keeper.md's table that a case does not bring about: leases, an unfound seam program, a missing SystemRoot,
 #     a program that cannot be started, and a panic.
+#   - "A check", step 10, a `down -Host` of the plain act that fails, and the downs that still follow it (the architect, 2026-12-05, for #0353,
+#     ruling 2b): idle-operator-stub.cmd answers every down with the one exit in down.exit, so no case can fail one host's down alone
+#     without new stand-in machinery. They are the keeper crate's own tests.
 #
 # THE PLANT TABLE. Each plant is one edit to the keeper's source, made in a copy of the tree (a `git archive` of the head, under
 # target\<role>\planted-*), never in a worktree. Each plant's edit text MUST be found once in the file it names, and its verdict is read
@@ -210,7 +213,8 @@
 #   ki33-claude-followed  read_laptop: `if is_link(&claude).map_err(listed)? {` becomes `if false {`. A <home>\.claude that is itself a link
 #                         fails the check (L1 of D138). Results: I32 (the failed lines; no release, no down; no stand-in started).
 #
-# The plants of the resident cases (E1.2-T03-S04, #0353; D138 R4 to R6), pinned against the crate at 43432a4. Each one is the fault, in the rule it
+# The plants of the resident cases (E1.2-T03-S04, #0353; D138 R4 to R6), pinned against the crate at 43432a4 and re-pinned against the plain act of
+# ruling 2b (the architect, 2026-12-05, for #0353: a failed `down -Host` does not stop the others), which changed ki48. Each one is the fault, in the rule it
 # breaks; where an edit spans lines, the lines are joined with ` / ` below, each with the file's own indentation, and docs/conformance.md ("The edits
 # of ki34 to ki50, exactly") gives every edit line by line. Each old text is found once in the file it names. All are in idle.rs but ki42 to ki44.
 #   ki34-resident-released  act_plain: `let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();` becomes `let plain: Vec<&Live> =
@@ -247,8 +251,9 @@
 #   ki47-resident-n-past-cap  check, step 8: `Act::Whole => 0,` becomes `Act::Whole => residents,`; and act_whole: `let _ =
 #                         self.log(&acted_text(last, released, all.len(), 0, 0));` becomes the same with a `let kept = live.iter().filter(|l|
 #                         l.resident).count();` before it and `kept` for the last 0. Past the cap the lines count the resident leases. Results: I37.
-#   ki48-down-hosts-first act_plain: the `for host in hosts` loop of `down -Host` moves above `let Some(released) = self.release(&plain) else {` /
-#                         `return false;` / `};`. Releases come after the downs. Results: I33 (every release before the first down).
+#   ki48-down-hosts-first act_plain: `let Some(released) = self.release(&plain) else {` / `return false;` / `};` moves below the `for host in
+#                         hosts` loop of `down -Host`, to just above `if let Some(why) = first_failure {`. Releases come after the downs.
+#                         Results: I33 (every release before the first down).
 #   ki49-cap-acts-unwarned  check, step 9: after `state.warning = Some(Warning {` ... `act,` / `});` the statement `if residents > 0 && act ==
 #                         Act::Whole { let _ = self.act_whole(&live, last); }` is added. Past the cap the act is made in the warning's check.
 #                         Results: I37 (the first release at least W after the warning).

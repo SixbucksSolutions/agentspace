@@ -158,6 +158,8 @@ struct Script {
     /// The releases' answers in order; exit 0 when the list runs out.
     releases: RefCell<Vec<Answer>>,
     down: RefCell<Answer>,
+    /// The downs' answers in order, ahead of `down`, which answers once the list runs out.
+    downs: RefCell<Vec<Answer>>,
     /// `status -All` panics.
     panics: Cell<bool>,
     /// How long each run takes on the fake clock, in milliseconds; none by default.
@@ -173,6 +175,7 @@ impl Script {
             ssh: RefCell::new(stdout(0, "read-ok\n")),
             releases: RefCell::new(Vec::new()),
             down: RefCell::new(exit(0)),
+            downs: RefCell::new(Vec::new()),
             panics: Cell::new(false),
             run_ms: Cell::new(0),
             calls: RefCell::new(Vec::new()),
@@ -224,7 +227,14 @@ impl IdleRunner for World {
                 let mut r = s.releases.borrow_mut();
                 if r.is_empty() { exit(0) } else { r.remove(0) }
             }
-            "down" => s.down.borrow().clone(),
+            "down" => {
+                let mut d = s.downs.borrow_mut();
+                if d.is_empty() {
+                    s.down.borrow().clone()
+                } else {
+                    d.remove(0)
+                }
+            }
             _ => exit(99),
         }
     }
@@ -2530,8 +2540,8 @@ fn with_every_running_host_holding_a_resident_lease_no_down_runs() {
     );
 }
 
-/// R4: a `down -Host` that fails fails the check at step down, with no acted line and no further
-/// down; the releases made stand.
+/// R4: a `down -Host` that fails fails the check at step down, with no acted line; every host
+/// chosen is still downed (ruling 2b), and the releases made stand.
 #[test]
 fn a_failed_down_host_fails_step_down() {
     let p = resident_place();
@@ -2546,8 +2556,73 @@ fn a_failed_down_host_fails_step_down() {
         ),
         (
             vec!["idle failed step=down reason=down -Host exited 1.".to_string()],
-            1,
+            2,
             2
+        )
+    );
+}
+
+/// Ruling 2b (the architect, 2026-12-05, for #0353): two hosts are chosen and the first's down
+/// fails; the second is still downed, in `status -All`'s order, and the check fails at step down
+/// with the first's exit, with no acted line.
+#[test]
+fn a_failed_down_host_does_not_stop_the_next() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
+    warn_then_act_r(&p, &w);
+    let hosts: Vec<String> = downs(&w).iter().map(|a| a[2].clone()).collect();
+    assert_eq!(
+        (p.lines()[1..].to_vec(), hosts, released_ids(&w).len()),
+        (
+            vec!["idle failed step=down reason=down -Host exited 1.".to_string()],
+            vec!["demo".to_string(), "spare".to_string()],
+            2
+        )
+    );
+}
+
+/// Ruling 2b: with two downs failing, the line names the first failure, never a later one, and a
+/// down past its bound does not stop the next either.
+#[test]
+fn the_failed_line_names_the_first_failed_down_host() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![Err(IdleRunError::PastBound), exit(5)];
+    warn_then_act_r(&p, &w);
+    assert_eq!(
+        (p.lines()[1..].to_vec(), downs(&w).len()),
+        (
+            vec![
+                "idle failed step=down reason=down -Host did not end within 120 seconds."
+                    .to_string()
+            ],
+            2
+        )
+    );
+}
+
+/// Ruling 2b: a failed plain act leaves the warning, so the next check due acts again, downing
+/// every host chosen once more, and writes the acted line once every down exits 0.
+#[test]
+fn a_failed_down_host_is_tried_again_at_the_next_check() {
+    let p = resident_place();
+    let w = four_hosts();
+    *w.script.downs.borrow_mut() = vec![exit(1), exit(0)];
+    let mut state = IdleState::default();
+    check_r(&p, &w, &mut state);
+    w.clock.advance(15 * MINUTE);
+    check_r(&p, &w, &mut state);
+    w.clock.advance(5 * MINUTE);
+    check_r(&p, &w, &mut state);
+    assert_eq!(
+        (p.lines().last().cloned(), downs(&w).len()),
+        (
+            Some(
+                "idle acted last=2026-12-01T09:30:00Z released=2 of=2 down=0 resident=1"
+                    .to_string()
+            ),
+            4
         )
     );
 }

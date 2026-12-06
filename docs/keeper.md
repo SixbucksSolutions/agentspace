@@ -2221,9 +2221,14 @@ C = max(L + R, the latest start + cap_hours of the running turns)
   lease alone and leaves the resident one. With `R` equal to `T`, `C` is `D`, and the whole act is
   due there: nothing is kept.
 - **Where these rules come from:** D138's R4 and R5 give the two acts and the cap. The table's
-  choice of act, the window of `R`, the gate of [A check](#a-check)'s step 5, and the warning that
-  lapses when the act due changes (step 9) are #0353's implementer's reading of them, put to the
-  architect in its pin note, and stand as written until the architect rules otherwise.
+  choice of act, the window of `R` and the gate of [A check](#a-check)'s step 5 are #0353's
+  implementer's reading of them, put to the architect in its pin note, and stand as written until
+  the architect rules otherwise. **The warning that lapses when the act due changes (step 9) is the
+  architect's ruling** (the architect, 2026-12-05, for #0353, Point 1, approved).
+- **The plain act's hosts are stopped in `status -All`'s order, which is the registry's file
+  order** ([operator.md, Every host at once: `-All`](operator.md#every-host-at-once--all), pin P46;
+  the operator's tests `tests/all_hosts.rs` and `tests/platform_status_all.rs` show it), so it is
+  D138 R4's "registry's order". No sorting rule exists, and the keeper MUST NOT sort them.
 
 ### When it runs
 
@@ -2258,6 +2263,9 @@ check's one-pass run beside the keeper never reads a transcript or starts a prog
 **One check, in this order** (D130, pin P6). **Each step that fails writes one `idle failed`
 line and ends the check with nothing done**: no further step, no program started after it, no
 lease released and no host stopped by it ([Its log](#its-log) gives each step's reason). **The
+one exception is the plain act's `down -Host` calls** (step 10): one that fails does not stop the
+others, and the line is written once they have all run (the architect, 2026-12-05, for #0353,
+ruling 2b). **The
 check's time, `now`, is the current UTC second when step 1 begins**, and every step compares
 against it, as a pass uses its pass time.
 
@@ -2317,11 +2325,13 @@ against it, as a pass uses its pass time.
      v1.0-T03).
    - When `D` has already passed (no input and no running turn), it is the same `D` at every check,
      and one warning serves it.
-   - **A warning written for one act lapses when the other act is due** (D138 R5), whatever `D`
-     does, and is forgotten, so an act never comes on a warning that announced another: a warning
-     of the plain act, with its `resident=<n>`, never leads to the whole act, and the reverse. A new
-     warning is then due as for a lapsed one. A change in the count of live resident leases alone,
-     the act due unchanged, does not lapse it; the `acted` line gives the count the act left.
+   - **A warning records the act it announces, the plain act or the whole act, and it MUST lapse
+     when the act due changes** (the architect, 2026-12-05, for #0353; D138 R5), whatever `D`
+     does, and is forgotten. **An act MUST run only after a warning for that same act, written at
+     least `W` ahead of it**, so a changed act gets a fresh warning and its own `W`: a warning of
+     the plain act, with its `resident=<n>`, never leads to the whole act, and the reverse. The new
+     warning is due as for a lapsed one. A change in the count of live resident leases alone, the
+     act due unchanged, does not lapse it; the `acted` line gives the count the act left.
 10. **Act only when a warning stands and `now` is at or after the later of `D` and the warning's
     `acts=`** (R5 of v1.0-T03): never sooner than the time Terry was told, a `D` that moved earlier
     included. Since `acts=` is at least `W` after the warning's line, the act comes no sooner than
@@ -2344,9 +2354,16 @@ against it, as a pass uses its pass time.
        `Platform` line gives, or `linux/arm64` when it has none
        ([A running host's input](#a-running-hosts-input)). A host that a live resident lease is on
        is left running, a plain lease of its own on it included, and so is a host that is not
-       running. The first `down -Host` that cannot be started, passes its bound or exits other than
-       0 fails the check with `step=down`, with no further `down -Host` that check; the releases and
-       stops already made stand. With no such host, no `down` runs.
+       running. `status -All`'s order is the registry's file order, which is D138 R4's
+       "registry's order" ([The threshold](#the-threshold)). **A `down -Host` that cannot be
+       started, passes its bound or exits other than 0 MUST NOT stop the others** (the architect,
+       2026-12-05, for #0353, ruling 2b): every host chosen is given its `down -Host`, in order,
+       each under its own bound. **Then, when any of them failed, the check fails with
+       `step=down`, its reason the first failure's** (`down -Host exited <n>.`, `down -Host did not
+       end within 120 seconds.` or the other reasons of [Its log](#its-log)), and no `acted` line is
+       written; the releases and the stops already made stand, and the warning stands, so the next
+       check due acts again. With no such host, no `down` runs. The whole act's `down -All` is one
+       call, and nothing follows it to be stopped.
     3. **Then one `idle acted` line.**
 
     **Releases come before `down -All`** (pin P6): a release ends the clients of the lease's alias
@@ -2486,7 +2503,11 @@ apart, and a line that still cannot be written is dropped. It is created with it
 - **`down=<exit>`** is the exit code of `down -All`, in decimal, or for the plain act that of its
   `down -Host` calls. A non-zero exit fails the check at `step=down` and writes no `acted` line, so
   an `acted` line carries `down=0` (R4 of v1.0-T03: the pin writes the field and gives no line for
-  both), a plain act that ran no `down -Host` included.
+  both), a plain act that ran no `down -Host` included. **For the plain act, the `step=down` line
+  is written once, after every `down -Host` has run, and its reason is the first failure's**,
+  never a later one's (the architect, 2026-12-05, for #0353, ruling 2b): with the first host's
+  down exiting 1 and the second's 0, it is
+  `<time> idle failed step=down reason=down -Host exited 1.`
 - **`resident=<n>`, always last on a warning and an acted line,** is the number of live resident
   leases the act leaves (D138 R6): on a warning, those step 3 found, for the plain act it warns of,
   and 0 for the whole act; on an acted line, those the act left, and 0 for the whole act, past the
@@ -2656,7 +2677,9 @@ carries `"resident": true` on a resident lease and no such member on a plain one
 own tests show, and no case does** (#0353): the cap reached after a plain act left a resident lease
 (the second warning and the whole act in one keeper's run), the transcripts' window of `R`, a
 warning that lapses when the act due changes, a running turn that holds `C` off, the gate counted
-from `R` with resident leases alone, and a `down -Host` that fails.
+from `R` with resident leases alone, and a `down -Host` that fails, with the downs that still
+follow it (ruling 2b): `idle-operator-stub.cmd` answers every `down` with one exit, so no case can
+fail one host's down alone without new stand-in machinery.
 
 **Carded for later** (R2): I4, one warning across several checks of one deadline, and I9, a host
 whose read gives no `read-ok` line. Their rules above bind all the same.

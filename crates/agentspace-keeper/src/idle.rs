@@ -1500,20 +1500,25 @@ impl Check<'_> {
         Some(released)
     }
 
-    /// One `down` with `args`, named `what` in its reason. Says whether it exited 0; otherwise its
-    /// `step=down` line is written.
-    fn down(&self, args: &[&str], what: &str) -> bool {
-        // A down that fails fails the check at step down, with no acted line (keeper.md, Its log:
-        // an acted line carries down=0); the releases already made stand.
-        let reason = match self.setup.program(&self.setup.operator) {
+    /// One `down` with `args`, named `what` in its reason: `None` when it exited 0, else the
+    /// reason its `step=down` line gives. It writes no line.
+    fn down_failure(&self, args: &[&str], what: &str) -> Option<String> {
+        match self.setup.program(&self.setup.operator) {
             Ok(op) => match self.run(&op, args, DOWN_BOUND) {
                 Ok(r) if r.exit == 0 => None,
                 Ok(r) => Some(format!("{what} exited {}.", r.exit)),
                 Err(e) => Some(call_reason(what, DOWN_BOUND, &e)),
             },
             Err(why) => Some(why),
-        };
-        match reason {
+        }
+    }
+
+    /// One `down` with `args`, named `what` in its reason. Says whether it exited 0; otherwise its
+    /// `step=down` line is written.
+    fn down(&self, args: &[&str], what: &str) -> bool {
+        // A down that fails fails the check at step down, with no acted line (keeper.md, Its log:
+        // an acted line carries down=0); the releases already made stand.
+        match self.down_failure(args, what) {
             Some(why) => {
                 self.failed(Step::Down, None, &why);
                 false
@@ -1540,8 +1545,10 @@ impl Check<'_> {
     /// The plain act (D138 R4): every live plain lease released, in the file's order, then
     /// `down -Host <project> -Platform <os/arch> -Quiet` for each running host of `hosts`, in its
     /// order, that no live resident lease is on, then the `acted` line with `resident=` the live
-    /// resident leases it leaves. The first down that fails ends it, as the first failed release
-    /// does. Says whether it wrote the `acted` line's act whole.
+    /// resident leases it leaves. A down that fails does not stop the others: every host chosen is
+    /// downed, and then, when any failed, one `step=down` line names the first failure and no
+    /// `acted` line is written (the architect, 2026-12-05, for #0353, ruling 2b). Says whether it
+    /// wrote the `acted` line's act whole.
     fn act_plain(&self, live: &[Live], hosts: &[ReportedHost], last: Option<i64>) -> bool {
         let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();
         let kept: Vec<&str> = live
@@ -1552,6 +1559,7 @@ impl Check<'_> {
         let Some(released) = self.release(&plain) else {
             return false;
         };
+        let mut first_failure: Option<String> = None;
         for host in hosts
             .iter()
             .filter(|h| h.running && !kept.contains(&h.name.as_str()))
@@ -1565,9 +1573,13 @@ impl Check<'_> {
                 platform.as_str(),
                 "-Quiet",
             ];
-            if !self.down(&args, "down -Host") {
-                return false;
+            if let Some(why) = self.down_failure(&args, "down -Host") {
+                first_failure.get_or_insert(why);
             }
+        }
+        if let Some(why) = first_failure {
+            self.failed(Step::Down, None, &why);
+            return false;
         }
         let _ = self.log(&acted_text(
             last,
