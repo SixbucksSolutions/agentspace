@@ -172,6 +172,13 @@ installs, the reporter, the board watcher, starting a laptop session) is `Agents
 [docs/handoff-v1.0-architect.md](docs/handoff-v1.0-architect.md) and
 [docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md).
 
+**Who starts a session, by where it runs** (Terry, typed to the architect, 4:57pm Eastern,
+2026-12-06: "you start all EC2, keeper starts all windiws"). The architect MUST start every session
+that runs on an EC2 host, dev leads included; the keeper MUST start every session that runs on the
+laptop, Windows runners included. Found the same day: neither could start an EC2 session while
+Terry worked over Remote Control, and the architect's start succeeded once he typed to it from the
+desktop app. A start the app refuses goes to Terry, never around the refusal.
+
 **Terry, 2026-11-16 (decision D16):**
 - **The architect** owns the design. It reviews each pull request independently, squash merges
   it, and deletes the branch.
