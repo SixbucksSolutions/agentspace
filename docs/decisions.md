@@ -6575,6 +6575,8 @@ block and [plans/v1.2.json](plans/v1.2.json). RFC 2119 keywords; the capitals ar
     `resident` member. Then, with no live resident lease left, it runs `down -All -Quiet` as today;
     with one or more, it runs `down -Host <project> -Platform <os/arch> -Quiet` for each running
     host that holds no live resident lease, in the registry's order, and leaves the others running.
+    Its rulings for #0353 (every chosen host downed, a failed down left to the guard, the plain
+    act's warning forgotten once its releases succeed) are under R5, below.
   - **R5:** **the resident cap.** Once Terry's last input is older than `-ResidentSeconds`
     (hidden, 86400 by default, at least `-IdleSeconds`), the act treats every lease as plain: a
     resident lease is released and `down -All -Quiet` runs, after a warning `W` ahead as today.
