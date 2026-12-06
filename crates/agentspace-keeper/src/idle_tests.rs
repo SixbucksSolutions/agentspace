@@ -322,14 +322,16 @@ impl GuardStarter for World {
     }
 }
 
-/// What the real lease CLI leaves behind: the lease `id` in the state file `file` reads
-/// `"state": "released"`, with a `released_at`. The other leases and members stay as they were.
+/// What the real lease CLI leaves behind (lease-api.md, release): the lease `id` in the state file
+/// `file` reads `"state": "released"`, with a `released_at` and no `ssh`, which the state file's
+/// schema refuses on a released lease. The other leases and members stay as they were.
 fn mark_released(file: &Path, id: &str) {
     let mut doc: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
     for lease in doc["leases"].as_array_mut().unwrap() {
         if lease["id"] == id {
             lease["state"] = "released".into();
             lease["released_at"] = NOW.into();
+            lease.as_object_mut().unwrap().remove("ssh");
         }
     }
     std::fs::write(file, doc.to_string()).unwrap();
