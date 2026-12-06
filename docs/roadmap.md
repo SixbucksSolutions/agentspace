@@ -147,7 +147,9 @@ laptop, eight stories (#0346 to #0353), its plan in [plans/v1.2.json](plans/v1.2
 resident-lease design was approved (Q25). **v1.2 is done:** all 11 stories merged (T01 to T04,
 the last #0350 at 12:56am Eastern, 2026-12-06), installed that night with their live checks, and
 approved into Completed by Terry at 12:30pm Eastern the same day; its handoff is
-[handoff-v1.2.md](handoff-v1.2.md). v1.3 is next, laid out only on his word.
+[handoff-v1.2.md](handoff-v1.2.md). **v1.3 was laid out on Terry's word on 2026-12-06** (D141,
+D142): twelve stories (#0366 to #0377) in three turns, T01 on the laptop beside T02 on EC2, then T03
+on EC2, its plan in [plans/v1.3.json](plans/v1.3.json). Each turn starts only when he says so.
 
 | Release | Epic | What | Cards |
 |---|---|---|---|

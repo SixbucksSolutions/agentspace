@@ -6736,6 +6736,231 @@ part Linux can build or test, and the rest are Linux-testable, so the turn split
   the keeper's idle code and keeper.md, which #0346's `blocks` on #0353 orders. `v1.2`'s cap is
   unchanged at 16.98 hours, since the two turns share one 3-hour window in place of D139's T03.
 
+## v1.3: conformance and state hygiene
+
+### D141. v1.3's design calls: the rulings its stories cite
+
+**Decided by the architect, 2026-12-06, on Terry's word to lay out v1.3 (#0332)** ("lay out v1.3
+(#0332) on my word, given here: settle the handoff's design calls as numbered decisions from
+D141"). Each ruling was read from the code at af3b2de before it was written (handoff-v1.2.md: a
+ruling that rests on an account of the code is checked against the code first). RFC 2119 keywords;
+the capitals are load-bearing.
+
+- **A1, #0354's operator half is measured first, not rebuilt.** Both operator cases the card names
+  now time a warmed copy: `seam_and_hygiene.rs`'s
+  `an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog` runs through
+  `Rig::signed`, whose copies `rig.rs` passes to `warm` (cbcefea), and `error_mode.rs`'s
+  `bootstrap_with_an_ssh_that_is_not_a_program_fails_at_once` through `Home::signed`, which warms
+  its copy the same way. Both failures predate cbcefea, and the 4.5 s first start it removed MAY
+  explain them, the 6.36 s case wholly and the 10 s case with the load's share. So the story first has the laptop runner run each case 20 of 20 alone and
+  5 of 5 beside two heavy lanes through `scripts\heavy-gate.ps1`, with the loads' CPU sampled for
+  the whole loop (v1.2-T03's finding), and the card's plant (the error mode left default) shown to
+  fail each.
+  - **If every run passes,** the operator half is met by cbcefea, and the run record says so with
+    the counts. No code changes for it.
+  - **If any run fails,** the case is made to tell slow process creation from a dialog, as the card
+    says, and the runs are redone at the new head. The estimate holds one such round.
+- **A2, #0354's box half is the sampler's own wait, not a test's bound.** "The sampler wrote no
+  start line within 5 seconds" is `box/system/agentspace-sample`'s `START_WAIT_S`, which `start`
+  waits before it sends the sampler SIGTERM. A sampler slowed by load meets it, and the product
+  then refuses a sound start.
+  - **`START_WAIT_S` becomes 15 seconds**, and footprint.md states the wait, which it does not
+    today.
+  - **A sampler that writes no start line is still sent SIGTERM**, and `start` still exits 1 with
+    its message, shown by a case with a stand-in sampler that never writes one. A plant that sets
+    the wait to 0.5 s fails the loaded run.
+  - **Done when** the case passes 20 of 20 alone and 5 of 5 beside two compile loads through
+    `scripts/heavy-gate.sh`, with the loads' CPU sampled for the whole loop.
+- **A3, #0360:** as #0359 did for `IDLE_MINUTES`. A `BUSY_CPU_SECONDS` of more than 9 digits is
+  taken as missing, so 6. Cases at 7 and 5 CPU-seconds for a 10-digit and a 20-digit value, and a
+  plant that removes the cap fails them.
+- **A4, #0361 and #0364:** the bounded retry v1.2-T02 gave `driver-ec2`, under `#[cfg(unix)]`, in
+  test code alone, as one helper in `go.rs`'s test module that both tests use. Each test passes
+  20 of 20 beside a load through `scripts/heavy-gate.sh`. **No Windows check:** every change is
+  under `#[cfg(unix)]` in test code, so the host's `cargo check --tests` and clippy of
+  `agentspace-sync` for `x86_64-pc-windows-msvc` stand in (architect.md, Reviewing a pull request).
+- **A5, #0305: state.md stands, and the code changes.** The host registry is shared by every
+  program as the lease state file is, its writer retries under its own lock as the lease state
+  file's does, and state.md's 10 seconds is older than the registry writer's use of the keeper's
+  5-second `write_atomically` (#0294).
+  - **`agentspace-state` gains a public writer that takes its wait**, and `write_atomically` keeps
+    5 seconds for the keeper's JSON files. `agentspace-hosts`' `registry.rs` calls the new writer
+    with 10 seconds.
+  - **A test shows the registry's bound:** the registry's wait is one named constant of 10 seconds
+    that the writer passes, and `agentspace-state`'s stand-in replace shows a passed wait is the
+    one honored, on Linux and Windows alike.
+  - **Windows check:** the `agentspace-state` and `agentspace-hosts` crates' tests.
+- **A6, #0310: a verbatim or long target is read, not refused.**
+  - **A path that starts `\\?\`** is passed to `FindFirstFileW` as given, and the wildcard check
+    applies to the part after the prefix.
+  - **An absolute path of 260 UTF-16 units or more** without the prefix gets `\\?\` before the
+    call, or `\\?\UNC\` in place of a leading `\\` for a share.
+  - **A `*` or `?` after any prefix is still refused**, as today, and any other form is unchanged.
+  - **Cases:** a delete-pending target at a verbatim path and one at a long path are each waited
+    out and then replaced. A plant that restores today's refusal fails both.
+  - **On the laptop:** the change and its cases are Windows-only code with no Linux-testable part
+    (D139 E1).
+- **A7, #0323: one anchors checker, `cargo xtask anchors`.**
+  - **It is a Rust subcommand of the existing `xtask` crate**, so it runs wherever cargo does, the
+    host and the laptop alike, with no PowerShell. D28 binds product code; this is a process tool,
+    put in the one place that already builds on both.
+  - **What it checks:** every tracked `*.md` file (`git ls-files`), and in it every link to a
+    `.md` file or to the same file that carries a `#` fragment. The fragment is checked against the
+    target's headings, by GitHub's rule: lowercase; every character that is not a letter, digit,
+    space, hyphen or underscore dropped; spaces made hyphens; a repeated heading gaining `-1`, `-2`.
+    An explicit `id` (`<a id="...">`) is checked too. A link inside a code span or a fenced block is
+    not a link.
+  - **Its exits:** 0 with no broken link; 1 with one `<file>:<line>: <link>` line per broken link;
+    2 when a file cannot be read.
+  - **Unit tests on planted documents:** a broken fragment found, a good one not, a repeated
+    heading's `-1`, an explicit id, and a link in a fence ignored.
+  - **The three history links** (decisions.md, runs/e0.05-t04-s01.md, runs/e0.10-t05-s01.md) are
+    pointed at the anchor they meant, and their prose is otherwise unchanged. The checker reports 0
+    broken on the head. Its count is the only count: the two uncommitted checkers' disagreement ends
+    with it.
+  - **It gates by review, not by CI**, since the repository has no CI. A dev lead MUST run it before
+    pushing a PR that changes a `.md` file, and the architect MUST run it in that PR's review.
+    architect.md, Reviewing a pull request, gains the step with the merge.
+  - **No Windows check:** it is a process tool, and the laptop runs it as it runs every cargo
+    command.
+- **A8, #0365: the names come from .NET when the variables are empty.**
+  - **Sources:** `scan-identifiers.ps1` takes the computer name from `$env:COMPUTERNAME`, else
+    `[Environment]::MachineName`, and the user name from `$env:USERNAME`, else
+    `[Environment]::UserName`, which hold on Linux and Windows alike.
+  - **A name still empty after both fails the scan, exit 2**, never a pattern that matches every
+    line.
+  - **`scripts/test-scan-identifiers.ps1`** plants a line holding the host name and one holding the
+    user name, each found, and a clean diff, which gives no hit. It runs on the host with
+    PowerShell 7.7.
+  - **Windows check:** that test script alone, on the laptop.
+- **A9, #0318:** as the card says. Plant p17 changes `.any(` to `.all(` at R7.1's check
+  (`crates/agentspace-driver-ec2/src/reasons.rs`, line 101 at af3b2de).
+  - **Tags:** the runner's p17 run finds which lease-cli cases fail, and those carry its tag. If
+    none fails, a case is added that p17 fails (`xs` asked on `linux/arm64`, a size `windows/amd64`
+    does not hold).
+  - **Done:** `plant-verdict.ps1` gives exit 0 for p17, and conformance.md's plant table gains its
+    row.
+  - **Where:** the tags and the row are written on the host and parse-checked there; the lease-cli
+    lane and the plant run go to the laptop runner (D140 P3).
+- **A10, #0321: the signed rig skips as `host_signing` does.**
+  - **The skip:** when `ca` refuses because the test process is elevated, `Rig::signing` prints
+    `skipped: the test process is elevated, so ca refuses to create a CA`, and every case that uses
+    the rig returns at once. Any other failure of `ca` still fails the case.
+  - **What SKIP means:** Rust's test harness has no skip state, so "reported as SKIP" is that line.
+    The runner's PR comment counts the `skipped:` lines beside the passes.
+  - **The case:** the rig's judgment of `ca`'s output is one function, tested on a planted elevated
+    refusal (a skip) and a planted other failure (a failure).
+  - **No elevated run is asked of Terry:** it would need his click on Windows' elevation prompt,
+    and the judgment is shown without one. This replaces the card's "an elevated run of the
+    operator's tests shows".
+- **A11, #0363:** as the card says. The fake lease CLI marks every lease it releases as released,
+  so a later check reads them so. The test's name and words say what the real CLI does: the
+  warning is forgotten and the host left to the guard (D138 R4, 1f79af7). There is no behaviour
+  change.
+  - **Where:** it is written on the host and compile-checked there for `x86_64-pc-windows-msvc`,
+    since the keeper's integration tests build only on Windows (D139 E3).
+  - **Windows check:** the keeper crate's tests.
+- **A12, #0311 then #0309: processes by identity alone, and nothing ended that cannot be tied to
+  a root.**
+  - **#0311 first:** `keeper-common.ps1`'s `Test-Alive` takes a root, a `Process` with its handle
+    taken or `New-OwnRoot`'s PID and creation time, and compares the start time. Given a PID alone,
+    it throws, so every caller (about 30, in 7 files) and `test-keeper.ps1`'s start-time read are
+    converted. A case with a live decoy at a root's PID and another start time reads not alive,
+    shown failing on today's helper.
+  - **#0309 then reads the snapshot's three properties alone:** `ProcessId`, `ParentProcessId` and
+    `CreationDate`, asked for by name (`-Property`), and no other.
+  - **A process whose parent PID is a case root's, created after that root, is the case's own,**
+    even once the root is gone, and is ended by its PID and creation time through `New-OwnRoot`.
+  - **A process created inside the case's window whose parent is gone and was never a root is
+    reported as possibly left behind, and MUST NOT be ended:** it can be anything of Terry's
+    started in that window.
+  - **Every failure mode is designed before the code** (architect.md, Breaking an epic, step 8).
+    The implementer's pin note says how each of the card's three plants is made and found (a
+    launcher started through WMI that hangs, a holder neither recorded nor in a result file, an
+    orphan of a dead root), what a snapshot that cannot be read does (the check fails, never reads
+    as clean), and how a case shows no other property is read. The architect rules on the note
+    before the code.
+  - **#0311 `blocks` #0309**, since #0309 uses #0311's root.
+- **A13, #0312: the cause first, then a guard either way.**
+  - **The search:** T01's dev lead searches the laptop's session transcripts for `$H` around
+    10:58pm Eastern, 2026-11-28, during v1.0-T00-S01, and reports the command's shape alone,
+    masked.
+  - **The guard:** `conformance/lease-cli/harness.ps1`'s `New-ConformanceHome` and
+    `Assert-ConformancePath` refuse a home path that holds `$` or `%`, an unexpanded variable in
+    either shell, with a case for each.
+  - **The tasking rule:** a home path is built in one shell, never by mixing bash and PowerShell
+    quoting. It goes into every v1.3 brief.
+  - **Not found:** the guard and the rule still land, and the card's record says the run was not
+    found.
+- **A14, estimates and caps from v1.2's measured times, not 3 hours by default.**
+  - **A Windows check counts in its story's estimate:** a narrow one (one crate's tests, or one
+    script's) takes 30 to 70 minutes on the laptop, and a whole workspace about 1.5 hours.
+  - **A story with no Linux-testable part counts at least one Windows round of the same length.**
+  - **v1.3 has no workspace-wide Windows run.**
+
+### D142. v1.3's layout: T01 on the laptop beside T02 on EC2, then T03 on EC2
+
+**Decided, Terry, 2026-12-06:** "lay out v1.3 (#0332) on my word", then, by 12:42pm Eastern, his
+choice of the architect's recommendation, "T01 and T02 together, then T03" (Q27), over all three at
+once or one after another. The stories, staffing and caps are the architect's. The plan is #0332's
+plan block and [plans/v1.3.json](plans/v1.3.json). RFC 2119 keywords; the capitals are
+load-bearing.
+
+**The rules:**
+- **L1, three turns by where they run** (D139 E1, D140):
+  - **T01, on the laptop:** the stories with no Linux-testable part: the keeper conformance cards,
+    the conformance harness's home guard with its transcript search, and #0310's Windows path code.
+  - **T02, on agentspace's EC2 host:** the stories that need no Windows check or a narrow one.
+  - **T03, on EC2:** the three stories whose Windows checks are heavy (the lease-cli lane with a
+    plant, the operator crate with 25 timed runs, the keeper crate), so their laptop runs do not
+    queue behind T02's.
+- **L2, T01 and T02 run at once, and T03 starts once every T02 PR is merged** (Q27). AGENTS.md's
+  gate, that a turn starts only when every PR of the turn before is merged, is set aside for T01
+  and T02 on Terry's word, as D140 P4 did. T03 does not wait on T01. A turn's number names the
+  turn, not an order: T02's stories meet their entry requirements at the release's start.
+- **L3, the stories:**
+
+  | Story | Card | What | Where | Windows check | Estimate |
+  |---|---|---|---|---|---|
+  | E1.3-T01-S01 | #0311 | `Test-Alive` by root (A12) | Laptop | Its own: the keeper lane | 2.5 h |
+  | E1.3-T01-S02 | #0309 | Leftovers from the snapshot's three properties (A12); after S01 | Laptop | Its own: the keeper lane | 2.5 h |
+  | E1.3-T01-S03 | #0310 | A verbatim or long target read (A6) | Laptop | Its own: `agentspace-state` | 2 h |
+  | E1.3-T01-S04 | #0312 | The run found, and a home path with `$` or `%` refused (A13) | Laptop | Its own: the lease-cli lane's harness cases | 1.5 h |
+  | E1.3-T02-S01 | #0305 | The registry's replace waits 10 s (A5) | EC2 | `agentspace-state`, `agentspace-hosts` | 1.5 h |
+  | E1.3-T02-S02 | #0361, #0364 | `go.rs`'s ETXTBSY (A4) | EC2 | None (A4) | 1 h |
+  | E1.3-T02-S03 | #0360, #0354 (box) | The idle check's CPU cap (A3) and the sampler's start wait (A2) | EC2 | `agentspace-platforms`' tests, for the embedded files | 1.5 h |
+  | E1.3-T02-S04 | #0323 | `cargo xtask anchors` and the three links (A7) | EC2 | None (A7) | 2 h |
+  | E1.3-T02-S05 | #0365 | The scan's names on Linux (A8) | EC2 | `scripts/test-scan-identifiers.ps1` | 1.5 h |
+  | E1.3-T03-S01 | #0318 | Plant p17 (A9) | EC2 | The lease-cli lane and the p17 run | 2 h |
+  | E1.3-T03-S02 | #0321, #0354 (operator) | The signed rig's skip (A10) and the operator's bounds measured (A1) | EC2 | The operator crate, the two cases' 20 and 5 runs, the plant | 2.75 h |
+  | E1.3-T03-S03 | #0363 | The keeper test's fake releases (A11) | EC2 | The keeper crate | 1.5 h |
+
+- **L4, the caps (A14):**
+  - **T01: 6 hours.** S01 then S02 is 5 hours in series, and S03 and S04 run beside them.
+  - **T02: 4 hours.** Its five stories run side by side, and the longest, S04, is 2 hours with no
+    Windows check. The margin is for the laptop's queue, which T01 shares.
+  - **T03: 5 hours.** Its three Windows checks queue on the laptop's three gate slots, and S02's
+    25 timed runs are loaded runs that hold two slots while they run.
+  - **v1.3's cap is 11 hours:** T01 and T02 share one window, and T03 follows T02.
+- **L5, the sizes:** T02's plan peaks at 6 agents with its dev lead, and T03's at 5, so each asks
+  an `m` plan lease. Each lands on agentspace's host beside the architect's `m` resident lease with
+  no resize (D139 E2). T01 asks no lease.
+- **L6, the dev leads:** `Agentspace Inception v1.3 T01 dev lead (laptop)`, started by the keeper
+  (D126), and `Agentspace Inception v1.3 T02 dev lead (EC2)` and `... T03 dev lead (EC2)`, each
+  Opus/high. Each brief names its cards, branches (`v1.3/e1.3-tnn-smm`), staffing, rulings and
+  Windows checks, the heavy-gate rules, the mask, the identity check, A13's one-shell rule and every
+  slip of v1.2's four run records. **Each turn starts only when Terry says so.**
+- **L7, the laptop's load:** T01's runs and T02's Windows checks share `scripts\heavy-gate.ps1`'s
+  three slots, and C: keeps 200 GB free before each (AGENTS.md, The laptop's disk).
+- **L8, the milestones:** `v1.3`, cap 11, is added when Terry's approval puts #0332 In Progress.
+  Each turn's milestone (`v1.3-T01` 6, `v1.3-T02` 4, `v1.3-T03` 5) is added only once its dev lead
+  is confirmed running.
+- **L9, the board:**
+  - **Every story is a child of #0332**, in Ready For Work.
+  - **E1.3-T01-S01 `blocks` E1.3-T01-S02.**
+  - **T03's wait on T02 is the turn gate**, not a card's dependency, so no `blocks` carries it.
+  - **Each story cites its folded cards**, which stay archived in #0332's description (D136).
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -6829,3 +7054,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q24** | **Closed (Terry, 2026-12-02: "all recommendations accepted").** ~~Does Terry accept that the account ID stays visible to any process on a host, through its narrowed role (#0283)? The architect recommends yes: an account ID grants nothing alone, and every other read the role allowed is gone.~~ Yes: it stays visible on a host, and AGENTS.md's rule still keeps it out of the repository. | Closed, D134 |
 | **Q25** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry approve #0330's design, D138's R1 to R9: a lease made resident at `create` (`--resident`, size `xs`, a 24-hour TTL), kept by the idle backstop while his last input is under 24 hours, each idle line counting the resident leases it leaves, and a live check run with a shortened threshold? The architect recommends yes. T02's S03 and S04 wait on it.~~ Approved: D138's R1 to R9 stand. | D138 |
 | **Q26** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry accept T01-S04 (#0343, #0344) on the laptop, though it needs no Windows? An EC2 turn for it would need an `s` plan lease, which resizes agentspace's `xs` host, releasing the architect's resident lease and stopping its session, for a 1-hour story, and would add a third turn in series. The architect recommends the laptop, this once.~~ The laptop, this once. | D138 |
+| **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
