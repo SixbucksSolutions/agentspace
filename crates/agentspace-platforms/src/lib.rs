@@ -122,6 +122,11 @@ const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
 /// `agentspace-sync` `steps.rs`, `LOCALSWIM_STAGING` (pin P9 of v0.12-T03).
 const LOCALSWIM_STAGING: &str = "/tmp/localswim";
 
+/// The file `install.sh` appends each of its `install.sh: warning: ` lines to, emptied as it
+/// begins, which a provisioning run's resync copies back after an install that exited 0 (D138 S1,
+/// "Ruled a third time for #0350"; operator.md, provision, step 7).
+const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings";
+
 /// Sync's row 8: as root, the staged localswim CLI installed at
 /// `/usr/local/lib/localswim/localswim`, then its staged copy removed. Today's `agentspace-sync`
 /// `steps.rs`, `INSTALL_LOCALSWIM`.
@@ -237,6 +242,7 @@ impl HostPlatform for Linux {
             localswim: self.localswim,
             localswim_staging: LOCALSWIM_STAGING.to_string(),
             localswim_install_command: self.remote_command(INSTALL_LOCALSWIM)?,
+            install_warnings_path: Some(INSTALL_WARNINGS.to_string()),
         })
     }
 

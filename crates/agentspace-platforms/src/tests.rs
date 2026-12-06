@@ -145,6 +145,10 @@ fn the_sync_plans_steps_are_todays() {
             plan.localswim_install_command,
             remote(platform, fixtures::INSTALL_LOCALSWIM)
         );
+        assert_eq!(
+            plan.install_warnings_path.as_deref(),
+            Some(fixtures::INSTALL_WARNINGS)
+        );
     }
 }
 

@@ -272,7 +272,9 @@ impl Aws for FakeAws {
 }
 
 /// Records each ssh and scp as one line, `ssh <options> | <remote command>` or `scp <args>`, and
-/// answers the `n`th call (from 1) with `codes[n]`, 0 otherwise.
+/// answers the `n`th call (from 1) with `codes[n]`, 0 otherwise. A download that exits 0
+/// (`<alias>:<path>` then a local path, as a resync's read-back of the host's install warnings
+/// makes; D138 S1) leaves the local file, empty, as a real scp of an empty file would.
 #[derive(Default)]
 struct FakeRemote {
     calls: RefCell<Vec<String>>,
@@ -315,7 +317,16 @@ impl Remote for FakeRemote {
         ))
     }
     fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
-        self.answer(format!("scp {}", args.join(" ")))
+        let code = self.answer(format!("scp {}", args.join(" ")))?;
+        if let [.., from, to] = args
+            && code == 0
+            && from.contains(':')
+            && !Path::new(from).is_absolute()
+            && Path::new(to).is_absolute()
+        {
+            std::fs::write(to, b"").unwrap();
+        }
+        Ok(code)
     }
 }
 

@@ -59,6 +59,13 @@ fn sync_plans_claude_folder_step_and_localswim_staging_are_rows_5_and_7() {
     );
 }
 
+/// D138 S1, "Ruled a third time for #0350": install.ps1 keeps no warnings file, so a resync of a
+/// Windows host copies nothing back.
+#[test]
+fn sync_plan_names_no_install_warnings_file() {
+    assert_eq!(WINDOWS.sync_plan().unwrap().install_warnings_path, None);
+}
+
 #[test]
 fn the_push_carries_its_zone_inside_the_script_and_no_zone_as_empty() {
     assert!(scripts::push(SAMPLE_ZONE).contains(&format!("AddArgument('{SAMPLE_ZONE}')")));

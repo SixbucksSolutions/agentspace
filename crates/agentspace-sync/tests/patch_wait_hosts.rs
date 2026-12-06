@@ -494,6 +494,43 @@ fn a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed() {
     });
 }
 
+/// D138 S1, ruled a third time for #0350 (pin P9): when the resync's install left a warning on the
+/// host and its own patch wait then ended on `failed`, the read-back's line comes first, then the
+/// wait's, both before `resync done`. (plant rb-none)
+#[test]
+fn the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning() {
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        rig.serve_download("install.sh: warning: the swap file is not as pinned: no room left\\n");
+    });
+    // Step 6's wait finds the host patched, the resync's finds it failed.
+    rig.script_checks(ID2, &[Check::Answer("patched"), Check::Answer("failed")]);
+    rig.run(|rig| {
+        let alias = alias_of(PROJECT);
+        let say = rig.say();
+        let clock = FakeClock::new();
+        rig.succeeded(rig.do_provision_clocked(&say, PROJECT, &clock), "provision");
+        let lines = rig.own_log_lines(PROJECT);
+        let resync: Vec<String> = lines
+            .iter()
+            .filter(|l| l.step == "resync")
+            .map(|l| format!("{} {}", l.name(), l.reason.clone().unwrap_or_default()))
+            .collect();
+        let patch = failed_warning_text(ID2, &alias);
+        rig.same_list(
+            "The resync's lines: the read-back's warning, the patch wait's, then resync done",
+            &resync,
+            &[
+                "resync warning the swap file is not as pinned: no room left".to_string(),
+                format!(
+                    "resync warning {}",
+                    patch.strip_prefix("agentspace: ").unwrap_or_default()
+                ),
+                "resync done ".to_string(),
+            ],
+        );
+    });
+}
+
 #[test]
 fn the_new_last_line_of_a_run_is_the_sign_in_pointer_byte_for_byte() {
     // A host that was not `ready` ends its run with exactly this line (pin P20), which sends a

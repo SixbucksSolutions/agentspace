@@ -171,7 +171,9 @@ impl Clock for FakeClock {
     }
 }
 
-/// ssh and scp that record their arguments and exit as scripted.
+/// ssh and scp that record their arguments and exit as scripted. A download that exits 0
+/// (`<alias>:<path>` then a local path, as a resync's read-back of the host's install warnings
+/// makes; D138 S1) leaves the local file, empty, as a real scp of an empty file would.
 pub(crate) struct FakeRemote {
     pub(crate) calls: RefCell<Vec<(Vec<String>, Option<String>)>>,
     pub(crate) exit: i32,
@@ -194,7 +196,15 @@ impl Remote for FakeRemote {
         ));
         Ok(self.exit)
     }
-    fn scp(&self, _args: &[&str]) -> Result<i32, Failure> {
+    fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
+        if let [.., from, to] = args
+            && self.exit == 0
+            && from.contains(':')
+            && !std::path::Path::new(from).is_absolute()
+            && std::path::Path::new(to).is_absolute()
+        {
+            let _ = std::fs::write(to, b"");
+        }
         Ok(self.exit)
     }
 }

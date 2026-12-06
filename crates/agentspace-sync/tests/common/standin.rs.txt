@@ -59,8 +59,11 @@ fn main() {
     let mut probes: Vec<String> = Vec::new();
     let mut readonly: Vec<Vec<String>> = Vec::new();
     let mut overwrites: Vec<Vec<String>> = Vec::new();
+    let mut download = String::new();
     for line in cfg.lines() {
-        if let Some(v) = line.strip_prefix("overwrite=") {
+        if let Some(v) = line.strip_prefix("download=") {
+            download = v.to_string();
+        } else if let Some(v) = line.strip_prefix("overwrite=") {
             overwrites.push(v.split(US).map(|s| s.to_string()).collect());
         } else if let Some(v) = line.strip_prefix("readonly=") {
             readonly.push(v.split(US).map(|s| s.to_string()).collect());
@@ -276,6 +279,16 @@ fn main() {
                 }
                 let _ = fs::write(o, b"FAKE-LOCALSWIM-BINARY\n");
             }
+        }
+    }
+    // A download that exits 0, `<host>:<path>` then a local path (a resync's read-back of the host's
+    // install warnings, D138 S1), writes the local file as a real scp would: the `download=` text
+    // (`\n` is a line feed), empty when there is none.
+    if stem == "scp" && code == 0 && args.len() >= 2 {
+        let from = &args[args.len() - 2];
+        let to = &args[args.len() - 1];
+        if from.contains(':') && !Path::new(from).is_absolute() && Path::new(to).is_absolute() {
+            let _ = fs::write(to, download.replace("\\n", "\n"));
         }
     }
     print!("{out}");

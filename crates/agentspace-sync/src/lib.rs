@@ -596,21 +596,6 @@ fn ssh_to(remote: &dyn Remote, alias: &str, remote_command: &str) -> Result<bool
     Ok(code == 0)
 }
 
-/// [`ssh_to`], with each line of the ssh's stderr given to `watch` as it arrives (D138 S1).
-fn ssh_watching_to(
-    remote: &dyn Remote,
-    alias: &str,
-    remote_command: &str,
-    watch: &dyn Fn(&[u8]),
-) -> Result<bool, Failure> {
-    let code = remote.ssh_watching_stderr(
-        &["-o", steps::CLEAR_FORWARDS, alias],
-        Some(remote_command),
-        &mut |line| watch(line),
-    )?;
-    Ok(code == 0)
-}
-
 /// One scp with forwards cleared and `-q`, then `rest`; `Ok(true)` when it exited 0.
 fn scp(remote: &dyn Remote, rest: &[&str]) -> Result<bool, Failure> {
     let mut args = vec!["-o", steps::CLEAR_FORWARDS, "-q"];

@@ -200,10 +200,15 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
         for c in log.calls("ssh") {
             rig.check(c.args.contains(&alias), "Every ssh of the run MUST name the host's alias");
         }
+        // The resync's read-back of the install warnings copies from the host's alias (D138 S1);
+        // every other scp copies to it.
         for c in log.calls("scp") {
+            let to_host = c.args.last().is_some_and(|a| a.starts_with(&format!("{alias}:")));
+            let from_host = c.args.len() >= 2
+                && c.args[c.args.len() - 2] == format!("{alias}:/var/lib/agentspace/install-warnings");
             rig.check(
-                c.args.last().is_some_and(|a| a.starts_with(&format!("{alias}:"))),
-                "Every scp of the run MUST copy to the host's alias",
+                to_host || from_host,
+                "Every scp of the run MUST copy to the host's alias, but the read-back, which copies from it",
             );
         }
         let aws = log.calls("aws");
@@ -374,7 +379,9 @@ fn a_run_resyncs_after_its_bootstrap_and_before_its_record() {
 /// D132, Q1's ruling: a resync that fails is logged `resync failed` with its reason, and changes
 /// nothing else: no warning, step 8 still records the host `ready`, the run places its leases, and
 /// it exits 0. The resync's install is the run's fifth ssh: sync's two, the bootstrap's, then the
-/// resync's removal of the staging folder and its install. (plant ds12-no-resync)
+/// resync's removal of the staging folder and its install. A failed install copies nothing back
+/// (D138 S1, ruled a third time for #0350): no scp names the install warnings file.
+/// (plants ds12-no-resync, rb-after-failed-install)
 #[test]
 fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
@@ -404,40 +411,74 @@ fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
                 "0",
             ]),
         );
+        rig.check(
+            !rig.log()
+                .calls("scp")
+                .iter()
+                .any(|c| c.args.iter().any(|a| a.contains("install-warnings"))),
+            "A failed install MUST copy nothing back",
+        );
     });
 }
 
-/// The swap step's reason, as `install.sh` gives it after `install.sh: warning: ` on its stderr
-/// (D138 S1, "Ruled again for #0350").
+/// The swap step's reason, as `install.sh` gives it after `install.sh: warning: ` (D138 S1, "Ruled
+/// again for #0350").
 const SWAP_REASON: &str = "the swap file is not as pinned: no room left; the host is usable, and the next sync tries again";
+/// The CloudWatch agent step's reason, likewise.
+const CW_REASON: &str = "the CloudWatch agent was not set up: the download failed; memory is not reported, the host is usable, and the next sync tries again";
+/// The host's install warnings file, which the resync copies back (pin P1 of E1.2-T03-S01).
+const WARNINGS_FILE: &str = "/var/lib/agentspace/install-warnings";
+/// The one line's reason when the read-back failed (pin P7 of E1.2-T03-S01).
+const UNREAD: &str = "The install's warnings could not be read back from the host.";
 
-/// D138 S1, ruled again for #0350: step 6's install and the resync's both print the swap warning on
-/// their stderr between other lines. The resync's alone is logged, once, as `resync warning` with
-/// the text after the prefix as its reason, between `bootstrap done` and `resync done`; step 6's
-/// gives no line, so no `warning` line comes before `sync done`. Every stderr line of both installs
-/// reaches the run's stderr, in order. The installs are the first and second ssh whose remote
-/// command holds `install.sh` (the run's second and fifth ssh). The lines of `place` are left out,
-/// since its outcome is not this case's. (plants resync-watch-unwired, resync-watch-in-step6)
+/// The install warnings file the stand-in `scp` serves for these cases, in the stand-in's form
+/// (`\n` a line feed): the swap warning, a line that is not a warning, then the CloudWatch
+/// agent's warning.
+fn served_warnings() -> String {
+    format!(
+        "install.sh: warning: {SWAP_REASON}\\nReading package lists...\\ninstall.sh: warning: {CW_REASON}\\n"
+    )
+}
+
+/// Each ssh and scp of the run in order: an ssh as its kind ([`ssh_kinds`]'s), and an scp as
+/// `scp-down` when it copies from the host (its next-to-last argument names the host's alias) and
+/// `scp-up` otherwise.
+fn remote_kinds(log: &Log, alias: &str) -> Vec<String> {
+    let kinds = ssh_kinds(log);
+    log.remote_calls()
+        .iter()
+        .filter_map(|c| match c.name.as_str() {
+            "ssh" => kinds
+                .iter()
+                .find(|(n, _)| *n == c.n)
+                .map(|(_, k)| format!("ssh-{k}")),
+            "scp" => {
+                let from = c.args.len().checked_sub(2).and_then(|i| c.args.get(i));
+                Some(
+                    if from.is_some_and(|a| a.starts_with(&format!("{alias}:"))) {
+                        "scp-down".to_string()
+                    } else {
+                        "scp-up".to_string()
+                    },
+                )
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// D138 S1, ruled a third time for #0350: the file the resync's install leaves on the host holds
+/// two warnings and a line that is not one. The resync copies it back and logs the two, in file
+/// order, as `resync warning` lines between `bootstrap done` and `resync done`; step 6's install
+/// copies nothing back, so no `warning` line comes before `sync done`. The lines of `place` are
+/// left out, since its outcome is not this case's. (plants rb-none, rb-all-lines, rb-in-step6,
+/// resync-swap-not-logged)
 #[test]
-fn only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_through() {
-    let warning = format!("install.sh: warning: {SWAP_REASON}");
-    let step6 = [
-        "step6-install-before",
-        warning.as_str(),
-        "step6-install-after",
-    ];
-    let resync = [
-        "resync-install-before",
-        warning.as_str(),
-        "resync-install-after",
-    ];
-    let stderr_of = |lines: &[&str]| format!("{}\\n", lines.join("\\n"));
+fn the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        let out = format!("{INSTALL_OUT}\\n");
-        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&step6[..]));
-        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&resync[..]));
+        rig.serve_download(&served_warnings());
     });
-    let Some(out) = rig.run(|rig| {
+    rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let lines = rig.own_log_lines(PROJECT);
@@ -447,7 +488,7 @@ fn only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_th
             .map(LogLine::name)
             .collect();
         rig.same_list(
-            "The run's own lines but place's: one `resync warning`, between bootstrap and resync done, and none before sync done",
+            "The run's own lines but place's: the two warnings between bootstrap and resync done, and none before sync done",
             &names,
             &svec(&[
                 "run begun",
@@ -455,6 +496,7 @@ fn only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_th
                 "start done",
                 "sync done",
                 "bootstrap done",
+                "resync warning",
                 "resync warning",
                 "resync done",
                 "record done",
@@ -467,9 +509,82 @@ fn only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_th
             .map(|l| l.reason.clone().unwrap_or_default())
             .collect();
         rig.same_list(
-            "The warning's reason: the install's line after `install.sh: warning: `",
+            "The warnings' reasons: each line after `install.sh: warning: `, in file order",
             &reasons,
-            &svec(&[SWAP_REASON]),
+            &svec(&[SWAP_REASON, CW_REASON]),
+        );
+    });
+}
+
+/// D138 S1, ruled a third time for #0350 (pins P5 and P6): the resync's one `scp` comes right after
+/// its install's ssh, before anything else, and is exactly `-o ClearAllForwardings=yes -q
+/// <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings`; step 6's
+/// install is followed by no such copy; the local copy is gone when the run ends; and the run
+/// prints nothing of the warnings, while both installs' stderr lines reach the run's stderr
+/// unchanged and in order, inherited. (plants rb-none, rb-in-step6, rb-copy-kept)
+#[test]
+fn only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed() {
+    let step6 = ["step6-install-before", "step6-install-after"];
+    let resync = ["resync-install-before", "resync-install-after"];
+    let stderr_of = |lines: &[&str]| format!("{}\\n", lines.join("\\n"));
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        let out = format!("{INSTALL_OUT}\\n");
+        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&step6[..]));
+        rig.seq("ssh", "install.sh", 0, &out, &stderr_of(&resync[..]));
+        rig.serve_download(&served_warnings());
+    });
+    let Some(out) = rig.run(|rig| {
+        let alias = alias_of(PROJECT);
+        let say = rig.say();
+        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
+        let log = rig.log();
+        // Step 6's install and the resync's, each with the call right after it: nothing copied
+        // back after the first, the one copy back right after the second, and no other copy back.
+        let kinds = remote_kinds(&log, &alias);
+        let installs: Vec<usize> = kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| *k == "ssh-install")
+            .map(|(i, _)| i)
+            .collect();
+        let after = |i: usize| kinds.get(i + 1).cloned().unwrap_or_default();
+        rig.same_list(
+            "The installs, the call after each, and how many copies back the run made",
+            &[
+                installs.len().to_string(),
+                installs.first().map(|i| after(*i)).unwrap_or_default(),
+                installs.last().map(|i| after(*i)).unwrap_or_default(),
+                kinds.iter().filter(|k| *k == "scp-down").count().to_string(),
+            ],
+            &svec(&["2", "ssh-bootstrap", "scp-down", "1"]),
+        );
+        let copy = agentspace_hosts::host_log_path(&rig.home, PROJECT).with_file_name("install-warnings");
+        let down: Vec<Vec<String>> = log
+            .calls("scp")
+            .iter()
+            .filter(|c| c.args.iter().any(|a| a.contains(WARNINGS_FILE)))
+            .map(|c| c.args.clone())
+            .collect();
+        rig.check(
+            down == [svec(&[
+                "-o",
+                "ClearAllForwardings=yes",
+                "-q",
+                &format!("{alias}:{WARNINGS_FILE}"),
+                &copy.display().to_string(),
+            ])],
+            "The read-back MUST be one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <host folder>\\install-warnings`",
+        );
+        rig.check(!copy.exists(), "The local copy MUST be removed after it is read");
+        rig.check(
+            say.warnings().is_empty(),
+            "The resync's warnings go to the log alone: none is printed",
+        );
+        rig.check(
+            !say.progress_lines()
+                .iter()
+                .any(|l| l.contains(SWAP_REASON) || l.contains(CW_REASON) || l.contains("install-warnings")),
+            "The operator MUST print no line of the read-back",
         );
     }) else {
         return;
@@ -482,11 +597,64 @@ fn only_the_resyncs_install_warning_is_logged_and_both_installs_stderr_passes_th
         .filter(|l| planted.contains(l))
         .map(str::to_string)
         .collect();
-    rig.same_list(
-        "Both installs' stderr lines on the run's stderr, unchanged and in order",
-        &passed,
-        &svec(&planted),
+    assert_eq!(
+        passed,
+        svec(&planted),
+        "Both installs' stderr lines MUST reach the run's stderr, unchanged and in order"
     );
+    assert!(
+        !out.stderr.contains(SWAP_REASON) && !out.stdout.contains(SWAP_REASON),
+        "The read-back's warnings MUST NOT be printed"
+    );
+}
+
+/// D138 S1, ruled a third time for #0350 (pin P7): a read-back whose scp exits 1 logs the one
+/// unread line between `bootstrap done` and `resync done`, prints nothing, and the run goes on and
+/// exits 0, the host recorded `ready`. (plants rb-none, rb-unread-silent)
+#[test]
+fn a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on() {
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        rig.rule("scp", 0, WARNINGS_FILE, 1, "", "");
+    });
+    rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(
+            rig.do_provision(&say, PROJECT),
+            "A failed read-back MUST NOT fail a provisioning run",
+        );
+        let lines = rig.own_log_lines(PROJECT);
+        let names: Vec<String> = lines
+            .iter()
+            .filter(|l| l.step != "place")
+            .map(LogLine::name)
+            .collect();
+        let reasons: Vec<String> = lines
+            .iter()
+            .filter(|l| l.outcome == "warning")
+            .map(|l| l.reason.clone().unwrap_or_default())
+            .collect();
+        rig.same_list(
+            "The run's own lines but place's, the unread line's reason, the record's state and the warnings printed",
+            &[
+                names.join(","),
+                reasons.join("|"),
+                rig.record(PROJECT).state.as_str().to_string(),
+                say.warnings().len().to_string(),
+            ],
+            &svec(&[
+                "run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,run done",
+                UNREAD,
+                "ready",
+                "0",
+            ]),
+        );
+        rig.check(
+            !agentspace_hosts::host_log_path(&rig.home, PROJECT)
+                .with_file_name("install-warnings")
+                .exists(),
+            "No local copy MUST be left",
+        );
+    });
 }
 
 /// A run on a host whose record is `kind` records it `creating` first and ends it `ready`.

@@ -403,6 +403,53 @@ fn a_windows_run_ends_with_the_line_naming_the_windows_sign_in_procedure() {
     closing_line(WINDOWS, SIGN_IN_WINDOWS, &[WINDOWS]);
 }
 
+/// The scp calls of a run that copy from `platform`'s host (their next-to-last argument names its
+/// alias), and the run's own `warning` lines, for a whole provisioning run on `platform`.
+fn read_back_case(platform: &'static str, want_copies: usize) {
+    let rig = prov_rig(platform, Start::NoRecord, Some(&[platform]));
+    rig.run(move |rig| {
+        let say = rig.say();
+        rig.succeeded(rig.do_provision_keyed(&say, &key(platform)), "provision");
+        let from = format!("{}:", alias(platform));
+        let copies = rig
+            .log()
+            .calls("scp")
+            .iter()
+            .filter(|c| {
+                c.args
+                    .len()
+                    .checked_sub(2)
+                    .and_then(|i| c.args.get(i))
+                    .is_some_and(|a| a.starts_with(&from))
+            })
+            .count();
+        let warnings = rig
+            .own_log_names(&host_name(platform))
+            .iter()
+            .filter(|n| n.ends_with(" warning"))
+            .count();
+        rig.same_list(
+            "The run's copies back from its host, and its own warning lines",
+            &[copies.to_string(), warnings.to_string()],
+            &[want_copies.to_string(), "0".to_string()],
+        );
+    });
+}
+
+/// D138 S1, ruled a third time for #0350 (pin P4): `windows/amd64`'s install keeps no warnings
+/// file, so its resync copies nothing back and logs no warning, the unread line included.
+#[test]
+fn a_windows_runs_resync_copies_nothing_back() {
+    read_back_case(WINDOWS, 0);
+}
+
+/// D138 S1, ruled a third time for #0350 (pin P4): `linux/amd64`'s resync copies the host's install
+/// warnings file back once, as `linux/arm64`'s does; an empty file logs no warning. (plant rb-none)
+#[test]
+fn a_linux_amd64_runs_resync_copies_its_warnings_back_once() {
+    read_back_case(AMD64, 1);
+}
+
 #[test]
 fn no_run_prints_the_sign_in_line_for_a_host_that_was_ready_when_it_began() {
     let rig = prov_rig(AMD64, Start::Ready, Some(&[AMD64]));
