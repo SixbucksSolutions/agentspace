@@ -333,7 +333,7 @@ function Test-SpUnsupportedSize {
       @{ Key = 'create --size XXL answers the same, quoting the size normalized (plant p14-msg-no-xs)'; Extra = @('--size', 'XXL'); Codes = @('unsupported_size'); Size = 'xxl' }
       # v0.12 (lease-api.md#size, D98): windows/amd64 is supported, so the platform no backend supports is windows/arm64.
       @{ Key = 'create --size xxl --platform windows/arm64 lists unsupported_platform then unsupported_size, in the contract''s order (plant p14-msg-no-xs)'; Extra = @('--size', 'xxl', '--platform', 'windows/arm64'); Codes = @('unsupported_platform', 'unsupported_size'); Size = 'xxl' }
-      @{ Key = 'create --size xs --platform windows/arm64 lists unsupported_platform alone (D131), since a supported platform takes xs (plant p12-xs-unsupported)'; Extra = @('--size', 'xs', '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'xs' }
+      @{ Key = 'create --size xs --platform windows/arm64 lists unsupported_platform alone (D131), since a supported platform takes xs (plants p12-xs-unsupported, p17-size-all-platforms)'; Extra = @('--size', 'xs', '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'xs' }
       @{ Key = 'create --size l --platform windows/arm64 lists unsupported_platform alone (pin P9), never no_capacity beside it';Extra = @('--size', 'l', '--platform', 'windows/arm64'); Codes = @('unsupported_platform'); Size = 'l' }
     )
     $results = [ordered]@{}
