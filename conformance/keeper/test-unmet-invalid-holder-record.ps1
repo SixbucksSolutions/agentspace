@@ -174,7 +174,7 @@ try {
     $new = @(if ($log.Count -gt $mark) { $log[$mark..($log.Count - 1)] })
     Add-HostCheck ($code -eq 0) 'The next pass, with the file free: It exits 0 (no plant: it exits 0 with or without the record)' "The exit code was $code."
     Add-HostCheck ($new.Count -eq 1 -and (Test-HostLine $new[0] 'stopped' (Get-HostLeaseId 'c1') $alias ([string]$proc.Pid) $pProject)) "The next pass, with the file free: It reads the record again and stops the holder it names, logging stopped ($ivUnreadable)" "New lines: $($new -join ' | ')"
-    Add-HostCheck (Wait-Until { -not (Test-Alive $proc.Pid) } 30) "The next pass, with the file free: The stand-in is stopped ($ivUnreadable)" 'The stand-in is still running.'
+    Add-HostCheck (Wait-Until { -not (Test-Alive $proc.Process) } 30) "The next pass, with the file free: The stand-in is stopped ($ivUnreadable)" 'The stand-in is still running.'
     Add-HostCheck (-not (Test-Path -LiteralPath $path)) 'The next pass, with the file free: The record is removed, with the holder (no plant: a stopped holder''s record is removed with or without an earlier removal)' 'The file is still there.'
   } }
   # V9. A record that is not valid and cannot be removed is left for the next pass, which removes it (R4).

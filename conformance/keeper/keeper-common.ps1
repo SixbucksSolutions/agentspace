@@ -42,7 +42,7 @@
 #   the case ends (Stop-RunProcesses). A root file that is missing or unreadable, or whose line names a
 #   PID that ran with another creation time, is a problem the run reports (Get-OwnRootFileProblems): a
 #   check that no process was left behind MUST fail on it, never pass blind (R12, items 2 and 4).
-# - The one read of every process is the snapshot, Get-CimInstance -ClassName Win32_Process -Property
+# - The one read of every process at once is the snapshot, Get-CimInstance -ClassName Win32_Process -Property
 #   ProcessId,ParentProcessId,CreationDate, and nothing more. A root is used only when the snapshot's
 #   creation time for its PID is within 1 ms of the root's; below it, a process belongs to the tree
 #   when its parent is in the tree and it was created no earlier than that parent. A command line is
@@ -53,6 +53,12 @@
 #   when a case kills a keeper, because a holder MUST outlive its keeper (keeper.md, "What the keeper
 #   does"). Each process is pinned by a handle and its start time checked again first, so a reused PID
 #   is never stopped. taskkill /T, which follows parent PIDs alone, is never used.
+# - Test-Alive takes a root too, and refuses a PID alone with a throw (#0311; D141 A12): a root is alive
+#   only when a process runs with its PID now and was created within 1 ms of its creation time, so a PID
+#   that another process took reads not alive. It reads one process, by the root's PID, and nothing else:
+#   it opens that process with the least access that reads its running state and creation time, and reads
+#   both through that one handle (Get-LiveStartTime); a process it may not open is read from Win32_Process
+#   by its PID, ProcessId and CreationDate alone. Test-RecordAlive is Test-Alive of the root a record names.
 # - One case denies PROCESS_TERMINATE on a stub of its own, through the stub's DACL, so that the
 #   keeper cannot open it to stop it. Lock-Process records the stub's Process object, whose handle pins
 #   the PID, and its start time. Cleanup gives that right back, through that handle, to that stub
@@ -157,6 +163,49 @@ namespace AgentspaceTest
                 catch (UnauthorizedAccessException) { }
                 Thread.Sleep(intervalMs);
             }
+        }
+    }
+
+    // Whether a process runs with a PID now, and when it was created, both read through one handle that
+    // is opened by the PID with the least access that reads them, so the two answers are of one process
+    // (#0311). The handle is closed before the answer is returned.
+    public static class ProcessIdentity
+    {
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern uint WaitForSingleObject(IntPtr h, uint milliseconds);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        const uint SYNCHRONIZE = 0x100000;
+        const int ERROR_ACCESS_DENIED = 5;
+        const int ERROR_INVALID_PARAMETER = 87;
+        const uint WAIT_OBJECT_0 = 0;
+        const uint WAIT_TIMEOUT = 0x102;
+        // The creation time, in UTC ticks, of the process that runs with the PID now. -1 when none does: no
+        // process has the PID, or the one that has it has exited. -2 when the process cannot be opened for
+        // want of access, so the caller reads it another way. Any other failure throws, so a read that
+        // fails is never taken for no process.
+        public static long RunningCreationUtcTicks(int pid)
+        {
+            if (pid <= 0) return -1;
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, false, pid);
+            if (h == IntPtr.Zero)
+            {
+                int e = Marshal.GetLastWin32Error();
+                if (e == ERROR_INVALID_PARAMETER) return -1;
+                if (e == ERROR_ACCESS_DENIED) return -2;
+                throw new Win32Exception(e);
+            }
+            try
+            {
+                uint w = WaitForSingleObject(h, 0);
+                if (w == WAIT_OBJECT_0) return -1;
+                if (w != WAIT_TIMEOUT) throw new Win32Exception(Marshal.GetLastWin32Error());
+                long created, exited, kernel, user;
+                if (!GetProcessTimes(h, out created, out exited, out kernel, out user)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                return DateTime.FromFileTimeUtc(created).Ticks;
+            }
+            finally { CloseHandle(h); }
         }
     }
 }
@@ -393,8 +442,6 @@ function Read-LogLines([switch]$IncludeGuard) {
   } catch { , @() }
 }
 
-function Test-Alive([int]$ProcessId) { [bool](Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) }
-
 # ---- A case's own processes, found from its roots (#0190; the pin T02-S01-P1) ----
 #
 # A root is a System.Diagnostics.Process the case started, with its handle taken ($null = $p.Handle) so
@@ -440,6 +487,50 @@ function Get-ProcessSnapshot {
   $s = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop)
   if ($s.Count -eq 0) { throw 'Get-ProcessSnapshot read no process, so the snapshot failed.' }
   $s
+}
+
+# The creation time, in UTC, of the process that runs now with a root's PID, when it is within 1 ms of the
+# root's (#0311; D141 A12); $null when no process runs with the PID, when the one that does was created at
+# another time (the PID was reused), or when a Process root has exited. The PID's process is opened once,
+# and its running state and its creation time are read through that one handle
+# (AgentspaceTest.ProcessIdentity), so the two answers are of one process. A process this one may not open
+# is read by its PID from Win32_Process instead, ProcessId and CreationDate alone, and a read that fails
+# throws, never taken for no process. A PID alone throws, as every root check does (Get-RootIdentity), with
+# a message that starts with $Caller.
+function Get-LiveStartTime($Root, [string]$Caller = 'Get-LiveStartTime') {
+  if ($Root -is [Diagnostics.Process]) {
+    $exited = try { $Root.HasExited } catch { $false }
+    if ($exited) { return $null }
+  }
+  $r = Get-RootIdentity $Root $Caller
+  $ticks = [AgentspaceTest.ProcessIdentity]::RunningCreationUtcTicks($r.Id)
+  if ($ticks -eq -1) { return $null }
+  if ($ticks -ge 0) { $start = [DateTime]::new($ticks, [DateTimeKind]::Utc) }
+  else {
+    $c = @(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($r.Id)" -Property ProcessId,CreationDate -ErrorAction Stop) | Select-Object -First 1
+    if ($null -eq $c -or $null -eq $c.CreationDate) { return $null }
+    $start = $c.CreationDate.ToUniversalTime()
+  }
+  $same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1
+  if (-not $same) { return $null }
+  $start
+}
+
+# Whether the process a root names is running (#0311; D141 A12). A root is a Process object the case
+# started, with its handle taken, or New-OwnRoot's PID and creation time. It is alive only when a process
+# runs with the root's PID now and was created within 1 ms of the root's creation time (Get-LiveStartTime),
+# so a PID that another process took reads not alive, and so does a Process root that has exited. A PID
+# alone, an int or a string of digits, MUST NOT be read as a root: it throws a message that starts
+# "Test-Alive refuses a PID alone", and so does anything else that is not a root.
+function Test-Alive($Root) { $null -ne (Get-LiveStartTime $Root 'Test-Alive') }
+
+# Whether the holder a record names (its pid and its process_started_at, ConvertTo-RecordRoot) is running,
+# by Test-Alive. A record that names no root (none at all, or no PID or creation time of the records'
+# shape) is not alive.
+function Test-RecordAlive($Record) {
+  $root = ConvertTo-RecordRoot $Record
+  if ($null -eq $root) { return $false }
+  Test-Alive $root
 }
 
 # The command line of one process already found in a root's tree (a snapshot entry), read on its own,
@@ -814,7 +905,8 @@ function Stop-RunProcesses {
 function Test-PingLine([string]$CommandLine) { $CommandLine -match '(?i)(\A|[\\"\s])ping(\.exe)?("|\s|\z)' }
 
 # A stand-in process started by the check itself: it is foreign to the keeper. Returns its PID, its
-# start time as the record writes it, its children (the ping among them) and the Process object,
+# start time as the record writes it, its children (the ping among them), each as a root (New-OwnRoot,
+# with the creation time the snapshot gives it), and the Process object,
 # whose handle pins the PID for as long as the object is held. The process is one of the run's roots.
 function Start-Stub([string]$Alias) {
   $p = Start-Process -FilePath $stub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', $Alias) -PassThru -WindowStyle Hidden
@@ -823,13 +915,14 @@ function Start-Stub([string]$Alias) {
   Wait-Until {
     @(Get-OwnTree @($p) (Get-ProcessSnapshot) 'Start-Stub' | Where-Object { [int]$_.ProcessId -ne $p.Id -and (Test-PingLine (Get-OwnCommandLine $_)) }).Count -gt 0
   } 30 | Out-Null
-  $kids = @(Get-DescendantPids -Root $p)
+  $kids = @(Get-OwnTree @($p) (Get-ProcessSnapshot) 'Start-Stub' | Where-Object { [int]$_.ProcessId -ne $p.Id } | ForEach-Object { New-OwnRoot -Id ([int]$_.ProcessId) -StartTime $_.CreationDate })
   [pscustomobject]@{ Pid = $p.Id; Started = (Format-Utc $p.StartTime); Children = $kids; Process = $p }
 }
 
-# True when the process and every child recorded for it are alive.
+# True when the process and every child recorded for it are alive, each by its root (Test-Alive): the
+# stub by its Process object, and each child by its PID and the creation time the snapshot gave it.
 function Test-TreeAlive($Process) {
-  (Test-Alive $Process.Pid) -and $Process.Children.Count -gt 0 -and @($Process.Children | Where-Object { Test-Alive $_ }).Count -eq $Process.Children.Count
+  (Test-Alive $Process.Process) -and $Process.Children.Count -gt 0 -and @($Process.Children | Where-Object { Test-Alive $_ }).Count -eq $Process.Children.Count
 }
 
 # Starts the program under test with the arguments given, unchanged, and returns the process the check

@@ -387,6 +387,15 @@ function Test-OwnStandIn([int]$ProcessId, $Stand, [DateTime]$Since) {
   $cl -match '(?i)\A"?[^"]*\bcmd(\.exe)?"?\s' -and $cl.IndexOf($Stand.Path, [StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
+# Whether a stand-in that a start line's PID names may still be running: true unless its line in its own guard-self.log matched
+# the running process when it was first read (keeper-common.ps1, Get-OwnRootFileLineCheck) and its root now reads not alive
+# (Test-Alive). A PID alone is never read, so a stand-in the case cannot tie to the creation time it recorded is never shown ended.
+function Test-StandInMayRun([int]$ProcessId, $Stand) {
+  $root = Get-StandInRoot $ProcessId $Stand 0
+  if ($null -eq $root -or (Get-OwnRootFileLineCheck $Stand.SelfLog $ProcessId) -cne 'matched') { return $true }
+  Test-Alive $root
+}
+
 # The PID of a "guard started" line, or 0.
 function Get-StartPid([string]$Line) {
   $m = [regex]::Match($Line, 'pid=(\d+)\z')
@@ -438,8 +447,11 @@ try {
       $guardPid = if ($m -and $m.Success) { [int]$m.Groups[1].Value } else { 0 }
       # The command line is read only once the stand-in's own guard-self.log pairs this PID with the running process's creation time,
       # and that time is after the case began (Test-OwnStandIn).
-      $alive = $guardPid -gt 0 -and (Test-Alive $guardPid)
       $own = Test-OwnStandIn $guardPid $stand $began
+      # Whether it runs is read by its root, the PID with the creation time the stand-in recorded for itself, never by the PID alone;
+      # Test-OwnStandIn has already waited for that record.
+      $guardRoot = if ($guardPid -gt 0) { Get-StandInRoot $guardPid $stand 0 } else { $null }
+      $alive = $null -ne $guardRoot -and (Test-Alive $guardRoot)
       $cl = if ($own) { Get-CommandLine (Get-StandInRoot $guardPid $stand) } else { '' }
       $at = if ($own) { $cl.IndexOf($stand.Path, [StringComparison]::OrdinalIgnoreCase) } else { -1 }
       $named = $own -and $at -ge 0 -and $cl.Substring($at + $stand.Path.Length) -match '\Aguard\b|\A"?\s+"?guard\b'
@@ -600,7 +612,7 @@ try {
     Add-GuardCheck (@($pass | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }).Count -eq 0) 'No hold-off is set: no backoff and no grace line' "Wait lines: $(@($pass | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }).Count)."
     $after = if (Test-Path -LiteralPath $recordPath) { [IO.File]::ReadAllBytes($recordPath) } else { $null }
     Add-GuardCheck ($null -ne $after -and [Convert]::ToBase64String($after) -ceq [Convert]::ToBase64String($before)) 'The holder''s record is unchanged, byte for byte' 'The record was changed or removed.'
-    Add-GuardCheck (Test-Alive $holder.Pid) 'The holder is still running' 'It was stopped.'
+    Add-GuardCheck (Test-Alive $holder.Process) 'The holder is still running' 'It was stopped.'
     Add-GuardCheck (-not (Test-Path -LiteralPath $stand.Path)) 'The precondition held to the end: the file that AGENTSPACE_GUARD_CMD names still does not exist, so nothing could have been started' 'The file exists.'
     Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
   } }
@@ -624,7 +636,7 @@ try {
         $rec = Read-Record
         $startedLines = @($pass | Where-Object { $_ -cmatch ($logTimeRx + 'started ') })
         Add-GuardCheck ($startedLines.Count -eq 1 -and $startedLines[0] -cmatch ('lease=' + [regex]::Escape((Get-TestId 'a')) + ' alias=' + [regex]::Escape((Get-TestAlias 'a')) + ' pid=\d+')) "The first pass starts the holder: one started line, with the lease and alias ($variant guard)" "Started lines: $($startedLines.Count). The log: $($log -join ' | ')"
-        Add-GuardCheck ($null -ne $rec -and (Test-Alive ([int]$rec['pid']))) "The holder runs and is recorded ($variant guard)" 'No record, or the recorded process is not running.'
+        Add-GuardCheck ($null -ne $rec -and (Test-RecordAlive $rec)) "The holder runs and is recorded ($variant guard)" 'No record, or the recorded process is not running.'
         Add-GuardCheck ($actions.Count -eq 3 -and $actions[0] -ceq 'started' -and @($actions[1..2] | Where-Object { $_ -ceq 'kept' }).Count -eq 2) "The next two passes keep it: the pass lines are started, kept, kept ($variant guard)" "Actions seen: $($actions -join ', ')."
         Add-GuardCheck (@($pass | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }).Count -eq 0) "No hold-off is set: no backoff and no grace line ($variant guard)" "Wait lines: $(@($pass | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' }).Count)."
         if ($variant -ceq 'working') {
@@ -779,9 +791,11 @@ try {
       if ($first -gt 0) { $guardPids += $first }
       Add-GuardCheck ($starts.Count -eq 1 -and $first -gt 0) 'The keeper logs one "guard started pid=<pid>" line, with the process ID' "Start lines: $($starts.Count); the PID was $(if ($first -gt 0) { 'a number' } else { 'not a number' })."
       $own = Test-OwnStandIn $first $stand $began
-      Add-GuardCheck $own 'The process of the first start line is the case''s own stand-in, started after the case began (plants c06-self-differs, c07-self-badshape)' "The process $(if ($first -gt 0 -and (Test-Alive $first)) { 'is running, and failed the check of its command line or its start time' } else { 'is not running' })."
+      # Whether it runs is read by its root, the PID with the creation time the stand-in recorded for itself, never by the PID alone.
+      $firstRoot = if ($first -gt 0) { Get-StandInRoot $first $stand 0 } else { $null }
+      Add-GuardCheck $own 'The process of the first start line is the case''s own stand-in, started after the case began (plants c06-self-differs, c07-self-badshape)' "The process $(if ($null -ne $firstRoot -and (Test-Alive $firstRoot)) { 'is running, and failed the check of its command line or its start time' } else { 'is not running with the creation time it recorded for itself, or recorded none' })."
       Add-GuardCheck ($code -eq 0) 'The keeper exits 0' "The exit code was $code."
-      $diedAfter = Wait-Until { -not (Test-Alive $first) } 3
+      $diedAfter = Wait-Until { $null -eq $firstRoot -or -not (Test-Alive $firstRoot) } 3
       Add-GuardCheck ($own -and -not $diedAfter) 'The stand-in is still running 3 seconds after the keeper exited: it is outside the keeper''s job (plants c06-self-differs, c07-self-badshape)' 'The stand-in ended with the keeper, or never ran.'
       $p2 = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '1') $stub -Tag 'second'
       $code2 = Wait-Watch $p2 120
@@ -795,8 +809,8 @@ try {
       if ($p) { Stop-Watch $p }
       if ($p2) { Stop-Watch $p2 }
     }
-    $stopped = Wait-Until { @($guardPids | Where-Object { Test-Alive $_ }).Count -eq 0 } 30
-    Add-GuardCheck ($stopped -and $guardPids.Count -ge 1) 'The case ended every stand-in it started, by the PID of its start line' "Stand-ins still running: $(@($guardPids | Where-Object { Test-Alive $_ }).Count)."
+    $stopped = Wait-Until { @($guardPids | Where-Object { Test-StandInMayRun $_ $stand }).Count -eq 0 } 30
+    Add-GuardCheck ($stopped -and $guardPids.Count -ge 1) 'The case ended every stand-in it started, by the PID of its start line' "Stand-ins still running, or not tied to the creation time they recorded: $(@($guardPids | Where-Object { Test-StandInMayRun $_ $stand }).Count)."
     Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
   } }
 

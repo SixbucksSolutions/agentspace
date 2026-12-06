@@ -156,7 +156,7 @@ function Test-StartTimeExact([string]$Recorded, [string]$Actual) {
 
 # The checks after a stop: the holder and its tree are gone, the record is gone, one stopped line.
 function Assert-Stopped([string]$Name, $Holder, [string]$Letter) {
-  $gone = Wait-Until { -not (Test-Alive $Holder.Pid) } 30
+  $gone = Wait-Until { -not (Test-Alive $Holder.Process) } 30
   Write-Result $gone "${Name}: The holder process is gone"
   $kidsGone = Wait-Until { @($Holder.Children | Where-Object { Test-Alive $_ }).Count -eq 0 } 30
   Write-Result ($Holder.Children.Count -gt 0 -and $kidsGone) "${Name}: The holder's child process is gone too"
@@ -232,9 +232,10 @@ try {
     Write-Result ($null -ne $rec) 'Start: The record is written'
     $recPid = if ($rec) { [int]$rec['pid'] } else { -1 }
     Write-Result ($rec -and $rec['lease_id'] -ceq (Get-TestId 'a') -and $rec['alias'] -ceq (Get-TestAlias 'a')) 'Start: The record names the lease ID and the alias'
-    $alive = $recPid -gt 0 -and (Test-Alive $recPid)
+    $alive = $recPid -gt 0 -and (Test-RecordAlive $rec)
     Write-Result $alive 'Start: The recorded PID is a running process after the pass exits'
-    $startTime = if ($alive) { Format-Utc (Get-Process -Id $recPid).StartTime } else { '' }
+    $liveStart = if ($alive) { Get-LiveStartTime (ConvertTo-RecordRoot $rec) } else { $null }
+    $startTime = if ($null -ne $liveStart) { Format-Utc $liveStart } else { '' }
     Write-Result ($alive -and $rec -and (Test-StartTimeExact $rec['process_started_at'] $startTime)) 'Start: The record holds exactly that process''s start time, UTC truncated to the millisecond' "The record has '$(if ($rec) { $rec['process_started_at'] })' and the process started at '$startTime'."
     $cl = if ($alive) { Get-CommandLine (ConvertTo-RecordRoot $rec) } else { '' }
     $tail = '-N -o ExitOnForwardFailure=yes ' + [regex]::Escape((Get-TestAlias 'a')) + '"?\s*\z'
@@ -253,7 +254,7 @@ try {
     if ($script:mut) { Write-Leases @((New-ReleasedRecord 'a' '2026-11-17T13:00:00Z')) }
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Keep: The pass exits 0' "The exit code was $code."
-    Write-Result (Test-Alive $h.Pid) 'Keep: The running holder is still running'
+    Write-Result (Test-Alive $h.Process) 'Keep: The running holder is still running'
     $rec = Read-Record
     Write-Result ($rec -and [int]$rec['pid'] -eq $h.Pid -and $rec['process_started_at'] -ceq $h.Started) 'Keep: The record still names the same PID and start time'
     Write-Result ((Get-HolderProcesses | Where-Object { $_.ProcessId -ne $h.Pid }).Count -eq 0) 'Keep: No second holder is started'
@@ -322,12 +323,12 @@ try {
     $dead = Start-Stub (Get-TestAlias 'a')
     Write-Record $dead.Pid $dead.Started (Get-TestId 'a') (Get-TestAlias 'a')
     Stop-OwnTree -Roots $dead.Process
-    Wait-Until { -not (Test-Alive $dead.Pid) } 30 | Out-Null
+    Wait-Until { -not (Test-Alive $dead.Process) } 30 | Out-Null
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Dead PID: The pass exits 0' "The exit code was $code."
     $rec = Read-Record
     $newPid = if ($rec) { [int]$rec['pid'] } else { -1 }
-    Write-Result ($rec -and $newPid -ne $dead.Pid -and (Test-Alive $newPid)) 'Dead PID: A new holder is running and the record names it'
+    Write-Result ($rec -and $newPid -ne $dead.Pid -and (Test-RecordAlive $rec)) 'Dead PID: A new holder is running and the record names it'
     Write-Result ($rec -and $rec['lease_id'] -ceq (Get-TestId 'a')) 'Dead PID: The record names the lease'
     $log = Read-LogLines
     Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'started' (Get-TestId 'a') (Get-TestAlias 'a') $newPid)) 'Dead PID: One started line is logged'
@@ -341,9 +342,9 @@ try {
     Write-Record $f.Pid $(if ($script:mut) { $f.Started } else { $wrong }) (Get-TestId 'a') (Get-TestAlias 'a')
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Reused PID, lease ready: The pass exits 0' "The exit code was $code."
-    Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Reused PID, lease ready: The foreign process and its child are still alive'
+    Write-Result ((Test-Alive $f.Process) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Reused PID, lease ready: The foreign process and its child are still alive'
     $rec = Read-Record
-    Write-Result ($rec -and [int]$rec['pid'] -ne $f.Pid -and (Test-Alive ([int]$rec['pid']))) 'Reused PID, lease ready: The keeper started a holder of its own'
+    Write-Result ($rec -and [int]$rec['pid'] -ne $f.Pid -and (Test-RecordAlive $rec)) 'Reused PID, lease ready: The keeper started a holder of its own'
   }
 
   # A reused PID, lease released: nothing of the keeper's to stop; the untrusted record is removed.
@@ -354,7 +355,7 @@ try {
     Write-Record $f.Pid $(if ($script:mut) { $f.Started } else { $wrong }) (Get-TestId 'a') (Get-TestAlias 'a')
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Reused PID, lease released: The pass exits 0' "The exit code was $code."
-    Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Reused PID, lease released: The foreign process and its child are still alive'
+    Write-Result ((Test-Alive $f.Process) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Reused PID, lease released: The foreign process and its child are still alive'
     Write-Result ((Get-HolderProcesses).Count -eq 1) 'Reused PID, lease released: No holder is started'
     Write-Result ($null -eq (Read-Record)) 'Reused PID, lease released: The record that does not name the process is removed'
     $log = Read-LogLines
@@ -368,7 +369,7 @@ try {
     Write-Record $f.Pid $f.Started (Get-TestId 'a') (Get-TestAlias 'a')
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Command line differs: The pass exits 0' "The exit code was $code."
-    Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Command line differs: The process with the matching start time but another command line is still alive'
+    Write-Result ((Test-Alive $f.Process) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Command line differs: The process with the matching start time but another command line is still alive'
     Write-Result ($null -eq (Read-Record)) 'Command line differs: The record that does not name the process is removed'
     $log = Read-LogLines
     Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle lease=- alias=- pid=- host=swimcoach\z') 'Command line differs: The pass is idle, with host=swimcoach'
@@ -384,7 +385,7 @@ try {
     else { Write-Record 2147483644 '2000-01-01T00:00:00.000Z' (Get-TestId 'a') (Get-TestAlias 'a') }
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Foreign process, lease released: The pass exits 0' "The exit code was $code."
-    Write-Result ((Test-Alive $f.Pid) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Foreign process, lease released: The foreign process and its child are still alive'
+    Write-Result ((Test-Alive $f.Process) -and @($f.Children | Where-Object { Test-Alive $_ }).Count -eq $f.Children.Count) 'Foreign process, lease released: The foreign process and its child are still alive'
     $log = Read-LogLines
     Write-Result ($log.Count -eq 1 -and $log[0] -cmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ idle(\s|\z)') 'Foreign process, lease released: The pass is idle'
   }
@@ -398,7 +399,7 @@ try {
     Write-Result ($code -eq 0) 'Foreign process, lease ready: The pass exits 0' "The exit code was $code."
     Write-Result (Test-TreeAlive $f) 'Foreign process, lease ready: The foreign process and its child are still alive'
     $rec = Read-Record
-    Write-Result ($rec -and [int]$rec['pid'] -ne $f.Pid -and (Test-Alive ([int]$rec['pid']))) 'Foreign process, lease ready: The record names a holder the keeper started, not the foreign process'
+    Write-Result ($rec -and [int]$rec['pid'] -ne $f.Pid -and (Test-RecordAlive $rec)) 'Foreign process, lease ready: The record names a holder the keeper started, not the foreign process'
   }
 
   # The ready lease that expires last.
@@ -920,7 +921,7 @@ try {
     Write-Result (@(Get-ActionTimes $log 'started').Count -eq 1) 'Watch first holder: One started line is logged'
     Write-Result (-not ($log -cmatch ' grace ')) 'Watch first holder: No grace line is logged'
     $rec = Read-Record
-    Write-Result ($rec -and (Test-Alive ([int]$rec['pid']))) 'Watch first holder: The recorded holder is running'
+    Write-Result ($rec -and (Test-RecordAlive $rec)) 'Watch first holder: The recorded holder is running'
   }
 
   # A lease that becomes ready after the keeper stopped a holder for the last one: its holder waits
@@ -1026,7 +1027,7 @@ try {
         Write-Result $killed 'Watch kill: The first keeper was killed by the PID of the process the check started'
         Write-Result ($p1.WaitForExit(30000)) 'Watch kill: The first keeper has ended'
       }
-      Write-Result ($holderPid -gt 0 -and (Test-Alive $holderPid)) 'Watch kill: The holder is still running after its keeper was killed'
+      Write-Result ($holderPid -gt 0 -and (Test-RecordAlive $rec)) 'Watch kill: The holder is still running after its keeper was killed'
       $p2 = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '1') $stub -Tag 'second'
       $code = Wait-Watch $p2 90
       Write-Result ($code -eq 0) "Watch kill: The new keeper runs its pass and exits 0 (got $code)"
