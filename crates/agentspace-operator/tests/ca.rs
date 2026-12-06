@@ -581,7 +581,11 @@ fn a_files_in_the_way_of_the_ca_folder_does_not_panic_and_fails_with_an_agentspa
         "a file where the folder has to be",
     )
     .unwrap();
-    let out = rig.op(&["ca"]).real_windows().run();
+    // `ca` checks the process's elevation (its step 4) before it makes the folder, so an elevated
+    // test process gets the elevated refusal here, and the case skips.
+    let Some(out) = skip_if_elevated(rig.op(&["ca"]).real_windows().run()) else {
+        return;
+    };
     assert_eq!(out.code, Some(1), "{:?}", out.err());
     // The whole line, with the system's own words alone: Rust's ` (os error <n>)` is dropped
     // (operator.md, Exit codes: architect, 2026-11-19). The throwaway path, which carries the
