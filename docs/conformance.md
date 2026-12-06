@@ -4028,27 +4028,189 @@ and I9):
 | The default threshold is 8 hours (D137) | `ki32-default-two-hours` | `args.rs`, `impl Default for WatchOptions`: `idle_seconds: 28800,` becomes `idle_seconds: 7200,` (the file's other `idle_seconds: 28800,` is a test's and is left) | I3 (the line's form: with 7200 the input lies outside the transcripts' window); I31 (no line; no stand-in started) |
 | A link under `<home>\.claude\projects` fails the check (R8) | `ki31-link-skipped` | `read_laptop`, the arm for a link: `return Err(LINK_FOUND.to_string());` becomes `continue;` | I30 (the failed line and its reason; no release, no `down`, no stand-in started) |
 | A `<home>\.claude` that is itself a link fails the check (L1 of D138) | `ki33-claude-followed` | `read_laptop`, the test of `.claude`'s own type: `if is_link(&claude).map_err(listed)? {` becomes `if false {` | I32 (the failed line and its reason; no release, no `down`, no stand-in started) |
-| The act releases no resident lease while the cap holds (R4) | `ki34-resident-released` | `act`, the filter that leaves a lease whose document has `resident` out of the releases, removed | I33, I34, I36, I39 (the releases; the acted line's `released=`) |
-| `down -All` is not run while a resident lease is live (R4) | `ki35-down-all-with-resident` | `act`, the choice between `down -All -Quiet` and the per-host downs, always the first | I33, I34, I36, I39 (the downs) |
-| A host that holds a live resident lease is not stopped (R4) | `ki36-resident-host-stopped` | `act`, the test that skips a running host a live resident lease is on, removed | I33, I34, I39 |
-| The hosts are stopped in `status -All`'s order (R4) | `ki37-hosts-sorted` | `act`, the order of the `down -Host` calls, sorted by name | I34 (zeta, then alpha) |
-| A resident lease that is not live is not a live resident lease (R4) | `ki38-resident-any-state` | `act`, the test of what is a live resident lease, the state and the expiry removed | I35 (`down -All`, `resident=0`) |
-| `down -Host` names the host's platform (R4) | `ki39-down-no-platform` | `act`, the `-Platform <os/arch>` pair of `down -Host`, removed | I33, I34, I36, I39 |
-| A host is held by its project and platform (R4; D91) | `ki40-host-by-project` | `act`, the host a lease is on, its project alone | I36 |
-| Past `-ResidentSeconds` a resident lease is released (R5) | `ki41-no-resident-cap` | `check`, the resident cap, never applied | I37 |
-| `-ResidentSeconds` defaults to 86400 (R5) | `ki42-resident-cap-low-default` | `args.rs`, the default of `-ResidentSeconds`, 7200 | I33 (the resident lease is released) |
-| `-ResidentSeconds` is at least `-IdleSeconds` (R5) | `ki43-resident-below-idle-ok` | `args.rs`, the test that refuses a value below `-IdleSeconds`, removed | I38a |
-| `-ResidentSeconds` equal to `-IdleSeconds` is accepted (R5) | `ki44-resident-equal-refused` | `args.rs`, the same test with `>=` read as `>` | I38b |
-| `resident=<n>` counts the resident leases the act leaves (R6) | `ki45-resident-count-zero` | `warning_text` and `acted_text`'s callers, the count always 0 | I33, I34, I36, I39 |
-| No line carries a lease ID (R6) | `ki46-id-in-resident-line` | the acted line's text, a resident lease's ID appended | I33, I39 |
-| `resident=` is 0 past the cap (R6) | `ki47-resident-n-past-cap` | `check`, the count of the whole act, the live resident leases | I37 |
-| Releases come before the `down -Host` calls (R4) | `ki48-down-hosts-first` | `act_plain`, the loop of `down -Host` moved above the releases | I33 |
-| Past the cap the act comes W after its warning (R5) | `ki49-cap-acts-unwarned` | `check`, the act of the whole act in the warning's check | I37 |
-| `resident=` counts resident leases only (R6) | `ki50-resident-counts-all` | `check`, the count, every live lease | I2, I33, I34, I36, I39 |
+| The act releases no resident lease while the cap holds (R4) | `ki34-resident-released` | `act_plain`, the filter that leaves a lease with `resident` out of the releases: `.filter(\|l\| !l.resident)` removed from `let plain` | I33, I34, I36, I39 (the releases; the acted line's `released=` and `of=`) |
+| `down -All` is not run while a resident lease is live (R4) | `ki35-down-all-with-resident` | `act_plain`, before the acted line: `if !self.down(&["down", "-All", "-Quiet"], "down -All") { return false; }` added | I33, I34, I36, I39 (the downs) |
+| A host that holds a live resident lease is not stopped (R4) | `ki36-resident-host-stopped` | `act_plain`, the loop's filter: `h.running && !kept.contains(&h.name.as_str())` becomes `h.running` (`kept` is then unused, a warning) | I33, I34, I39 |
+| The hosts are stopped in `status -All`'s order (R4) | `ki37-hosts-sorted` | `act_plain`, the loop over the hosts: the hosts that pass the filter are collected and sorted by name first | I34 (zeta, then alpha) |
+| A resident lease that is not live is not a live resident lease (R4) | `ki38-resident-any-state` | `live_leases`, the filter: `r.resident \|\|` added, so that a resident record counts in any state and past its expiry | I35 (`down -All`; `resident=0` on both lines) |
+| `down -Host` names the host's platform (R4) | `ki39-down-no-platform` | `act_plain`, the `"-Platform", platform.as_str(),` pair of the `down -Host` arguments removed (`platform` is then unused, a warning) | I33, I34, I36, I39 |
+| A host is held by its project and platform (R4; D91) | `ki40-host-by-project` | `live_leases`, `host`: the name from `HostKey::new(project, platform).host_name()` becomes the project alone | I36 |
+| Past `-ResidentSeconds` a resident lease is released (R5) | `ki41-no-resident-cap` | `check`, step 8: the test that the cap's warning is not yet due, `now < cap.saturating_sub(w_ms)`, removed, so that a plain lease keeps the act plain at any age | I37 |
+| `-ResidentSeconds` defaults to 86400 (R5) | `ki42-resident-cap-low-default` | `args.rs`, `impl Default for WatchOptions`: `resident_seconds: 86400,` becomes `resident_seconds: 7200,` (the file's other `resident_seconds: 86400,` is a test's and is left) | I33 (the resident lease is released) |
+| `-ResidentSeconds` is at least `-IdleSeconds` (R5) | `ki43-resident-below-idle-ok` | `args.rs`, check 4: the `if options.resident_seconds < options.idle_seconds { return Err(...); }` statement removed | I38a |
+| `-ResidentSeconds` equal to `-IdleSeconds` is accepted (R5) | `ki44-resident-equal-refused` | `args.rs`, the same test: `<` becomes `<=` | I38b |
+| `resident=<n>` counts the resident leases the act leaves (R6) | `ki45-resident-count-zero` | `check`, step 8: `Act::Plain => residents,` becomes `Act::Plain => 0,`; and `act_plain`, the acted line: `live.len() - plain.len(),` becomes `0,` | I33, I34, I36, I39 |
+| No line carries a lease ID (R6) | `ki46-id-in-resident-line` | `act_plain`, the acted line: the text gets ` id=<a resident lease's ID>` appended | I33, I39 |
+| `resident=` is 0 past the cap (R6) | `ki47-resident-n-past-cap` | `check`, step 8: `Act::Whole => 0,` becomes `Act::Whole => residents,`; and `act_whole`, the acted line: its last `0` becomes the live resident leases' count | I37 |
+| Releases come before the `down -Host` calls (R4) | `ki48-down-hosts-first` | `act_plain`: the loop of `down -Host` moves above `let Some(released) = self.release(&plain) else { return false; };` | I33 |
+| Past the cap the act comes W after its warning (R5) | `ki49-cap-acts-unwarned` | `check`, step 9: after `state.warning = Some(Warning { ... });` the statement `if residents > 0 && act == Act::Whole { let _ = self.act_whole(&live, last); }` is added | I37 |
+| `resident=` counts resident leases only (R6) | `ki50-resident-counts-all` | `check`, step 8: `Act::Plain => residents,` and `Act::Whole => 0,` both become `live.len(),`; and `act_plain`, the acted line: `live.len() - plain.len(),` becomes `live.len(),` | I2, I33, I34, I36, I39 |
 
-**The edit text of ki34 to ki50 is pinned in the plant's own row once the crate is merged** (it is
-written from the rule the plant breaks, not from the code, which the story's implementer was editing at
-the same time): each edit's old text MUST be found once in the file it names, as every plant's is.
+**The edits of ki34 to ki50, exactly** (pinned against the crate at `43432a4`, the head the cases were written against). Each block names its plant and file, then gives each edit as the lines of its old text, each after a `-`, and the lines of its new text, each after a `+`, with the file's own indentation kept after the marker; `@@` separates a plant's edits, and a plant with no `+` line deletes its old text. **Each edit's old text MUST be found once in the file it names**, as every plant's is, and it was: each was counted in the head's `idle.rs` or `args.rs`, and each plant was applied alone to a copy of the keeper crate, which then passed `cargo check -p agentspace-keeper`. `ki36` and `ki39` leave an unused variable warning (`kept`, `platform`), and no other plant warns. **A change of `idle.rs` or `args.rs` that moves one of these texts MUST change this block with it.**
+
+```text
+ki34-resident-released (idle.rs)
+-        let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();
++        let plain: Vec<&Live> = live.iter().collect();
+
+ki35-down-all-with-resident (idle.rs)
+-        let _ = self.log(&acted_text(
+-            last,
+-            released,
+-            plain.len(),
++        if !self.down(&["down", "-All", "-Quiet"], "down -All") {
++            return false;
++        }
++        let _ = self.log(&acted_text(
++            last,
++            released,
++            plain.len(),
+
+ki36-resident-host-stopped (idle.rs)
+-            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
++            .filter(|h| h.running)
+
+ki37-hosts-sorted (idle.rs)
+-        for host in hosts
+-            .iter()
+-            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
+-        {
++        let mut ordered: Vec<&ReportedHost> = hosts
++            .iter()
++            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
++            .collect();
++        ordered.sort_by(|a, b| a.name.cmp(&b.name));
++        for host in ordered {
+
+ki38-resident-any-state (idle.rs)
+-        .filter(|r| match r.state.as_str() {
++        .filter(|r| r.resident || match r.state.as_str() {
+
+ki39-down-no-platform (idle.rs)
+-                "-Platform",
+-                platform.as_str(),
+-                "-Quiet",
++                "-Quiet",
+
+ki40-host-by-project (idle.rs)
+-            host: agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str())
+-                .host_name(),
++            host: r.project.clone(),
+
+ki41-no-resident-cap (idle.rs)
+-            if plains > 0 && now < cap.saturating_sub(w_ms) {
++            if plains > 0 {
+
+ki42-resident-cap-low-default (args.rs)
+-            idle_warn_seconds: 900,
+-            resident_seconds: 86400,
+-        }
+-    }
+-}
++            idle_warn_seconds: 900,
++            resident_seconds: 7200,
++        }
++    }
++}
+
+ki43-resident-below-idle-ok (args.rs)
+-    if options.resident_seconds < options.idle_seconds {
+-        return Err("-ResidentSeconds is less than -IdleSeconds.".to_string());
+-    }
+
+ki44-resident-equal-refused (args.rs)
+-    if options.resident_seconds < options.idle_seconds {
++    if options.resident_seconds <= options.idle_seconds {
+
+ki45-resident-count-zero (idle.rs)
+-            Act::Plain => residents,
++            Act::Plain => 0,
+@@
+-            live.len() - plain.len(),
++            0,
+
+ki46-id-in-resident-line (idle.rs)
+-        let _ = self.log(&acted_text(
+-            last,
+-            released,
+-            plain.len(),
+-            0,
+-            live.len() - plain.len(),
+-        ));
++        let text = acted_text(last, released, plain.len(), 0, live.len() - plain.len());
++        let id = live.iter().find(|l| l.resident).map_or("", |l| l.id.as_str());
++        let _ = self.log(&format!("{text} id={id}"));
+
+ki47-resident-n-past-cap (idle.rs)
+-            Act::Whole => 0,
++            Act::Whole => residents,
+@@
+-        let _ = self.log(&acted_text(last, released, all.len(), 0, 0));
++        let kept = live.iter().filter(|l| l.resident).count();
++        let _ = self.log(&acted_text(last, released, all.len(), 0, kept));
+
+ki48-down-hosts-first (idle.rs)
+-        let Some(released) = self.release(&plain) else {
+-            return false;
+-        };
+-        for host in hosts
+-            .iter()
+-            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
+-        {
+-            let (project, platform) = down_host_args(host);
+-            let args = [
+-                "down",
+-                "-Host",
+-                project.as_str(),
+-                "-Platform",
+-                platform.as_str(),
+-                "-Quiet",
+-            ];
+-            if !self.down(&args, "down -Host") {
+-                return false;
+-            }
+-        }
++        for host in hosts
++            .iter()
++            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
++        {
++            let (project, platform) = down_host_args(host);
++            let args = [
++                "down",
++                "-Host",
++                project.as_str(),
++                "-Platform",
++                platform.as_str(),
++                "-Quiet",
++            ];
++            if !self.down(&args, "down -Host") {
++                return false;
++            }
++        }
++        let Some(released) = self.release(&plain) else {
++            return false;
++        };
+
+ki49-cap-acts-unwarned (idle.rs)
+-                        acts_ms: acts,
+-                        act,
+-                    });
++                        acts_ms: acts,
++                        act,
++                    });
++                    if residents > 0 && act == Act::Whole {
++                        let _ = self.act_whole(&live, last);
++                    }
+
+ki50-resident-counts-all (idle.rs)
+-            Act::Plain => residents,
+-            Act::Whole => 0,
++            Act::Plain => live.len(),
++            Act::Whole => live.len(),
+@@
+-            live.len() - plain.len(),
++            live.len(),
+```
 
 - **Each plant is checked against the code rule by rule**, never by a `[control]`: for each rule the
   line its edit breaks is named, and a result carries the plant only when its run passes through that
@@ -4070,6 +4232,14 @@ resident lease is size `xs` with a 24-hour `ttl_seconds`.
   accepts no line of those two kinds without it** (R6: every line), so every case that reads a warning
   or an acted line fails against a keeper that does not write it. A keeper whose line differs is
   met by changing that one pattern.
+- **Every line's count is read at the end of the line, and `of=` is the plain count.** `resident=` is
+  the last field of a warning and of an acted line, so `$residentRx` is anchored to the line's end; on
+  a plain act `of=` is the number of live plain leases, which is also `released=` when every release
+  exits 0 (the act of a case with no live resident lease counts every live lease, as before D138). A
+  host is named `<project>` on `linux/arm64` and `<project>.<os>-<arch>` otherwise, and the act
+  stops a running host with `down -Host <project> -Platform <os/arch> -Quiet`, in `status -All`'s
+  order; a running host off `linux/arm64` is unreadable (I26's rule), so every running host of I33 to
+  I39 is a `linux/arm64` one.
 - **I33** a resident lease on swimcoach and a plain one on itin, both hosts running, input 3 hours
   old, no `-ResidentSeconds`: the plain lease released and the resident one kept; one `down -Host itin
   -Platform linux/arm64 -Quiet`, no `down -All`; every release before the first down; both lines say
@@ -4082,8 +4252,9 @@ resident lease is size `xs` with a 24-hour `ttl_seconds`.
   `linux/arm64` host: that host is stopped with `-Platform linux/arm64`, since a host is held by its
   project and platform. **I37** `-ResidentSeconds 9000` and input 3 hours old: a warning with
   `resident=0`, then at least W later both leases released and `down -All -Quiet` once, `resident=0`.
-  **I38a** `-ResidentSeconds 7199` under `-IdleSeconds 7200`: the usage error, exit 2, the first line
-  naming the option, then the two usage lines, nothing logged; **I38b** `7200`, equal, is accepted.
+  **I38a** `-ResidentSeconds 7199` under `-IdleSeconds 7200`: the usage error, exit 2, its three lines
+  asserted exactly as I24's are, the first being `agentspace-keeper: -ResidentSeconds is less than
+  -IdleSeconds.`, then the two usage lines, nothing logged; **I38b** `7200`, equal, is accepted.
   **I39** two resident leases, a plain one and three running hosts, one of them with no lease: every
   warning and acted line says `resident=2`, only the host with no lease is stopped, and no line holds
   a lease ID, an alias or a path (R6). **I2 also asserts `resident=0`** on its two lines.

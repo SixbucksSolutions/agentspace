@@ -210,26 +210,51 @@
 #   ki33-claude-followed  read_laptop: `if is_link(&claude).map_err(listed)? {` becomes `if false {`. A <home>\.claude that is itself a link
 #                         fails the check (L1 of D138). Results: I32 (the failed lines; no release, no down; no stand-in started).
 #
-# The plants of the resident cases (E1.2-T03-S04, #0353; D138 R4 to R6). Their edit text is pinned against the merged crate, by the architect's
-# review of the story's pull request, in docs/conformance.md's plant table; each one below is the fault, in the rule it breaks.
-#   ki34-resident-released   act: the release filter that skips a lease whose document has `resident` is removed. Results: I33, I34, I36 (the
-#                         releases; the resident lease is released too).
-#   ki35-down-all-with-resident  act: `down -All -Quiet` runs whether or not a live resident lease is left. Results: I33, I34, I36 (no down -All).
-#   ki36-resident-host-stopped  act: the loop of `down -Host` does not skip a host that holds a live resident lease. Results: I33, I34.
-#   ki37-hosts-sorted     act: the hosts are stopped in sorted order, not status -All's. Results: I34 (zeta, then alpha).
-#   ki38-resident-any-state  act: a record with `resident` counts as a live resident lease in any state, and past its expiry. Results: I35.
-#   ki39-down-no-platform act: `down -Host <project>` is run without `-Platform <os/arch>`. Results: I33, I34, I36.
-#   ki40-host-by-project  act: a host is held by a lease of its project, whatever the lease's platform. Results: I36.
-#   ki41-no-resident-cap  check: the resident cap is never applied; a resident lease is kept at any age of Terry's input. Results: I37.
-#   ki42-resident-cap-low-default  args: the default of -ResidentSeconds is 7200, not 86400. Results: I33 (the resident lease is released).
-#   ki43-resident-below-idle-ok  args: the test that -ResidentSeconds is at least -IdleSeconds is removed. Results: I38a.
-#   ki44-resident-equal-refused  args: the test that -ResidentSeconds is at least -IdleSeconds is `>` for `>=`. Results: I38b.
-#   ki45-resident-count-zero  the warning and acted lines always write resident=0. Results: I33, I39 (the count).
-#   ki46-id-in-resident-line  the acted line carries a resident lease's ID. Results: I33, I39 (no ID, alias or path).
-#   ki47-resident-n-past-cap  past the cap the lines count the resident leases the act would have left, not 0. Results: I37 (resident=0).
-#   ki48-down-hosts-first the `down -Host` loop runs before the releases. Results: I33 (every release before the first down).
-#   ki49-cap-acts-unwarned  past the cap the act is made in the warning's check. Results: I37 (the first release at least W after the warning).
-#   ki50-resident-counts-all  the count on the lines is the number of live leases, not of resident ones. Results: I2 (resident=0), I33, I34.
+# The plants of the resident cases (E1.2-T03-S04, #0353; D138 R4 to R6), pinned against the crate at 43432a4. Each one is the fault, in the rule it
+# breaks; where an edit spans lines, the lines are joined with ` / ` below, each with the file's own indentation, and docs/conformance.md ("The edits
+# of ki34 to ki50, exactly") gives every edit line by line. Each old text is found once in the file it names. All are in idle.rs but ki42 to ki44.
+#   ki34-resident-released  act_plain: `let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();` becomes `let plain: Vec<&Live> =
+#                         live.iter().collect();`. The act releases no resident lease while the cap holds. Results: I33 (the release; the acted
+#                         line), I34, I36 and I39.
+#   ki35-down-all-with-resident  act_plain: before `let _ = self.log(&acted_text(` / `last,` / `released,` / `plain.len(),` the statement `if
+#                         !self.down(&["down", "-All", "-Quiet"], "down -All") { return false; }` is added. `down -All` is not run while a
+#                         resident lease is live. Results: I33, I34, I36 and I39 (the downs).
+#   ki36-resident-host-stopped  act_plain: `.filter(|h| h.running && !kept.contains(&h.name.as_str()))` becomes `.filter(|h| h.running)` (`kept` is then
+#                         unused, a warning only). A host that holds a live resident lease is stopped. Results: I33, I34 and I39.
+#   ki37-hosts-sorted     act_plain: `for host in hosts` / `.iter()` / `.filter(|h| h.running && !kept.contains(&h.name.as_str()))` / `{` becomes
+#                         a `let mut ordered: Vec<&ReportedHost>` of the same filter, `.collect()`ed, `ordered.sort_by(|a, b| a.name.cmp(&b.name));`
+#                         and `for host in ordered {`. The hosts are stopped by name, not in status -All's order. Results: I34 (zeta, then alpha).
+#   ki38-resident-any-state  live_leases: `.filter(|r| match r.state.as_str() {` becomes `.filter(|r| r.resident || match r.state.as_str() {`. A
+#                         resident record counts as live in any state and past its expiry. Results: I35 (`down -All`; `resident=0`).
+#   ki39-down-no-platform act_plain: in the `down -Host` arguments `"-Platform",` / `platform.as_str(),` / `"-Quiet",` becomes `"-Quiet",` (`platform`
+#                         is then unused, a warning only). `down -Host` does not name the host's platform. Results: I33, I34, I36 and I39.
+#   ki40-host-by-project  live_leases: `host: agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str())` / `.host_name(),` becomes `host:
+#                         r.project.clone(),`. A host is held by its project alone. Results: I36.
+#   ki41-no-resident-cap  check, step 8: `if plains > 0 && now < cap.saturating_sub(w_ms) {` becomes `if plains > 0 {`. The cap never turns the act
+#                         plain into the whole. Results: I37 (the warning; both releases; `down -All`; the acted line).
+#   ki42-resident-cap-low-default  args.rs, `impl Default for WatchOptions`: `resident_seconds: 86400,` becomes `resident_seconds: 7200,` (found once with
+#                         its lines `idle_warn_seconds: 900,` before it and `}` / `}` / `}` after it; a test's `resident_seconds: 86400,` is left).
+#                         Results: I33 (the resident lease is released).
+#   ki43-resident-below-idle-ok  args.rs, check 4: `if options.resident_seconds < options.idle_seconds {` / `return Err("-ResidentSeconds is less than
+#                         -IdleSeconds.".to_string());` / `}` is removed. Results: I38a (the exit; the three lines; nothing logged).
+#   ki44-resident-equal-refused  args.rs: `if options.resident_seconds < options.idle_seconds {` becomes `if options.resident_seconds <=
+#                         options.idle_seconds {`. Equal values are refused. Results: I38b (the exit).
+#   ki45-resident-count-zero  check, step 8: `Act::Plain => residents,` becomes `Act::Plain => 0,`; and act_plain, the acted line: `live.len() -
+#                         plain.len(),` becomes `0,`. Both lines of a plain act count 0. Results: I33, I34, I36 and I39.
+#   ki46-id-in-resident-line  act_plain: the statement `let _ = self.log(&acted_text(` ... `));` becomes `let text = acted_text(last, released,
+#                         plain.len(), 0, live.len() - plain.len());`, `let id = live.iter().find(|l| l.resident).map_or("", |l| l.id.as_str());`
+#                         and `let _ = self.log(&format!("{text} id={id}"));`. The acted line carries a resident lease's ID. Results: I33 and I39.
+#   ki47-resident-n-past-cap  check, step 8: `Act::Whole => 0,` becomes `Act::Whole => residents,`; and act_whole: `let _ =
+#                         self.log(&acted_text(last, released, all.len(), 0, 0));` becomes the same with a `let kept = live.iter().filter(|l|
+#                         l.resident).count();` before it and `kept` for the last 0. Past the cap the lines count the resident leases. Results: I37.
+#   ki48-down-hosts-first act_plain: the `for host in hosts` loop of `down -Host` moves above `let Some(released) = self.release(&plain) else {` /
+#                         `return false;` / `};`. Releases come after the downs. Results: I33 (every release before the first down).
+#   ki49-cap-acts-unwarned  check, step 9: after `state.warning = Some(Warning {` ... `act,` / `});` the statement `if residents > 0 && act ==
+#                         Act::Whole { let _ = self.act_whole(&live, last); }` is added. Past the cap the act is made in the warning's check.
+#                         Results: I37 (the first release at least W after the warning).
+#   ki50-resident-counts-all  check, step 8: `Act::Plain => residents,` / `Act::Whole => 0,` becomes `Act::Plain => live.len(),` / `Act::Whole =>
+#                         live.len(),`; and act_plain, the acted line: `live.len() - plain.len(),` becomes `live.len(),`. The lines count every live
+#                         lease. Results: I2 (the warning), I33, I34, I36 and I39.
 #
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each stopped by a checked PID. The real
@@ -1307,7 +1332,7 @@ try {
     $w = if ($entries.Count -ge 1) { $entries[0] } else { $null }
     $a = if ($entries.Count -ge 2) { $entries[1] } else { $null }
     Add-IdleCheck ($null -ne $w -and $w.Kind -ceq 'warning' -and $w.Resident -eq 1) 'The first line is the idle warning, with resident=1' -Plants 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
-    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Of -ge 1 -and $a.Down -eq 0 -and $a.Resident -eq 1) 'The second line is idle acted ... released=1 ... down=0 resident=1' -Plants 'ki34-resident-released', 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Of -eq 1 -and $a.Down -eq 0 -and $a.Resident -eq 1) 'The second line is idle acted ... released=1 of=1 down=0 resident=1' -Plants 'ki34-resident-released', 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
     Add-IdleCheck ((Get-CallJoin $rel) -ceq "cli lease release $(Get-TestId 'b')") 'Only the plain lease is released, with lease release <id>: the resident lease is kept' -Plants 'ki34-resident-released', 'ki42-resident-cap-low-default' -Why "Release calls: $($rel.Count)."
     $downs = @(Get-Downs $calls)
     Add-IdleCheck (@($downs | Where-Object { $_.Args -contains '-All' }).Count -eq 0) 'down -All is not run while a resident lease is live' -Plants 'ki35-down-all-with-resident' -Why "down calls: $($downs.Count)."
@@ -1338,7 +1363,7 @@ try {
     $downs = @(Get-Downs $calls)
     Add-IdleCheck ((Get-CallJoin $downs) -ceq ((Get-DownHostText 'zeta'), (Get-DownHostText 'alpha') -join '|')) 'The downs are down -Host zeta, then down -Host alpha, each with -Platform linux/arm64 and -Quiet, and no down -All' -Plants 'ki35-down-all-with-resident', 'ki37-hosts-sorted', 'ki39-down-no-platform' -Why "down calls: $($downs.Count)."
     Add-IdleCheck (@($downs | Where-Object { $_.Args -contains 'swimcoach' }).Count -eq 0) 'swimcoach''s host, which holds the resident lease and a plain one, is not stopped' -Plants 'ki36-resident-host-stopped' -Why "down calls naming it: $(@($downs | Where-Object { $_.Args -contains 'swimcoach' }).Count)."
-    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 2 -and $a.Down -eq 0 -and $a.Resident -eq 1) 'The acted line says released=2 ... down=0 resident=1' -Plants 'ki34-resident-released', 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 2 -and $a.Of -eq 2 -and $a.Down -eq 0 -and $a.Resident -eq 1) 'The acted line says released=2 of=2 down=0 resident=1' -Plants 'ki34-resident-released', 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 
@@ -1360,7 +1385,7 @@ try {
     Add-IdleCheck ((Get-CallJoin $rel) -ceq "cli lease release $(Get-TestId 'c')") 'Only the live plain lease is released' -NoPlant 'no plant of the table changes which leases are live' -Why "Release calls: $($rel.Count)."
     $downs = @(Get-Downs $calls)
     Add-IdleCheck ((Get-CallJoin $downs) -ceq 'op down -All -Quiet') 'With no live resident lease, down -All -Quiet runs once and no down -Host' -Plants 'ki38-resident-any-state' -Why "down calls: $($downs.Count)."
-    Add-IdleCheck ($null -ne $w -and $w.Kind -ceq 'warning' -and $w.Resident -eq 0 -and $null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Down -eq 0 -and $a.Resident -eq 0) 'The warning and the acted line say resident=0' -Plants 'ki38-resident-any-state' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $w -and $w.Kind -ceq 'warning' -and $w.Resident -eq 0 -and $null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Of -eq 1 -and $a.Down -eq 0 -and $a.Resident -eq 0) 'The warning and the acted line say resident=0' -Plants 'ki38-resident-any-state' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 
@@ -1382,7 +1407,7 @@ try {
     Add-IdleCheck ((Get-CallJoin $rel) -ceq "cli lease release $(Get-TestId 'b')") 'Only the plain lease is released' -Plants 'ki34-resident-released' -Why "Release calls: $($rel.Count)."
     $downs = @(Get-Downs $calls)
     Add-IdleCheck ((Get-CallJoin $downs) -ceq (Get-DownHostText 'swimcoach')) 'Exactly one down is run, down -Host swimcoach -Platform linux/arm64 -Quiet: the resident lease of the amd64 host does not hold the arm64 one' -Plants 'ki35-down-all-with-resident', 'ki39-down-no-platform', 'ki40-host-by-project' -Why "down calls: $($downs.Count)."
-    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Down -eq 0 -and $a.Resident -eq 1) 'The acted line says released=1 ... down=0 resident=1' -Plants 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Of -eq 1 -and $a.Down -eq 0 -and $a.Resident -eq 1) 'The acted line says released=1 of=1 down=0 resident=1' -Plants 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 
@@ -1414,7 +1439,7 @@ try {
   } }
 
   # I38. -ResidentSeconds is at least -IdleSeconds (R5). I38a: 7199 under -IdleSeconds 7200 is a usage error like the lane's others: exit 2, the
-  # error's first line naming the option, the two usage lines, nothing on stdout, no idle line and no stand-in started; the fixture would warn, so a
+  # error's three lines asserted exactly as I24's are (the first is `agentspace-keeper: -ResidentSeconds is less than -IdleSeconds.`), the two usage lines, nothing on stdout, no idle line and no stand-in started; the fixture would warn, so a
   # keeper that accepted it would write a line. I38b: 7200, equal, is accepted: the keeper runs its passes and exits 0 (the input is 30 minutes
   # old, so nothing is written).
   if (Test-Selected 'I38a') { Invoke-IdleCase 'I38a' {
@@ -1427,10 +1452,11 @@ try {
     Add-IdleCheck ($ended -and $p.ExitCode -eq 2) '-ResidentSeconds 7199 under -IdleSeconds 7200 exits 2' -Plants 'ki43-resident-below-idle-ok' -Why "Ended: $ended; exit code: $(if ($ended) { $p.ExitCode } else { 'none' })."
     $errPath = Join-Path $script:caseHome.StateDir 'usage.err'
     $errText = if (Test-Path -LiteralPath $errPath) { [IO.File]::ReadAllText($errPath) } else { '' }
-    $got = @(($errText -replace "`r`n", "`n").TrimEnd("`n") -split "`n" | ForEach-Object { $_ -replace '\A((?:Usage: |       )?)board-holder\.ps1', '${1}agentspace-keeper' })
-    $firstOk = $got.Count -ge 1 -and $got[0].StartsWith('agentspace-keeper: -ResidentSeconds ', [StringComparison]::Ordinal)
-    $restOk = $got.Count -eq 3 -and $got[1] -ceq $usageLines[0] -and $got[2] -ceq $usageLines[1]
-    Add-IdleCheck ($firstOk -and $restOk) '-ResidentSeconds 7199 writes agentspace-keeper: -ResidentSeconds ..., then the two usage lines, to stderr' -Plants 'ki43-resident-below-idle-ok' -Why "The error text had $($got.Count) line(s); its first line $(if ($firstOk) { 'named the option' } else { 'did not name the option' })."
+    $message = '-ResidentSeconds is less than -IdleSeconds.'
+    $want = (@("agentspace-keeper: $message") + $usageLines) -join "`n"
+    # The program's name is not asserted (keeper.md, Command line), as in I24: agentspace-keeper and board-holder.ps1 are both taken for it.
+    $got = (($errText -replace "`r`n", "`n").TrimEnd("`n") -split "`n" | ForEach-Object { $_ -replace '\A((?:Usage: |       )?)board-holder\.ps1', '${1}agentspace-keeper' }) -join "`n"
+    Add-IdleCheck ($got -ceq $want) "-ResidentSeconds 7199 writes agentspace-keeper: $message, then the two usage lines, to stderr" -Plants 'ki43-resident-below-idle-ok' -Why "The error text had $(@($got -split "`n").Count) line(s); its first line $(if (@($got -split "`n")[0] -ceq "agentspace-keeper: $message") { 'matched' } else { 'did not match' })."
     $outPath = Join-Path $script:caseHome.StateDir 'usage.out'
     $outLen = if (Test-Path -LiteralPath $outPath) { (Get-Item -LiteralPath $outPath).Length } else { 0 }
     Add-IdleCheck ($outLen -eq 0 -and @(Read-IdleLog).Count -eq 0 -and (Test-NoCalls)) '-ResidentSeconds 7199 logs nothing: nothing on stdout, no idle line and no stand-in started' -Plants 'ki43-resident-below-idle-ok' -Why "Idle lines: $(@(Read-IdleLog).Count); stdout bytes: $outLen."
@@ -1463,7 +1489,7 @@ try {
     $two = @($entries | Where-Object { $_.Kind -ceq 'warning' -or $_.Kind -ceq 'acted' })
     Add-IdleCheck ($two.Count -ge 2 -and @($two | Where-Object { $_.Resident -ne 2 }).Count -eq 0) 'Every idle warning and idle acted line says resident=2' -Plants 'ki45-resident-count-zero', 'ki50-resident-counts-all' -Why (Get-IdleLogReason)
     $a = if ($entries.Count -ge 2) { $entries[1] } else { $null }
-    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Down -eq 0) 'The act releases only the plain lease: released=1 ... down=0' -Plants 'ki34-resident-released' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($null -ne $a -and $a.Kind -ceq 'acted' -and $a.Released -eq 1 -and $a.Of -eq 1 -and $a.Down -eq 0) 'The act releases only the plain lease: released=1 of=1 down=0' -Plants 'ki34-resident-released' -Why (Get-IdleLogReason)
     $downs = @(Get-Downs $calls)
     Add-IdleCheck ((Get-CallJoin $downs) -ceq (Get-DownHostText 'alpha')) 'Only alpha, which holds no lease, is stopped: down -Host alpha -Platform linux/arm64 -Quiet' -Plants 'ki35-down-all-with-resident', 'ki36-resident-host-stopped', 'ki39-down-no-platform' -Why "down calls: $($downs.Count)."
     $lines = @(Read-IdleLog)
