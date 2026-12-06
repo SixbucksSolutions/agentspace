@@ -141,7 +141,12 @@ first.**
    architect, never to Terry; times and SHAs come only from a command's
    output; the identifier scan before every push; `C:\Projects\localswim\localswim.exe` by full
    path on the laptop (on a host, `localswim` is agentspace's wrapper); a status line at least every
-   10 minutes.
+   10 minutes; and a home path is built in one shell, never by mixing bash and PowerShell quoting
+   (D141 A13). The Bash tool parses a command twice, so `"$ABS\\$H"` in a bash call that starts
+   `pwsh` reaches PowerShell as a literal `$H`: that is how a subagent of v1.0-T00-S01 made a home
+   named `<worktree>$H` on 2026-11-28 (E1.3-T01-S04, PR #237). The conformance harness refuses a
+   home path that holds `$` or `%` from #0369's merge, but a script outside the harness, such as an
+   approve script, is guarded only by this rule.
    - **A dev lead on EC2 (D139) is also told:** every heavy run goes through
      `scripts/heavy-gate.sh` (from #0358's merge; before it, by hand under D139 E5's rules), each
      from its own `git archive` extraction with its own build folder on the root filesystem, never
