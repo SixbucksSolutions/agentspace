@@ -72,7 +72,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   approval putting #0332 In Progress.
 - **v1.3's three turns ran on 2026-12-06** on Terry's word ("Start T01 and T02", "Yes start"): T02
   closed at 3:33pm, T01 at 6:30pm and T03 at 6:34pm Eastern, every one of its 12 stories merged.
-  **Its epic, #0332, is in Ready For Review** (6:35pm), its run records
+  **v1.3 is in Completed** (Terry, by 6:55pm Eastern, 2026-12-06: #0332 and its 12 stories), its run records
   [docs/runs/v1.3-t01.md](docs/runs/v1.3-t01.md) to [docs/runs/v1.3-t03.md](docs/runs/v1.3-t03.md).
   The eleven cards its turns found are folded into v1.4 and v1.5 on his word (D143). v1.4 (#0333)
   is next in order; it MUST NOT be laid out until Terry says so.

@@ -150,14 +150,14 @@ approved into Completed by Terry at 12:30pm Eastern the same day; its handoff is
 [handoff-v1.2.md](handoff-v1.2.md). **v1.3 was laid out on Terry's word on 2026-12-06** (D141,
 D142): twelve stories (#0366 to #0377) in three turns, T01 on the laptop beside T02 on EC2, then T03
 on EC2, its plan in [plans/v1.3.json](plans/v1.3.json). All three turns ran that day, and every
-story merged by 6:34pm Eastern; v1.3's epic is in Ready For Review, its run records
+story merged by 6:34pm Eastern; Terry moved v1.3 to Completed by 6:55pm, its run records
 [v1.3-t01.md](runs/v1.3-t01.md), [v1.3-t02.md](runs/v1.3-t02.md) and [v1.3-t03.md](runs/v1.3-t03.md).
 The cards its turns found are folded into v1.4 and v1.5 (D143).
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
 | **v1.2** (done) | #0331 | **The keeper and hosts act safely.** The resident lease the idle backstop leaves alone (D135), the backstop's own reads, a holder start misreported, T class refused at `-InstanceType`, a host without swap saying so, and two unmasked prints | #0330, #0316, #0319, #0269, #0314, #0325, #0270; found in v1.1 and folded at its turns' close (D136): #0339, #0340, #0342, #0343, #0344, #0345; found in v1.2-T01 and folded at its close: #0355, #0356 |
-| **v1.3** (in review) | #0332 | **Conformance and state hygiene.** Processes found by identity alone, a throwaway home that cannot land at a literal path, a plant per rule, an elevated run that skips, one anchors checker, and the replace's waits as state.md says | #0309, #0311, #0312, #0318, #0321, #0323, #0305, #0310; found in v1.2-T01 and folded at its close: #0354; found in v1.2-T04 and folded at its close: #0360, #0361, #0363, #0364, #0365 |
+| **v1.3** (done) | #0332 | **Conformance and state hygiene.** Processes found by identity alone, a throwaway home that cannot land at a literal path, a plant per rule, an elevated run that skips, one anchors checker, and the replace's waits as state.md says | #0309, #0311, #0312, #0318, #0321, #0323, #0305, #0310; found in v1.2-T01 and folded at its close: #0354; found in v1.2-T04 and folded at its close: #0360, #0361, #0363, #0364, #0365 |
 | **v1.4** | #0333 | **The box's last traces removed** after D128: the one-variant `Target`, operator.md's "the box", a bare-alias placeholder and the last wording; **and v1.3's test hygiene** (D143): flakes, a fallback's long form, leftover homes, a closed pipe's panic, warning noise and a leaning test | #0320, #0322, #0327, #0328; found in v1.3 and folded at its close (D143): #0378, #0379, #0380, #0382, #0383, #0386, #0387, #0388 |
 | **v1.5** | #0334 | **Measurement to size from** (D131's F1): work that outlives its session, swap on the host line, the agents join, and a cgroup per session; and the sampler's own box tests that fail under load (D143) | #0298, #0304, #0300, #0299; found in v1.3 and folded at its close (D143): #0381, #0384, #0385 |
 | **v1.6** | #0335 | **Credentials and trust**, after v1.1's role (#0283): credentials per project, revoking a released lease's certificate, and the CA's trust on each host | #0009, #0010, #0032 |
