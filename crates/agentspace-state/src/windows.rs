@@ -104,8 +104,8 @@ fn is_writable_regular_file(attributes: u32) -> bool {
 const VERBATIM: [u16; 4] = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16];
 
 /// The length in UTF-16 units (`MAX_PATH`) from which an absolute path is given the verbatim
-/// prefix, since `FindFirstFileW` and the POSIX rename refuse a longer name without it (Windows
-/// error 206).
+/// prefix, since `FindFirstFileW` and the POSIX rename refuse a name that long or longer without
+/// it, `MAX_PATH` counting the terminating NUL (Windows error 206).
 const LONG_PATH: usize = 260;
 
 /// `wide`, a path's UTF-16 units, in the form a call that has the classic length limit takes
