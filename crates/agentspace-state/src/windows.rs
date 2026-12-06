@@ -100,20 +100,76 @@ fn is_writable_regular_file(attributes: u32) -> bool {
         == 0
 }
 
-/// The attributes of the file at `path`, read from its folder's entry for it (`FindFirstFileW`),
-/// so the file itself is never opened: a file whose deletion is pending cannot be opened, and its
-/// entry stays in its folder until the last handle on it closes. `None` when there is no entry or
-/// it cannot be read.
-fn target_attributes(path: &Path) -> Option<u32> {
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-    // A NUL inside would end the name early, and a wildcard would match other entries.
-    if wide
-        .iter()
-        .any(|&u| u == 0 || u == u16::from(b'*') || u == u16::from(b'?'))
+/// The verbatim prefix, `\\?\`, as UTF-16 units.
+const VERBATIM: [u16; 4] = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16];
+
+/// The length in UTF-16 units (`MAX_PATH`) from which an absolute path is given the verbatim
+/// prefix, since `FindFirstFileW` and the POSIX rename refuse a name that long or longer without
+/// it, `MAX_PATH` counting the terminating NUL (Windows error 206).
+const LONG_PATH: usize = 260;
+
+/// `wide`, a path's UTF-16 units, in the form a call that has the classic length limit takes
+/// (D141 A6):
+/// - A path that starts `\\?\` MUST be kept as given, and is never prefixed again.
+/// - An absolute path of 260 UTF-16 units or more without that prefix MUST get it: `\\?\` before a
+///   drive path (`C:\...`), or `\\?\UNC\` in place of the leading `\\` of a share
+///   (`\\server\share\...`).
+/// - Any other form, a shorter path, a relative path or a device path (`\\.\...`) among them, MUST
+///   be kept as given.
+fn long_form(wide: &[u16]) -> Vec<u16> {
+    let is = |i: usize, c: u8| wide.get(i) == Some(&u16::from(c));
+    let mut name = Vec::with_capacity(wide.len() + 8);
+    let mut rest = wide;
+    if !wide.starts_with(&VERBATIM) && wide.len() >= LONG_PATH {
+        let drive = wide
+            .first()
+            .is_some_and(|&u| u8::try_from(u).is_ok_and(|b| b.is_ascii_alphabetic()))
+            && is(1, b':')
+            && is(2, b'\\');
+        let share = is(0, b'\\')
+            && is(1, b'\\')
+            && wide.get(2).is_some()
+            && !is(2, b'\\')
+            && !is(2, b'?')
+            && !(is(2, b'.') && is(3, b'\\'));
+        if drive {
+            name.extend_from_slice(&VERBATIM);
+        } else if share {
+            // `\\?\UNC` and then the path from its second backslash: `\\?\UNC\server\share\...`.
+            name.extend_from_slice(&VERBATIM);
+            name.extend("UNC".encode_utf16());
+            rest = &wide[1..];
+        }
+    }
+    name.extend_from_slice(rest);
+    name
+}
+
+/// The NUL-terminated name `FindFirstFileW` is given for `path` (state.md, Replacing a file;
+/// D141 A6): `long_form`'s, so a verbatim path is passed as given and a long one gets the prefix.
+/// `None` when the path holds a NUL, which would end the name early, or a `*` or `?` after any
+/// prefix, which would match other entries.
+fn find_first_name(path: &Path) -> Option<Vec<u16>> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let after_prefix = wide.strip_prefix(&VERBATIM[..]).unwrap_or(&wide);
+    if wide.contains(&0)
+        || after_prefix
+            .iter()
+            .any(|&u| u == u16::from(b'*') || u == u16::from(b'?'))
     {
         return None;
     }
-    wide.push(0);
+    let mut name = long_form(&wide);
+    name.push(0);
+    Some(name)
+}
+
+/// The attributes of the file at `path`, read from its folder's entry for it (`FindFirstFileW`),
+/// so the file itself is never opened: a file whose deletion is pending cannot be opened, and its
+/// entry stays in its folder until the last handle on it closes. The name is `find_first_name`'s,
+/// so a verbatim or a long path is read too. `None` when there is no entry or it cannot be read.
+fn target_attributes(path: &Path) -> Option<u32> {
+    let wide = find_first_name(path)?;
     // SAFETY: `wide` is NUL-terminated UTF-16 that outlives the call, and `data` is a plain struct
     // the call fills. The search handle is closed before returning, whatever the result.
     unsafe {
@@ -146,13 +202,15 @@ pub fn describe_code(code: u32) -> String {
 }
 
 /// Renames the file `temp` is open on to `to`, replacing `to`, with POSIX semantics
-/// (`SetFileInformationByHandle` with `FileRenameInfoEx`). `Err` is the Windows error code.
+/// (`SetFileInformationByHandle` with `FileRenameInfoEx`). The name is `to` made absolute, in
+/// `long_form`, so a long path is renamed to as well. `Err` is the Windows error code.
 fn posix_rename(temp: &File, to: &Path) -> Result<(), u32> {
     let full = std::path::absolute(to).map_err(|_| ERROR_BAD_PATHNAME)?;
-    let name: Vec<u16> = full.as_os_str().encode_wide().collect();
-    if name.contains(&0) {
+    let wide: Vec<u16> = full.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
         return Err(ERROR_BAD_PATHNAME);
     }
+    let name = long_form(&wide);
     let name_bytes = name.len() * 2;
     let offset = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
     // The buffer is sized as Microsoft documents: the struct, whose FileName already holds one
@@ -354,6 +412,96 @@ mod tests {
         assert_eq!(describe_code(DENIED), "Windows error 5");
     }
 
+    /// `text` as NUL-terminated UTF-16, the form `find_first_name` returns.
+    fn wide_z(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// `head` padded with `a` to `len` UTF-16 units (ASCII alone, so units and bytes agree).
+    fn padded(head: &str, len: usize) -> String {
+        format!("{head}{}", "a".repeat(len - head.len()))
+    }
+
+    fn name_of(text: &str) -> Option<Vec<u16>> {
+        find_first_name(Path::new(text))
+    }
+
+    #[test]
+    fn a_verbatim_path_is_kept_as_given() {
+        let short = r"\\?\C:\state\x.json";
+        assert_eq!(name_of(short), Some(wide_z(short)));
+        let long = padded(r"\\?\C:\state\", 300);
+        assert_eq!(name_of(&long), Some(wide_z(&long)), "never prefixed twice");
+        let share = padded(r"\\?\UNC\server\share\", 300);
+        assert_eq!(
+            name_of(&share),
+            Some(wide_z(&share)),
+            "never prefixed twice"
+        );
+    }
+
+    #[test]
+    fn a_wildcard_after_the_verbatim_prefix_is_refused() {
+        assert_eq!(name_of(r"\\?\C:\state\x?.json"), None);
+        assert_eq!(name_of(r"\\?\C:\state\*.json"), None);
+        assert_eq!(name_of(r"\\?\?:\state\x.json"), None);
+    }
+
+    #[test]
+    fn a_wildcard_in_a_path_without_the_prefix_is_refused() {
+        assert_eq!(name_of(r"C:\state\x?.json"), None);
+        assert_eq!(name_of(r"C:\state\*.json"), None);
+        assert_eq!(name_of(&padded(r"C:\state\x?", 300)), None);
+        assert_eq!(name_of(r"\\.\C:\state\x?.json"), None);
+    }
+
+    #[test]
+    fn a_long_absolute_drive_path_gets_the_verbatim_prefix() {
+        let long = padded(r"C:\state\", LONG_PATH);
+        assert_eq!(name_of(&long), Some(wide_z(&format!(r"\\?\{long}"))));
+        let longer = padded(r"D:\state\", 400);
+        assert_eq!(name_of(&longer), Some(wide_z(&format!(r"\\?\{longer}"))));
+    }
+
+    #[test]
+    fn a_long_share_path_gets_the_unc_verbatim_prefix() {
+        let long = padded(r"\\server\share\", 300);
+        let expected = format!(r"\\?\UNC\{}", &long[2..]);
+        assert_eq!(name_of(&long), Some(wide_z(&expected)));
+        assert!(expected.starts_with(r"\\?\UNC\server\share\"), "{expected}");
+    }
+
+    #[test]
+    fn a_path_shorter_than_the_limit_is_unchanged() {
+        let short = padded(r"C:\state\", LONG_PATH - 1);
+        assert_eq!(name_of(&short), Some(wide_z(&short)));
+        let share = padded(r"\\server\share\", LONG_PATH - 1);
+        assert_eq!(name_of(&share), Some(wide_z(&share)));
+    }
+
+    #[test]
+    fn a_long_relative_path_is_unchanged() {
+        let relative = padded(r"state\", 300);
+        assert_eq!(name_of(&relative), Some(wide_z(&relative)));
+        let drive_relative = padded(r"C:state\", 300);
+        assert_eq!(name_of(&drive_relative), Some(wide_z(&drive_relative)));
+        let rooted = padded(r"\state\", 300);
+        assert_eq!(name_of(&rooted), Some(wide_z(&rooted)));
+    }
+
+    #[test]
+    fn a_long_device_path_is_unchanged() {
+        let device = padded(r"\\.\C:\state\", 300);
+        assert_eq!(name_of(&device), Some(wide_z(&device)));
+    }
+
+    #[test]
+    fn a_nul_anywhere_is_refused() {
+        assert_eq!(name_of("C:\\state\\x\0.json"), None);
+        assert_eq!(name_of("\\\\?\\C:\\state\\x\0.json"), None);
+        assert_eq!(name_of(&format!("{}\0", padded(r"C:\state\", 300))), None);
+    }
+
     /// A throwaway folder under the temp folder, removed when dropped. Its files' read-only
     /// attribute is cleared first, so a read-only file does not keep it.
     struct Folder(PathBuf);
@@ -471,5 +619,61 @@ mod tests {
         let result = replace(&handle, &temp, &file);
         drop(held);
         assert_eq!(result, Err(ReplaceFailure::Held(DENIED)));
+    }
+
+    /// Writes `old` at `target`, makes its deletion pending while a handle holds it, lets another
+    /// thread close that handle after a short delay, and replaces `target` meanwhile through the
+    /// public `write_atomically`, which has to wait the hold out. Returns the replace's result.
+    fn replace_a_pending_target(target: &Path) -> io::Result<()> {
+        fs::write(target, b"old").unwrap();
+        let held = hold_sharing_all(target);
+        make_delete_pending(target);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let result = crate::write_atomically(target, b"new");
+        release.join().unwrap();
+        result
+    }
+
+    /// The absolute form of `dir`, which MUST be a drive path, so a test can build the verbatim
+    /// and long forms from it.
+    fn absolute_drive_path(dir: &Path) -> PathBuf {
+        let full = std::path::absolute(dir).unwrap();
+        let text: Vec<u16> = full.as_os_str().encode_wide().take(3).collect();
+        assert_eq!(
+            text.get(1..3),
+            Some(&[u16::from(b':'), u16::from(b'\\')][..])
+        );
+        full
+    }
+
+    #[test]
+    fn a_pending_target_at_a_verbatim_path_is_waited_out_and_replaced() {
+        let dir = Folder::new("verbatim");
+        let mut verbatim = std::ffi::OsString::from(r"\\?\");
+        verbatim.push(absolute_drive_path(&dir.0));
+        let target = PathBuf::from(verbatim).join("x.json");
+        let result = replace_a_pending_target(&target);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_pending_target_at_a_long_path_is_waited_out_and_replaced() {
+        let dir = Folder::new("long");
+        let mut folder = absolute_drive_path(&dir.0);
+        while folder.as_os_str().encode_wide().count() + r"\x.json".len() < LONG_PATH + 20 {
+            folder.push("a".repeat(40));
+        }
+        fs::create_dir_all(&folder).unwrap();
+        let target = folder.join("x.json");
+        let units: Vec<u16> = target.as_os_str().encode_wide().collect();
+        assert!(units.len() >= LONG_PATH, "{}", units.len());
+        assert!(!units.starts_with(&VERBATIM));
+        let result = replace_a_pending_target(&target);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(fs::read(&target).unwrap(), b"new");
     }
 }
