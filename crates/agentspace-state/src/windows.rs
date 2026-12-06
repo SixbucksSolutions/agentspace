@@ -104,47 +104,34 @@ fn is_writable_regular_file(attributes: u32) -> bool {
 const VERBATIM: [u16; 4] = [b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16];
 
 /// The length in UTF-16 units (`MAX_PATH`) from which an absolute path is given the verbatim
-/// prefix, since `FindFirstFileW` refuses a longer name without it.
+/// prefix, since `FindFirstFileW` and the POSIX rename refuse a longer name without it (Windows
+/// error 206).
 const LONG_PATH: usize = 260;
 
-/// The NUL-terminated name `FindFirstFileW` is given for `path` (state.md, Replacing a file;
-/// D141 A6):
-/// - A path that starts `\\?\` MUST be passed as given, and is never prefixed again.
+/// `wide`, a path's UTF-16 units, in the form a call that has the classic length limit takes
+/// (D141 A6):
+/// - A path that starts `\\?\` MUST be kept as given, and is never prefixed again.
 /// - An absolute path of 260 UTF-16 units or more without that prefix MUST get it: `\\?\` before a
 ///   drive path (`C:\...`), or `\\?\UNC\` in place of the leading `\\` of a share
 ///   (`\\server\share\...`).
 /// - Any other form, a shorter path, a relative path or a device path (`\\.\...`) among them, MUST
-///   be passed as given.
-///
-/// `None` when the path holds a NUL, which would end the name early, or a `*` or `?` after any
-/// prefix, which would match other entries.
-fn find_first_name(path: &Path) -> Option<Vec<u16>> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-    let verbatim = wide.starts_with(&VERBATIM);
-    let after_prefix = if verbatim {
-        &wide[VERBATIM.len()..]
-    } else {
-        &wide[..]
-    };
-    if wide.contains(&0)
-        || after_prefix
-            .iter()
-            .any(|&u| u == u16::from(b'*') || u == u16::from(b'?'))
-    {
-        return None;
-    }
+///   be kept as given.
+fn long_form(wide: &[u16]) -> Vec<u16> {
     let is = |i: usize, c: u8| wide.get(i) == Some(&u16::from(c));
-    let mut name = Vec::with_capacity(wide.len() + 9);
-    let mut rest = &wide[..];
-    if !verbatim && wide.len() >= LONG_PATH {
+    let mut name = Vec::with_capacity(wide.len() + 8);
+    let mut rest = wide;
+    if !wide.starts_with(&VERBATIM) && wide.len() >= LONG_PATH {
         let drive = wide
             .first()
             .is_some_and(|&u| u8::try_from(u).is_ok_and(|b| b.is_ascii_alphabetic()))
             && is(1, b':')
             && is(2, b'\\');
-        let device = is(0, b'\\') && is(1, b'\\') && is(2, b'.') && is(3, b'\\');
-        let share =
-            is(0, b'\\') && is(1, b'\\') && !device && wide.get(2).is_some() && !is(2, b'\\');
+        let share = is(0, b'\\')
+            && is(1, b'\\')
+            && wide.get(2).is_some()
+            && !is(2, b'\\')
+            && !is(2, b'?')
+            && !(is(2, b'.') && is(3, b'\\'));
         if drive {
             name.extend_from_slice(&VERBATIM);
         } else if share {
@@ -155,6 +142,24 @@ fn find_first_name(path: &Path) -> Option<Vec<u16>> {
         }
     }
     name.extend_from_slice(rest);
+    name
+}
+
+/// The NUL-terminated name `FindFirstFileW` is given for `path` (state.md, Replacing a file;
+/// D141 A6): `long_form`'s, so a verbatim path is passed as given and a long one gets the prefix.
+/// `None` when the path holds a NUL, which would end the name early, or a `*` or `?` after any
+/// prefix, which would match other entries.
+fn find_first_name(path: &Path) -> Option<Vec<u16>> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let after_prefix = wide.strip_prefix(&VERBATIM[..]).unwrap_or(&wide);
+    if wide.contains(&0)
+        || after_prefix
+            .iter()
+            .any(|&u| u == u16::from(b'*') || u == u16::from(b'?'))
+    {
+        return None;
+    }
+    let mut name = long_form(&wide);
     name.push(0);
     Some(name)
 }
@@ -197,13 +202,15 @@ pub fn describe_code(code: u32) -> String {
 }
 
 /// Renames the file `temp` is open on to `to`, replacing `to`, with POSIX semantics
-/// (`SetFileInformationByHandle` with `FileRenameInfoEx`). `Err` is the Windows error code.
+/// (`SetFileInformationByHandle` with `FileRenameInfoEx`). The name is `to` made absolute, in
+/// `long_form`, so a long path is renamed to as well. `Err` is the Windows error code.
 fn posix_rename(temp: &File, to: &Path) -> Result<(), u32> {
     let full = std::path::absolute(to).map_err(|_| ERROR_BAD_PATHNAME)?;
-    let name: Vec<u16> = full.as_os_str().encode_wide().collect();
-    if name.contains(&0) {
+    let wide: Vec<u16> = full.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
         return Err(ERROR_BAD_PATHNAME);
     }
+    let name = long_form(&wide);
     let name_bytes = name.len() * 2;
     let offset = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
     // The buffer is sized as Microsoft documents: the struct, whose FileName already holds one

@@ -374,7 +374,9 @@ these, and retries them within the bounds above:
   be opened. A verbatim path (`\\?\...`) MUST be given to `FindFirstFileW` as it stands, and an
   absolute path of 260 UTF-16 units or more without that prefix MUST be given it (`\\?\UNC\` in
   place of a share's leading `\\`), so that both are read; a `*` or `?` after any prefix, or a NUL
-  anywhere, MUST be refused, and any other form is given as it stands (D141 A6). **Access denied on a read-only file, a folder, a link or a missing file is a real
+  anywhere, MUST be refused, and any other form is given as it stands (D141 A6). The POSIX
+  rename's own name, the file's absolute path, MUST be given the same prefix by the same rule,
+  since the rename refuses a long one without it (Windows error 206). **Access denied on a read-only file, a folder, a link or a missing file is a real
   fault**, and waiting does not change it.
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
   classic rename semantics report a held file as any of the three.
