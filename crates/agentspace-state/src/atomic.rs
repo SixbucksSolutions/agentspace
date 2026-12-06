@@ -70,6 +70,28 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomically_with(path, bytes, REPLACE_WAIT, RETRY_EVERY, &mut sys::replace)
 }
 
+/// Replaces the file at `path` with `bytes`, atomically, as [`write_atomically`] does, with the
+/// wait the caller gives in place of its 5 seconds (state.md, Replacing a file: 10 seconds for the
+/// lease state file and the host registry, 5 for the keeper's JSON files). A rename that fails
+/// because the file is in use is tried again every 50 milliseconds, and stops within `wait`, then
+/// fails with `ErrorKind::TimedOut` and `the file stayed in use: <code>`. Every other rule of
+/// [`write_atomically`] holds: any other failure fails at once, a replace never creates a folder,
+/// and the temporary file is deleted if anything fails before the move.
+pub fn write_atomically_within(path: &Path, bytes: &[u8], wait: Duration) -> io::Result<()> {
+    write_within_using(path, bytes, wait, &mut sys::replace)
+}
+
+/// [`write_atomically_within`] over `replace`, which a test of the wait passes in place of
+/// `sys::replace`.
+fn write_within_using(
+    path: &Path,
+    bytes: &[u8],
+    wait: Duration,
+    replace: &mut Replace,
+) -> io::Result<()> {
+    write_atomically_with(path, bytes, wait, RETRY_EVERY, replace)
+}
+
 /// The move over the file: `sys::replace`, or a stand-in in a test of the retry.
 type Replace<'a> = dyn FnMut(&File, &Path, &Path) -> Result<(), ReplaceFailure> + 'a;
 
@@ -270,6 +292,46 @@ mod tests {
         assert!((4..=8).contains(&tries), "{tries} tries");
         assert_eq!(fs::read(&file).unwrap(), b"old");
         assert_eq!(leftovers(&dir), ["x.json"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_passed_wait_is_the_one_honored_not_the_default_5_seconds() {
+        let dir = folder("passedwait");
+        let file = dir.join("x.json");
+        fs::write(&file, b"old").unwrap();
+        let mut held = |_: &File, _: &Path, _: &Path| Err(ReplaceFailure::Held(32));
+        let wait = Duration::from_millis(300);
+        let began = Instant::now();
+        let e = write_within_using(&file, b"new", wait, &mut held).unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        // Not stopped early, and not the 5 seconds `write_atomically` waits, with seconds of slack
+        // for a loaded host.
+        assert!(took >= wait, "{took:?}");
+        assert!(took < Duration::from_secs(4), "{took:?}");
+        assert_eq!(fs::read(&file).unwrap(), b"old");
+        assert_eq!(leftovers(&dir), ["x.json"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_public_writer_honors_its_passed_wait() {
+        let dir = folder("winwithin");
+        let file = dir.join("hosts.json");
+        fs::write(&file, b"old").unwrap();
+        let held = hold_sharing_read(&file);
+        let wait = Duration::from_millis(300);
+        let began = Instant::now();
+        let e = write_atomically_within(&file, b"new", wait).unwrap_err();
+        let took = began.elapsed();
+        drop(held);
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e:?}");
+        assert!(took >= wait, "{took:?}");
+        assert!(took < Duration::from_secs(4), "{took:?}");
+        assert_eq!(fs::read(&file).unwrap(), b"old");
+        assert_eq!(leftovers(&dir), ["hosts.json"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

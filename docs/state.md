@@ -411,7 +411,9 @@ one for the file it stands in for, and nothing in the prototype removes it later
 creates the folder first where its section says it does (the state folder, `%USERPROFILE%\.agentspace`
 for the push stamp and the host registry, a host's folder for that host's push stamp); a replace
 into a folder that is missing fails, and leaves nothing behind.
-`agentspace-state`'s `write_atomically` is that replace, for every file the rewrite writes this way.
+`agentspace-state`'s `write_atomically` is that replace, for every file the rewrite writes this way,
+and `write_atomically_within` is the same replace with the caller's wait, which the host registry
+uses with its 10 seconds.
 
 ## Every file at a glance
 

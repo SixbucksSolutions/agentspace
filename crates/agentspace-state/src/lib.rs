@@ -25,7 +25,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::fmt;
 
-pub use atomic::write_atomically;
+pub use atomic::{write_atomically, write_atomically_within};
 pub use live::{is_live, last_lease_end, lease_end, lease_horizon, live_count};
 pub use paths::{Paths, resolve_paths};
 pub use store::{LockGuard, StoreError, lock, read, write};
