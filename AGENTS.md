@@ -58,8 +58,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   f173fed at 12:56am, 2026-12-06, its run record [docs/runs/v1.2-t04.md](docs/runs/v1.2-t04.md).
   **v1.2's epic, #0331, is in Ready For Review** (12:57am, 2026-12-06), all 11 of its stories
   merged; the installs of #0350, #0352 and #0353 are the keeper's, and AGENTS.md's D122 rule
-  changes to D138 R4 and R5 at #0353's (R8). What comes after v1.2 MUST NOT be laid out until
-  Terry says so.
+  changes to D138 R4 and R5 at #0353's (R8). All three were installed 12:59am to 1:01am that night,
+  their live checks passed, and R8 was applied (d45092b).
+- **v1.2 is in Completed** (Terry, 12:30pm Eastern, 2026-12-06): #0331 and its 11 stories. v1.3
+  (#0332) is next in order; it and the releases after it MUST NOT be laid out until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
