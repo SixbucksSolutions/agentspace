@@ -6946,6 +6946,12 @@ load-bearing.
   - **T01: 6 hours.** S01 then S02 is 5 hours in series, and S03 and S04 run beside them.
   - **T02: 4 hours.** Its five stories run side by side, and the longest, S04, is 2 hours with no
     Windows check. The margin is for the laptop's queue, which T01 shares.
+    - **Raised to 6 hours on Terry's word** (3:03pm Eastern, 2026-12-06: "Extend by twice what
+      you estimate it needs"), so T02 ends by 6:51pm Eastern. Under L10 its second dev lead runs
+      S03 and S04 one after the other, as the worktree guard requires, so S04 (#0373) could not
+      start before about 3:30pm. Its 2 hours put a reviewed PR near 5:30pm, about an hour past
+      4:51pm, and Terry took twice that. v1.3's 11 hours stand, since T02 now ends with T01's
+      window and T03 follows it.
   - **T03: 5 hours.** Its three Windows checks queue on the laptop's three gate slots, and S02's
     25 timed runs are loaded runs that hold two slots while they run.
   - **v1.3's cap is 11 hours:** T01 and T02 share one window, and T03 follows T02.
