@@ -440,6 +440,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\provision.lock` | [The provisioning run's lock](#the-provisioning-runs-lock) | `provision`, for the run's life; from v0.09 a person's `deploy`, for its life (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, for its life (D104); the driver, which only tries it; from v1.2 `up` and the ProxyCommand's `up`, which only try it (D138, O1) | None; it is held, not read | `retire`, once it has released it (pin P17) |
 | `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host (D128) | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
+| `...\hosts\<host name>\install-warnings` | A provisioning run's local copy of the host's `/var/lib/agentspace/install-warnings` (D138 S1, ruled a third time for #0350; [operator.md, provision](operator.md#provision), step 7) | A provisioning run's resync, by one `scp` after its install exits 0, and only on a platform with a warnings file (`linux/arm64`, `linux/amd64`); never step 6's sync or any other command | The same resync, which logs its `install.sh: warning: ` lines | By the resync before the `scp` and after the read, a failure ignored; one a killed run or a failed removal left, by `retire` (architect, 2026-12-05, for #0350) |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
 | `%USERPROFILE%\.agentspace\leases\<id>\` | [The lease folder](#the-lease-folder) | `create` | `renew`, `release`, ssh | `release` |
 | `...\leases\<id>\id_ed25519`, `id_ed25519.pub` | [The key](#the-key) | `create` | `ssh`; `renew` | `release` |
@@ -2738,6 +2739,7 @@ own folder, and every rule of this section binds each. It holds:
 | `provision.log` | The provisioning run's log, which the run opens for append as its first step, creating it if it is missing | [The provisioning run's log](#the-provisioning-runs-log) |
 | `provision.lock` | The provisioning run's lock: held while a run is running, and from v0.09 while a person's `deploy` of the host is (pin P34) | [The provisioning run's lock](#the-provisioning-runs-lock) |
 | `localswim-pushed.json` | The host's push stamp, for every host (D128) | [A host's push stamp](#a-hosts-push-stamp) |
+| `install-warnings` | A provisioning run's local copy of the host's `/var/lib/agentspace/install-warnings`, written by its resync by one `scp` after its install exits 0 and read by it; removed by it before the `scp` and after the read, a failure of either removal ignored, so a copy a killed run or a failed removal left can be there; `retire` removes such a copy like the folder's other files (D138 S1, ruled a third time for #0350; architect, 2026-12-05) | [operator.md, provision](operator.md#provision), step 7 |
 
 - **The folder is created by the first writer of a file in it**, `%USERPROFILE%\.agentspace\hosts\`
   with it, as [The home folder](#the-home-folder) says. **The driver also creates the folder, if it
@@ -2747,7 +2749,8 @@ own folder, and every rule of this section binds each. It holds:
   opens `provision.log`**: the run does, as its first step
   ([The provisioning run's log](#the-provisioning-runs-log)). A missing folder means its files do not
   exist. **The folder is never removed by agentspace**, nor is any file in it but the temporary
-  files their sections name, **but by `agentspace-operator retire`** (D104). A provisioning run is
+  files their sections name and the resync's `install-warnings` copy (D138 S1), **but by
+  `agentspace-operator retire`** (D104). A provisioning run is
   started with no files of its own
   ([The provisioning run's start](#the-provisioning-runs-start)). **A record need not have a
   folder**: a record whose first run failed to start, or whose folder a person removed, has none
