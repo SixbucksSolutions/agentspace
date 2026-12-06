@@ -11,7 +11,10 @@ relative to this file. The limit of most cases is the 60 of their own idle.conf 
 configured limit of D11. D137 moved the limit of the repository's own idle.conf, and of a missing or
 silent one, to 480 minutes: DefaultLimit and ShippedLimit show each at 480 and 479. D138's B2 and
 #0355 take an IDLE_MINUTES that is not all digits, or has more than 9, as missing: MalformedIdleMinutes
-and LongIdleMinutes show each at 480 and 479, and a 9-digit one as given. Each test builds a
+and LongIdleMinutes show each at 480 and 479, and a 9-digit one as given. #0360 and D141's A3 do the
+same for BUSY_CPU_SECONDS, which a malformed value, or one of more than 9 digits, takes to 6:
+MalformedBusyCpuSeconds and LongBusyCpuSeconds show each at 7 and 5 CPU-seconds, and a 9-digit one as
+given. Each test builds a
 throwaway tree: a state folder, an idle.conf, a fake
 /proc/stat and a folder of stub commands (ss, pgrep, systemctl) put first on PATH. The
 real /run, /etc and /proc are never read, and `systemctl poweroff` is only ever a stub that
@@ -1062,6 +1065,56 @@ def add_busy_cpu_cases():
 
 
 add_busy_cpu_cases()
+
+
+class LongBusyCpuSeconds(IdleCheckBase):
+    """#0360, D141 A3: a BUSY_CPU_SECONDS of more than 9 digits is taken as missing, so it gives 6,
+    and 7 CPU-seconds a check is activity and 5 is not (plant: the script's 9-digit cap removed, or
+    loosened past 10 digits). A 9-digit value MUST still be taken as given, which the 9-digit case
+    alone shows: at 7 CPU-seconds, under 999999999, the host is idle (plant: the cap tightened
+    below 9 digits). The test's idle.conf limit is 60 minutes, and the host has been idle for 90."""
+
+    def setUp(self):
+        super().setUp()
+        r = subprocess.run(["getconf", "CLK_TCK"], env={"PATH": SAFE_PATH, "LC_ALL": "C"},
+                           stdout=subprocess.PIPE, text=True, check=True)
+        self.tck = int(r.stdout.strip())
+
+    def check_with(self, value, cpu_seconds):
+        with open(self.conf, "w") as fh:
+            fh.write(with_setting("BUSY_CPU_SECONDS", value))
+        self.baseline()
+        self.set_last_active(90)
+        self.set_cpu(1000 + cpu_seconds * self.tck)
+        code, out = self.run_check()
+        return out
+
+    def seven_is_activity(self, value):
+        out = self.check_with(value, 7)
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertLine(out, "Active: CPU work: 7 s since last check")
+
+    def five_is_not(self, value):
+        out = self.check_with(value, 5)
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 90 min (limit 60); powering off")
+
+    def test_10_digits_7_cpu_seconds_is_activity(self):
+        self.seven_is_activity("9999999999")
+
+    def test_10_digits_5_cpu_seconds_is_not(self):
+        self.five_is_not("9999999999")
+
+    def test_20_digits_7_cpu_seconds_is_activity(self):
+        self.seven_is_activity("99999999999999999999")
+
+    def test_20_digits_5_cpu_seconds_is_not(self):
+        self.five_is_not("99999999999999999999")
+
+    def test_9_digits_is_taken_as_given(self):
+        out = self.check_with("999999999", 7)
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "Idle for 90 min (limit 60); powering off")
 
 
 class MalformedHorizonGrace(IdleCheckBase):

@@ -36,6 +36,10 @@ case "${IDLE_MINUTES-}" in '' | *[!0-9]*) IDLE_MINUTES=480 ;; esac
 # an integer error and the check never powers the host off.
 case "$IDLE_MINUTES" in ??????????*) IDLE_MINUTES=480 ;; esac
 case "${BUSY_CPU_SECONDS-}" in '' | *[!0-9]*) BUSY_CPU_SECONDS=6 ;; esac
+# More than 9 digits is taken as missing too, so it is the default, 6 (#0360, D141 A3), as #0355 did
+# for IDLE_MINUTES. A value past 64 bits MUST NOT reach the integer comparison below, where bash fails
+# it as an integer error.
+case "$BUSY_CPU_SECONDS" in ??????????*) BUSY_CPU_SECONDS=6 ;; esac
 mkdir -p "$state"
 now=$(date +%s)
 # /run is cleared at boot, so every boot starts a fresh idle window.
