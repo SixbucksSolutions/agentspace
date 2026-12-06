@@ -58,7 +58,9 @@
 #   that another process took reads not alive. It reads one process, by the root's PID, and nothing else:
 #   it opens that process with the least access that reads its running state and creation time, and reads
 #   both through that one handle (Get-LiveStartTime); a process it may not open is read from Win32_Process
-#   by its PID, ProcessId and CreationDate alone. Test-RecordAlive is Test-Alive of the root a record names.
+#   by its PID, ProcessId and CreationDate alone. A read that fails throws, and so does a process found
+#   with no creation time; neither is read as no process. Test-RecordAlive is Test-Alive of the root a
+#   record names.
 # - One case denies PROCESS_TERMINATE on a stub of its own, through the stub's DACL, so that the
 #   keeper cannot open it to stop it. Lock-Process records the stub's Process object, whose handle pins
 #   the PID, and its start time. Cleanup gives that right back, through that handle, to that stub
@@ -494,8 +496,9 @@ function Get-ProcessSnapshot {
 # another time (the PID was reused), or when a Process root has exited. The PID's process is opened once,
 # and its running state and its creation time are read through that one handle
 # (AgentspaceTest.ProcessIdentity), so the two answers are of one process. A process this one may not open
-# is read by its PID from Win32_Process instead, ProcessId and CreationDate alone, and a read that fails
-# throws, never taken for no process. A PID alone throws, as every root check does (Get-RootIdentity), with
+# is read by its PID from Win32_Process instead, ProcessId and CreationDate alone: no entry there is no
+# process, and an entry with no CreationDate throws, as does a read that fails, so neither is ever taken
+# for no process. A PID alone throws, as every root check does (Get-RootIdentity), with
 # a message that starts with $Caller.
 function Get-LiveStartTime($Root, [string]$Caller = 'Get-LiveStartTime') {
   if ($Root -is [Diagnostics.Process]) {
@@ -508,7 +511,8 @@ function Get-LiveStartTime($Root, [string]$Caller = 'Get-LiveStartTime') {
   if ($ticks -ge 0) { $start = [DateTime]::new($ticks, [DateTimeKind]::Utc) }
   else {
     $c = @(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($r.Id)" -Property ProcessId,CreationDate -ErrorAction Stop) | Select-Object -First 1
-    if ($null -eq $c -or $null -eq $c.CreationDate) { return $null }
+    if ($null -eq $c) { return $null }
+    if ($null -eq $c.CreationDate) { throw "$Caller read a process at the root's PID with no creation time, so the read failed." }
     $start = $c.CreationDate.ToUniversalTime()
   }
   $same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1

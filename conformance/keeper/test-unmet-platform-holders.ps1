@@ -493,7 +493,7 @@ try {
         (Test-HostLine $new[1] 'stopped' (Get-HostLeaseId 'c1') (Get-HostAlias $pProject 'c1') ([string]$holdPid) $pProject) -and
         (Test-HostLine $new[2] 'kept' (Get-HostLeaseId 'd1') (Get-HostAlias $qProject 'd1') ([string]$recQ['pid']) $qProject)
       Add-HostCheck $stopOk "$label`: With <p>'s lease released, a pass logs kept host=swimcoach, stopped host=agentspace, kept host=zeta, in that order" "Exit code $code. New lines: $($new -join ' | ')"
-      Add-HostCheck ($null -ne $recP -and (Wait-Until { -not (Test-RecordAlive $recP) } 30) -and -not (Test-Path -LiteralPath (Get-HostRecordPath $pProject)) -and (Test-Path -LiteralPath (Get-HostRecordPath $qProject)) -and (Test-Path -LiteralPath (Get-HostRecordPath $boxProject))) "$label`: agentspace's holder is gone and its record removed, and the other two records stay" 'The holder still runs, the record is still there, or another record went.'
+      Add-HostCheck ($null -ne $recP -and $null -ne (ConvertTo-RecordRoot $recP) -and (Wait-Until { -not (Test-RecordAlive $recP) } 30) -and -not (Test-Path -LiteralPath (Get-HostRecordPath $pProject)) -and (Test-Path -LiteralPath (Get-HostRecordPath $qProject)) -and (Test-Path -LiteralPath (Get-HostRecordPath $boxProject))) "$label`: agentspace's holder is gone and its record removed, and the other two records stay" 'The record named no holder by its pid and process_started_at, the holder still runs, the record is still there, or another record went.'
     } }
   }
 } finally {

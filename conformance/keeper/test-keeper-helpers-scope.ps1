@@ -29,8 +29,9 @@
 # - Test-Alive takes a root and never a PID alone (E1.3-T01-S01, card #0311; D141 A12): a Process root the case
 #   started, or New-OwnRoot, reads alive only while a process runs with its PID and was created within 1 ms of
 #   its creation time, so a live process at the root's PID with another creation time reads not alive (the
-#   decoy, T03), and so does a root whose process has ended (T06). A bare PID, an int or a string of digits,
-#   throws a message that starts "Test-Alive refuses a PID alone" (T04, T05).
+#   decoy a minute off, T03, and 2 ms off, T03b), and so does a root whose process has ended (T06). A bare
+#   PID, an int or a string of digits, throws a message that starts "Test-Alive refuses a PID alone" (T04,
+#   T05).
 #
 # HOW IT SHOWS THEM. The case starts a decoy, a process whose command line passes Test-HolderLine and
 # which the case started directly, so it is no descendant of any root; and a root with one holder-shaped
@@ -135,15 +136,18 @@
 #                          a failed read taken for no process, as the helper did before R18. S02.
 #   f01-alive-no-start     Get-LiveStartTime: "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1"
 #                          -> "$same = $true": any process at the root's PID reads alive, whatever its creation
-#                          time. T03.
+#                          time. T03, T03b.
 #   f02-alive-barepid      Test-Alive: "function Test-Alive($Root) { $null -ne" -> "function Test-Alive($Root) { if
 #                          ($Root -is [int] -or ($Root -is [string] -and $Root -match '\A\d+\z')) { $Root =
 #                          [Diagnostics.Process]::GetProcessById([int]$Root) }; $null -ne": a bare PID, an int or a
 #                          string of digits, taken for the process that has it now. T04, T05.
 #   f03-alive-any-root     Test-Alive: "(Get-LiveStartTime $Root 'Test-Alive')" -> "(Get-RootIdentity $Root
-#                          'Test-Alive')": every root reads alive, its process running or not. T03, T06.
+#                          'Test-Alive')": every root reads alive, its process running or not. T03, T03b, T06.
 #   f04-alive-never        Get-LiveStartTime: "  if (-not $same) { return $null }" -> "  return $null": no root
 #                          reads alive. T01, T02.
+#   f05-alive-second       Get-LiveStartTime: "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1"
+#                          -> "$same = [Math]::Abs(($start - $r.StartTime).TotalMilliseconds) -lt 1000": a root
+#                          reads alive within a second of the live creation time, not within 1 ms. T03b.
 # The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
 # test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
 # C01 is a control: no plant in the table reaches it (a16 spares nothing, so the root is still ended).
@@ -944,16 +948,21 @@ try {
 
   # ---- Test-Alive: a root, never a PID alone (E1.3-T01-S01, #0311; D141 A12) ----
   if ($Case -eq '*' -or $Case -like 'T*') {
-    # A live decoy read five ways: by its Process object, by New-OwnRoot with its live creation time, by New-OwnRoot with
+    # A live decoy read six ways: by its Process object, by New-OwnRoot with its live creation time, by New-OwnRoot with
     # its PID and a creation time one minute earlier (a reused PID's signature: the decoy stands for the process that
-    # took the PID after the root's ended), and by its bare PID, an int and a string of digits.
+    # took the PID after the root's ended), by New-OwnRoot with its PID and a creation time 2 ms earlier (the pinned
+    # tolerance is 1 ms), and by its bare PID, an int and a string of digits. The live creation time is the Process
+    # object's StartTime, which .NET reads from GetProcessTimes, the FILETIME that Get-LiveStartTime reads too, both in
+    # 100 ns ticks; and AddMilliseconds(-2) is exactly 20000 ticks. So the 2 ms root differs from the live time by
+    # exactly 2 ms, with no rounding that could bring it under 1 ms.
     $fx = New-FixtureOrError { New-DecoyFixture }
-    $aProc = $aOwn = $aStale = $aInt = $aText = $null
+    $aProc = $aOwn = $aStale = $aNear = $aInt = $aText = $null
     if (-not $fx.Error) {
       $live = $fx.Decoy.StartTime.ToUniversalTime()
       $aProc = Read-ScopedAlive $fx.Decoy
       $aOwn = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $live)
       $aStale = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $live.AddMinutes(-1))
+      $aNear = Read-ScopedAlive (New-ScopeRoot $fx.Decoy.Id $live.AddMilliseconds(-2))
       $aInt = Read-ScopedAlive ([int]$fx.Decoy.Id)
       $aText = Read-ScopedAlive ([string]$fx.Decoy.Id)
     }
@@ -968,6 +977,10 @@ try {
     Invoke-ScopeCase 'T03' @('f01-alive-no-start', 'f03-alive-any-root') 'Test-Alive reads a root whose PID a live process has, created a minute after the root''s creation time, as not alive' {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
       New-Verdict (-not $aStale.Threw -and -not $aStale.Alive) "The decoy, $($fx.Decoy.Id), running at the root's PID with another creation time, read alive: $($aStale.Alive). Threw: $($aStale.Threw) $(Format-Text $aStale.Message 60)"
+    }
+    Invoke-ScopeCase 'T03b' @('f01-alive-no-start', 'f03-alive-any-root', 'f05-alive-second') 'Test-Alive reads a root whose PID a live process has, created 2 ms after the root''s creation time, as not alive' {
+      if ($fx.Error) { return Get-FixtureVerdict $fx }
+      New-Verdict (-not $aNear.Threw -and -not $aNear.Alive) "The decoy, $($fx.Decoy.Id), running at the root's PID with a creation time 2 ms after the root's, read alive: $($aNear.Alive). Threw: $($aNear.Threw) $(Format-Text $aNear.Message 60)"
     }
     Invoke-ScopeCase 'T04' @('a11-refusal-text', 'f02-alive-barepid') 'Test-Alive refuses a bare PID, an int, with a message that starts "Test-Alive refuses a PID alone"' {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
