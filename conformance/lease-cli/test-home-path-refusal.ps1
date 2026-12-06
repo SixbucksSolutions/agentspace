@@ -8,11 +8,14 @@
 # either character. It enforces, on planted paths only:
 #   1. Assert-ConformancePath refuses a path that holds `$`, and a path that holds `%`, under a fake
 #      home object.
-#   2. Assert-ConformancePath refuses a home whose root holds `$` or `%`, whatever the path.
-#   3. Assert-ConformanceHomeRoot refuses a root that holds `$` or `%`, and a temp folder that does.
-#   4. New-ConformanceHome refuses a TEMP that holds `$`, and one that holds `%`, before it makes any
-#      folder: the planted TEMP is never created and the operator, named as a marker stand-in, is
-#      never started.
+#   2. Assert-ConformancePath refuses a home whose root holds `$` or `%`, whatever the path, and by the
+#      root's own check when the path is clean.
+#   3. Assert-ConformanceHomeRoot refuses a root that holds `$` or `%`, and, by its own TEMP check, a
+#      temp folder that holds `$` in a segment its full path drops.
+#   4. New-ConformanceHome refuses a TEMP that holds `$`, and one that holds `%`, by its own check,
+#      before it makes any folder: the planted TEMP is never created and the operator, named as a
+#      marker stand-in, is never started.
+#   Each of the five checks has a case that fails when that check alone is removed.
 #   5. Controls: a clean path under a clean fake root is accepted by Assert-ConformancePath and a clean
 #      root under the real temp folder by Assert-ConformanceHomeRoot, so the refusals are not a
 #      refusal of everything.
@@ -79,12 +82,28 @@ try {
   Write-Case 'Assert-ConformancePath refuses a home whose root holds a dollar sign' (Test-Refused $m) 'The root with a dollar sign was accepted, or refused for another reason.'
   $m = Get-Refusal { Assert-ConformancePath -ConformanceHome ([pscustomobject]@{ Root = (Join-Path $realTemp 'agentspace-conformance-%X%') }) -Path (Join-Path $realTemp 'agentspace-conformance-%X%\home') }
   Write-Case 'Assert-ConformancePath refuses a home whose root holds a percent sign' (Test-Refused $m) 'The root with a percent sign was accepted, or refused for another reason.'
+  # The root's own check, alone: the path is clean and outside the root, so only the root's check gives
+  # the variable refusal; without it the refusal is "not under the throwaway home".
+  $m = Get-Refusal { Assert-ConformancePath -ConformanceHome ([pscustomobject]@{ Root = (Join-Path $realTemp 'agentspace-conformance-$H') }) -Path (Join-Path $realTemp 'agentspace-conformance-clean\home') }
+  Write-Case 'Assert-ConformancePath refuses a root that holds a dollar sign by its own check, with a clean path' ($m -like 'Refusing a throwaway home that holds a dollar sign*') 'The root was accepted, or refused by another check.'
 
   # 3. Assert-ConformanceHomeRoot, a root and a temp folder.
   $m = Get-Refusal { Assert-ConformanceHomeRoot -Root (Join-Path $realTemp 'agentspace-conformance-$H') }
   Write-Case 'Assert-ConformanceHomeRoot refuses a root that holds a dollar sign' (Test-Refused $m) 'The root with a dollar sign was accepted, or refused for another reason.'
   $m = Get-Refusal { Assert-ConformanceHomeRoot -Root (Join-Path $realTemp 'agentspace-conformance-%X%') }
   Write-Case 'Assert-ConformanceHomeRoot refuses a root that holds a percent sign' (Test-Refused $m) 'The root with a percent sign was accepted, or refused for another reason.'
+  # A TEMP that holds a dollar sign in a segment its full path drops (`x$H\..`), with a clean root under
+  # the real temp folder: only the TEMP check refuses it. The planted TEMP is never made.
+  $m = $null
+  try {
+    $env:TEMP = $realTemp + '\x$H\..'
+    $env:TMP = $env:TEMP
+    $m = Get-Refusal { Assert-ConformanceHomeRoot -Root (Join-Path $realTemp 'agentspace-conformance-probe') }
+  } finally {
+    $env:TEMP = $savedTemp
+    $env:TMP = $savedTmp
+  }
+  Write-Case 'Assert-ConformanceHomeRoot refuses a temp folder that holds a dollar sign' ($m -like 'Refusing a temp folder that holds a dollar sign*') 'The temp folder was accepted, or refused by another check.'
 
   # 4. New-ConformanceHome, a TEMP that holds either character. The operator is a marker stand-in that
   # would write a file if it were ever started, and the planted TEMP is never made.
@@ -106,7 +125,9 @@ try {
       $env:TEMP = $savedTemp
       $env:TMP = $savedTmp
     }
-    Write-Case "New-ConformanceHome refuses a TEMP that holds $($case.Name)" (Test-Refused $made) 'The TEMP was accepted, or refused for another reason.'
+    # The refusal MUST be New-ConformanceHome's own TEMP check, before any root is named: a refusal of the
+    # root by Assert-ConformanceHomeRoot says "a conformance home" instead.
+    Write-Case "New-ConformanceHome refuses a TEMP that holds $($case.Name)" ((Test-Refused $made) -and $made -like 'Refusing a temp folder*') 'The TEMP was accepted, or refused by another check.'
     $none = -not (Test-Path -LiteralPath $case.Temp) -and -not (Test-Path -LiteralPath $marker)
     Write-Case "The refusal of a TEMP that holds $($case.Name) made no folder and started no operator" $none 'The planted TEMP folder was made, or the operator stand-in was started.'
   }
@@ -125,8 +146,8 @@ try {
   $held = @($messages | Where-Object { $_ -like '*dollar sign or a percent sign*' })
   $leaks = @($held | Where-Object { Test-Leaks $_ })
   $tokens = @($held | Where-Object { $_ -like '*%TEMP%*' })
-  Write-Case 'Every refusal names no user name, no profile path and no real temp folder' ($held.Count -eq 8 -and $leaks.Count -eq 0) "Refusals seen: $($held.Count) of 8, with $($leaks.Count) leaking."
-  Write-Case 'Every refusal prints its path through the mask' ($held.Count -eq 8 -and $tokens.Count -eq 8) "Refusals with a mask token: $($tokens.Count) of $($held.Count)."
+  Write-Case 'Every refusal names no user name, no profile path and no real temp folder' ($held.Count -eq 10 -and $leaks.Count -eq 0) "Refusals seen: $($held.Count) of 10, with $($leaks.Count) leaking."
+  Write-Case 'Every refusal prints its path through the mask' ($held.Count -eq 10 -and $tokens.Count -eq 10) "Refusals with a mask token: $($tokens.Count) of $($held.Count)."
 } catch {
   $why = ((ConvertTo-ConformanceMasked $_.Exception.Message) -replace '[A-Za-z]:\\[^\s''"]*', '<path>' -replace '\s+', ' ')
   Write-ConformanceResult -Name "$sec`: The check ran to its end without an unexpected error" -Status FAIL -Reason "$why at line $($_.InvocationInfo.ScriptLineNumber)"
