@@ -455,7 +455,8 @@ function New-BdNestedPlan { param([Parameter(Mandatory)][int]$Levels) return '{"
 
 # --- The home: manifest, token search, markers ---------------------------------------------------------------
 
-# Every file and folder of the home but the stand-in's own folder, by relative path, with size and SHA-256.
+# Every file and folder of the home but the stand-in's own folder and the home's owner lock, by relative path, with
+# size and SHA-256.
 function Get-BdManifest {
   param([Parameter(Mandatory)]$Lab)
   $root = Assert-ConformancePath -ConformanceHome $Lab -Path $Lab.Root
@@ -468,6 +469,9 @@ function Get-BdManifest {
     # stand-in is the case's program, not the program under test, and it writes them at a time of its own.
     if (($rel + [string][char]92).StartsWith('home\AppData\Local\Microsoft\PowerShell\', [StringComparison]::OrdinalIgnoreCase)) { continue }
     if ($i.PSIsContainer) { $m[$rel] = 'folder'; continue }
+    # The home's owner lock, which this run holds open from the home's making to its removal (D147 E3), so it is
+    # never hashed.
+    if (Test-ConformanceHomeLockFile -Path $i.FullName) { continue }
     $hash = ''
     try { $hash = (Get-FileHash -LiteralPath $i.FullName -Algorithm SHA256).Hash } catch { $hash = 'unreadable' }
     $m[$rel] = "$($i.Length):$hash"
@@ -528,6 +532,8 @@ function Find-BdTokenFiles {
   $root = Assert-ConformancePath -ConformanceHome $Lab -Path $Lab.Root
   foreach ($f in (Get-ChildItem -LiteralPath $root -Recurse -Force -File -ErrorAction SilentlyContinue)) {
     if ($f.Name -ceq 'fixture.json' -and $f.FullName.StartsWith($root + '\board\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+    # The home's owner lock, which this run holds open and never writes to (D147 E3).
+    if (Test-ConformanceHomeLockFile -Path $f.FullName) { continue }
     $bytes = $null
     try { $bytes = [IO.File]::ReadAllBytes($f.FullName) } catch { $out += "A file of the home could not be read for the search: $($f.FullName.Substring($root.Length + 1))"; continue }
     foreach ($where in (Find-BdTokenInBytes -Bytes $bytes)) { $out += "The token appears as $where in the home's file $($f.FullName.Substring($root.Length + 1))" }

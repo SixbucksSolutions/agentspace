@@ -369,6 +369,7 @@ operator's `ca` refuses to create a CA then ([docs/operator.md](operator.md#ca))
 | `test-home-userprofile.ps1` | The lease CLI's files under `USERPROFILE` when the state and ssh folder variables are unset or empty ([state.md, The home folder](state.md#the-home-folder), [lease-api.md, Environment](lease-api.md#environment)) | Yes. SKIPPED when no CA could be made |
 | `test-mask-throws.ps1` | The harness's four isolation refusals (a folder that is not a conformance home, a home that is a junction, a path not under the home, a path through a junction) and the keeper helper's passed-through `PASS`, `FAIL` and `SKIPPED` lines name no user name and no profile path, shown on a planted profile-shaped name run in a child with its own `USERNAME`, `USERPROFILE` and `TEMP`; the leak detector is proven on an unmasked planted line first (#0270, D138 C1; [The shared mask](#the-shared-mask)) | Yes. SKIPPED for the two junction refusals when no junction could be made |
 | `test-home-path-refusal.ps1` | The harness refuses a home path that holds a dollar sign or a percent sign, an unexpanded variable in either shell (E1.3-T01-S04, #0369; D141 A13): `Assert-ConformancePath` refuses a path, and a home root, that holds either; `Assert-ConformanceHomeRoot` refuses a root that holds either, and a `TEMP` that holds one; `New-ConformanceHome` refuses a `TEMP` that holds either by its own check, before it makes any folder or starts the operator, shown on planted paths with a marker stand-in; each of the five checks has a case that fails when that check alone is removed; a clean path and a clean root are still accepted; every refusal prints its path through the mask and names no user name, no profile path and no real temp folder (the leak detector is proven on an unmasked planted line first; [The shared mask](#the-shared-mask)) | Yes. No CA is made, so none is SKIPPED |
+| `test-home-sweep.ps1` | The owner lock and the sweep (E1.4-T04-S03, #0411, carrying #0403; D147 E3; [The owner lock and the sweep](#the-owner-lock-and-the-sweep)), in a temp folder the check owns, never the process's own, with homes made by the real `New-ConformanceHome` and `Initialize-KeeperRun` in child processes: a home of each form whose owner was stopped from outside is removed by a later sweep; a live run's home is left beside it, counted held; a lock-less folder of the exact form made a second before is left and counted; two folders one character off the form, each with an openable lock, are left and not counted; a home with a junction inside and a name that is a junction are left, counted refused, with what they point at untouched; a removal held partway is counted, never thrown, and finished by a later sweep; and the count line's fixed format; and, in a second temp folder of its own, a home whose owner lock cannot be made, in each of `New-ConformanceHome`, `Initialize-KeeperRun` and `New-WtHome`, prints the fixed `FAIL` line, stops its run, and is removed by that run's own removal, with a sweep after counting nothing; and, in a third temp folder of its own, a home's root whose name already exists as another run's live home, held by its lock, in each of `New-ConformanceHome` and `New-WtHome`, in a child that sets no `$ErrorActionPreference`, leaves that home whole and its lock held, prints the root's own fixed `FAIL` line, throws, and records nothing of the root as made or locked. Its header names each case's one-edit plant, and each plant fails at least the results it names. 30 results | No. The junction cases are SKIPPED when no junction can be made |
 | `test-lease-ignores-instance-cache.ps1` | The lease CLI never reads or needs the instance-ID cache: `create`, `get`, `renew` and `release` succeed with a folder, a file that is not JSON and a valid cache at its place ([state.md, The alias file](state.md#the-alias-file)) | Yes. SKIPPED when no CA could be made, and one result is SKIPPED when `create` fails under the default transport with no cache at all with a valid `internal` error (see below); any other failure of that `create` is a FAIL |
 | `test-plan-sizes.ps1` | The size `create --plan` picks (E0.10-T04-S01, #0221; D73 to D76): each size's edges at D131's figures, made by E1.0-T03-S02 (#0301) (2 agents at once `s`, 3, 4, 9 and 12 `m`, 13 and 28 `l`, 29 and 32 `xl`, the floor of `m` for 3 or more among them), the same with a platform no backend has, a tie between two busiest turns (the first wins), turns never summed and stories' peaks summed with one dev lead for the turn, the peak counted as the width of the `after` graph and never as a stated number, and a subagent's model and effort changing nothing ([lease-api.md, Plan](lease-api.md#plan), [`create`](lease-api.md#agentspace-lease-create)). Each case that asserts the size a count of agents gets names the plants it fails on ([v1.0-T03-S02's cases and plants](#v10-t03-s02s-cases-and-plants)). 40 results | Yes. SKIPPED when no CA could be made |
 | `test-plan-sized-for.ps1` | `sized_for` in every state a lease reaches (`ready`, `pending`, `unsatisfiable` by `no_capacity` and by `unsupported_platform`, `expired`, `released`) and through `create`, `get`, `list`, `renew` and `release`, absent on a lease made without `--plan`, left out and never `null` when the plan has no name or a null one, and no output printing the plan, a story, a subagent, a model or an effort ([lease-api.md, Fields](lease-api.md#fields); D75). 50 results | Yes. SKIPPED when no CA could be made |
@@ -865,14 +866,17 @@ check this: a home that was inside one would fail at the CA step, with the opera
 
 | Function | Does |
 |---|---|
-| `New-ConformanceHome` | Makes a folder under `%TEMP%` named `agentspace-conformance-<12 hex>`, holding a fresh `USERPROFILE` (`home`, with `.agentspace` and `.ssh`) and a throwaway CA made by the operator's `ca` under it. Returns `Root`, `UserProfile`, `StateDir` (`.agentspace\state` in the home), `SshDir` (`.ssh` in the home), `CaReady` and `CaReason`. When no CA can be made, `CaReady` is false and `CaReason` says why, and the real CA is never used instead. **Every folder it makes is checked at the call**: the `Root` through `Assert-ConformanceHomeRoot`, and each folder under it through `Assert-ConformancePath`, once the `Root` exists. Should the making fail, it deletes the `Root` through `Assert-ConformanceHomeRoot` too (#0110 point 2). It refuses a `%TEMP%` that holds `$` or `%`, an unexpanded variable, before it makes anything (E1.3-T01-S04, #0369; D141 A13). |
+| `New-ConformanceHome` | Makes a folder under `%TEMP%` named `agentspace-conformance-<12 hex>`, holding a fresh `USERPROFILE` (`home`, with `.agentspace` and `.ssh`) and a throwaway CA made by the operator's `ca` under it. Returns `Root`, `UserProfile`, `StateDir` (`.agentspace\state` in the home), `SshDir` (`.ssh` in the home), `CaReady` and `CaReason`. When no CA can be made, `CaReady` is false and `CaReason` says why, and the real CA is never used instead. **Every folder it makes is checked at the call**: the `Root` through `Assert-ConformanceHomeRoot`, and each folder under it through `Assert-ConformancePath`, once the `Root` exists. Should the making fail, it deletes the `Root` through `Assert-ConformanceHomeRoot` too (#0110 point 2). It refuses a `%TEMP%` that holds `$` or `%`, an unexpanded variable, before it makes anything (E1.3-T01-S04, #0369; D141 A13). The `Root` and its owner lock are made by `New-ConformanceHomeRoot`, after the run's sweep, before the rest (E1.4-T04-S03, #0411; D147 E3; [The owner lock and the sweep](#the-owner-lock-and-the-sweep)). |
+| `New-ConformanceHomeRoot -Root <p>` | Runs the run's sweep, once per process, then makes the `Root` through `Assert-ConformanceHomeRoot` at the call and its owner lock, `agentspace-conformance.lock`, as the first thing in it, through `Assert-ConformancePath` at the call, and keeps the lock open for the run. It records the `Root` as this process's only once the `Root`'s `New-Item`, which MUST carry `-ErrorAction Stop`, has returned without an error, and before the lock (`Test-ConformanceHomeMade -Root <p>` is then true). When the `Root` cannot be made, a folder of its name already existing among the causes, it prints `FAIL New-ConformanceHomeRoot: The home's root could not be made, or a folder of its name already exists, so the run stops and removes nothing`, counts it and throws, whatever the caller's `$ErrorActionPreference`, and the folder is never recorded, so no caller's removal takes it. When the lock cannot be made it prints one fixed `FAIL New-ConformanceHomeRoot` line, counts it and throws, and removes nothing itself: its caller's own removal MUST then take the folder (`New-ConformanceHome` and `New-WtHome` through `Remove-ConformanceHome`, a keeper file through `Remove-KeeperRunHome`; [The owner lock and the sweep](#the-owner-lock-and-the-sweep)). `New-ConformanceHome`, the keeper suite's `Initialize-KeeperRun` and `box/windows/tests`' `New-WtHome` make their roots through it (E1.4-T04-S03, #0411; D147 E3) |
+| `Invoke-ConformanceHomeSweep` | Sweeps the conformance homes directly under `%TEMP%` ([The owner lock and the sweep](#the-owner-lock-and-the-sweep)) and returns the counts `Removed`, `NoLock`, `Held`, `Refused` and `Partial`. It prints nothing; `Format-ConformanceSweepLine` gives the count line |
+| `Test-ConformanceHomeLockFile -Path <p>` | True when the path is a home's owner lock: the lock's file name directly in a folder whose name is one of the two exact forms. A check that reads or hashes every file of a home MUST skip it, because the run holds it open with no sharing (`test-board-plan.ps1`, `test-unmet-proxy-not-ready.ps1` and `Get-WtSnapshot` do) |
 | `Invoke-AgentspaceCli -ConformanceHome <h> -Arguments <string[]> [-InputJson <string>] [-Environment <hashtable>]` | Runs the program `AGENTSPACE_CMD` names as a separate process, inside the home. Returns `ExitCode`, `Stdout`, `Stderr`, `Json` (stdout parsed with every time kept as a string, or null), `ErrorJson` (stderr parsed, or null), `StdoutBytes`, `StderrBytes` and `TimedOut`. `-Environment` adds or removes variables for that one run, and a null value removes one. **It refuses an override of `USERPROFILE`, `HOME`, `LOCALAPPDATA` or `APPDATA`, and an override of `AGENTSPACE_STATE_DIR` or `AGENTSPACE_SSH_DIR` to a path that is not under the home's `Root`.** A refusal throws, and the check reports it as FAIL. `-InputJson` is written to stdin |
 | `Invoke-ConformanceProgram -Variable <name> ...` | The same for any program a conformance variable names, such as `AGENTSPACE_OPERATOR_CMD` |
 | `Test-ConformanceSchema -Json <string> -Schema <file>` | True when the document validates against a schema under `schemas/` (`state/leases.state.schema.json` is allowed), by PowerShell 7's `Test-Json -SchemaFile`. False when it does not validate or is not JSON |
 | `Write-ConformanceResult -Name <check> -Status PASS\|FAIL\|SKIPPED [-Reason <text>]` | Prints one result line and counts it |
 | `Assert-ConformancePath -ConformanceHome <h> -Path <p>` | Resolves the path and returns it in full, or throws unless it is the home's `Root` or under it (an empty path, a path with `..` that leads out, another drive). **It also throws when the `Root` itself, or any folder or file that exists between the `Root` and the path, is a reparse point (a junction or a symbolic link)**, because a write or a delete through one could reach outside the home. It checks the attributes of each existing step, from the `Root` down. **Every delete and every write a lease CLI or operator check makes MUST call it at the call**, as the path argument of that very call, with no program run between the check and the write ([The program under test is untrusted](#the-program-under-test-is-untrusted)). The path it returns is in full and long form, so it can differ in spelling from the text a program wrote (a short `8.3` folder name in `%TEMP%` is expanded): a check that compares a path with such text uses the path as it built it, after the call. It also throws when the path or the home's `Root` holds `$` or `%`, an unexpanded variable (E1.3-T01-S04, #0369; D141 A13). |
 | `Assert-ConformanceHomeRoot -Root <p>` | Returns the full path of a home's root, or throws unless it is a folder named `agentspace-conformance-<something>` directly under `%TEMP%` and, when it exists, is not a reparse point. **It is the one write check that is not `Assert-ConformancePath`**: that one measures a path against a home's `Root`, and this one is what makes the `Root` safe to measure against. It guards `New-ConformanceHome`'s creation of the `Root`, and the deletes of `Remove-ConformanceHome` and of `New-ConformanceHome`'s own cleanup. A check that writes inside a home MUST call `Assert-ConformancePath`, and MUST NOT call this (E0.06-T04-S01, #0110 point 2). It also throws when the `Root` or `%TEMP%` holds `$` or `%`, an unexpanded variable (E1.3-T01-S04, #0369; D141 A13). |
-| `Remove-ConformanceHome -ConformanceHome <h>` | Deletes the home's `Root`, and only it. It refuses a folder that is not an `agentspace-conformance-*` folder directly under `%TEMP%`, and a `Root` that is a junction or a symbolic link, and it checks again at each delete (`Assert-ConformanceHomeRoot`) |
+| `Remove-ConformanceHome -ConformanceHome <h>` | Deletes the home's `Root`, and only it. It refuses a folder that is not an `agentspace-conformance-*` folder directly under `%TEMP%`, and a `Root` that is a junction or a symbolic link, and it checks again at each delete (`Assert-ConformanceHomeRoot`). When the run holds the home's owner lock, it empties the home while it holds it, then releases it before the `Root` goes (D147 E3) |
 | `Exit-ConformanceRun` | Prints the summary line and exits with the code above. A run that counted no result exits 1, after a `FAIL` line saying that no check ran |
 | `Add-ConformanceReadyHost -ConformanceHome <h> -Project <string[]> [-NoInstanceType]` | Seeds the home's host registry, `%USERPROFILE%\.agentspace\hosts.json` ([state.md, The host registry](state.md#the-host-registry)), so that a `create` for each project answers `ready` as it did before D54 (a home with no `projects.json` answers `unsatisfiable` with `no_capacity` for every supported project, `swimcoach` among them from D128). It adds `{"project","stack":"agentspace-host-<project>","state":"ready","instance_type":"m9g.xlarge"}` with no `instance_id`, after the records already there; `-NoInstanceType` leaves the member out, for a case about a record with no type, and a record read back is kept as it is (E0.09-T03-S01, #0203, pin P3: a `ready` record with no type answers `pending` from v0.09, [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2). It writes the file as compact JSON, UTF-8 with no byte order mark and one LF, checked against `schemas/state/hosts.state.schema.json` and written through `Assert-ConformancePath`. It seeds `swimcoach` as any project (D128), keeps a project's existing record as it is, never touches `projects.json`, and throws for a name that is not a normalized project or for an existing file that is not valid. It returns the names it added. `New-CcReadyLease` (`lease-check-support.ps1`) calls it, and its `-NoHost` skips that (E0.07-T04-S01, #0155) |
 | `Clear-ConformanceHosts -ConformanceHome <h>` | Deletes the home's `hosts.json` (never `hosts.lock`), so that the registry reads as no records again (D128) |
@@ -956,6 +960,97 @@ reach no provisioning run**: the bullets below give the rules.
   So the rules for an unset or empty `USERPROFILE` (operator.md, Command line; keeper.md, Streams
   and environment) are shown by each program's own tests, never from outside. `SystemRoot`'s are
   checked from outside, with `USERPROFILE` in the throwaway home.
+
+#### The owner lock and the sweep
+
+**RFC 2119 keywords, and the capitals are load-bearing** (E1.4-T04-S03, #0411, carrying #0403; D147
+E3). A run killed from outside the repository (a gate's timeout, a stopped session) never reaches its
+`finally`, so its home stays under `%TEMP%`. The owner lock tells such a home from one a live run is
+using, and the sweep removes only the first.
+
+- **A conformance home has one of two exact names, and only these:** the harness's,
+  `agentspace-conformance-<12 hex>`, and the keeper suite's run folder,
+  `agentspace-conformance-keeper-<32 hex>`, the hex in lower case. Each is matched by an anchored,
+  case-sensitive pattern (`Test-ConformanceHomeForm`). Three home makers make them, each through
+  `New-ConformanceHomeRoot`: `New-ConformanceHome`, `Initialize-KeeperRun` (`keeper-common.ps1`) and
+  `New-WtHome` (`box/windows/tests/windows-test-common.ps1`). A folder with any other name, such as a
+  check's own `agentspace-conformance-refusal-<12 hex>` or `agentspace-conformance-sweep-<12 hex>`, is
+  not a home to the sweep.
+- **Every home a run makes MUST hold an owner lock**, `agentspace-conformance.lock` in its root, made
+  right after the root and before anything else is written in the home. **The run MUST create and open
+  it in one call** (`FileMode` `CreateNew` with `FileShare` `None`), so no moment exists when the file
+  is there and another process can open it, **and MUST keep it open for the run's whole life**, until
+  its own removal of the home. Windows closes a killed process's handles, so a killed run's lock can be
+  opened, and a live run's cannot. The handle is not inheritable, so no process the run starts holds it.
+  The open locks are kept per process, so every runspace of the run sees them.
+- **When the lock cannot be made, the run MUST fail with one fixed line**,
+  `FAIL New-ConformanceHomeRoot: The home's owner lock could not be made, so the run stops; its own
+  cleanup will remove the folder it made`, **and MUST stop there**: `New-ConformanceHomeRoot` counts the failure, throws and removes
+  nothing itself, and no sweep removes anything for it.
+- **The run MUST NOT leave behind the folder it made because its lock failed: its own removal MUST take
+  it**, on its own path, with the same `Assert-ConformanceHomeRoot` checks at the call and the same
+  retries as any end-of-run removal. That is D144 C10's end-of-run cleanup of the run's own folder, not a
+  sweep, and "a name or an age MUST NOT remove anything" governs the sweep only. `New-ConformanceHome`
+  and `New-WtHome` call `Remove-ConformanceHome` on the home before the throw goes on, and a keeper
+  file's closing `Remove-KeeperRunHome` removes the folder `Initialize-KeeperRun` named. **Each MUST take
+  only a root its own process made**: `New-ConformanceHomeRoot` records a root as this process's only
+  once the root's `New-Item` has returned without an error, before its lock (`Test-ConformanceHomeMade`),
+  and a root that is not recorded so is left. A folder that stays prints that removal's own `FAIL` line.
+  **So only a run killed between making the folder and making its lock leaves a lock-less folder**, and
+  the sweep leaves and counts it (below).
+- **A root that already exists MUST NOT be recorded as the run's, nor removed by it, whatever the caller's
+  `$ErrorActionPreference`.** A folder of the root's name can exist only as another run's home under a
+  name that collided, and that home can be live. The root's `New-Item` MUST carry `-ErrorAction Stop`, and
+  the root MUST be recorded only after it returns: without it, a caller that sets no `Stop` gets a
+  non-terminating error, records the other run's home as its own, fails on that home's held lock, and its
+  removal takes everything of that home but the lock. **The run MUST then fail with one fixed line**,
+  `FAIL New-ConformanceHomeRoot: The home's root could not be made, or a folder of its name already
+  exists, so the run stops and removes nothing`, **and MUST stop there**, removing nothing: the lock's
+  `FAIL` line, which says its cleanup will remove a folder it made, would be untrue here.
+- **A run's own removal empties its home while it holds the lock**, then releases the lock and removes
+  the lock file and the root (`Remove-ConformanceHome`, `Remove-KeeperRunHome`), so no sweep takes a
+  home while its owner removes it. A home whose lock could not be made has no lock to hold, and is
+  removed by the same retries.
+- **The sweep runs once per process, at the first home the run makes, before that home is made**
+  (`Invoke-ConformanceRunSweep`, called by `New-ConformanceHomeRoot`):
+  - **It MUST look only directly under the run's own `%TEMP%`, and only at folders whose names match one
+    of the two exact forms.** It MUST NOT look at, open or remove anything else.
+  - **It MUST remove a folder only when it opens that folder's lock file exclusively** (`FileShare`
+    `None`), **and MUST hold the lock while it removes the folder's contents**; it then releases the lock
+    and removes the lock file and the empty folder. Every delete goes through `Assert-ConformancePath`
+    at the call, and the root's through `Assert-ConformanceHomeRoot`.
+  - **A folder with no lock file MUST be left and counted, whatever its age**: it is a home made before
+    this story, or one a run has made and not yet locked. **A name or an age MUST NOT remove anything**
+    (D144 C10 holds).
+  - **A junction or a symbolic link at the folder or anywhere inside it MUST NOT be followed**: the folder
+    is refused by `Assert-ConformanceHomeRoot`, or by the sweep's walk, which reads names and attributes
+    only and enters no reparse point, and is left and counted. Nothing in it is removed.
+  - **A lock that cannot be opened MUST be left alone**, counted as held, and never fails the current
+    run.
+  - **A removal that fails partway MUST leave the rest**, the lock file included, so a later sweep can
+    finish it, and is counted; it MUST NOT fail the current run's results.
+- **What it prints:** one line, once per process, and only when a count is not zero:
+  `Sweep: removed <n> leaked home(s); left <n> without a lock, <n> held, <n> refused and <n> not fully
+  removed.` It holds counts only, never a path. A zero line is not printed because it would add a line
+  to every check file's output and say nothing; a line that is printed is the record that something was
+  removed or left. A sweep that stops on an error prints `Sweep: The sweep of leaked homes stopped
+  early, and removed nothing more.` and fails nothing.
+- **A check that reads or hashes every file of a home MUST skip the lock** (`Test-ConformanceHomeLockFile`),
+  since its run holds it open with no sharing.
+- **Shown by** `conformance/lease-cli/test-home-sweep.ps1` ([the lease CLI checks](#running-the-suite)),
+  in a temp folder the check owns, never the process's own: a home of each form whose owner was stopped
+  from outside is removed by a later sweep; a live run's home is left beside it; a lock-less folder made
+  a second before is left and counted; two near misses with openable locks are left and not counted; two
+  junction plants are refused; a removal held partway is counted and finished by a later sweep; and the
+  count line's format. In a second temp folder of its own, it makes the lock's creation fail in each of
+  the three home makers, each in a child process, by a folder put at the lock's exact path, so that the
+  real `CreateNew` fails there: each run prints the fixed `FAIL` line and stops, the folder it made is
+  gone when it ends, and a sweep after all three counts nothing, as one before them did. In a third, it
+  makes a home of the harness's form with a marker file and holds its lock, and has `New-ConformanceHome`
+  and `New-WtHome`, each in a child process that sets no `$ErrorActionPreference`, name their roots after
+  it: the home is left whole with its lock held, each run prints the root's fixed `FAIL` line and throws,
+  and neither records the root as made or locked. Its header names each result's one-edit plant, each of
+  which fails at least the results it names, and the seams, which are in the child scripts alone.
 
 ### The shared mask
 
@@ -1047,9 +1142,13 @@ conformance file MUST NOT depend on a process tool.
   - **The home's own root.** `New-ConformanceHome` creates it, and `Remove-ConformanceHome` and
     `New-ConformanceHome`'s cleanup delete it, through `Assert-ConformanceHomeRoot` at the call (a
     folder named `agentspace-conformance-*` directly under `%TEMP%`, and not a junction or a symbolic
-    link). `Assert-ConformancePath` cannot guard its own reference, so this one check does. **The
+    link). `Assert-ConformancePath` cannot guard its own reference, so this one check does. The
+    root's owner lock is written through `Assert-ConformancePath` at the call, as the first thing in
+    the root, and the sweep's deletes go through the same two checks
+    ([The owner lock and the sweep](#the-owner-lock-and-the-sweep)). **The
     keeper suite's run folder is a root of the same kind** (`agentspace-conformance-keeper-<32 hex>`
-    directly under `%TEMP%`): `Initialize-KeeperRun` creates it, and `Remove-KeeperRunHome`
+    directly under `%TEMP%`): `Initialize-KeeperRun` creates it, through `New-ConformanceHomeRoot`,
+    with its owner lock (D147 E3), and `Remove-KeeperRunHome`
     (`keeper-common.ps1`) deletes it, through `Assert-ConformanceHomeRoot` at the call, and every write
     under it goes through `Assert-ConformancePath` against a home object whose `Root` is that folder
     (`$runHome`). **Each keeper file MUST make the folder inside its `try` and MUST call
@@ -1057,7 +1156,11 @@ conformance file MUST NOT depend on a process tool.
     #0391), so a throw from `Stop-RunProcesses` (R18) still removes the folder and still fails the file.
     The removal retries as `Remove-ConformanceHome` does (5 tries, 300 ms apart), and a folder that
     stays prints one `FAIL Remove-KeeperRunHome` line, its path masked, and counts as a failure of the
-    file. It removes only the folder its run made, never one chosen by a name pattern or an age.
+    file. It removes only the folder its run made, never one chosen by a name pattern or an age: one
+    whose owner lock its run holds, emptied under the lock, or one its run made whose lock could not be
+    made, which it MUST remove all the same (D147 E3). A folder its process did not make
+    (`Test-ConformanceHomeMade`) is left. The sweep removes a folder another run made only when it can open that folder's lock, and never by a
+    name pattern or an age alone (D144 C10 holds; D147 E3).
   - **A stand-in's own writes.** The `.cmd` stand-ins of `New-OperatorStandIn` and the ssh stand-in
     script of `test-unmet-push.ps1` log and record beside themselves, under the home's `standins`
     folder. They are programs outside agentspace that the check places, and a check does not make
@@ -2014,6 +2117,15 @@ code ([below](#the-three-installer-cases-prototype-code)), until E0.06-T06-S01 r
   share (the process tree, the stubs, the fixtures, the `-Watch` helpers and the environment of a
   case), so that `test-keeper.ps1` and `test-unmet-holder-dies-mid-pass.ps1` run their keepers
   the same way. It dot-sources the harness and loads nothing from the prototype.
+- **The run's folder and its owner lock:** `Initialize-KeeperRun` makes the run's folder,
+  `agentspace-conformance-keeper-<32 hex>`, through the harness's `New-ConformanceHomeRoot`, which runs
+  the run's sweep first and then makes the folder's owner lock before anything else is written in it
+  (E1.4-T04-S03, #0411; D147 E3). A keeper file that is killed leaves its folder with a lock that a later
+  run's sweep can open, and so remove; a live keeper file's folder is never removed by another run's
+  sweep. `Remove-KeeperRunHome` empties the folder under the lock, then releases it before the folder
+  goes. A folder its run made whose lock could not be made it removes all the same, by the same retries,
+  once `Initialize-KeeperRun` has printed the fixed `FAIL` line and thrown; a folder its process did not
+  make it leaves ([The owner lock and the sweep](#the-owner-lock-and-the-sweep)).
 - **Windows-only harness features:** Reading the process tree through CIM, a process access
   control list set to deny termination, a held `board-holder.lock`, and a watcher that keeps a
   copy of the launch files, which live only while a holder is started.
