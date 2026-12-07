@@ -118,6 +118,10 @@ const LONG_PATH: usize = 260;
 ///   (`\\server\share\...`).
 /// - Any other form, a shorter path, a relative path or a device path (`\\.\...`) among them, MUST
 ///   be kept as given.
+///
+/// Each of its three callers, `find_first_name`, `posix_rename` and `fallback_name`, makes its name
+/// absolute with `std::path::absolute` before it calls this (D144 C8; D147 E8, #0404), so a
+/// relative path never reaches it from them, and a long one is prefixed by its absolute form.
 fn long_form(wide: &[u16]) -> Vec<u16> {
     let is = |i: usize, c: u8| wide.get(i) == Some(&u16::from(c));
     let mut name = Vec::with_capacity(wide.len() + 8);
@@ -148,11 +152,16 @@ fn long_form(wide: &[u16]) -> Vec<u16> {
 }
 
 /// The NUL-terminated name `FindFirstFileW` is given for `path` (state.md, Replacing a file;
-/// D141 A6): `long_form`'s, so a verbatim path is passed as given and a long one gets the prefix.
-/// `None` when the path holds a NUL, which would end the name early, or a `*` or `?` after any
-/// prefix, which would match other entries.
+/// D141 A6; D147 E8, #0404): `path` made absolute (`std::path::absolute`), as `posix_rename` and
+/// `fallback_name` make their own names, and then in `long_form`, so a verbatim path is passed as
+/// given and a long one gets the prefix, whether it was given relative or absolute. The entry read
+/// is so of the very name the rename renames to. `None` when `path` cannot be made absolute, or
+/// when its absolute form holds a NUL, which would end the name early, or a `*` or `?` after any
+/// verbatim prefix, which would match other entries. The wildcard check is made on the absolute
+/// form, the name the call is given, so a wildcard that a `..` resolves away is not refused.
 fn find_first_name(path: &Path) -> Option<Vec<u16>> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let full = std::path::absolute(path).ok()?;
+    let wide: Vec<u16> = full.as_os_str().encode_wide().collect();
     let after_prefix = wide.strip_prefix(&VERBATIM[..]).unwrap_or(&wide);
     if wide.contains(&0)
         || after_prefix
@@ -169,7 +178,9 @@ fn find_first_name(path: &Path) -> Option<Vec<u16>> {
 /// The attributes of the file at `path`, read from its folder's entry for it (`FindFirstFileW`),
 /// so the file itself is never opened: a file whose deletion is pending cannot be opened, and its
 /// entry stays in its folder until the last handle on it closes. The name is `find_first_name`'s,
-/// so a verbatim or a long path is read too. `None` when there is no entry or it cannot be read.
+/// made absolute and then in `long_form`, so a verbatim or a long path is read too, a relative one
+/// whose absolute form is long among them (D147 E8, #0404). `None` when there is no entry or it
+/// cannot be read.
 fn target_attributes(path: &Path) -> Option<u32> {
     let wide = find_first_name(path)?;
     // SAFETY: `wide` is NUL-terminated UTF-16 that outlives the call, and `data` is a plain struct
@@ -253,9 +264,10 @@ fn posix_rename(temp: &File, to: &Path) -> Result<(), u32> {
 }
 
 /// The NUL-terminated name `MoveFileExW` is given for `path` (state.md, Replacing a file; D144 C8,
-/// #0380): `path` made absolute (`std::path::absolute`), as `posix_rename` makes its own name, and
-/// then in `long_form`, so a long path is given the verbatim prefix whether it was given absolute
-/// or relative. `None` when `path` cannot be made absolute or holds a NUL.
+/// #0380): `path` made absolute (`std::path::absolute`), as `posix_rename` and `find_first_name`
+/// make their own names (D147 E8, #0404), and then in `long_form`, so a long path is given the
+/// verbatim prefix whether it was given absolute or relative. `None` when `path` cannot be made
+/// absolute or holds a NUL.
 fn fallback_name(path: &Path) -> Option<Vec<u16>> {
     let full = std::path::absolute(path).ok()?;
     let wide: Vec<u16> = full.as_os_str().encode_wide().collect();
@@ -268,9 +280,9 @@ fn fallback_name(path: &Path) -> Option<Vec<u16>> {
 }
 
 /// The fallback: `MoveFileExW`, which classic Windows rename semantics make fail while any process
-/// has the target open. Each name is `fallback_name`'s: made absolute first, as `posix_rename`
-/// makes its own, then given in `long_form` by the rule `find_first_name` and `posix_rename` follow
-/// (D141 A6; D144 C8, #0380), so a long path is moved from and to as well, relative or absolute. A
+/// has the target open. Each name is `fallback_name`'s: made absolute first, then given in
+/// `long_form`, the one rule `find_first_name` and `posix_rename` follow too (D141 A6; D144 C8,
+/// #0380; D147 E8, #0404), so a long path is moved from and to as well, relative or absolute. A
 /// name that cannot be made absolute or holds a NUL is refused with `ERROR_BAD_PATHNAME`.
 fn move_file_ex(from: &Path, to: &Path) -> Result<(), ReplaceFailure> {
     let (Some(from_w), Some(to_w)) = (fallback_name(from), fallback_name(to)) else {
@@ -527,14 +539,50 @@ mod tests {
         assert_eq!(name_of(&share), Some(wide_z(&share)));
     }
 
+    /// A long relative, drive-relative or rooted name is made absolute first, and its absolute
+    /// form, 260 UTF-16 units or more, gets the verbatim prefix, as the rename's and the fallback's
+    /// names do (D147 E8, #0404). Nothing on disk is touched, and the current folder is only read.
     #[test]
-    fn a_long_relative_path_is_unchanged() {
-        let relative = padded(r"state\", 300);
-        assert_eq!(name_of(&relative), Some(wide_z(&relative)));
-        let drive_relative = padded(r"C:state\", 300);
-        assert_eq!(name_of(&drive_relative), Some(wide_z(&drive_relative)));
-        let rooted = padded(r"\state\", 300);
-        assert_eq!(name_of(&rooted), Some(wide_z(&rooted)));
+    fn a_long_relative_path_is_made_absolute_and_given_the_prefix() {
+        for text in [
+            padded(r"state\", 300),
+            padded(r"C:state\", 300),
+            padded(r"\state\", 300),
+        ] {
+            let full = absolute_drive_path(Path::new(&text));
+            let units: Vec<u16> = full.as_os_str().encode_wide().collect();
+            assert!(units.len() >= LONG_PATH, "{}", units.len());
+            assert!(!units.starts_with(&VERBATIM));
+            let mut expected = VERBATIM.to_vec();
+            expected.extend_from_slice(&units);
+            assert_eq!(name_of(&text), Some(terminated(&expected)), "{text}");
+        }
+    }
+
+    /// A short relative name is made absolute, and its absolute form, under 260 UTF-16 units, is
+    /// given with no prefix (D147 E8, #0404).
+    #[test]
+    fn a_short_relative_path_is_made_absolute_with_no_prefix() {
+        let full = absolute_drive_path(Path::new("x.json"));
+        let units: Vec<u16> = full.as_os_str().encode_wide().collect();
+        assert!(units.len() < LONG_PATH, "{}", units.len());
+        assert_eq!(name_of("x.json"), Some(terminated(&units)));
+    }
+
+    /// The absolute step is `GetFullPathNameW` for a path without the verbatim prefix, so a `/`
+    /// becomes `\` and a `..` is resolved before the read, as for the rename's own name; and the
+    /// wildcard check is made after it, on the name the read is given, so a `?` that a `..` takes
+    /// away is not refused (D147 E8, #0404).
+    #[test]
+    fn a_slash_and_a_dot_dot_are_resolved_before_the_wildcard_check() {
+        assert_eq!(
+            name_of("C:/state/sub/../x.json"),
+            Some(wide_z(r"C:\state\x.json"))
+        );
+        assert_eq!(
+            name_of(r"C:\state\x?\..\y.json"),
+            Some(wide_z(r"C:\state\y.json"))
+        );
     }
 
     #[test]
@@ -667,6 +715,61 @@ mod tests {
         let result = replace(&handle, &temp, &file);
         drop(held);
         assert_eq!(result, Err(ReplaceFailure::Held(DENIED)));
+    }
+
+    /// A throwaway folder made under the test's current folder, the crate's folder under cargo, and
+    /// held by its relative name, so the paths built in it are relative. Removed when dropped, an
+    /// assert that fails included.
+    struct HereFolder(PathBuf);
+
+    impl HereFolder {
+        fn new(tag: &str) -> HereFolder {
+            let made = tempfile::Builder::new()
+                .prefix(&format!("agentspace-state-windows-{tag}-"))
+                .tempdir_in(".")
+                .unwrap()
+                .keep();
+            HereFolder(PathBuf::from(made.file_name().unwrap()))
+        }
+    }
+
+    impl Drop for HereFolder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The done-when case of D147 E8 (#0404): a target given as a relative path, itself 260 UTF-16
+    /// units or more and so its absolute form too, whose deletion is pending. The rename's name is
+    /// made absolute and prefixed, and so is the entry read's, so the read finds the entry and the
+    /// access denied reads `Held`. Read as it stands, the long relative name found no entry, and
+    /// the rename was tried once more and failed as `Other(5)`.
+    #[test]
+    fn a_rename_over_a_long_relative_target_whose_deletion_is_pending_is_held() {
+        let dir = HereFolder::new("relative");
+        let mut folder = dir.0.clone();
+        while folder.as_os_str().encode_wide().count() + r"\x.json".len() < LONG_PATH + 20 {
+            folder.push("a".repeat(40));
+        }
+        fs::create_dir_all(&folder).unwrap();
+        let target = folder.join("x.json");
+        assert!(target.is_relative());
+        assert!(target.as_os_str().encode_wide().count() >= LONG_PATH);
+        let full: Vec<u16> = absolute_drive_path(&target)
+            .as_os_str()
+            .encode_wide()
+            .collect();
+        assert!(full.len() >= LONG_PATH, "{}", full.len());
+        fs::write(&target, b"old").unwrap();
+        let held = hold_sharing_all(&target);
+        make_delete_pending(&target);
+        let (temp, handle) = temp_beside(&target);
+        assert!(temp.is_relative());
+        let result = replace(&handle, &temp, &target);
+        let read = target_attributes(&target);
+        drop(held);
+        assert_eq!(result, Err(ReplaceFailure::Held(DENIED)));
+        assert!(read.is_some_and(is_writable_regular_file), "{read:?}");
     }
 
     /// Writes `old` at `target`, makes its deletion pending while a handle holds it, lets another
