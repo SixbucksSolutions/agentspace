@@ -7208,6 +7208,18 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
   - **If none fails in 40 runs,** no wait changes on a guess. R7's failure reasons gain what each
     waited and its bound, so the next failure says why, and the counts and the plant run close the
     card.
+  - **The architect's ruling on #0390's reading** (2026-12-06, for E1.4-T01-S02): the reading found
+    a wait R7 lacks, not a guess. R7 asserts that `beside` is alive from its own start record
+    (result at line 969) without ever waiting for that record, which every other case with
+    stand-ins does through `Wait-CeStarted` before its release; and `rel.exit` is written with a
+    plain write the poll can read half made. **So, whatever the 40 runs show, these are fixed:**
+    R7 waits for `beside`'s start record (bounded by `CeReadyMs`) before the release; the poll for
+    `rel.exit` takes it only once it reads as a whole exit code, within the 60 seconds; each reason
+    tells "no record" from "not running"; and 975's reason carries the logged line it read. The 40
+    runs go first, at 38d1176, as the dev lead planned, and their counts name which result failed,
+    if any. The loaded 10 MAY hold two slots for the load, as one window; the dev lead tells the
+    architect when the window starts and ends. **Done when** the card's counts hold at the new head,
+    and a plant that has the release end `beside` fails R7 at 969.
 - **C10, #0383: the cause is found before any cleanup, and no cleanup removes a home in use.**
   - **The finding first:** an investigator reads `conformance/lease-cli/harness.ps1`'s
     `New-ConformanceHome` and `Remove-ConformanceHome`, every runner script that makes a home, and
@@ -7237,6 +7249,32 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
   - **Done when** the keeper lane passes at the head on the laptop, once almost alone and once
     beside other lanes, with its warning lines and count lines reported for each, and the plant
     cases above failing their plants.
+  - **The architect's ruling on #0392's pin note** (2026-12-06, for E1.4-T01-S04; the note is in its
+    PR body): the implementer's recommendation on each of its nine questions, with two amendments.
+    - **The record** lives for the whole run and is never cleared (Q1), roots included (Q2), and is
+      kept by a recorder that Get-ProcessSnapshot calls after a successful read alone, with no new
+      snapshot (Q8). It is read by the recorder, Get-CaseLeftovers and Write-CaseLeftovers alone,
+      never by a function that ends a process.
+    - **The tie also needs the parent not yet gone** (Q3, amending "created before it" above): a
+      recorded descendant ties an orphan only when it was created no later than the orphan and the
+      orphan was born no later than 1 ms after the snapshot that first missed it. A child is never
+      born after its parent ended, so the cut removes only false ties.
+    - **The warning line** keeps its prefix, `Possibly left behind: PID <n>, created <s.s> s into
+      case <k> of this run,`, and its tail says what is now true (Q4).
+    - **The count line is printed in every file, a count of 0 included** (Q5), before the summary
+      line, by one call in each of the lane's 12 files with a static case that checks it (Q7). **Its
+      noun agrees with its count (amending the text above):** `1 process born in the window whose
+      parent is gone could not be tied to the case; none was ended.`, and `<n> processes ...`
+      otherwise.
+    - **Recorded descendants are not pinned** (Q6). A PID reused within one snapshot interval can
+      tie an unrelated orphan, which costs a warning line and never an end; it is a recorded gap.
+    - **L10 also asserts that a failed read changes no record, mark or count** (Q9), with its plant.
+    - **What the existing cases lose:** L2b's holder (A12's Q4 gap) and L3b's ping become counted,
+      with no line of their own, and L05, L06 and conformance.md change to say so. The count line
+      carries them, and conformance.md's gaps gain the four the note names (G1 to G4).
+    - **The lane's wall time is reported beside run 771's**, since the recorder walks the run's
+      roots at every snapshot. A head that takes more than 25% longer on a like load goes to the
+      architect before the PR opens.
 - **C12, estimates and caps from v1.3's measured times** (T01 5 hours 4 minutes of 6, T02 2 hours
   42 minutes of 6, T03 1 hour 37 minutes of 5). D141 A14's rules for a Windows check's share of an
   estimate stand: 30 to 70 minutes for a narrow one, about 1.5 hours for several crates with their
