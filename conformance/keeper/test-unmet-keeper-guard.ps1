@@ -982,4 +982,6 @@ if ($leftBehind -gt 0) { $leftWhy += "$leftBehind process(es) of this run were s
 $leftWhy += @($recordProblems | Where-Object { $_ })
 if ($leftWhy.Count -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind (plants c06-self-differs, c07-self-badshape)' -Status PASS }
 else { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind (plants c06-self-differs, c07-self-badshape)' -Status FAIL -Reason (Format-Masked ($leftWhy -join ' ')) }
+# The count line of D144 C11 (keeper-common.ps1, Write-CaseLeftoverCount), once, before the summary line.
+Write-CaseLeftoverCount
 Exit-ConformanceRun

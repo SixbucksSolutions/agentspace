@@ -1080,4 +1080,6 @@ if (-not $SelfCheck) {
   $script:caseSpec = 'keeper.md#log-lines'
   if ($lp.Checked -gt 0) { Write-Result ($lp.Problems.Count -eq 0) "Every line of swimcoach's host's turn and its hold-offs ends in host=swimcoach, and no skipped line carries a host= field" ($lp.Problems -join ' ') }
 }
+# The count line of D144 C11 (keeper-common.ps1, Write-CaseLeftoverCount), once, before the summary line.
+Write-CaseLeftoverCount
 Exit-Run
