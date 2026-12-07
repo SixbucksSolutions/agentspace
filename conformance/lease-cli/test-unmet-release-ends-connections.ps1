@@ -83,19 +83,30 @@
 #   when the stand-in starts its second client within the release's run, about 150 milliseconds, so the
 #   stand-in starts it by direct process creation, warmed first; a second client found started after the
 #   release's last walk read the process list makes the result SKIPPED with that reason, never FAIL
-#   (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2, R6, R9). The
-#   cut-off is release.log's last write time when R15's own release appended its line and no other line was
-#   written (the lease's lines and the whole file's lines each rose by exactly 1). The driver writes that
-#   line after every walk has returned and before it deletes the lease folder (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk), so it is at or after the last
-#   walk's read of the process list and at or before the release's exit. A second client is late only
-#   when its recorded creation time is strictly greater than the cut-off; one created at or before it,
-#   an equal reading included, MUST be reported FAIL, so the error can only go toward a false FAIL, never
-#   a false PASS. The fallbacks, in order, are the release process's exit time plus one timer interval
-#   (15.625 ms), when the harness read it, and then the check's return of the release. The time in the
-#   line's own text MUST NOT be used, since it has whole seconds. Each SKIPPED reason names the cut-off
-#   used. A client started between the last walk's read and the log's write is reported FAIL though
-#   driver.md ("Ending a lease's connections", the "It does not close it" sentence) places it outside what
-#   a release claims: no outside time shows that read (D147 E1, R5, R8).
+#   (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2, R6, R9, R13 to
+#   R15). The cut-off is release.log's last write time when three things hold: R15's own release appended
+#   its line, no other line was written (the lease's lines and the whole file's lines each rose by exactly
+#   1), and the write time is at or before the release process's exit time, both kernel stamps. A second
+#   client is late only when its recorded creation time is strictly greater than the cut-off; one created
+#   at or before it, an equal reading included, MUST NOT be reported SKIPPED, so the cut-off can never
+#   give a false SKIP or PASS. The fallbacks, in order, are the release process's exit time plus one
+#   timer interval (15.625 ms), when the harness read it, and then the check's return of the release.
+#   Each SKIPPED reason names the cut-off used, and why the log's time was not. The time in the line's own
+#   text MUST NOT be used, since it has whole seconds.
+#   Two preconditions hold the log's cut-off at or after the last walk's read (D147 E1, R13, R14):
+#   - The driver logs its one line after its walks and before it deletes the lease folder, as the
+#     product MUST (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk; driver.md, "The order of a
+#     release"). That is shown, not assumed, by the crate test
+#     the_alias_file_is_deleted_after_the_first_walk_and_before_the_second (release_tests.rs), whose walks
+#     each find no release.log when they start; a build that reorders them fails that test, which runs in
+#     the same Windows check.
+#   - The stand-in's creation times and the file's write times are finer than a timer tick on the laptop
+#     that runs this, so a write time is not floored to a tick before the last read. #0409's runs showed
+#     it: write-to-exit 3.1 to 3.9 ms in 7 runs, and creation-to-write gaps on no 15.6 ms grid. If this
+#     file runs on another Windows machine, that MUST be shown there first.
+#   A client started between the last walk's read and the log's write is reported FAIL though driver.md
+#   ("Ending a lease's connections", the "It does not close it" sentence) places it outside what a release
+#   claims: no outside time shows that read (D147 E1, R5, R8).
 # - csc.exe is looked up only under %SystemRoot%\Microsoft.NET\Framework64 and \Framework (v4.0.30319),
 #   never on PATH or in the checkout, and the check reports SKIPPED when neither holds one (architect,
 #   2026-11-22, for v0.08-T04).
@@ -784,7 +795,8 @@ function Get-CeSecondCreationText($Run, [long]$SecondStart, [long]$ToFile, $LogW
 }
 
 # release.log's last write time, as a file time, or $null when the file is not there or cannot be read. R15 reads it
-# once, right after the release returns (D147 E1, R7): a measurement only, never a condition of a result.
+# once, right after the release returns (D147 E1, R7). It is printed in R15's reasons, and is R15's cut-off under
+# the conditions the header gives (D147 E1, R6, R9, R13).
 function Get-CeLogWriteMoment($Lab) {
   try {
     $path = Join-Path $Lab.StateDir 'release.log'
@@ -1333,13 +1345,14 @@ try {
         $untilEnd = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
         while ($null -ne $secondRec -and (Test-CeAlive $secondRec) -and [DateTime]::UtcNow -lt $untilEnd) { Start-Sleep -Milliseconds 50 }
         $secondAlive = ($null -ne $secondRec -and (Test-CeAlive $secondRec))
-        # The cut-off (D147 E1, R6, R9), in order of preference. A second client is late only when its recorded
-        # creation time is strictly greater than it, so an equal reading is not late and FAILs: the error is
-        # one-sided, toward FAIL. 1. release.log's last write time, used only when R15's own release appended its
-        # line and no other line was written (the lease's lines and the whole file's lines each rose by exactly 1),
-        # since another writer's time would not be R15's release's: an earlier one would make it too early.
-        # 2. The release process's exit plus one timer interval, 156250 file-time units (15.625 ms), when the
-        # harness read the exit. 3. The check's return of the release.
+        # The cut-off (D147 E1, R6, R9, R13), in order of preference. A second client is late only when its
+        # recorded creation time is strictly greater than it, so an equal reading is not late and is never
+        # SKIPPED: the error is one-sided. 1. release.log's last write time, used only when R15's own release
+        # appended its line and no other line was written (the lease's lines and the whole file's lines each
+        # rose by exactly 1), since another writer's time would not be R15's release's, and only when it is at
+        # or before the release process's exit time, both kernel stamps. 2. The release process's exit plus
+        # one timer interval, 156250 file-time units (15.625 ms), when the harness read the exit. 3. The
+        # check's return of the release.
         $lines = @(Get-CeLogLines $lab $l.Id)
         $allNow = @(Get-CeAllLines $lab).Count
         $logAppended = ($lines.Count - $rel.LeaseBefore -eq 1 -and $allNow - $rel.AllBefore -eq 1)
@@ -1348,18 +1361,24 @@ try {
           $exitProp = $rel.Run.PSObject.Properties['ExitTimeUtc']
           if ($null -ne $exitProp) { $exitMoment = $exitProp.Value }
         }
-        if ($logAppended -and $null -ne $logWrite) {
+        $logUsable = ($logAppended -and $null -ne $logWrite -and $null -ne $exitMoment -and [long]$logWrite -le [long]$exitMoment)
+        $logWhyNot = if ($logUsable) { '' }
+          elseif ($null -eq $logWrite) { 'release.log''s write time could not be read' }
+          elseif (-not $logAppended) { 'release.log did not gain exactly R15''s one line' }
+          elseif ($null -eq $exitMoment) { 'the release''s exit time could not be read, so release.log''s write time was not shown at or before it' }
+          else { 'release.log''s write time was later than the release''s exit' }
+        if ($logUsable) {
           $cutOff = [long]$logWrite
           $cutWhat = 'after release.log''s line was written, so after the release''s last walk read the process list'
           $cutName = 'release.log''s write time'
         } elseif ($null -ne $exitMoment) {
           $cutOff = [long]$exitMoment + 156250
           $cutWhat = 'after the release''s exit plus one timer tick, so after the release''s last walk read the process list'
-          $cutName = 'the release process''s exit time plus 15.625 ms'
+          $cutName = "the release process's exit time plus 15.625 ms, since $logWhyNot"
         } else {
           $cutOff = [long]$toFile
           $cutWhat = 'after the check''s return of the release, so after the release''s last walk read the process list'
-          $cutName = 'the check''s return, read from another clock than the stand-in''s, so it is the last fallback'
+          $cutName = "the check's return of the release, the last fallback, after the release's exit, since $logWhyNot"
         }
         $late = ($secondAlive -and $secondRec.Start -gt $cutOff)
         $lateReason = "The stand-in started its second client $cutWhat, and the build was not shown wrong (cut-off: $cutName)"

@@ -441,7 +441,8 @@ Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
   claims. Such a client makes R15's two results that depend on it, the client ended and the count of
   at least 2, `SKIPPED`, never `FAIL`, and the reason MUST name the cut-off used. The cut-off is the
   file's last write time only when R15's own release appended its line and no other line was
-  written, the lease's lines and the whole file's lines each rising by exactly 1; otherwise it is the
+  written, the lease's lines and the whole file's lines each rising by exactly 1, and the write time
+  is at or before the release process's exit time (D147 E1, R13); otherwise it is the
   release process's exit time plus one timer interval (15.625 ms), and then the check's return of the
   release. A client created at or before the cut-off, an equal reading included, is reported `FAIL`,
   so the error can only go toward a false `FAIL`. **A `FAIL` for a second client found still
