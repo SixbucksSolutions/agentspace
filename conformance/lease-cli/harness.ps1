@@ -319,6 +319,13 @@ function Assert-ConformanceHomeRoot {
 # - A run's home makers (New-ConformanceHome, New-WtHome in box\windows\tests, and the keeper suite's
 #   Initialize-KeeperRun) sweep once per process, at the first home they make, before it is made
 #   (Invoke-ConformanceRunSweep), and print one count line then, only when a count is not zero.
+# - When a run makes a home's root and cannot make its lock, it prints one fixed FAIL line and stops, and the
+#   folder it made goes by that run's own removal, on its own path (New-ConformanceHome's and New-WtHome's
+#   removal through Remove-ConformanceHome, and the keeper suite's Remove-KeeperRunHome), with the same checks
+#   and retries as any end-of-run removal: that is D144 C10's end-of-run cleanup, never a sweep. The roots a
+#   process made are kept per process, as the locks are (Test-ConformanceHomeMade), so a removal on that path
+#   takes only a root its own run made. Only a run killed between making the root and making the lock leaves a
+#   lock-less folder, and the sweep leaves and counts that.
 $script:ConformanceHomeLockName = 'agentspace-conformance.lock'
 $script:ConformanceHomeForms = @('\Aagentspace-conformance-[0-9a-f]{12}\z', '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z')
 
@@ -331,6 +338,25 @@ function Get-ConformanceHomeLocks {
     $domain.SetData('AgentspaceConformanceHomeLocks', $locks)
   }
   return , $locks
+}
+
+# The home roots this process made, by full path, without regard to case: New-ConformanceHomeRoot adds a root
+# the moment its folder is made, before its lock. A run's own removal of a root whose lock could not be made
+# takes it only when it is here, so it never takes a folder another run made under the same name.
+function Get-ConformanceHomesMade {
+  $domain = [AppDomain]::CurrentDomain
+  $made = $domain.GetData('AgentspaceConformanceHomesMade')
+  if ($null -eq $made) {
+    $made = [System.Collections.Concurrent.ConcurrentDictionary[string, bool]]::new([StringComparer]::OrdinalIgnoreCase)
+    $domain.SetData('AgentspaceConformanceHomesMade', $made)
+  }
+  return , $made
+}
+
+# True when this process made the home root that is given (New-ConformanceHomeRoot).
+function Test-ConformanceHomeMade {
+  param([Parameter(Mandatory)][string]$Root)
+  return (Get-ConformanceHomesMade).ContainsKey([IO.Path]::GetFullPath($Root).TrimEnd('\'))
 }
 
 # True when a folder's name is a conformance home's exact form: the harness's (agentspace-conformance-<12 hex>)
@@ -368,13 +394,16 @@ function Unlock-ConformanceHome {
 # Makes a home's root, directly under $env:TEMP, and its owner lock, the first thing in it, and returns the
 # root's full path. The run's sweep runs first, once per process (Invoke-ConformanceRunSweep). The root is
 # made through Assert-ConformanceHomeRoot at the call, and the lock through Assert-ConformancePath at the call.
-# When the lock cannot be made, it prints one fixed FAIL line, counts it, and throws, and it removes nothing:
-# the folder it made stays, with no lock, and a later sweep leaves it and counts it.
+# The root is recorded as this process's the moment it is made (Test-ConformanceHomeMade). When the lock cannot be
+# made, it prints one fixed FAIL line, counts it, and throws, and it removes nothing itself: its caller's own
+# removal takes the folder it made (New-ConformanceHome, New-WtHome, Remove-KeeperRunHome; D147 E3).
 function New-ConformanceHomeRoot {
   param([Parameter(Mandatory)][string]$Root)
   Invoke-ConformanceRunSweep
   New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $Root) | Out-Null
   $full = Assert-ConformanceHomeRoot -Root $Root
+  $made = Get-ConformanceHomesMade
+  $made[$full] = $true
   $owner = [pscustomobject]@{ Root = $full }
   $stream = $null
   try {
@@ -524,9 +553,17 @@ function New-ConformanceHome {
     CaReady = $false
     CaReason = ''
   }
-  # The root and its owner lock, after the run's sweep (D147 E3). It is made before the try, so a lock that cannot
-  # be made fails the run and removes nothing.
-  [void](New-ConformanceHomeRoot -Root $root)
+  # The root and its owner lock, after the run's sweep (D147 E3). It is made before the try below, whose cleanup
+  # never takes a folder this run did not make. When the root was made and its lock could not be,
+  # New-ConformanceHomeRoot has printed its FAIL line and thrown: the run stops, and the folder this run made goes
+  # by this run's own removal (Remove-ConformanceHome, its checks and its retries), D144 C10's end-of-run cleanup
+  # and never a sweep, before the throw goes on. A root this run did not make is never removed here.
+  try {
+    [void](New-ConformanceHomeRoot -Root $root)
+  } catch {
+    if (Test-ConformanceHomeMade -Root $root) { try { Remove-ConformanceHome -ConformanceHome $h } catch { } }
+    throw
+  }
   try {
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $userProfile '.agentspace')) | Out-Null
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $h.SshDir) | Out-Null
@@ -573,7 +610,8 @@ function Remove-ConformanceHome {
       -Reason "A program started the provisioning-run tripwire $starts time(s): a check reached a run without naming its own AGENTSPACE_PROVISION_CMD stand-in"
   }
   # A home this run locked is emptied while the lock is held, so no sweep takes it meanwhile, and the lock is
-  # then released for the removal below (D147 E3). A home with no lock of this run's is removed as before.
+  # then released for the removal below (D147 E3). A home with no lock of this run's, one whose lock could not be
+  # made among them, is removed as before.
   if (Test-ConformanceHomeLocked -Root $root) {
     Clear-ConformanceHomeContent -Root $root
     [void](Unlock-ConformanceHome -Root $root)

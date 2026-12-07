@@ -7,9 +7,9 @@
 # harness's; it makes the keeper suite's form of home too, through keeper-common.ps1's Initialize-KeeperRun.
 #
 # Everything it plants is under a temp folder it owns: its own folder, agentspace-conformance-sweep-<12 hex>
-# under the process's temp folder (not one of the two exact forms, so no sweep ever looks at it), holds `temp`,
-# which is the TEMP and TMP of every child it starts and the process's own $env:TEMP for each sweep it calls,
-# put back in a finally. It never sweeps, opens or locks anything in the process's own temp folder: it calls no
+# under the process's temp folder (not one of the two exact forms, so no sweep ever looks at it), holds `temp`
+# and case 8's `temp-lockfail`, which are the TEMP and TMP of the children it starts and the process's own
+# $env:TEMP for each sweep it calls, put back in a finally. It never sweeps, opens or locks anything in the process's own temp folder: it calls no
 # home maker in its own process, and each child's run sweep is in the case's temp folder.
 #
 # The homes and folders in the case's temp folder, and the cases:
@@ -30,6 +30,33 @@
 #      sweep's removal stops partway, leaves the folder and its lock, counts it not fully removed and returns
 #      without a throw; once the file is released, a later sweep removes it.
 #   7. The count line is the fixed format, counts only; a sweep with every count zero gives no line.
+#   8. A home whose owner lock cannot be made, in each of the three home makers, each in a child pwsh whose TEMP
+#      and TMP are a second temp folder of the case's own, `temp-lockfail`: the harness's New-ConformanceHome,
+#      the keeper suite's Initialize-KeeperRun inside a try whose finally is Remove-KeeperRunHome, as every keeper
+#      file has it, and box\windows\tests' New-WtHome. Each child prints the fixed FAIL line and stops with a
+#      non-zero exit, and the folder it made is gone when it ends: its own run removed it, on its own path
+#      (D144 C10's end-of-run cleanup, never a sweep). A sweep of `temp-lockfail` after all three counts
+#      nothing, as one before them did, the folder is empty, and no child printed a sweep line.
+#      The lock's creation is made to fail by pre-placing a folder at the lock's exact path, so the real
+#      FileMode CreateNew fails there; nothing in the harness changes for it. The seam is in the three child
+#      scripts alone: each defines, after it dot-sources the harness, a function New-Item that the harness's
+#      New-ConformanceHomeRoot then calls in place of the cmdlet. It makes the folder asked for with the cmdlet,
+#      and only when that folder is a conformance home's root directly under the child's TEMP, it records the
+#      root's name in a file in the case's folder and makes a folder named agentspace-conformance.lock inside it.
+#      Every other call is the cmdlet's own.
+#
+# The results of case 8, and the plant each fails on (one edit to the file named):
+#   8a, 8c, 8e (the FAIL line, and the run stopped): harness.ps1, New-ConformanceHomeRoot's Write-Host of the
+#      FAIL line is deleted (the count and the throw stay).
+#   8b, 8g (the harness's folder gone; the sweep after counts nothing): harness.ps1, New-ConformanceHome's
+#      `if (Test-ConformanceHomeMade -Root $root) { ... }` line in the catch around New-ConformanceHomeRoot is
+#      deleted, so the owner's removal is skipped on lock failure. The folder stays, and the sweep counts it held.
+#   8d, 8g (the keeper suite's folder gone): keeper-common.ps1, Remove-KeeperRunHome's
+#      `} elseif (-not (Test-ConformanceHomeMade -Root $root)) {` becomes `} else {`, so a folder whose lock
+#      could not be made is left, as at 846becc.
+#   8f, 8g (box\windows\tests' folder gone): windows-test-common.ps1, New-WtHome's
+#      `if (Test-ConformanceHomeMade -Root $root) { ... }` line in the catch around New-ConformanceHomeRoot is
+#      deleted.
 #
 # Each case's plant, one edit to the harness (conformance/lease-cli/harness.ps1), that makes it FAIL:
 #   1. Remove-ConformanceLeakedHome opens the lock with [IO.FileMode]::CreateNew in place of Open: every lock
@@ -58,9 +85,12 @@ $ErrorActionPreference = 'Stop'
 $sec = 'test-home-sweep.ps1'
 $harnessPath = Join-Path $PSScriptRoot 'harness.ps1'
 $keeperCommon = Join-Path (Split-Path -Parent $PSScriptRoot) 'keeper\keeper-common.ps1'
+$boxCommon = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'box\windows\tests\windows-test-common.ps1'
 $caseRoot = Join-Path ([IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')) ('agentspace-conformance-sweep-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 $case = [pscustomobject]@{ Root = $caseRoot }
 $caseTemp = Join-Path $caseRoot 'temp'
+$lockTemp = Join-Path $caseRoot 'temp-lockfail'
+$lockFailLine = 'FAIL New-ConformanceHomeRoot: The home''s owner lock could not be made, so the run stops, and nothing was removed'
 $harnessForm = '\Aagentspace-conformance-[0-9a-f]{12}\z'
 $keeperForm = '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z'
 $children = [System.Collections.Generic.List[object]]::new()
@@ -128,11 +158,40 @@ function New-PlantedHome([string]$Name, [switch]$WithLock, [string[]]$Files = @(
   return $dir
 }
 
-# Runs the sweep under test with the case's temp folder as $env:TEMP and TMP, put back after.
-function Invoke-CaseSweep {
+# Runs a child pwsh on a script of this check's as Start-SweepChild does, with the temp folder given as its TEMP
+# and TMP, and waits up to 120 seconds for it to end. Returns its exit code (-1 when it was stopped for time) and
+# its output lines, which are read here and never printed.
+function Invoke-LockFailChild([string]$ScriptPath, [string[]]$ScriptArgs, [string]$Temp) {
+  $psi = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
+  foreach ($a in @('-NoProfile', '-NonInteractive', '-File', $ScriptPath) + $ScriptArgs) { $psi.ArgumentList.Add($a) }
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  foreach ($name in @($psi.Environment.Keys)) { if ($name -like 'AGENTSPACE_*') { [void]$psi.Environment.Remove($name) } }
+  $psi.Environment['TEMP'] = $Temp
+  $psi.Environment['TMP'] = $Temp
+  $psi.Environment['AGENTSPACE_OPERATOR_CMD'] = Join-Path $caseRoot 'operator-standin.cmd'
+  $p = [Diagnostics.Process]::Start($psi)
+  $children.Add($p)
+  $p.StandardInput.Close()
+  $out = $p.StandardOutput.ReadToEndAsync()
+  [void]$p.StandardError.ReadToEndAsync()
+  if (-not $p.WaitForExit(120000)) {
+    try { Stop-Process -InputObject $p -Force } catch { }
+    [void]$p.WaitForExit(30000)
+    return [pscustomobject]@{ ExitCode = -1; Lines = @() }
+  }
+  $p.WaitForExit()
+  return [pscustomobject]@{ ExitCode = $p.ExitCode; Lines = @(([string]$out.Result) -split "`r?`n") }
+}
+
+# Runs the sweep under test with a temp folder of the case's as $env:TEMP and TMP (the case's `temp` unless
+# another is given), put back after.
+function Invoke-CaseSweep([string]$Temp = $caseTemp) {
   try {
-    $env:TEMP = $caseTemp
-    $env:TMP = $caseTemp
+    $env:TEMP = $Temp
+    $env:TMP = $Temp
     return Invoke-ConformanceHomeSweep
   } finally {
     $env:TEMP = $savedTemp
@@ -173,6 +232,53 @@ Start-Sleep -Seconds 900
     $keeperScript = Join-Path $caseRoot 'child-keeper.ps1'
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path $harnessScript), $harnessChild)
     [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path $keeperScript), $keeperChild)
+    # Case 8's temp folder and its three children. Each dot-sources its home maker, then defines the seam (the
+    # header, case 8), then makes its home as a run of that kind does.
+    New-Item -ItemType Directory -Path (Assert-ConformancePath -ConformanceHome $case -Path $lockTemp) | Out-Null
+    $lockSeam = @'
+function New-Item {
+  param([string]$ItemType, [string]$Path, [switch]$Force)
+  $item = Microsoft.PowerShell.Management\New-Item -ItemType $ItemType -Path $Path -Force:$Force
+  $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+  $temp = [IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')
+  if ($ItemType -eq 'Directory' -and (Split-Path -Parent $full) -eq $temp -and (Split-Path -Leaf $full) -cmatch '\Aagentspace-conformance-([0-9a-f]{12}|keeper-[0-9a-f]{32})\z') {
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome ([pscustomobject]@{ Root = $CaseRoot }) -Path $Made), (Split-Path -Leaf $full))
+    [void][IO.Directory]::CreateDirectory((Assert-ConformancePath -ConformanceHome ([pscustomobject]@{ Root = $full }) -Path (Join-Path $full 'agentspace-conformance.lock')))
+  }
+  return $item
+}
+'@
+    $lockHarnessChild = @'
+param([string]$Harness, [string]$CaseRoot, [string]$Made)
+$ErrorActionPreference = 'Stop'
+. $Harness
+'@ + "`n" + $lockSeam + "`n" + @'
+$h = New-ConformanceHome
+'@
+    $lockKeeperChild = @'
+param([string]$Common, [string]$CaseRoot, [string]$Made)
+$ErrorActionPreference = 'Stop'
+. $Common
+'@ + "`n" + $lockSeam + "`n" + @'
+try {
+  Initialize-KeeperRun
+} finally {
+  Remove-KeeperRunHome
+}
+'@
+    $lockBoxChild = @'
+param([string]$Common, [string]$CaseRoot, [string]$Made)
+$ErrorActionPreference = 'Stop'
+. $Common
+'@ + "`n" + $lockSeam + "`n" + @'
+$h = New-WtHome
+'@
+    $lockHarnessScript = Join-Path $caseRoot 'child-lockfail-harness.ps1'
+    $lockKeeperScript = Join-Path $caseRoot 'child-lockfail-keeper.ps1'
+    $lockBoxScript = Join-Path $caseRoot 'child-lockfail-box.ps1'
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path $lockHarnessScript), $lockHarnessChild)
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path $lockKeeperScript), $lockKeeperChild)
+    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path $lockBoxScript), $lockBoxChild)
   } catch { throw 'SETUP: The case''s own folder, its temp folder or its child scripts could not be made.' }
 
   # Three runs at once: the live one, and the two that are stopped from outside. Each one's run sweep finds the
@@ -299,6 +405,36 @@ Start-Sleep -Seconds 900
   Write-Case 'The count line is the fixed format, counts only (7a)' ($line -ceq $want -and $line -cmatch '\ASweep: removed \d+ leaked home\(s\); left \d+ without a lock, \d+ held, \d+ refused and \d+ not fully removed\.\z') 'The count line is not the fixed format.'
   $zero = Format-ConformanceSweepLine -Counts ([pscustomobject]@{ Removed = 0; NoLock = 0; Held = 0; Refused = 0; Partial = 0 })
   Write-Case 'A sweep whose counts are all zero gives no line (7b)' ([string]::IsNullOrEmpty($zero)) 'A line was given for zero counts.'
+
+  # 8. A home whose owner lock cannot be made, in each home maker, one child after another in case 8's own temp
+  # folder, with a sweep of it before and after.
+  $before = $null
+  try { $before = Invoke-CaseSweep $lockTemp } catch { $before = $null }
+  if ($null -eq $before) { throw 'SETUP: The sweep of case 8''s temp folder before its children threw.' }
+  $sweepLines = 0
+  $forms8 = @(
+    [pscustomobject]@{ Script = $lockHarnessScript; Common = $harnessPath; Made = (Join-Path $caseRoot 'made-harness.txt'); What = 'the harness''s New-ConformanceHome'; Line = '8a'; Gone = '8b' },
+    [pscustomobject]@{ Script = $lockKeeperScript; Common = $keeperCommon; Made = (Join-Path $caseRoot 'made-keeper.txt'); What = 'the keeper suite''s Initialize-KeeperRun, with Remove-KeeperRunHome in its finally'; Line = '8c'; Gone = '8d' },
+    [pscustomobject]@{ Script = $lockBoxScript; Common = $boxCommon; Made = (Join-Path $caseRoot 'made-box.txt'); What = 'box\windows\tests'' New-WtHome'; Line = '8e'; Gone = '8f' })
+  foreach ($f in $forms8) {
+    $r = Invoke-LockFailChild $f.Script @($f.Common, $caseRoot, $f.Made) $lockTemp
+    $failLines = @($r.Lines | Where-Object { $_ -ceq $lockFailLine }).Count
+    $sweepLines += @($r.Lines | Where-Object { $_ -clike 'Sweep: *' }).Count
+    Write-Case "A home whose owner lock cannot be made, in $($f.What): the fixed FAIL line is printed once and the run stops ($($f.Line))" ($failLines -eq 1 -and $r.ExitCode -ne 0) "The FAIL line was printed $failLines time(s), and the run exited with code $($r.ExitCode)."
+    $madeName = ''
+    if (Test-Path -LiteralPath $f.Made -PathType Leaf) { $madeName = [IO.File]::ReadAllText($f.Made).Trim() }
+    $named = $madeName -cmatch '\Aagentspace-conformance-([0-9a-f]{12}|keeper-[0-9a-f]{32})\z'
+    $gone = $named -and -not (Test-Path -LiteralPath (Join-Path $lockTemp $madeName))
+    $why = if (-not $named) { 'The child named no home it made, so its lock''s failure was not planted.' } else { 'The folder the run made is still there after the run ended.' }
+    Write-Case "A home whose owner lock cannot be made, in $($f.What): the folder the run made is removed by its own run ($($f.Gone))" $gone $why
+  }
+  $after = $null
+  try { $after = Invoke-CaseSweep $lockTemp } catch { $after = $null }
+  $left = @(Get-ChildItem -LiteralPath $lockTemp -Force -Name -ErrorAction SilentlyContinue).Count
+  $zeroAfter = ($null -ne $after) -and ($after.Removed + $after.NoLock + $after.Held + $after.Refused + $after.Partial -eq 0)
+  $sameAsBefore = ($null -ne $after) -and $after.Removed -eq $before.Removed -and $after.NoLock -eq $before.NoLock -and $after.Held -eq $before.Held -and $after.Refused -eq $before.Refused -and $after.Partial -eq $before.Partial
+  $afterCounts = if ($null -ne $after) { "removed $($after.Removed), no lock $($after.NoLock), held $($after.Held), refused $($after.Refused), partial $($after.Partial)" } else { 'none, the sweep threw' }
+  Write-Case 'After the three runs whose locks could not be made, a sweep counts nothing, as before them: no removal, no folder without a lock; the folder is empty and no run printed a sweep line (8g)' ($zeroAfter -and $sameAsBefore -and $left -eq 0 -and $sweepLines -eq 0) "Counts after: $afterCounts; $left item(s) left; $sweepLines sweep line(s) printed."
 } catch {
   $msg = [string]$_.Exception.Message
   $why = if ($msg.StartsWith('SETUP: ')) { $msg.Substring(7) } else { "An unexpected error ($($_.Exception.GetType().Name)) at line $($_.InvocationInfo.ScriptLineNumber)." }

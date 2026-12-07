@@ -378,7 +378,8 @@ function Initialize-KeeperRun {
   # conformance.md, "The program under test is untrusted"); every write and delete under it is checked
   # at the call against $runHome, which names it as the root (Assert-ConformancePath). The harness's
   # New-ConformanceHomeRoot makes it, after the run's sweep, with its owner lock as the first thing in it
-  # (E1.4-T04-S03, #0411; D147 E3); a lock that cannot be made fails the file and removes nothing.
+  # (E1.4-T04-S03, #0411; D147 E3). A lock that cannot be made prints its FAIL line and throws, which stops the
+  # file; $script:temp already names the folder, so the file's closing Remove-KeeperRunHome removes it.
   [void](New-ConformanceHomeRoot -Root $script:temp)
   $script:runHome = [pscustomobject]@{ Root = $script:temp }
   $script:stub = Join-Path $script:temp 'ssh-stub.cmd'
@@ -394,9 +395,10 @@ function Initialize-KeeperRun {
 # stays prints one FAIL line with the path masked and counts as a failure of the file, as the harness's line
 # does; a folder that went prints nothing, so a run that removed it leaves its results and counts as they were.
 # A name that names no folder that exists (the run threw before making it) prints nothing and counts nothing;
-# the refusal line below is for a folder that exists and is refused. A folder whose owner lock this run does not
-# hold (its lock could not be made, and that FAIL line is already printed) is left and prints nothing more; one
-# whose lock it holds is emptied under the lock, which is released before the folder goes (D147 E3).
+# the refusal line below is for a folder that exists and is refused. A folder whose owner lock this run holds is
+# emptied under the lock, which is released before the folder goes (D147 E3). One this run made whose lock could
+# not be made (that FAIL line is already printed) is removed the same way with no lock to release: that is
+# D144 C10's end-of-run cleanup of the run's own folder, never a sweep. One this run did not make is left.
 # A file that keeps its own failure count (test-keeper.ps1) passes -OnFail, which counts the one failure.
 function Remove-KeeperRunHome([scriptblock]$OnFail = { $global:ConformanceCounts['FAIL']++ }) {
   if ([string]::IsNullOrEmpty($script:temp)) { return }
@@ -413,12 +415,16 @@ function Remove-KeeperRunHome([scriptblock]$OnFail = { $global:ConformanceCounts
     & $OnFail
     return
   }
-  # A folder whose owner lock this run does not hold is one whose lock could not be made: New-ConformanceHomeRoot
-  # printed its FAIL line and threw, and nothing is removed (D147 E3). One whose lock it holds is emptied while the
-  # lock is held, so no sweep takes it meanwhile, and the lock is then released for the removal below.
-  if (-not (Test-ConformanceHomeLocked -Root $root)) { return }
-  Clear-ConformanceHomeContent -Root $root
-  [void](Unlock-ConformanceHome -Root $root)
+  # A folder whose lock this run holds is emptied while the lock is held, so no sweep takes it meanwhile, and the
+  # lock is then released for the removal below (D147 E3). A folder this run made whose lock could not be made
+  # (New-ConformanceHomeRoot printed its FAIL line and threw) has no lock to hold, and goes by the removal below
+  # all the same. A folder this run did not make is left.
+  if (Test-ConformanceHomeLocked -Root $root) {
+    Clear-ConformanceHomeContent -Root $root
+    [void](Unlock-ConformanceHome -Root $root)
+  } elseif (-not (Test-ConformanceHomeMade -Root $root)) {
+    return
+  }
   for ($attempt = 0; $attempt -lt 5 -and (Test-Path -LiteralPath $root); $attempt++) {
     try { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $script:temp) -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 300 }
   }

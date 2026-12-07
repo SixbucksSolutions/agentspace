@@ -51,9 +51,17 @@ function New-WtHome {
     GuardBin = Join-Path $root 'guard-bin'
   }
   # The root and its owner lock, after the run's sweep, as the harness makes them (New-ConformanceHomeRoot;
-  # E1.4-T04-S03, #0411; D147 E3). It is made before the try, so a lock that cannot be made fails the run and
-  # removes nothing; Remove-ConformanceHome releases the lock when it removes the home.
-  [void](New-ConformanceHomeRoot -Root $root)
+  # E1.4-T04-S03, #0411; D147 E3). It is made before the try below, whose cleanup never takes a folder this run
+  # did not make; Remove-ConformanceHome releases the lock when it removes the home. When the root was made and its
+  # lock could not be, New-ConformanceHomeRoot has printed its FAIL line and thrown: the run stops, and the folder
+  # this run made goes by its own removal (Remove-ConformanceHome, its checks and its retries), D144 C10's
+  # end-of-run cleanup and never a sweep, before the throw goes on.
+  try {
+    [void](New-ConformanceHomeRoot -Root $root)
+  } catch {
+    if (Test-ConformanceHomeMade -Root $root) { try { Remove-ConformanceHome -ConformanceHome $h } catch { } }
+    throw
+  }
   try {
     foreach ($d in @($userProfile, $h.StateDir, $h.SshDir, (Join-Path $userProfile 'AppData\Local'), (Join-Path $userProfile 'AppData\Roaming'), $h.GuardBin, (Join-Path $root 'cases'))) {
       New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $d) | Out-Null
