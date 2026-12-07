@@ -7240,6 +7240,34 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
   - **The leftovers already there are the keeper's to remove**, by name pattern under TEMP alone,
     on Terry's word. His word on 2026-12-06 covered the 42 counted then, and 41 were removed; any
     found at the story's close go to him with their count.
+  - **The architect's ruling on #0391's finding** (2026-12-06, 10:01pm Eastern, for
+    E1.4-T01-S03): the finding names causes the repository's own code has, and the fix is its
+    option (1). Every leftover in TEMP that day was a keeper home
+    (`agentspace-conformance-keeper-<32 hex>`). Each keeper file's closing `finally` calls
+    `Stop-RunProcesses` before its home's removal (`test-keeper.ps1` lines 1068 and 1070 at
+    6765c0f, the same order in the other keeper files). `Stop-RunProcesses` can throw by R18's
+    design (`Get-ProcessSnapshot`, `keeper-common.ps1` lines 622 to 625), and a throw there skips
+    the removal. The removal is a single `Remove-Item -ErrorAction SilentlyContinue`, with no
+    retry and no report. `Initialize-KeeperRun`, and `Initialize-HostsRun` where a file calls it,
+    run before the `try`. Lane run 751 (lease-cli) left none, and the harness's
+    `Remove-ConformanceHome` already retries and reports. **So the fix is:**
+    - **In every keeper file that makes a home, the home's removal MUST run whatever throws before
+      it**: in its own `finally` around the rest of the closing steps, or before them. The
+      `Initialize-*` calls move inside the `try`.
+    - **The removal retries as `Remove-ConformanceHome` does** (5 tries, 300 ms apart). A home that
+      stays prints one masked `FAIL` line and counts as a failure of the file, as the harness's does.
+      The removal is one function, never a copy in each file.
+    - **A throw from `Stop-RunProcesses` still fails the file** after the removal (R18, item 4): it
+      is never swallowed.
+    - **Done when** three plants, each run on the laptop, each fail as named: a
+      `Get-ProcessSnapshot` that throws in the `finally` leaves no home and fails the file; a home
+      kept from removal (a file in it held open) prints the `FAIL` line; and an `Initialize-KeeperRun`
+      that throws leaves no home. The keeper lane's counts at the head match the base's.
+    - **No sweep in this story**: an owner lock, an owner record or a per-run TEMP is the only
+      catch for a kill from outside the repository, and it is new machinery under the three gate
+      slots (card #0403). Folders named with `$` or `%` came from ad hoc shell use (D141 A13), since
+      the harness refuses such names. The leftovers at the story's close go to Terry with their
+      count, as this ruling's parent says.
 - **C11, #0387: a class (b) warning names only what the case can tie to its own launches.**
   - **Within D141 A12's three properties:** the leftover check records, at each snapshot it takes
     during a case, every process descended from a case root, by PID and creation time. A process
