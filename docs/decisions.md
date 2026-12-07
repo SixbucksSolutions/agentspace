@@ -7570,6 +7570,13 @@ load-bearing.
     live run's home is left alone while another run sweeps beside it; a lock-less young folder is
     left. The 5 old keeper homes in the laptop's TEMP have no lock, so the sweep leaves them; they
     stay Terry's, and the PR body counts them.
+  - **Rulings during the story, 2026-12-07 (sent by 12:15pm Eastern, the clock read in the same
+    command).** The real TEMP held 6 exact-form folders, all without a lock: Terry's 5 and one of the
+    harness form. The sweep leaves all 6, and they are counted by name only, never opened.
+    box/windows/tests/windows-test-common.ps1 is a `!` line in box_windows.files, so it is not
+    embedded and its change installs nothing. When an owner cannot make its lock, it prints a fixed
+    FAIL line and stops, and its own end-of-run removal (D144 C10) takes its folder, which is not a
+    sweep. Only a run killed between the folder and the lock leaves a lock-less folder.
 - **E4, #0406: the cause, read or set down as unknown, and the readers that need .start and .exit.**
   An Opus/high investigator reads what #0406 left unread: T01 dev lead 3's transcript, its
   command text included (masked, under the keeper's session's rules); the laptop's own records of
