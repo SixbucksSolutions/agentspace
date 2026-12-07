@@ -7171,7 +7171,7 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
 - **C8, #0380 and #0382: one story, the Windows replace's fallback and its vanished entry.**
   - **#0380:** `move_file_ex`'s two names (`windows.rs`, line 255) go through `long_form`, by
     D141 A6's rule. **A case calls `move_file_ex` directly** with a target at an absolute path of
-    260 UTF-16 units or more, which fails with Windows error 206 today; calling the fallback is
+    260 UTF-16 units or more, which fails today; calling the fallback is
     what forces it, and no file system that refuses POSIX semantics is needed. A plant that drops
     `long_form` there fails it. state.md's "Its names are given as they stand" changes to match.
     **Each name is made absolute first, as `posix_rename` makes its own** (architect, 2026-12-06,
@@ -7179,6 +7179,13 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
     `Other(ERROR_BAD_PATHNAME)` as in `posix_rename` (`windows.rs`, line 208 at 0ec1f85), since
     `long_form` prefixes an absolute path alone and a relative long name would otherwise keep the
     classic limit in the fallback while the POSIX rename is given the prefix.
+    **Corrected at the story's run** (architect, 2026-12-06, for E1.4-T01-S01): `MoveFileExW`
+    without the prefix fails such a target with Windows error 3, not 206, on the laptop's build
+    (run 602); the case and state.md record what was measured.
+    **The retry never reaches the fallback** (architect, the same day, taking the implementer's
+    choice): the first rename's access denied shows the file system took POSIX semantics, so a
+    second rename answered `ERROR_INVALID_PARAMETER` or `ERROR_NOT_SUPPORTED` is `Other(code)` at
+    once, and `classify_move_file_ex` never turns a second access denied into `Held`.
   - **#0382, the rule:** when the POSIX rename is refused with access denied and the target's
     entry is not found, **the rename is tried once more at once**, with no wait. Its result is
     classified as any POSIX rename's is, except that **a second access denied that again finds no
