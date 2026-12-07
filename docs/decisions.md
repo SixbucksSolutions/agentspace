@@ -7304,8 +7304,8 @@ load-bearing.
 - **L8, the milestones:** `v1.4`, cap 9.5, is added when Terry's approval puts #0333 In Progress.
   Each turn's milestone (`v1.4-T01` 5, `v1.4-T02` 4, `v1.4-T03` 4.5) is added only once its dev
   leads are confirmed running.
-- **L9, the board:** every story is a child of #0333, in Ready For Work, and cites its folded
-  cards, which stay archived in #0333's description (D136). No story `blocks` another: T03's wait
+- **L9, the board:** every story is a child of #0333, in Ready For Work, as #0389 (E1.4-T01-S01)
+  to #0399 (E1.4-T03-S02) in the order of L3's table, and cites its folded cards, which stay archived in #0333's description (D136). No story `blocks` another: T03's wait
   on T02 is the turn gate (D142 L9), and the stories that share a dev lead have no dependency
   between them.
 

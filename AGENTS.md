@@ -82,8 +82,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   its design calls are D144's rulings C1 to C12, and its eleven stories run as three turns, T01 on
   the laptop beside T02 on agentspace's EC2 host, then T03 on EC2 once every T02 PR is merged, if
   Terry takes the architect's recommendation on Q28. Its plan is
-  [docs/plans/v1.4.json](docs/plans/v1.4.json), and #0333's plan block once its story cards are
-  made. Each turn starts only when he says so, and the `v1.4` milestone waits on his approval
+  [docs/plans/v1.4.json](docs/plans/v1.4.json), and #0333's plan block; its stories are #0389 to
+  #0399, in Ready For Work. Each turn starts only when he says so, and the `v1.4` milestone waits on his approval
   putting #0333 In Progress.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
