@@ -7577,6 +7577,17 @@ load-bearing.
     embedded and its change installs nothing. When an owner cannot make its lock, it prints a fixed
     FAIL line and stops, and its own end-of-run removal (D144 C10) takes its folder, which is not a
     sweep. Only a run killed between the folder and the lock leaves a lock-less folder.
+  - **The review's finding, ruled 2026-12-07 (sent by 2:11pm Eastern, the clock read in the same
+    command).** The root's `New-Item` in New-ConformanceHomeRoot has no `-ErrorAction Stop`, and 16
+    home-making files do not set `$ErrorActionPreference = 'Stop'`. In those, a root that already
+    exists gives a non-terminating error, the root is recorded as the process's own, and the
+    catch's Remove-ConformanceHome then removes a live sibling's home, all but its held lock. It
+    needs a 48-bit name collision, and it is fixed in this story all the same: the `New-Item`
+    MUST stop on error, and a root that already exists MUST NOT be recorded as made or removed by
+    the process that found it. A case shows a root that already exists left whole, in a file that
+    does not set Stop, and a plant that drops the flag fails it. Every reader of a home's files
+    skips the lock, test-board-plan.ps1's manifest included. The a54127d lanes stand; the new head
+    runs test-home-sweep.ps1, test-board-plan.ps1 and R15's file, each at the rebased head.
 - **E4, #0406: the cause, read or set down as unknown, and the readers that need .start and .exit.**
   An Opus/high investigator reads what #0406 left unread: T01 dev lead 3's transcript, its
   command text included (masked, under the keeper's session's rules); the laptop's own records of
