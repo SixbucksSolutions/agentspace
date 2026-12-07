@@ -434,18 +434,19 @@ builder. **It looks for `csc.exe` only under `%SystemRoot%\Microsoft.NET\Framewo
 Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
 - **R7 is the one case that starts the program under test outside `harness.ps1`**, because the
   row requires the release to be a stand-in's child ([The harness](#the-harness)).
-- **R15 holds only for a second client created at or before the release's own `release.log`
-  write** (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R5, R6 and
-  R9). The driver writes that line after every walk has returned, so a client created after it was
-  started after the last walk read the process list, which driver.md places outside what a release
-  claims. Such a client makes R15's two results that depend on it, the client ended and the count of
-  at least 2, `SKIPPED`, never `FAIL`, and the reason MUST name the cut-off used. The cut-off is the
-  file's last write time only when R15's own release appended its line and no other line was
-  written, the lease's lines and the whole file's lines each rising by exactly 1, and the write time
-  is at or before the release process's exit time (D147 E1, R13); otherwise it is the
-  release process's exit time plus one timer interval (15.625 ms), and then the check's return of the
-  release. A client created at or before the cut-off, an equal reading included, is reported `FAIL`,
-  so the error can only go toward a false `FAIL`. **A `FAIL` for a second client found still
+- **R15 MUST NOT report `SKIPPED` a second client created at or before its cut-off, which is at
+  best the release's own `release.log` write** (architect, 2026-11-22, for v0.08-T04; driver.md's
+  R15 row at c932ef6; D147 E1, R5, R6, R9 and R13). The driver writes that line after every walk has
+  returned, so a client created after it was started after the last walk read the process list,
+  which driver.md places outside what a release claims. Such a client, still running after the
+  release, makes R15's two results that depend on it, the client ended and the count of at least 2,
+  `SKIPPED`, never `FAIL`, and the reason MUST name the cut-off used. The cut-off is the file's last
+  write time only when R15's own release appended its line and no other line was written, the
+  lease's lines and the whole file's lines each rising by exactly 1, and the write time is at or
+  before the release process's exit time; otherwise it is the release process's exit time plus one
+  timer interval (15.625 ms), and then, when the exit time could not be read, the check's return of
+  the release. The first two can never give a false `SKIPPED`; the last is not shown to be after the
+  last walk's read. **A `FAIL` for a second client found still
   running says in its reason that it MAY be timing under load**, and it is run once more alone
   before it is a finding (#0189's family).
 - **A case that starts a stand-in client MUST end it at the case's close**, so a failed case leaves

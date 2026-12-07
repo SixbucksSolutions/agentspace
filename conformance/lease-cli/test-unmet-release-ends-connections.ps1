@@ -79,27 +79,29 @@
 #   waits for a 60-second lease's `expires_at` to pass, which is bounded at 70 + 15 seconds after the
 #   lease's creation (`$r14Created + 70 + 15`).
 # - R15's second client is started by a stand-in the moment its first has exited, which the spec asks for.
-#   The case never asserts which of the two walks ended the second client, and runs once. It holds only
-#   when the stand-in starts its second client within the release's run, about 150 milliseconds, so the
-#   stand-in starts it by direct process creation, warmed first; a second client found started after the
-#   release's last walk read the process list makes the result SKIPPED with that reason, never FAIL
-#   (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2, R6, R9, R13 to
-#   R15). The cut-off is release.log's last write time when three things hold: R15's own release appended
-#   its line, no other line was written (the lease's lines and the whole file's lines each rose by exactly
-#   1), and the write time is at or before the release process's exit time, both kernel stamps. A second
-#   client is late only when its recorded creation time is strictly greater than the cut-off; one created
-#   at or before it, an equal reading included, MUST NOT be reported SKIPPED, so the cut-off can never
-#   give a false SKIP or PASS. The fallbacks, in order, are the release process's exit time plus one
-#   timer interval (15.625 ms), when the harness read it, and then the check's return of the release.
-#   Each SKIPPED reason names the cut-off used, and why the log's time was not. The time in the line's own
-#   text MUST NOT be used, since it has whole seconds.
+#   The case never asserts which of the two walks ended the second client, and runs once. The stand-in
+#   starts its second client by direct process creation, warmed first, so that it is created within the
+#   release's run, about 150 milliseconds, as often as it can be. A second client still running after the
+#   release, and created after the cut-off below, makes the two results that depend on it SKIPPED with
+#   that reason, never FAIL; one created at or before the cut-off, an equal reading included, MUST NOT be
+#   reported SKIPPED (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2,
+#   R6, R9, R13 to R15). The cut-off is release.log's last write time when three things hold: R15's own
+#   release appended its line, no other line was written (the lease's lines and the whole file's lines
+#   each rose by exactly 1), and the write time is at or before the release process's exit time, both
+#   kernel stamps. The fallbacks, in order, are the release process's exit time plus one timer interval
+#   (15.625 ms), when the harness read it, and then the check's return of the release. The log's cut-off
+#   and the exit's are at or after the last walk's read, so they can never give a false SKIP. The last
+#   fallback is taken only when the exit time could not be read, and is not shown to be after the last
+#   walk's read. Each SKIPPED reason names the cut-off used, and why the log's time was not. The time in
+#   the line's own text MUST NOT be used, since it has whole seconds.
 #   Two preconditions hold the log's cut-off at or after the last walk's read (D147 E1, R13, R14):
 #   - The driver logs its one line after its walks and before it deletes the lease folder, as the
 #     product MUST (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk; driver.md, "The order of a
-#     release"). That is shown, not assumed, by the crate test
-#     the_alias_file_is_deleted_after_the_first_walk_and_before_the_second (release_tests.rs), whose walks
-#     each find no release.log when they start; a build that reorders them fails that test, which runs in
-#     the same Windows check.
+#     release"). For a release of two walks that is shown, not assumed, by the crate test
+#     the_alias_file_is_deleted_after_the_first_walk_and_before_the_second (release_tests.rs, run by
+#     `cargo test -p agentspace-driver-ec2`), whose two walks each find no release.log when they start.
+#     A second client that survives the release means the second walk ended none, so no further walk ran
+#     (walk.rs, further_walk_due), and the release was one of two walks.
 #   - The stand-in's creation times and the file's write times are finer than a timer tick on the laptop
 #     that runs this, so a write time is not floored to a tick before the last read. #0409's runs showed
 #     it: write-to-exit 3.1 to 3.9 ms in 7 runs, and creation-to-write gaps on no 15.6 ms grid. If this
@@ -1377,8 +1379,9 @@ try {
           $cutName = "the release process's exit time plus 15.625 ms, since $logWhyNot"
         } else {
           $cutOff = [long]$toFile
-          $cutWhat = 'after the check''s return of the release, so after the release''s last walk read the process list'
-          $cutName = "the check's return of the release, the last fallback, after the release's exit, since $logWhyNot"
+          $cutWhat = 'after the check''s return of the release, a moment not shown to be after the release''s last walk read the process list'
+          $exitWhyNot = if ($logWhyNot -like 'the release''s exit time could not be read*') { '' } else { ', and the release''s exit time could not be read' }
+          $cutName = "the check's return of the release, the last fallback, after the release's exit, since $logWhyNot$exitWhyNot"
         }
         $late = ($secondAlive -and $secondRec.Start -gt $cutOff)
         $lateReason = "The stand-in started its second client $cutWhat, and the build was not shown wrong (cut-off: $cutName)"
