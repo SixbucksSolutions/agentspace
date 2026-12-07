@@ -2,9 +2,11 @@
 # RFC 2119 keywords; the capitals are load-bearing. This list MUST equal the capture, and
 # `pwsh -NoProfile -File scripts/check-alias-names.ps1 -SelfCheck` compares them.
 # How it was taken: `pwsh -NoProfile -File scripts/check-alias-names.ps1 -Capture` on Windows, which runs a child
-# `pwsh -NoProfile -NonInteractive` that executes, after it has imported every module under $PSHOME\Modules,
-#   Get-ChildItem -LiteralPath (Join-Path $PSHOME 'Modules') -Directory | Sort-Object Name | ForEach-Object { Import-Module -Name $_.FullName -ErrorAction Stop }; Get-Alias
-# and prints each alias's name, a tab and its command, sorted by name. A module that fails to import fails the capture.
+# `pwsh -NoProfile -NonInteractive` that imports every module under $PSHOME\Modules, in effect
+#   Get-ChildItem -LiteralPath (Join-Path $PSHOME 'Modules') -Directory | Sort-Object Name | ForEach-Object { Import-Module -Name $_.FullName -ErrorAction Stop }
+# then runs Get-Alias, and prints each alias's name, a tab and its command, sorted by name. A module that fails to
+# import fails the capture. That import may create an empty Documents\PowerShell\Scripts\InstalledScriptInfos folder
+# under the profile (PowerShellGet) and pwsh's own startup files; nothing else of the profile is read, and no path is printed.
 # pwsh version: 7.6.10
 # Captured: 2026-12-07 on the laptop (Windows), through scripts/heavy-gate.ps1, run 902 of E1.4-T06-S03, from commit 1bbc0f6.
 # A superset of the built-in aliases D149 N1 names: 135 are in a fresh pwsh, and 30 more come from the modules that

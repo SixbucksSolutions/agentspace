@@ -6,8 +6,10 @@
 #   -Script   The check under test, `check-alias-names.ps1` beside this script by default. Its list is the
 #             `windows-pwsh-aliases.txt` beside it.
 #   -Work     A folder that MUST NOT exist yet: the test makes it, builds its plants in it, one folder to
-#             each case, and removes it at the end. `target/alias-test` of the checkout by default. A
-#             folder that exists is never touched: the test prints one `FAIL setup` line and exits 1.
+#             each case, and removes it at the end, and also its parent when the test made that too and it is
+#             then empty (the `target` folder of an extraction). `target/alias-test` of the checkout by
+#             default. A folder that exists is never touched: the test prints one `FAIL setup` line and
+#             exits 1.
 #
 # What it does: writes small .ps1 plants into the work folder and runs the check on them as a child
 # `pwsh -NoProfile -File <script> ...`. A plant is parsed by the check and NEVER run: nothing in this test
@@ -46,14 +48,29 @@
 #                                 line, and no path in any line. Elsewhere it prints `SKIP`.
 #   both-switches                 `-ListOnly` with `-RunningOnly`: exit 2.
 #   own-files                     The check and this test, each run through the check: exit 0, 0 hits.
-#   self-check                    On Windows, `-SelfCheck` exits 0 and reports 0 extra and 0 missing; elsewhere
-#                                 it exits 2.
+#   outside the repository        A copy of the check and the list in `<work>\repo-copy\scripts`, so its repository
+#                                 root is `<work>\repo-copy`, run on plants elsewhere under the work folder: a
+#                                 file argument prints its name alone (`plant.ps1:3: ...`), a folder argument
+#                                 prints `(folder)/` and the place under it (`(folder)/sub/b.ps1:1: ...`, never
+#                                 the folder's own name), and a file under that root prints its path from it.
+#   self-check                    On Windows, `-SelfCheck` exits 0 and reports 0 extra, 0 missing and 0 changed;
+#                                 elsewhere it exits 2.
 #   capture                       On Windows, `-Capture` exits 0 and prints at least 100 lines that are each a
-#                                 name, a tab and a command, `rd` and `Remove-Item` among them.
+#                                 name, a tab and a command, `rd` and `Remove-Item` among them; elsewhere it
+#                                 exits 2.
+#   not Windows, by the seam      A copy of the check whose `$onWindows` is set to `$false`: `-Capture` and
+#                                 `-SelfCheck` each exit 2 with a `Windows-only` line and no list lines, on
+#                                 every platform.
 #   self-check, a changed list    On Windows, a copy of the check beside a copy of the list with one real name
 #                                 (`cat`) removed and one invented name added: `-SelfCheck` exits 1 with exactly
 #                                 one `extra in the list` line (the invented name) and one `missing from the
 #                                 list` line (`cat`).
+#   self-check, a changed command On Windows, a copy of the list with `cat`'s command altered (`Get-Contentx`)
+#                                 and the same names: `-SelfCheck` exits 1 with exactly one `changed: cat` line,
+#                                 0 extra and 0 missing.
+#   a repeated name               A list with the `ls` line twice and a `# Names:` line equal to its line count:
+#                                 exit 2 and `Line <n> of the committed list repeats a name.`, `<n>` being the
+#                                 second `ls` line.
 #   a damaged list line           A copy of the check beside a list with one line spaced instead of tabbed:
 #                                 exit 2 and a line naming that line's number, and not its text.
 #   a wrong name count            A list whose `# Names:` line does not equal its names: exit 2.
@@ -180,6 +197,9 @@ $hdr = "# A plant: parsed by the check, never run.`n# Line 2.`n"
 $aliasLine = '^check-alias-names: 1 hits\.$'
 $phase = 'setup'
 $junction = $null
+# The work folder's parent, such as an extraction's `target`: removed at the end only when this test made it.
+$parentFull = Split-Path -Parent $workFull
+$parentExisted = Test-Path -LiteralPath $parentFull
 try {
   [void](New-Item -ItemType Directory -Path $workFull -ErrorAction Stop)
 
@@ -232,6 +252,21 @@ try {
   $swapped += "zzfake`tGet-Nothing"
   $selfCopy = New-CheckCopy 'copy-selfcheck' $swapped
 
+  $catAt = -1
+  for ($i = 0; $i -lt $listLines.Count; $i++) { if ($listLines[$i].StartsWith("cat`t")) { $catAt = $i; break } }
+  if ($catAt -lt 0) { throw 'the list has no cat line' }
+  $altered = @($listLines)
+  $altered[$catAt] = "cat`tGet-Contentx"
+  $changedCopy = New-CheckCopy 'copy-changed' $altered
+
+  # The check and the list in repo-copy/scripts, so the copy's repository root is repo-copy: plants elsewhere
+  # under the work folder are outside it, and one under repo-copy/inside is inside it.
+  $repoCopy = New-CheckCopy 'repo-copy/scripts' $listLines
+  $repoInside = Add-PlantFile 'repo-copy/inside' 'in.ps1' "function Rd { 'planted' }`n"
+
+  # The platform seam: the copy believes it is not on Windows.
+  $notWindowsCopy = New-CheckCopy 'copy-notwindows' $listLines @('$onWindows = $IsWindows', '$onWindows = $false')
+
   $spaceAt = -1
   for ($i = 0; $i -lt $listLines.Count; $i++) { if ($listLines[$i].StartsWith("ls`t")) { $spaceAt = $i; break } }
   if ($spaceAt -lt 0) { throw 'the list has no ls line' }
@@ -245,6 +280,13 @@ try {
   $miscount = @($listLines)
   $miscount[$namesAt] = '# Names: 1'
   $countCopy = New-CheckCopy 'copy-miscount' $miscount
+
+  # The ls line twice, and the Names line made equal to the lines that are names, so only the repeat is wrong.
+  $repeated = [System.Collections.Generic.List[string]]::new([string[]]$listLines)
+  $repeated.Insert($spaceAt + 1, $listLines[$spaceAt])
+  $repeatedNames = @($repeated | Where-Object { $_.Length -gt 0 -and -not $_.StartsWith('#') }).Count
+  $repeated[$namesAt] = "# Names: $repeatedNames"
+  $repeatCopy = New-CheckCopy 'copy-repeated' $repeated.ToArray()
 
   $badModules = Join-Path $workFull 'modules-bad'
   [void](Add-PlantFile 'modules-bad/Broken.Module' 'Broken.Module.psd1' "@{ ModuleVersion = '1.0'; RootModule = 'missing.psm1' }`n")
@@ -316,9 +358,29 @@ try {
   $run = Invoke-Check @($scriptPath, $thisPath)
   Test-Outcome 'own files, the check and this test' $run 0 @('^check-alias-names: 0 hits\.$', '^check-alias-names: 2 files checked, ')
 
+  # A path outside the repository: the copy's root is repo-copy, so the plants elsewhere in the work folder are outside it.
+  $run = Invoke-Check @($plants.rd.Path) $repoCopy
+  Test-Outcome 'outside the repository, a file prints its name alone' $run 1 @('^plant\.ps1:3: Rd is an alias of Remove-Item$', $aliasLine)
+  $run = Invoke-Check @($multi) $repoCopy
+  Test-Outcome 'outside the repository, a folder prints (folder) and the place below it' $run 1 @(
+    '^\(folder\)/sub/b\.ps1:1: Rd is an alias of Remove-Item$', '^\(folder\)/sub/c\.ps1:1: RI is an alias of Remove-Item$',
+    '^check-alias-names: 2 hits\.$') @('multi') @{ '^\(folder\)/' = 2 }
+  $run = Invoke-Check @($repoInside) $repoCopy
+  Test-Outcome 'inside the repository, a file prints its path from the root' $run 1 @('^inside/in\.ps1:1: Rd is an alias of Remove-Item$', $aliasLine)
+
   $run = Invoke-Check @('-SelfCheck')
-  if ($IsWindows) { Test-Outcome 'self-check' $run 0 @('; 0 extra, 0 missing\.$') }
+  if ($IsWindows) { Test-Outcome 'self-check' $run 0 @('; 0 extra, 0 missing, 0 changed\.$') }
   else { Test-Outcome 'self-check (not Windows)' $run 2 @('Windows-only') }
+  if (-not $IsWindows) {
+    $run = Invoke-Check @('-Capture')
+    Test-Outcome 'capture (not Windows)' $run 2 @('^check-alias-names: -Capture is Windows-only here, so nothing was captured\.$') @('\t')
+  }
+
+  # The seam, on every platform: a copy that believes it is not on Windows refuses both.
+  $run = Invoke-Check @('-Capture') $notWindowsCopy
+  Test-Outcome '-Capture refuses when not on Windows (seam)' $run 2 @('^check-alias-names: -Capture is Windows-only here, so nothing was captured\.$') @('\t') @{ '^check-alias-names: ' = 1 }
+  $run = Invoke-Check @('-SelfCheck') $notWindowsCopy
+  Test-Outcome '-SelfCheck refuses when not on Windows (seam)' $run 2 @('^check-alias-names: -SelfCheck is Windows-only here, so nothing was compared\.$') @('extra in the list', 'missing from the list', 'changed:') @{ '^check-alias-names: ' = 1 }
 
   if ($IsWindows) {
     $run = Invoke-Check @('-Capture')
@@ -330,10 +392,15 @@ try {
 
     $run = Invoke-Check @('-SelfCheck') $selfCopy
     Test-Outcome 'self-check, a list with a name removed and a name added' $run 1 @(
-      '^check-alias-names: extra in the list: zzfake$', '^check-alias-names: missing from the list: cat$', '; 1 extra, 1 missing\.$') @() @{
+      '^check-alias-names: extra in the list: zzfake$', '^check-alias-names: missing from the list: cat$', '; 1 extra, 1 missing, 0 changed\.$') @() @{
       '^check-alias-names: extra in the list: ' = 1; '^check-alias-names: missing from the list: ' = 1 }
+
+    $run = Invoke-Check @('-SelfCheck') $changedCopy
+    Test-Outcome 'self-check, a list with one command changed' $run 1 @(
+      '^check-alias-names: changed: cat$', '; 0 extra, 0 missing, 1 changed\.$') @('extra in the list', 'missing from the list') @{
+      '^check-alias-names: changed: ' = 1 }
   } else {
-    Write-Output 'SKIP capture, self-check on a changed list: both are Windows-only.'
+    Write-Output 'SKIP capture, self-check on a changed list, self-check on a changed command: all are Windows-only.'
   }
 
   $run = Invoke-Check @($clean) $spacedCopy
@@ -341,6 +408,9 @@ try {
 
   $run = Invoke-Check @($clean) $countCopy
   Test-Outcome 'a wrong name count' $run 2 @("^check-alias-names: The committed list holds \d+ names and its '# Names:' line says 1\.$")
+
+  $run = Invoke-Check @($clean) $repeatCopy
+  Test-Outcome 'a repeated name' $run 2 @("^check-alias-names: Line $($spaceAt + 2) of the committed list repeats a name\.$") @('hits')
 
   if ($IsWindows) {
     $run = Invoke-Check @('-Capture') $moduleCopy
@@ -367,6 +437,10 @@ try {
     # A junction is removed on its own first: only the link goes, never what it pointed at.
     if ($junction -and (Test-Path -LiteralPath $junction)) { [IO.Directory]::Delete($junction) }
     if (Test-Path -LiteralPath $workFull) { Remove-Item -LiteralPath $workFull -Recurse -Force -ErrorAction Stop }
+    # The parent goes only when this test made it and nothing else is in it ([IO.Directory]::Delete refuses a non-empty one).
+    if (-not $parentExisted -and (Test-Path -LiteralPath $parentFull) -and @(Get-ChildItem -LiteralPath $parentFull -Force).Count -eq 0) {
+      [IO.Directory]::Delete($parentFull)
+    }
   } catch {
     Write-Report 'cleanup' $false 'the work folder could not be removed.'
   }
