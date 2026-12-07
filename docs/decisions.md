@@ -7472,6 +7472,32 @@ load-bearing.
     - **R4, the plants, in an extraction only and never committed:** a build whose release's second
       walk is replaced by a 1-second sleep and `Ok(0)` MUST make R15 FAIL alone and loaded; a
       2-second sleep before the stand-in's respawn MUST make R15 SKIPPED.
+  - **The ruling on R3's split, 2026-12-07 (10:58am Eastern, the clock read), R5 to R8.** R3's
+    first loaded run, 404-01, was a FAIL whose second client was created 347.1 ms after the
+    release's start and 32.3 ms before its exit, so R2 alone would still FAIL it.
+    - **R5, the reading:** driver.md, "The order of a release", places a client started after the
+      last walk read the process list outside what a release claims. R15's row asks for more with
+      "within the release's run". R15 MUST NOT FAIL a client shown to have been created after the
+      last walk read, and that MUST be shown, never assumed: the error stays one-sided, toward
+      FAIL.
+    - **R6, the tighter cut-off:** the driver appends the release.log line after every walk has
+      returned and before it deletes the lease folder (`ops::after_first_walk`,
+      `walk::append_release_line`). So the file's last write time is at or after the last walk's
+      read and at or before the release's exit. The cut-off MUST be that write time, read as a file
+      time once `release` returns, in its own `try`. A second client created after it is SKIPPED,
+      and one created at or before it is a FAIL. The fallbacks run in order: release.log's write
+      time, then R2's `ExitTimeUtc + 156250`, then the check's return. The reason MUST name which
+      one was used. This narrows R1's rejection of a file's modification time: R1 weighed it as the
+      exit's stand-in, and here it is a bound between the last walk and the exit. The line's own
+      whole-second time stays rejected.
+    - **R7, measure first:** R3's print gains the write time, in ms from the release's start, from
+      its exit and from the second client's creation. It MUST show the write time at or before
+      `ExitTimeUtc` in every run. Any run where it is later stops the story and goes to the
+      architect. The implementer starts on R2 and R6 only once the architect has that print.
+    - **R8, nothing loosened:** if loaded runs at head still FAIL with the second client created
+      between the last walk's read and the log's write, the done criterion is reported unmet. A
+      product-side record of the last walk's read time in ms would be a new card for the architect
+      to raise, not part of #0409. R4's plants stand.
 - **E2, #0408: the three messages say what happened.** Finding 2: `Stop-Tracked` MUST be defined
   before the `try` in test-keeper-helpers-scope.ps1, so the first error is the one printed.
   Finding 3: `Remove-KeeperRunHome` MUST print nothing and count nothing when `$script:temp` names
