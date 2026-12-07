@@ -90,7 +90,7 @@ $caseRoot = Join-Path ([IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')) (
 $case = [pscustomobject]@{ Root = $caseRoot }
 $caseTemp = Join-Path $caseRoot 'temp'
 $lockTemp = Join-Path $caseRoot 'temp-lockfail'
-$lockFailLine = 'FAIL New-ConformanceHomeRoot: The home''s owner lock could not be made, so the run stops, and nothing was removed'
+$lockFailLine = 'FAIL New-ConformanceHomeRoot: The home''s owner lock could not be made, so the run stops; its own cleanup will remove the folder it made'
 $harnessForm = '\Aagentspace-conformance-[0-9a-f]{12}\z'
 $keeperForm = '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z'
 $children = [System.Collections.Generic.List[object]]::new()

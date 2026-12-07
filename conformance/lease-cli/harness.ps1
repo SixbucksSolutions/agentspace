@@ -410,7 +410,7 @@ function New-ConformanceHomeRoot {
     $stream = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $owner -Path (Join-Path $full $script:ConformanceHomeLockName)), [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
   } catch { $stream = $null }
   if ($null -eq $stream) {
-    Write-Host 'FAIL New-ConformanceHomeRoot: The home''s owner lock could not be made, so the run stops, and nothing was removed'
+    Write-Host 'FAIL New-ConformanceHomeRoot: The home''s owner lock could not be made, so the run stops; its own cleanup will remove the folder it made'
     $global:ConformanceCounts['FAIL']++
     throw 'The conformance home''s owner lock could not be made.'
   }

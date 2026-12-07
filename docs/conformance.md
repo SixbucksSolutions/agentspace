@@ -984,8 +984,8 @@ using, and the sweep removes only the first.
   opened, and a live run's cannot. The handle is not inheritable, so no process the run starts holds it.
   The open locks are kept per process, so every runspace of the run sees them.
 - **When the lock cannot be made, the run MUST fail with one fixed line**,
-  `FAIL New-ConformanceHomeRoot: The home's owner lock could not be made, so the run stops, and nothing
-  was removed`, **and MUST stop there**: `New-ConformanceHomeRoot` counts the failure, throws and removes
+  `FAIL New-ConformanceHomeRoot: The home's owner lock could not be made, so the run stops; its own
+  cleanup will remove the folder it made`, **and MUST stop there**: `New-ConformanceHomeRoot` counts the failure, throws and removes
   nothing itself, and no sweep removes anything for it.
 - **The run MUST NOT leave behind the folder it made because its lock failed: its own removal MUST take
   it**, on its own path, with the same `Assert-ConformanceHomeRoot` checks at the call and the same
