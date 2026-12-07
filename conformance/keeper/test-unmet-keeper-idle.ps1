@@ -290,6 +290,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 
 $script:caseId = ''
@@ -648,7 +651,6 @@ find ~/.claude/projects -name '*.jsonl' -mmin -<m> -print0 2>/dev/null | xargs -
 $usageLines = @('Usage: agentspace-keeper [-SshExe <full path>] [-Now <YYYY-MM-DDTHH:MM:SSZ>]',
   '       agentspace-keeper -Watch [-SshExe <full path>] [-IntervalSeconds <n>] [-MaxPasses <n>] [-BackoffBaseSeconds <n>] [-BackoffMaxSeconds <n>] [-ReleaseGraceSeconds <n>]')
 
-try {
   # I1. Input 30 minutes ago and a ready lease: the deadline is an hour and a half away, so the gate ends every check before any program.
   if (Test-Selected 'I1') { Invoke-IdleCase 'I1' {
     $base = [DateTime]::UtcNow
@@ -1503,10 +1505,14 @@ try {
     Add-IdleTripwires
   } }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 $script:caseId = 'run'

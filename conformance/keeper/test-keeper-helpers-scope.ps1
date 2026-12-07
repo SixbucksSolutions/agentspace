@@ -294,6 +294,9 @@ if (-not $IsWindows) {
 $script:cimReal = Get-Command -Name Get-CimInstance -CommandType Cmdlet
 
 . (Join-Path $PSScriptRoot 'keeper-common.ps1')
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 
 # ---- The recording stand-in for Get-CimInstance ----
@@ -829,7 +832,6 @@ function Test-CommandLineProps($Rec) {
 
 
 $leftBehind = -1
-try {
   $null = New-CaseHome
 
   # ---- The finders: Get-HolderProcesses and Get-RunProcesses ----
@@ -1812,18 +1814,22 @@ try {
     }
   }
 } finally {
-  Stop-Tracked
-  # The processes the L cases planted, each by its PID and the creation time read through the case's own Process
-  # object, which still holds its handle: H02 reads each not alive at the end of the run.
-  if ($null -ne $script:lFirst) {
-    $script:lPlanted = @(for ($t = $script:lFirst; $t -lt $script:tracked.Count; $t++) {
-        $p = $script:tracked[$t]
-        try { New-OwnRoot -Id $p.Id -StartTime $p.StartTime.ToUniversalTime() } catch { }
-      })
+  try {
+    Stop-Tracked
+    # The processes the L cases planted, each by its PID and the creation time read through the case's own Process
+    # object, which still holds its handle: H02 reads each not alive at the end of the run.
+    if ($null -ne $script:lFirst) {
+      $script:lPlanted = @(for ($t = $script:lFirst; $t -lt $script:tracked.Count; $t++) {
+          $p = $script:tracked[$t]
+          try { New-OwnRoot -Id $p.Id -StartTime $p.StartTime.ToUniversalTime() } catch { }
+        })
+    }
+    Restore-CaseEnvironment
+    $leftBehind = @($script:tracked | Where-Object { -not $_.HasExited }).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
   }
-  Restore-CaseEnvironment
-  $leftBehind = @($script:tracked | Where-Object { -not $_.HasExited }).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'conformance.md#the-harness: H01 The run leaves no process it started behind [harness]' -Status PASS }

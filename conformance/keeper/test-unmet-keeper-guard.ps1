@@ -141,6 +141,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 
 $farFuture = '2099-01-01T00:00:00Z'
@@ -419,7 +422,6 @@ function Read-GuardEnv($Stand) {
   if ($ended) { $map } else { $null }
 }
 
-try {
   # G1. A keeper's first iteration starts the guard. The stand-in stays alive, so that the PID in the line can
   # be tied to a process that was started with the guard's argument.
   if (Test-Selected 'G1') { Invoke-GuardCase 'G1' 'keeper.md#how-the-keeper-starts-it' {
@@ -968,13 +970,17 @@ try {
     Add-GuardCheck (Test-TripwiresQuiet) 'No aws, ssh or scp stand-in was started, and neither was the default guard tripwire' (Get-TripwireReason)
   } }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  # Read before the run's folder is removed. A stand-in that recorded itself nowhere the run can read is not among the
-  # processes counted above, so each such gap is a reason of its own, and the check never passes blind (R12, item 2).
-  $recordProblems = @(Get-OwnRootFileProblems) + @(Get-StandInRecordProblems)
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+    # Read before the run's folder is removed. A stand-in that recorded itself nowhere the run can read is not among the
+    # processes counted above, so each such gap is a reason of its own, and the check never passes blind (R12, item 2).
+    $recordProblems = @(Get-OwnRootFileProblems) + @(Get-StandInRecordProblems)
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 $leftWhy = @()

@@ -60,6 +60,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 
 # A name made at run time, with no AGENTSPACE_ prefix: the assertion is that this name is absent.
@@ -75,7 +78,6 @@ function Add-Check([bool]$Ok, [string]$Text, [string]$Why = '') {
 
 function Test-HasName($Names, [string]$Name) { [bool]($Names | Where-Object { $_ -ieq $Name }) }
 
-try {
   $caseHome = New-CaseHome
   # The stub holder writes names only. %~dp0 is the run's folder, so no variable has to reach it.
   $holderStub = Join-Path $temp 'ssh-env-stub.cmd'
@@ -129,12 +131,13 @@ try {
   $hr = ConvertTo-RecordRoot $rec
   if ($hr -and (Test-HolderLine (Get-CommandLine $hr))) { Stop-OwnTree -Roots $hr }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  # The delete, checked at the call: the run's folder, directly under the temp folder, as a home's root.
-  if ((Test-Path -LiteralPath $temp) -and (Split-Path -Leaf $temp) -cmatch '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z') {
-    Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
   }
 }
 

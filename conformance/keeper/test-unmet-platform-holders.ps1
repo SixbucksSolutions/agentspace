@@ -76,6 +76,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 Initialize-HostsRun
 
@@ -173,7 +176,6 @@ function Test-PhV011Record([string]$Text) {
   -not $Text.Contains('platform')
 }
 
-try {
   # H19. A project's linux/arm64 and windows/amd64 hosts: two holders, one through each lease, never one through both.
   if (Test-Selected 'H19') { Invoke-HostCase 'H19' 'keeper.md#a-hosts-key-and-name' {
     $hostWin = Get-PhHostName $pProject $phWin
@@ -497,10 +499,14 @@ try {
     } }
   }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }

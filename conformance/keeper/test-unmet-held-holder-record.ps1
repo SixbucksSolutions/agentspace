@@ -94,6 +94,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 Initialize-HostsRun
 
@@ -217,7 +220,6 @@ function Add-HrStretchChecks($Passes, [int]$To, [string]$Quiet, [string]$Label, 
   Add-HostCheck $laterOk "$Label`: Each pass from the 4th to the ${To}th writes exactly one line, the failed line with n = its number in a row ($FailedTag)" ($later -join '. ')
 }
 
-try {
   # K2a. A tracked holder and a ready lease; the record is held, let go, and held again.
   if (Test-Selected 'K2a') { Invoke-HostCase 'K2a' 'keeper.md#trusting-the-record' {
     $h = Initialize-HrHosts $true
@@ -363,10 +365,14 @@ try {
     Add-HostCheck ($code -eq 0 -and $after.Count -eq 1 -and (Test-HrPKeptLine $after[0])) "The hold let go: A fourth one-pass run reads the record and logs kept for the holder it names, so the quiet of the runs before was the hold's" "Exit $code. New lines: $($after -join ' | ')"
   } }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }

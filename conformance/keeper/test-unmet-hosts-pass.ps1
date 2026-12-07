@@ -50,13 +50,15 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 Initialize-HostsRun
 
 # A case whose id is not matched by -Case is not run.
 function Test-Selected([string]$Id) { $Id -like $Case }
 
-try {
   # H2. No registry: there is no host (D128), so a ready lease of any project, swimcoach's included, holds
   # nothing. The pass exits 0, starts no holder, makes no record and no registry, and takes no lock of the registry's.
   if (Test-Selected 'H2') { Invoke-HostCase 'H2' 'keeper.md#hosts' {
@@ -428,10 +430,14 @@ try {
     Add-HostCheck ([IO.File]::ReadAllText($inState) -ceq '{ this is not json') 'The file in the state folder is never read as the registry or changed' 'It was changed.'
   } }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }

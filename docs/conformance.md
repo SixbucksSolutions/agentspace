@@ -1040,9 +1040,15 @@ conformance file MUST NOT depend on a process tool.
     folder named `agentspace-conformance-*` directly under `%TEMP%`, and not a junction or a symbolic
     link). `Assert-ConformancePath` cannot guard its own reference, so this one check does. **The
     keeper suite's run folder is a root of the same kind** (`agentspace-conformance-keeper-<32 hex>`
-    directly under `%TEMP%`): `Initialize-KeeperRun` creates it, and the keeper checks delete it, through
-    `Assert-ConformanceHomeRoot` at the call, and every write under it goes through
-    `Assert-ConformancePath` against a home object whose `Root` is that folder (`$runHome`).
+    directly under `%TEMP%`): `Initialize-KeeperRun` creates it, and `Remove-KeeperRunHome`
+    (`keeper-common.ps1`) deletes it, through `Assert-ConformanceHomeRoot` at the call, and every write
+    under it goes through `Assert-ConformancePath` against a home object whose `Root` is that folder
+    (`$runHome`). **Each keeper file MUST make the folder inside its `try` and MUST call
+    `Remove-KeeperRunHome` in a `finally` that runs whatever its other closing steps threw** (D144 C10,
+    #0391), so a throw from `Stop-RunProcesses` (R18) still removes the folder and still fails the file.
+    The removal retries as `Remove-ConformanceHome` does (5 tries, 300 ms apart), and a folder that
+    stays prints one `FAIL Remove-KeeperRunHome` line, its path masked, and counts as a failure of the
+    file. It removes only the folder its run made, never one chosen by a name pattern or an age.
   - **A stand-in's own writes.** The `.cmd` stand-ins of `New-OperatorStandIn` and the ssh stand-in
     script of `test-unmet-push.ps1` log and record beside themselves, under the home's `standins`
     folder. They are programs outside agentspace that the check places, and a check does not make
