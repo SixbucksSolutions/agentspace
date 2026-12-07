@@ -727,7 +727,8 @@ mod tests {
 
     /// The fallback alone, called directly (which is what forces it), from a source beside a target
     /// at a long absolute drive path: both names take the verbatim prefix, so the move succeeds
-    /// where the classic length limit failed it with Windows error 206 (#0380).
+    /// where the classic length limit failed it (#0380). Without the prefix it failed with Windows
+    /// error 3, not 206, on Windows 11 build 26300 (E1.4-T01-S01, run 602).
     #[test]
     fn the_fallback_moves_a_file_over_a_target_at_a_long_path() {
         let dir = Folder::new("fallback-long");
