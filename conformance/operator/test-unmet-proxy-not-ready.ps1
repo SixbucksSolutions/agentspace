@@ -104,6 +104,8 @@ function Get-NrSnapshot($H) {
   $rows = [System.Collections.Generic.List[string]]::new()
   foreach ($i in Get-ChildItem -LiteralPath $H.Root -Recurse -Force) {
     if (($i.FullName + '\').StartsWith($skip, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    # The home's owner lock, which this run holds open from the home's making to its removal (D147 E3).
+    if (Test-ConformanceHomeLockFile -Path $i.FullName) { continue }
     $rel = $i.FullName.Substring($root.Length)
     if ($i.PSIsContainer) { $rows.Add("D $rel") } else { $rows.Add("F $rel $($i.Length) $($i.LastWriteTimeUtc.Ticks) $(Get-HpBytesHash $i.FullName)") }
   }

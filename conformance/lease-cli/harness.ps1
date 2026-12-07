@@ -23,7 +23,10 @@
 #   makes MUST call as the path of that very call, and Assert-ConformanceHomeRoot, which guards the
 #   home's own creation and removal (E0.06-T04-S01, #0110). E0.07-T04-S01 (#0155) adds
 #   Add-ConformanceReadyHost, which seeds a home's host registry, and Get-ConformanceTripwireStarts,
-#   and gives every lease CLI run a default AGENTSPACE_PROVISION_CMD (below).
+#   and gives every lease CLI run a default AGENTSPACE_PROVISION_CMD (below). E1.4-T04-S03 (#0411; D147
+#   E3) adds New-ConformanceHomeRoot, which makes a home's root and its owner lock after the run's sweep,
+#   Invoke-ConformanceHomeSweep, and Test-ConformanceHomeLockFile, which a check that reads every file of
+#   a home uses to skip the lock its run holds open.
 #
 # The provisioning-run tripwire (E0.07-T04-S01, D48, D54; docs/driver.md, "Conformance cases for
 # v0.07", pin P12). Under D48 a lease CLI that places a lease for a project whose host is not ready can
@@ -295,12 +298,219 @@ function Assert-ConformanceHomeRoot {
   return $full
 }
 
+# The owner lock and the sweep (E1.4-T04-S03, #0411, carrying #0403; D147 E3; docs/conformance.md, "The
+# owner lock and the sweep").
+# - Every conformance home a run makes holds a lock file, $script:ConformanceHomeLockName in the home's root,
+#   made by New-ConformanceHomeRoot right after the root, before anything else is written in the home. It is
+#   created and opened in one call (FileMode CreateNew, FileShare None), so no moment exists when the file is
+#   there and another process can open it, and it stays open for the run's whole life. Windows closes a killed
+#   process's handles, so a killed run's lock can be opened; a live run's cannot. The handle is not
+#   inheritable, so no child of the run holds it.
+# - The open locks are kept per process, in AppDomain data, so every runspace and every dot-sourced copy of
+#   the harness in the process sees the same ones.
+# - The sweep (Invoke-ConformanceHomeSweep) looks only directly under $env:TEMP, and only at folders whose
+#   names match one of the two exact forms below, anchored and case-sensitive. It removes a folder only when it
+#   opens that folder's lock file exclusively, and holds it while it removes the folder's contents; then it
+#   releases the lock and removes the lock file and the folder. A folder with no lock file is left and counted,
+#   whatever its age. A name or an age removes nothing (D144 C10 holds). A junction or symbolic link at the
+#   folder or inside it is never followed: the folder is left and counted as refused. A lock that cannot be
+#   opened is left, counted as held. A removal that fails partway leaves the rest, the lock file included, and
+#   is counted. The sweep never fails the run that runs it.
+# - A run's home makers (New-ConformanceHome, New-WtHome in box\windows\tests, and the keeper suite's
+#   Initialize-KeeperRun) sweep once per process, at the first home they make, before it is made
+#   (Invoke-ConformanceRunSweep), and print one count line then, only when a count is not zero.
+$script:ConformanceHomeLockName = 'agentspace-conformance.lock'
+$script:ConformanceHomeForms = @('\Aagentspace-conformance-[0-9a-f]{12}\z', '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z')
+
+# The process's open owner locks, by the home root's full path, without regard to case.
+function Get-ConformanceHomeLocks {
+  $domain = [AppDomain]::CurrentDomain
+  $locks = $domain.GetData('AgentspaceConformanceHomeLocks')
+  if ($null -eq $locks) {
+    $locks = [System.Collections.Concurrent.ConcurrentDictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+    $domain.SetData('AgentspaceConformanceHomeLocks', $locks)
+  }
+  return , $locks
+}
+
+# True when a folder's name is a conformance home's exact form: the harness's (agentspace-conformance-<12 hex>)
+# or the keeper suite's (agentspace-conformance-keeper-<32 hex>), lower-case hex, matched case-sensitively.
+function Test-ConformanceHomeForm {
+  param([AllowEmptyString()][string]$Name)
+  foreach ($form in $script:ConformanceHomeForms) { if ($Name -cmatch $form) { return $true } }
+  return $false
+}
+
+# True when a path is a conformance home's owner lock: the lock's file name, directly in a folder whose name is
+# a home's exact form. A check that reads or hashes every file of a home skips it, since the run holds it open.
+function Test-ConformanceHomeLockFile {
+  param([AllowEmptyString()][string]$Path)
+  if ([string]::IsNullOrEmpty($Path)) { return $false }
+  $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+  return ((Split-Path -Leaf $full) -ceq $script:ConformanceHomeLockName) -and (Test-ConformanceHomeForm (Split-Path -Leaf (Split-Path -Parent $full)))
+}
+
+# True when this process holds the owner lock of the home whose root is given.
+function Test-ConformanceHomeLocked {
+  param([Parameter(Mandatory)][string]$Root)
+  return (Get-ConformanceHomeLocks).ContainsKey([IO.Path]::GetFullPath($Root).TrimEnd('\'))
+}
+
+# Releases this process's owner lock of a home, and returns true when it held one. The lock file stays.
+function Unlock-ConformanceHome {
+  param([Parameter(Mandatory)][string]$Root)
+  $stream = $null
+  if (-not (Get-ConformanceHomeLocks).TryRemove([IO.Path]::GetFullPath($Root).TrimEnd('\'), [ref]$stream)) { return $false }
+  try { $stream.Dispose() } catch { }
+  return $true
+}
+
+# Makes a home's root, directly under $env:TEMP, and its owner lock, the first thing in it, and returns the
+# root's full path. The run's sweep runs first, once per process (Invoke-ConformanceRunSweep). The root is
+# made through Assert-ConformanceHomeRoot at the call, and the lock through Assert-ConformancePath at the call.
+# When the lock cannot be made, it prints one fixed FAIL line, counts it, and throws, and it removes nothing:
+# the folder it made stays, with no lock, and a later sweep leaves it and counts it.
+function New-ConformanceHomeRoot {
+  param([Parameter(Mandatory)][string]$Root)
+  Invoke-ConformanceRunSweep
+  New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $Root) | Out-Null
+  $full = Assert-ConformanceHomeRoot -Root $Root
+  $owner = [pscustomobject]@{ Root = $full }
+  $stream = $null
+  try {
+    $stream = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $owner -Path (Join-Path $full $script:ConformanceHomeLockName)), [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+  } catch { $stream = $null }
+  if ($null -eq $stream) {
+    Write-Host 'FAIL New-ConformanceHomeRoot: The home''s owner lock could not be made, so the run stops, and nothing was removed'
+    $global:ConformanceCounts['FAIL']++
+    throw 'The conformance home''s owner lock could not be made.'
+  }
+  $locks = Get-ConformanceHomeLocks
+  $locks[$full] = $stream
+  return $full
+}
+
+# Removes everything in a home's root but its owner lock, one top-level item at a time, each through
+# Assert-ConformancePath at the call, while the run still holds the lock, so that no sweep can take the home
+# while its owner removes it. An item that cannot be removed is left for the caller's own removal and its
+# retries.
+function Clear-ConformanceHomeContent {
+  param([Parameter(Mandatory)][string]$Root)
+  $owner = [pscustomobject]@{ Root = $Root }
+  foreach ($item in @(Get-ChildItem -LiteralPath $Root -Force -ErrorAction SilentlyContinue)) {
+    if ($item.Name -ceq $script:ConformanceHomeLockName) { continue }
+    try { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $owner -Path $item.FullName) -Recurse -Force -ErrorAction Stop } catch { }
+  }
+}
+
+# Every file and folder in a home but its owner lock, deepest first, each as Path and IsFolder, found without
+# following a junction or a symbolic link: Refused is true, and Entries is empty, when the walk met one anywhere
+# in the home. It enters only folders that are not reparse points, and reads names and attributes only.
+function Get-ConformanceSweepEntries {
+  param([Parameter(Mandatory)][string]$Root)
+  $entries = [System.Collections.Generic.List[object]]::new()
+  $folders = [System.Collections.Generic.Queue[string]]::new()
+  $folders.Enqueue($Root)
+  while ($folders.Count -gt 0) {
+    $folder = $folders.Dequeue()
+    foreach ($item in [IO.DirectoryInfo]::new($folder).EnumerateFileSystemInfos()) {
+      if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return [pscustomobject]@{ Refused = $true; Entries = @() } }
+      if ($folder -eq $Root -and $item.Name -ceq $script:ConformanceHomeLockName) { continue }
+      $isFolder = ($item.Attributes -band [IO.FileAttributes]::Directory) -ne 0
+      $entries.Add([pscustomobject]@{ Path = $item.FullName; IsFolder = $isFolder })
+      if ($isFolder) { $folders.Enqueue($item.FullName) }
+    }
+  }
+  # A path is longer than its folder's, so the longest first puts every entry before the folder that holds it.
+  return [pscustomobject]@{ Refused = $false; Entries = @($entries | Sort-Object -Property { $_.Path.Length } -Descending) }
+}
+
+# The sweep's look at one folder whose name is a home's exact form: returns what it did, Removed, NoLock, Held,
+# Refused, Partial or Gone (the folder went before it was looked at, which is not counted). It never throws.
+function Remove-ConformanceLeakedHome {
+  param([Parameter(Mandatory)][string]$Root)
+  $full = $null
+  try { $full = Assert-ConformanceHomeRoot -Root $Root } catch { return 'Refused' }
+  $owner = [pscustomobject]@{ Root = $full }
+  $lockPath = Join-Path $full $script:ConformanceHomeLockName
+  $stream = $null
+  try {
+    $stream = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $owner -Path $lockPath), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  } catch {
+    $e = $_.Exception
+    while ($e -is [Management.Automation.MethodInvocationException] -and $null -ne $e.InnerException) { $e = $e.InnerException }
+    if ($e -is [IO.FileNotFoundException]) { return 'NoLock' }
+    if ($e -is [IO.DirectoryNotFoundException]) { return 'Gone' }
+    if ($e -is [Management.Automation.RuntimeException] -and $e.Message -like 'Refusing*') { return 'Refused' }
+    return 'Held'
+  }
+  try {
+    $walk = Get-ConformanceSweepEntries -Root $full
+    if ($walk.Refused) { return 'Refused' }
+    foreach ($entry in $walk.Entries) {
+      # A folder is empty by now, and is deleted alone, never with what is in it; a file goes with -Force, which
+      # clears a read-only attribute. Each path is checked at the call, so a reparse point made since the walk
+      # is refused, and the removal stops there.
+      if ($entry.IsFolder) {
+        [IO.Directory]::Delete((Assert-ConformancePath -ConformanceHome $owner -Path $entry.Path), $false)
+      } else {
+        Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $owner -Path $entry.Path) -Force -ErrorAction Stop
+      }
+    }
+  } catch {
+    return 'Partial'
+  } finally {
+    $stream.Dispose()
+  }
+  try {
+    Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $owner -Path $lockPath) -Force -ErrorAction Stop
+    [IO.Directory]::Delete((Assert-ConformanceHomeRoot -Root $full), $false)
+  } catch {
+    return 'Partial'
+  }
+  return 'Removed'
+}
+
+# Sweeps the conformance homes directly under $env:TEMP (see above) and returns the counts: Removed, NoLock,
+# Held, Refused and Partial. It prints nothing. It throws only when $env:TEMP cannot be listed or holds a
+# dollar sign or a percent sign.
+function Invoke-ConformanceHomeSweep {
+  Assert-ConformanceNoVariableCharacter -Path ([string]$env:TEMP) -What 'a temp folder'
+  $temp = [IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')
+  $counts = [ordered]@{ Removed = 0; NoLock = 0; Held = 0; Refused = 0; Partial = 0 }
+  $names = @(foreach ($folder in [IO.DirectoryInfo]::new($temp).EnumerateDirectories('agentspace-conformance-*')) { if (Test-ConformanceHomeForm $folder.Name) { $folder.Name } })
+  foreach ($name in $names) {
+    $outcome = Remove-ConformanceLeakedHome -Root (Join-Path $temp $name)
+    if ($counts.Contains($outcome)) { $counts[$outcome]++ }
+  }
+  return [pscustomobject]$counts
+}
+
+# The sweep's one line, or $null when every count is zero. It holds counts only, never a path.
+function Format-ConformanceSweepLine {
+  param([Parameter(Mandatory)]$Counts)
+  if ($Counts.Removed + $Counts.NoLock + $Counts.Held + $Counts.Refused + $Counts.Partial -eq 0) { return $null }
+  return "Sweep: removed $($Counts.Removed) leaked home(s); left $($Counts.NoLock) without a lock, $($Counts.Held) held, $($Counts.Refused) refused and $($Counts.Partial) not fully removed."
+}
+
+# The run's sweep: the first call in a process sweeps and prints the count line when a count is not zero, and
+# every later call does nothing. A sweep that stops on an error prints one fixed line and fails nothing.
+function Invoke-ConformanceRunSweep {
+  $domain = [AppDomain]::CurrentDomain
+  if ($null -ne $domain.GetData('AgentspaceConformanceSwept')) { return }
+  $domain.SetData('AgentspaceConformanceSwept', $true)
+  $line = $null
+  try { $line = Format-ConformanceSweepLine -Counts (Invoke-ConformanceHomeSweep) } catch { $line = 'Sweep: The sweep of leaked homes stopped early, and removed nothing more.' }
+  if ($line) { Write-Host $line }
+}
+
 # Makes a throwaway home: a folder under $env:TEMP that holds a fresh USERPROFILE (with .agentspace
 # and .ssh) and a throwaway CA made by the operator's ca under it. Returns Root, UserProfile,
 # StateDir, SshDir, CaReady and CaReason. When no CA can be made, CaReady is false and CaReason says
 # why; the home is still usable by a check that needs no CA, and the real CA is never used instead.
 # Every create and the one delete here is checked at the call: the root's by Assert-ConformanceHomeRoot,
-# and every folder under it by Assert-ConformancePath, once the root exists.
+# and every folder under it by Assert-ConformancePath, once the root exists. The root and its owner lock are
+# New-ConformanceHomeRoot's, which runs the run's sweep first (D147 E3).
 function New-ConformanceHome {
   # A temp folder that holds a dollar sign or a percent sign is refused before anything is made (D141 A13).
   Assert-ConformanceNoVariableCharacter -Path ([string]$env:TEMP) -What 'a temp folder'
@@ -314,8 +524,10 @@ function New-ConformanceHome {
     CaReady = $false
     CaReason = ''
   }
+  # The root and its owner lock, after the run's sweep (D147 E3). It is made before the try, so a lock that cannot
+  # be made fails the run and removes nothing.
+  [void](New-ConformanceHomeRoot -Root $root)
   try {
-    New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $root) | Out-Null
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $userProfile '.agentspace')) | Out-Null
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $h.SshDir) | Out-Null
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $userProfile 'AppData\Local')) | Out-Null
@@ -325,8 +537,10 @@ function New-ConformanceHome {
     $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('ca', '-Quiet') -TimeoutSeconds 120
   } catch {
     # The caller never gets the object, so it could not remove the folder: this MUST. The check that
-    # guards the create guards this delete too, so a root it refused is never deleted.
+    # guards the create guards this delete too, so a root it refused is never deleted. The owner lock is
+    # released first, since the run holds it open.
     try {
+      [void](Unlock-ConformanceHome -Root $root)
       if (Test-Path -LiteralPath (Assert-ConformanceHomeRoot -Root $root)) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $root) -Recurse -Force -ErrorAction SilentlyContinue }
     } catch { }
     throw
@@ -346,7 +560,8 @@ function New-ConformanceHome {
 
 # Deletes the home's root, and only it. Refuses a path that is not a folder this harness makes
 # directly under $env:TEMP, or that is a junction or a symbolic link (Assert-ConformanceHomeRoot),
-# and checks it again at each delete.
+# and checks it again at each delete. The home's owner lock, when this run holds it, is held while the
+# home is emptied and released before the root goes.
 function Remove-ConformanceHome {
   param([Parameter(Mandatory)]$ConformanceHome)
   $root = Assert-ConformanceHomeRoot -Root ([string]$ConformanceHome.Root)
@@ -356,6 +571,12 @@ function Remove-ConformanceHome {
   if ($starts -gt 0) {
     Write-ConformanceResult -Name 'Remove-ConformanceHome: No provisioning run was started without a stand-in' -Status FAIL `
       -Reason "A program started the provisioning-run tripwire $starts time(s): a check reached a run without naming its own AGENTSPACE_PROVISION_CMD stand-in"
+  }
+  # A home this run locked is emptied while the lock is held, so no sweep takes it meanwhile, and the lock is
+  # then released for the removal below (D147 E3). A home with no lock of this run's is removed as before.
+  if (Test-ConformanceHomeLocked -Root $root) {
+    Clear-ConformanceHomeContent -Root $root
+    [void](Unlock-ConformanceHome -Root $root)
   }
   for ($try = 0; $try -lt 5 -and (Test-Path -LiteralPath $root); $try++) {
     try { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root ([string]$ConformanceHome.Root)) -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 300 }

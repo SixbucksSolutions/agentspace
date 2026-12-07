@@ -7,7 +7,8 @@
 # its result lines and the shared mask.
 #
 # - A test MUST run each script as a separate pwsh 7 process, in a throwaway home made here under
-#   the temp folder in the harness's own form (agentspace-conformance-<12 hex>), with USERPROFILE,
+#   the temp folder in the harness's own form (agentspace-conformance-<12 hex>), holding the harness's
+#   owner lock and made after the run's sweep (New-ConformanceHomeRoot; D147 E3), with USERPROFILE,
 #   HOME, LOCALAPPDATA and APPDATA moved into it by the harness's child environment, and with the
 #   script's seam variables the only agentspace ones set. The seams are operator.md's, and none is
 #   named *_CMD.
@@ -49,8 +50,11 @@ function New-WtHome {
     Counter = 0
     GuardBin = Join-Path $root 'guard-bin'
   }
+  # The root and its owner lock, after the run's sweep, as the harness makes them (New-ConformanceHomeRoot;
+  # E1.4-T04-S03, #0411; D147 E3). It is made before the try, so a lock that cannot be made fails the run and
+  # removes nothing; Remove-ConformanceHome releases the lock when it removes the home.
+  [void](New-ConformanceHomeRoot -Root $root)
   try {
-    New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $root) | Out-Null
     foreach ($d in @($userProfile, $h.StateDir, $h.SshDir, (Join-Path $userProfile 'AppData\Local'), (Join-Path $userProfile 'AppData\Roaming'), $h.GuardBin, (Join-Path $root 'cases'))) {
       New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $d) | Out-Null
     }
@@ -58,7 +62,7 @@ function New-WtHome {
     # changes nothing), first on the child's PATH: a script that ignored its seam would meet it.
     Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\where.exe') -Destination (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.GuardBin 'shutdown.exe'))
   } catch {
-    try { if (Test-Path -LiteralPath (Assert-ConformanceHomeRoot -Root $root)) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $root) -Recurse -Force -ErrorAction SilentlyContinue } } catch { }
+    try { [void](Unlock-ConformanceHome -Root $root); if (Test-Path -LiteralPath (Assert-ConformanceHomeRoot -Root $root)) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $root) -Recurse -Force -ErrorAction SilentlyContinue } } catch { }
     throw
   }
   return $h
@@ -142,13 +146,15 @@ function Get-WtNames {
   return @(Get-ChildItem -LiteralPath $Path -Force -Name | Sort-Object)
 }
 
-# A snapshot of a folder tree for before-and-after: relative path, size and a hash of each file.
+# A snapshot of a folder tree for before-and-after: relative path, size and a hash of each file. A home's
+# owner lock, which the run holds open, is left out (Test-ConformanceHomeLockFile; D147 E3).
 function Get-WtSnapshot {
   param([Parameter(Mandatory)][string]$Path)
   $root = [IO.Path]::GetFullPath($Path).TrimEnd('\')
   $rows = [Collections.Generic.List[string]]::new()
   if (Test-Path -LiteralPath $root) {
     foreach ($f in (Get-ChildItem -LiteralPath $root -Recurse -Force -File | Sort-Object FullName)) {
+      if (Test-ConformanceHomeLockFile -Path $f.FullName) { continue }
       $rel = $f.FullName.Substring($root.Length)
       $rows.Add($rel + '|' + (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash)
     }

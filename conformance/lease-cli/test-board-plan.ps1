@@ -528,6 +528,8 @@ function Find-BdTokenFiles {
   $root = Assert-ConformancePath -ConformanceHome $Lab -Path $Lab.Root
   foreach ($f in (Get-ChildItem -LiteralPath $root -Recurse -Force -File -ErrorAction SilentlyContinue)) {
     if ($f.Name -ceq 'fixture.json' -and $f.FullName.StartsWith($root + '\board\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+    # The home's owner lock, which this run holds open and never writes to (D147 E3).
+    if (Test-ConformanceHomeLockFile -Path $f.FullName) { continue }
     $bytes = $null
     try { $bytes = [IO.File]::ReadAllBytes($f.FullName) } catch { $out += "A file of the home could not be read for the search: $($f.FullName.Substring($root.Length + 1))"; continue }
     foreach ($where in (Find-BdTokenInBytes -Bytes $bytes)) { $out += "The token appears as $where in the home's file $($f.FullName.Substring($root.Length + 1))" }
