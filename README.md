@@ -1034,9 +1034,11 @@ cargo xtask anchors
   fenced block is not checked, nor a URL, nor a link with no fragment. Each rule's edge cases are
   in `crates/xtask/src/anchors.rs`.
 - **It exits 0 with no broken link, 1 with one `<file>:<line>: <link>` line per broken link, and 2
-  when a file cannot be read**, the file named relative to the repository's root, or when git
-  cannot list the files, as outside a checkout. It runs wherever cargo does, the host and the
-  laptop alike.
+  when the check could not run or report** (D144 C6): when a file cannot be read, the file named
+  relative to the repository's root, when git cannot list the files, as outside a checkout, or
+  when the report cannot be written. A closed stdout, as in `cargo xtask anchors | head -1`, ends
+  the report and leaves the exit the verdict, 0 or 1. It runs wherever cargo does, the host and
+  the laptop alike.
 
 ### Install it
 

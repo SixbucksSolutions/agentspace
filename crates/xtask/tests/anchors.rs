@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// A throwaway folder that removes itself.
 struct Scratch(PathBuf);
@@ -92,6 +92,15 @@ fn anchors(scratch: &Scratch, folder: &Path) -> Output {
         .expect("xtask runs")
 }
 
+/// The check run with its standard output set to `stdout` and its standard error captured.
+fn anchors_to(scratch: &Scratch, folder: &Path, stdout: Stdio) -> Output {
+    isolated(env!("CARGO_BIN_EXE_xtask"), scratch, folder)
+        .arg("anchors")
+        .stdout(stdout)
+        .output()
+        .expect("xtask runs")
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -114,6 +123,56 @@ fn a_planted_broken_link_exits_1_naming_it() {
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "docs/guide.md:5: #no-such-heading\n");
     assert_eq!(text(&out.stderr), "Anchors: 1 broken link in 2 files.\n");
+}
+
+/// A closed stdout ends the report, and the exit stays the verdict (D144 C6). The read end is
+/// closed before the child starts, so the child's first write fails and nothing races. On Windows
+/// a write to a pipe with no reader fails with ERROR_NO_DATA, which std maps to `BrokenPipe`.
+#[test]
+fn a_closed_stdout_ends_the_report_and_the_exit_is_still_1() {
+    let scratch = Scratch::new("closed-stdout");
+    planted(&scratch, "[gone](#no-such-heading) and [lost](#nowhere)");
+    let (reader, writer) = std::io::pipe().expect("A pipe is made");
+    drop(reader);
+    let out = anchors_to(&scratch, &scratch.repo(), Stdio::from(writer));
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert_eq!(stderr, "Anchors: 2 broken links in 2 files.\n");
+}
+
+/// A closed stdout with no broken link leaves the exit 0.
+#[test]
+fn a_closed_stdout_with_no_broken_link_exits_0() {
+    let scratch = Scratch::new("closed-stdout-clean");
+    planted(&scratch, "[notes](#notes)");
+    let (reader, writer) = std::io::pipe().expect("A pipe is made");
+    drop(reader);
+    let out = anchors_to(&scratch, &scratch.repo(), Stdio::from(writer));
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+}
+
+/// A write that fails for any other reason loses the report, so the exit is 2 (D144 C6).
+/// `/dev/full` fails every write with ENOSPC.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stdout_that_fails_to_write_exits_2() {
+    let scratch = Scratch::new("full-stdout");
+    planted(&scratch, "[gone](#no-such-heading) and [lost](#nowhere)");
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .expect("/dev/full opens");
+    let out = anchors_to(&scratch, &scratch.repo(), Stdio::from(full));
+    let stderr = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(
+        stderr.contains("xtask: The report could not be written"),
+        "{stderr}"
+    );
 }
 
 #[test]

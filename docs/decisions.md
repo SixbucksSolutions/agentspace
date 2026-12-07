@@ -6818,7 +6818,7 @@ the capitals are load-bearing.
     An explicit `id` (`<a id="...">`) is checked too. A link inside a code span or a fenced block is
     not a link.
   - **Its exits:** 0 with no broken link; 1 with one `<file>:<line>: <link>` line per broken link;
-    2 when a file cannot be read.
+    2 when a file cannot be read. D144 C6 widens exit 2 to "the check could not run or report".
   - **Unit tests on planted documents:** a broken fragment found, a good one not, a repeated
     heading's `-1`, an explicit id, and a link in a fence ignored.
   - **The three history links** (decisions.md, runs/e0.05-t04-s01.md, runs/e0.10-t05-s01.md) are
