@@ -62,7 +62,15 @@
 #   1. Remove-ConformanceLeakedHome opens the lock with [IO.FileMode]::CreateNew in place of Open: every lock
 #      reads as held, so neither killed home is removed (1a, 1b and 1c FAIL).
 #   2. New-ConformanceHomeRoot's `$locks[$full] = $stream` becomes `$stream.Dispose()`: no owner keeps its lock
-#      open, so the live run's home is removed (2a and 2b FAIL).
+#      open. As written it fails the whole file at setup, before 2a or 2b (runs 486 and 495: 0 passed, 1 failed
+#      with no case ID), since every child's lock goes, the two stopped runs' too: it shows the lock matters,
+#      and case 2's own plant is 2s.
+#   2s. The same line, `$locks[$full] = $stream`, becomes, as one edit,
+#      `if (@([Environment]::GetCommandLineArgs()) -like '*ready-live.txt') { Start-Sleep -Seconds 20; $stream.Dispose() } else { $locks[$full] = $stream }`:
+#      only case 2's live child, the one process whose arguments name ready-live.txt, lets its lock go, 20 seconds
+#      after it made it, once the other two children's run sweeps have passed, so this check's own sweep is the
+#      one that meets the home unheld. The live run's home is removed, and counted removed, not held (2a and 2b
+#      FAIL; 1c FAILs too, since it counts 3 removed for 2), and the rest of the file runs.
 #   3. Remove-ConformanceLeakedHome opens the lock with [IO.FileMode]::OpenOrCreate in place of Open: a lock-less
 #      folder gets a lock and is removed (3a and 3b FAIL).
 #   4. Test-ConformanceHomeForm's -cmatch becomes -match: the upper-case near miss matches and is removed (4a
