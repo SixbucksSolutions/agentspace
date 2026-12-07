@@ -1273,12 +1273,20 @@ mod tests {
     /// [`LEASE_ALIAS`], runs out its wait: every line printed, with `diagnostic` as
     /// `AGENTSPACE_DIAGNOSTIC`. Nested, so no push is tried, in a throwaway home with no registry.
     fn deadline_lines(name: &str, platform: &str, diagnostic: bool) -> Vec<String> {
+        /// The throwaway home, removed when it drops, so a run that panics removes it too.
+        struct ThrowawayHome(std::path::PathBuf);
+        impl Drop for ThrowawayHome {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let home = std::env::temp_dir().join(format!(
             "agentspace-ssh-proxy-deadline-{name}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
+        let _guard = ThrowawayHome(home.clone());
         let ctx = Context {
             home: home.clone(),
             local_app_data: None,
@@ -1303,7 +1311,6 @@ mod tests {
         )
         .unwrap_err();
         report(&say, &failure);
-        let _ = std::fs::remove_dir_all(&home);
         cap.text().lines().map(str::to_string).collect()
     }
 

@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use agentspace_box::start_and_wait_on;
+use agentspace_box::{Clock, start_and_wait_on};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, HostState, Hosts, Target};
 use agentspace_operator_api::{
@@ -313,18 +313,8 @@ fn run(
     // before any AWS call, ssh or scp.
     let rows = platform.sync_plan()?;
 
-    // Step 2: start the host and wait for it, ending with `Ready: <id>`. The step is given the
-    // host's operator alias, which its deadline's hint names (operator.md, From the command line;
-    // D144 C1).
-    let instance_id = start_and_wait_on(
-        aws,
-        say,
-        seams.clock,
-        &plan.cache,
-        &plan.host.stack,
-        alias,
-        platform,
-    )?;
+    // Step 2: start the host and wait for it, ending with `Ready: <id>`.
+    let instance_id = start_step(plan, platform, aws, say, seams.clock)?;
 
     // Step 3: remove the staging folder, then copy the host's files there whole. A failed removal
     // fails before the copy, since a folder left behind would take the copy one level down (D36).
@@ -385,6 +375,28 @@ fn run(
     let push_host = plan.push_host();
     (seams.push)(ctx, say, &instance_id, alias, &push_host);
     Ok(outcome)
+}
+
+/// Step 2 of one host's part: start the host and wait for it, ending with `Ready: <id>`, and return
+/// its instance ID. The step is given the host's operator alias, `plan.alias`, which its
+/// deadline's hint names (operator.md, From the command line; D144 C1). It is its own function so
+/// that its deadline can be checked off Windows, where [`run`] cannot reach it.
+pub(crate) fn start_step(
+    plan: &Plan,
+    platform: &dyn HostPlatform,
+    aws: &dyn Aws,
+    say: &dyn Say,
+    clock: &dyn Clock,
+) -> Result<String, Failure> {
+    start_and_wait_on(
+        aws,
+        say,
+        clock,
+        &plan.cache,
+        &plan.host.stack,
+        &plan.alias,
+        platform,
+    )
 }
 
 /// The message of a staged install that did not exit 0.

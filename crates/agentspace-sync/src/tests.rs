@@ -1761,6 +1761,58 @@ fn syncs_deadline_names_the_hosts_own_alias() {
     assert!(w.pushed.borrow().is_empty());
 }
 
+/// `sync`'s step 2 itself running out its wait, off Windows too: the deadline names the plan's
+/// own operator alias with its platform's log command, on `linux/arm64` and off it, and never the
+/// bare `agentspace` (D144 C1). The step is called as `sync`'s part calls it, with the host's plan.
+#[test]
+fn syncs_start_step_deadline_names_the_plans_alias_on_every_platform() {
+    let w = World::new("sync-start-step-deadline");
+    let places = crate::files::Places::new(&w.ctx);
+    for (platform, alias, log) in [
+        (
+            "linux/arm64",
+            "agentspace-host.demo",
+            "journalctl -u agentspace-patch",
+        ),
+        (
+            "linux/amd64",
+            "agentspace-host.demo.linux-amd64",
+            "journalctl -u agentspace-patch",
+        ),
+        (
+            "windows/amd64",
+            "agentspace-host.demo.windows-amd64",
+            "cat C:/ProgramData/agentspace/patch.log",
+        ),
+    ] {
+        w.clock.now.set(Duration::ZERO);
+        let key = agentspace_hosts::HostKey::new("demo", platform);
+        let mut host = agentspace_hosts::Host::new(&key, agentspace_hosts::HostState::Ready);
+        host.instance_id = Some(ID.to_string());
+        let plan = crate::syncing::Plan::for_record(&places, &host);
+        assert_eq!(plan.alias, alias, "{platform}");
+        let aws = FakeAws::default();
+        *aws.describe.borrow_mut() = pending_instance();
+        *aws.answer.borrow_mut() = "pending";
+        let failure = crate::syncing::start_step(
+            &plan,
+            plan.platform().unwrap(),
+            &aws,
+            &FakeSay::default(),
+            &w.clock,
+        )
+        .unwrap_err();
+        assert_eq!(failure.message, start_deadline(alias, log), "{platform}");
+        assert_eq!(failure.caller, CallerFailure::NotReady, "{platform}");
+        assert!(!failure.message.contains(&bare_ssh_host()), "{platform}");
+        assert_eq!(
+            w.clock.now.get(),
+            Duration::from_secs(15 * 60),
+            "{platform}"
+        );
+    }
+}
+
 /// A host of another platform is reached over its own alias, by its host name (operator.md, From
 /// the command line; The platform seam). Its deadline's hint is
 /// `bootstraps_deadline_names_the_hosts_own_alias_on_every_platform`'s.
@@ -2315,7 +2367,12 @@ mod host_deploy_and_provision {
     }
 
     fn log_lines(w: &World) -> Vec<String> {
-        let path = agentspace_hosts::host_log_path(&home(w), PROJECT);
+        log_lines_of(w, &agentspace_hosts::HostKey::linux_arm64(PROJECT))
+    }
+
+    /// The lines of the host `key`'s `provision.log`, each without its time.
+    fn log_lines_of(w: &World, key: &agentspace_hosts::HostKey) -> Vec<String> {
+        let path = agentspace_hosts::host_log_path_keyed(&home(w), key);
         std::fs::read_to_string(path)
             .unwrap()
             .lines()
@@ -2424,6 +2481,59 @@ mod host_deploy_and_provision {
             log_lines(&w).last().unwrap(),
             &format!("start failed reason={want}")
         );
+    }
+
+    /// Step 5 on a host off `linux/arm64` running out its wait: the deadline names the host's own
+    /// operator alias, its platform in it, with its platform's log command, and never the bare
+    /// `agentspace` (operator.md, From the command line; D144 C1). The run logs it as step 5's
+    /// failure in the host's own folder.
+    #[test]
+    fn a_failed_start_off_arm64_names_the_hosts_platform_alias_in_its_hint() {
+        for (platform, alias, log) in [
+            (
+                "linux/amd64",
+                "agentspace-host.example.linux-amd64",
+                "journalctl -u agentspace-patch",
+            ),
+            (
+                "windows/amd64",
+                "agentspace-host.example.windows-amd64",
+                "cat C:/ProgramData/agentspace/patch.log",
+            ),
+        ] {
+            let w = World::new("prov-hint-platform");
+            let key = seed_on(&w, platform);
+            let aws = ScriptedAws::new(vec![status("CREATE_COMPLETE"), outputs()]);
+            *aws.inner.describe.borrow_mut() = pending_instance();
+            *aws.inner.answer.borrow_mut() = "pending";
+            let f = w
+                .run(|seams| {
+                    crate::provision_keyed_using(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        &key,
+                        &FakeSay::default(),
+                        &aws,
+                        &FakeRemote::default(),
+                        seams,
+                    )
+                })
+                .unwrap_err();
+            let want = format!("{ID} was not ready within 15 minutes; check: ssh {alias} {log}");
+            assert_eq!(f.message, format!("agentspace: {want}"), "{platform}");
+            assert_eq!(f.caller, CallerFailure::NotReady, "{platform}");
+            assert!(!f.message.contains(&bare_ssh_host()), "{platform}");
+            assert_eq!(
+                w.clock.now.get(),
+                Duration::from_secs(15 * 60),
+                "{platform}"
+            );
+            assert_eq!(
+                log_lines_of(&w, &key).last().unwrap(),
+                &format!("start failed reason={want}"),
+                "{platform}"
+            );
+        }
     }
 
     /// Step 6's patch wait running out: the run logs `sync failed` with the deadline's message as
