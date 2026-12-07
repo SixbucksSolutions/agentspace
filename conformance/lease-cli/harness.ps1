@@ -326,6 +326,10 @@ function Assert-ConformanceHomeRoot {
 #   process made are kept per process, as the locks are (Test-ConformanceHomeMade), so a removal on that path
 #   takes only a root its own run made. Only a run killed between making the root and making the lock leaves a
 #   lock-less folder, and the sweep leaves and counts that.
+# - A root is recorded as made only once its New-Item, which MUST carry -ErrorAction Stop, has returned without an
+#   error. When a folder of the root's name already exists (another run's home, under a name that collided), the
+#   New-Item throws whatever the caller's $ErrorActionPreference: the run prints its own fixed FAIL line and
+#   stops, the folder is never recorded as this run's, and no removal of this run's takes it or its lock.
 $script:ConformanceHomeLockName = 'agentspace-conformance.lock'
 $script:ConformanceHomeForms = @('\Aagentspace-conformance-[0-9a-f]{12}\z', '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z')
 
@@ -394,14 +398,31 @@ function Unlock-ConformanceHome {
 # Makes a home's root, directly under $env:TEMP, and its owner lock, the first thing in it, and returns the
 # root's full path. The run's sweep runs first, once per process (Invoke-ConformanceRunSweep). The root is
 # made through Assert-ConformanceHomeRoot at the call, and the lock through Assert-ConformancePath at the call.
-# The root is recorded as this process's the moment it is made (Test-ConformanceHomeMade). When the lock cannot be
-# made, it prints one fixed FAIL line, counts it, and throws, and it removes nothing itself: its caller's own
-# removal takes the folder it made (New-ConformanceHome, New-WtHome, Remove-KeeperRunHome; D147 E3).
+# The root is recorded as this process's (Test-ConformanceHomeMade) only once its New-Item has returned without an
+# error, and never otherwise. That New-Item MUST carry -ErrorAction Stop, and it sits in a try whose flag is set
+# only on the line after it: a folder that already exists by the root's name (another run's home, under a name
+# that collided) makes the New-Item throw whatever the caller's $ErrorActionPreference, so it is never recorded,
+# and no caller's removal, which takes only a recorded root, ever takes it. That case prints its own fixed FAIL
+# line, counts it, and throws, and removes nothing. When the lock cannot be made, it prints one fixed FAIL line,
+# counts it, and throws, and it removes nothing itself: its caller's own removal takes the folder it made
+# (New-ConformanceHome, New-WtHome, Remove-KeeperRunHome; D147 E3).
 function New-ConformanceHomeRoot {
   param([Parameter(Mandatory)][string]$Root)
   Invoke-ConformanceRunSweep
-  New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $Root) | Out-Null
   $full = Assert-ConformanceHomeRoot -Root $Root
+  $created = $false
+  try {
+    New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $full) -ErrorAction Stop | Out-Null
+    $created = $true
+  } catch { $created = $false }
+  if (-not $created) {
+    Write-Host 'FAIL New-ConformanceHomeRoot: The home''s root could not be made, or a folder of its name already exists, so the run stops and removes nothing'
+    $global:ConformanceCounts['FAIL']++
+    throw 'The conformance home''s root could not be made.'
+    # A caller whose $ErrorActionPreference is SilentlyContinue or Ignore, with no try around the call, has its
+    # throw ignored and goes on to the next statement: this return keeps the root unrecorded even then.
+    return
+  }
   $made = Get-ConformanceHomesMade
   $made[$full] = $true
   $owner = [pscustomobject]@{ Root = $full }
