@@ -371,17 +371,22 @@ these, and retries them within the bounds above:
   the writer's bounds, and then fails with `the file stayed in use: Windows error 5`.
   The writer MUST tell it from a read-only file by the file's attributes, read without opening the
   file (from its folder's entry, `FindFirstFileW`), since a file whose deletion is pending cannot
-  be opened. A verbatim path (`\\?\...`) MUST be given to `FindFirstFileW` as it stands, and an
-  absolute path of 260 UTF-16 units or more without that prefix MUST be given it (`\\?\UNC\` in
-  place of a share's leading `\\`), so that both are read; a `*` or `?` after any prefix, or a NUL
-  anywhere, MUST be refused, and any other form MUST be given as it stands (D141 A6). The POSIX
-  rename's own name, the file's absolute path, MUST be given the same prefix by the same rule,
-  since the rename refuses a long one without it (Windows error 206). `FindFirstFileW`'s name is
-  given as it stands apart from that prefix, so a `/` or a `..` in it stays as it is. The POSIX
-  rename's name is made absolute first, with Rust's `std::path::absolute`, which on Windows keeps a
-  verbatim path as given and, for any other path, is `GetFullPathNameW`: that resolves `.` and
-  `..` and turns `/` into `\` (D144 C8). **Access denied on a read-only file, a folder or a link is a real
-  fault**, and waiting does not change it.
+  be opened. **`FindFirstFileW`'s name and the POSIX rename's own name MUST each be made absolute
+  first, by one rule** (D144 C8; D147 E8, #0404), with Rust's `std::path::absolute`, which on
+  Windows keeps a verbatim path (`\\?\...`) as given and, for any other path, is
+  `GetFullPathNameW`: that resolves `.` and `..` and turns `/` into `\`. So the entry read is of
+  the very name the rename renames to, and a file given by a relative path whose absolute form is
+  long is read too; given as it stood, such a name found no entry, and a file whose deletion is
+  pending was taken for a real fault (Windows error 5). A name that cannot be made absolute MUST
+  be read as no entry. The absolute name MUST then keep a verbatim prefix as given; a drive path
+  (`C:\...`) or a share path (`\\server\share\...`) of 260 UTF-16 units or more without the prefix
+  MUST be given it (`\\?\UNC\` in place of a share's leading `\\`), so that a verbatim name and a
+  long one are both read; any other form, a device path (`\\.\...`) among them, MUST be given as
+  it stands (D141 A6). The rename refuses a long name without the prefix (Windows error 206).
+  **For the read, a NUL anywhere, or a `*` or `?` after any verbatim prefix, MUST be refused**, as
+  no entry; the check is made on the absolute name, the one `FindFirstFileW` is given, so a
+  wildcard that a `..` resolves away is not refused, and one the absolute step keeps is. **Access
+  denied on a read-only file, a folder or a link is a real fault**, and waiting does not change it.
   **Access denied when the file's entry is not found MUST be followed by one more POSIX rename at
   once, with no wait** (D144 C8, #0382): a deletion that finished between the rename and the read
   of the entry explains it, and the second rename then succeeds. That rename's result MUST be read
@@ -391,13 +396,15 @@ these, and retries them within the bounds above:
   error 5), at once**, and the rename MUST NOT be tried a third time.
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
   classic rename semantics report a held file as any of the three. Its two names MUST each be made
-  absolute first, as the POSIX rename's own name is, with `std::path::absolute` (so `.` and `..`
-  are resolved and `/` becomes `\` there too), and then MUST take the same long form by the
-  same rule as `FindFirstFileW`'s (D141 A6; D144 C8, #0380): an absolute path of 260 UTF-16 units
-  or more without the verbatim prefix gets it, and any other form is given as it stands, so a long
-  path is moved as well, whether it was given relative or absolute. Given as it stands, a long name
-  failed the fallback with Windows error 3 on Windows 11 build 26300. A name that cannot be made
-  absolute, or that holds a NUL, MUST be refused as a real fault (Windows error 161).
+  absolute first, as the POSIX rename's own name and `FindFirstFileW`'s are, with
+  `std::path::absolute` (so `.` and `..` are resolved and `/` becomes `\` there too), and then
+  MUST take the same long form by the same rule (D141 A6; D144 C8, #0380; D147 E8, #0404): a
+  drive path or a share path of 260 UTF-16 units or more without the verbatim prefix MUST be given
+  it (`\\?\UNC\` in place of a share's leading `\\`), and any other form, a device path (`\\.\...`)
+  among them, MUST be given as it stands, so a long drive or share path is moved as well, whether
+  it was given relative or absolute. Given as it stands, a long name failed the fallback with
+  Windows error 3 on Windows 11 build 26300. A name that cannot be made absolute, or that holds a
+  NUL, MUST be refused as a real fault (Windows error 161).
 
 **Every other failure of the rename MUST fail at once, and carries its code in the error of every
 writer that has no text of its own; the lease state file's writer and the host registry's keep their
