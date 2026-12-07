@@ -84,9 +84,9 @@
 #   stand-in starts it by direct process creation, warmed first; a second client found started after the
 #   release's last walk read the process list makes the result SKIPPED with that reason, never FAIL
 #   (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2, R6, R9). The
-#   cut-off is release.log's last write time when R15's own release appended its line (the lease's lines
-#   rose by exactly 1), which the driver writes after every walk has returned and before it deletes the
-#   lease folder (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk), so it is at or after the last
+#   cut-off is release.log's last write time when R15's own release appended its line and no other line was
+#   written (the lease's lines and the whole file's lines each rose by exactly 1). The driver writes that
+#   line after every walk has returned and before it deletes the lease folder (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk), so it is at or after the last
 #   walk's read of the process list and at or before the release's exit. A second client is late only
 #   when its recorded creation time is strictly greater than the cut-off; one created at or before it,
 #   an equal reading included, MUST be reported FAIL, so the error can only go toward a false FAIL, never
@@ -1336,11 +1336,13 @@ try {
         # The cut-off (D147 E1, R6, R9), in order of preference. A second client is late only when its recorded
         # creation time is strictly greater than it, so an equal reading is not late and FAILs: the error is
         # one-sided, toward FAIL. 1. release.log's last write time, used only when R15's own release appended its
-        # line (the lease's lines rose by exactly 1), since an earlier case's write would make it too early.
+        # line and no other line was written (the lease's lines and the whole file's lines each rose by exactly 1),
+        # since another writer's time would not be R15's release's: an earlier one would make it too early.
         # 2. The release process's exit plus one timer interval, 156250 file-time units (15.625 ms), when the
         # harness read the exit. 3. The check's return of the release.
         $lines = @(Get-CeLogLines $lab $l.Id)
-        $logAppended = ($lines.Count - $rel.LeaseBefore -eq 1)
+        $allNow = @(Get-CeAllLines $lab).Count
+        $logAppended = ($lines.Count - $rel.LeaseBefore -eq 1 -and $allNow - $rel.AllBefore -eq 1)
         $exitMoment = $null
         if ($null -ne $rel.Run) {
           $exitProp = $rel.Run.PSObject.Properties['ExitTimeUtc']
