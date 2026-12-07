@@ -7490,6 +7490,13 @@ load-bearing.
       one was used. This narrows R1's rejection of a file's modification time: R1 weighed it as the
       exit's stand-in, and here it is a bound between the last walk and the exit. The line's own
       whole-second time stays rejected.
+      **Clocks (the same day, on 405-01's print):** the release's `ExitTimeUtc` read 3.3 ms after the
+      check's own return there, and 2.9 ms in 404-02, so the kernel's process and file times and
+      `[DateTime]::UtcNow` are not one clock. R6 MUST compare only the second client's creation time
+      with release.log's write time, both stamped by the kernel. An equal reading is a FAIL, so
+      flooring both to one timer tick keeps the error toward FAIL. The return's time stays the last
+      fallback, and its SKIP reason MUST say it mixes clocks. The PR body names each printed time's
+      source.
     - **R7, measure first:** R3's print gains the write time, in ms from the release's start, from
       its exit and from the second client's creation. It MUST show the write time at or before
       `ExitTimeUtc` in every run. Any run where it is later stops the story and goes to the
