@@ -7528,7 +7528,7 @@ load-bearing.
     - **R12:** a loaded head FAIL whose second client was created before the log write is R8's case.
       The story is reported unmet with its table, its PR with R6 still opens, and the architect
       raises a card for a product-side record of the last walk's read.
-  - **The ruling on #0409's review, 2026-12-07 (11:50am Eastern, the clock read), R13 to R15.**
+  - **The ruling on #0409's review, 2026-12-07 (sent by 11:46am Eastern, the clock read after it), R13 to R15.**
     - **R13, the order of the line:** R6 relies on the build writing its release.log line after its
       walks. That is the product's MUST (ops.rs's module doc; driver.md, "The order of a release"),
       shown by the crate test `the_alias_file_is_deleted_after_the_first_walk_and_before_the_second`,
