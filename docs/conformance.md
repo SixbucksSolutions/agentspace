@@ -1878,7 +1878,7 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
   it MUST ([operator.md, How the operator reaches a host](operator.md#how-the-operator-reaches-a-host),
   step 4), though many cases end before `sync`. So such a build is not the one under test, and the check
   fails every case alike with the one reason. A build of only `agentspace-operator` and
-  `agentspace-cli` read as 15 of 18 in `test-unmet-host-provision.ps1` before this check (runs 391, 392
+  `agentspace-cli` failed 15 of 18 in `test-unmet-host-provision.ps1` before this check (runs 391, 392
   and 394). With the variable unset or empty, the program is the install folder's, and the check
   MUST NOT be made, since a check touches an installed program only by running it ([Naming the program under test](#naming-the-program-under-test)).
 - **v0.08's operator files** (E0.08-T04-S01, #0182; D56, D57, D60, D61, D63) are `test-unmet-*` files

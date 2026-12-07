@@ -7686,8 +7686,10 @@ load-bearing.
     - **R1:** the fix is in the test, and nothing in the operator: Test-HpReady, in
       `host-provision-common.ps1`, fails each case with one fixed reason naming operator.md and
       `cargo xtask dist` when `agentspace-ssh-proxy.exe` is not beside the program that
-      `AGENTSPACE_OPERATOR_CMD` names, and runs nothing. A plant built as runs 960 and 961 were
-      MUST give that one reason.
+      `AGENTSPACE_OPERATOR_CMD` names, and runs none of the case's own steps, the AWS gate
+      included. A plant built as runs 960 and 961 were MUST give that one reason. (Amended at
+      #0415's merge, 0853eb2: R1 first read "and runs nothing", which #0415's review found false,
+      since the throwaway home's set-up has run the operator's `ca -Quiet` before the check.)
     - **R2:** with `AGENTSPACE_OPERATOR_CMD` unset, the check is not made: conformance.md lets a
       check touch an installed program only by running it, and `cargo xtask dist` installs the
       proxy beside the operator.
