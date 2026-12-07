@@ -1,0 +1,182 @@
+# Windows PowerShell 7 aliases, for scripts/check-alias-names.ps1 (D149, #0421).
+# RFC 2119 keywords; the capitals are load-bearing. This list MUST equal the capture, and
+# `pwsh -NoProfile -File scripts/check-alias-names.ps1 -SelfCheck` compares them.
+# How it was taken: `pwsh -NoProfile -File scripts/check-alias-names.ps1 -Capture` on Windows, which runs a child
+# `pwsh -NoProfile -NonInteractive` that imports every module under $PSHOME\Modules, in effect
+#   Get-ChildItem -LiteralPath (Join-Path $PSHOME 'Modules') -Directory | Sort-Object Name | ForEach-Object { Import-Module -Name $_.FullName -ErrorAction Stop }
+# then runs Get-Alias, and prints each alias's name, a tab and its command, sorted by name. A module that fails to
+# import fails the capture. That import may create an empty Documents\PowerShell\Scripts\InstalledScriptInfos folder
+# under the profile (PowerShellGet) and pwsh's own startup files; nothing else of the profile is read, and no path is printed.
+# pwsh version: 7.6.10
+# Captured: 2026-12-07 on the laptop (Windows), through scripts/heavy-gate.ps1, run 902 of E1.4-T06-S03, from commit 1bbc0f6.
+# A superset of the built-in aliases D149 N1 names: 135 are in a fresh pwsh, and 30 more come from the modules that
+# ship with it (Microsoft.PowerShell.Management, CimCmdlets, Microsoft.PowerShell.PSResourceGet, PowerShellGet), so a
+# name an imported module adds is caught too.
+# Names: 165
+# Format: one alias a line, its name, a tab, then the command it resolves to. Sorted by name, case-insensitively.
+# A line that starts with # is skipped. The check reads this file from the repository and nowhere else.
+%	ForEach-Object
+?	Where-Object
+ac	Add-Content
+cat	Get-Content
+cd	Set-Location
+chdir	Set-Location
+clc	Clear-Content
+clear	Clear-Host
+clhy	Clear-History
+cli	Clear-Item
+clp	Clear-ItemProperty
+cls	Clear-Host
+clv	Clear-Variable
+cmres	Compress-PSResource
+cnsn	Connect-PSSession
+compare	Compare-Object
+copy	Copy-Item
+cp	Copy-Item
+cpi	Copy-Item
+cpp	Copy-ItemProperty
+cvpa	Convert-Path
+dbp	Disable-PSBreakpoint
+del	Remove-Item
+diff	Compare-Object
+dir	Get-ChildItem
+dnsn	Disconnect-PSSession
+ebp	Enable-PSBreakpoint
+echo	Write-Output
+epal	Export-Alias
+epcsv	Export-Csv
+erase	Remove-Item
+etsn	Enter-PSSession
+exsn	Exit-PSSession
+fc	Format-Custom
+fdres	Find-PSResource
+fhx	Format-Hex
+fimo	Find-Module
+fl	Format-List
+foreach	ForEach-Object
+ft	Format-Table
+fw	Format-Wide
+gal	Get-Alias
+gbp	Get-PSBreakpoint
+gc	Get-Content
+gcai	Get-CimAssociatedInstance
+gcb	Get-Clipboard
+gci	Get-ChildItem
+gcim	Get-CimInstance
+gcls	Get-CimClass
+gcm	Get-Command
+gcms	Get-CimSession
+gcs	Get-PSCallStack
+gdr	Get-PSDrive
+gerr	Get-Error
+Get-PSResource	Get-InstalledPSResource
+ghy	Get-History
+gi	Get-Item
+gin	Get-ComputerInfo
+gjb	Get-Job
+gl	Get-Location
+gm	Get-Member
+gmo	Get-Module
+gp	Get-ItemProperty
+gps	Get-Process
+gpv	Get-ItemPropertyValue
+gres	Get-InstalledPSResource
+group	Group-Object
+gsn	Get-PSSession
+gsv	Get-Service
+gtz	Get-TimeZone
+gu	Get-Unique
+gv	Get-Variable
+h	Get-History
+history	Get-History
+icim	Invoke-CimMethod
+icm	Invoke-Command
+iex	Invoke-Expression
+ihy	Invoke-History
+ii	Invoke-Item
+inmo	Install-Module
+ipal	Import-Alias
+ipcsv	Import-Csv
+ipmo	Import-Module
+irm	Invoke-RestMethod
+isres	Install-PSResource
+iwr	Invoke-WebRequest
+kill	Stop-Process
+ls	Get-ChildItem
+man	help
+md	mkdir
+measure	Measure-Object
+mi	Move-Item
+mount	New-PSDrive
+move	Move-Item
+mp	Move-ItemProperty
+mv	Move-Item
+nal	New-Alias
+ncim	New-CimInstance
+ncms	New-CimSession
+ncso	New-CimSessionOption
+ndr	New-PSDrive
+ni	New-Item
+nmo	New-Module
+nsn	New-PSSession
+nv	New-Variable
+ogv	Out-GridView
+oh	Out-Host
+pbres	Publish-PSResource
+popd	Pop-Location
+ps	Get-Process
+pumo	Publish-Module
+pushd	Push-Location
+pwd	Get-Location
+r	Invoke-History
+rbp	Remove-PSBreakpoint
+rcie	Register-CimIndicationEvent
+rcim	Remove-CimInstance
+rcjb	Receive-Job
+rcms	Remove-CimSession
+rcsn	Receive-PSSession
+rd	Remove-Item
+rdr	Remove-PSDrive
+ren	Rename-Item
+ri	Remove-Item
+rjb	Remove-Job
+rm	Remove-Item
+rmdir	Remove-Item
+rmo	Remove-Module
+rni	Rename-Item
+rnp	Rename-ItemProperty
+rp	Remove-ItemProperty
+rsn	Remove-PSSession
+rv	Remove-Variable
+rvpa	Resolve-Path
+sajb	Start-Job
+sal	Set-Alias
+saps	Start-Process
+sasv	Start-Service
+sbp	Set-PSBreakpoint
+scb	Set-Clipboard
+scim	Set-CimInstance
+select	Select-Object
+set	Set-Variable
+shcm	Show-Command
+si	Set-Item
+sl	Set-Location
+sleep	Start-Sleep
+sls	Select-String
+sort	Sort-Object
+sp	Set-ItemProperty
+spjb	Stop-Job
+spps	Stop-Process
+spsv	Stop-Service
+start	Start-Process
+stz	Set-TimeZone
+sv	Set-Variable
+svres	Save-PSResource
+tee	Tee-Object
+type	Get-Content
+udres	Update-PSResource
+upmo	Update-Module
+usres	Uninstall-PSResource
+where	Where-Object
+wjb	Wait-Job
+write	Write-Output

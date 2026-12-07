@@ -139,7 +139,9 @@ first.**
    merged by itself, and no push after its head is sent; it moves no card, and asks the architect
    for any move, Needs Terry included (AGENTS.md, "Roles and pull requests"); questions go to the
    architect, never to Terry; times and SHAs come only from a command's
-   output; the identifier scan before every push; `C:\Projects\localswim\localswim.exe` by full
+   output; no PowerShell function named like an alias, every script a story or a run writes
+   passing `pwsh -NoProfile -File scripts\check-alias-names.ps1 <file or folder> ...` before it runs
+   (D149); the identifier scan before every push; `C:\Projects\localswim\localswim.exe` by full
    path on the laptop (on a host, `localswim` is agentspace's wrapper); a status line at least every
    10 minutes; and a home path is built in one shell, never by mixing bash and PowerShell quoting
    (D141 A13). The Bash tool parses a command twice, so `"$ABS\\$H"` in a bash call that starts
