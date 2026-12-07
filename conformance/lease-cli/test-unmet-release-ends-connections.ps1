@@ -397,7 +397,7 @@ function Get-CeStandDir($Lab, [string]$Case, [string]$Name) { Join-Path $Lab.Roo
 
 # One stand-in: a folder of its own holding a copy of the program under the image file name Image, and the
 # stub.cfg that says what it does. Kids are @{ Label; Stand; Args } (a child, which is another New-CeStand
-# result), Respawns are @{ Watch; Label; Stand; Args }, Extra is raw stub.cfg lines (watch and run), and
+# result), Respawns are @{ Watch; Label; Stand; Args }, and Extra is raw stub.cfg lines (watch, gate and run).
 # A stand-in records itself and each kid, and Wait-CeStarted waits for that many records.
 function New-CeStand {
   param(
@@ -632,13 +632,14 @@ function Get-CeLineProblems {
 }
 
 # A text a failure's reason quotes, as read: the lease's ID, when one is given, becomes <id> first (the shared
-# mask covers no UUID), the text is then masked, its line feeds and carriage returns are shown as \n and \r, and
-# last it is cut to 160 characters with ... after it. It MUST be masked before it is cut (mask-common.ps1), so
-# that a cut never leaves part of a name unmasked.
+# mask covers no UUID), its line feeds and carriage returns are then shown as \n and \r, the text is then masked,
+# and last it is cut to 160 characters with ... after it. The escapes MUST come before the mask, since an escape
+# made after it can join its n or r to the masked text that follows and so complete a name the mask hid; and it
+# MUST be masked before it is cut (mask-common.ps1), so that a cut never leaves part of a name unmasked.
 function Get-CeSeenText([string]$Text, [string]$Id = '') {
   $s = $Text
   if ($Id) { $s = $s.Replace($Id, '<id>') }
-  $s = (ConvertTo-ConformanceMasked $s).Replace("`n", '\n').Replace("`r", '\r')
+  $s = ConvertTo-ConformanceMasked ($s.Replace("`n", '\n').Replace("`r", '\r'))
   if ($s.Length -gt 160) { $s = $s.Substring(0, 160) + '...' }
   return $s
 }
