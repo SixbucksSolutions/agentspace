@@ -78,6 +78,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   is next in order; it MUST NOT be laid out until Terry says so.
   **The architect who lays out v1.4 reads [docs/handoff-v1.3.md](docs/handoff-v1.3.md) first**;
   it stands alone, and its "Start here" and "The scope ahead: v1.4" say what comes next.
+- **v1.4 (#0333) is laid out on Terry's word** ("Yes, lay it out", 2026-12-06; D144 and D145):
+  its design calls are D144's rulings C1 to C12, and its eleven stories run as three turns, T01 on
+  the laptop beside T02 on agentspace's EC2 host, then T03 on EC2 once every T02 PR is merged, if
+  Terry takes the architect's recommendation on Q28. Its plan is
+  [docs/plans/v1.4.json](docs/plans/v1.4.json), and #0333's plan block once its story cards are
+  made. Each turn starts only when he says so, and the `v1.4` milestone waits on his approval
+  putting #0333 In Progress.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

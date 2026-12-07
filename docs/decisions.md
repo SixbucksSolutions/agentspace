@@ -7045,6 +7045,270 @@ recommendation over a new hardening epic. RFC 2119 keywords; the capitals are lo
 - **Done:** each card's text is folded into its epic's description, each card carries a comment
   saying where, and each is archived, as D136 did.
 
+## v1.4: the box's last traces and v1.3's test hygiene
+
+### D144. v1.4's design calls: the rulings its stories cite
+
+**Decided by the architect, 2026-12-06, on Terry's word to lay out v1.4 (#0333)** ("Yes, lay it
+out", after the architect named the design calls it would settle first). Each ruling was read from
+the code at 0ec1f85 before it was written (handoff-v1.3.md: before a ruling names a test or a code
+path, read it). RFC 2119 keywords; the capitals are load-bearing.
+
+- **C1, #0327: the deadline hint takes the alias, and the bare alias is checked in Rust source.**
+  - **What was read:** `agentspace-box`'s deadline message is worded `check: ssh agentspace
+    <log command>` (`wait.rs`, line 247), and each caller replaces the placeholder after the fact:
+    the operator's `up` (`commands.rs`, `for_host`), and sync's sync, bootstrap and provision
+    (`syncing.rs`, `hint` and `hint_for`). **The ssh-proxy's `up` (`agentspace-ssh-proxy`'s
+    `lib.rs`, its `start_and_wait_on` call) replaces nothing**, and its `report` prints the message
+    as it stands under `AGENTSPACE_DIAGNOSTIC` (`say.rs`, `detail`). So a caller's diagnostic line
+    can carry the bare `ssh agentspace`, against operator.md, Starting a host and waiting for it,
+    "At the deadline", which says the hint names the host's operator alias. It is the case the card
+    guards against, found by reading; no run printed it.
+  - **The hint:** `start_and_wait`, `start_and_wait_on`, `start_and_wait_for` and
+    `start_and_wait_for_on` MUST take the host's operator alias as an argument, and the deadline's
+    message MUST name it: `check: ssh <alias> <log command>`. The placeholder, `for_host`,
+    `hint` and `hint_for` go. Every caller passes the host's own operator alias, as operator.md
+    defines it (`agentspace-host.<project>`, or `agentspace-host.<project>.<os>-<arch>` off
+    `linux/arm64`), the ssh-proxy's included, never the lease alias a connection was made through.
+    operator.md already states this and does not change.
+  - **Cases:** each caller's deadline message names its host's alias, the ssh-proxy's
+    `AGENTSPACE_DIAGNOSTIC` detail line included, and none holds `ssh agentspace ` followed by a
+    command.
+  - **The guard:** `scripts/check-no-agentbox.ps1`'s check 2 MUST also read every `.rs` file it
+    checks, with the same pattern. A test that asserts the bare form is absent MUST build it in
+    pieces (`format!("ssh {} ", "agentspace")`), so that no `.rs` file outside the history class
+    holds it whole. The PR shows a planted `"ssh agentspace journalctl"` in a crate's source failing
+    the check with exit 1, in a copy of the tree, and the head passing with exit 0. The pattern was
+    proven on Rust before this ruling: at 0ec1f85 it matches 16 lines under `crates/`, `wait.rs`'s
+    line 247 among them, so the widened check fails until the story's changes land.
+  - **Windows check:** the tests of `agentspace-box`, `agentspace-operator`, `agentspace-sync` and
+    `agentspace-ssh-proxy`, and `check-no-agentbox.ps1` on the head.
+- **C2, #0320: `Target` goes, and the project it wrapped takes its place.**
+  - **What was read:** `agentspace_hosts::Target` (`model.rs`, line 120) has one variant,
+    `Host(&str)`, a project whose `linux/arm64` host it names. It is used in five crates:
+    `agentspace-hosts`, `agentspace-keeper`, `agentspace-operator`, `agentspace-ssh-proxy` and
+    `agentspace-sync`. The `Target` in `agentspace-run`'s `lib.rs` is an unrelated associated type,
+    and the one in `xtask`'s `anchors.rs` is its own enum; neither changes.
+  - **The replacement:** a parameter typed `Target<'_>` becomes `project: &str`, naming the same
+    project's `linux/arm64` host, as `Target::Host(project)` did. `target_for` and
+    `target_for_keyed` return `Option<&'a Host>`, the `ready` record they found, in place of a
+    `Target` holding its project. A function's name MAY stay. No behavior changes: every case's
+    expectations stay as they are, and a changed test changes only how it builds its argument.
+  - **One story, one PR:** the type is public in `agentspace-hosts`, so its dependents change in
+    the same commit. A split by crate would need a transitional alias, which is the noise the card
+    removes.
+  - **After #0327,** which changes the same files in `agentspace-operator`, `agentspace-sync` and
+    `agentspace-ssh-proxy`.
+  - **Windows check:** the five crates' tests and the operator, sync and keeper conformance lanes,
+    as the card says.
+- **C3, #0322: operator.md's term becomes "a host", and every old anchor stays.**
+  - **The term:** "the box" and "a box" as operator.md's term for a host MUST become "a host" or
+    "the host", or "a Linux host" where only Linux is meant; "today's box" becomes "today's Linux
+    hosts" or what the sentence means. operator.md holds 141 lines with "the box" or "today's box"
+    at 0ec1f85.
+  - **The headings:** "What the box does", "The box as the laptop sees it" and "The box's files"
+    are renamed, and each keeps its old slug as an explicit `<a id="...">` before it, so every link
+    and conformance label that cites it still resolves (D141 A7 reads explicit ids).
+  - **What stays:** paths and names (`box/system`, `box/windows`, `agentspace-box`), a quoted line
+    that a program prints (it changes only with the program), and **every help block**, since the
+    operator's `help.rs` compares them with its help byte for byte.
+  - **Done when** operator.md names no box as a term, `cargo xtask anchors` exits 0, the operator
+    crate's tests pass on the host (its help test reads operator.md at test time), and
+    `check-no-agentbox.ps1` exits 0. **No Windows check:** the PR changes a doc alone, and the help
+    test reads it the same way on both.
+- **C4, #0328: every box wording in the named files, not only the named lines.**
+  - **What was read:** the named files hold more box wording than the card's lines:
+    `crates/agentspace-guard/tests/run.rs` at lines 38, 94, 284, 801, 853 and 1445 at 0ec1f85, and
+    `test-unmet-host-provision.ps1` and `test-unmet-host-retire.ps1` in comments and result names.
+    driver.md's "What is true of today's box" is a heading that Z12 and line 3301 link to.
+  - **The scope:** every line in those files whose box wording describes removed behavior, in
+    comments, result names and a test's printed messages. A heading renamed keeps its old slug as
+    an explicit id, as C3. **Identifiers stay** (`New-BoxRecord`, `$script:HpBoxId`, `$idBox`):
+    renaming them is not this card.
+  - **No assertion is loosened:** every changed line in a test file is a comment, a result's name
+    or a message the test prints, and the PR body lists any other with its reason. The needle at
+    `test-unmet-host-deploy-size.ps1`, lines 188 and 189, MUST stay.
+  - **Windows check:** the two changed conformance files and the guard crate's tests.
+- **C5, #0378: a stand-in is made by a child process, since a rename does not help.**
+  - **The card's example does not hold:** ETXTBSY comes from a write descriptor to the file's
+    inode, and a rename or a hard link keeps the inode, so a descriptor a fork took while the file
+    was written still refuses the exec. A copy made in the test process opens a new write
+    descriptor, with the same window.
+  - **The fix:** on Unix, `raw_stand_in` (`agentspace-sync`'s `src/tests.rs`) writes the body to a
+    sibling source file, which nothing ever runs, then has a child process (`cp`) make the stand-in
+    from it, then sets its mode. The test process never holds a write descriptor to the stand-in's
+    inode, so no fork in it can carry one. #0371's retry in `go.rs` stays.
+  - **The sweep:** every test in the crate, `src/` and `tests/`, that runs a freshly written
+    stand-in through product code is listed in the PR body by name, and each is made through the
+    helper or shown unexposed. A helper of the integration tests that writes stand-ins takes the
+    same fix.
+  - **Done when** each fixed test passes 20 of 20 beside a load through `scripts/heavy-gate.sh`.
+    **No plant is asked:** the race cannot be forced on demand, and the PR says so.
+  - **No Windows check:** every change is under `#[cfg(unix)]` in test code, so the host's
+    `cargo check --tests` and clippy of `agentspace-sync` for `x86_64-pc-windows-msvc` stand in
+    (as D141 A4).
+- **C6, #0386: a closed stdout ends the report, and the exit stays the verdict.**
+  - **Each line is written with `writeln!`** to a locked stdout. A write that fails with
+    `BrokenPipe` ends the writing, and the exit is still the verdict: 1 when links were broken, 0
+    when none were. The count line still goes to stderr.
+  - **Any other write error exits 2**, since the report was lost and no verdict reached anyone;
+    D141 A7's exit 2 widens from "a file cannot be read" to "the check could not run or report".
+  - **The test** runs the built `xtask` on a planted repository with two broken links, its stdout
+    a pipe the test closes before reading, and asserts exit 1 and no `panicked` on stderr. A plant
+    that restores `println!` fails it with 101.
+  - **No Windows check** (D141 A7).
+- **C7, #0388: the test opts in to releases, and a later lease shows the warning forgotten.**
+  - **The change:** `after_an_act_the_warning_is_forgotten` calls `World::releases_mark`, so the
+    act's two releases mark their leases released, as the real CLI does. A lease made after the
+    act, still live at the next check, then gets a warning of its own before any release, which is
+    what "forgotten" means once the act's leases are gone (as R6's test does with `LEASE_LATER`).
+    The test's comment says what the real CLI leaves.
+  - **A plant** that keeps the warning after an act fails the test, run on the host.
+  - **No laptop runner:** it is a unit test with no platform code that runs on Linux (D141 A11 as
+    changed). The host's `cargo check --tests` and clippy of `agentspace-keeper` for
+    `x86_64-pc-windows-msvc` stand in, and T03's Windows check of the keeper crate for #0320 runs
+    it on Windows after the merge.
+- **C8, #0380 and #0382: one story, the Windows replace's fallback and its vanished entry.**
+  - **#0380:** `move_file_ex`'s two names (`windows.rs`, line 255) go through `long_form`, by
+    D141 A6's rule. **A case calls `move_file_ex` directly** with a target at an absolute path of
+    260 UTF-16 units or more, which fails with Windows error 206 today; calling the fallback is
+    what forces it, and no file system that refuses POSIX semantics is needed. A plant that drops
+    `long_form` there fails it. state.md's "Its names are given as they stand" changes to match.
+  - **#0382, the rule:** when the POSIX rename is refused with access denied and the target's
+    entry is not found, **the rename is tried once more at once**, with no wait. Its result is
+    classified as any POSIX rename's is, except that **a second access denied that again finds no
+    entry is `Other(5)`, a real fault, at once.** A pending delete that finished between the two
+    calls explains a refusal followed by an absent entry, and the second rename succeeds; a folder
+    that refuses writes refuses the second rename too, so it stays a fault, found one call later.
+    state.md's "a missing file is a real fault" changes to say so.
+  - **The case that forces the race:** the decision is a function given the rename's and the
+    entry read's results, and is tested with stand-ins for both: denied with no entry, then
+    success, is success; denied with no entry twice is `Other(5)`; denied with a writable entry is
+    `Held`, unchanged. A plant that removes the retry fails the first. Then
+    `disk_write_delete_pending`'s test passes 20 of 20 alone and 5 of 5 beside two heavy lanes
+    through `scripts\heavy-gate.ps1`.
+  - **On the laptop:** Windows-only code with no Linux-testable part (D139 E1), as #0368 was.
+- **C9, #0379: R7 is measured before anything changes, as D141 A1 did.**
+  - **The reading first:** an investigator reads R7 (`test-unmet-release-ends-connections.ps1`,
+    lines 940 to 980 at 0ec1f85) and the CLI paths it drives, and names every wait it relies on by
+    wall clock: the 60 seconds for `rel.exit`, the release's own waits on the connections it walks,
+    and any sleep. Its report reaches the architect before any run. Run 409's output was deleted
+    with T01's run folders, so which of R7's five results failed is not known.
+  - **Then the runs:** the file 30 times alone and 10 beside two heavy lanes, through
+    `scripts\heavy-gate.ps1`, with the loads' CPU sampled, each R7 failure recorded by its result's
+    name and reason.
+  - **If R7 fails,** that wait is made to wait on an event or a marker, with a bound that holds
+    under the laptop's load, and the card's done-when is shown at the new head: 20 of 20 alone,
+    5 of 5 loaded, and a plant that breaks what R7 checks failing it. The estimate holds one round.
+  - **If none fails in 40 runs,** no wait changes on a guess. R7's failure reasons gain what each
+    waited and its bound, so the next failure says why, and the counts and the plant run close the
+    card.
+- **C10, #0383: the cause is found before any cleanup, and no cleanup removes a home in use.**
+  - **The finding first:** an investigator reads `conformance/lease-cli/harness.ps1`'s
+    `New-ConformanceHome` and `Remove-ConformanceHome`, every runner script that makes a home, and
+    `scripts\heavy-gate.ps1`'s timeout path, and lists each way a home is made that can end before
+    its removal (a kill, a timeout, a throw outside a `finally`). One lane run is checked for
+    leftovers after: the TEMP folders matching the pattern are counted before and after, never
+    opened or listed by owner.
+  - **Then the architect rules on the fix** before code, as D141 A12 did for a pin note.
+  - **A cleanup MUST NOT remove a home another run may still be using**: removal by name pattern or
+    age alone is refused, since the laptop's three gate slots run lanes at once.
+  - **The leftovers already there are the keeper's to remove**, by name pattern under TEMP alone,
+    on Terry's word. His word on 2026-12-06 covered the 42 counted then, and 41 were removed; any
+    found at the story's close go to him with their count.
+- **C11, #0387: a class (b) warning names only what the case can tie to its own launches.**
+  - **Within D141 A12's three properties:** the leftover check records, at each snapshot it takes
+    during a case, every process descended from a case root, by PID and creation time. A process
+    found later whose parent is gone, and whose parent PID matches a recorded descendant created
+    before it, is the case's own leftover and gets the warning line. It is still never ended unless
+    A12 ties it to a pinned root.
+  - **Every other process born in the case's window whose parent is gone gets no line of its own:**
+    one count line per file, `<n> processes born in the window whose parent is gone could not be
+    tied to the case; none was ended.`
+  - **A pin note first**, as A12's: how many snapshots are taken and when; how a case shows that an
+    orphan started outside the case's tree in its window gives no warning line but is counted, and
+    that a planted orphan of the case's own descendant gives one; and that an unreadable snapshot
+    still throws (A12, Q5). The architect rules on the note before the code.
+  - **Done when** the keeper lane passes at the head on the laptop, once almost alone and once
+    beside other lanes, with its warning lines and count lines reported for each, and the plant
+    cases above failing their plants.
+- **C12, estimates and caps from v1.3's measured times** (T01 5 hours 4 minutes of 6, T02 2 hours
+  42 minutes of 6, T03 1 hour 37 minutes of 5). D141 A14's rules for a Windows check's share of an
+  estimate stand: 30 to 70 minutes for a narrow one, about 1.5 hours for several crates with their
+  lanes.
+
+### D145. v1.4's layout: T01 on the laptop beside T02 on EC2, then T03 on EC2
+
+**Decided by the architect, 2026-12-06, on Terry's word to lay out v1.4 (#0333)** ("Yes, lay it
+out"). Whether T01 and T02 run at once is Terry's (Q28); the layout below takes the architect's
+recommendation, as D142 L2 did. The stories, staffing and caps are the architect's. The plan is
+#0333's plan block and [plans/v1.4.json](plans/v1.4.json). RFC 2119 keywords; the capitals are
+load-bearing.
+
+- **L1, three turns by where they run** (D139 E1, D142 L1):
+  - **T01, on the laptop:** the stories with no Linux-testable part: `agentspace-state`'s Windows
+    replace (#0380, #0382), the lease-cli R7 flake (#0379), the leftover homes (#0383) and the class
+    (b) warnings (#0387).
+  - **T02, on agentspace's EC2 host:** the deadline hint (#0327) and the stories that need no
+    Windows check or a narrow one (#0378, #0386, #0388, #0328).
+  - **T03, on EC2, once every T02 PR is merged:** `Target`'s removal (#0320), which changes files
+    #0327, #0378 and #0388 change, and operator.md's term (#0322).
+- **L2, T01 and T02 run at once, and T03 starts once every T02 PR is merged** (Q28, the architect's
+  recommendation, as D142 L2). AGENTS.md's gate, that a turn starts only when every PR of the turn
+  before is merged, MAY be set aside for T01 and T02 only on Terry's word, his answer to Q28. T03
+  does not wait on T01: no T01 story shares a file with T03's.
+- **L3, the stories:**
+
+  | Story | Card | What | Where | Windows check | Estimate |
+  |---|---|---|---|---|---|
+  | E1.4-T01-S01 | #0380, #0382 | The fallback's long form and the vanished entry's one retry (C8) | Laptop | Its own: `agentspace-state`, the loaded runs | 2.5 h |
+  | E1.4-T01-S02 | #0379 | R7 measured, then fixed or made to say why (C9) | Laptop | Its own: the lease-cli lane, 40 runs | 2.5 h |
+  | E1.4-T01-S03 | #0383 | Which runs leave homes, and the ruled fix (C10) | Laptop | Its own: the lease-cli lane, checked for leftovers | 1.5 h |
+  | E1.4-T01-S04 | #0387 | Class (b) narrowed to the case's own (C11) | Laptop | Its own: the keeper lane, twice | 2.75 h |
+  | E1.4-T02-S01 | #0327 | The hint takes the alias; the bare alias checked in Rust source (C1) | EC2 | `agentspace-box`, `-operator`, `-sync`, `-ssh-proxy`; the check | 2.5 h |
+  | E1.4-T02-S02 | #0378 | Stand-ins made by a child process (C5) | EC2 | None (C5) | 1 h |
+  | E1.4-T02-S03 | #0386 | A closed stdout ends the anchors report (C6) | EC2 | None (C6) | 1 h |
+  | E1.4-T02-S04 | #0388 | The keeper test opts in to releases (C7) | EC2 | None (C7) | 0.75 h |
+  | E1.4-T02-S05 | #0328 | The last box wording in the named files (C4) | EC2 | The two conformance files; `agentspace-guard` | 1.5 h |
+  | E1.4-T03-S01 | #0320 | `Target` removed (C2) | EC2 | The five crates; the operator, sync and keeper lanes | 2.75 h |
+  | E1.4-T03-S02 | #0322 | operator.md's term "a host" (C3) | EC2 | None (C3) | 2 h |
+
+- **L4, the caps (C12):**
+  - **T01: 5 hours.** Its longest dev lead runs S02 then S03, 4 hours, and its loaded runs share the
+    laptop's three gate slots with T02's Windows checks.
+  - **T02: 4 hours.** Its longest dev lead runs S01, 2.5 hours, with a four-crate Windows check; the
+    margin is for the laptop's queue.
+  - **T03: 4.5 hours.** S01's Windows check is five crates and three lanes.
+  - **v1.4's cap is 9.5 hours:** T01 and T02 share one window, the longer being 5 hours, and T03
+    follows T02.
+- **L5, the sizes:** T02's plan peaks at 6 agents with its three dev leads, and T03's at 4, so each
+  asks an `m` plan lease, placed on agentspace's host beside the architect's `m` resident lease
+  with no resize (D139 E2). T01 asks no lease.
+- **L6, the dev leads, one a story or two in series** (D142 L10, L11), each Opus/high, each with
+  its own watcher reader and watchdog:
+  - **T01, started by the keeper (D126):** `Agentspace Inception v1.4 T01 dev lead (laptop)` takes
+    S01; `... T01 dev lead 2 (laptop)` takes S02 then S03, both the lease-cli lane's; `... T01 dev
+    lead 3 (laptop)` takes S04. Readers `agentspace-v1.4-t01`, `-t01b`, `-t01c`.
+  - **T02, started by the architect:** `Agentspace Inception v1.4 T02 dev lead (EC2)` takes S01;
+    `... T02 dev lead 2 (EC2)` takes S02 then S03; `... T02 dev lead 3 (EC2)` takes S04 then S05.
+    Readers `agentspace-v1.4-t02`, `-t02b`, `-t02c`.
+  - **T03, started by the architect:** `Agentspace Inception v1.4 T03 dev lead (EC2)` takes S01;
+    `... T03 dev lead 2 (EC2)` takes S02. Readers `agentspace-v1.4-t03`, `-t03b`.
+  - **Each brief** names its cards, branches (`v1.4/e1.4-tnn-smm`), staffing, rulings and Windows
+    checks, the heavy-gate rules, the mask, the identity check, the identifier scan, `cargo xtask
+    anchors` for any `.md` change, the one-shell rule, the 10-minute status rule, and every slip of
+    v1.3's three run records. **Each turn starts only when Terry says so.**
+- **L7, the laptop's load:** T01's runs and T02's Windows checks share `scripts\heavy-gate.ps1`'s
+  three slots, and C: keeps 200 GB free before each (AGENTS.md, The laptop's disk). The architect
+  asks for each runner's start as soon as its PR is open.
+- **L8, the milestones:** `v1.4`, cap 9.5, is added when Terry's approval puts #0333 In Progress.
+  Each turn's milestone (`v1.4-T01` 5, `v1.4-T02` 4, `v1.4-T03` 4.5) is added only once its dev
+  leads are confirmed running.
+- **L9, the board:** every story is a child of #0333, in Ready For Work, and cites its folded
+  cards, which stay archived in #0333's description (D136). No story `blocks` another: T03's wait
+  on T02 is the turn gate (D142 L9), and the stories that share a dev lead have no dependency
+  between them.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -7139,3 +7403,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q25** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry approve #0330's design, D138's R1 to R9: a lease made resident at `create` (`--resident`, size `xs`, a 24-hour TTL), kept by the idle backstop while his last input is under 24 hours, each idle line counting the resident leases it leaves, and a live check run with a shortened threshold? The architect recommends yes. T02's S03 and S04 wait on it.~~ Approved: D138's R1 to R9 stand. | D138 |
 | **Q26** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry accept T01-S04 (#0343, #0344) on the laptop, though it needs no Windows? An EC2 turn for it would need an `s` plan lease, which resizes agentspace's `xs` host, releasing the architect's resident lease and stopping its session, for a 1-hour story, and would add a third turn in series. The architect recommends the laptop, this once.~~ The laptop, this once. | D138 |
 | **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
+| **Q28** | **Open, Terry's.** Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03 (the architect's recommendation, as v1.3 did), all three at once, or one after another? T03 waits on T02 in every case, since #0320 changes files #0327 changes. | D145 |
