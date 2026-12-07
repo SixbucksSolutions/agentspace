@@ -533,9 +533,29 @@ function Add-HpRunProblems($Problems, $Run, [int]$ExitCode) {
 $script:HpTimeForm = '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$'
 
 # ---- Shared checks ------------------------------------------------------------------------------------
+# The one reason of a case whose operator, named by AGENTSPACE_OPERATOR_CMD, has no agentspace-ssh-proxy.exe beside
+# it (E1.4-T06-S01, #0415; D147 E7). It is fixed text and MUST name no path.
+$script:HpNoProxyReason = 'agentspace-ssh-proxy.exe is not beside the program AGENTSPACE_OPERATOR_CMD names, so this build is not the one under test: a run that reaches sync fails at its alias step without it, as operator.md, How each program finds the others, and How the operator reaches a host, step 4, say it MUST; none of the case''s own steps was run, its AWS gate included: build every program into one folder with cargo xtask dist, and name the operator there'
 # True when the gate and the program allow the file's checks to run; otherwise writes the one result.
+#   1. When AGENTSPACE_OPERATOR_CMD is set and not empty, and agentspace-ssh-proxy.exe is not a file in the folder
+#      of the program it names, the case is a FAIL with $script:HpNoProxyReason, and none of the case's own work
+#      runs: not the AWS gate, the stand-ins or $Body. New-ConformanceHome has already run the operator's
+#      ca -Quiet for the throwaway home by then. A run that reaches sync fails at its alias step without the proxy,
+#      as it MUST (docs/operator.md, How each program finds the others; How the operator reaches a host, step 4),
+#      though many cases here end before sync. So such a build is not the one under test, and every case fails
+#      alike with the one reason (D147 E7, R1). The check is made only on that
+#      path, the one Get-ConformanceProgram takes for a set variable. With the variable unset or empty, the
+#      program is the install folder's default, which a check touches only by running it (docs/conformance.md,
+#      Naming the program under test), so no check is made there.
+#   2. The AWS gate, once per file: SKIPPED with its reason unless every AWS CLI is unreachable.
+#   3. A FAIL when no program is named, or when the harness made no throwaway CA.
 function Test-HpReady {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)][string]$Name)
+  $set = [Environment]::GetEnvironmentVariable('AGENTSPACE_OPERATOR_CMD')
+  if (-not [string]::IsNullOrEmpty($set)) {
+    $proxy = Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($set))) 'agentspace-ssh-proxy.exe'
+    if (-not (Test-Path -LiteralPath $proxy -PathType Leaf)) { Write-ConformanceResult -Name $Name -Status FAIL -Reason $script:HpNoProxyReason; return $false }
+  }
   $program = Get-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD'
   # The AWS gate runs once per file: it probes every AWS CLI the operator can run (docs/conformance.md, The harness).
   if ($null -eq $script:HpGate) { $script:HpGate = Test-AwsUnreachable -ConformanceHome $H }
