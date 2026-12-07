@@ -82,11 +82,20 @@
 #   The case never asserts which of the two walks ended the second client, and runs once. It holds only
 #   when the stand-in starts its second client within the release's run, about 150 milliseconds, so the
 #   stand-in starts it by direct process creation, warmed first; a second client found started after the
-#   release returned makes the result SKIPPED with that reason, never FAIL (architect, 2026-11-22, for
-#   v0.08-T04; driver.md's R15 row at c932ef6). The cut-off is the moment the check's own call returns,
-#   which comes a few to tens of milliseconds after the release process exited, so a second client started
-#   in the milliseconds between the release's exit and that return is reported FAIL; the error can only go
-#   toward a false FAIL, never a false PASS.
+#   release's last walk read the process list makes the result SKIPPED with that reason, never FAIL
+#   (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2, R6, R9). The
+#   cut-off is release.log's last write time when R15's own release appended its line (the lease's lines
+#   rose by exactly 1), which the driver writes after every walk has returned and before it deletes the
+#   lease folder (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk), so it is at or after the last
+#   walk's read of the process list and at or before the release's exit. A second client is late only
+#   when its recorded creation time is strictly greater than the cut-off; one created at or before it,
+#   an equal reading included, MUST be reported FAIL, so the error can only go toward a false FAIL, never
+#   a false PASS. The fallbacks, in order, are the release process's exit time plus one timer interval
+#   (15.625 ms), when the harness read it, and then the check's return of the release. The time in the
+#   line's own text MUST NOT be used, since it has whole seconds. Each SKIPPED reason names the cut-off
+#   used. A client started between the last walk's read and the log's write is reported FAIL though
+#   driver.md ("Ending a lease's connections", the "It does not close it" sentence) places it outside what
+#   a release claims: no outside time shows that read (D147 E1, R5, R8).
 # - csc.exe is looked up only under %SystemRoot%\Microsoft.NET\Framework64 and \Framework (v4.0.30319),
 #   never on PATH or in the checkout, and the check reports SKIPPED when neither holds one (architect,
 #   2026-11-22, for v0.08-T04).
@@ -1324,8 +1333,34 @@ try {
         $untilEnd = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
         while ($null -ne $secondRec -and (Test-CeAlive $secondRec) -and [DateTime]::UtcNow -lt $untilEnd) { Start-Sleep -Milliseconds 50 }
         $secondAlive = ($null -ne $secondRec -and (Test-CeAlive $secondRec))
-        $late = ($secondAlive -and $secondRec.Start -gt $toFile)
-        $lateReason = 'The stand-in started its second client after the release had returned, so the build was not shown wrong'
+        # The cut-off (D147 E1, R6, R9), in order of preference. A second client is late only when its recorded
+        # creation time is strictly greater than it, so an equal reading is not late and FAILs: the error is
+        # one-sided, toward FAIL. 1. release.log's last write time, used only when R15's own release appended its
+        # line (the lease's lines rose by exactly 1), since an earlier case's write would make it too early.
+        # 2. The release process's exit plus one timer interval, 156250 file-time units (15.625 ms), when the
+        # harness read the exit. 3. The check's return of the release.
+        $lines = @(Get-CeLogLines $lab $l.Id)
+        $logAppended = ($lines.Count - $rel.LeaseBefore -eq 1)
+        $exitMoment = $null
+        if ($null -ne $rel.Run) {
+          $exitProp = $rel.Run.PSObject.Properties['ExitTimeUtc']
+          if ($null -ne $exitProp) { $exitMoment = $exitProp.Value }
+        }
+        if ($logAppended -and $null -ne $logWrite) {
+          $cutOff = [long]$logWrite
+          $cutWhat = 'after release.log''s line was written, so after the release''s last walk read the process list'
+          $cutName = 'release.log''s write time'
+        } elseif ($null -ne $exitMoment) {
+          $cutOff = [long]$exitMoment + 156250
+          $cutWhat = 'after the release''s exit plus one timer tick, so after the release''s last walk read the process list'
+          $cutName = 'the release process''s exit time plus 15.625 ms'
+        } else {
+          $cutOff = [long]$toFile
+          $cutWhat = 'after the check''s return of the release, so after the release''s last walk read the process list'
+          $cutName = 'the check''s return, read from another clock than the stand-in''s, so it is the last fallback'
+        }
+        $late = ($secondAlive -and $secondRec.Start -gt $cutOff)
+        $lateReason = "The stand-in started its second client $cutWhat, and the build was not shown wrong (cut-off: $cutName)"
         # The measurement (R3, #0409) is printed only when a second client was recorded, and is the last part of a reason.
         $creationText = $null
         if ($null -ne $secondRec) { $creationText = Get-CeSecondCreationText -Run $rel.Run -SecondStart ([long]$secondRec.Start) -ToFile ([long]$toFile) -LogWrite $logWrite }
@@ -1344,12 +1379,11 @@ try {
         }
         Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'Release of the lease whose client came back exits 0 with the lease document as v0.07''s') -Problems (Get-CeDocProblems -Run $rel.Run -Id $l.Id -Created $l.Doc -Expires $true)
         $p = New-CeProblems
-        $lines = @(Get-CeLogLines $lab $l.Id)
         if ($lines.Count - $rel.LeaseBefore -ne 1) { $p.Add("release.log gained $($lines.Count - $rel.LeaseBefore) lines for the lease, not 1") }
         else {
           foreach ($q in (Get-CeLineProblems -Line $lines[$lines.Count - 1] -Id $l.Id -TextPattern '\AEnded (\d+) of the lease''s connections\.\z' -From $rel.From -To $rel.To)) { $p.Add($q) }
           $nm = [regex]::Match($lines[$lines.Count - 1], 'Ended (\d+) of')
-          if ($nm.Success -and [int]$nm.Groups[1].Value -lt 2 -and $null -ne $secondRec -and -not $late) { $p.Add('The count is under 2') }
+          if ($nm.Success -and [int]$nm.Groups[1].Value -lt 2 -and $null -ne $secondRec -and -not $late) { $p.Add("The count is $([int]$nm.Groups[1].Value), under 2") }
         }
         $countName = Get-CeName $aLog 'R15' 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part'
         # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED with the first R15
