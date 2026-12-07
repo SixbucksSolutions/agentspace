@@ -98,6 +98,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   host beside T06 on the laptop once every T03 PR is merged; their rulings are D147's E1 to E9,
   their plan [docs/plans/v1.4.json](docs/plans/v1.4.json), and the `v1.4` milestone's cap is 16
   hours. Each turn starts only when he says so.
+- **T03 and T04 started on Terry's word** ("Start T03 and T04", 9:56am Eastern, 2026-12-07), with
+  several dev leads a turn on the architect's recommendation, which he took at 9:58am. **#0418,
+  the alias check, is laid out as E1.4-T06-S03 (#0421) on his word** (10:52am; D149), after a
+  helper named `Rd` deleted the laptop's gate files a second time.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

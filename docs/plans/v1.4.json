@@ -73,5 +73,8 @@
   {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
  {"name":"E1.4-T06-S02","subagents":[
   {"name":"implementer","model":"Opus","effort":"high"},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
+ {"name":"E1.4-T06-S03","subagents":[
+  {"name":"implementer","model":"Sonnet","effort":"high"},
   {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]}]}
 ]}

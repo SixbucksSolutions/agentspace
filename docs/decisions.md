@@ -7587,6 +7587,32 @@ RFC 2119 keywords; the capitals are load-bearing.
   which stay archived in #0333's description (D136). T04-S02 `blocks` T04-S03. T05's and T06's wait
   on T03 is the turn gate, not a relationship.
 
+### D149. The alias check laid out as E1.4-T06-S03 (#0421), on the laptop
+
+**Decided by the architect, 2026-12-07, on Terry's word: asked whether #0418 should be laid out
+ahead of T05 and T06, "i'll take you recommendation" (10:52am Eastern).** It amends D148's M3 and
+M7. RFC 2119 keywords; the capitals are load-bearing.
+
+- **Why now:** a helper named `Rd`, which PowerShell runs as `Remove-Item`, deleted the laptop's
+  gate files twice in 12 hours: #0406's at 12:07am, and #0409's runner's `analyze.ps1` at
+  10:23:30am, run with `-Neighbours` over every `C:\Projects\as-runs\*-gate` folder. The second
+  cost #0410's runs 460 and 461 their `.exit` codes. It was found by the keeper from the runner's
+  transcript, since the file had been rewritten by the time it was first checked.
+- **N1, where:** the laptop, in T06, taken by T06's dev lead 2 after #0416. Linux pwsh lacks many
+  of Windows pwsh's aliases (`rm`, `rmdir`, `ls`, `cp`, `mv`, `cat`, `sort`, `kill`, `ps` and
+  `sleep` among them, read on agentspace's host), so the check MUST carry a committed list of
+  Windows pwsh 7's built-in aliases, captured on the laptop, besides the running pwsh's own.
+- **N2, what was read first:** the repository's tracked `.ps1` files define about 1,800 functions,
+  and none matches an alias of the host's pwsh or the Windows-only names above. A planted `Rd` was
+  caught by the same comparison. A first count reported functions `H` and `R`. That was the
+  pattern's fault, since `\w` inside brackets is not a word class to grep, and it was redone and
+  proven before it was believed.
+- **N3, the story:** #0421's card holds its scope and its done-when. Runs 940 to 959, on the
+  laptop. T06's cap stays 3.5 hours, and the `v1.4` milestone's cap stays 16.
+- **N4, until it merges:** every dev lead's tasking says no function is named like an alias, and
+  each name a script defines is checked with `Get-Alias` before the script runs (the architect's
+  ruling to T04's dev leads, 2026-12-07, acknowledged by all three).
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
