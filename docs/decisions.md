@@ -7532,8 +7532,11 @@ load-bearing.
     - **R13, the order of the line:** R6 relies on the build writing its release.log line after its
       walks. That is the product's MUST (ops.rs's module doc; driver.md, "The order of a release"),
       shown by the crate test `the_alias_file_is_deleted_after_the_first_walk_and_before_the_second`,
-      whose walk observer sees no release.log at the start of either walk. R15's header MUST name
-      the precondition and cite the test. The write time MUST also be at or before `ExitTimeUtc`,
+      whose walk observer sees no release.log at the start of either walk. The test covers a
+      release of two walks, which is R15's case: a second client that survives means the second
+      walk ended none, so no further walk ran (`walk::further_walk_due`). It is not `cfg(windows)`,
+      and the order is the shared code of `ops::after_first_walk`; it passed on `linux/arm64` at
+      b4b6ed3 (11:55am Eastern). R15's header MUST name the precondition and cite the test. The write time MUST also be at or before `ExitTimeUtc`,
       or the next fallback applies.
     - **R14, no slack on the write time:** the reviewer asked for `+ 156250`. Not added. 405's
       write-to-exit gaps (3.1 to 3.9 ms) and creation-to-write gaps (3.8 to 133.2 ms, none a tick
