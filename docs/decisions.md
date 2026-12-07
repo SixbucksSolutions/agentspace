@@ -7438,8 +7438,9 @@ load-bearing.
     cut-off is the moment the check's own call returns, which comes after the release process
     exited, "so a second client started in the milliseconds between the release's exit and that
     return is reported FAIL; the error can only go toward a false FAIL". Under load that gap
-    grows, which fits the FAILs #0390's runs counted (5 of 10 loaded at base, 3 of 5 at head, 1 of
-    30 and 20 alone).
+    grows, which fits the FAILs #0390's runs counted (5 of 10 loaded and none of 30 alone at base;
+    3 of 5 loaded and 1 of 20 alone at head). Corrected 2026-12-07 at #0409's start, which found
+    "1 of 30 and 20 alone" here against #0405's own "none of 30 alone".
   - **The ruling:** an Opus/high investigator reads R15, its stand-in and the release's path, and
     reports to the architect before any change: where the release's own exit time can be read
     (the release's process, or a record its stand-in writes), and whether the FAILs are that gap.
@@ -7448,7 +7449,29 @@ load-bearing.
     architect rules again before any change.
   - **Runs:** 10 alone and 10 beside a two-slot compile-only load at base and at head, CPU sampled,
     each R15 result counted by an anchored pattern proven on a real line. Done when R15 skips or
-    passes in 10 of 10 loaded at head, and a plant that ends the second client fails R15.
+    passes in 10 of 10 loaded at head, and a plant whose release does not end the second client
+    fails R15 (corrected at #0409's start: it read "a plant that ends the second client").
+  - **The ruling on the investigator's report** (the architect, 2026-12-07, at #0409's start, the
+    code read at main c97681d):
+    - **R1, the source:** the release's own `Process.ExitTime`. `Start-ConformanceProcess` in
+      conformance/lease-cli/harness.ps1 MUST return `ExitTimeUtc` and `StartTimeUtc`, as file times,
+      each read in its own `try` and `$null` on a timeout or a failed read. Its other properties and
+      its other callers MUST NOT change. The release.log line's whole-second time, a file's
+      modification time and a record from a stand-in were rejected.
+    - **R2, the cut-off:** a second client is late when its recorded `Start` is greater than
+      `ExitTimeUtc + 156250`, one 15.625-millisecond timer interval in file-time units, so a client
+      created before the exit is never called late. When `ExitTimeUtc` is `$null`, the cut-off stays
+      the check's own return, and the reason MUST say which cut-off was used. The header's lines 81
+      to 89 are rewritten to match.
+    - **R3, measure before R2:** a build with R1 and the cut-off unchanged prints, in R15's FAIL and
+      SKIPPED reasons only, the second client's creation in milliseconds from the release's start,
+      from its exit and from the check's return, as numbers alone. It runs 10 times beside the
+      load. If every loaded FAIL was created after the exit, R2 follows. If any was created before
+      it, the split goes to the architect, which rules again before R2. The numbers MAY stay in the
+      committed reasons.
+    - **R4, the plants, in an extraction only and never committed:** a build whose release's second
+      walk is replaced by a 1-second sleep and `Ok(0)` MUST make R15 FAIL alone and loaded; a
+      2-second sleep before the stand-in's respawn MUST make R15 SKIPPED.
 - **E2, #0408: the three messages say what happened.** Finding 2: `Stop-Tracked` MUST be defined
   before the `try` in test-keeper-helpers-scope.ps1, so the first error is the one printed.
   Finding 3: `Remove-KeeperRunHome` MUST print nothing and count nothing when `$script:temp` names
