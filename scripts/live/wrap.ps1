@@ -21,7 +21,13 @@
 # The raw files MUST stay inside the run's folder, which MUST be under the worktree's target\, never
 # %TEMP%. A reader MUST print only .exit and .masked.txt files. A waiter MUST wait on .exit, which is
 # written last, never on the command: a subagent's shell moves a command of about 3 minutes or more to
-# the background (v0.08-T06).
+# the background (v0.08-T06). A waiter's loop MUST be bounded, and at its bound MUST report the .exit
+# as missing, and the .start too if it is gone, never a run still going: the wrapper writes .exit
+# last, so a .exit that has not come by the bound, or a .start that is gone, is a finding (D147 E4).
+#
+# What a missing file means here: a name whose files are all gone is free again, and the wrapper
+# refuses only a name that still has one of them. Nothing here reads a missing .start or .exit as a
+# run: the wrapper only checks that the names are unused.
 #
 # The exit code is the command's: a native program's nonzero $LASTEXITCODE wins, then a failed last
 # statement gives 1, else 0. The wrapper's own exit code is the same.

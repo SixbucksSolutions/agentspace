@@ -11,6 +11,12 @@
 # the host `running` where the sequence wants `stopped`, so the proof MUST fail: run it both ways
 # before believing a pass. It prints `PASS <check>` or `FAIL <check>: <why>` lines and a count, and
 # exits 0 only when every check passed.
+#
+# Phases 4 to 6 (D147 E4, #0406) plant a read whose .start is gone (the stand-in operator removes it
+# while wrap.ps1 runs it), whose .exit is gone, and whose both are gone (a stand-in wrapper, given to
+# observe-once through its -Wrap seam, writes no .exit), and check that each is reported missing: a
+# FAIL line in status.log naming the file, exit code 1, no throw and no run still going. With -Plant
+# the stand-ins leave the files in place, so those checks MUST fail too.
 param(
   [Parameter(Mandatory)][string]$Out,
   [switch]$Plant
@@ -143,6 +149,80 @@ for ($i = 1; $i -le 3; $i++) {
 }
 $edges3 = @(Get-Content -LiteralPath (Join-Path $obs3 'edges.log') | ForEach-Object { ($_ -split ' ', 3)[2] })
 Write-ProofCheck ($edges3.Count -eq 2 -and $edges3[1] -eq 'agentspace running -> running type=m9g.2xlarge was=m9g.xlarge') 'A type change on a host that stays running is one edge, naming both types' "Edges: $($edges3 -join ' | ')"
+
+# Phases 4 to 6 (v1.4-T04-S04, D147 E4, #0406): a read whose .start or .exit is gone MUST be reported
+# missing, as a FAIL read that names the file, exit code 1, and never a throw or a run still going.
+# With -Plant the stand-ins leave the files in place, so each read PASSes and the checks fail.
+function Invoke-ProofObserve([string]$ObsDir, [string]$Operator, [string]$Wrapper) {
+  $argList = @('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'observe-once.ps1'), '-Out', $ObsDir, '-Operator', $Operator)
+  if ($Wrapper) { $argList += @('-Wrap', $Wrapper) }
+  $text = (& pwsh @argList 2>&1 | Out-String)
+  return [pscustomobject]@{ Code = $LASTEXITCODE; Text = $text }
+}
+function Read-ProofLines([string]$Path) {
+  if (Test-Path -LiteralPath $Path -PathType Leaf) { return @(Get-Content -LiteralPath $Path) }
+  return @()
+}
+$stderrHosts = @'
+[Console]::Error.WriteLine("Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready")
+[Console]::Error.WriteLine("State     stopped")
+[Console]::Error.WriteLine("Type      m8a.xlarge")
+'@
+
+# Phase 4: the stand-in operator runs inside wrap.ps1, after .start is written, and removes the
+# read's .start. The reads folder and the read's name are known: obs-nostart\reads, 401-status-0001.
+$obs4 = Join-Path $dir 'obs-nostart'
+$standIn4 = Join-Path $dir 'planted-operator-nostart.ps1'
+$removeLine = if ($Plant) { '' } else { 'Remove-Item -LiteralPath (Join-Path $PSScriptRoot ''obs-nostart\reads\401-status-0001.start'') -Force' }
+Set-Content -LiteralPath $standIn4 -Value ($removeLine + "`n" + $stderrHosts + "`nexit 0`n")
+$r4 = Invoke-ProofObserve $obs4 $standIn4 $null
+$log4 = @(Read-ProofLines (Join-Path $obs4 'status.log'))
+$line4 = if ($log4.Count -eq 1) { $log4[0] } else { '' }
+Write-ProofCheck ($r4.Code -eq 1) 'A read whose .start is missing exits 1' "It exited $($r4.Code)."
+Write-ProofCheck ($log4.Count -eq 1 -and $line4 -match '^\S+ \S+ FAIL exit=0 start=missing agentspace\.linux-amd64=stopped/') 'A read whose .start is missing writes one FAIL line in status.log that names start=missing' "status.log holds $($log4.Count) lines."
+Write-ProofCheck ($r4.Text -match '; FAIL \(\.start missing\)' -and $r4.Text -notmatch 'running') 'A read whose .start is missing prints FAIL (.start missing), and does not report a run' 'The printed line lacks FAIL (.start missing), or reports a run.'
+$utcOk4 = $false
+if ($line4 -match '^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \d{1,2}:\d\d:\d\d(am|pm) ') {
+  $utc4 = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+  $utcOk4 = [Math]::Abs(([DateTime]::UtcNow - $utc4).TotalSeconds) -lt 300
+}
+Write-ProofCheck $utcOk4 'A read whose .start is missing carries the observer''s own clock in its utc and local fields' 'The line''s times are not the observer''s clock.'
+
+# Phases 5 and 6: a stand-in wrapper (observe-once's -Wrap seam) writes .start, .out and .err and no
+# .exit (phase 5), or .out and .err alone (phase 6). The real wrapper writes .exit last, so the seam
+# is the only way to leave it out.
+$wrapTemplate = @'
+param([string]$Out, [string]$Name, [string]$Command, [string]$Script)
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$base = Join-Path (Resolve-Path -LiteralPath $Out).Path $Name
+if (@@START@@) { Set-Content -LiteralPath ($base + '.start') -Value @('start_utc=2026-01-01T00:00:00Z', 'start_local=12:00:00am', 'error_mode=0x8001') }
+Set-Content -LiteralPath ($base + '.out') -Value ''
+Set-Content -LiteralPath ($base + '.err') -Value @('Host      agentspace.linux-amd64 (agentspace-linux-amd64-host-agentspace), ready', 'State     stopped', 'Type      m8a.xlarge')
+if (@@EXIT@@) { Set-Content -LiteralPath ($base + '.exit') -Value @('exit=0', 'end_utc=2026-01-01T00:00:01Z', 'end_local=12:00:01am') }
+exit 0
+'@
+$plantText = if ($Plant) { '$true' } else { '$false' }
+$wrap5 = Join-Path $dir 'planted-wrap-noexit.ps1'
+Set-Content -LiteralPath $wrap5 -Value ($wrapTemplate.Replace('@@START@@', '$true').Replace('@@EXIT@@', $plantText))
+$wrap6 = Join-Path $dir 'planted-wrap-nofiles.ps1'
+Set-Content -LiteralPath $wrap6 -Value ($wrapTemplate.Replace('@@START@@', $plantText).Replace('@@EXIT@@', $plantText))
+$standInAny = Join-Path $dir 'planted-operator-any.ps1'
+Set-Content -LiteralPath $standInAny -Value "exit 0`n"
+
+$obs5 = Join-Path $dir 'obs-noexit'
+$r5 = Invoke-ProofObserve $obs5 $standInAny $wrap5
+$log5 = @(Read-ProofLines (Join-Path $obs5 'status.log'))
+$line5 = if ($log5.Count -eq 1) { $log5[0] } else { '' }
+Write-ProofCheck ($r5.Code -eq 1) 'A read whose .exit is missing exits 1' "It exited $($r5.Code)."
+Write-ProofCheck ($log5.Count -eq 1 -and $line5 -match '^2026-01-01T00:00:00Z 12:00:00am FAIL exit=missing agentspace\.linux-amd64=stopped/' -and $line5 -notmatch 'exit=1') 'A read whose .exit is missing writes one FAIL line in status.log that names exit=missing, never exit=1, with the .start''s times' "status.log holds $($log5.Count) lines."
+Write-ProofCheck ($r5.Text -match '; FAIL \(\.exit missing\)' -and $r5.Text -notmatch 'running') 'A read whose .exit is missing prints FAIL (.exit missing), and does not report a run' 'The printed line lacks FAIL (.exit missing), or reports a run.'
+Write-ProofCheck (-not (Test-Path -LiteralPath (Join-Path $obs5 'edges.log')) -and -not (Test-Path -LiteralPath (Join-Path $obs5 'hours.json'))) 'A read whose .exit is missing writes no edge and no hours' 'An edges.log or hours.json exists.'
+
+$obs6 = Join-Path $dir 'obs-nofiles'
+$r6 = Invoke-ProofObserve $obs6 $standInAny $wrap6
+$log6 = @(Read-ProofLines (Join-Path $obs6 'status.log'))
+$line6 = if ($log6.Count -eq 1) { $log6[0] } else { '' }
+Write-ProofCheck ($r6.Code -eq 1 -and $log6.Count -eq 1 -and $line6 -match ' FAIL exit=missing start=missing ' -and $r6.Text -match '; FAIL \(\.exit missing, \.start missing\)') 'A read whose .start and .exit are both missing exits 1 and names both' "It exited $($r6.Code), status.log holds $($log6.Count) lines."
 
 Write-Output "$pass passed, $fail failed"
 if ($fail -gt 0) { exit 1 }

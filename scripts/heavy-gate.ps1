@@ -13,7 +13,9 @@
 # - Fair: Local\agentspace-heavy-queue is held only while a run takes its slots, so waiters take
 #   slots in turn, and a run that needs two is not starved by runs that need one (v0.10-T02).
 # - The run itself goes through scripts\live\wrap.ps1, so its error mode carries 0x8001 and its
-#   exit code and times are kept in <Out>\<Name>.exit (handoff-v0.10.md, rules 11 and 12).
+#   exit code and times are kept in <Out>\<Name>.exit (handoff-v0.10.md, rules 11 and 12). A missing
+#   file means what wrap.ps1's header says: a name whose files are all gone is free again, and
+#   nothing here reads a missing .start or .exit as a run (D147 E4).
 # - -HoldMinutes holds the slots for that long, or until this process is stopped, and runs
 #   nothing: for a run made elsewhere that MUST be counted, such as a check in another checkout.
 # - A slot whose holder died is taken over: Windows reports it abandoned, and it counts as taken.

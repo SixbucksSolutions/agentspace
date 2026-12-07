@@ -358,7 +358,9 @@ deliberately red tests green.** A dev lead's brief carries these.
 - **A runner's tasking makes it wait for its own `.exit` file in a bounded foreground loop, in the
   same run.** The tool moves a command past about 3 minutes to the background whatever the tasking
   says, and a runner that ends its run then wakes in the dev lead's current worktree. With that line
-  in each tasking, every runner finished in one run.
+  in each tasking, every runner finished in one run. At the loop's bound the runner MUST report the
+  `.exit` missing, and whether the `.start` is there, and MUST NOT report the run as still going; a
+  run whose `.start` is gone too had its files removed, which is a finding (D147 E4, #0406).
 - **A planted copy of a case is named `planted-*`, never `test-*`**, or a whole-suite run picks it up.
 - **Runs whose inputs a later merge cannot change MAY start early on a diff-checked base** (P55): the
   crates and every conformance file outside the merging story's folder ran on 1a7d33b, saving about

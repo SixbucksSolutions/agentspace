@@ -15,6 +15,17 @@
 # types, times and counts:
 #   status.log    One line a read: `<utc> <local> PASS|FAIL exit=<n> <host>=<state>/<type> ...`.
 #                 PASS is exit 0 with at least one Host line parsed; anything else is FAIL.
+#                 A read whose wrapper files are gone (D147 E4, #0406) is a FAIL line that says
+#                 which one: `exit=missing` when the read's .exit is
+#                 missing, `exit=unreadable` when it holds no `exit=<n>` line, and ` start=missing` or
+#                 ` start=unreadable` after the exit field for the .start, as in
+#                 `<utc> <local> FAIL exit=missing start=missing`. The wrapper had returned, so a
+#                 missing .exit never comes: it is NEVER read as exit=1 from the command, and NEVER
+#                 as a read still going. When the .start is missing or unreadable, the line's
+#                 `<utc> <local>` are the observer's own clock, read when the line is written, which
+#                 the ` start=missing` or ` start=unreadable` field marks. Host lines are still parsed
+#                 from the raw .out and .err when they exist, but a FAIL read changes no edge, hour or
+#                 memory file.
 #   edges.log     One line each time a host's state differs from its last read:
 #                 `<utc> <local> <host> <from> -> <to> type=<type>`. A host's first read is an edge
 #                 from `unseen`, and its first PASS read that does not name it an edge to `absent`.
@@ -29,9 +40,16 @@
 #                 running: a slight overcount, as v0.09-T05's record explains. An open interval is
 #                 summed up to the current read.
 #   observer-state.json  Each host's last state and type; the observer's own memory between calls.
-# It prints one line: `read <nnnn> at <local>: <host> <state> ...; hours <h.hhh>`.
+# It prints one line: `read <nnnn> at <local>: <host> <state> ...; hours <h.hhh>`. A FAIL read ends
+# it with `; FAIL`, and with `; FAIL (.exit missing)`, `; FAIL (.start missing)` or both, comma
+# separated, when a wrapper file is missing, or `.exit unreadable`, `.start unreadable`.
 #
-# Exit codes: 0, a read was made; 1, the read failed (its line in status.log is FAIL); 3, "done": a
+# -Wrap <wrapper .ps1> is a seam for scripts\live\observe-proof.ps1 ONLY: it names a stand-in for
+# scripts\live\wrap.ps1, which the proof uses to leave a read's .exit unwritten. A caller's loop
+# MUST NOT give it; the default is the real wrap.ps1.
+#
+# Exit codes: 0, a read was made; 1, the read failed (its line in status.log is FAIL), a missing or
+# unreadable .start or .exit included (D147 E4); 3, "done": a
 # file named `stop` exists in -Out and this read shows every host stopped or terminated or with no
 # instance. A caller's loop ends on 3, and on any read that is not 0 it stops and reports, since a
 # failure is a finding.
@@ -40,7 +58,8 @@
 # runs (AGENTS.md, "Terry's real files in a review").
 param(
   [Parameter(Mandatory)][string]$Out,
-  [string]$Operator
+  [string]$Operator,
+  [string]$Wrap
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -64,13 +83,57 @@ else {
   $command = "& '" + ($program -replace "'", "''") + "' status -All"
 }
 
-& pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'wrap.ps1') -Out $readsDir -Name $name -Command $command | Out-Null
+$wrapper = if ($Wrap) { (Resolve-Path -LiteralPath $Wrap).Path } else { Join-Path $PSScriptRoot 'wrap.ps1' }
+& pwsh -NoProfile -NonInteractive -File $wrapper -Out $readsDir -Name $name -Command $command | Out-Null
 $base = Join-Path $readsDir $name
-$exitText = if (Test-Path -LiteralPath ($base + '.exit')) { Get-Content -LiteralPath ($base + '.exit') } else { @('exit=1') }
-$code = [int](($exitText | Where-Object { $_ -like 'exit=*' } | Select-Object -First 1) -replace '^exit=', '')
-$startText = Get-Content -LiteralPath ($base + '.start')
-$utc = (($startText | Where-Object { $_ -like 'start_utc=*' }) -replace '^start_utc=', '')
-$local = (($startText | Where-Object { $_ -like 'start_local=*' }) -replace '^start_local=', '')
+
+# The wrapper has returned, so its .exit, written last, is either there or it never will be: a
+# missing .start or .exit is reported as missing, never read as a run still going and never as
+# exit=1 from the command (D147 E4; #0406, where a runner's helper deleted every .start and .exit).
+$problems = [System.Collections.Generic.List[string]]::new()
+$startPath = $base + '.start'
+$exitPath = $base + '.exit'
+$exitField = 'exit=missing'
+$startField = ''
+$code = $null
+$utc = ''
+$local = ''
+
+if (Test-Path -LiteralPath $exitPath -PathType Leaf) {
+  $exitLine = Get-Content -LiteralPath $exitPath | Where-Object { $_ -match '^exit=-?\d+$' } | Select-Object -First 1
+  if ($exitLine) {
+    $code = [int]($exitLine -replace '^exit=', '')
+    $exitField = "exit=$code"
+  }
+  else {
+    $exitField = 'exit=unreadable'
+    $problems.Add('.exit unreadable')
+  }
+}
+else {
+  $problems.Add('.exit missing')
+}
+
+if (Test-Path -LiteralPath $startPath -PathType Leaf) {
+  $startText = Get-Content -LiteralPath $startPath
+  $utc = (($startText | Where-Object { $_ -like 'start_utc=*' } | Select-Object -First 1) -replace '^start_utc=', '')
+  $local = (($startText | Where-Object { $_ -like 'start_local=*' } | Select-Object -First 1) -replace '^start_local=', '')
+  if (-not $utc -or -not $local) {
+    $startField = ' start=unreadable'
+    $problems.Add('.start unreadable')
+  }
+}
+else {
+  $startField = ' start=missing'
+  $problems.Add('.start missing')
+}
+if ($startField) {
+  # The read has no start time of its own: its times are the observer's clock, read now.
+  [TimeZoneInfo]::ClearCachedData()
+  $clock = Get-Date
+  $utc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+  $local = $clock.ToString('h:mm:ss', [Globalization.CultureInfo]::InvariantCulture) + $clock.ToString('tt', [Globalization.CultureInfo]::InvariantCulture).ToLowerInvariant()
+}
 
 # Parse the raw streams into hosts, in the order printed: stdout's lines, then stderr's. The operator prints
 # status -All to stderr (operator.md, status: "Prints to stderr"), so stdout alone holds no Host line.
@@ -86,9 +149,9 @@ foreach ($line in $raw) {
   elseif ($null -ne $current -and $line -match '^Type {6}(\S+)') { $current.type = $Matches[1] }
 }
 
-$verdict = if ($code -eq 0 -and $hosts.Count -gt 0) { 'PASS' } else { 'FAIL' }
+$verdict = if ($problems.Count -eq 0 -and $code -eq 0 -and $hosts.Count -gt 0) { 'PASS' } else { 'FAIL' }
 $hostText = ($hosts | ForEach-Object { '{0}={1}/{2}' -f $_.host, $_.state, $_.type }) -join ' '
-Add-Content -LiteralPath $statusLog -Value ("{0} {1} {2} exit={3} {4}" -f $utc, $local, $verdict, $code, $hostText).TrimEnd()
+Add-Content -LiteralPath $statusLog -Value ("{0} {1} {2} {3}{4} {5}" -f $utc, $local, $verdict, $exitField, $startField, $hostText).TrimEnd()
 
 $memory = if (Test-Path -LiteralPath $stateFile) { Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json -AsHashtable -DateKind String } else { @{} }
 $hours = if (Test-Path -LiteralPath $hoursFile) { @(Get-Content -LiteralPath $hoursFile -Raw | ConvertFrom-Json -AsHashtable -DateKind String) } else { @() }
@@ -144,7 +207,7 @@ foreach ($i in $intervals) {
 
 . (Join-Path $PSScriptRoot 'mask.ps1')
 $summary = ($hosts | ForEach-Object { '{0} {1}' -f $_.host, $_.state }) -join ', '
-Write-Output (ConvertTo-LiveMasked -Text ("read {0} at {1}: {2}; hours {3:N3}{4}" -f ($count + 1), $local, $summary, $total, $(if ($verdict -eq 'FAIL') { '; FAIL' } else { '' })))
+Write-Output (ConvertTo-LiveMasked -Text ("read {0} at {1}: {2}; hours {3:N3}{4}" -f ($count + 1), $local, $summary, $total, $(if ($problems.Count -gt 0) { '; FAIL (' + ($problems -join ', ') + ')' } elseif ($verdict -eq 'FAIL') { '; FAIL' } else { '' })))
 
 if ($verdict -eq 'FAIL') { exit 1 }
 $allDown = @($hosts | Where-Object { $on -contains $_.state }).Count -eq 0
