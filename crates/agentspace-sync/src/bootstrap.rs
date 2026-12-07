@@ -86,16 +86,17 @@ pub(crate) fn run_key(
     // The platform's row is read before anything runs.
     let bootstrap = platform.bootstrap()?;
 
-    // Step 1: start the host and wait for it.
+    // Step 1: start the host and wait for it. The step is given the host's operator alias, which
+    // its deadline's hint names (operator.md, From the command line; D144 C1).
     let instance_id = start_and_wait_on(
         aws,
         say,
         seams.clock,
         &plan.cache,
         &plan.host.stack,
+        &plan.alias,
         platform,
-    )
-    .map_err(|failure| plan.hint(failure))?;
+    )?;
 
     // Step 2: the CA check, then the host's key, certificate and alias.
     (seams.ca_check)(ctx, ca_env)?;

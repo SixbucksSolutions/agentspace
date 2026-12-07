@@ -13,11 +13,14 @@
 # the path relative to the root and never the line's text, then one count line per check:
 #   1. No line of any file outside the history class holds `agentbox`, compared without regard to
 #      case.
-#   2. No line of a Markdown file outside the history class uses the bare alias `agentspace` as an
-#      ssh host: `ssh agentspace` followed by a command, a quote or the line's end, with any ssh
-#      options before the host (`ssh -L 1455:localhost:1455 agentspace`), or `Host agentspace` as
-#      an ssh config block's line. `agentspace-project.<x>`, `agentspace-host.<x>` and the word
-#      agentspace anywhere else are not matched.
+#   2. No line of a Markdown (`.md`) or Rust (`.rs`) file outside the history class uses the bare
+#      alias `agentspace` as an ssh host: `ssh agentspace` followed by a command, a quote or the
+#      line's end, with any ssh options before the host (`ssh -L 1455:localhost:1455 agentspace`),
+#      or `Host agentspace` as an ssh config block's line. `agentspace-project.<x>`,
+#      `agentspace-host.<x>` and the word agentspace anywhere else are not matched. Rust source is
+#      read because a message a program prints is written there (D144 C1): a test that asserts the
+#      bare form is absent MUST build it in pieces (`format!("ssh {} ", "agentspace")`), so that no
+#      `.rs` file outside the history class holds it whole.
 #
 # Exit codes: 0 when both checks find nothing; 1 when either finds a hit; 2 when the root holds no
 # file to check, since a check that read nothing is never a pass.
@@ -100,13 +103,15 @@ foreach ($rel in ($files | Sort-Object)) {
   $keep = Test-PathIn $rel @($KeptOutsideHistory.Keys)
   $text = [System.IO.File]::ReadAllText((Join-Path $rootFull $rel))
   $lines = $text -split "`r?`n"
-  $isMarkdown = $rel.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase)
+  # Check 2 reads Markdown and Rust source alike (D144 C1).
+  $readsAlias = $rel.EndsWith('.md', [StringComparison]::OrdinalIgnoreCase) -or
+    $rel.EndsWith('.rs', [StringComparison]::OrdinalIgnoreCase)
   for ($i = 0; $i -lt $lines.Count; $i++) {
     if (-not $keep -and $wordPattern.IsMatch($lines[$i])) {
       "${rel}:$($i + 1): agentbox"
       $wordHits++
     }
-    if ($isMarkdown -and ($sshPattern.IsMatch($lines[$i]) -or $hostPattern.IsMatch($lines[$i]))) {
+    if ($readsAlias -and ($sshPattern.IsMatch($lines[$i]) -or $hostPattern.IsMatch($lines[$i]))) {
       "${rel}:$($i + 1): bare agentspace ssh host"
       $aliasHits++
     }

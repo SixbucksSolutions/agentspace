@@ -21,6 +21,10 @@ pub use agentspace_operator_api::{
 pub use serde_json::{Value, json};
 
 pub const ID: &str = "i-0123456789abcdef0";
+/// The host's operator alias every start-and-wait here passes, which the deadline's message names
+/// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1). Swimcoach's, whose
+/// stack is `agentspace-host-swimcoach`.
+pub const ALIAS: &str = "agentspace-host.swimcoach";
 pub const CMD_PREFIX: &str = "cmd-";
 
 /// The fake clock's start: 2026-11-19T12:00:00Z, as a duration since the Unix epoch.
@@ -56,7 +60,7 @@ pub mod api {
         clock: &FakeClock,
         id: &str,
     ) -> Result<(), Failure> {
-        agentspace_box::start_and_wait_for(aws, say, clock, id)
+        agentspace_box::start_and_wait_for(aws, say, clock, id, ALIAS)
     }
 
     /// What the crate decides from the read of `instance-id.json`: `Ok(Some(id))` for a cache
@@ -129,7 +133,7 @@ pub mod api {
 
     /// The same two steps for the host whose stack is `stack`.
     pub fn up_for(sim: &Sim, cache: &FakeCache, stack: &str) -> Result<String, Failure> {
-        agentspace_box::start_and_wait(&sim.aws, &sim.say, &*sim.clock, cache, stack)
+        agentspace_box::start_and_wait(&sim.aws, &sim.say, &*sim.clock, cache, stack, ALIAS)
     }
 }
 

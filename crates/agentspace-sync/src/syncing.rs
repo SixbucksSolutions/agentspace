@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use agentspace_box::start_and_wait_on;
+use agentspace_box::{Clock, start_and_wait_on};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, HostState, Hosts, Target};
 use agentspace_operator_api::{
@@ -79,31 +79,6 @@ impl Plan {
     /// The host's folder name, which its push stamp is under (D91; pin P3 of v0.12-T03).
     fn push_host(&self) -> String {
         self.key.host_name()
-    }
-
-    /// Start-and-wait's failure names the host's own alias in its hint (operator.md, From the
-    /// command line).
-    pub(crate) fn hint(&self, failure: Failure) -> Failure {
-        // A record whose platform has no seam never reaches the start-and-wait.
-        match self.seam {
-            Some(seam) => hint_for(&self.alias, seam, failure),
-            None => failure,
-        }
-    }
-}
-
-/// A start-and-wait failure of a host: its hint, `ssh <alias> <log command>` with the platform's
-/// log command, names `alias`, the host's own, in place of the placeholder `agentspace` that
-/// `agentspace-box` words it with (operator.md, From the command line; The platform seam, the patch
-/// messages row).
-pub(crate) fn hint_for(alias: &str, platform: &dyn HostPlatform, failure: Failure) -> Failure {
-    let log_command = platform.patch_messages().log_command;
-    Failure {
-        message: failure.message.replace(
-            &format!("ssh agentspace {log_command}"),
-            &format!("ssh {alias} {log_command}"),
-        ),
-        ..failure
     }
 }
 
@@ -339,15 +314,7 @@ fn run(
     let rows = platform.sync_plan()?;
 
     // Step 2: start the host and wait for it, ending with `Ready: <id>`.
-    let instance_id = start_and_wait_on(
-        aws,
-        say,
-        seams.clock,
-        &plan.cache,
-        &plan.host.stack,
-        platform,
-    )
-    .map_err(|failure| plan.hint(failure))?;
+    let instance_id = start_step(plan, platform, aws, say, seams.clock)?;
 
     // Step 3: remove the staging folder, then copy the host's files there whole. A failed removal
     // fails before the copy, since a folder left behind would take the copy one level down (D36).
@@ -408,6 +375,28 @@ fn run(
     let push_host = plan.push_host();
     (seams.push)(ctx, say, &instance_id, alias, &push_host);
     Ok(outcome)
+}
+
+/// Step 2 of one host's part: start the host and wait for it, ending with `Ready: <id>`, and return
+/// its instance ID. The step is given the host's operator alias, `plan.alias`, which its
+/// deadline's hint names (operator.md, From the command line; D144 C1). It is its own function so
+/// that its deadline can be checked off Windows, where [`run`] cannot reach it.
+pub(crate) fn start_step(
+    plan: &Plan,
+    platform: &dyn HostPlatform,
+    aws: &dyn Aws,
+    say: &dyn Say,
+    clock: &dyn Clock,
+) -> Result<String, Failure> {
+    start_and_wait_on(
+        aws,
+        say,
+        clock,
+        &plan.cache,
+        &plan.host.stack,
+        &plan.alias,
+        platform,
+    )
 }
 
 /// The message of a staged install that did not exit 0.

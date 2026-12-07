@@ -122,14 +122,21 @@ fn cache(sim: &Sim) -> FakeCache {
     )
 }
 
-/// `start_and_wait_on` for `platform`, on the box's stack.
+/// `start_and_wait_on` for `platform`, on the box's stack, with its `linux/arm64` operator alias.
 fn run_on(sim: &Sim, platform: &dyn HostPlatform) -> Result<String, Failure> {
+    run_named(sim, ALIAS, platform)
+}
+
+/// `start_and_wait_on` for `platform`, on the box's stack, given the operator alias `alias`, which
+/// the deadline's message names (D144 C1).
+fn run_named(sim: &Sim, alias: &str, platform: &dyn HostPlatform) -> Result<String, Failure> {
     agentspace_box::start_and_wait_on(
         &sim.aws,
         &sim.say,
         &*sim.clock,
         &cache(sim),
         "agentspace-host-swimcoach",
+        alias,
         platform,
     )
 }
@@ -146,6 +153,7 @@ fn both_linux_platforms_make_the_calls_and_say_the_lines_start_and_wait_does() {
         &*reference.clock,
         &cache(&reference),
         "agentspace-host-swimcoach",
+        ALIAS,
     )
     .unwrap();
     assert_eq!(id, ID);
@@ -252,34 +260,42 @@ fn a_powershell_platform_says_its_own_phase_while_the_patch_is_pending() {
     );
 }
 
+/// The deadline names the platform's log command after the host's operator alias the step was
+/// given, `agentspace-host.<project>` on `linux/arm64` and `agentspace-host.<project>.<os>-<arch>`
+/// off it (D144 C1), and never the bare `agentspace`.
 #[test]
 fn the_deadline_names_the_platforms_log_command_and_a_linux_platform_names_journalctl() {
-    for (name, platform, log) in [
+    for (name, platform, alias, log) in [
         (
             "test",
             &PowerShell { fails: false } as &dyn HostPlatform,
+            "agentspace-host.swimcoach.windows-amd64",
             LOG,
         ),
         (
             "linux/arm64",
             &LINUX_ARM64 as &dyn HostPlatform,
+            ALIAS,
             "journalctl -u agentspace-patch",
         ),
         (
             "linux/amd64",
             &LINUX_AMD64 as &dyn HostPlatform,
+            "agentspace-host.swimcoach.linux-amd64",
             "journalctl -u agentspace-patch",
         ),
     ] {
         let sim = Sim::new(Mode::Person);
         sim.script(DESCRIBE, vec![state("pending")]);
         online_with(&sim, &["pending"]);
-        let failure = run_on(&sim, platform).unwrap_err();
+        let failure = run_named(&sim, alias, platform).unwrap_err();
         assert_eq!(
             failure.message,
-            format!(
-                "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace {log}"
-            ),
+            format!("agentspace: {ID} was not ready within 15 minutes; check: ssh {alias} {log}"),
+            "{name}"
+        );
+        assert!(
+            !failure.message.contains(&format!("ssh {} ", "agentspace")),
             "{name}"
         );
         assert!(sim.count(POLL) > 0 && sim.count(INFO) > 0, "{name}");
