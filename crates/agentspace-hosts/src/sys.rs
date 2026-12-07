@@ -1,8 +1,10 @@
 //! Opening the lock files and reading, the way docs/state.md says (The host registry lock, The
 //! provisioning run's lock, Replacing a file). Everything here is safe std: on Windows the share
 //! mode is `OpenOptionsExt::share_mode`, and elsewhere an advisory lock, which is not the contract's
-//! (docs/state.md, D8). std opens every handle non-inheritable, so no program a process starts
-//! holds a lock.
+//! (docs/state.md, D8). std opens every handle non-inheritable: on Windows a program a process
+//! starts never holds a lock, and on Unix (close-on-exec) it holds none once it has exec'd, though
+//! between its fork and its exec a child holds a duplicate of each open descriptor (see `open_lock`
+//! in the non-Windows module).
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -63,6 +65,15 @@ mod imp {
 
     /// Opens a lock file for reading and writing and takes an advisory lock on it, let go when the
     /// file is closed.
+    ///
+    /// A flock belongs to the open file description, so a child that any thread forks while the
+    /// lock is held keeps it held, through its duplicate of the descriptor, until the child's exec.
+    /// A caller that drops the lock and takes it again in that window reads `Held`. #0402 found it:
+    /// at 6a08f21, where every agentspace-sync test World started a `cp` child, #0394's loaded
+    /// loop failed 5 of 20 iterations, and its base loop failed 0 of 20. At bae1a6d, #0414's runs
+    /// 576 and 578 passed 20 of 20 each, beside loads with CPU busy medians of 83% and 100%. The
+    /// remaining exposure is left as it is (D147 E6). The lease lock in agentspace-state has the
+    /// same one.
     pub fn open_lock(path: &Path, create: bool) -> Result<File, OpenFailure> {
         let file = OpenOptions::new()
             .read(true)
