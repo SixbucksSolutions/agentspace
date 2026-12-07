@@ -7367,6 +7367,12 @@ load-bearing.
   - **T01, started by the keeper (D126):** `Agentspace Inception v1.4 T01 dev lead (laptop)` takes
     S01; `... T01 dev lead 2 (laptop)` takes S02 then S03, both the lease-cli lane's; `... T01 dev
     lead 3 (laptop)` takes S04. Readers `agentspace-v1.4-t01`, `-t01b`, `-t01c`.
+    **Changed during the turn** (the architect, 10:20pm Eastern, 2026-12-06): S03 goes to `...
+    T01 dev lead (laptop)` once S01's head is with the architect. C10's ruling put S03's fix in the
+    keeper's conformance files, which neither S01 nor S02 touches. S02's runs measured about 3.5
+    minutes each, so S03 would otherwise wait for S02's subagents until near the turn's cap, under
+    the rule that a dev lead does not enter another story's worktree while one story's subagents
+    run. S03's finding and its ruling travel with it: the finding note, and C10's ruling.
   - **T02, started by the architect:** `Agentspace Inception v1.4 T02 dev lead (EC2)` takes S01;
     `... T02 dev lead 2 (EC2)` takes S02 then S03; `... T02 dev lead 3 (EC2)` takes S04 then S05.
     Readers `agentspace-v1.4-t02`, `-t02b`, `-t02c`.
