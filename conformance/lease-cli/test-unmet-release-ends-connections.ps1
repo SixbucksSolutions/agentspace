@@ -65,12 +65,13 @@
 #   stand-in's child, so the stand-in starts it (the `run` line). The stand-in is given the harness's
 #   environment for the throwaway home (Get-ConformanceChildEnvironment, with the provision tripwire added),
 #   and Stop-CeAll ends the stand-in's child through its `rel` record, as it ends every process a stand-in
-#   recorded. R7's waits are three, each bounded and each failing with a reason of its own (E1.4-T01-S02,
-#   #0390, carrying #0379; D144 C9): the check waits at most $script:CeReadyMs for the spared client and the
-#   second child beside the release to record themselves, and only then writes the file the stand-in's `gate`
-#   line names, so the release MUST NOT start before the second child has recorded itself; it waits at most
-#   60 seconds from that moment for `rel.exit` to hold a whole exit code; and it reads the stand-ins' records
-#   once, after that. A stand-in with no record is told apart from one that was recorded and has ended.
+#   recorded. R7 makes two bounded waits and then one read, and each wait fails with a reason of its own
+#   (E1.4-T01-S02, #0390, carrying #0379; D144 C9): the check waits at most $script:CeReadyMs for the spared
+#   client and the second child beside the release to record themselves, and only then writes the file the
+#   stand-in's `gate` line names, so the release MUST NOT start before the second child has recorded itself;
+#   it waits at most 60 seconds from that moment for `rel.exit` to hold a whole exit code; and it reads the
+#   stand-ins' records once, after that. A stand-in with no record is told apart from one that was recorded
+#   and has ended.
 # - Every write and delete the check makes calls Assert-ConformancePath at the call. The stand-ins' own
 #   writes (`pids.txt`, the R2 and R7 files) are the stand-ins' (docs/conformance.md, "The program under
 #   test is untrusted").
@@ -397,12 +398,12 @@ function Get-CeStandDir($Lab, [string]$Case, [string]$Name) { Join-Path $Lab.Roo
 # One stand-in: a folder of its own holding a copy of the program under the image file name Image, and the
 # stub.cfg that says what it does. Kids are @{ Label; Stand; Args } (a child, which is another New-CeStand
 # result), Respawns are @{ Watch; Label; Stand; Args }, Extra is raw stub.cfg lines (watch and run), and
-# Expect is how many more records than itself and its kids the stand-in makes (one for a run line).
+# A stand-in records itself and each kid, and Wait-CeStarted waits for that many records.
 function New-CeStand {
   param(
     [Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Base, [Parameter(Mandatory)][string]$Case,
     [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Image,
-    [object[]]$Kids = @(), [object[]]$Respawns = @(), [string[]]$Extra = @(), [int]$Expect = 0
+    [object[]]$Kids = @(), [object[]]$Respawns = @(), [string[]]$Extra = @()
   )
   $dir = Get-CeStandDir $Lab $Case $Name
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $Lab -Path $dir) | Out-Null
@@ -413,7 +414,7 @@ function New-CeStand {
   $lines += @($Extra)
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $Lab -Path (Join-Path $dir 'stub.cfg')), ((@($lines) -join "`n") + "`n"), $utf8)
   $s = [pscustomobject]@{
-    Name = $Name; Dir = $dir; Exe = $exe; Image = $Image; Kids = @($Kids | ForEach-Object { $_.Stand }); Expect = $Expect
+    Name = $Name; Dir = $dir; Exe = $exe; Image = $Image; Kids = @($Kids | ForEach-Object { $_.Stand })
     Launched = [System.Collections.Generic.List[object]]::new()
   }
   $script:CeStands.Add($s)
@@ -548,7 +549,7 @@ function Wait-CeStarted {
   while ($true) {
     $ready = $true
     foreach ($s in $all) {
-      $want = 1 + $s.Kids.Count + $s.Expect
+      $want = 1 + $s.Kids.Count
       $recs = @(Read-CePids $s)
       if ($recs.Count -lt $want) { $ready = $false; break }
       if (-not (Test-CeStandAlive $s)) { $ready = $false; break }
@@ -615,20 +616,31 @@ function Get-CeLineProblems {
   param([Parameter(Mandatory)][string]$Line, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$TextPattern, [Parameter(Mandatory)][DateTime]$From, [Parameter(Mandatory)][DateTime]$To)
   $p = [System.Collections.Generic.List[string]]::new()
   $m = [regex]::Match($Line, '\A(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z) lease=' + [regex]::Escape($Id) + ' (.*)\n\z')
-  if (-not $m.Success) { $p.Add('The line is not a UTC time, one space, lease=<id>, one space, a text and one line feed'); return , $p }
+  if (-not $m.Success) { $p.Add("The line is not a UTC time, one space, lease=<id>, one space, a text and one line feed: read '$(Get-CeSeenText $Line $Id)'"); return , $p }
   if ($Line.Contains("`r")) { $p.Add('The line holds a carriage return') }
   $t = ConvertFrom-CcTime $m.Groups[1].Value
-  if ($t -lt $From.AddSeconds(-1) -or $t -gt $To.AddSeconds(1)) { $p.Add('The time is not within the release''s run') }
-  # The reason carries the text as read, at most 160 characters, masked. The line holds a time, the lease's ID
-  # and the release's text, which has counts and a Windows error number and no path or user name
-  # (agentspace-connections line.rs, release_text); it is masked all the same, since a product that broke
-  # its form could write anything.
+  # The window's bounds are told in the line's own form, to the second: the upper bound is cut down to a whole
+  # second, so a time that reads as equal to it is inside.
+  if ($t -lt $From.AddSeconds(-1) -or $t -gt $To.AddSeconds(1)) { $p.Add("The time is not within the release's run: read $($m.Groups[1].Value), the run's window is $(ConvertTo-CcTime $From.AddSeconds(-1)) to $(ConvertTo-CcTime $To.AddSeconds(1))") }
+  # The reason carries the text as read. The line holds a time, the lease's ID and the release's text, which has
+  # counts and a Windows error number and no path or user name (agentspace-connections line.rs, release_text);
+  # it is masked all the same, since a product that broke its form could write anything.
   if ($m.Groups[2].Value -cnotmatch $TextPattern) {
-    $seen = $m.Groups[2].Value
-    if ($seen.Length -gt 160) { $seen = $seen.Substring(0, 160) + '...' }
-    $p.Add("The text is not the form driver.md gives: read '$(ConvertTo-ConformanceMasked $seen)'")
+    $p.Add("The text is not the form driver.md gives: read '$(Get-CeSeenText $m.Groups[2].Value $Id)'")
   }
   return , $p
+}
+
+# A text a failure's reason quotes, as read: the lease's ID, when one is given, becomes <id> first (the shared
+# mask covers no UUID), the text is then masked, its line feeds and carriage returns are shown as \n and \r, and
+# last it is cut to 160 characters with ... after it. It MUST be masked before it is cut (mask-common.ps1), so
+# that a cut never leaves part of a name unmasked.
+function Get-CeSeenText([string]$Text, [string]$Id = '') {
+  $s = $Text
+  if ($Id) { $s = $s.Replace($Id, '<id>') }
+  $s = (ConvertTo-ConformanceMasked $s).Replace("`n", '\n').Replace("`r", '\r')
+  if ($s.Length -gt 160) { $s = $s.Substring(0, 160) + '...' }
+  return $s
 }
 
 # The problems with release.log after one release that was meant to log: the file is UTF-8 with no byte
@@ -1000,7 +1012,7 @@ try {
         $readyS = [int]($script:CeReadyMs / 1000)
         if (-not (Wait-CeStarted -Tops @($parent))) {
           Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'Setup, the spared ssh.exe <a> and the second child beside the release recorded themselves before the release') -Status FAIL `
-            -Reason "Waited $readyS seconds for ssh.exe <a> to record itself and the second child (2 records) and for the second child to record itself (1 record), both running, and the release was not started: ssh.exe <a> $(Get-CeStandStateText $parent) with $(@(Read-CePids $parent).Count) records, the second child $(Get-CeStandStateText $beside) with $(@(Read-CePids $beside).Count)"
+            -Reason "Waited $readyS seconds for ssh.exe <a> to record itself and the second child (2 records) and for the second child to record itself (1 record), both running, and the release was not started: ssh.exe <a> $(Get-CeStandStateText $parent) with $(@(Read-CePids $parent).Count) records, the second child $(Get-CeStandStateText $beside) with $(@(Read-CePids $beside).Count) records"
           return
         }
         # Read here, after the wait and just before the release is let go, so the log's window is the release's alone.
@@ -1011,20 +1023,24 @@ try {
         # File.WriteAllText creates the file before it writes it, so a file that exists may still be empty.
         $until = [DateTime]::UtcNow.AddSeconds(60)
         $exitFile = Join-Path $dir 'rel.exit'
-        $exitText = $null; $exitSeen = $false; $exitBytes = 0
+        $exitText = $null; $exitSeen = $false; $exitBytes = 0; $exitThere = $false
         while ($true) {
           $eb0 = Read-CeStandFile $exitFile
           if ($null -ne $eb0) {
             $exitSeen = $true; $exitBytes = $eb0.Length
             $t0 = $utf8.GetString($eb0)
             if ($t0 -cmatch '\A-?\d+\z') { $exitText = $t0; break }
+          } else {
+            # Read-CeStandFile gives $null both for a file that is not there and for one it could not open (R2 and
+            # this case use it as it is), so the file is asked about on its own.
+            $exitThere = Test-Path -LiteralPath $exitFile -PathType Leaf
           }
           if ([DateTime]::UtcNow -ge $until) { break }
           Start-Sleep -Milliseconds 100
         }
         $to = [DateTime]::UtcNow
         if ($null -eq $exitText) {
-          $seenWhy = if ($exitSeen) { "rel.exit existed but did not hold a whole exit code ($exitBytes bytes)" } else { 'rel.exit did not exist' }
+          $seenWhy = if ($exitSeen) { "rel.exit existed but did not hold a whole exit code ($exitBytes bytes)" } elseif ($exitThere) { 'rel.exit existed but could not be read' } else { 'rel.exit did not exist' }
           Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'The release, started as the child of ssh.exe <a>, finished') -Status FAIL -Reason "It had not finished within 60 seconds of being let start: $seenWhy"
           return
         }

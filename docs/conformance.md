@@ -842,7 +842,7 @@ guarantees by hand:**
   starts reaches nothing outside the home.
 - **The check's waits are bounded, and each fails with a reason of its own** (E1.4-T01-S02, #0390;
   D144 C9): the release MUST NOT start until the check has seen the stand-in and the second child
-  beside the release running and recorded, which it waits for for at most 30 seconds before it lets
+  beside the release running and recorded, for which it waits at most 30 seconds before it lets
   the stand-in's `gate` line go; it then waits at most 60 seconds for the release's exit code to be
   whole in `rel.exit`. The stand-in's child is ended by its recorded PID, checked first against
   the creation time recorded, as every process a stand-in recorded is.
