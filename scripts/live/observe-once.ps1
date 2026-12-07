@@ -20,8 +20,12 @@
 #                 missing, `exit=unreadable` when it holds no `exit=<n>` line, and ` start=missing` or
 #                 ` start=unreadable` after the exit field for the .start, as in
 #                 `<utc> <local> FAIL exit=missing start=missing`. The wrapper had returned, so a
-#                 missing .exit never comes: it is NEVER read as exit=1 from the command, and NEVER
-#                 as a read still going. When the .start is missing or unreadable, the line's
+#                 missing .exit never comes: it is never read as exit=1 from the command, and never
+#                 as a read still going. A .exit is readable only with a line `exit=<n>`, and a
+#                 .start only with a `start_utc=<yyyy-MM-ddTHH:mm:ssZ>` line that is a time and a
+#                 `start_local=<h:mm:ssam|pm>` line. A file that cannot be read at all, one deleted
+#                 between the test for it and its read included, counts as missing, and the script
+#                 prints no text of PowerShell's error, which carries a path. When the .start is missing or unreadable, the line's
 #                 `<utc> <local>` are the observer's own clock, read when the line is written, which
 #                 the ` start=missing` or ` start=unreadable` field marks. Host lines are still parsed
 #                 from the raw .out and .err when they exist, but a FAIL read changes no edge, hour or
@@ -44,7 +48,7 @@
 # it with `; FAIL`, and with `; FAIL (.exit missing)`, `; FAIL (.start missing)` or both, comma
 # separated, when a wrapper file is missing, or `.exit unreadable`, `.start unreadable`.
 #
-# -Wrap <wrapper .ps1> is a seam for scripts\live\observe-proof.ps1 ONLY: it names a stand-in for
+# -Wrap <wrapper .ps1> is a seam for scripts\live\observe-proof.ps1 only: it names a stand-in for
 # scripts\live\wrap.ps1, which the proof uses to leave a read's .exit unwritten. A caller's loop
 # MUST NOT give it; the default is the real wrap.ps1.
 #
@@ -99,8 +103,21 @@ $code = $null
 $utc = ''
 $local = ''
 
-if (Test-Path -LiteralPath $exitPath -PathType Leaf) {
-  $exitLine = Get-Content -LiteralPath $exitPath | Where-Object { $_ -match '^exit=-?\d+$' } | Select-Object -First 1
+# The lines of a wrapper file, or $null when it is missing or cannot be read. A file deleted between
+# the test for it and its read is a missing one (#0406's kind of event, a concurrent deleter), and
+# the failed read's own error text, which carries a path, is never printed.
+function Read-ObserveLines([string]$Path) {
+  try {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $lines = @(Get-Content -LiteralPath $Path -ErrorAction Stop)
+    return , $lines
+  }
+  catch { return $null }
+}
+
+$exitLines = Read-ObserveLines $exitPath
+if ($null -ne $exitLines) {
+  $exitLine = $exitLines | Where-Object { $_ -match '^exit=-?\d+$' } | Select-Object -First 1
   if ($exitLine) {
     $code = [int]($exitLine -replace '^exit=', '')
     $exitField = "exit=$code"
@@ -114,11 +131,20 @@ else {
   $problems.Add('.exit missing')
 }
 
-if (Test-Path -LiteralPath $startPath -PathType Leaf) {
-  $startText = Get-Content -LiteralPath $startPath
-  $utc = (($startText | Where-Object { $_ -like 'start_utc=*' } | Select-Object -First 1) -replace '^start_utc=', '')
-  $local = (($startText | Where-Object { $_ -like 'start_local=*' } | Select-Object -First 1) -replace '^start_local=', '')
-  if (-not $utc -or -not $local) {
+$startLines = Read-ObserveLines $startPath
+if ($null -ne $startLines) {
+  # Readable only with a start_utc that is a time and a start_local of the wrapper's form: a value
+  # that is neither goes to the status line and to the interval arithmetic below, so it is refused here.
+  $utcLine = $startLines | Where-Object { $_ -match '^start_utc=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$' } | Select-Object -First 1
+  $localLine = $startLines | Where-Object { $_ -match '^start_local=\d{1,2}:\d\d:\d\d(am|pm)$' } | Select-Object -First 1
+  $parsed = [DateTime]::MinValue
+  $utcValue = if ($utcLine) { $utcLine -replace '^start_utc=', '' } else { '' }
+  $isTime = $utcValue -and [DateTime]::TryParseExact($utcValue, "yyyy-MM-dd\THH:mm:ss\Z", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)
+  if ($isTime -and $localLine) {
+    $utc = $utcValue
+    $local = $localLine -replace '^start_local=', ''
+  }
+  else {
     $startField = ' start=unreadable'
     $problems.Add('.start unreadable')
   }
@@ -131,7 +157,7 @@ if ($startField) {
   # The read has no start time of its own: its times are the observer's clock, read now.
   [TimeZoneInfo]::ClearCachedData()
   $clock = Get-Date
-  $utc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+  $utc = $clock.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
   $local = $clock.ToString('h:mm:ss', [Globalization.CultureInfo]::InvariantCulture) + $clock.ToString('tt', [Globalization.CultureInfo]::InvariantCulture).ToLowerInvariant()
 }
 
@@ -139,7 +165,7 @@ if ($startField) {
 # status -All to stderr (operator.md, status: "Prints to stderr"), so stdout alone holds no Host line.
 $hosts = [System.Collections.Generic.List[object]]::new()
 $current = $null
-$raw = @(foreach ($stream in '.out', '.err') { if (Test-Path -LiteralPath ($base + $stream)) { Get-Content -LiteralPath ($base + $stream) } })
+$raw = @(foreach ($stream in '.out', '.err') { $streamLines = Read-ObserveLines ($base + $stream); if ($null -ne $streamLines) { $streamLines } })
 foreach ($line in $raw) {
   if ($line -match '^Host {6}(\S+) \(') {
     $current = [ordered]@{ host = $Matches[1]; state = 'none'; type = '-' }
