@@ -25,7 +25,10 @@
 #   `exit=<code>`, `end_utc=<ISO 8601>` and `end_local=<h:mm:ssam>`, the form scripts\live\wrap.ps1
 #   writes. A waiter MUST wait on .exit, never on the command. A name that already has any of the
 #   four files is refused, and nothing runs. The name MUST be nnn-what: three digits, then letters,
-#   digits, dots, underscores or dashes.
+#   digits, dots, underscores or dashes. A name whose files are all gone is free again, and nothing
+#   here reads a missing .start or .exit as a run (D147 E4): a waiter's loop MUST be bounded, and
+#   at its bound MUST report the .exit as missing, and the .start too if it is gone, never a run
+#   still going.
 # - --hold-minutes holds the slots for that long, or until this process is stopped, and runs
 #   nothing: for a run made elsewhere that MUST be counted. HEAVY_GATE_HOLD_UNIT_SECONDS (60 by
 #   default) is the length of a "minute"; only the tests set it.
