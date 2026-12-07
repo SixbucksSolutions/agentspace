@@ -3,6 +3,8 @@
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing.
 
+use std::fmt::Display;
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -126,12 +128,13 @@ fn check_anchors() -> ExitCode {
     };
     let broken = anchors::check(&files);
     if broken.is_empty() {
-        println!("Anchors: 0 broken links in {} files.", files.len());
-        return ExitCode::SUCCESS;
+        let count = format!("Anchors: 0 broken links in {} files.", files.len());
+        return match write_report(&mut io::stdout().lock(), [count]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => report_lost(&error, ExitCode::SUCCESS),
+        };
     }
-    for link in &broken {
-        println!("{link}");
-    }
+    let written = write_report(&mut io::stdout().lock(), &broken);
     // The broken links go to stdout, one line each, and the count to stderr.
     let noun = if broken.len() == 1 { "link" } else { "links" };
     eprintln!(
@@ -139,5 +142,32 @@ fn check_anchors() -> ExitCode {
         broken.len(),
         files.len()
     );
-    ExitCode::from(1)
+    match written {
+        Ok(()) => ExitCode::from(1),
+        Err(error) => report_lost(&error, ExitCode::from(1)),
+    }
+}
+
+/// Writes each line of the report to `out` with `writeln!`, then flushes it, so a failure of
+/// either reaches the caller. The writing ends at the first error. `println!` is not used, since
+/// it panics on a closed stdout (D144 C6).
+fn write_report<W: Write>(
+    out: &mut W,
+    lines: impl IntoIterator<Item = impl Display>,
+) -> io::Result<()> {
+    for line in lines {
+        writeln!(out, "{line}")?;
+    }
+    out.flush()
+}
+
+/// The exit after a failed write or flush of the report. A closed stdout (`BrokenPipe`) ends the
+/// writing, and the exit stays the verdict, `verdict`. Any other error is a report lost with no
+/// verdict reached anyone, so the exit is 2 (D144 C6).
+fn report_lost(error: &io::Error, verdict: ExitCode) -> ExitCode {
+    if error.kind() == ErrorKind::BrokenPipe {
+        return verdict;
+    }
+    eprintln!("xtask: The report could not be written: {error}");
+    ExitCode::from(2)
 }

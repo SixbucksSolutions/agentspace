@@ -261,7 +261,9 @@ dist     Builds the workspace's programs and writes target\\dist\\ with exactly 
          six programs, the agentspace wrapper and the forwarder agentspace-ssh-proxy.cmd.
 anchors  Checks every fragment link of the repository's tracked .md files against its target's
          headings and explicit ids. Exits 0 with none broken, 1 with one <file>:<line>: <link>
-         line per broken link, and 2 when a file cannot be listed or read.
+         line per broken link, and 2 when the check could not run or report: a file cannot be
+         listed or read, or the report cannot be written. A closed stdout ends the report and
+         leaves the exit the verdict, 0 or 1.
 
   --release   Builds with the release profile (dist only).
   -h, --help  Prints this text.
