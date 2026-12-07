@@ -1820,23 +1820,68 @@ fn a_failed_down_is_left_to_the_guard() {
     );
 }
 
-/// After a whole act the keeper forgets its warning: a lease still live at the next check gets a
-/// warning of its own before any release.
+/// After a whole act the keeper forgets its warning (D144 C7, #0388): a lease made after the act,
+/// and live at the next check, gets a warning of its own before any release. The test opts in to
+/// `World::releases_mark`, since the real lease CLI leaves each lease the act released as
+/// `released` in the state file, where the fake alone leaves it as it was. A fake that released
+/// nothing kept the act's two leases live, and the third check then warned about them, which the
+/// real CLI never lets happen (as D141 A11 found for the failed down). Once the act's leases are
+/// gone, "forgotten" means this: the lease made later is warned about, for a full warning lead
+/// after the check that finds it, and is not released on the old warning's `acts=` time.
 #[test]
 fn after_an_act_the_warning_is_forgotten() {
     let p = idle_place();
     let w = World::new();
+    w.releases_mark(&p);
     let mut state = IdleState::default();
     check(&p, &w, &mut state);
     w.clock.advance(900_000);
     check(&p, &w, &mut state);
+    // The act's two releases marked the ready and the pending lease released, as the real CLI
+    // does; the third lease was released before the test began.
+    let file = p.state.join("leases.json");
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let marked: Vec<(String, String)> = doc["leases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["id"].as_str().unwrap().to_string(),
+                l["state"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        marked,
+        vec![
+            (LEASE_READY.to_string(), "released".to_string()),
+            (LEASE_PENDING.to_string(), "released".to_string()),
+            (LEASE_RELEASED.to_string(), "released".to_string())
+        ]
+    );
+    // A lease made after the act, still live at the next check.
+    doc["leases"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": LEASE_LATER, "project": "demo", "state": "ready", "platform": "linux/arm64",
+            "profile": "agent-linux", "size": "m", "ttl_seconds": 86400,
+            "created_at": "2026-12-01T12:17:00Z", "driver": "ec2",
+            "expires_at": "2026-12-02T12:00:00Z",
+            "ssh": {"host_alias": ALIAS_READY, "user": "ubuntu"}
+        }));
+    std::fs::write(&file, doc.to_string()).unwrap();
     w.clock.advance(300_000);
     check(&p, &w, &mut state);
     assert_eq!(
-        (p.lines()[2].clone(), w.script.of("release").len()),
+        (p.lines()[2..].to_vec(), w.script.of("release").len()),
         (
-            "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z resident=0"
-                .to_string(),
+            vec![
+                "idle warning last=2026-12-01T09:30:00Z acts=2026-12-01T12:35:00Z resident=0"
+                    .to_string()
+            ],
             2
         )
     );
