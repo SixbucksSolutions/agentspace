@@ -1638,73 +1638,145 @@ fn the_sign_in_message_ends_sync_all_at_once() {
     assert!(remote.lines().is_empty());
 }
 
+/// A host's plan carries its own operator alias, which every ssh and scp goes through and which
+/// the start-and-wait step's deadline names (D144 C1; the deadline's cases are below).
 #[test]
-fn a_hosts_deadline_hint_names_its_own_alias() {
+fn a_hosts_plan_carries_its_own_alias() {
     let w = World::new("sync-hint");
     let places = crate::files::Places::new(&w.ctx);
     let hosts = swimcoach_hosts();
     let mut host = hosts.hosts[0].clone();
-    let message = "agentspace: i-1234567890abcdef0 was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch";
-    let failure = || Failure {
-        message: message.to_string(),
-        caller: CallerFailure::NotReady,
-    };
     let plan = crate::syncing::Plan::for_record(&places, &host);
-    assert_eq!(
-        plan.hint(failure()).message,
-        message.replace(
-            "ssh agentspace journalctl",
-            "ssh agentspace-host.swimcoach journalctl"
-        )
-    );
+    assert_eq!(plan.alias, "agentspace-host.swimcoach");
     host.project = "demo".into();
     host.stack = agentspace_hosts::stack_name("demo");
     let plan = crate::syncing::Plan::for_record(&places, &host);
     assert_eq!(plan.alias, "agentspace-host.demo");
-    assert_eq!(
-        plan.hint(failure()).message,
-        message.replace(
-            "ssh agentspace journalctl",
-            "ssh agentspace-host.demo journalctl"
-        )
-    );
 }
 
-/// A host of another platform is reached over its own alias, by its host name, and its deadline
-/// hint names that alias with its platform's log command (operator.md, From the command line; The
-/// platform seam, the patch messages row).
+/// The bare alias as an ssh host, built in pieces so that no source line holds it whole (D144 C1;
+/// the bare-alias check of the scripts folder, check 2).
+fn bare_ssh_host() -> String {
+    format!("ssh {} ", "agentspace")
+}
+
+/// `ec2 describe-instances`' answer for an instance that is `pending`, which the start-and-wait
+/// step waits on without starting it.
+fn pending_instance() -> Result<Value, AwsError> {
+    Ok(json!({"Reservations": [{"Instances": [{"State": {"Name": "pending"}}]}]}))
+}
+
+/// The start-and-wait deadline's message for the instance [`ID`], naming `alias` and `log`.
+fn start_deadline(alias: &str, log: &str) -> String {
+    format!("agentspace: {ID} was not ready within 15 minutes; check: ssh {alias} {log}")
+}
+
+/// `bootstrap`'s step 1 running out its wait: the deadline names the host's own operator alias with
+/// its platform's log command, on `linux/arm64` and off it, and never the bare `agentspace`
+/// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1). Nothing is run
+/// on the host.
 #[test]
-fn a_hosts_plan_and_hint_are_its_platforms() {
-    let w = World::new("sync-hint-platform");
-    let places = crate::files::Places::new(&w.ctx);
-    for (platform, alias, log) in [
+fn bootstraps_deadline_names_the_hosts_own_alias_on_every_platform() {
+    for (name, platform, alias, log) in [
         (
+            "arm64",
+            "linux/arm64",
+            "agentspace-host.demo",
+            "journalctl -u agentspace-patch",
+        ),
+        (
+            "amd64",
             "linux/amd64",
             "agentspace-host.demo.linux-amd64",
             "journalctl -u agentspace-patch",
         ),
         (
+            "windows",
             "windows/amd64",
             "agentspace-host.demo.windows-amd64",
             "cat C:/ProgramData/agentspace/patch.log",
         ),
+    ] {
+        let w = World::new(&format!("bootstrap-deadline-{name}"));
+        let key = agentspace_hosts::HostKey::new("demo", platform);
+        let home = std::path::absolute(w.home()).unwrap();
+        let mut hosts = swimcoach_hosts();
+        hosts.hosts.push(agentspace_hosts::Host::new(
+            &key,
+            agentspace_hosts::HostState::Ready,
+        ));
+        let held = agentspace_hosts::lock(&home).unwrap();
+        agentspace_hosts::write(&home, &hosts, &held).unwrap();
+        drop(held);
+        let aws = FakeAws::default();
+        *aws.describe.borrow_mut() = pending_instance();
+        *aws.answer.borrow_mut() = "pending";
+        let remote = FakeRemote::default();
+        let failure = w
+            .run(|seams| {
+                crate::bootstrap_keyed_using(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    &key,
+                    &FakeSay::default(),
+                    &aws,
+                    &remote,
+                    seams,
+                )
+            })
+            .unwrap_err();
+        assert_eq!(failure.message, start_deadline(alias, log), "{platform}");
+        assert_eq!(failure.caller, CallerFailure::NotReady, "{platform}");
+        assert!(!failure.message.contains(&bare_ssh_host()), "{platform}");
+        assert_eq!(
+            w.clock.now.get(),
+            Duration::from_secs(15 * 60),
+            "{platform}"
+        );
+        assert!(remote.lines().is_empty(), "{platform}");
+    }
+}
+
+/// `sync`'s step 2 running out its wait: the deadline names swimcoach's own operator alias, and
+/// never the bare `agentspace` (D144 C1). Rows 1 to 9 are not run.
+#[cfg(windows)]
+#[test]
+fn syncs_deadline_names_the_hosts_own_alias() {
+    let w = World::new("sync-start-deadline").with_claude_md();
+    let (say, aws, remote) = (
+        FakeSay::default(),
+        FakeAws::default(),
+        FakeRemote::default(),
+    );
+    *aws.describe.borrow_mut() = pending_instance();
+    *aws.answer.borrow_mut() = "pending";
+    let failure = w.sync(&say, &aws, &remote).unwrap_err();
+    assert_eq!(
+        failure.message,
+        start_deadline(ALIAS, "journalctl -u agentspace-patch")
+    );
+    assert!(!failure.message.contains(&bare_ssh_host()));
+    assert_eq!(w.clock.now.get(), Duration::from_secs(15 * 60));
+    assert!(remote.lines().is_empty());
+    assert!(w.pushed.borrow().is_empty());
+}
+
+/// A host of another platform is reached over its own alias, by its host name (operator.md, From
+/// the command line; The platform seam). Its deadline's hint is
+/// `bootstraps_deadline_names_the_hosts_own_alias_on_every_platform`'s.
+#[test]
+fn a_hosts_plan_is_its_platforms() {
+    let w = World::new("sync-hint-platform");
+    let places = crate::files::Places::new(&w.ctx);
+    for (platform, alias) in [
+        ("linux/amd64", "agentspace-host.demo.linux-amd64"),
+        ("windows/amd64", "agentspace-host.demo.windows-amd64"),
     ] {
         let key = agentspace_hosts::HostKey::new("demo", platform);
         let host = agentspace_hosts::Host::new(&key, agentspace_hosts::HostState::Ready);
         let plan = crate::syncing::Plan::for_record(&places, &host);
         assert_eq!(plan.alias, alias);
         assert_eq!(plan.platform().unwrap().platform(), platform);
-        let message = format!(
-            "agentspace: i-1234567890abcdef0 was not ready within 15 minutes; check: ssh agentspace {log}"
-        );
-        let failure = Failure {
-            message: message.clone(),
-            caller: CallerFailure::NotReady,
-        };
-        assert_eq!(
-            plan.hint(failure).message,
-            message.replace("ssh agentspace ", &format!("ssh {alias} "))
-        );
     }
     // swimcoach's linux/amd64 host is a host of its own.
     let key = agentspace_hosts::HostKey::new("swimcoach", "linux/amd64");
@@ -2331,24 +2403,23 @@ mod host_deploy_and_provision {
         );
     }
 
-    /// Step 5 on a host: the start-and-wait's `journalctl` hint names the host's own alias, never
-    /// the placeholder `agentspace` (operator.md, From the command line). The fake AWS has no
-    /// SSM to wait on, so the deadline's words, as `agentspace-box` writes them, arrive here as the
-    /// step's failure text.
+    /// Step 5 on a host running out its wait: the start-and-wait's deadline names the host's own
+    /// operator alias, which the step is given, and never the bare `agentspace` (operator.md, From
+    /// the command line; D144 C1). The run logs it as step 5's failure.
     #[test]
     fn a_hosts_failed_start_names_the_hosts_own_alias_in_its_hint() {
         let w = World::new("prov-hint");
         w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
         let aws = ScriptedAws::new(vec![status("CREATE_COMPLETE"), outputs()]);
-        let mut describe = Err(AwsError::Failed(format!(
-            "{ID} was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch"
-        )));
-        std::mem::swap(&mut *aws.inner.describe.borrow_mut(), &mut describe);
+        *aws.inner.describe.borrow_mut() = pending_instance();
+        *aws.inner.answer.borrow_mut() = "pending";
         let f = provision(&w, &aws, &FakeSay::default()).unwrap_err();
         let want = format!(
             "{ID} was not ready within 15 minutes; check: ssh agentspace-host.example journalctl -u agentspace-patch"
         );
         assert_eq!(f.message, format!("agentspace: {want}"));
+        assert!(!f.message.contains(&bare_ssh_host()));
+        assert_eq!(w.clock.now.get(), Duration::from_secs(15 * 60));
         assert_eq!(
             log_lines(&w).last().unwrap(),
             &format!("start failed reason={want}")

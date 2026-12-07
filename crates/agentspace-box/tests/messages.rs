@@ -44,7 +44,7 @@ fn the_backend_scan_finds_what_it_is_meant_to_find() {
         "Volume vol-0123456789abcdef0".to_string(),
         "State: shutting-down".to_string(),
         "State: terminated".to_string(),
-        "ssh agentspace journalctl -u agentspace-patch".to_string(),
+        format!("ssh {ALIAS} journalctl -u agentspace-patch"),
         "The instance is pending.".to_string(),
     ];
     for leak in leaks {
@@ -381,7 +381,7 @@ fn failures() -> Vec<FailureCase> {
                 sim.script(INFO, vec![no_information()]);
             },
             person: format!(
-                "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+                "agentspace: {ID} was not ready within 15 minutes; check: ssh {ALIAS} journalctl -u agentspace-patch"
             ),
             caller: CallerFailure::NotReady,
             caller_line: NOT_READY.to_string(),
@@ -393,7 +393,7 @@ fn failures() -> Vec<FailureCase> {
                 online_with(sim, &["pending"]);
             },
             person: format!(
-                "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+                "agentspace: {ID} was not ready within 15 minutes; check: ssh {ALIAS} journalctl -u agentspace-patch"
             ),
             caller: CallerFailure::NotReady,
             caller_line: NOT_READY.to_string(),

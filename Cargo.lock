@@ -297,6 +297,7 @@ dependencies = [
  "agentspace-push",
  "agentspace-run",
  "agentspace-state",
+ "serde_json",
  "sha2",
  "windows-sys",
 ]

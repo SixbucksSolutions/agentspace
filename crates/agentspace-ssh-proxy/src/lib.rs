@@ -67,10 +67,10 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use agentspace_box::{SystemClock, start_and_wait_on};
+use agentspace_box::{Clock, SystemClock, start_and_wait_on};
 use agentspace_hosts::{Host, host_for_keyed};
 use agentspace_operator::{Parsed, Printer, context_from, diagnostic_from, parse};
-use agentspace_operator_api::{CallerFailure, Context, Failure, HostPlatform, Mode, Say};
+use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Mode, Say};
 use agentspace_push::{Lookup, SshStderr, StderrSink, push_to_host_using};
 use agentspace_run::Runner;
 
@@ -246,6 +246,39 @@ fn up(
 ) -> Result<String, Failure> {
     let lookup_env = Arc::clone(env);
     let runner = Runner::with_lookup(ctx.clone(), move |name| lookup_env.get(name));
+    up_on(
+        ctx,
+        say,
+        &runner,
+        &SystemClock::new(),
+        alias,
+        host,
+        platform,
+        env,
+        push_stderr,
+    )
+}
+
+/// [`up`] over `aws` and `clock`, which the program gives as its AWS CLI runner and the real
+/// clock, and a test as its own.
+///
+/// `alias` is the one the connection was made through, which the token push connects with. **The
+/// start-and-wait step is given the host's own operator alias instead**, `agentspace-host.<project>`,
+/// or `agentspace-host.<project>.<os>-<arch>` off `linux/arm64`, which its deadline's hint names
+/// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1): a lease alias
+/// MUST NOT reach it, and under `AGENTSPACE_DIAGNOSTIC` [`report`] prints that hint as it stands.
+#[allow(clippy::too_many_arguments)]
+fn up_on(
+    ctx: &Context,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    clock: &dyn Clock,
+    alias: &str,
+    host: &Host,
+    platform: &dyn HostPlatform,
+    env: &Arc<Env>,
+    push_stderr: &SshStderr,
+) -> Result<String, Failure> {
     let cache = HostCache::new(&ctx.home, host);
     // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
     // waiting, before a stopped host is started, so a connection made while a provisioning run or
@@ -253,7 +286,7 @@ fn up(
     // makes the try, as `operator up` does; the shared step below never does, since a
     // provisioning run's own start runs there under its lock.
     agentspace_operator::refuse_while_a_run_holds_the_lock(
-        &runner,
+        aws,
         &ctx.home,
         &host.key(),
         &cache,
@@ -261,13 +294,15 @@ fn up(
     )?;
     // The start-and-wait step on the host's own platform: its patch check, sent through its own
     // Session Manager document, and its phase message and deadline (operator.md, The platform
-    // seam). A platform whose patch check fails ends the step before any call.
+    // seam). A platform whose patch check fails ends the step before any call. Its deadline names
+    // the host's own operator alias, never the connection's (D144 C1).
     let id = start_and_wait_on(
-        &runner,
+        aws,
         say,
-        &SystemClock::new(),
+        clock,
         &cache,
         &host.stack,
+        &host.key().operator_alias(),
         platform,
     )?;
     if !ctx.nested {
@@ -1186,6 +1221,149 @@ mod tests {
                 last_attempt_at: None,
                 last_success_at: None,
             }],
+        }
+    }
+
+    // `up`'s deadline under `AGENTSPACE_DIAGNOSTIC` (D144 C1): the detail line names the host's own
+    // operator alias, never the lease alias the connection was made through, nor the bare one.
+
+    use agentspace_hosts::{HostKey, HostState};
+    use agentspace_operator_api::{AwsError, Call};
+    use std::cell::Cell;
+    use std::time::{Duration, SystemTime};
+
+    const DEADLINE_ID: &str = "i-0123456789abcdef0";
+    /// A lease alias of the lease form, which the connection was made through.
+    const LEASE_ALIAS: &str = "agentspace-orchard-aaaaaaaa";
+
+    /// An instance that is `pending` and whose Session Manager agent never comes online, so the
+    /// wait runs to its deadline. Any other call is refused.
+    struct NeverReady;
+
+    impl Aws for NeverReady {
+        fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError> {
+            match (call.service, call.operation) {
+                ("ec2", "describe-instances") => Ok(serde_json::json!({
+                    "Reservations": [{"Instances": [{"State": {"Name": "pending"}}]}]
+                })),
+                ("ssm", "describe-instance-information") => {
+                    Ok(serde_json::json!({"InstanceInformationList": []}))
+                }
+                _ => Err(AwsError::Failed("refused by the test".to_string())),
+            }
+        }
+    }
+
+    /// A clock that never waits: a sleep moves it on at once.
+    #[derive(Default)]
+    struct NoWait(Cell<Duration>);
+
+    impl Clock for NoWait {
+        fn now(&self) -> Duration {
+            self.0.get()
+        }
+        fn utc_now(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + self.0.get()
+        }
+        fn sleep(&self, duration: Duration) {
+            self.0.set(self.0.get() + duration);
+        }
+    }
+
+    /// What the caller sees when `up` on the `orchard` host of `platform`, reached through
+    /// [`LEASE_ALIAS`], runs out its wait: every line printed, with `diagnostic` as
+    /// `AGENTSPACE_DIAGNOSTIC`. Nested, so no push is tried, in a throwaway home with no registry.
+    fn deadline_lines(name: &str, platform: &str, diagnostic: bool) -> Vec<String> {
+        let home = std::env::temp_dir().join(format!(
+            "agentspace-ssh-proxy-deadline-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let ctx = Context {
+            home: home.clone(),
+            local_app_data: None,
+            system_root: home.join("no-system-root"),
+            nested: true,
+        };
+        let mut host = Host::new(&HostKey::new("orchard", platform), HostState::Ready);
+        host.instance_id = Some(DEADLINE_ID.to_string());
+        let seam = platform_of(&host).unwrap();
+        let cap = Capture::default();
+        let say = Printer::new(Mode::Caller, false, diagnostic, Box::new(cap.clone()));
+        let failure = up_on(
+            &ctx,
+            &say,
+            &NeverReady,
+            &NoWait::default(),
+            LEASE_ALIAS,
+            &host,
+            seam,
+            &Arc::new(Env::default()),
+            &SshStderr::Inherit,
+        )
+        .unwrap_err();
+        report(&say, &failure);
+        let _ = std::fs::remove_dir_all(&home);
+        cap.text().lines().map(str::to_string).collect()
+    }
+
+    /// Under `AGENTSPACE_DIAGNOSTIC`, the deadline's detail line names the host's own operator
+    /// alias with its platform's log command, on `linux/arm64` and off it, and never the lease
+    /// alias or the bare `agentspace`; without it, no detail line is printed.
+    #[test]
+    fn the_deadlines_detail_line_names_the_hosts_operator_alias_never_the_lease_alias() {
+        let bare = format!("ssh {} ", "agentspace");
+        for (name, platform, alias, log) in [
+            (
+                "arm64",
+                "linux/arm64",
+                "agentspace-host.orchard",
+                "journalctl -u agentspace-patch",
+            ),
+            (
+                "amd64",
+                "linux/amd64",
+                "agentspace-host.orchard.linux-amd64",
+                "journalctl -u agentspace-patch",
+            ),
+            (
+                "windows",
+                "windows/amd64",
+                "agentspace-host.orchard.windows-amd64",
+                "cat C:/ProgramData/agentspace/patch.log",
+            ),
+        ] {
+            let lines = deadline_lines(name, platform, true);
+            assert_eq!(
+                lines,
+                vec![
+                    "Waiting for the host to be ready...".to_string(),
+                    "agentspace: The host was not ready within 15 minutes; try again later."
+                        .to_string(),
+                    format!(
+                        "agentspace: {DEADLINE_ID} was not ready within 15 minutes; check: ssh {alias} {log}"
+                    ),
+                ],
+                "{platform}"
+            );
+            assert!(
+                lines
+                    .iter()
+                    .all(|l| !l.contains(LEASE_ALIAS) && !l.contains(&bare)),
+                "{platform}"
+            );
+
+            let quiet = deadline_lines(&format!("{name}-quiet"), platform, false);
+            assert_eq!(
+                quiet,
+                vec![
+                    "Waiting for the host to be ready...".to_string(),
+                    "agentspace: The host was not ready within 15 minutes; try again later."
+                        .to_string(),
+                ],
+                "{platform}"
+            );
         }
     }
 }

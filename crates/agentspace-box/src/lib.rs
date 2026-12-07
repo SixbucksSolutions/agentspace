@@ -20,6 +20,9 @@
 //! The entry points:
 //! - [`start_and_wait`]: `up`'s steps 1 and 2. Reads the instance ID (from the cache, or rebuilt
 //!   from the host's `stack`, a parameter), starts the box and waits for it, ending with `Ready: <id>`. Returns the ID.
+//!   Every entry point of the step takes the host's operator alias, which the deadline's message
+//!   names: `check: ssh <alias> <log command>` (operator.md, Starting a host and waiting for it,
+//!   "At the deadline"; D144 C1).
 //! - [`start_and_wait_on`]: [`start_and_wait`] on a host's platform, whose patch check and its
 //!   messages are the platform's (operator.md, The platform seam). [`start_and_wait`] is it on
 //!   `linux/arm64`.
@@ -93,12 +96,16 @@ use agentspace_operator_api::Mode;
 /// nothing after it run.
 ///
 /// It is `linux/arm64`'s: [`start_and_wait_on`] with `agentspace_platforms::LINUX_ARM64`.
+///
+/// `alias` is the host's operator alias, `agentspace-host.<project>`, which the deadline's message
+/// names (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1).
 pub fn start_and_wait(
     aws: &dyn Aws,
     say: &dyn Say,
     clock: &dyn Clock,
     cache: &dyn InstanceIdCache,
     stack: &str,
+    alias: &str,
 ) -> Result<String, Failure> {
     start_and_wait_on(
         aws,
@@ -106,6 +113,7 @@ pub fn start_and_wait(
         clock,
         cache,
         stack,
+        alias,
         &agentspace_platforms::LINUX_ARM64,
     )
 }
@@ -118,18 +126,24 @@ pub fn start_and_wait(
 /// `AWS-RunPowerShellScript`, the parameters are the JSON value `{"commands":["<question>"]}`,
 /// never the shorthand (pins P17 and P18 of v0.12-T02). A platform whose patch check fails ends
 /// the step with that failure before any call, the instance ID's read included.
+///
+/// `alias` is the host's operator alias, `agentspace-host.<project>`, or
+/// `agentspace-host.<project>.<os>-<arch>` off `linux/arm64`, which the deadline's message names
+/// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1). It is never the
+/// lease alias a connection was made through.
 pub fn start_and_wait_on(
     aws: &dyn Aws,
     say: &dyn Say,
     clock: &dyn Clock,
     cache: &dyn InstanceIdCache,
     stack: &str,
+    alias: &str,
     platform: &dyn HostPlatform,
 ) -> Result<String, Failure> {
     // The platform's patch check is read first: a row that fails ends the step before any call.
     let check = wait::PatchCheck::of(platform)?;
     let id = instance_id(aws, cache, stack)?;
-    wait::start_and_wait_with(aws, say, clock, &id, &check)?;
+    wait::start_and_wait_with(aws, say, clock, &id, alias, &check)?;
     Ok(id)
 }
 
@@ -210,6 +224,7 @@ mod tests {
             &clock,
             &cache,
             "agentspace-host-swimcoach",
+            "agentspace-host.swimcoach.windows-amd64",
             &failing,
         )
         .unwrap_err();
@@ -224,6 +239,7 @@ mod tests {
             &clock,
             &cache,
             "agentspace-host-swimcoach",
+            "agentspace-host.swimcoach.windows-amd64",
             &TestPlatform::powershell(),
         )
         .unwrap_err();

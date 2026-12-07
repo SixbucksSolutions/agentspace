@@ -771,9 +771,10 @@ pub(crate) fn run_keyed(
     log.line_with("deploy", "done", type_field.as_deref(), None);
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
-    // its own alias (operator.md, From the command line, "What a command takes from its host").
-    agentspace_box::start_and_wait_for_on(aws, say, seams.clock, &instance_id, platform)
-        .map_err(|f| crate::syncing::hint_for(&key.operator_alias(), platform, f))
+    // its own operator alias, which the step is given (operator.md, From the command line, "What a
+    // command takes from its host"; D144 C1).
+    let alias = key.operator_alias();
+    agentspace_box::start_and_wait_for_on(aws, say, seams.clock, &instance_id, &alias, platform)
         .map_err(|f| fail("start", f))?;
     log.line("start", "done", None);
 

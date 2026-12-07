@@ -18,9 +18,10 @@ const SEND: &str = "ssm send-command";
 const SM: &str = "Waiting for Session Manager...";
 const PATCHING: &str = "Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...";
 
+/// The deadline's message, naming the host's operator alias the step was given (D144 C1).
 fn deadline_message() -> String {
     format!(
-        "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+        "agentspace: {ID} was not ready within 15 minutes; check: ssh {ALIAS} journalctl -u agentspace-patch"
     )
 }
 
@@ -195,6 +196,8 @@ fn the_wait_gives_up_after_fifteen_minutes_with_the_deadline_message() {
         sim.script(INFO, vec![no_information()]);
         let failure = sim.run().unwrap_err();
         assert_eq!(failure.message, deadline_message());
+        // The bare alias, built in pieces so no source line holds it whole (D144 C1).
+        assert!(!failure.message.contains(&format!("ssh {} ", "agentspace")));
         assert_eq!(failure.caller, CallerFailure::NotReady);
         // From the start of the wait, 15 minutes exactly: the deadline is tested after each check
         // that was not ready, so the check at 900 seconds is the last, the 181st, and no pause

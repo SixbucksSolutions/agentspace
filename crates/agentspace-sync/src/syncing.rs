@@ -80,31 +80,6 @@ impl Plan {
     fn push_host(&self) -> String {
         self.key.host_name()
     }
-
-    /// Start-and-wait's failure names the host's own alias in its hint (operator.md, From the
-    /// command line).
-    pub(crate) fn hint(&self, failure: Failure) -> Failure {
-        // A record whose platform has no seam never reaches the start-and-wait.
-        match self.seam {
-            Some(seam) => hint_for(&self.alias, seam, failure),
-            None => failure,
-        }
-    }
-}
-
-/// A start-and-wait failure of a host: its hint, `ssh <alias> <log command>` with the platform's
-/// log command, names `alias`, the host's own, in place of the placeholder `agentspace` that
-/// `agentspace-box` words it with (operator.md, From the command line; The platform seam, the patch
-/// messages row).
-pub(crate) fn hint_for(alias: &str, platform: &dyn HostPlatform, failure: Failure) -> Failure {
-    let log_command = platform.patch_messages().log_command;
-    Failure {
-        message: failure.message.replace(
-            &format!("ssh agentspace {log_command}"),
-            &format!("ssh {alias} {log_command}"),
-        ),
-        ..failure
-    }
 }
 
 /// The host `target` names, read once as the command starts.
@@ -338,16 +313,18 @@ fn run(
     // before any AWS call, ssh or scp.
     let rows = platform.sync_plan()?;
 
-    // Step 2: start the host and wait for it, ending with `Ready: <id>`.
+    // Step 2: start the host and wait for it, ending with `Ready: <id>`. The step is given the
+    // host's operator alias, which its deadline's hint names (operator.md, From the command line;
+    // D144 C1).
     let instance_id = start_and_wait_on(
         aws,
         say,
         seams.clock,
         &plan.cache,
         &plan.host.stack,
+        alias,
         platform,
-    )
-    .map_err(|failure| plan.hint(failure))?;
+    )?;
 
     // Step 3: remove the staging folder, then copy the host's files there whole. A failed removal
     // fails before the copy, since a folder left behind would take the copy one level down (D36).

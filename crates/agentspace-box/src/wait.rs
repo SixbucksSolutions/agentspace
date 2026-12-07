@@ -56,7 +56,11 @@ const SEND_COMMAND: &str = "ssm send-command";
 ///    `ec2 describe-instances` that runs only for a `running` box (FB-09), is 20 minutes ago or
 ///    more.
 /// 3. Waits for at most 15 minutes, checking every 5 seconds, printing each message only when it
-///    differs from the last one printed.
+///    differs from the last one printed. At the deadline it fails with `agentspace: <id> was not
+///    ready within 15 minutes; check: ssh <alias> <log command>`, `alias` being the host's
+///    operator alias, `agentspace-host.<project>`, or `agentspace-host.<project>.<os>-<arch>` off
+///    `linux/arm64` (operator.md, Starting a host and waiting for it, "At the deadline"; D128,
+///    D144 C1). The caller passes it, and nothing replaces the message after the fact.
 /// 4. Prints `Ready: <id>`.
 ///
 /// In caller mode [`Say`] prints the caller's lines in place of these, and each [`Failure`]
@@ -68,12 +72,14 @@ pub fn start_and_wait_for(
     say: &dyn Say,
     clock: &dyn Clock,
     instance_id: &str,
+    alias: &str,
 ) -> Result<(), Failure> {
     start_and_wait_for_on(
         aws,
         say,
         clock,
         instance_id,
+        alias,
         &agentspace_platforms::LINUX_ARM64,
     )
 }
@@ -107,16 +113,18 @@ impl PatchCheck {
 /// [`HostPlatform::patch_check_command`] through [`HostPlatform::ssm_document`], and its phase
 /// message and deadline are worded with [`HostPlatform::patch_messages`] (operator.md, The
 /// platform seam). On both Linux platforms every call and message is today's, byte for byte. A
-/// platform whose patch check fails ends the step with that failure before any call.
+/// platform whose patch check fails ends the step with that failure before any call. The
+/// deadline's message names `alias`, the host's operator alias.
 pub fn start_and_wait_for_on(
     aws: &dyn Aws,
     say: &dyn Say,
     clock: &dyn Clock,
     instance_id: &str,
+    alias: &str,
     platform: &dyn HostPlatform,
 ) -> Result<(), Failure> {
     let check = PatchCheck::of(platform)?;
-    start_and_wait_with(aws, say, clock, instance_id, &check)
+    start_and_wait_with(aws, say, clock, instance_id, alias, &check)
 }
 
 /// [`start_and_wait_for_on`] with the platform's patch check already read.
@@ -125,6 +133,7 @@ pub(crate) fn start_and_wait_with(
     say: &dyn Say,
     clock: &dyn Clock,
     instance_id: &str,
+    alias: &str,
     check: &PatchCheck,
 ) -> Result<(), Failure> {
     let id = instance_id;
@@ -159,7 +168,7 @@ pub(crate) fn start_and_wait_with(
     }
 
     if state != "running" || !running_long_enough(aws, clock, id)? {
-        wait(aws, say, clock, id, check)?;
+        wait(aws, say, clock, id, alias, check)?;
     }
 
     say.progress(&format!("Ready: {id}"), Some(CallerLine::Ready));
@@ -216,12 +225,14 @@ fn running_long_enough(aws: &dyn Aws, clock: &dyn Clock, id: &str) -> Result<boo
 /// command): the first check is at once, and the 5 seconds are a pause after each check; the
 /// deadline is tested after each check that was not ready, so a check that began before it and
 /// found the box ready still ends the wait; and the last pause is cut short to end on the
-/// deadline, so the last check begins at it.
+/// deadline, so the last check begins at it. The deadline's message names `alias`, the host's
+/// operator alias (D144 C1).
 fn wait(
     aws: &dyn Aws,
     say: &dyn Say,
     clock: &dyn Clock,
     id: &str,
+    alias: &str,
     check: &PatchCheck,
 ) -> Result<(), Failure> {
     let messages = &check.messages;
@@ -244,7 +255,7 @@ fn wait(
             let log_command = &messages.log_command;
             return Err(Failure {
                 message: format!(
-                    "agentspace: {id} was not ready within 15 minutes; check: ssh agentspace {log_command}"
+                    "agentspace: {id} was not ready within 15 minutes; check: ssh {alias} {log_command}"
                 ),
                 caller: CallerFailure::NotReady,
             });
@@ -355,6 +366,11 @@ mod tests {
     use std::time::SystemTime;
 
     const ID: &str = "i-0123456789abcdef0";
+    /// The host's operator alias every call here passes, which the deadline's message names
+    /// (D144 C1).
+    const ALIAS: &str = "agentspace-host.example";
+    /// An operator alias off `linux/arm64`, which a platform's deadline names the same way.
+    const OTHER_ALIAS: &str = "agentspace-host.example.windows-amd64";
 
     /// Today's patch question, byte for byte, as the calls below expect it. The code sends the
     /// seam's `linux/arm64` row, which `the_patch_question_holds_nothing_forbidden` shows is this
@@ -741,7 +757,7 @@ esac\n";
             invocation("Success", "failed\n"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert!(aws.answers.borrow().is_empty());
 
@@ -756,7 +772,7 @@ esac\n";
             invocation("Success", "failed"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -880,7 +896,7 @@ esac\n";
     fn a_box_running_long_enough_is_not_asked() {
         let aws = Script::new(vec![state("running"), launched("2026-11-19T07:52:34Z")]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert_eq!(aws.calls.borrow().len(), 2);
     }
@@ -902,7 +918,7 @@ esac\n";
             invocation("Success", " patched \n"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -917,6 +933,8 @@ esac\n";
         assert_eq!(f.now.get(), Duration::from_secs(17));
     }
 
+    /// The deadline fails the wait, and its message names the host's operator alias the caller
+    /// passed, never the bare `agentspace` (D144 C1).
     #[test]
     fn the_deadline_fails_the_wait() {
         let mut answers = vec![state("pending")];
@@ -925,14 +943,15 @@ esac\n";
         }
         let aws = Script::new(answers);
         let f = fake();
-        let failure = start_and_wait_for(&aws, &f, &f, ID).unwrap_err();
+        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::NotReady);
         assert_eq!(
             failure.message,
             format!(
-                "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace journalctl -u agentspace-patch"
+                "agentspace: {ID} was not ready within 15 minutes; check: ssh {ALIAS} journalctl -u agentspace-patch"
             )
         );
+        assert!(!failure.message.contains(&format!("ssh {} ", "agentspace")));
         assert_eq!(f.now.get(), WAIT_LIMIT);
         assert_eq!(*f.lines.borrow(), vec![WAITING_FOR_SESSION_MANAGER]);
         assert!(aws.answers.borrow().is_empty());
@@ -952,7 +971,7 @@ esac\n";
             invocation("Success", "unknown"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -974,7 +993,7 @@ esac\n";
             ("start-instances", Err(AwsError::SignIn)),
         ]);
         let f = fake();
-        let failure = start_and_wait_for(&aws, &f, &f, ID).unwrap_err();
+        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::Same);
         assert_eq!(*f.lines.borrow(), vec![format!("Starting {ID}...")]);
     }
@@ -984,7 +1003,7 @@ esac\n";
         for name in ["terminated", "shutting-down", ""] {
             let aws = Script::new(vec![state(name)]);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID).unwrap_err();
+            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!("agentspace: Instance {ID} is {name}.")
@@ -1004,7 +1023,7 @@ esac\n";
             invocation("Success", "patched"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         let describes = aws
             .calls
             .borrow()
@@ -1019,7 +1038,7 @@ esac\n";
         // Exactly 20 minutes ago is long enough.
         let aws = Script::new(vec![state("running"), launched("2026-11-19T07:52:34Z")]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         // A second less waits, and so does a launch time in the future.
         for time in ["2026-11-19T07:52:35Z", "2026-11-19T09:00:00+00:00"] {
             let aws = Script::new(vec![
@@ -1030,7 +1049,7 @@ esac\n";
                 invocation("Success", "patched"),
             ]);
             let f = fake();
-            start_and_wait_for(&aws, &f, &f, ID).unwrap();
+            start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
             assert!(aws.answers.borrow().is_empty());
         }
     }
@@ -1044,7 +1063,7 @@ esac\n";
         ] {
             let aws = Script::new(vec![state("running"), ("describe-instances", Ok(answer))]);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID).unwrap_err();
+            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].LaunchTime."
@@ -1069,7 +1088,7 @@ esac\n";
         answers.extend([ping(Some("Online")), sent(), invocation("Failed", "")]);
         let aws = Script::new(answers);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![PATCHING.to_string(), format!("Ready: {ID}")]
@@ -1088,7 +1107,7 @@ esac\n";
             ("get-command-invocation", Ok(json!({"Status":"Success"}))),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert!(aws.answers.borrow().is_empty());
     }
@@ -1129,7 +1148,7 @@ esac\n";
             answers.insert(0, state("pending"));
             let aws = Script::new(answers);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID).unwrap_err();
+            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!("agentspace: Unexpected answer from {tail}")
@@ -1147,7 +1166,7 @@ esac\n";
             invocation("Success", "patched"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
         assert_eq!(
             *aws.calls.borrow(),
             vec![
@@ -1183,7 +1202,7 @@ esac\n";
     fn both_linux_platforms_wait_with_todays_calls_and_lines() {
         let today = patched_once();
         let f = fake();
-        start_and_wait_for(&today, &f, &f, ID).unwrap();
+        start_and_wait_for(&today, &f, &f, ID, ALIAS).unwrap();
         let today_lines = f.lines.borrow().clone();
         assert_eq!(
             today_lines,
@@ -1195,7 +1214,7 @@ esac\n";
         ] {
             let aws = patched_once();
             let f = fake();
-            start_and_wait_for_on(&aws, &f, &f, ID, platform).unwrap();
+            start_and_wait_for_on(&aws, &f, &f, ID, ALIAS, platform).unwrap();
             assert_eq!(*aws.calls.borrow(), *today.calls.borrow());
             assert_eq!(*f.lines.borrow(), today_lines);
         }
@@ -1210,7 +1229,7 @@ esac\n";
     fn a_powershell_platform_gets_its_question_as_json_and_its_own_phase() {
         let aws = patched_once();
         let f = fake();
-        start_and_wait_for_on(&aws, &f, &f, ID, &TestPlatform::powershell()).unwrap();
+        start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &TestPlatform::powershell()).unwrap();
         let json = serde_json::json!({ "commands": [fake::QUESTION] }).to_string();
         let send = format!(
             "ssm send-command --instance-ids {ID} --document-name AWS-RunPowerShellScript --comment agentspace up: patch check --parameters {json}"
@@ -1224,7 +1243,8 @@ esac\n";
         );
     }
 
-    /// The deadline names the platform's log command.
+    /// The deadline names the platform's log command, after the host's operator alias the caller
+    /// passed, here one off `linux/arm64` (D144 C1).
     #[test]
     fn the_deadline_names_the_platforms_log_command() {
         let mut answers = vec![state("pending")];
@@ -1234,15 +1254,17 @@ esac\n";
         let aws = Script::new(answers);
         let f = fake();
         let failure =
-            start_and_wait_for_on(&aws, &f, &f, ID, &TestPlatform::powershell()).unwrap_err();
+            start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &TestPlatform::powershell())
+                .unwrap_err();
         assert_eq!(failure.caller, CallerFailure::NotReady);
         assert_eq!(
             failure.message,
             format!(
-                "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace {}",
+                "agentspace: {ID} was not ready within 15 minutes; check: ssh {OTHER_ALIAS} {}",
                 fake::LOG
             )
         );
+        assert!(!failure.message.contains(&format!("ssh {} ", "agentspace")));
     }
 
     /// A platform whose patch check fails ends the step with that failure before any call: the
@@ -1255,7 +1277,7 @@ esac\n";
             document: "AWS-RunPowerShellScript",
             fails: true,
         };
-        let failure = start_and_wait_for_on(&aws, &f, &f, ID, &platform).unwrap_err();
+        let failure = start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &platform).unwrap_err();
         assert_eq!(failure.message, fake::FAILED);
         assert!(aws.calls.borrow().is_empty(), "{:?}", aws.calls.borrow());
         assert_eq!(aws.answers.borrow().len(), 1);

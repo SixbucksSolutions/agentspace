@@ -486,7 +486,8 @@ fn the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held() {
         ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
     ]);
     let _held = hold_swimcoach_lock(&rig);
-    agentspace_box::start_and_wait_for(&aws, &rig.say, &rig.clock, ID).unwrap();
+    agentspace_box::start_and_wait_for(&aws, &rig.say, &rig.clock, ID, "agentspace-host.swimcoach")
+        .unwrap();
     assert_eq!(
         aws.calls()[..2],
         [
@@ -1298,6 +1299,14 @@ fn a_failure_to_sign_in_for_up_is_a_push_failure_that_names_its_cause_and_exits_
     assert_eq!(rig.reach.calls(), vec!["access agentspace".to_string()]);
 }
 
+/// The bare alias as an ssh host, built in pieces so that no source line holds it whole (D144 C1;
+/// the bare-alias check of the scripts folder, check 2).
+fn bare_ssh_host() -> String {
+    format!("ssh {} ", "agentspace")
+}
+
+/// `up`'s deadline names the host's own operator alias, which the shared step is given (D144 C1),
+/// and never the bare `agentspace`.
 #[test]
 fn the_deadline_message_names_each_hosts_own_alias() {
     let swimcoach_failure = {
@@ -1313,6 +1322,7 @@ fn the_deadline_message_names_each_hosts_own_alias() {
             "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
         )
     );
+    assert!(!swimcoach_failure.message.contains(&bare_ssh_host()));
     let home = home_with_two_hosts("deadline-host", HostState::Ready);
     let mut answers = vec![ok(instance("pending"))];
     answers.extend((0..300).map(|_| ok(json!({"InstanceInformationList": []}))));
@@ -1326,6 +1336,29 @@ fn the_deadline_message_names_each_hosts_own_alias() {
             "agentspace: {OTHER_ID} was not ready within 15 minutes; check: ssh {HOST_ALIAS} journalctl -u agentspace-patch"
         )
     );
+    assert!(!failure.message.contains(&bare_ssh_host()));
+    assert!(rig.reach.calls().is_empty());
+}
+
+/// `-Alias` is the push's alone: `up` given one still names the host's own operator alias at the
+/// deadline, never the alias the push would connect with (D128, D144 C1).
+#[test]
+fn the_deadline_message_names_the_hosts_own_alias_whatever_alias_up_is_given() {
+    let home = home_with_cache("deadline-given-alias");
+    let mut answers = vec![ok(instance("pending"))];
+    answers.extend((0..300).map(|_| ok(json!({"InstanceInformationList": []}))));
+    let rig = Rig::new(&home, false, false, answers);
+    let mut req = request(Command::Up);
+    req.alias = Some("lease-a.b_c".to_string());
+    let failure = rig.run(&req).unwrap_err();
+    assert_eq!(
+        failure.message,
+        format!(
+            "agentspace: {ID} was not ready within 15 minutes; check: ssh agentspace-host.swimcoach journalctl -u agentspace-patch"
+        )
+    );
+    assert!(!failure.message.contains("lease-a.b_c"));
+    assert!(!failure.message.contains(&bare_ssh_host()));
     assert!(rig.reach.calls().is_empty());
 }
 
@@ -2807,6 +2840,7 @@ fn the_deadline_message_of_a_windows_host_names_its_alias_before_its_seams_log_c
             crate::testing::STANDIN_PATCH_LOG
         )
     );
+    assert!(!failure.message.contains(&bare_ssh_host()));
     assert!(rig.reach.calls().is_empty());
 }
 

@@ -538,19 +538,6 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
     Ok(())
 }
 
-/// The deadline message names the host's own alias, `agentspace-host.<host name>`, in place of
-/// `agentspace-box`'s placeholder `agentspace`, whatever log command the host's seam names after it
-/// (operator.md, Starting a host and waiting for it, "At the deadline"; D91, D128). The command
-/// after the alias is the seam's patch messages row, `journalctl -u agentspace-patch` on both Linux
-/// platforms and another on `windows/amd64`, so the match MUST NOT name it.
-fn for_host(mut failure: Failure, host: &HostRef) -> Failure {
-    failure.message = failure.message.replace(
-        "; check: ssh agentspace ",
-        &format!("; check: ssh {} ", host.alias),
-    );
-    failure
-}
-
 /// A failed step's message as the cause in a sentence: without its `agentspace: ` prefix and its
 /// last period.
 fn cause(message: &str) -> &str {
@@ -568,7 +555,7 @@ fn cause(message: &str) -> &str {
 /// failure: it names its cause, skips the push and fails nothing.
 pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Failure> {
     let cache = HostCache::keyed(&parts.ctx.home, &host.key);
-    let id = start_and_wait(parts, host, &cache).map_err(|failure| for_host(failure, host))?;
+    let id = start_and_wait(parts, host, &cache)?;
     if parts.ctx.nested {
         return Ok(());
     }
@@ -595,7 +582,10 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
 /// The platform seam), and both Linux platforms' rows are today's, byte for byte. A row that fails
 /// ends the step with its own message before any AWS call (agentspace-box, `start_and_wait_on`).
 /// A record whose platform has no seam fails as not built, before any AWS call: no command line
-/// names one, since `-Platform` takes only a supported platform.
+/// names one, since `-Platform` takes only a supported platform. The step is given the host's own
+/// operator alias, `agentspace-host.<host name>`, which its deadline's message names whatever log
+/// command the host's seam names after it (operator.md, Starting a host and waiting for it, "At
+/// the deadline"; D91, D128, D144 C1); `-Alias`, the push's, never reaches it.
 fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<String, Failure> {
     let seam = parts.reach.seam(&host.key.platform).ok_or_else(not_built)?;
     // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
@@ -608,7 +598,15 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
         cache,
         &host.stack,
     )?;
-    agentspace_box::start_and_wait_on(parts.aws, parts.say, parts.clock, cache, &host.stack, seam)
+    agentspace_box::start_and_wait_on(
+        parts.aws,
+        parts.say,
+        parts.clock,
+        cache,
+        &host.stack,
+        &host.alias,
+        seam,
+    )
 }
 
 /// The host's instance ID: from its record, or from its stack's output when the record has none,
