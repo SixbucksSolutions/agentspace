@@ -6,7 +6,8 @@
 # share. Each dot-sources this file once, on Windows:
 #   . (Join-Path $PSScriptRoot 'keeper-common.ps1')
 # and then sets $keeperCmd to Resolve-KeeperProgram's answer and calls Initialize-KeeperRun, both
-# before the first case, the call inside the try whose closing finally calls Remove-KeeperRunHome (D144 C10): a case strips every AGENTSPACE_* variable from the environment, that
+# before the first case, with the call inside the try whose closing finally calls Remove-KeeperRunHome
+# (D144 C10). A case strips every AGENTSPACE_* variable from the environment, that
 # one among them. New-CaseHome then names four tripwires in the case's home (AGENTSPACE_GUARD_CMD,
 # AGENTSPACE_AWS_CMD, AGENTSPACE_SSH_CMD, AGENTSPACE_SCP_CMD), and Get-KeeperTripwireStarts counts
 # the starts each recorded. The caller MUST set $ErrorActionPreference = 'Stop'. Nothing here loads prototype

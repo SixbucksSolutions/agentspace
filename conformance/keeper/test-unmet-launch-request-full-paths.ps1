@@ -64,7 +64,7 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
 # finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
 try {
 Initialize-KeeperRun
-$prefix ='state.md#a-holders-launch-files'
+$prefix = 'state.md#a-holders-launch-files'
 
 function Add-Check([bool]$Ok, [string]$Text, [string]$Why = '') {
   $name = "${prefix}: $Text"
