@@ -10,3 +10,6 @@ __pycache__/
 
 # Cargo's build output (D38)
 /target/
+
+# A long relative folder agentspace-state's Windows test leaves if it is killed mid-run (#0416)
+/crates/agentspace-state/agentspace-state-windows-*/

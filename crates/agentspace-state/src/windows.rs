@@ -719,7 +719,8 @@ mod tests {
 
     /// A throwaway folder made under the test's current folder, the crate's folder under cargo, and
     /// held by its relative name, so the paths built in it are relative. Removed when dropped, an
-    /// assert that fails included.
+    /// assert that fails included. One a killed run leaves is ignored by the repository's
+    /// `.gitignore` entry `/crates/agentspace-state/agentspace-state-windows-*/` (#0416).
     struct HereFolder(PathBuf);
 
     impl HereFolder {
