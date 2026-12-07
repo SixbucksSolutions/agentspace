@@ -1227,7 +1227,6 @@ mod tests {
     // `up`'s deadline under `AGENTSPACE_DIAGNOSTIC` (D144 C1): the detail line names the host's own
     // operator alias, never the lease alias the connection was made through, nor the bare one.
 
-    use agentspace_hosts::{HostKey, HostState};
     use agentspace_operator_api::{AwsError, Call};
     use std::cell::Cell;
     use std::time::{Duration, SystemTime};
