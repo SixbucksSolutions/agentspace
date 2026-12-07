@@ -7373,6 +7373,11 @@ load-bearing.
     minutes each, so S03 would otherwise wait for S02's subagents until near the turn's cap, under
     the rule that a dev lead does not enter another story's worktree while one story's subagents
     run. S03's finding and its ruling travel with it: the finding note, and C10's ruling.
+    **And S03 and S04 share files after all** (found by T01 dev lead 1, 10:21pm): C10's ruling
+    changes the 12 keeper test files' closing `finally`, and C11's adds a count line in the same
+    files. So S04 (#0392) merges first. S03's implementer works from S04's head as it stands
+    then, named by its SHA. Once S04 merges, S03 rebases onto `main` and reruns its gates and
+    plants at the rebased head, which is the head sent to the architect.
   - **T02, started by the architect:** `Agentspace Inception v1.4 T02 dev lead (EC2)` takes S01;
     `... T02 dev lead 2 (EC2)` takes S02 then S03; `... T02 dev lead 3 (EC2)` takes S04 then S05.
     Readers `agentspace-v1.4-t02`, `-t02b`, `-t02c`.
