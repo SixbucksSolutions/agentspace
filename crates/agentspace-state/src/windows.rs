@@ -79,7 +79,9 @@ pub fn create_temp_file(path: &Path) -> io::Result<File> {
 ///   another process still has it open) refuses the rename until that process lets go, which is
 ///   `Held`. A read-only target refuses it for good, which is `Other`. `target_attributes` tells
 ///   them apart: access denied is `Held` only when the target exists, is a regular file (not a
-///   folder or a link) and is not read-only. It is called for access denied alone.
+///   folder or a link) and is not read-only. It is called for access denied alone. A target whose
+///   entry is not found is `Other` here; `rename_and_classify` tries the rename once more before it
+///   asks, so this answer stands only for a second access denied.
 /// - **Anything else** is `Other`, and fails at once.
 ///
 /// Every failure carries `code`.
@@ -251,15 +253,18 @@ fn posix_rename(temp: &File, to: &Path) -> Result<(), u32> {
 }
 
 /// The fallback: `MoveFileExW`, which classic Windows rename semantics make fail while any process
-/// has the target open.
+/// has the target open. Each name is given in `long_form`, by the rule `find_first_name` and
+/// `posix_rename` follow (D141 A6; D144 C8, #0380), so a long absolute path is moved from and to
+/// as well; any other form is given as it stands. A name that holds a NUL is refused.
 fn move_file_ex(from: &Path, to: &Path) -> Result<(), ReplaceFailure> {
     let wide = |p: &Path| -> Option<Vec<u16>> {
-        let mut w: Vec<u16> = p.as_os_str().encode_wide().collect();
+        let w: Vec<u16> = p.as_os_str().encode_wide().collect();
         if w.contains(&0) {
             return None;
         }
-        w.push(0);
-        Some(w)
+        let mut name = long_form(&w);
+        name.push(0);
+        Some(name)
     };
     let (Some(from_w), Some(to_w)) = (wide(from), wide(to)) else {
         return Err(ReplaceFailure::Other(ERROR_BAD_PATHNAME));
@@ -293,13 +298,49 @@ fn move_file_ex(from: &Path, to: &Path) -> Result<(), ReplaceFailure> {
 /// `MOVEFILE_WRITE_THROUGH`. A failure that says the target is in use and the rename can succeed
 /// later is `Held`, and the caller tries again: a sharing or lock violation from the POSIX rename,
 /// or access denied from it on a regular file that is not read-only, whose deletion is pending
-/// (`classify_posix`); and access denied, a sharing or a lock violation from `MoveFileExW`. Every
-/// other failure is `Other`, and fails at once. Each carries its Windows error code.
+/// (`classify_posix`); and access denied, a sharing or a lock violation from `MoveFileExW`. Access
+/// denied on a target whose entry is not found is the POSIX rename tried once more at once
+/// (`rename_and_classify`). Every other failure is `Other`, and fails at once. Each carries its
+/// Windows error code.
 pub fn replace(temp: &File, from: &Path, to: &Path) -> Result<(), ReplaceFailure> {
-    match posix_rename(temp, to) {
+    rename_and_classify(
+        || posix_rename(temp, to),
+        || target_attributes(to),
+        || move_file_ex(from, to),
+    )
+}
+
+/// The decision `replace` makes, given the POSIX rename (`rename`), the read of the target's entry
+/// (`target_attributes`) and the fallback (`fallback`), so that it can be tested with stand-ins
+/// for each (D144 C8, #0382; state.md, Replacing a file).
+/// - **The rename succeeds:** `Ok`.
+/// - **The file system refuses POSIX semantics** (`ERROR_INVALID_PARAMETER` or
+///   `ERROR_NOT_SUPPORTED`) on the first rename: the fallback, whose result is returned as it is.
+/// - **Access denied, and the target's entry is not found:** the rename is tried once more, at
+///   once, with no wait, since a deletion that finished between the rename and the entry read
+///   explains it. The second result is classified by `classify_posix`, which reads the entry again
+///   for access denied alone; so a second access denied that again finds no entry is `Other`, at
+///   once, and there is never a third try. The second rename never reaches the fallback: the first
+///   one's access denied says the file system took POSIX semantics, and the fallback is only for a
+///   file system that refuses them, so a refusal of them then is `Other` like any other code.
+/// - **Anything else from the first rename,** access denied with an entry found among it, is
+///   classified by `classify_posix`, which is given the entry already read, so it is read once.
+fn rename_and_classify(
+    mut rename: impl FnMut() -> Result<(), u32>,
+    mut target_attributes: impl FnMut() -> Option<u32>,
+    fallback: impl FnOnce() -> Result<(), ReplaceFailure>,
+) -> Result<(), ReplaceFailure> {
+    match rename() {
         Ok(()) => Ok(()),
-        Err(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED) => move_file_ex(from, to),
-        Err(code) => Err(classify_posix(code, || target_attributes(to))),
+        Err(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED) => fallback(),
+        Err(ERROR_ACCESS_DENIED) => match target_attributes() {
+            Some(attributes) => Err(classify_posix(ERROR_ACCESS_DENIED, || Some(attributes))),
+            None => match rename() {
+                Ok(()) => Ok(()),
+                Err(code) => Err(classify_posix(code, target_attributes)),
+            },
+        },
+        Err(code) => Err(classify_posix(code, target_attributes)),
     }
 }
 
@@ -660,10 +701,10 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"new");
     }
 
-    #[test]
-    fn a_pending_target_at_a_long_path_is_waited_out_and_replaced() {
-        let dir = Folder::new("long");
-        let mut folder = absolute_drive_path(&dir.0);
+    /// `x.json` in a folder made under `dir`, deep enough that its absolute drive path, which has no
+    /// verbatim prefix, is 260 UTF-16 units or more.
+    fn long_target(dir: &Path) -> PathBuf {
+        let mut folder = absolute_drive_path(dir);
         while folder.as_os_str().encode_wide().count() + r"\x.json".len() < LONG_PATH + 20 {
             folder.push("a".repeat(40));
         }
@@ -672,8 +713,237 @@ mod tests {
         let units: Vec<u16> = target.as_os_str().encode_wide().collect();
         assert!(units.len() >= LONG_PATH, "{}", units.len());
         assert!(!units.starts_with(&VERBATIM));
+        target
+    }
+
+    #[test]
+    fn a_pending_target_at_a_long_path_is_waited_out_and_replaced() {
+        let dir = Folder::new("long");
+        let target = long_target(&dir.0);
         let result = replace_a_pending_target(&target);
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    /// The fallback alone, called directly (which is what forces it), from a source beside a target
+    /// at a long absolute drive path: both names take the verbatim prefix, so the move succeeds
+    /// where the classic length limit failed it with Windows error 206 (#0380).
+    #[test]
+    fn the_fallback_moves_a_file_over_a_target_at_a_long_path() {
+        let dir = Folder::new("fallback-long");
+        let target = long_target(&dir.0);
+        fs::write(&target, b"old").unwrap();
+        let source = target.with_extension("json.0123.tmp");
+        fs::write(&source, b"new").unwrap();
+        let result = move_file_ex(&source, &target);
+        assert_eq!(result, Ok(()));
+        assert_eq!(fs::read(&target).unwrap(), b"new");
+        assert!(!source.exists(), "the source is moved, not copied");
+    }
+
+    #[test]
+    fn the_fallback_refuses_a_nul_in_either_name() {
+        let dir = Folder::new("fallback-nul");
+        let good = dir.0.join("x.json");
+        let bad = dir.0.join("x\0.json");
+        assert_eq!(
+            move_file_ex(&bad, &good),
+            Err(ReplaceFailure::Other(ERROR_BAD_PATHNAME))
+        );
+        assert_eq!(
+            move_file_ex(&good, &bad),
+            Err(ReplaceFailure::Other(ERROR_BAD_PATHNAME))
+        );
+    }
+
+    /// The fallback codes, as numbers, the first rename can give.
+    const INVALID_PARAMETER: u32 = 87;
+    const NOT_SUPPORTED: u32 = 50;
+
+    /// What `rename_and_classify` gave, and how many times it called each stand-in.
+    #[derive(Debug)]
+    struct Decided {
+        result: Result<(), ReplaceFailure>,
+        renames: usize,
+        reads: usize,
+        fallbacks: usize,
+    }
+
+    /// Runs `rename_and_classify` with stand-ins: the rename answers `renames` in turn, the entry
+    /// read `entries` in turn, and each repeats its last answer past its list, so a call too many
+    /// shows in its count rather than in a panic. The fallback answers `fallback`.
+    fn decide(
+        renames: &[Result<(), u32>],
+        entries: &[Option<u32>],
+        fallback: Result<(), ReplaceFailure>,
+    ) -> Decided {
+        let rename_calls = std::cell::Cell::new(0usize);
+        let read_calls = std::cell::Cell::new(0usize);
+        let fallback_calls = std::cell::Cell::new(0usize);
+        let answer = |list: &[Result<(), u32>], n: usize| list[n.min(list.len() - 1)];
+        let result = rename_and_classify(
+            || {
+                let n = rename_calls.get();
+                rename_calls.set(n + 1);
+                answer(renames, n)
+            },
+            || {
+                let n = read_calls.get();
+                read_calls.set(n + 1);
+                entries.get(n).or(entries.last()).copied().flatten()
+            },
+            || {
+                fallback_calls.set(fallback_calls.get() + 1);
+                fallback
+            },
+        );
+        Decided {
+            result,
+            renames: rename_calls.get(),
+            reads: read_calls.get(),
+            fallbacks: fallback_calls.get(),
+        }
+    }
+
+    #[test]
+    fn denied_with_no_entry_then_success_is_success_after_two_renames() {
+        let d = decide(&[Err(DENIED), Ok(())], &[None], Ok(()));
+        assert_eq!(d.result, Ok(()), "{d:?}");
+        assert_eq!(d.renames, 2, "{d:?}");
+        assert_eq!(d.reads, 1, "{d:?}");
+        assert_eq!(d.fallbacks, 0, "{d:?}");
+    }
+
+    #[test]
+    fn denied_with_no_entry_twice_is_other_after_exactly_two_renames() {
+        let d = decide(&[Err(DENIED), Err(DENIED)], &[None, None], Ok(()));
+        assert_eq!(d.result, Err(ReplaceFailure::Other(DENIED)), "{d:?}");
+        assert_eq!(d.renames, 2, "never a third try: {d:?}");
+        assert_eq!(d.reads, 2, "{d:?}");
+        assert_eq!(d.fallbacks, 0, "{d:?}");
+    }
+
+    #[test]
+    fn denied_with_a_writable_entry_is_held_after_one_rename() {
+        let d = decide(
+            &[Err(DENIED), Ok(())],
+            &[Some(FILE_ATTRIBUTE_ARCHIVE)],
+            Ok(()),
+        );
+        assert_eq!(d.result, Err(ReplaceFailure::Held(DENIED)), "{d:?}");
+        assert_eq!(d.renames, 1, "no second try: {d:?}");
+        assert_eq!(d.reads, 1, "{d:?}");
+    }
+
+    #[test]
+    fn denied_on_a_read_only_entry_a_folder_or_a_link_is_other_after_one_rename() {
+        for entry in [
+            FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE,
+            FILE_ATTRIBUTE_DIRECTORY,
+            FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_ARCHIVE,
+        ] {
+            let d = decide(&[Err(DENIED), Ok(())], &[Some(entry)], Ok(()));
+            assert_eq!(
+                d.result,
+                Err(ReplaceFailure::Other(DENIED)),
+                "{entry:#x} {d:?}"
+            );
+            assert_eq!(d.renames, 1, "no second try: {entry:#x} {d:?}");
+            assert_eq!(d.reads, 1, "{entry:#x} {d:?}");
+        }
+    }
+
+    #[test]
+    fn denied_with_no_entry_then_a_sharing_or_lock_violation_is_held() {
+        for code in [SHARING, LOCK] {
+            let d = decide(&[Err(DENIED), Err(code)], &[None], Ok(()));
+            assert_eq!(d.result, Err(ReplaceFailure::Held(code)), "{d:?}");
+            assert_eq!(d.renames, 2, "{d:?}");
+            assert_eq!(
+                d.reads, 1,
+                "the entry is read for access denied alone: {d:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn denied_with_no_entry_then_denied_with_a_writable_entry_is_held() {
+        let d = decide(
+            &[Err(DENIED), Err(DENIED)],
+            &[None, Some(FILE_ATTRIBUTE_ARCHIVE)],
+            Ok(()),
+        );
+        assert_eq!(d.result, Err(ReplaceFailure::Held(DENIED)), "{d:?}");
+        assert_eq!(d.renames, 2, "{d:?}");
+        assert_eq!(d.reads, 2, "{d:?}");
+    }
+
+    #[test]
+    fn denied_with_no_entry_then_denied_on_a_read_only_entry_is_other() {
+        let d = decide(
+            &[Err(DENIED), Err(DENIED)],
+            &[None, Some(FILE_ATTRIBUTE_READONLY)],
+            Ok(()),
+        );
+        assert_eq!(d.result, Err(ReplaceFailure::Other(DENIED)), "{d:?}");
+        assert_eq!(d.renames, 2, "{d:?}");
+    }
+
+    #[test]
+    fn denied_with_no_entry_then_any_other_code_is_other_with_its_code() {
+        let d = decide(&[Err(DENIED), Err(NOT_FOUND)], &[None], Ok(()));
+        assert_eq!(d.result, Err(ReplaceFailure::Other(NOT_FOUND)), "{d:?}");
+        assert_eq!(d.renames, 2, "{d:?}");
+        assert_eq!(d.reads, 1, "{d:?}");
+    }
+
+    #[test]
+    fn a_fallback_code_on_the_second_rename_is_other_and_never_the_fallback() {
+        for code in [INVALID_PARAMETER, NOT_SUPPORTED] {
+            let d = decide(&[Err(DENIED), Err(code)], &[None], Ok(()));
+            assert_eq!(d.result, Err(ReplaceFailure::Other(code)), "{d:?}");
+            assert_eq!(d.renames, 2, "{d:?}");
+            assert_eq!(d.fallbacks, 0, "{d:?}");
+        }
+    }
+
+    #[test]
+    fn a_fallback_code_on_the_first_rename_is_the_fallback_as_it_answers() {
+        for code in [INVALID_PARAMETER, NOT_SUPPORTED] {
+            for answer in [
+                Ok(()),
+                Err(ReplaceFailure::Held(SHARING)),
+                Err(ReplaceFailure::Other(NOT_FOUND)),
+            ] {
+                let d = decide(&[Err(code)], &[None], answer);
+                assert_eq!(d.result, answer, "{code} {d:?}");
+                assert_eq!(d.renames, 1, "{code} {d:?}");
+                assert_eq!(d.reads, 0, "{code} {d:?}");
+                assert_eq!(d.fallbacks, 1, "{code} {d:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_first_rename_that_succeeds_is_success_with_nothing_read() {
+        let d = decide(&[Ok(())], &[None], Ok(()));
+        assert_eq!(d.result, Ok(()), "{d:?}");
+        assert_eq!(d.renames, 1, "{d:?}");
+        assert_eq!(d.reads, 0, "{d:?}");
+        assert_eq!(d.fallbacks, 0, "{d:?}");
+    }
+
+    #[test]
+    fn a_first_sharing_lock_or_other_code_is_classified_with_no_second_try() {
+        for (code, expected) in [
+            (SHARING, ReplaceFailure::Held(SHARING)),
+            (LOCK, ReplaceFailure::Held(LOCK)),
+            (NOT_FOUND, ReplaceFailure::Other(NOT_FOUND)),
+        ] {
+            let d = decide(&[Err(code), Ok(())], &[None], Ok(()));
+            assert_eq!(d.result, Err(expected), "{d:?}");
+            assert_eq!(d.renames, 1, "{d:?}");
+            assert_eq!(d.reads, 0, "{d:?}");
+        }
     }
 }

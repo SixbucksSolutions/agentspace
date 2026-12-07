@@ -377,11 +377,20 @@ these, and retries them within the bounds above:
   anywhere, MUST be refused, and any other form MUST be given as it stands (D141 A6). The POSIX
   rename's own name, the file's absolute path, MUST be given the same prefix by the same rule,
   since the rename refuses a long one without it (Windows error 206). Neither name is normalized:
-  a `/` or a `..` stays as it is. **Access denied on a read-only file, a folder, a link or a
-  missing file is a real fault**, and waiting does not change it.
+  a `/` or a `..` stays as it is. **Access denied on a read-only file, a folder or a link is a real
+  fault**, and waiting does not change it.
+  **Access denied when the file's entry is not found MUST be followed by one more POSIX rename at
+  once, with no wait** (D144 C8, #0382): a deletion that finished between the rename and the read
+  of the entry explains it, and the second rename then succeeds. That rename's result MUST be read
+  by this list as the first one's is, the entry read again for access denied alone, and it MUST
+  NOT fall back to `MoveFileEx`, since the first rename's access denied says the file system took
+  POSIX semantics. **A second access denied that again finds no entry is a real fault (Windows
+  error 5), at once**, and the rename MUST NOT be tried a third time.
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
-  classic rename semantics report a held file as any of the three. Its names are given as they
-  stand, so it keeps the classic length limit (#0380).
+  classic rename semantics report a held file as any of the three. Its two names MUST take the
+  same long form by the same rule as `FindFirstFileW`'s (D141 A6; D144 C8, #0380): an absolute
+  path of 260 UTF-16 units or more without the verbatim prefix gets it, and any other form is given
+  as it stands, so a long path is moved as well.
 
 **Every other failure of the rename MUST fail at once, and carries its code in the error of every
 writer that has no text of its own; the lease state file's writer and the host registry's keep their
