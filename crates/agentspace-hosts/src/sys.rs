@@ -67,13 +67,13 @@ mod imp {
     /// file is closed.
     ///
     /// A flock belongs to the open file description, so a child that any thread forks while the
-    /// lock is held keeps it held, through its duplicate of the descriptor, until the child's exec.
-    /// A caller that drops the lock and takes it again in that window reads `Held`. #0402 found it:
-    /// at 6a08f21, where every agentspace-sync test World started a `cp` child, #0394's loaded
-    /// loop failed 5 of 20 iterations, and its base loop failed 0 of 20. At bae1a6d, #0414's runs
-    /// 576 and 578 passed 20 of 20 each, beside loads with CPU busy medians of 83% and 100%. The
-    /// remaining exposure is left as it is (D147 E6). The lease lock in agentspace-state has the
-    /// same one.
+    /// file is open keeps the lock held, through its duplicate of the descriptor, until the child
+    /// execs or exits. A caller that drops the lock and takes it again in that window reads `Held`.
+    /// #0402 found it: at 6a08f21, where every agentspace-sync test World started a `cp` child,
+    /// #0394's loaded loop 211 failed 5 of 20 iterations, and at its base, under the same load, 212
+    /// failed 0 of 20. At bae1a6d, #0414's runs 576 and 578 passed 20 of 20 each beside a two-slot
+    /// load, with the host's CPU busy medians at 83% and 100% over each loop. The remaining
+    /// exposure is left as it is (D147 E6). The lease lock in agentspace-state has the same one.
     pub fn open_lock(path: &Path, create: bool) -> Result<File, OpenFailure> {
         let file = OpenOptions::new()
             .read(true)
