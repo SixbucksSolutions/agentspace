@@ -822,7 +822,11 @@ reads before it prints it").
      `scripts/heavy-gate.sh` with its own build folder. Neither links or runs anything, and a
      planted `compile_error!` under `#[cfg(windows)]` in `agentspace-keeper-win` failed the check,
      so it sees Windows-only code. A compile error found there costs minutes; found by the runner,
-     it costs a round. The runner stays the only run of the Windows tests. Where
+     it costs a round. The runner stays the only run of the Windows tests.
+   - **The runner builds a conformance lane with `cargo xtask dist`, never from a list of
+     packages** (D147 E7, R3). Runs 391, 392 and 394 of v1.4-T02 built only the operator and the
+     lease CLI, so no `agentspace-ssh-proxy.exe` stood beside the operator, and
+     `test-unmet-host-provision.ps1` failed 15 of 18 on a sound operator (#0407). Where
    the card claims a test fails without the change, show it fail: v0.06-T05-S02's conformance case
    was run against a build from before the fix and hung, then against the fix and passed. A run
    cut short by a timeout has not passed.

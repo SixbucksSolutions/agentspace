@@ -7675,6 +7675,27 @@ load-bearing.
     Either way the architect reads the report before the fix. Done when every result of the file
     passes on Windows at head, the localswim build step included, and a plant that drops the
     describe-instances call fails it.
+  - **The cause, read by E1.4-T06-S01's investigator, ruled 2026-12-07 (sent by 3:41pm Eastern, the
+    clock read in the same command).** No commit broke the file. Runs 391, 392 and 394 built only
+    `agentspace-operator` and `agentspace-cli`, so no `agentspace-ssh-proxy.exe` stood beside the
+    operator. Sync's alias step (`crates/agentspace-sync/src/host.rs`, write_alias) then failed as
+    operator.md's host access, step 4, says it MUST, before sync's describe-instances calls 7 and
+    8, and the record ended failed: 15 of 18. Built with the proxy, the file passed 18 of 18 at
+    bae1a6d (run 962), and a plant that skips describe-instances failed only "steps run in order"
+    (run 963). The rulings:
+    - **R1:** the fix is in the test, and nothing in the operator: Test-HpReady, in
+      `host-provision-common.ps1`, fails each case with one fixed reason naming operator.md and
+      `cargo xtask dist` when `agentspace-ssh-proxy.exe` is not beside the program that
+      `AGENTSPACE_OPERATOR_CMD` names, and runs nothing. A plant built as runs 960 and 961 were
+      MUST give that one reason.
+    - **R2:** with `AGENTSPACE_OPERATOR_CMD` unset, the check is not made: conformance.md lets a
+      check touch an installed program only by running it, and `cargo xtask dist` installs the
+      proxy beside the operator.
+    - **R3:** the build rule is architect.md's: a Windows runner's conformance lane MUST be built
+      with `cargo xtask dist`, never from a list of packages (the architect's commit beside this
+      ruling). The PR MUST NOT change the runner's brief.
+    - **R4:** the describe-instances plant is repeated at the PR's head, beside the new
+      sibling plant and the file's 18 of 18, since the PR changes the file's shared helper.
 - **E8, #0404: one rule for all three calls.** `find_first_name` MUST make its name absolute before
   `long_form`, as the rename and the fallback do (D144 C8); state.md, Replacing a file, says so. A
   Windows case with a long relative target whose deletion is pending reads Held, and a plant that
