@@ -7513,6 +7513,9 @@ load-bearing.
     - **R9:** R6 lands, with R2 as its first fallback. 405-06 is the run that separates them: R6
       SKIPs it, and R2 would FAIL it by one timer tick. R15's FAIL reason MUST name the release.log
       count it read.
+      The write time MUST be the cut-off only when R15's own release appended its line: the
+      lease's lines and the whole file's each rose by exactly 1 (T04 dev lead 1's safeguard, the
+      architect's tightening, 11:35am). Otherwise the fallbacks follow.
     - **R10, loaded:** a run counts as loaded when a compile-only load holds its slots across the
       run's whole window, by the gate files, and the run's CPU median is 90% or more. The minimum is
       reported and never used to discard a run. It is applied to every run alike, so 404-01 to
