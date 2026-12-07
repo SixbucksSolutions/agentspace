@@ -7762,6 +7762,26 @@ M7. RFC 2119 keywords; the capitals are load-bearing.
   each name a script defines is checked with `Get-Alias` before the script runs (the architect's
   ruling to T04's dev leads, 2026-12-07, acknowledged by all three).
 
+### D150. v1.4-T03's and T04's found cards: all six into v1.4
+
+**Decided by the architect, 2026-12-07, at T04's close (written by 3:15pm Eastern, the clock read in
+the same command), under AGENTS.md, The board: a card found during a turn is folded into the
+release epic it fits when that turn closes.** RFC 2119 keywords; the capitals are load-bearing.
+
+- **Which:** #0417 (rustdoc's intra-doc links), #0419 (comments citing operator.md's old box
+  headings), #0420 (ssh-proxy's second registry read), #0422 (a keeper file's finally calling a
+  function defined in its try), #0423 (R15 under load: a product-side record of the last walk's
+  read) and #0424 (case 9's 9a and 9d under p9).
+- **Where:** v1.4 (#0333), as D146 put T01's and T02's: each is the test hygiene, wording, flakes
+  or noise that v1.4's epic names, and none fits v1.5 to v1.9's themes. Each card's text is carried
+  whole into #0333's description, and the card is archived.
+- **Not laid out:** their stories MUST wait for Terry's word. v1.4's epic is done only when every
+  folded card's own done-when is met, so these six keep v1.4 open until they are laid out and
+  merged, or Terry moves any of them to a later release.
+- **#0423 needs a ruling before its story:** it changes release.log's documented format
+  (driver.md, "Where the count is logged"), or chooses a test-only record, or leaves R15 as it is
+  with the gap documented.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

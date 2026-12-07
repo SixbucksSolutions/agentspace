@@ -102,6 +102,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   several dev leads a turn on the architect's recommendation, which he took at 9:58am. **#0418,
   the alias check, is laid out as E1.4-T06-S03 (#0421) on his word** (10:52am; D149), after a
   helper named `Rd` deleted the laptop's gate files a second time.
+- **T03 and T04 are closed** (2026-12-07): T03 merged #0398 and #0399, the last as 5b39522 at
+  1:30pm Eastern; T04 merged #0409 to #0412, the last, #0411, as 2f70a0a at 3:14pm, past its
+  2:33pm cap. Their six found cards are folded into v1.4 (D150), not laid out. T05 and T06 start
+  only when Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
