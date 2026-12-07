@@ -129,6 +129,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
 # The state schemas the new case checks the keeper's files against (state.md, "The keeper's files").
 $schemaDir = Join-Path $repo 'schemas\state'
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 
 # One case: a fresh state folder and home folder, with the harness's child environment for them (the
@@ -204,7 +207,6 @@ function Read-CapturedJson([byte[]]$Bytes) {
 
 $farFuture = '2099-01-01T00:00:00Z'
 
-try {
   # Idle.
   Invoke-Case 'Idle' 'keeper.md#idle' {
     $recs = @((New-ReleasedRecord 'a' '2026-11-17T20:00:00Z'))
@@ -1064,10 +1066,14 @@ try {
   }
 
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome -OnFail { $script:failures++ }
+  }
 }
 
 if (-not $SelfCheck) {

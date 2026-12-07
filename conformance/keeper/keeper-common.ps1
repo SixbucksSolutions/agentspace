@@ -6,7 +6,8 @@
 # share. Each dot-sources this file once, on Windows:
 #   . (Join-Path $PSScriptRoot 'keeper-common.ps1')
 # and then sets $keeperCmd to Resolve-KeeperProgram's answer and calls Initialize-KeeperRun, both
-# before the first case: a case strips every AGENTSPACE_* variable from the environment, that
+# before the first case, with the call inside the try whose closing finally calls Remove-KeeperRunHome
+# (D144 C10). A case strips every AGENTSPACE_* variable from the environment, that
 # one among them. New-CaseHome then names four tripwires in the case's home (AGENTSPACE_GUARD_CMD,
 # AGENTSPACE_AWS_CMD, AGENTSPACE_SSH_CMD, AGENTSPACE_SCP_CMD), and Get-KeeperTripwireStarts counts
 # the starts each recorded. The caller MUST set $ErrorActionPreference = 'Stop'. Nothing here loads prototype
@@ -379,6 +380,35 @@ function Initialize-KeeperRun {
   $script:runHome = [pscustomobject]@{ Root = $script:temp }
   $script:stub = Join-Path $script:temp 'ssh-stub.cmd'
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ssh-stub.cmd') -Destination (Assert-ConformancePath -ConformanceHome $runHome -Path $script:stub)
+}
+
+# The one removal of the run's own folder (E1.4-T01-S03, #0391; D144 C10), for every keeper file's closing
+# finally, where it runs whatever throws before it: the file's other closing steps (Restore-CaseEnvironment,
+# Stop-RunProcesses, the leftover count) sit in a try whose finally is this call, so a throw from them still
+# removes the folder and then still fails the file. It removes the one folder Initialize-KeeperRun made
+# ($script:temp), and never any other: no name pattern and no age picks a folder here.
+# It retries as the harness's Remove-ConformanceHome does (5 tries, 300 ms apart, harness.ps1). A folder that
+# stays prints one FAIL line with the path masked and counts as a failure of the file, as the harness's line
+# does; a folder that went prints nothing, so a run that removed it leaves its results and counts as they were.
+# A file that keeps its own failure count (test-keeper.ps1) passes -OnFail, which counts the one failure.
+function Remove-KeeperRunHome([scriptblock]$OnFail = { $global:ConformanceCounts['FAIL']++ }) {
+  if ([string]::IsNullOrEmpty($script:temp)) { return }
+  # The folder's name is checked at the call: this run's folder, by the form Initialize-KeeperRun gives it.
+  if ((Split-Path -Leaf $script:temp) -cnotmatch '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z') { return }
+  $root = $null
+  try { $root = Assert-ConformanceHomeRoot -Root $script:temp } catch { }
+  if ($null -eq $root) {
+    Write-Host 'FAIL Remove-KeeperRunHome: The run''s folder was refused as a conformance home, so it was not removed'
+    & $OnFail
+    return
+  }
+  for ($attempt = 0; $attempt -lt 5 -and (Test-Path -LiteralPath $root); $attempt++) {
+    try { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $script:temp) -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 300 }
+  }
+  if (Test-Path -LiteralPath $root) {
+    Write-Host "FAIL Remove-KeeperRunHome: The run's folder could not be removed: $(ConvertTo-ConformanceMasked $root)"
+    & $OnFail
+  }
 }
 
 # Every environment variable a case changes, with the value it had before the run, put back by

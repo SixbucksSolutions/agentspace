@@ -55,6 +55,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 Initialize-HostsRun
 
@@ -114,7 +117,6 @@ function Invoke-LostCase([string]$Id, [string]$LostProject, [string]$LostTag, [s
   }
 }
 
-try {
   # H9. <p>'s stub exits at once, swimcoach's stays alive: <p> backs off alone. keeper.md's H9 row: <p>'s fast failures, each either a
   # failed ... host=<p> line or a started ... host=<p> line whose holder a later look finds gone (step 7 of The handshake: a holder that
   # exits a moment after the start's check is recorded; architect, 2026-11-21, for v0.07-T04), with backoff seconds=<n> host=<p> growing
@@ -255,10 +257,14 @@ try {
     Add-HostCheck ((Get-OtherRecordNames).Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json')) -and @(Get-StateNames | Where-Object { $_ -like 'board-holder-ssh*' }).Count -eq 0) 'No record and no holder log is written for any host' "State folder: $((Get-StateNames) -join ', ')"
   } }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }

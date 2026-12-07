@@ -85,6 +85,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 Initialize-HostsRun
 
@@ -124,7 +127,6 @@ function Initialize-IvHost {
 # The one line a host with no holder and nothing to do logs.
 function Test-IvOnlyIdle($Log) { $Log.Count -eq 1 -and (Test-IdleLine $Log[0] $pProject) }
 
-try {
   $variants = @(
     @('V1', 'unparseable', 'The document is not parseable JSON'),
     @('V2', 'missing-field', 'A field (lease_id) is missing'),
@@ -199,10 +201,14 @@ try {
     Add-HostCheck (Test-TreeAlive $proc) 'The next pass, with the file free: The stand-in is left running (no plant: a removal stops nothing)' 'The stand-in was stopped.'
   } }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }

@@ -75,6 +75,9 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The run's folder is made inside this try, with everything after it down to the closing finally, so that the
+# finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
+try {
 Initialize-KeeperRun
 
 $farFuture = '2099-01-01T00:00:00Z'
@@ -181,7 +184,6 @@ function Write-Missed([int]$Attempt, [string]$What) {
   Write-Host "Attempt $Attempt of ${attemptsAllowed}: $(ConvertTo-ConformanceMasked $What)"
 }
 
-try {
   # 1. A holder that exits while the pass waits for board-holder.lock.
   Invoke-UnmetCase 'A holder that exits while the pass waits for board-holder.lock' {
     $concluded = $false
@@ -262,10 +264,14 @@ try {
     if (-not $concluded) { Write-ConformanceResult -Name "keeper.md#release-grace (card #0068): $($script:caseName)" -Status SKIPPED -Reason "The record was not removed between two passes in $attemptsAllowed attempts, so nothing was shown either way. The last attempt: $(ConvertTo-ConformanceMasked $missed)" }
   }
 } finally {
-  Restore-CaseEnvironment
-  Stop-RunProcesses
-  $leftBehind = @(Get-RunProcesses).Count
-  if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath (Assert-ConformanceHomeRoot -Root $temp) -Recurse -Force -ErrorAction SilentlyContinue }
+  try {
+    Restore-CaseEnvironment
+    Stop-RunProcesses
+    $leftBehind = @(Get-RunProcesses).Count
+  } finally {
+    # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
+    Remove-KeeperRunHome
+  }
 }
 
 if ($leftBehind -eq 0) { Write-ConformanceResult -Name 'keeper.md#checking-the-keeper: The run leaves no process behind' -Status PASS }
