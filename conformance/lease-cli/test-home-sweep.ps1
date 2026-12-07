@@ -88,8 +88,9 @@
 # The plant of case 9: harness.ps1, New-ConformanceHomeRoot's
 #   `New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $full) -ErrorAction Stop | Out-Null`
 #   loses its `-ErrorAction Stop`. Under the children's Continue the New-Item's error is then not terminating: the
-#   root is recorded as made, the lock's CreateNew fails on the case's lock, and the catch around
-#   New-ConformanceHomeRoot removes what it can of the case's folder (at least 9a to 9f FAIL).
+#   root is recorded as made and the lock's CreateNew fails on the case's lock (at least 9b, 9c, 9e and 9f
+#   FAIL). Run 500 showed 9a and 9d passing under it: the case's marker survived, though the root was recorded as
+#   made. Why is not yet read; #0424 carries it.
 #
 # Each other case's plant, one edit to the harness (conformance/lease-cli/harness.ps1):
 #   1. Remove-ConformanceLeakedHome opens the lock with [IO.FileMode]::CreateNew in place of Open: every lock
