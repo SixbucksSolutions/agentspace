@@ -749,6 +749,26 @@ function Invoke-CeRelease {
   [pscustomobject]@{ Run = $run; From = $from; To = [DateTime]::UtcNow; Seconds = $sw.Elapsed.TotalSeconds; AllBefore = $before.All; LeaseBefore = $before.Lease }
 }
 
+# R15's measurement (D147 E1, R3, #0409): when the second client was created, in milliseconds, from the release's
+# start, from its exit and from the check's return of the release, as numbers alone. The release's start and exit
+# are the harness's own, StartTimeUtc and ExitTimeUtc on the run, file times of the release process; a number is
+# negative when the client was created before that moment, and a moment the harness could not read is `none`.
+# One fixed form, a runner counts it by an anchored pattern: Second client created ms: from release start <n>, from release exit <n>, from return <n>
+# Each <n> is a number with one decimal and an optional minus sign, or none for the first two.
+function Get-CeSecondCreationText($Run, [long]$SecondStart, [long]$ToFile) {
+  $ci = [Globalization.CultureInfo]::InvariantCulture
+  $ms = { param($Moment) if ($null -eq $Moment) { 'none' } else { (($SecondStart - [long]$Moment) / 10000.0).ToString('0.0', $ci) } }
+  $startMoment = $null
+  $exitMoment = $null
+  if ($null -ne $Run) {
+    $sp = $Run.PSObject.Properties['StartTimeUtc']
+    if ($null -ne $sp) { $startMoment = $sp.Value }
+    $ep = $Run.PSObject.Properties['ExitTimeUtc']
+    if ($null -ne $ep) { $exitMoment = $ep.Value }
+  }
+  "Second client created ms: from release start $(& $ms $startMoment), from release exit $(& $ms $exitMoment), from return $(& $ms $ToFile)"
+}
+
 # An error's text, masked before it is printed (AGENTS.md, Terry's real files): the throwaway homes' roots are
 # replaced by name, literally, so a path with spaces is covered, then the suite's mask (conformance\mask-common.ps1)
 # hides the temp folder, the profile and the user's and the computer's names, and only then is any other drive
@@ -1290,8 +1310,11 @@ try {
         $secondAlive = ($null -ne $secondRec -and (Test-CeAlive $secondRec))
         $late = ($secondAlive -and $secondRec.Start -gt $toFile)
         $lateReason = 'The stand-in started its second client after the release had returned, so the build was not shown wrong'
+        # The measurement (R3, #0409) is printed only when a second client was recorded, and is the last part of a reason.
+        $creationText = $null
+        if ($null -ne $secondRec) { $creationText = Get-CeSecondCreationText -Run $rel.Run -SecondStart ([long]$secondRec.Start) -ToFile ([long]$toFile) }
         if ($late) {
-          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left') -Status SKIPPED -Reason $lateReason
+          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "${lateReason}; $creationText")
         } else {
           $p = New-CeProblems
           if ($null -eq $secondRec) { $p.Add('The first client was not ended, so the second was never started') }
@@ -1300,6 +1323,7 @@ try {
           # 2026-11-22, for v0.08-T04: R15 is in #0189's family, and is rerun alone before it is a finding).
           if ($secondAlive) { $p.Add('The second client is still running. This MAY be timing under load: rerun this file alone before calling it a finding (#0189)') }
           if (-not (Test-CeStandAlive $sup)) { $p.Add('The supervisor, which is no client, was ended') }
+          if ($p.Count -gt 0 -and $null -ne $creationText) { $p.Add($creationText) }
           Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and starts one new ssh.exe <a> once its first is ended, no ssh.exe <a> is left after the release and the supervisor keeps running') -Problems $p
         }
         Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'Release of the lease whose client came back exits 0 with the lease document as v0.07''s') -Problems (Get-CeDocProblems -Run $rel.Run -Id $l.Id -Created $l.Doc -Expires $true)
@@ -1314,8 +1338,11 @@ try {
         $countName = Get-CeName $aLog 'R15' 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part'
         # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED with the first R15
         # result's reason; a problem the line has apart from the count is still a FAIL.
-        if ($late -and $p.Count -eq 0) { Write-ConformanceResult -Name $countName -Status SKIPPED -Reason $lateReason }
-        else { Add-CeProblemResult -Name $countName -Problems $p }
+        if ($late -and $p.Count -eq 0) { Write-ConformanceResult -Name $countName -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "${lateReason}; $creationText") }
+        else {
+          if ($p.Count -gt 0 -and $null -ne $creationText) { $p.Add($creationText) }
+          Add-CeProblemResult -Name $countName -Problems $p
+        }
       }
 
       # === R14: an expired lease, released once its expires_at has passed =========================================

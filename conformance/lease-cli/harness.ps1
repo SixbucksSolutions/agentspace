@@ -170,8 +170,15 @@ function Start-ConformanceProcess {
     return [pscustomobject]@{
       ExitCode = -1; Stdout = ''; Stderr = (ConvertTo-ConformanceMasked "Could not start the program: $($_.Exception.Message)")
       StdoutBytes = [byte[]]@(); StderrBytes = [byte[]]@(); TimedOut = $false
+      StartTimeUtc = $null; ExitTimeUtc = $null
     }
   }
+  # The process's own start and exit times, as file times (Int64, the form ToFileTimeUtc gives), each read in
+  # its own try: $null when the read fails, and on a timeout, whose exit is this call's own kill and no
+  # program's. A check that needs the moment the program exited reads ExitTimeUtc, not the return of this call
+  # (D147 E1, #0409).
+  $startTimeUtc = $null
+  try { $startTimeUtc = [long]$p.StartTime.ToFileTimeUtc() } catch { $startTimeUtc = $null }
   $out = [IO.MemoryStream]::new()
   $err = [IO.MemoryStream]::new()
   $t1 = $p.StandardOutput.BaseStream.CopyToAsync($out)
@@ -194,6 +201,12 @@ function Start-ConformanceProcess {
   [void]$t2.Wait(10000)
   $outBytes = $out.ToArray()
   $errBytes = $err.ToArray()
+  $exitTimeUtc = $null
+  if (-not $timedOut) {
+    try { $exitTimeUtc = [long]$p.ExitTime.ToFileTimeUtc() } catch { $exitTimeUtc = $null }
+  } else {
+    $startTimeUtc = $null
+  }
   [pscustomobject]@{
     ExitCode = if ($timedOut) { -1 } else { $p.ExitCode }
     Stdout = $utf8.GetString($outBytes)
@@ -201,6 +214,8 @@ function Start-ConformanceProcess {
     StdoutBytes = $outBytes
     StderrBytes = $errBytes
     TimedOut = $timedOut
+    StartTimeUtc = $startTimeUtc
+    ExitTimeUtc = $exitTimeUtc
   }
 }
 
