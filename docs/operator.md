@@ -74,8 +74,8 @@ choices on 2026-11-26, pins P53 to P60**, and each is cited where it stands.
 **The operator is EC2-specific in v0.** Unlike the lease CLI, it names the backend: it manages
 one EC2 instance per host, each through a CloudFormation stack of its own (D8, D9, D44). Every
 project gets a host of its own at its first lease (D48), swimcoach's included from v1.0-T04
-(D128). **From v1.0-T05 there is no box** (D128): no program reads a record, a stack, an alias or a
-file of v0.06's box, and swimcoach's host is a host like any other. **Every command but `ca` and `guard` names
+(D128). **From v1.0-T05 no host has a place of its own** (D128): no program reads a record, a stack, an alias or a
+file of v0.06's one host, and swimcoach's host is a host like any other. **Every command but `ca` and `guard` names
 its host with `-Host`, or every host with `-All`** (D128). D1 binds what a lease's client sees,
 and the operator's commands are not such a client. The ProxyCommand is the one part of this page
 that a lease's client sees, so D1 binds it, and everything it runs
@@ -119,7 +119,7 @@ that a lease's client sees, so D1 binds it, and everything it runs
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
-- [The box as the laptop sees it](#the-box-as-the-laptop-sees-it)
+- [A Linux host as the laptop sees it](#a-linux-host-as-the-laptop-sees-it)
 - [Windows hosts](#windows-hosts)
 - [The AWS side](#the-aws-side)
 - [Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet)
@@ -141,16 +141,16 @@ that a lease's client sees, so D1 binds it, and everything it runs
   its first lease there. Every host before v0.12 is an EC2 instance from the one template, running
   Ubuntu on `linux/arm64`, logged in to as `ubuntu`, with systemd, bash and passwordless `sudo`
   (D44, D46), and a `linux/amd64` host is the same on `amd64` (D94). Wherever this page names one
-  of those, it is a property of today's Linux hosts, marked "today's box", which every Linux host
+  of those, it is a property of today's Linux hosts, said of "a Linux host", which every Linux host
   shares, and not of the contract. A Windows host answers the same questions in its own way, which
   the Windows spec writes ([The platform seam](#the-platform-seam); D95, D96, D97).
-- **"A host" means any host, and there is no box** (D128). swimcoach's host,
+- **"A host" means any host, and no host has a place of its own** (D128). swimcoach's host,
   `agentspace-host-swimcoach`, is a host like any other. A rule this page states of a host binds
-  every host. Where a rule written before v0.07 says "the box" of something every host does (start
+  every host. Where a rule written before v0.07 says "the host" of something every host does (start
   and wait, the push, `sync`'s steps), the command acts on the host [Which host a command acts
-  on](#which-host-a-command-acts-on) gives, and the rule binds that host the same way. "The box"
-  elsewhere on this page is history: v0.06's host of swimcoach, its stack, its `agentspace` alias,
-  its push stamp and its deploy bind no program from v1.0-T05.
+  on](#which-host-a-command-acts-on) gives, and the rule binds that host the same way. What this
+  page says elsewhere of v0.06's one host is history: its stack, its `agentspace` alias, its push
+  stamp and its deploy bind no program from v1.0-T05.
 - **The prototype was `scripts/agentspace.ps1`, run by Windows PowerShell 5.1, and
   `scripts/ssh-proxy.cmd`.** They are named here only where a note says where a requirement came
   from. The rewrite replaced both in v0.06 (#0055, D28) with `agentspace-operator.exe` and
@@ -753,10 +753,10 @@ reads the same variables from the person's environment.
 
 **Card #0085 is carried in here, and closes [Q11](#open-questions) and [Q12](#open-questions).**
 **Four environment variables let a test stand in for the programs the operator starts and for the
-laptop's time zone**, so that a check can run `up`, `sync` and the ProxyCommand against a box that
+laptop's time zone**, so that a check can run `up`, `sync` and the ProxyCommand against a host that
 is a script (D34). Without them the operator starts the AWS CLI and `ssh` by fixed paths that
 exist on the laptop ([Programs it starts](#programs-it-starts)), and the push can be reached only
-by a real box.
+by a real host.
 
 | Variable | When set and not empty, it names | Which the operator runs, or uses, in its place |
 |---|---|---|
@@ -788,7 +788,7 @@ by a real box.
   <variable> names <value>, which cannot be run.` and exit 1, as the program is first needed. The
   one exception is the token push, which never fails a command: a push whose `ssh` cannot be
   started warns as [any other failure](#what-the-laptop-checks) does. A mistyped variable
-  therefore never reaches the real AWS or a real box.
+  therefore never reaches the real AWS or a real host.
 - **`AGENTSPACE_TIMEZONE`'s value is read as the push works out its zone**, and replaces the
   laptop's zone as [The time zone](#the-time-zone) says: the legacy names are mapped, and the
   check of step 3 applies. **A value that fails that check gives the empty zone**, so a test
@@ -823,7 +823,7 @@ by a real box.
    `running`, launched more than 20 minutes ago, so that `up` does not wait
    ([Starting a host](#starting-a-host-and-waiting-for-it)). It exits 0 for each.
 4. **It writes a stand-in `ssh`** that records its arguments and its stdin to a file in the
-   throwaway home, prints the hash line a host would ([What the box does](#what-the-box-does)),
+   throwaway home, prints the hash line a host would ([What the host does](#what-the-host-does)),
    and exits 0.
 5. **It sets the three variables to those programs and `AGENTSPACE_TIMEZONE` to a zone**, runs
    `operator up`, and checks what it can see: the recorded arguments
@@ -918,7 +918,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\operator\<hex>\` | `deploy`, `sync`, `provision`, and the programs they start on what is there | Each of those commands, its own folder, removed as it ends; a folder there older than 24 hours is removed by the next such command | The files a command sends: the template, `box\system` and the localswim build ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout); P13, architect, 2026-11-20, for v0.07-T01) |
 | `<checkout>\infra\agentspace.yaml` | `deploy` | Never | The stack's template ([The stack](#the-stack)) |
 | `<checkout>\box\system\` | `sync` | Never | A Linux host's system files, sent whole |
-| `<checkout>\.build\localswim-linux-arm64` | `sync` | `sync` | The localswim CLI built for today's box |
+| `<checkout>\.build\localswim-linux-arm64` | `sync` | `sync` | The localswim CLI built for a Linux host |
 | `C:\Projects\localswim` | `sync` | Never | The localswim checkout the CLI is built from |
 | `%LOCALAPPDATA%\localswim-v2\service.json` | `up` and `sync`, each time they consider a push | Never | The localswim service's receipt: the service's base URL and its credential folder. Its format is localswim's, and what the push checks in it is [The receipt](#the-receipt)'s |
 | `bot.json` in the folder the receipt names | `up` and `sync`, after the receipt | Never | The localswim Bot credential, which holds the Bot token protected with DPAPI. Its format is localswim's, and what the push checks in it is [The Bot credential](#the-bot-credential)'s |
@@ -950,7 +950,7 @@ needs from a host and its alias, beyond that section's bytes, is this:
 
 - **The login user MUST be able to run `sudo` without a password or a terminal**, because `sync`
   and `grow` run commands as root over a non-interactive ssh, and the push's zone step MUST NOT
-  prompt. That is a property of today's box.
+  prompt. That is a property of a Linux host.
 - **The alias sets keepalives** (`ServerAliveInterval 30`, `ServerAliveCountMax 4` today, as a
   lease's alias file does; [state.md, A host's operator alias](state.md#a-hosts-operator-alias)).
 
@@ -1191,7 +1191,7 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
 installed beside it as files:
 - **They are the far half of the operator's contract with a host:** the patch marker `up` waits
   for, the token's file and the wrapper that reads it, and the CA the host trusts
-  ([The box as the laptop sees it](#the-box-as-the-laptop-sees-it)). Carried inside the operator,
+  ([A Linux host as the laptop sees it](#a-linux-host-as-the-laptop-sees-it)). Carried inside the operator,
   they are always its own build's, so an operator can never install a host that answers it in
   another version's terms.
 - **An install of whole programs cannot be half-copied**, and leaves nothing in the install folder
@@ -1633,8 +1633,8 @@ registry](state.md#the-host-registry)'s.
   line break (the message is confirmed by the architect, 2026-11-20, for v0.07-T01). **It is never read as missing and never
   repaired**, because it holds state a rebuild would lose. In caller mode the line is "Could not
   reach the host".
-- **A valid registry holds no record of the box** (D128, which ends P13's rule that it MUST hold
-  one): the schema allows no stack but D91's names, so a registry that still held the box's
+- **A valid registry holds no record of the original host** (D128, which ends P13's rule that it MUST hold
+  one): the schema allows no stack but D91's names, so a registry that still held the original host's
   record is not valid, and fails every command as above.
 - **`hosts.lock` not taken within its 30 seconds** fails with
   `agentspace: The host registry's lock <path> is held by another program; try again.`
@@ -1990,7 +1990,7 @@ as a method of the trait (architect, 2026-11-26, for v0.12-T02, pin P8): its inp
 command's own inputs that the row names; its output is the value or the programs the row names;
 and a row whose failure the cell does not name fails as the same step fails on Linux, with the same
 message. The third row and the rows below the eighth are rows the Windows column needed and T01's
-table did not have: each was a step this page stated once for "today's box", and each carries the label of the
+table did not have: each was a step this page stated once for "a Linux host", and each carries the label of the
 Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T02, pin P16).
 
 | What the platform supplies | `linux/arm64` | `linux/amd64` | `windows/amd64` |
@@ -2008,7 +2008,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
 | **Its online grow**, `grow`'s remote step (N4) | Grows the root partition and filesystem ([grow](#grow), step 3) | The same | Extends the `C:` partition, and its NTFS filesystem with it, to the largest size it supports ([grow on a Windows host](#grow-on-a-windows-host)) |
-| **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the box does](#what-the-box-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under Windows PowerShell 5.1, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
+| **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the host does](#what-the-host-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under Windows PowerShell 5.1, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
 
 - **What the seam leaves shared, on every platform:** the command line and its checks; the host
   registry, its lock and its order; a host's names, by [A host's platform and its
@@ -2018,7 +2018,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
   ProxyCommand's lookup and its tunnel, `AWS-StartSSHSession`, which is the same document on every
   platform, so the seam has no row for it; the laptop's side of the token push and its stamp, but
   for the zone's form, which is the push's row; the guard's decision; and every AWS call's form.
-- **Every step this page states for "today's box"**, the patch check's question, `grow`'s remote
+- **Every step this page states for "a Linux host"**, the patch check's question, `grow`'s remote
   step, the push's remote step and the horizon's remote command among them, is both Linux columns'
   step, and [Windows hosts](#windows-hosts) states `windows/amd64`'s, each through its row above.
 - **The image ID is set when the stack is created and never changed by a later `deploy`**
@@ -2067,15 +2067,15 @@ v0.07-T01 found. A stand-in cannot show a real key exchange, sshd's trust of the
 instance or a real Session Manager session; and `go` and `ssh-keygen` have no seam
 ([Q30](#open-questions)).
 
-**From v1.0-T05 every row of this section's tables that names the box, its record, its stack, its
+**From v1.0-T05 every row of this section's tables that names the original host, its record, its stack, its
 `agentspace` alias, its push stamp or its deploy is history** (D128): it records what a story of
-its release showed, E1.0-T05-S01 removed the box's code and its cases, and no such row binds a
+its release showed, E1.0-T05-S01 removed the original host's code and its cases, and no such row binds a
 program or names a check that still runs.
 
 | Behavior | Shown by |
 |---|---|
 | The command line: `-Host`'s and `-All`'s forms, every new usage error and host check in its order, and every help text byte for byte | Conformance case, E0.07-T04-S02 |
-| Every command line without `-Host` acting on the box exactly as before, each existing case passing with `hosts.json` seeded where the instance-ID cache was. **From v1.0-T04 every such line is refused by the last check, each with its message, nothing started and no file read** (D128) | Conformance case, E0.07-T04-S02; from v1.0-T04, E1.0-T04-S01's |
+| Every command line without `-Host` acting on the original host exactly as before, each existing case passing with `hosts.json` seeded where the instance-ID cache was. **From v1.0-T04 every such line is refused by the last check, each with its message, nothing started and no file read** (D128) | Conformance case, E0.07-T04-S02; from v1.0-T04, E1.0-T04-S01's |
 | `-Host` picking its host's stack, instance ID and alias for `up`, `down`, `status` and `grow`, and its start and wait (one path or two) | Conformance case, E0.07-T04-S02 |
 | `sync -Host` and `bootstrap -Host` naming the host's alias, `agentspace-host.<project>`, in every ssh and scp they start | Conformance case, E0.07-T04-S02 |
 | `-Host swimcoach` finding swimcoach's record (D128): an ordinary record acted on as any host, `agentspace-host-swimcoach` and `agentspace-host.swimcoach` among its names. Until v1.0-T04 `-Host swimcoach` was the same as no `-Host` | Conformance case, E0.07-T04-S02; from v1.0-T04, E1.0-T04-S01's |
@@ -2084,23 +2084,23 @@ program or names a check that still runs.
 | `hosts.lock` held by the check past its 30 seconds: a command that would write the registry fails with the lock's message and writes nothing | Conformance case, E0.07-T04-S02 |
 | A project list that is not valid: `provision` for a project with no record fails with the list's message; `provision -Host swimcoach` and a run for a project with a record go on | Conformance case, E0.07-T04-S02 |
 | A project with no record refused by every command but `provision`; `provision` refusing an unlisted project and writing nothing | Conformance case, E0.07-T04-S02 |
-| The host registry: missing read as the box, and from v1.0-T04 as no records (D128); the first write holding the box's record, and from v1.0-T04 only the record it adds; an invalid file failing with its name; a missing instance ID read from the stack and written; `deploy`'s removal and write | Conformance case, E0.07-T04-S02 |
-| `deploy -Host`'s `cloudformation deploy` arguments: the existence check first; for a new stack, the stack's name, its tag, `SubnetId` and `VpcId` alone of `stack-parameters.json`, `SshPublicKey`, `HostName`, and `CaPublicKey` with no comment; for an existing stack, no parameter at all; the box's passing every member of the file and neither `HostName` nor `CaPublicKey`, and from v1.0-T00 `ImageId` after them when it creates the stack (pin L3), and from v1.0-T04 `HostName=<the box's stack>` before `ImageId` when it creates it (D128) | Conformance case, E0.07-T04-S02 |
-| The existence check's `StackStatus`, through the stand-in `aws` (P17 and P19, architect, 2026-11-20, for v0.07-T01): `REVIEW_IN_PROGRESS` takes the create path, with the creation parameters; `ROLLBACK_COMPLETE` fails with the delete message, before any `cloudformation deploy`, and `provision` then records `failed` for a host that was never `ready` and leaves a `ready` host `ready`, the message in its log; a `*_IN_PROGRESS` status fails with the try-later message the same way; from v1.0-T00 the box's `deploy` makes the same check (pin L3) | Conformance case, E0.07-T04-S02 |
-| `stack-parameters.json` naming `HostName` or `CaPublicKey`, and from v1.0-T00 `ImageId` (pin L4), refused for the box and for a new host; one lacking `SubnetId` or `VpcId` refused for a new host's stack before any call that changes anything, and not for an existing one | Conformance case, E0.07-T04-S02 |
+| The host registry: missing read as the original host, and from v1.0-T04 as no records (D128); the first write holding the original host's record, and from v1.0-T04 only the record it adds; an invalid file failing with its name; a missing instance ID read from the stack and written; `deploy`'s removal and write | Conformance case, E0.07-T04-S02 |
+| `deploy -Host`'s `cloudformation deploy` arguments: the existence check first; for a new stack, the stack's name, its tag, `SubnetId` and `VpcId` alone of `stack-parameters.json`, `SshPublicKey`, `HostName`, and `CaPublicKey` with no comment; for an existing stack, no parameter at all; the original host's passing every member of the file and neither `HostName` nor `CaPublicKey`, and from v1.0-T00 `ImageId` after them when it creates the stack (pin L3), and from v1.0-T04 `HostName=<the original host's stack>` before `ImageId` when it creates it (D128) | Conformance case, E0.07-T04-S02 |
+| The existence check's `StackStatus`, through the stand-in `aws` (P17 and P19, architect, 2026-11-20, for v0.07-T01): `REVIEW_IN_PROGRESS` takes the create path, with the creation parameters; `ROLLBACK_COMPLETE` fails with the delete message, before any `cloudformation deploy`, and `provision` then records `failed` for a host that was never `ready` and leaves a `ready` host `ready`, the message in its log; a `*_IN_PROGRESS` status fails with the try-later message the same way; from v1.0-T00 the original host's `deploy` makes the same check (pin L3) | Conformance case, E0.07-T04-S02 |
+| `stack-parameters.json` naming `HostName` or `CaPublicKey`, and from v1.0-T00 `ImageId` (pin L4), refused for the original host and for a new host; one lacking `SubnetId` or `VpcId` refused for a new host's stack before any call that changes anything, and not for an existing one | Conformance case, E0.07-T04-S02 |
 | `-InstanceType`: its form, its two host checks in their order (another command; `deploy` without `-Host` or with `-Host swimcoach`), and `deploy -Host <project> -InstanceType <type>` passing `InstanceType=<type>` alone to an existing stack, and with the creation parameters to a new one | Conformance case, E0.07-T04-S02 |
 | The operator's folder per command: `deploy`, `sync` and `provision` each writing into a new `operator\<hex>\` folder that their stand-in `scp` and `aws` see named, never one another's, and removing it as they end, after a failure too; a folder that cannot be written failing with its name | Conformance case, E0.07-T04-S02 |
 | The 24-hour sweep: a `<hex>` folder created more than 24 hours ago removed by the next command that makes its own, a younger one and a folder of another name left | Conformance case, E0.07-T04-S02, with the folders' creation times set by the test |
 | The ProxyCommand writing a missing `instance_id` into its host's record and nothing else, and leaving a record that holds one unchanged | Conformance case, E0.07-T04-S02 |
-| Every command given `-Host` for a host that is not the box, `status` and `down` included, signing a fresh certificate; `status -Host` and `down -Host` signing after their own work | Conformance case, E0.07-T04-S02 |
+| Every command given `-Host` for a host that is not the original host, `status` and `down` included, signing a fresh certificate; `status -Host` and `down -Host` signing after their own work | Conformance case, E0.07-T04-S02 |
 | `deploy -Host` creating a stack, and the host coming up from it | Live check, E0.07-T05-S01 |
-| The box's stack's change set being empty (D44) | Live, by the template's story, E0.07-T01-S05 |
+| The original host's stack's change set being empty (D44) | Live, by the template's story, E0.07-T01-S05 |
 | `-All` on `status`, `down` and `sync`: the order, the `Host` lines, the skips, going on past a failed host, the closing count, and the sign-in failure ending it; `status -All` and `down -All` signing nothing and writing no alias, with no CA in the throwaway home; `sync -All` writing `system\` and building once | Conformance case, E0.07-T04-S02, for the calls; `sync -All`'s copies to real hosts by the live check, E0.07-T05-S01 |
 | `bootstrap`: its ssh's arguments, the script's bytes on its stdin, and its failure message | Conformance case, E0.07-T04-S02 |
 | `bootstrap` installing the toolchain, and a second run changing nothing that matters | Live check, E0.07-T05-S01 |
-| `provision`: its steps in order, every record it writes (`creating`, `ready`, `failed`, `last_attempt_at`, a kept `instance_id`), its log lines, a failed step's line carrying the program's error text, `place_pending` called after `ready` with its `place done` and `place failed` lines and its failure warning, and the sign-in line for a host that was not `ready` and never for the box or a `ready` host | Conformance case, E0.07-T04-S02, with a seeded lease state file |
+| `provision`: its steps in order, every record it writes (`creating`, `ready`, `failed`, `last_attempt_at`, a kept `instance_id`), its log lines, a failed step's line carrying the program's error text, `place_pending` called after `ready` with its `place done` and `place failed` lines and its failure warning, and the sign-in line for a host that was not `ready` and never for the original host or a `ready` host | Conformance case, E0.07-T04-S02, with a seeded lease state file |
 | `provision`'s first steps in order: the `-Host` checks, then an unlisted project with no record refused with no log, no host's folder and no record; then the log opened; then the lock. A held `provision.lock` gives one `run failed` line in the log, exit 1 and no record written; a folder at the log's path gives exit 1, no record and no lock taken | Conformance case, E0.07-T04-S02 |
-| `place_pending` as [driver.md, place_pending](driver.md#place_pending) gives it, by its effects: a killed placement's leftover files removed first, a lease released meanwhile never placed, a lease that fails left `pending` with its failure logged and the others placed, and every lease left `pending` when the ProxyCommand program is missing beside the operator (P14 and P16, architect, 2026-11-20, for v0.07-T01; architect, 2026-11-21, for v0.07-T04) | Conformance case, E0.07-T04-S02, with a seeded lease state file, and the operator run on the box from a folder without `agentspace-ssh-proxy.exe` for the last |
+| `place_pending` as [driver.md, place_pending](driver.md#place_pending) gives it, by its effects: a killed placement's leftover files removed first, a lease released meanwhile never placed, a lease that fails left `pending` with its failure logged and the others placed, and every lease left `pending` when the ProxyCommand program is missing beside the operator (P14 and P16, architect, 2026-11-20, for v0.07-T01; architect, 2026-11-21, for v0.07-T04) | Conformance case, E0.07-T04-S02, with a seeded lease state file, and the operator run on the original host from a folder without `agentspace-ssh-proxy.exe` for the last |
 | `place_pending` takes the lease state lock once per lease, which no program a case starts can see (architect, 2026-11-21, for v0.07-T04) | Crate test, `agentspace-driver-ec2` (`tests\pending_place_pending.rs`) |
 | The ready-host rule: `provision` on a `ready` record writing only `last_attempt_at` at its start, keeping `ready` on success with a learned `instance_id` written, and keeping `ready` with the failure logged when a step fails | Conformance case, E0.07-T04-S02 |
 | `provision`'s step 3 and step 8 failing on the registry (`hosts.lock` held past its 30 seconds, a write that fails): `run failed` or `record failed` logged, the record left as the section says, exit 1 | Conformance case, E0.07-T04-S02 |
@@ -2111,15 +2111,15 @@ program or names a check that still runs.
 | The operator's certificate's fields, read with `ssh-keygen -L` against a throwaway CA | Conformance case, E0.07-T04-S02 |
 | A new host accepting the operator's certificate, and its key accepted on first use into agentspace's known-hosts file | Live check, E0.07-T05-S01; a case shows only that the operator never writes the file |
 | The ProxyCommand's host: no argument, a host alias, a lease alias of a `ready` host, of a host that is not `ready`, an unknown alias, an invalid lease state file, and an invalid registry | Conformance case, E0.07-T04-S02 |
-| The push stamp per host, the box's staying where it was | Conformance case, E0.07-T04-S02 |
-| A lease alias reaching the new host; a swimcoach lease connecting to the box as before | Live check, E0.07-T05-S01 (D53) |
+| The push stamp per host, the original host's staying where it was | Conformance case, E0.07-T04-S02 |
+| A lease alias reaching the new host; a swimcoach lease connecting to the original host as before | Live check, E0.07-T05-S01 (D53) |
 | `sync` on a new host: the copies, the install and the CA it trusts | Live check, E0.07-T05-S01 |
 | The laptop's AWS sign-in needing no new permission (D44) | Live check, E0.07-T05-S01, by its run with today's sign-in |
 | Every command with `-Host` started from Git Bash (#0027) | Live check, E0.07-T05-S01 (D55 carries #0027 there) |
 
 **Every behavior v0.08 adds to this page, or changes on it, is shown by a conformance case against
 stand-ins in E0.08-T04-S01 (the keeper's start of the guard in E0.08-T04-S03), by a test of a crate
-or of `box/tests`, or by a live check of D62's in E0.08-T05-S01, E0.08-T06-S01 (the box) or
+or of `box/tests`, or by a live check of D62's in E0.08-T05-S01, E0.08-T06-S01 (the original host) or
 E0.08-T06-S02 (agentspace's host)** (D62, D63). No stand-in can show a host stop, a real Run
 Command or a real session, and the suite has no fake clock, so the grace's timing is a live check.
 **Where a stand-in cannot show a behavior, such as a time format at a chosen hour or a shell
@@ -2133,18 +2133,18 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | The command line: `guard` accepted, with `-Quiet` alone; `guard -Host` refused by check 1 with its message, `ca`'s unchanged byte for byte; `guard -All`, `-Alias` and `-InstanceType` refused with their messages; `guard -GiB 5` checked for form and ignored; the two command-list messages naming `guard`; the top level's, `guard`'s, `status`'s, `grow`'s and `sync`'s help byte for byte (`conformance/operator/test-unmet-usage-help.ps1`'s copies updated) | Conformance case, E0.08-T04-S01 |
 | `grow -GiB 0`, `-0`, `+0`, `-1` and `-2147483648`: exactly the refusal message on stderr, nothing on stdout, exit 1, no AWS call at all (no `ec2 modify-volume` counted), no ssh, nothing written in the home; with `-Host agentspace`, no key, certificate or alias written either. **`conformance/operator/test-unmet-commands.ps1`'s `-GiB 0` case, which the AWS stand-in's model of EC2's refusal served, and its `-GiB -1` case, which asks EC2 for the size less 1, were rewritten to the refusal by E0.08-T03-S02 (#125), and stay beside these new cases** (D61; P7, architect, 2026-11-21, for v0.08-T01; #0182; the overlap kept by the architect, 2026-11-22, for v0.08-T04). **The refusal with `USERPROFILE` unset is the operator crate's test** (`grows_gib_refusal_is_a_usage_error_that_needs_neither`), since the harness never runs a program with it unset | Conformance case, E0.08-T04-S01 |
 | `grow -GiB 1` asking EC2 for the size plus 1; the refusal's place in the order (`grow -Alias x -GiB 0`, `grow -All -GiB 0`, `grow -InstanceType m9g.xlarge -GiB 0` each giving its own message, `grow -Host nobody -GiB 0` and `grow -GiB 0` with `USERPROFILE` unset giving the refusal, `grow -GiB 0 -h` grow's help); `status -GiB 0`, `down -GiB -5` and `sync -GiB 0` not refused | Conformance case, E0.08-T04-S01 |
-| `status -All`'s `Leases` line for every host: `pending` and unexpired `ready` leases counted; an expired `ready`, a `released` and an `unsatisfiable` lease not counted; another project's leases not counted, the project compared exactly; the box counting swimcoach's; a `creating` host with no instance ID showing its count after `Instance  none recorded` | Conformance case, E0.08-T04-S01 |
+| `status -All`'s `Leases` line for every host: `pending` and unexpired `ready` leases counted; an expired `ready`, a `released` and an `unsatisfiable` lease not counted; another project's leases not counted, the project compared exactly; the original host counting swimcoach's; a `creating` host with no instance ID showing its count after `Instance  none recorded` | Conformance case, E0.08-T04-S01 |
 | `status -All`'s `Guard` line, its padding and its time in the laptop's zone, read by the case from the same system: from the launch time, from a released lease's `released_at` and from an expired lease's `expires_at`, each when it is the later; an `unsatisfiable` lease adding no end; a past-due host showing the report's minute (the case accepts that minute or the next); no `Guard` line for a host a live lease explains, for a `stopped`, `stopping` or `pending` host, or for `Instance  none recorded` | Conformance case, E0.08-T04-S01, with launch and lease times relative to the run's time so the stop time falls inside the grace |
 | `status -All` over a missing lease state file, one that is not valid, one holding two records with one `id`, a folder at its path, and one that cannot be opened: each with every host's five lines and no `Leases` or `Guard` line, the lease state file's message once, on the stream the host lines go to, after the last host and before any closing count (`the file does not exist` for the missing one, architect, 2026-11-21, for v0.08-T01, pin P24), the exit code the one the host lines alone give, 0 when every host's part passed and 1 when one failed, and the same AWS calls (P18, architect, 2026-11-21, for v0.08-T01; architect, 2026-11-21, for v0.08-T01, pin P25); `AGENTSPACE_STATE_DIR` moving it; a running unexplained host with no `LaunchTime` failing its part alone; the same AWS calls as before v0.08; the file's bytes unchanged; a run finishing while the case holds the lease state lock; the lines, the lease state file's message among them, printed whatever `-Quiet` says; #0034's message ending it with the lease state file's line unprinted | Conformance case, E0.08-T04-S01 |
 | `status` and `status -Host` printing the five lines alone, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
-| `provision`'s step 10 line, `Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the box or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
+| `provision`'s step 10 line, `Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the original host or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
 | The 12-hour form at every hour: `12:05am` after midnight, `11:59am`, `12:00pm`, `1:07pm`, the minute rounded up, and a date on each side of a daylight saving change | Crate test, E0.08-T03-S02, over the formatting function with fixed times and zones, since a case cannot choose the hour of its run |
 | `guard.lock` held by the case: exit 0, nothing on stdout or stderr, no line in `guard.log`, no call the stand-in records; `guard.lock` that cannot be taken (a folder at its path): exit 1, its message, its `failed step=lock` line, no AWS call | Conformance case, E0.08-T04-S01 |
-| The host registry missing (the box alone; from v1.0-T04 no hosts, no AWS call and exit 0, D128) or not valid (`failed step=hosts`); `AGENTSPACE_STATE_DIR` moving the lease state file and not `hosts.json`, `guard.lock` or `guard.log` | Conformance case, E0.08-T04-S01 |
+| The host registry missing (the original host alone; from v1.0-T04 no hosts, no AWS call and exit 0, D128) or not valid (`failed step=hosts`); `AGENTSPACE_STATE_DIR` moving the lease state file and not `hosts.json`, `guard.lock` or `guard.log` | Conformance case, E0.08-T04-S01 |
 | The lease state file missing, not valid, and holding two records with one `id`, each with a running host the leases would leave unexplained and past its stop time: the lease state file's message on stderr (`the file does not exist` for the missing one), exactly one `failed step=leases` line in `guard.log` with no `host=` field, no AWS call the stand-in records (so no `ec2 stop-instances` and no `ssm send-command`), and exit 1 (D36; P18, architect, 2026-11-21, for v0.08-T01) | Conformance case, E0.08-T04-S01 |
 | A `ready` record with no instance ID read from its stack, `hosts.json`'s bytes unchanged after the run; a `creating` or `failed` record with none skipped with no call; a stack read that fails giving that host's `failed step=instance` line while the others are guarded | Conformance case, E0.08-T04-S01 |
 | One `ec2 describe-instances` per run, its filter naming every ID in the registry's order; none when no host has an ID; its failure, and an answer that is not JSON, giving `failed step=describe`, no stop, no send, exit 1; a host missing from the answer giving its `failed step=instance` line while the others are guarded; a running host with no `LaunchTime`, explained by a live lease or not, giving its `failed step=instance` line at its place in the registry's order, no stop and no send | Conformance case, E0.08-T04-S01 |
-| The decision, against seeded leases and launch times: a `ready` lease explains its host (no line, no stop); so does a `pending` one; a released lease's end, an expired lease's `expires_at` and a lease released after it expired (its `expires_at`) as the last lease end (P11); an `unsatisfiable` lease ignored; a project with no lease counted from `LaunchTime`; the later of `LaunchTime` and the last lease end as `since=`; before the stop time an `unexplained ... stops=` line and no stop; at or after it one `ec2 stop-instances` and a `stopped since=` line; a host not `running` getting no line, no stop and no send; the box decided like any host | Conformance case, E0.08-T04-S01 |
+| The decision, against seeded leases and launch times: a `ready` lease explains its host (no line, no stop); so does a `pending` one; a released lease's end, an expired lease's `expires_at` and a lease released after it expired (its `expires_at`) as the last lease end (P11); an `unsatisfiable` lease ignored; a project with no lease counted from `LaunchTime`; the later of `LaunchTime` and the last lease end as `since=`; before the stop time an `unexplained ... stops=` line and no stop; at or after it one `ec2 stop-instances` and a `stopped since=` line; a host not `running` getting no line, no stop and no send; the original host decided like any host | Conformance case, E0.08-T04-S01 |
 | A due host whose `provision.lock` the case holds: not stopped, its `unexplained ... provisioning=running` line, its horizon still sent; a missing `hosts\<project>\` folder or lock file read as free, and not created; a folder at the lock's path giving `failed step=lock` and no stop | Conformance case, E0.08-T04-S01 |
 | The horizon: one `ssm send-command` per running host the run did not stop, every run, with the comment `agentspace guard: lease horizon`, the document `AWS-RunShellScript`, and the expected Unix seconds as one word of the command: the latest live `expires_at`; the run's time for a project whose only live leases are `pending` (P10); else the last lease end; else `LaunchTime`; never earlier than `LaunchTime` (P12); no comma, bracket or equals sign in the command; no `ssm get-command-invocation`; a send that fails giving `failed step=horizon` and exit 1, and the next run sending again; a sent horizon logging nothing | Conformance case, E0.08-T04-S01 |
 | A stop that fails: `failed step=stop`, the run going on, the host sent its horizon, exit 1, and `agentspace: <n> of <m> hosts failed.` last; #0034's sign-in text from the stand-in at each call in turn (stack read, `describe-instances`, a stop, a send): its message, one `failed step=<step>` line with no `host=`, no later call, exit 1, a stop already requested left standing | Conformance case, E0.08-T04-S01 |
@@ -2157,17 +2157,17 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | A `failed` answer (P21): after `pending`, and as the first answer, the wait ending at that answer with no further `ssm` call, the warning `agentspace: The patch run on <id> failed; sync goes on without it. Check: ssh <alias> journalctl -u agentspace-patch` exactly, once, on stderr, `<alias>` being the host's operator alias (D128); no `Patched` line; rows 5 to 9 run; `sync` exiting 0 when nothing else failed, and 1 when a later row fails, with that row's message last; the warning withheld by `-Quiet`, the exit code the same; `sync -All` not counting the host as failed; `provision`'s step 6 logging `sync done; the patch run failed, see the host's journal` exactly, the host recorded `ready`, and the run exiting 0; `up` on a host launched less than 20 minutes ago ending its wait at `failed` with `Ready: <id>` and no other message | Conformance case, E0.08-T04-S01, with a stand-in `aws` whose answers change from call to call |
 | The patch check's command answering `failed` for a unit in systemd's `failed` state without a start job queued, `pending` for one with a start job queued, `pending` for an enabled unit otherwise, and `unknown` for one not enabled | A test of the command's text by its builder, E0.08-T03-S05 (#0181), run under bash with a stand-in `systemctl` first on `PATH` |
 | A `failed` unit with a start job queued answering `pending` on a real host (architect, 2026-11-21, for v0.08-T01, pin P24): `systemctl kill agentspace-patch.service` while its run is under way on agentspace's host, `failed` answered by the patch check, then `sync`, its install starting the run again, and its patch wait not ending on the stale failure | Live check, E0.08-T05-S01, on agentspace's host |
-| A run that never finishes: `pending` answered until the wait's 30-minute deadline, then its exact message, with the host's alias for a host that is not the box, exit 1, and no row 5; `provision`'s and `deploy`'s step 6 making the wait's calls, and a provisioning run whose wait runs out logging `sync failed reason=<id> did not finish its patch run within 30 minutes; ...` | Conformance case, E0.08-T04-S01, the deadline run only when asked for, as `test-unmet-start-paths.ps1`'s `deadline` is: it waits the real 30 minutes (about 32), since no seam shortens it |
+| A run that never finishes: `pending` answered until the wait's 30-minute deadline, then its exact message, with the host's alias for a host that is not the original host, exit 1, and no row 5; `provision`'s and `deploy`'s step 6 making the wait's calls, and a provisioning run whose wait runs out logging `sync failed reason=<id> did not finish its patch run within 30 minutes; ...` | Conformance case, E0.08-T04-S01, the deadline run only when asked for, as `test-unmet-start-paths.ps1`'s `deadline` is: it waits the real 30 minutes (about 32), since no seam shortens it |
 | #0163: the install starting `agentspace-patch.service` with no marker, `Patch run: started for this boot, as /run/agentspace/patched is missing`, and `sync` waiting for it and going on with no 15-minute wait; `provision -Host agentspace`'s patch step the same; a `sync` while the run is under way issuing the same `systemctl start --no-block`, printing `Patch run: already running this boot; not started again`, and the start merging into the run's job, no second run in the unit's journal | Live check, E0.08-T05-S01, on agentspace's host with this boot's `/run/agentspace/patched` removed by hand first (D61's change); no new host is made in v0.08 |
 | The install starting nothing when the marker exists, with `Patch run: finished this boot; not started again`; a patch reboot during the wait, if the run asks for one, which T05 cannot force (its record says whether it did) | Live check, E0.08-T05-S01, by `sync` on both hosts |
 | #0166: `/etc/environment`'s `PATH` lines as [What sync installs](#what-sync-installs) gives them, its other lines kept, the `Installed:` line's `(added)` then `(already there)` at a second `sync`, and `ssh <alias> 'command -v rustc cargo codex claude gh'` finding all five | Live check, E0.08-T05-S01, on both hosts after their `sync` (D62); the edit's edges by S05's own test of `install.sh`, where it has one |
 | The idle check with no usable horizon (missing, empty, a folder, non-digits, a CR, 16 digits): D11's rule alone, CPU work keeping the host up; past `<h>` plus 60 times `<g>` with no session, no patch run and CPU busy, the exact `Past lease horizon <h:mm><am\|pm> plus <g> min with no session; powering off` line and one `systemctl poweroff`; one second before it, D11's rule; a session past the horizon keeping the host up with its `Active:` line; a patch run past the horizon, with no session and CPU busy, holding the host up with `Active: Patching` (P9); `HORIZON_GRACE_MINUTES` read from the settings file, 15 when it is not set, and an invalid one warned and replaced by 15; `date` unable to format giving `@<h>`; D11's lines and limits unchanged | `box/tests` case, E0.08-T01-S05's test of the idle check, with the three seams and stand-ins on `PATH`; run against T03's build by E0.08-T04 |
 | The check on a host with no seam set: the laptop away, a CPU-busy process left on agentspace's host, the keeper stopped, and the host powering itself off past its horizon plus the grace, its journal holding the line | Live check, E0.08-T05-S01 (D62, "The laptop away") |
 | `/run/agentspace/lease-horizon` on a real host after a guard run: one line of digits and an LF, root-owned, 0644; the command's comment in Session Manager's history; the real AWS CLI accepting the filter form of `ec2 describe-instances` and the command's `--parameters` | Live check, E0.08-T05-S01, read over ssh on agentspace's host |
-| The alarm: `Period` 3600, `EvaluationPeriods` 24 and the description; the box's stack's change set holding only the alarm's modification | The template's story, E0.08-T01-S04, read live before its merge; deployed, and the alarm read back, by E0.08-T05-S01 (D62, "The alarm") |
+| The alarm: `Period` 3600, `EvaluationPeriods` 24 and the description; the original host's stack's change set holding only the alarm's modification | The template's story, E0.08-T01-S04, read live before its merge; deployed, and the alarm read back, by E0.08-T05-S01 (D62, "The alarm") |
 | The laptop's AWS sign-in needing no new permission for the guard | Live check, E0.08-T05-S01, by its run with today's sign-in |
 | #0167: no push at a start with a current stamp, through `up` and through the ProxyCommand; one `The host is ready.` from a ProxyCommand connection whose push is due; two with `AGENTSPACE_DIAGNOSTIC` set; a push that fails still showing its ssh's error lines; a person's `up` whose push is due still printing the nested line | Conformance case, E0.08-T04-S01 (P14, architect, 2026-11-21, for v0.08-T01), with a stand-in `ssh` that runs the ProxyCommand program nested before it answers as the host; the push's stderr choice by unit tests of `agentspace-push` and `agentspace-ssh-proxy`, E0.08-T02-S04 (#0176) |
-| A host `stopped` within D56's bound after its project's last live lease is released, measured from `released_at`; the same after a lease with a short TTL expires, measured from its `expires_at`; a quiet held lease, with no session but the holder's and no CPU work, keeping its host past the grace; a new lease's first connection starting the stopped host, the time to a prompt recorded (D62); `status -All`'s `Leases    <n> live` matching the leases held before and after each | Live check, E0.08-T06-S01 (the box) and E0.08-T06-S02 (agentspace's host) |
+| A host `stopped` within D56's bound after its project's last live lease is released, measured from `released_at`; the same after a lease with a short TTL expires, measured from its `expires_at`; a quiet held lease, with no session but the holder's and no CPU work, keeping its host past the grace; a new lease's first connection starting the stopped host, the time to a prompt recorded (D62); `status -All`'s `Leases    <n> live` matching the leases held before and after each | Live check, E0.08-T06-S01 (the original host) and E0.08-T06-S02 (agentspace's host) |
 | A host started with `up -Host agentspace` and no lease: reported by `guard.log`'s `unexplained` line and by `status -All`'s `Guard` line at the same time, then `stopped` within the bound | Live check, E0.08-T06-S02 (agentspace's host only; D62, "Unexplained"); instance and volume IDs masked in the record |
 | A send to a host whose Session Manager agent is not yet online failing, and the next run's send reaching it | Live check, E0.08-T05-S01 or E0.08-T06, by `guard.log` over a host's start; not required by D62, recorded where it is seen |
 | The real AWS CLI's text for an expired sign-in caught by the sign-in test | Not shown: [Q26](#open-questions) stays open |
@@ -2182,22 +2182,22 @@ times are set relative to the real clock, and never reads Terry's real files (AG
 conformance.md's coverage table is read for every "None" these rows change (D70). **Two of
 v0.07's rows above are superseded in part**: the `-InstanceType` row in its second host check,
 since from v0.09 `deploy -InstanceType` without `-Host` or with `-Host swimcoach` is accepted; and
-the `deploy -Host` arguments row in "the box's passing every member of the file", since the box's
+the `deploy -Host` arguments row in "the original host's passing every member of the file", since the original host's
 `deploy` no longer passes the file's `InstanceType`. The rows below show both. **From v1.0-T04
 the rows below are superseded in part too** (D128): a line without `-Host` is refused by the
 command line's last check, and a missing `hosts.json` holds no record, so no `deploy` writes the
-seed's box record. E1.0-T04-S01's cases show each.
+seed's host record. E1.0-T04-S01's cases show each.
 
 | Behavior | Shown by |
 |---|---|
 | The command line: `deploy -InstanceType m9g.2xlarge` without `-Host`, with `-Host swimcoach` and `-Host SwimCoach`, and with `-Host <project>`, each passing the host checks and going on to the home and the system folder (shown with `SystemRoot` unset, or by the AWS stand-in being reached); v0.07's check-6 message printed by no line; check 5 unchanged (`up`, `status`, `grow`, `guard` and `provision -Host x` given `-InstanceType` each refused with its message, in its place in the order); `-InstanceType`'s form check unchanged; the top level's, `deploy`'s and `provision`'s help byte for byte (`conformance/operator/test-unmet-usage-help.ps1`'s copies updated); `test-unmet-host-commands-line.ps1`'s check-6 cases removed by #0202, the acceptance shown by `test-unmet-host-deploy-size.ps1` (architect, 2026-11-24, on #0206's review) | Conformance case, E0.09-T04-S02; the parse in process by the operator crate's tests, E0.09-T02-S03 (#0202); `agentspace-sync`'s own copy of v0.07's check-6 refusal removed, with the cases that require it, by E0.09-T03-S02, in `crates/agentspace-sync/src/lib.rs`, `crates/agentspace-sync/src/tests.rs` (`instance_type_for_the_box_is_refused_before_anything_runs`) and `crates/agentspace-sync/tests/host_deploy_sized.rs` |
-| The box's `deploy` arguments: `SshPublicKey` and every member of `stack-parameters.json` but `InstanceType`, with a file that names `InstanceType` and one that does not; no `HostName` and no `CaPublicKey`; with `-InstanceType m9g.2xlarge`, `InstanceType=m9g.2xlarge` last (pin P32); the same with `-Host swimcoach`; the file left byte for byte as it was | Conformance case, E0.09-T04-S02, through the stand-in `aws`'s log of its arguments |
+| The original host's `deploy` arguments: `SshPublicKey` and every member of `stack-parameters.json` but `InstanceType`, with a file that names `InstanceType` and one that does not; no `HostName` and no `CaPublicKey`; with `-InstanceType m9g.2xlarge`, `InstanceType=m9g.2xlarge` last (pin P32); the same with `-Host swimcoach`; the file left byte for byte as it was | Conformance case, E0.09-T04-S02, through the stand-in `aws`'s log of its arguments |
 | `deploy -Host <project>`'s arguments with and without `-InstanceType`, creating and updating, as v0.07's rows give them | Conformance case, E0.09-T04-S02 (v0.07's cases, kept passing) |
-| The record of the type: after a successful `cloudformation deploy`, the stand-in's `describe-stacks` answer's `InstanceType` written as the record's `instance_type`, with its `instance_id`, in one write, every other member and every other record unchanged; for the box and for another host; with and without `-InstanceType`; a type the stand-in changes between two deploys recorded anew; `hosts.json` valid by [state.md, The host registry](state.md#the-host-registry) after each | Conformance case, E0.09-T04-S02 |
+| The record of the type: after a successful `cloudformation deploy`, the stand-in's `describe-stacks` answer's `InstanceType` written as the record's `instance_type`, with its `instance_id`, in one write, every other member and every other record unchanged; for the original host and for another host; with and without `-InstanceType`; a type the stand-in changes between two deploys recorded anew; `hosts.json` valid by [state.md, The host registry](state.md#the-host-registry) after each | Conformance case, E0.09-T04-S02 |
 | A failure after a successful `cloudformation deploy`, with and without `-InstanceType`: `describe-stacks` failing (its text, exit 1, no `instance_id`, no `instance_type`, no `sync` step); #0034's sign-in text there; an answer with no `InstanceType` element, a non-string value, a value not of the registry's form, and two `InstanceType` elements, each giving `agentspace: Stack '<stack>' has no InstanceType parameter.`, exit 1, the `instance_id` written alone, no `instance_type` and no `sync`; an answer with no `InstanceId` output writing neither; `hosts.lock` held by the case past its 30 seconds at step 5's removal giving the lock's message, exit 1, no `describe-stacks` after it, and the record keeping its `instance_id`, and its `instance_type` without `-InstanceType`; the lock held at step 5's write of the ID and type, after a removal the case lets through, giving the lock's message, exit 1, and the record with neither | Conformance case, E0.09-T04-S02 |
 | A person's deploy's step 4: with `-InstanceType`, a record's `instance_type` removed before `cloudformation deploy` (the stand-in `aws` copying `hosts.json` when it is called for the deploy), whether it held another type or the same type, and a record holding none left without one; no write there without `-InstanceType`, and the record's type kept through a `cloudformation deploy` that fails (pin P30); with `-InstanceType`, a `cloudformation deploy` that fails leaving the record without `instance_type`; `hosts.lock` held at step 4 giving the lock's message, exit 1, and no `cloudformation deploy` called | Conformance case, E0.09-T04-S02 |
-| A person's deploy's step 4 with no `hosts.json` (architect, 2026-11-23, for v0.09-T01, pins P2c, P11 and P31): `deploy -InstanceType m9g.2xlarge`, without `-Host` and with `-Host swimcoach`, writing a `hosts.json` that holds the seed document's box record alone, with no `instance_type`, before the stand-in `aws`'s `cloudformation deploy` is called (the stand-in copying `hosts.json` when it is called for the deploy); then, after a successful deploy, the record holding the type the stand-in's `describe-stacks` answers; plain `deploy` with no `hosts.json` writing no `hosts.json` before `cloudformation deploy` | Conformance case, E0.09-T04-S02 |
-| A person's `deploy` refused while its host's `provision.lock` is held (architect, 2026-11-23, for v0.09-T01, pin P34): with the lock held by the case, `deploy`, `deploy -Host swimcoach` and `deploy -Host <project>`, each with and without `-InstanceType m9g.2xlarge`, exiting 1 with exactly `agentspace: A provisioning run or deploy for '<project>' is already running; the deploy did not run.` on stderr (`swimcoach` for the box; pin P36), nothing on stdout, no call the stand-in `aws` records (no existence check, no `cloudformation deploy`, no `describe-stacks`), no ssh or scp started, and no file changed in the throwaway home (`hosts.json` byte for byte, its `instance_type` kept, no `operator\` folder, `provision.log` unchanged or absent); the order: a usage error, a host check and a project with no record each reported before the lock, and a missing `id_ed25519.pub` reported after it, so the refusal comes first; a folder at the lock's path giving `agentspace: Cannot take <path>: <error>.`, exit 1 and no AWS call; with the lock free, the lock held from before the stand-in `aws`'s first call to the end of the `sync` step (the stand-in `aws` and `ssh` each trying it and finding it held), and free once `deploy` has exited | Conformance case, E0.09-T04-S02 |
+| A person's deploy's step 4 with no `hosts.json` (architect, 2026-11-23, for v0.09-T01, pins P2c, P11 and P31): `deploy -InstanceType m9g.2xlarge`, without `-Host` and with `-Host swimcoach`, writing a `hosts.json` that holds the seed document's host record alone, with no `instance_type`, before the stand-in `aws`'s `cloudformation deploy` is called (the stand-in copying `hosts.json` when it is called for the deploy); then, after a successful deploy, the record holding the type the stand-in's `describe-stacks` answers; plain `deploy` with no `hosts.json` writing no `hosts.json` before `cloudformation deploy` | Conformance case, E0.09-T04-S02 |
+| A person's `deploy` refused while its host's `provision.lock` is held (architect, 2026-11-23, for v0.09-T01, pin P34): with the lock held by the case, `deploy`, `deploy -Host swimcoach` and `deploy -Host <project>`, each with and without `-InstanceType m9g.2xlarge`, exiting 1 with exactly `agentspace: A provisioning run or deploy for '<project>' is already running; the deploy did not run.` on stderr (`swimcoach` for the original host; pin P36), nothing on stdout, no call the stand-in `aws` records (no existence check, no `cloudformation deploy`, no `describe-stacks`), no ssh or scp started, and no file changed in the throwaway home (`hosts.json` byte for byte, its `instance_type` kept, no `operator\` folder, `provision.log` unchanged or absent); the order: a usage error, a host check and a project with no record each reported before the lock, and a missing `id_ed25519.pub` reported after it, so the refusal comes first; a folder at the lock's path giving `agentspace: Cannot take <path>: <error>.`, exit 1 and no AWS call; with the lock free, the lock held from before the stand-in `aws`'s first call to the end of the `sync` step (the stand-in `aws` and `ssh` each trying it and finding it held), and free once `deploy` has exited | Conformance case, E0.09-T04-S02 |
 | `provision`'s lease state lock held (architect, 2026-11-23, for v0.09-T01, pin P35): with `leases.lock` held by the case past its 30 seconds, the run's one `deploy` line `<time> deploy failed reason=The lease state lock <path> is held by another program; try again.`, with no `type` field and the reason without the `agentspace: ` prefix, `agentspace: The lease state lock <path> is held by another program; try again.` as the run's last stderr line, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, a `ready` host left `ready` and a `creating` host recorded `failed`, and the leases `pending` | Conformance case, E0.09-T04-S02 |
 | `provision`'s lease state lock that cannot be taken for another reason (pin P35): a folder at `leases.lock`'s path giving `<time> deploy failed reason=Cannot take <path>: <error>.` in the log, `agentspace: Cannot take <path>: <error>.` as the run's last stderr line, `<path>` the lock's full path, exit 1, no call the stand-in `aws` records, the record's `instance_type` kept, and the leases `pending` | Conformance case, E0.09-T04-S02 |
 | `provision`'s type, against a seeded lease state file: `pending` leases of sizes `s` and `l` giving `InstanceType=m9g.2xlarge`; one of `m` alone `m9g.xlarge`; one of `xxl` alone no type; a `pending` `l` whose `driver` is not the EC2 driver's name, or that has none, ignored; another project's `pending` `l` ignored; a live `ready` lease of the project beside a `pending` `l` giving no type, the deploy still recording the type it reads back; an expired `ready` record beside it not counting, so the type is given; `released` and `unsatisfiable` records ignored; no lease state file giving no type and a run that goes on; `AGENTSPACE_STATE_DIR` moving the file read, and the lock taken; `-Host swimcoach` finding swimcoach's leases. The locks (pin P26): the record's `instance_type` removed before the stand-in `aws` is first called, whether or not a type is then passed, and `leases.lock` and `hosts.lock` both free when it is called (the stand-in trying each); the lease state lock's failures in their own rows, beside the `deploy` refusal's; a `cloudformation deploy` that fails, with a type and without one, leaving the record without `instance_type` | Conformance case, E0.09-T04-S02; `resize_target` itself by `agentspace-driver-ec2`'s tests (driver.md's rows); the run's use of it by `agentspace-sync`'s tests, E0.09-T03-S02 |
@@ -2205,11 +2205,11 @@ seed's box record. E1.0-T04-S01's cases show each.
 | `provision`'s log lines: `deploy done type=<type>` and `deploy failed type=<type> reason=<message>` when a type was found, with the field in its place; `deploy done` with no `type` when none was; a resize on a `ready` host running every step (`deploy`, `start`, `sync`, `bootstrap`, `record`, `place`), its record `ready` throughout, and on a failed `cloudformation deploy` the record still `ready`, without `instance_type`, the leases `pending` and exit 1 | Conformance case, E0.09-T04-S02 |
 | `place_pending` placing only the leases the host meets, and its answer for the rest | driver.md's rows for v0.09 (E0.09-T04-S01 and the driver crate's tests); this page's run only logs what the call returns |
 | Step 9's lines (architect, 2026-11-23, for v0.09-T01, pin P37), against a seeded lease state file, with the stand-in `aws`'s `describe-stacks` answering a type smaller than some `pending` lease's size: `place done placed=<n>` first, then, in the order the call tried the leases, `place failed lease=<id> reason=<message>` for a lease whose placement failed (byte for byte as v0.07's), `place refused lease=<id>` for a `pending` lease the host does not meet beside a live `ready` lease of the project, now `unsatisfiable` with `no_capacity`, and `place left lease=<id>` for one the host does not meet with no live `ready` lease, still `pending`; neither of the last two with a `reason` field; a `pending` lease whose `size` is not in `SIZES` named by no line; a call that fails as a whole giving its one `place failed reason=<message>` as before | Conformance case, E0.09-T04-S02, by the log, with `place_pending`'s answers themselves by driver.md's rows |
-| A plain `deploy` of the box not changing its type when `stack-parameters.json` names another | Conformance case alone, E0.09-T04-S02, by the arguments: the box is not resized live, and no plain `deploy` of it is run for v0.09 (D70) |
+| A plain `deploy` of the original host not changing its type when `stack-parameters.json` names another | Conformance case alone, E0.09-T04-S02, by the arguments: the original host is not resized live, and no plain `deploy` of it is run for v0.09 (D70) |
 | **Bigger:** with agentspace's host stopped and no live lease, `create --size l` answering `pending`; the run's `deploy done type=m9g.2xlarge` in `provision.log`; the stack's `InstanceType` and the host's record's `instance_type` both `m9g.2xlarge`, read with `status -Host agentspace` and from the record; `nproc` printing 8; the real AWS CLI's `describe-stacks` answer giving `Parameters` in the form read | Live check, E0.09-T05-S01 (D70), with instance and volume IDs masked in its record |
 | **Smaller:** once every lease is released, a default-size `create` answering `pending`, and the host coming back at `m9g.xlarge`, four vCPUs, recorded so | Live check, E0.09-T05-S01 (D70) |
 | **Refused** and **unsupported:** no run started, and the host's record, its `instance_type` included, and its stack's type unchanged | Live check, E0.09-T05-S01 (D70), with `provision.log` showing no new line |
-| **The first lease after the install:** agentspace's host's record gaining `instance_type` by its run; the box's record gaining `m9g.xlarge` by its first lease's run with no change to the box, shown by the record and `status -Host swimcoach` | Live check, E0.09-T05-S01 (D67, D70) |
+| **The first lease after the install:** agentspace's host's record gaining `instance_type` by its run; the original host's record gaining `m9g.xlarge` by its first lease's run with no change to the original host, shown by the record and `status -Host swimcoach` | Live check, E0.09-T05-S01 (D67, D70) |
 | **The guard:** no stop of the host in `guard.log` or `status -All` during a resize, the run holding `provision.lock` | Live check, E0.09-T05-S01 (D68, D70) |
 | The laptop's AWS sign-in needing no new permission for a resize | Live check, E0.09-T05-S01, by its run with today's sign-in |
 | No lease placed `ready` on a host while a run that resizes it is due or under way ([Q36](#open-questions)): a new lease of a project with a `pending` lease a run would place answered `pending` | driver.md's rows for v0.09 (E0.09-T04-S01 and the driver crate's tests), since place is the driver's (D66's change note; pins P2(b) and P20) |
@@ -2236,7 +2236,7 @@ seeded host registry, a seeded lease state file and the stand-in `aws`. v0.07's 
 above, for the host each alias reaches, MUST keep passing, but for its cases that v0.11 changes,
 which #0237 changes with the ProxyCommand: a lease alias whose lease has expired is refused, no
 longer reaching its host, and a lease alias with a lease state file that cannot be read or is not
-valid is refused, no longer reaching the box (architect, 2026-11-25, for v0.11-T01, pin P21).
+valid is refused, no longer reaching the original host (architect, 2026-11-25, for v0.11-T01, pin P21).
 
 | Behavior | Shown by |
 |---|---|
@@ -2244,11 +2244,11 @@ valid is refused, no longer reaching the box (architect, 2026-11-25, for v0.11-T
 | The record found by the alias built from it: a `released` record, which has no `ssh`, refused for `agentspace-<project>-<first 8 hex digits of its id>`; a `ready` record whose `ssh.host_alias` is the argument found as before | Conformance case, E0.11-T02 |
 | A `ready` lease's alias still connecting: a stored `ready` record with an `expires_at` after the case's time, its host record `ready`, starting the stand-in tunnel for that host's instance and exiting with its code, as v0.07's row shows | Conformance case, E0.11-T02 |
 | A release followed by a ProxyCommand started for its alias: a `ready` lease released by the build's `agentspace lease release`, then the ProxyCommand given its alias, refused as `released`, with no call the stand-in `aws` records | Conformance case, E0.11-T02 |
-| What stays: an alias that is no record's alias, of lease alias form or not, and a missing lease state file, each reaching the box as before v0.11 and refusing nothing; `AGENTSPACE_DIAGNOSTIC` set adding no line to a refusal of a lease whose record was read; a person's `up -Alias <alias>` for a released lease's alias not refused | Conformance case, E0.11-T02 |
-| A lease state file that cannot be read (a folder at its path, and a file the case holds open without sharing it from before the ProxyCommand starts until the ProxyCommand exits, so past the read's 1-second bound, pin P23), with the host registry `ready` for the alias's project: an argument of lease alias form refused, exit 1, one line on stderr saying the lease records could not be read and naming no file, nothing on stdout, no call the stand-in `aws` records, no file in the home changed; an argument not of that form (`agentspace`, a lease alias in upper case, one with 7 hex digits) reaching the box as before v0.11; with `AGENTSPACE_DIAGNOSTIC` set, the line naming the file and the problem before either (architect, 2026-11-25, for v0.11-T01, pin P21), and the retry lines before that one, counted: the folder giving zero lines of `agentspace: The lease records were held by another program; trying again.` and a refusal, the hold past the bound giving two and a refusal (pin P27); no case replaces or releases a file on a timer; each ProxyCommand run ending within 10 seconds of its start, or the case fails and ends it, and the case's hold ending with the run | Conformance case, E0.11-T02 |
+| What stays: an alias that is no record's alias, of lease alias form or not, and a missing lease state file, each reaching the original host as before v0.11 and refusing nothing; `AGENTSPACE_DIAGNOSTIC` set adding no line to a refusal of a lease whose record was read; a person's `up -Alias <alias>` for a released lease's alias not refused | Conformance case, E0.11-T02 |
+| A lease state file that cannot be read (a folder at its path, and a file the case holds open without sharing it from before the ProxyCommand starts until the ProxyCommand exits, so past the read's 1-second bound, pin P23), with the host registry `ready` for the alias's project: an argument of lease alias form refused, exit 1, one line on stderr saying the lease records could not be read and naming no file, nothing on stdout, no call the stand-in `aws` records, no file in the home changed; an argument not of that form (`agentspace`, a lease alias in upper case, one with 7 hex digits) reaching the original host as before v0.11; with `AGENTSPACE_DIAGNOSTIC` set, the line naming the file and the problem before either (architect, 2026-11-25, for v0.11-T01, pin P21), and the retry lines before that one, counted: the folder giving zero lines of `agentspace: The lease records were held by another program; trying again.` and a refusal, the hold past the bound giving two and a refusal (pin P27); no case replaces or releases a file on a timer; each ProxyCommand run ending within 10 seconds of its start, or the case fails and ends it, and the case's hold ending with the run | Conformance case, E0.11-T02 |
 | A hold that ends inside the read's bound (pin P23): a lease state file holding the alias's `ready` lease, its host record `ready`, which the case holds open without sharing it from before the ProxyCommand starts, run with `AGENTSPACE_DIAGNOSTIC` set, and releases inside the read's bound, on the first retry line reaching its stderr and never on a timer: one or two retry lines (pin P27) and the connection made, starting the stand-in tunnel for that host's instance and exiting with its code, as the `ready` row above shows; the ProxyCommand ending within 10 seconds of its start, or the case fails and ends it; a planted build that never retries shows zero retry lines on a hold and MUST be refused under the same case | Conformance case, E0.11-T02 |
 | A failure that is not a sharing violation refused with no retry (pin P23): a folder at the lease state file's path, held by nothing and never replaced, run with `AGENTSPACE_DIAGNOSTIC` set: zero retry lines (pin P27) and an argument of lease alias form refused as the row above, never connecting; the ProxyCommand ending within 10 seconds of its start, or the case fails and ends it; a planted build that retries every failure as it retries a sharing violation shows retry lines on the folder and MUST be refused under the same case | Conformance case, E0.11-T02 |
-| A lease state file that is not valid (not JSON, `version` 1, two records with one `id`, a record that does not fit its schema), each refusing an argument of lease alias form and sending an argument not of that form to the box, as the row above (pin P21) | Conformance case, E0.11-T02 |
+| A lease state file that is not valid (not JSON, `version` 1, two records with one `id`, a record that does not fit its schema), each refusing an argument of lease alias form and sending an argument not of that form to the original host, as the row above (pin P21) | Conformance case, E0.11-T02 |
 | Two records that are one alias's, which only an edit makes: a `released` record and a later `ready` one connecting through the `ready` one; a stored `ready` record past its `expires_at` skipped, and named `expired` when it is the last match (the dev lead's call, 2026-11-25, for v0.11-T01, under pin P22); two that are not `ready` refused with the later one's state | Conformance case, E0.11-T02 |
 
 **Every behavior v0.12 adds to this page for its shared and Linux parts is shown by a conformance
@@ -2269,15 +2269,15 @@ keeper](conformance.md#coverage-of-the-operator-and-the-keeper) name.
 |---|---|
 | The command line: `-Platform` accepted by `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, each with `-Host`; its value normalized through the lease CLI's parser (` Linux/AMD64 `, `linux/x86_64` and `LINUX/X86-64` naming `linux/amd64`, `linux/aarch64` and `linux/aarch64/v8` naming `linux/arm64`); no `-Platform` and `-Platform linux/arm64` acting alike; `windows/arm64`, `linux/386`, `linux/amd64/v3`, `linux`, `linux-amd64` and an empty value each refused with its row of the table, the first three with the unsupported platform's message and the last three with the malformed value's, and that value as the table gives it, nothing on stdout, exit 1, no AWS call and no file written; `-Platform` with no value, given twice, and its value taken whatever it looks like (`-Platform -h` printing help); check 1a for `ca` and `guard`, check 3a with `-All` and check 4a without `-Host`, each right after the `-Host` check it mirrors; the help of the top level, `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow` byte for byte (`conformance/operator/test-unmet-usage-help.ps1`'s copies updated), `guard`'s with its project's leases on its platform (pin P60), and `ca`'s unchanged | Conformance case, E0.12-T04-S02; the parse in process by the operator crate's tests, E0.12-T03-S02 |
 | A host's names: `-Host example -Platform linux/amd64` naming the stack `agentspace-linux-amd64-host-example` to the stand-in `aws`, the alias `agentspace-host.example.linux-amd64` to the stand-in `ssh` and `scp`, and the folder `hosts\example.linux-amd64\` for its key, certificate, push stamp, `provision.log` and `provision.lock`; the alias file's bytes and its `HostKeyAlias` as state.md gives them; the project's `linux/arm64` host's files left untouched beside them | Conformance case, E0.12-T04-S02 |
-| Two hosts of one project in the registry: each command with `-Host <project>` reaching the `linux/arm64` record alone, and with `-Platform linux/amd64` the other alone; a project with a `linux/arm64` record and none on `linux/amd64` refused for `-Platform linux/amd64` with the platform's no-record message, and a project with neither refused with v0.07's message unchanged for no `-Platform`; `-Host swimcoach -Platform linux/amd64` reaching swimcoach's `linux/amd64` record and never the box's stack; two records for one project and platform making the registry not valid; a new record appended at the end of the file, the others' order and bytes unchanged | Conformance case, E0.12-T04-S02 |
+| Two hosts of one project in the registry: each command with `-Host <project>` reaching the `linux/arm64` record alone, and with `-Platform linux/amd64` the other alone; a project with a `linux/arm64` record and none on `linux/amd64` refused for `-Platform linux/amd64` with the platform's no-record message, and a project with neither refused with v0.07's message unchanged for no `-Platform`; `-Host swimcoach -Platform linux/amd64` reaching swimcoach's `linux/amd64` record and never the original host's stack; two records for one project and platform making the registry not valid; a new record appended at the end of the file, the others' order and bytes unchanged | Conformance case, E0.12-T04-S02 |
 | A message about a host off `linux/arm64` naming it by its host name, with ` -Platform <platform>` in a command it suggests (pins P12 and P44), and every message about a `linux/arm64` host unchanged byte for byte | Conformance case, E0.12-T04-S02, by the messages the other rows reach |
-| `deploy -Host <project> -Platform linux/amd64` creating a stack: `ssm get-parameter` for the public parameter before `cloudformation deploy`; `ImageId=<image>` with the stand-in's value, and `InstanceType=m8a.xlarge` last without `-InstanceType`, or `-InstanceType`'s value last with it, after the creation parameters; updating it: no `ssm get-parameter` and no `ImageId`; a failed or malformed `ssm get-parameter` failing before `cloudformation deploy` with its message; the image ID in no line the operator prints (pins P41 and P43); the box's `deploy` and a `linux/arm64` host's creating a stack, which v1.0-T00 changes, are the next row's | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log of its arguments |
-| `deploy` of the box and of a `linux/arm64` host in us-east-2 (dev lead, 2026-11-28, for v1.0-T00, pins L1 to L4; D107, D111): every call, the tunnel's and `ec2 wait`'s included, passing `--region us-east-2` and no other region; **the box's `deploy` making `cloudformation describe-stacks --stack-name <the box's stack>` first**, after `provision.lock` and before step 1, and failing for `ROLLBACK_COMPLETE` with the message ending `provision -Host swimcoach' again.`, for an `_IN_PROGRESS` status and for any other status with their messages, and for an answer with no `StackStatus`; **creating the box's stack**: `ssm get-parameter --name /aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` once, then `cloudformation deploy` with `SshPublicKey=<key>`, the file's members in the file's order, `ImageId=<image>`, and `InstanceType=<type>` last only with `-InstanceType`, and no `HostName`, no `CaPublicKey` and no CA check, where from v1.0-T04 `HostName=<the box's stack>` comes before `ImageId=<image>` (D128; E1.0-T04-S01's case); **updating the box's stack**: no `ssm get-parameter`, no `ImageId`, `SshPublicKey` and the file's members, `InstanceType` last only with `-InstanceType`; **creating a `linux/arm64` host's stack**: the same read, `ImageId=<image>` right after `CaPublicKey=<CA key>`, and no `InstanceType` without `-InstanceType`; a stack parameters file naming `ImageId` refused with its message for the box and for a host, before any AWS call that changes anything; the image ID in no line the operator prints | Conformance case, E1.0-T00-S01, through the stand-in `aws`'s log of its arguments |
-| the box's stack's change set empty against the template v0.12 ships | Live, by the template's story, E0.12-T03-S03, read before its merge (D44, D94, D101) |
+| `deploy -Host <project> -Platform linux/amd64` creating a stack: `ssm get-parameter` for the public parameter before `cloudformation deploy`; `ImageId=<image>` with the stand-in's value, and `InstanceType=m8a.xlarge` last without `-InstanceType`, or `-InstanceType`'s value last with it, after the creation parameters; updating it: no `ssm get-parameter` and no `ImageId`; a failed or malformed `ssm get-parameter` failing before `cloudformation deploy` with its message; the image ID in no line the operator prints (pins P41 and P43); the original host's `deploy` and a `linux/arm64` host's creating a stack, which v1.0-T00 changes, are the next row's | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log of its arguments |
+| `deploy` of the original host and of a `linux/arm64` host in us-east-2 (dev lead, 2026-11-28, for v1.0-T00, pins L1 to L4; D107, D111): every call, the tunnel's and `ec2 wait`'s included, passing `--region us-east-2` and no other region; **the original host's `deploy` making `cloudformation describe-stacks --stack-name <the original host's stack>` first**, after `provision.lock` and before step 1, and failing for `ROLLBACK_COMPLETE` with the message ending `provision -Host swimcoach' again.`, for an `_IN_PROGRESS` status and for any other status with their messages, and for an answer with no `StackStatus`; **creating the original host's stack**: `ssm get-parameter --name /aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` once, then `cloudformation deploy` with `SshPublicKey=<key>`, the file's members in the file's order, `ImageId=<image>`, and `InstanceType=<type>` last only with `-InstanceType`, and no `HostName`, no `CaPublicKey` and no CA check, where from v1.0-T04 `HostName=<the original host's stack>` comes before `ImageId=<image>` (D128; E1.0-T04-S01's case); **updating the original host's stack**: no `ssm get-parameter`, no `ImageId`, `SshPublicKey` and the file's members, `InstanceType` last only with `-InstanceType`; **creating a `linux/arm64` host's stack**: the same read, `ImageId=<image>` right after `CaPublicKey=<CA key>`, and no `InstanceType` without `-InstanceType`; a stack parameters file naming `ImageId` refused with its message for the original host and for a host, before any AWS call that changes anything; the image ID in no line the operator prints | Conformance case, E1.0-T00-S01, through the stand-in `aws`'s log of its arguments |
+| the original host's stack's change set empty against the template v0.12 ships | Live, by the template's story, E0.12-T03-S03, read before its merge (D44, D94, D101) |
 | `sync` on a `linux/amd64` host: `Building the localswim CLI for linux/amd64...`, `go build` run with `GOOS=linux`, `GOARCH=amd64` and `CGO_ENABLED=0` into `localswim-linux-amd64`, which row 7's `scp` names; a `linux/arm64` host's build unchanged; `sync -All` over hosts of both platforms building once per platform, each build's `Building` line before the first host of its platform (pin P40) | Crate test of `agentspace-sync`, E0.12-T03-S03, with the `go` finder and the localswim folder passed in, since `go` has no seam ([The test seam](#the-test-seam)), the step's `scp` arguments included; conformance cases W10 and W12, E0.12-T04-S02, with a `go` stand-in on the check's own `PATH` ([conformance.md, Coverage of the operator and the keeper](conformance.md#coverage-of-the-operator-and-the-keeper)); the build on a real host by the live check, E0.12-T05-S01, through `localswim` answering on the host |
-| `status -All`: the hosts in the file's order, a file seeded with a project's `linux/amd64` record before its `linux/arm64` one listing them so (pin P46); a `Host` line naming a host off `linux/arm64` by its host name (pin P12); a `Platform` line after the `Host` line of each host off `linux/arm64`, and none for a `linux/arm64` host, the box included, whose part stays byte for byte as v0.11's (pin P57); `status -Host <project> -Platform linux/amd64` printing the `Platform` line first, and `status -Host <project>` and `-Platform linux/arm64` none; `Leases` counting the project's live leases on the host's platform alone; a running `linux/amd64` host whose project holds only `linux/arm64` leases shown `unexplained` with its stop time | Conformance case, E0.12-T04-S02 |
+| `status -All`: the hosts in the file's order, a file seeded with a project's `linux/amd64` record before its `linux/arm64` one listing them so (pin P46); a `Host` line naming a host off `linux/arm64` by its host name (pin P12); a `Platform` line after the `Host` line of each host off `linux/arm64`, and none for a `linux/arm64` host, the original host included, whose part stays byte for byte as v0.11's (pin P57); `status -Host <project> -Platform linux/amd64` printing the `Platform` line first, and `status -Host <project>` and `-Platform linux/arm64` none; `Leases` counting the project's live leases on the host's platform alone; a running `linux/amd64` host whose project holds only `linux/arm64` leases shown `unexplained` with its stop time | Conformance case, E0.12-T04-S02 |
 | The guard over two hosts of one project: a running `linux/amd64` host explained only by a live lease of its project on `linux/amd64`; stopped when due with only `linux/arm64` leases; its `provision.lock` tried in `hosts\<project>.linux-amd64\`; its horizon the project's on that platform, sent with `AWS-RunShellScript`; its `guard.log` lines with `host=<project>.linux-amd64` (pin P12), every `linux/arm64` line unchanged; `ec2 describe-instances`' filter in the file's order (pin P46) | Conformance case, E0.12-T04-S02 |
-| The ProxyCommand: `agentspace-host.<project>.linux-amd64` reaching that record; `.linux-arm64`, `.windows-arm64`, `.LINUX-AMD64` and a project with no record on the platform each failing with the caller's line and no tunnel; a `ready` `linux/amd64` lease's alias reaching its `ready` host on that platform and never the project's `linux/arm64` host; one whose host is not `ready` refused, exit 1, one line on stderr, no tunnel and no call the stand-in `aws` records (pin P13); a `ready` `linux/arm64` lease falling to the box as before | Conformance case, E0.12-T04-S02, with a seeded lease state file |
+| The ProxyCommand: `agentspace-host.<project>.linux-amd64` reaching that record; `.linux-arm64`, `.windows-arm64`, `.LINUX-AMD64` and a project with no record on the platform each failing with the caller's line and no tunnel; a `ready` `linux/amd64` lease's alias reaching its `ready` host on that platform and never the project's `linux/arm64` host; one whose host is not `ready` refused, exit 1, one line on stderr, no tunnel and no call the stand-in `aws` records (pin P13); a `ready` `linux/arm64` lease falling to the original host as before | Conformance case, E0.12-T04-S02, with a seeded lease state file |
 | `provision -Host <project> -Platform linux/amd64`: refused with the platform's project-list message for an entry with no `platforms`, and for one whose `platforms` omits it, writing nothing; made for one that lists it, its record appended with `platform` and its stack's name; a project with no entry refused with v0.07's project-list message unchanged, on either platform (pins P3 and P44); each refusal before any AWS call; its type found from the project's `pending` leases on that platform alone; its log and lock in `hosts\<project>.linux-amd64\` | Conformance case, E0.12-T04-S02, with a seeded project list and lease state file; `resize_target` and `place_pending` per platform by driver.md's rows |
 | The EC2 driver starting `provision -Host <project> -Platform linux/amd64` for a `linux/amd64` lease, and `provision -Host <project>` alone, byte for byte as before, for a `linux/arm64` one (pin P30) | Conformance case of the lease CLI, E0.12-T04-S01, with a stand-in run program that records its arguments |
 | **`linux/amd64`'s live check:** `create --platform linux/amd64 --project agentspace` answering `pending`; its run making `agentspace-linux-amd64-host-agentspace` from the image the public parameter named; the lease `ready`; over its alias, `uname -m` printing `x86_64`, glibc 2.43 or newer, and each `agent-linux` tool answering; `status -All` printing the host's `Platform` line; `--size s` and the default size each meeting the host as D66 says; the release letting the guard stop it within D56's bound; the arm64 host not started | Live check, E0.12-T05-S01 (D100), with instance, volume and image IDs masked in its record |
@@ -2303,7 +2303,7 @@ are in [Which checks show it, on Windows](#which-checks-show-it-on-windows).
 | A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/system/idle.conf`: powered off at 490 minutes (`Idle for 490 min (limit 480); powering off`, D137's 480), and `Idle for 30 min of 480 (CPU 3 s since last check)` at 30; and, in `ShippedLimit` and `DefaultLimit`, the shipped file and a missing or silent one each powering off at 480 minutes and not at 479 (E1.1-T02-S01, D137) | `box/tests/test_agentspace_idle.py`, E1.0-T00-S03 (D121) |
 | The role's `cloudwatch-agent-metrics` statement in the template byte for byte, once, with `ManagedPolicyArns` still `AmazonSSMManagedInstanceCore` alone; from E1.1-T01-S01 (#0283), with no `ManagedPolicyArns` and `systems-manager-agent` after it (the next table) | `crates/agentspace-sync/tests/template.rs`, E1.0-T00-S03; E1.1-T01-S01 |
 | The operator carrying the repository's template byte for byte, so it deploys the statement | `crates/agentspace-sync/src/embedded.rs`'s existing test; conformance.md's coverage row (D121, Q5) |
-| **The live check** (D120, D121): `deploy` of ItineraryWatch's host and of the box's stack, each change set read first and modifying the role's `Policies` alone, with no replacement and without starting the box's instance; `sync` printing the agent's `Installed:` line; memory in the console's Monitoring tab within 5 minutes, and what the console shows for each Linux metric; `df -h /` before and after; the time the package's install took, which no limit bounds (D121); the agent's CPU over a 5-minute check, from `systemctl show amazon-cloudwatch-agent.service -p CPUUsageNSec` read twice 5 minutes apart, under 4 seconds, or the story stops (D121) | The architect, after the install, on ItineraryWatch's running Linux host |
+| **The live check** (D120, D121): `deploy` of ItineraryWatch's host and of the original host's stack, each change set read first and modifying the role's `Policies` alone, with no replacement and without starting the original host's instance; `sync` printing the agent's `Installed:` line; memory in the console's Monitoring tab within 5 minutes, and what the console shows for each Linux metric; `df -h /` before and after; the time the package's install took, which no limit bounds (D121); the agent's CPU over a 5-minute check, from `systemctl show amazon-cloudwatch-agent.service -p CPUUsageNSec` read twice 5 minutes apart, under 4 seconds, or the story stops (D121) | The architect, after the install, on ItineraryWatch's running Linux host |
 
 **What E1.1-T01-S01 adds, the narrowed role and IMDSv2 required, is shown by the template's
 tests and the install's live check** (D134, pins P1 to P4; #0283). No case makes an AWS call. The
@@ -2924,7 +2924,7 @@ D94).
    (D17).
 2. **Starts the host and waits for it** ([Starting a host](#starting-a-host-and-waiting-for-it)).
 3. **Prints `Copying box/system to the instance...`**, removes the host's staging folder
-   (`/tmp/agentspace-system` on today's box), and copies `<checkout>\box\system` there, whole and
+   (`/tmp/agentspace-system` on a Linux host), and copies `<checkout>\box\system` there, whole and
    recursively, so that the staging folder holds exactly `box\system`'s files. **A failed removal
    MUST fail with `agentspace: Removing the old staging folder on the instance failed.`**, before
    the copy (D36; [Q25](#open-questions), closed): a staging folder left behind would take the copy one
@@ -3104,7 +3104,7 @@ exactly these arguments in this order, its stdout and stderr the operator's, and
 host's alias, `<alias>`, so each runs its own nested ProxyCommand. None of rows 1 to 8 sets `BatchMode`; row 9, the push,
 does ([What the laptop sends](#what-the-laptop-sends)). The local paths
 are full Windows paths, with `%USERPROFILE%` and `<checkout>` written as their values; `<alias>` is the host's alias; `<staging>` is the host's staging folder, `/tmp/agentspace-system` on
-today's box. In the rewrite, rows 2 and 7 name the command's own folder in place of the
+a Linux host. In the rewrite, rows 2 and 7 name the command's own folder in place of the
 `<checkout>` paths: `%USERPROFILE%\.agentspace\operator\<hex>\system` and
 `%USERPROFILE%\.agentspace\operator\<hex>\localswim-<os>-<arch>`, the host's platform's build
 ([The operator's folder, one per command](#the-operators-folder-one-per-command)). The table is
@@ -3115,16 +3115,16 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
 | 1 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Remove `<staging>` and everything in it. A folder that is not there is not an error. Exit 0 only when it is gone |
 | 2 | Always | `scp -o ClearAllForwardings=yes -q -r <checkout>\box\system <alias>:<staging>` | Nothing: a copy |
 | 3 | Always | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.agentspace\ca\agentspace_ca.pub <alias>:<staging>/agentspace_ca.pub` | Nothing: a copy |
-| 4 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: run the staged install, which MUST NOT need an execute bit, since a copy from Windows carries none (on today's box, the staged `install.sh` run by bash); then, only if it exited 0, remove `<staging>`. Exit with the install's status, or the removal's. The install finds its files beside itself, whatever the remote working folder |
+| 4 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: run the staged install, which MUST NOT need an execute bit, since a copy from Windows carries none (on a Linux host, the staged `install.sh` run by bash); then, only if it exited 0, remove `<staging>`. Exit with the install's status, or the removal's. The install finds its files beside itself, whatever the remote working folder |
 | 5 | `CLAUDE.md` exists | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As the login user, make sure the login user's `~/.claude` folder exists, creating its parents. A folder already there is not an error, and its mode is left as it is. A new folder gets the login user's default mode (its umask); no mode is required |
 | 6 | `CLAUDE.md` exists | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.claude\CLAUDE.md <alias>:.claude/CLAUDE.md` | Nothing: a copy, relative to the login user's home |
-| 7 | The CLI was built | `scp -o ClearAllForwardings=yes -q <checkout>\.build\localswim-linux-arm64 <alias>:/tmp/localswim` | Nothing: a copy to today's box's staging path |
+| 7 | The CLI was built | `scp -o ClearAllForwardings=yes -q <checkout>\.build\localswim-linux-arm64 <alias>:/tmp/localswim` | Nothing: a copy to a Linux host's staging path |
 | 8 | The CLI was built | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: install the staged binary at `/usr/local/lib/localswim/localswim`, owned by root, mode 0755, creating its folders, each owned by root and readable and searchable by every user (0755); then, only if that succeeded, remove the staged copy. Exit non-zero if either failed |
-| 9 | Always | The push's ssh ([What the laptop sends](#what-the-laptop-sends)) | [What the box does](#what-the-box-does) |
+| 9 | Always | The push's ssh ([What the laptop sends](#what-the-laptop-sends)) | [What the host does](#what-the-host-does) |
 
 - **`<remote command>` is one argument, the last**, quoted as [What the laptop
   sends](#what-the-laptop-sends) says for Windows. Its text is the operator's own, and this page
-  gives only what it MUST do (D34). Every path in this table on the host's side is today's box's.
+  gives only what it MUST do (D34). Every path in this table on the host's side is a Linux host's.
 - **Each of rows 1 to 8 but 5 is checked by its process's exit code**, as steps 3 to 7 above
   say; row 5's failure is reported by row 6's copy, as step 6 above says, and row 9 is
   checked as [What the laptop checks](#what-the-laptop-checks) says, never failing `sync`. An ssh that fails to connect exits
@@ -3207,7 +3207,7 @@ below).
    agentspace: The patch run on <id> failed; sync goes on without it. Check: ssh <alias> journalctl -u agentspace-patch
    ```
 
-   As in the deadline's message, the command is today's box's, and `<alias>` in it is the host's
+   As in the deadline's message, the command is a Linux host's, and `<alias>` in it is the host's
    alias, `agentspace-host.<project>`, or `agentspace-host.<project>.<os>-<arch>` off
    `linux/arm64`. **It prints no `Patched`
    line, and `sync`'s exit status is unchanged**: rows 5 to 9 run as after `patched`, and `sync`
@@ -3288,7 +3288,7 @@ operator bootstrap -Host <project> [-Platform <os/arch>] [-Quiet]
 (D128). The bootstrap is the repository's `box/bootstrap.sh`, carried inside the operator
 as `box/system` is
 ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout)), and
-what it installs is [The box's files](#the-boxs-files)'s. **It is safe to run again**, on a new
+what it installs is [A Linux host's files](#a-linux-hosts-files)'s. **It is safe to run again**, on a new
 host or an old one: a second run installs nothing that is already there (D46). **From v0.12 `bootstrap -Host <project> -Platform
 <platform>` bootstraps the project's host on that platform** (D91) with that platform's bootstrap from [the
 platform seam](#the-platform-seam): on both Linux platforms the steps below, the same
@@ -3871,7 +3871,7 @@ operator ca [-Quiet]
 
 **Creates the agentspace SSH CA the first time, and on every later run checks it and changes
 nothing (D7, D17, D21).** The CA's files, their location and their access rules are docs/state.md's;
-this section gives what `ca` does and says. `ca` makes no AWS call and touches no box.
+this section gives what `ca` does and says. `ca` makes no AWS call and touches no host.
 
 **The lease CLI does not run `ca`.** Its `create` and `renew` check the CA themselves, by the
 checks of [state.md](state.md#its-checks), and MUST NOT create one
@@ -4005,7 +4005,7 @@ other host is recovered by hand, one at a time:**
    written out. The operator alias exists for every host the operator has reached.
 2. **Over that connection, the person does `sync`'s CA step by hand**: puts the new CA's public key,
    `%USERPROFILE%\.agentspace\ca\agentspace_ca.pub`, in place of the old one, as root, at the path
-   the host's sshd trusts (`/etc/ssh/agentspace_ca.pub` on today's box), and reloads sshd, as
+   the host's sshd trusts (`/etc/ssh/agentspace_ca.pub` on a Linux host), and reloads sshd, as
    [What sync installs](#what-sync-installs) does.
 3. **Then runs `agentspace-operator sync -Host <project>`**, which now reaches the host, and
    installs the rest as every `sync` does.
@@ -4381,11 +4381,11 @@ every command ([Command line](#command-line)).
    3. Only if step 2 succeeded, print the root filesystem's size and use, in units a person reads.
    4. Exit non-zero if step 2 or step 3 failed, and 0 otherwise.
 
-   On today's box the root disk is the first NVMe device, and the root filesystem is ext4 on its
-   first partition. **Today's box has the tools for each step** (architect, 2026-11-19, for v0.06,
+   On a Linux host the root disk is the first NVMe device, and the root filesystem is ext4 on its
+   first partition. **A Linux host has the tools for each step** (architect, 2026-11-19, for v0.06,
    gap FB-13): `growpart` from Ubuntu's `cloud-guest-utils` for step 1, `resize2fs` for step 2 and
    `df` for step 3, each in the Ubuntu cloud image the stack pins, run through `sudo` with no
-   password. A remote command for today's box MAY use them, and MUST NOT install anything. **A non-zero exit of the ssh, 255 for an ssh that could not connect included,
+   password. A remote command for a Linux host MAY use them, and MUST NOT install anything. **A non-zero exit of the ssh, 255 for an ssh that could not connect included,
    MUST fail `grow` with `agentspace: Growing the filesystem online failed; the volume is already
    <new> GiB, and the filesystem grows on its own at next boot.`** (D36; [Q23](#open-questions),
    closed). The volume's change in step 2 stands. The prototype does not check the ssh's exit
@@ -4393,7 +4393,7 @@ every command ([Command line](#command-line)).
    ([Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet)).
 4. **Otherwise** prints `The filesystem grows on its own at next boot.` and does not start the
    host. Both messages rely on the host growing its root filesystem at every boot
-   ([The box's files](#the-boxs-files)).
+   ([A Linux host's files](#a-linux-hosts-files)).
 
 **A volume never shrinks**, and EBS allows one change per volume every 6 hours.
 
@@ -4631,7 +4631,7 @@ checks ([Command line](#command-line)):
      can find the value in it (architect, 2026-11-21, for v0.08-T01, S01 batch), and **MUST hold no comma, bracket or equals
      sign**, which the AWS CLI's shorthand syntax for `--parameters` would split on, or MUST be
      passed in a form that is not split, as the patch check's. Its text is the operator's own
-     (D34). On today's box `/run` is cleared at every boot, so a host that has just started holds
+     (D34). On a Linux host `/run` is cleared at every boot, so a host that has just started holds
      no horizon until the next run (D57), and its idle check keeps D11's rule alone until then
      ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)).
    - **The send is the call alone:** it succeeds when `ssm send-command` exits 0, and the guard
@@ -5260,7 +5260,7 @@ as before, with no try.
      ([What up waits for](#what-up-waits-for)). An answer other than `pending` ends the wait,
      `failed` included, with no message of its own ([What up waits for](#what-up-waits-for) says
      why). A `pending` answer gives the message `Patching Ubuntu (dist-upgrade, reboot if the
-     kernel changed)...`, which is today's box's wording.
+     kernel changed)...`, which is a Linux host's wording.
    - **A message is printed only when it differs from the last one printed**, so a long wait shows
      each phase once.
    - **At the deadline** it fails with `agentspace: <id> was not ready within 15 minutes; check:
@@ -5372,7 +5372,7 @@ ProxyCommand when the connection closes, so a caller of ssh rarely sees it: ssh 
 every byte of it as the server's side of the protocol. A single byte of a message there corrupts
 the connection, so **nothing but the tunnel MUST write to the ProxyCommand's stdout**. stderr goes
 to ssh's stderr, which a person at a terminal sees. The Claude desktop app's Test connection does
-not show it, so a push from the app MUST be confirmed on the box or by the stamp, never from the
+not show it, so a push from the app MUST be confirmed on the host or by the stamp, never from the
 app's output.
 
 **What it MUST NOT do:**
@@ -5433,7 +5433,7 @@ alias file does not stop every client from coming back. The Claude desktop app's
 `claude-ssh-proxy.exe`, which keeps the alias's ProxyCommand line in its own `proxy-command.txt`,
 so it can start `agentspace-ssh-proxy.exe <alias>` after a release has deleted the alias file
 ([driver.md, Release a lease](driver.md#release-a-lease)). Before v0.11 such an alias matched no
-record, since a released record carries no `ssh`, and fell to the box; for a lease on the box, the
+record, since a released record carries no `ssh`, and fell to the host; for a lease on the host, the
 session then logged in again on a certificate that stays valid until it expires (D10), up to the
 lease's TTL. **D59's "once the alias is gone no client can connect through it again" was withdrawn
 for that reason**, and this refusal is what closes the gap from the laptop's side.
@@ -5820,8 +5820,7 @@ remembered from an earlier read can be stale.
   any other character, is refused** with the "Could not read" warning below, and its value is
   never printed: a byte order mark, a terminator, padding (`=`), `+`, `/`, whitespace and every
   character outside ASCII among them. This closes the token's half of [Q9](#open-questions),
-  since no such token holds a character the box's wrapper reads as shell syntax ([The box's
-  files](#the-boxs-files)).
+  since no such token holds a character the host's wrapper reads as shell syntax ([A Linux host's files](#a-linux-hosts-files)).
 - **A test writes a credential for itself the same way in reverse** ([The test seam](#the-test-seam)):
   `CryptProtectData` on the dummy token's UTF-16LE bytes, with no entropy and
   `CRYPTPROTECT_UI_FORBIDDEN`, as the user that runs the operator; the blob in lowercase hex as
@@ -5851,7 +5850,7 @@ on the box this session.`, and send nothing, when any of these holds:**
   failed decryption included.
 - The base URL or the token is missing or empty.
 - The base URL or the token holds a CR, an LF or a NUL. Any of them would break the content's
-  two-line framing, or make the box install a value other than the one sent.
+  two-line framing, or make the host install a value other than the one sent.
 
 The warning MUST NOT include the failure's own text, which could carry part of the credential, nor
 any value read from the receipt or the credential.
@@ -5872,7 +5871,7 @@ LOCALSWIM_TOKEN=<token>
 
 ### The time zone
 
-**The push carries the laptop's time zone as an IANA name, so that `date` on the box gives the
+**The push carries the laptop's time zone as an IANA name, so that `date` on the host gives the
 laptop's local time and offset (D32).** It is worked out each time `up` or `sync` considers a push.
 **When `AGENTSPACE_TIMEZONE` is set and not empty, its value takes the place of step 1's result**,
 and the laptop's own zone is not read ([The test seam](#the-test-seam)); steps 2 and 3 apply to it
@@ -5892,8 +5891,8 @@ as to any converted name.
    laptop and testable on Linux. A Windows ID is matched case-sensitively, whole and untrimmed,
    as ICU matches it. This page holds no copy of the table; CLDR is its source, and a
    new release is taken by regenerating it in a story of its own.
-2. **Seven legacy names are mapped to their current ones**, because CLDR gives them and today's
-   box's `tzdata`, without `tzdata-legacy`, refuses them. Every other name is kept as it is:
+2. **Seven legacy names are mapped to their current ones**, because CLDR gives them and a Linux
+   host's `tzdata`, without `tzdata-legacy`, refuses them. Every other name is kept as it is:
 
    | Legacy name | Current name |
    |---|---|
@@ -5910,15 +5909,15 @@ as to any converted name.
    case-sensitively**, where `[A-Za-z]` means the ASCII letters alone. A zone that does not, or no
    zone at all, becomes the empty zone: it is not sent, and the stamp carries it empty. The check
    comes before the zone is put into anything, and only a zone that passes is ever put on the
-   box's command line. A leading `-` would be read by the box's zone tool as an option, and `\z`
+   host's command line. A leading `-` would be read by the host's zone tool as an option, and `\z`
    never matches before a trailing newline.
 
-**The zone travels on the box's command line, and the token never does.** A checked zone holds no
+**The zone travels on the host's command line, and the token never does.** A checked zone holds no
 quote and no character a shell treats as syntax.
 
 ### The stamp
 
-**The stamp records the last push the box confirmed.** It is the SHA-256 of the UTF-8 bytes of:
+**The stamp records the last push the host confirmed.** It is the SHA-256 of the UTF-8 bytes of:
 
 ```
 <instance ID> LF <zone> LF <content>
@@ -5950,7 +5949,7 @@ built its input differently never matches, so the first connection after such a 
 - **A start of the host MUST NOT make the push due by itself** (#0167; P14, architect, 2026-11-21,
   for v0.08-T01). The stamp covers the instance ID, the zone and the content, and a stop and a
   start change none of them: the host's record keeps its instance ID, and the credential file and
-  the system zone are on the host's disk ([What the box does](#what-the-box-does)). So a
+  the system zone are on the host's disk ([What the host does](#what-the-host-does)). So a
   connection that starts a stopped host pushes only when the stamp says so, as every other
   connection does, and the build's decision is this rule unchanged. **The first connection after
   localswim's cold start finds the push due whatever the host's state**, because the token is new,
@@ -5960,11 +5959,11 @@ built its input differently never matches, so the first connection after such a 
   first to each host after it ([the run record](runs/e0.07-t06-s01.md)).
 - **When the push is not due, nothing is sent, and nothing is printed** but a warning from
   [What the laptop reads](#what-the-laptop-reads).
-- **The stamp is written only after the box confirms the token and, when a zone was sent, the
+- **The stamp is written only after the host confirms the token and, when a zone was sent, the
   zone** ([What the laptop checks](#what-the-laptop-checks)), creating its folder if needed. Any
   other outcome leaves the stored stamp as it was, so the next connection tries again.
 - **The stamp is not `bot.env`'s hash**, and a check MUST NOT compare it with `sha256sum` of the
-  box's file. A test proves a push by setting the stamp aside and seeing it come back equal, and by
+  host's file. A test proves a push by setting the stamp aside and seeing it come back equal, and by
   `bot.env`'s modification time.
 
 ### What the laptop sends
@@ -5989,8 +5988,8 @@ When the push is due, the laptop:
      that the alias accepts without a prompt, such as a host's first key, which its operator alias
      accepts on first use ([How the operator reaches a host](#how-the-operator-reaches-a-host)).
    - **`<remote command>` MUST reach ssh as one argument, its last**: a command that makes the
-     login user's shell on the box carry out the box's half of the protocol
-     ([What the box does](#what-the-box-does)). The operator writes its own command; this page
+     login user's shell on the host carry out the host's half of the protocol
+     ([What the host does](#what-the-host-does)). The operator writes its own command; this page
      specifies what it MUST do, never its text (D34). It names the zone when one is sent, and
      MUST NOT carry the token.
    - **On Windows, where a program receives one command-line string, the operator MUST quote the
@@ -6039,7 +6038,7 @@ When the push is due, the laptop:
 3. **Starts a 20-second clock as the ssh starts, writes the content to the ssh's stdin, and closes
    it.** The write is inside the 20 seconds, so a write that blocks is cut off by the same limit.
    The content SHOULD be sent with no byte order mark; the prototype's runtime may put a UTF-8 BOM
-   ahead of it, which is why the box strips one ([Q18](#open-questions)). A write that fails
+   ahead of it, which is why the host strips one ([Q18](#open-questions)). A write that fails
    because ssh has already exited is not an error here; the missing confirmation reports it.
 4. **Waits for the ssh to exit until the 20 seconds are up.** At the limit it stops, forcibly and
    without asking them to exit, that ssh and every process descended from it (its ProxyCommand,
@@ -6057,16 +6056,18 @@ When the push is due, the laptop:
    when every process holding its pipe has closed it, and a process the ssh started can outlive
    the ssh, so the wait is bounded. The 10 seconds apply only here, never after a kill.
 
-### What the box does
+<a id="what-the-box-does"></a>
 
-**The box's half of the protocol, as any host MUST carry it out.** On today's box it is a POSIX
+### What the host does
+
+**The host's half of the protocol, as any host MUST carry it out.** On a Linux host it is a POSIX
 shell command run by the login user's shell; on another platform it is that platform's
 equivalent.
 
 1. **Read at most two lines from stdin, and stop reading after 30 seconds.** It MUST NOT wait for
    the end of its input beyond those two lines. Whatever was read when the limit hit, if anything,
-   goes on to the next steps and is refused at step 4 unless it is complete. The box's 30 seconds
-   are longer than the laptop's 20, so in a push the laptop's limit comes first; the box's bounds a
+   goes on to the next steps and is refused at step 4 unless it is complete. The host's 30 seconds
+   are longer than the laptop's 20, so in a push the laptop's limit comes first; the host's bounds a
    read whose laptop end has gone without closing the connection.
 2. **Normalize them, in this order:** remove every CR, then remove a UTF-8 BOM (the bytes
    `EF BB BF`) at the start of the first line only, then drop every line left empty. The two lines
@@ -6075,34 +6076,34 @@ equivalent.
 3. **Write the result to a new temporary file, with a name no other run uses, in the credential
    file's folder**, each line ending in LF, creating the folder if it does not exist. The temporary
    file and the credential file MUST be readable by the login user alone from the moment they
-   exist, and so MUST a folder the box creates (today: file mode 0600, and a new folder 0700). A
+   exist, and so MUST a folder the host creates (today: file mode 0600, and a new folder 0700). A
    folder that already exists is used as it is, its mode unchanged.
 4. **Accept it only if it has exactly two lines, one starting `LOCALSWIM_URL=` and one starting
-   `LOCALSWIM_TOKEN=`, each followed by at least one character.** Today's box checks the count and
+   `LOCALSWIM_TOKEN=`, each followed by at least one character.** A Linux host checks the count and
    that each prefix is present, not their order.
 5. **Rename the temporary file over the credential file**, in one atomic step. The credential file
-   is `~/.config/localswim/bot.env` on today's box.
+   is `~/.config/localswim/bot.env` on a Linux host.
 6. **Print the SHA-256 of the installed credential file's bytes** on a line of its own: 64
    lowercase hex digits, then whitespace (today `sha256sum`'s `<hash>  -`).
 7. **If a zone was given, and only after step 6:** set the system time zone to it, with the
    privilege that takes but never prompting for a password, with no input, printing nothing of its
-   own, and giving up after 5 seconds (a setter still running 1 second later is killed). Today's
-   box does it with systemd's `timedatectl`, through `sudo` with no password. Then print one more
+   own, and giving up after 5 seconds (a setter still running 1 second later is killed). A Linux
+   host does it with systemd's `timedatectl`, through `sudo` with no password. Then print one more
    line, `zone <zone>` if it succeeded or `zone-failed` if not, and exit 0 whatever the zone did.
-   The zone MUST be the system zone, never an exported `TZ` (D32). Today's box does not check the
+   The zone MUST be the system zone, never an exported `TZ` (D32). A Linux host does not check the
    zone itself; the laptop's check is the only one ([The time zone](#the-time-zone)), and a host
    MAY check it again.
 8. **Without a zone,** exit 0 once the hash is printed. Whatever ends the run, the temporary file
    from step 3 MUST NOT be left behind: the rename in step 5 consumes it, and every other exit
    removes it.
 
-**On any failure before step 6**, the box MUST remove the temporary file, leave the old credential
+**On any failure before step 6**, the host MUST remove the temporary file, leave the old credential
 file as it was, and exit non-zero (1 today). If step 6 itself fails, the new credential file stays
-in place, no hash line is printed, and the box exits non-zero. The credential file is never left
-empty or partial, whatever happens to the connection. **The box MUST NOT write the content, or any
+in place, no hash line is printed, and the host exits non-zero. The credential file is never left
+empty or partial, whatever happens to the connection. **The host MUST NOT write the content, or any
 part of it, to stdout or stderr.**
 
-**What the box answers, then:**
+**What the host answers, then:**
 
 | Outcome | Stdout | Exit |
 |---|---|---|
@@ -6126,7 +6127,7 @@ end.
    the expected hash.** A hash line is one whose first 64 characters are hex digits (`0-9`, `a-f`
    or `A-F`) and whose 65th is a space, a tab, a CR or the LF that ends it. The hash is compared
    with the expected one without regard to case. The expected hash is the SHA-256, as hex, of the
-   content as the box writes it: CRs removed, a leading BOM removed, empty lines dropped, and every
+   content as the host writes it: CRs removed, a leading BOM removed, empty lines dropped, and every
    remaining line ending in LF. Content the laptop has accepted holds none of those, so that is the
    SHA-256 of the content's own bytes.
    **Otherwise, for any non-zero exit (255 included) or no matching hash line**, it warns
@@ -6136,7 +6137,7 @@ end.
    compared case-sensitively, with its line end (LF or CRLF) removed. Otherwise (`zone-failed`, or
    no zone line) it warns `agentspace: The instance did not take the time zone <zone>; times on the
    box stay in its own zone.` and records nothing, so every later connection pushes again, a login
-   each time, until the box takes a zone. The token stays installed.
+   each time, until the host takes a zone. The token stays installed.
 3. **Both confirmed:** it writes the stamp ([The stamp](#the-stamp)).
 
 **Any other failure in the push**, such as an ssh that cannot be started or a stamp that cannot be
@@ -6156,7 +6157,7 @@ warnings with the rest ([Messages](#messages); [Q21](#open-questions)).
   first said "the warning above", the generic one, and overlooked the specific warning v0.04 had
   already given; corrected by the architect the same afternoon, found in E0.06-T01-S04's review.)
   The push checks the alias, and `AGENTSPACE_NESTED` unless forced, before it reads anything.
-- **The box's last stdout line counts as a line even with no LF after it**, so a hash line that
+- **The host's last stdout line counts as a line even with no LF after it**, so a hash line that
   ends the output is still read. A line cut short by the 10-second bound is not 64 hex digits, so
   it is no hash line.
 - **The Bot credential's reader:** these rulings covered the earlier XML credential file, and lapsed
@@ -6170,11 +6171,11 @@ skips; from the command line it cannot happen.
 ### Secrecy
 
 - **The token MUST travel only on the push's stdin.** It MUST NOT appear in any process's
-  arguments, on the laptop or the box; in any environment variable the operator sets or any
+  arguments, on the laptop or the host; in any environment variable the operator sets or any
   program it starts inherits; in any message, warning or log; or in any file on the laptop. On the
-  box, only the wrapper puts it in the environment, of the one CLI run it starts
-  ([The box's files](#the-boxs-files)).
-- **On the box it lives only in the credential file**, and briefly in its temporary file, both
+  host, only the wrapper puts it in the environment, of the one CLI run it starts
+  ([A Linux host's files](#a-linux-hosts-files)).
+- **On the host it lives only in the credential file**, and briefly in its temporary file, both
   readable by the login user alone.
 - **On the laptop the operator keeps only the stamp**, a hash that covers the token
   ([Q27](#open-questions)). It MUST NOT keep the token in a file, a cache or a temporary file, and
@@ -6185,18 +6186,20 @@ skips; from the command line it cannot happen.
   stub never receives the real token on its stdin. The operator finds the receipt only through
   `LOCALAPPDATA` ([What the laptop reads](#what-the-laptop-reads); [The test seam](#the-test-seam)).
 
-## The box as the laptop sees it
+<a id="the-box-as-the-laptop-sees-it"></a>
 
-**This section is the contract between the laptop and today's box, and from v0.07 every host
+## A Linux host as the laptop sees it
+
+**This section is the contract between the laptop and a Linux host, and from v0.07 every host
 holds it the same way**: each is made from the one template, gets the same `box\system` through
-`sync` and the same toolchain through `bootstrap` (D44, D46), so "the box" in this section reads as
-"each host". Every path and tool in it is a property of today's box (Ubuntu, systemd, bash), and
-the box's scripts that carry it out stay shell (D28). **From v0.12 it is the contract of every
+`sync` and the same toolchain through `bootstrap` (D44, D46), so "the host" in this section reads as
+"each host". Every path and tool in it is a property of a Linux host (Ubuntu, systemd, bash), and
+the host's scripts that carry it out stay shell (D28). **From v0.12 it is the contract of every
 Linux host, `linux/arm64` and `linux/amd64` alike**: `box/system` and `bootstrap.sh` name no
 architecture, and only the localswim CLI's build differs (D94; [The platform
-seam](#the-platform-seam)). A Windows host's is [Windows hosts](#windows-hosts)' (D96). **The box is changed through
-`<checkout>\box\system` and `sync`, never by editing the box:** every file `sync` puts there
-([The box's files](#the-boxs-files)) is replaced by the next `sync`, so a change made on the box
+seam](#the-platform-seam)). A Windows host's is [Windows hosts](#windows-hosts)' (D96). **The host is changed through
+`<checkout>\box\system` and `sync`, never by editing the host:** every file `sync` puts there
+([A Linux host's files](#a-linux-hosts-files)) is replaced by the next `sync`, so a change made on the host
 itself is lost. sshd keeps the first value it reads for a keyword, so a new sshd drop-in MUST NOT
 set a keyword that another drop-in already sets.
 
@@ -6217,13 +6220,13 @@ set a keyword that another drop-in already sets.
   `box/tests` alone (D63), and the one-step runs that `AGENTSPACE_INSTALL_ONLY` makes empty it too.
 - **Fails at once if `agentspace_ca.pub` is missing or empty**, printing `install.sh:
   agentspace_ca.pub is missing; run agentspace-operator sync, which sends it` to stderr and
-  exiting 1. The prototype's box files name `scripts\agentspace.ps1` there. **The repository's
+  exiting 1. The prototype's host files name `scripts\agentspace.ps1` there. **The repository's
   `box\system\install.sh` is changed to this text in the pull request that removes
   `scripts\agentspace.ps1`** (architect, 2026-11-19, for v0.06, gap FA-12): under D37's addendum
-  the box's files change only through the repository, so the clean room's builders do not edit it.
+  the host's files change only through the repository, so the clean room's builders do not edit it.
   **That pull request is E0.06-T06-S01's, not the cutover's** (D42, 2026-11-19; E0.06-T06-S01,
   2026-11-20), and it makes this change.
-- **Installs the box's files** (the table below), reloads systemd, enables and starts the idle
+- **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
@@ -6617,7 +6620,7 @@ set a keyword that another drop-in already sets.
   under way. That merge is not probed on a host here; E0.08-T05-S01's live check is the probe
   (D61's change).
 
-**The `Installed:` lines and the `Patch run:` line go to the box's stdout, and so to `sync`'s
+**The `Installed:` lines and the `Patch run:` line go to the host's stdout, and so to `sync`'s
 stdout; the `install.sh:` lines go to stderr.** Exit 0 means everything above took effect, the
 patch run's start queued when it was due, and `sync` fails on any other exit, **with two
 exceptions: the CloudWatch agent's step and the swap step, whose failures are their
@@ -6626,18 +6629,20 @@ only `install.sh:` lines that do not mean exit 1.** The install's lines are as E
 `box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, and the swap step as
 E1.0-T01-S03 (#0302) adds it.
 
-### The box's files
+<a id="the-boxs-files"></a>
 
-| Path on today's box | Put there by | What it is for |
+### A Linux host's files
+
+| Path on a Linux host | Put there by | What it is for |
 |---|---|---|
-| `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the box at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163) |
+| `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the host at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163) |
 | `/run/agentspace/patched` | The patch run | Exists once this boot's patch run has finished. Removed as each run starts, and gone at every boot. `up` waits for it, and `sync` waits for it after its install |
-| `/run/agentspace/last-active`, `/run/agentspace/busy` | The idle check | When the box was last active, and the CPU counter at the last check; gone at every boot, so each boot starts a fresh idle window |
+| `/run/agentspace/last-active`, `/run/agentspace/busy` | The idle check | When the host was last active, and the CPU counter at the last check; gone at every boot, so each boot starts a fresh idle window |
 | `/run/agentspace/lease-horizon` | The guard, through Run Command ([guard](#guard)) | The host's lease horizon: one line, the horizon as Unix seconds and an LF, root-owned, mode 0644 (D63). Read by the idle check alone ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)); gone at every boot, so a host just started has none until the next guard run (D57) |
 | `/var/lib/agentspace/last-patch-reboot` | The patch run | Keeps the patch run from rebooting more than once per 15 minutes |
 | `/var/lib/agentspace/bootstrapped` (root's, mode 0644, empty) | `bootstrap`, as its last act | The marker that the toolchain bootstrap finished (D132); `sync`'s swap step makes no swap file without it ([bootstrap](#bootstrap); [What sync installs](#what-sync-installs)). Kept across boots, and never removed |
 | `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward; the patch run starts it |
-| `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the box off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
+| `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the host off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
 | `/etc/agentspace/idle.conf` | `sync` | The idle limits: 480 minutes (D137; 60 until then, D11), and 6 CPU-seconds per 5-minute check; and the horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
@@ -6654,7 +6659,7 @@ E1.0-T01-S03 (#0302) adds it.
 | `/etc/systemd/system/swapfile.swap` (enabled) | `sync`, only after `swapon` succeeded | Turns `/swapfile` on at every boot; a copy of `box/system/swapfile.swap` (D127) |
 | `/etc/sysctl.d/60-agentspace-swap.conf` | `sync` | `vm.swappiness = 10` at every boot; a copy of `box/system/60-agentspace-swap.conf`, which `sync` also applies with `sysctl -w` when the running value is not 10 (D127) |
 | `~/.config/localswim/bot.env` (login user's, mode 0600, folder 0700 when created) | The token push | The board's URL and Bot token, for the wrapper |
-| `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the box |
+| `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the host |
 | The system time zone | The token push | The laptop's zone (D32) |
 | `/tmp/agentspace-system/`, `/tmp/localswim` | `sync`, briefly | Staging; removed once installed |
 | A folder `mktemp -d` makes, holding `amazon-cloudwatch-agent.deb` | `sync`'s install, briefly | The agent's download, 70 to 78 MB; removed when the install exits, however the step ended |
@@ -6689,9 +6694,9 @@ connection. `sync` then installs the CA's public key as for every host ([What sy
 installs](#what-sync-installs)), replacing the first boot's copy with the CA file's own bytes, which
 sshd reads the same (P8).
 
-**At every boot, the box grows its root partition and root filesystem to fill the root volume**,
-before any login. That is what lets `grow` leave a stopped box, or a failed online step, to the
-next boot ([grow](#grow)), and a host MUST do the same. On today's box it is the Ubuntu cloud
+**At every boot, the host grows its root partition and root filesystem to fill the root volume**,
+before any login. That is what lets `grow` leave a stopped host, or a failed online step, to the
+next boot ([grow](#grow)), and a host MUST do the same. On a Linux host it is the Ubuntu cloud
 image's own boot-time setup (cloud-init's partition and filesystem growth, which run at every
 boot); agentspace installs nothing for it, and the stack's first-boot user data does not
 configure it.
@@ -6875,10 +6880,10 @@ made by a person or an agent in a pull request the architect reviews, and never 
 
 ### What up waits for
 
-**`up` asks the box one question through Session Manager's Run Command, never over SSH**, because
+**`up` asks the host one question through Session Manager's Run Command, never over SSH**, because
 SSH is what it is getting ready:
 
-- **The question** is sent with the comment `agentspace up: patch check`. The box MUST answer
+- **The question** is sent with the comment `agentspace up: patch check`. The host MUST answer
   with exactly one word on stdout:
   - **`patched`** when this boot's patch run has finished.
   - **`failed`** when this boot's last patch run ended without finishing (P21), and no run is
@@ -6886,7 +6891,7 @@ SSH is what it is getting ready:
   - **`pending`** when a patch run is due or under way this boot.
   - **`unknown`** when no patch run is set up, such as before the first `sync`.
 
-  On today's box the marker of a finished run is `/run/agentspace/patched`, the patch run is the
+  On a Linux host the marker of a finished run is `/run/agentspace/patched`, the patch run is the
   unit `agentspace-patch.service`, enabled when set up, and the question is sent as the document
   `AWS-RunShellScript`, which runs as root. **The command answers `patched` when the marker
   exists; otherwise `failed` when the unit is in systemd's `failed` state (its `ActiveState` is
@@ -6924,7 +6929,7 @@ SSH is what it is getting ready:
   wait against a failed unit could only run out; the next `sync` starts the run again.
   **`sync`'s patch wait reads `failed` its own way**: it ends the wait with a warning, and is never
   read as `patched` ([The patch wait](#the-patch-wait)).
-- **What the box does at boot, as far as `up` can see:** the patch unit runs once, after the
+- **What the host does at boot, as far as `up` can see:** the patch unit runs once, after the
   network is up, with a 20-minute limit. It removes the marker, upgrades every package
   (`dist-upgrade`, phased updates included) and snaps, reboots at most once per 15 minutes if a
   package asks for it, moves the toolchain forward, and then writes the marker. A failed run
@@ -7077,8 +7082,7 @@ test can run the check on any machine against files of its own:
 
 ## Windows hosts
 
-**This section is the contract between the laptop and a `windows/amd64` host**, as [The box as the
-laptop sees it](#the-box-as-the-laptop-sees-it) is a Linux host's (D95 to D97). It is written so
+**This section is the contract between the laptop and a `windows/amd64` host**, as [A Linux host as the laptop sees it](#a-linux-host-as-the-laptop-sees-it) is a Linux host's (D95 to D97). It is written so
 that a builder can build the Windows host agent, `box/windows/`, and the operator's Windows seam
 from this page alone: what the first boot does, what `sync`, `bootstrap`, `grow`, the push and the
 guard send, what each file of `box/windows/` does on the host, and what each test stands in for.
@@ -7087,8 +7091,8 @@ Every rule here uses RFC 2119 keywords as the rest of the page does. **Its facts
 pinned so other pages link to it (architect, 2026-11-26, for v0.12-T02, pin P11).
 
 **How it fits the rest of this page.** Every command, message, exit code, lock, record and AWS call
-this page states binds a Windows host as it binds a Linux one, but where a step names today's
-box's paths or tools: there the seam's Windows column ([The platform seam](#the-platform-seam))
+this page states binds a Windows host as it binds a Linux one, but where a step names a Linux
+host's paths or tools: there the seam's Windows column ([The platform seam](#the-platform-seam))
 takes the step's place, and this section says what that step does. **The help blocks under
 [Commands](#commands) are unchanged** (architect, 2026-11-26, for v0.12-T02, pin P7), so `bootstrap`'s help still
 names the Linux toolchain, and this section is where its Windows meaning is written.
@@ -7618,7 +7622,7 @@ into a run under way.
    removal.
 2. **Grows the `C:` partition, and its filesystem with it, to the largest size it supports**, as
    [grow on a Windows host](#grow-on-a-windows-host)'s remote step does, so a host grows its root
-   filesystem at every boot, before any login, as [The box's files](#the-boxs-files) requires of
+   filesystem at every boot, before any login, as [A Linux host's files](#a-linux-hosts-files) requires of
    every host. A partition with nothing to grow is no error, and a failure is logged and does not
    stop the next step.
 3. **Starts the patch task**, and exits 0.
@@ -7933,7 +7937,7 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
   so its spaces need no quoting. The token never travels on any command line.
 - **The remote half is the operator's own text, in the encoded form, run under Windows PowerShell
   5.1** (N23): it needs nothing the install puts in place, so a host's first `sync` can push before
-  its bootstrap. **It MUST do [What the box does](#what-the-box-does)'s steps 1 to 8**, with these
+  its bootstrap. **It MUST do [What the host does](#what-the-host-does)'s steps 1 to 8**, with these
   Windows facts:
   - **The credential file is `<home>\.config\localswim\bot.env`** of `agent`; the spike showed files
     under `.config` persist across logins.
@@ -8204,8 +8208,8 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | Behavior | Shown by |
 |---|---|
 | `deploy -Host <project> -Platform windows/amd64` creating a stack: `ssm get-parameter` for `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base`, then `ImageId=<image>`, `RootVolumeGiB=30`, `HostOs=windows` and `InstanceType` last, each one argument; updating it: no `ImageId`, `RootVolumeGiB` or `HostOs`; the stack `agentspace-windows-amd64-host-<project>` | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log |
-| `stack-parameters.json` naming `HostOs` refused for the box and for a new host | Conformance case, E0.12-T04-S02 |
-| The template's Windows branch: its agentspace lines byte for byte `box/windows/sshd_config.agentspace`'s; the box's stack's change set empty with `HostOs` added | A test of the template by E0.12-T03-S03; the change set live, by the same story, before its merge (D44, D94) |
+| `stack-parameters.json` naming `HostOs` refused for the original host and for a new host | Conformance case, E0.12-T04-S02 |
+| The template's Windows branch: its agentspace lines byte for byte `box/windows/sshd_config.agentspace`'s; the original host's stack's change set empty with `HostOs` added | A test of the template by E0.12-T03-S03; the change set live, by the same story, before its merge (D44, D94) |
 | The operator's certificate for a Windows host: principal `agent`, key ID `operator-<project>.windows-amd64`; the alias file's `User agent` | Conformance case, E0.12-T04-S02, with a throwaway CA |
 | `sync`'s nine rows on `windows/amd64`: each program's arguments, the staging paths, the build's `GOOS=windows`, `GOARCH=amd64` and `localswim-windows-amd64.exe`, and every message as Linux's | Conformance case, E0.12-T04-S02, with stand-in `ssh`, `scp` and `go`; the build's arguments by `agentspace-sync`'s crate test |
 | Every remote command to a Windows host in the encoded form: decoding to UTF-16LE, no `=`, at most 8,191 characters; the zone inside it and not on the line | Crate test of `agentspace-windows`, E0.12-T03-S06; the arguments by the conformance case |
@@ -8548,7 +8552,7 @@ missing or of another form:
 
 | Reader | Members it reads |
 |---|---|
-| The start-and-wait step (`up`, `sync`, `bootstrap`, `provision`, the ProxyCommand's `up`) | `State.Name` in its first call; `LaunchTime` in its second, which runs only for a `running` box (FB-09) |
+| The start-and-wait step (`up`, `sync`, `bootstrap`, `provision`, the ProxyCommand's `up`) | `State.Name` in its first call; `LaunchTime` in its second, which runs only for a `running` host (FB-09) |
 | `status` | `State.Name`, `InstanceType`, `RootDeviceName`, and the root volume's `Ebs.VolumeId`; and with `-All`, `LaunchTime`, only for a running host whose project holds no live lease, and never when the lease state file is missing, cannot be read or is not valid ([status](#status); P18) |
 | `grow` | `State.Name`, `RootDeviceName`, and the root volume's `Ebs.VolumeId` |
 | `guard` | `InstanceId` of every element; `State.Name`; `LaunchTime` for every `running` instance, explained or not, and for no other |
@@ -8618,7 +8622,7 @@ behavior in this table.**
 | An empty instance-ID cache counts as missing, and a stack with no `InstanceId` output fails. From v0.07 the cache is retired (D45): a stack with no `InstanceId` output still fails and writes nothing, and a host registry that is not valid fails, never counting as missing ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)) | Writes an empty cache, after which every command fails with a runtime error until `deploy` | [Q24](#open-questions) |
 | `sync` with `ssh-keygen.exe` missing fails with `ca`'s step 1 message | No check; another error | [sync](#sync) |
 | A program that needs no input gets an empty or closed stdin | The AWS CLI inherits `up`'s stdin, the SSH client's stream | [Streams](#streams) |
-| An empty or missing URL or token, or one with a CR, LF or NUL, warns "Could not read" and sends nothing | Sends it. The box refuses an empty value, so the laptop warns "did not confirm"; with an LF the box installs the first two lines, a cut token, and the laptop warns "did not confirm"; a CR is removed by the box and the push is confirmed | [What the laptop reads](#what-the-laptop-reads) |
+| An empty or missing URL or token, or one with a CR, LF or NUL, warns "Could not read" and sends nothing | Sends it. The host refuses an empty value, so the laptop warns "did not confirm"; with an LF the host installs the first two lines, a cut token, and the laptop warns "did not confirm"; a CR is removed by the host and the push is confirmed | [What the laptop reads](#what-the-laptop-reads) |
 | `LOCALAPPDATA` unset or empty skips the push as a missing receipt does, and fails no command | Every command, `ca` included, most likely fails at start with its runtime's error: building the receipt's path from an unset or empty variable throws, and the script stops on any error | [The receipt](#the-receipt) |
 | A receipt that could mean two things, or holds the wrong type, is refused: a JSON value that is not an object, `base` or `credential_directory` given twice under the same name, or a `base` or `credential_directory` that is not a string | Reads a one-element array as its element, takes the last of a member repeated under the same name, sends a number's text as the URL and an array's items joined by spaces, and reads an array of one string as the credential folder | [The receipt](#the-receipt); D20 |
 | A receipt whose `base` is not exactly `http://127.0.0.1:PORT`, with `PORT` a decimal port from 1 to 65535 with no leading zero, is refused | Sends any string it reads as the URL | [The receipt](#the-receipt); [Q9](#open-questions), closed |
@@ -8632,13 +8636,13 @@ behavior in this table.**
 | The instance-ID cache is `%USERPROFILE%\.agentspace\instance-id.json`, in JSON (D40); from v0.07, a member of each host's record in `hosts.json` (D45) | `.instance-id` in the checkout, the ID alone | D21; Q7, closed ([Laptop files](#laptop-files)) |
 | Every usage error prints this page's `agentspace: ` message, and nothing prompts | Its shell's parameter binding answers each one with its own error record (exit 1, as required), which names the script's full path. With stdin closed it does not prompt for a missing command; at a console it was not run | [Q1](#open-questions), closed ([Command line](#command-line)) |
 | `deploy -Quiet` quiets its `sync` step | Runs `sync` without `-Quiet`, so `sync`'s messages print | D36; [Q4](#open-questions), closed ([deploy](#deploy)) |
-| `sync` fails when the box's staging folder cannot be removed, before the copy | Does not check the removal. A partly removed folder takes the copy one level down, and the install then runs whatever install script the removal left, so `sync` can succeed having installed the previous `box/system` | D36; [Q25](#open-questions), closed ([sync](#sync)) |
+| `sync` fails when the host's staging folder cannot be removed, before the copy | Does not check the removal. A partly removed folder takes the copy one level down, and the install then runs whatever install script the removal left, so `sync` can succeed having installed the previous `box/system` | D36; [Q25](#open-questions), closed ([sync](#sync)) |
 | `grow` fails when the online filesystem step fails | Ignores the step's exit code and exits 0 | D36; [Q23](#open-questions), closed ([grow](#grow)) |
 | A tunnel whose AWS CLI is missing fails with the caller's message and exit 1 | Its shell's own error, which names the path, and that shell's exit code | B-33 ([The ProxyCommand](#the-proxycommand), step 6) |
 | Help at every level | None of its own | [Q2](#open-questions) |
 | `ca` refuses a CA folder inside any git working tree | Refuses one inside its own checkout only | D37 ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout)) |
-| Nothing the operator, the ProxyCommand or the lease CLI reads at run time is in a checkout | Reads the template, the box's files, `infra\local.parameters`, the schemas and the instance-ID cache from its checkout, and writes its build of the localswim CLI there | D37 ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout)) |
-| The box's install names `agentspace-operator sync` when the CA's public key is missing | Names `scripts\agentspace.ps1 sync` | [What sync installs](#what-sync-installs) |
+| Nothing the operator, the ProxyCommand or the lease CLI reads at run time is in a checkout | Reads the template, the host's files, `infra\local.parameters`, the schemas and the instance-ID cache from its checkout, and writes its build of the localswim CLI there | D37 ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout)) |
+| The host's install names `agentspace-operator sync` when the CA's public key is missing | Names `scripts\agentspace.ps1 sync` | [What sync installs](#what-sync-installs) |
 
 ## Open questions
 
@@ -8661,29 +8665,29 @@ v0.09's Q36 is closed (architect, 2026-11-23, for v0.09-T01, pin P26). Several n
 | **Q6** | **Later, not blocking:** **Is an empty or unexpected answer to the patch check meant to count as ready?** The prototype ends the wait on anything but `pending`, so a check that fails lets `up` print `Ready` before the patch run has finished, against the rule of [Starting a host](#starting-a-host-and-waiting-for-it). | That section states the behavior to build, today's, and names this as one of its exceptions, so a stricter wait would be a later change. Later: the architect |
 | **Q7** | **Closed by D21 (architect, 2026-11-18).** The instance-ID cache is laptop state, so it lives under `%USERPROFILE%\.agentspace` ([Laptop files](#laptop-files)); the prototype keeps it in the checkout, which [Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet) lists. The localswim CLI's build output (`.build\`) is not state, and MAY stay in the checkout. D45 (v0.07) retired the cache: each host's instance ID is now a member of its record in `%USERPROFILE%\.agentspace\hosts.json`. | Closed |
 | **Q8** | **Closed by [docs/state.md](state.md#files-agentspace-reads-and-never-writes) (E0.04-T02-S01).** state.md lists the files the operator reads and agentspace never writes (localswim's receipt and `bot.json`, the user's `id_ed25519.pub`, `CLAUDE.md`, `~/.ssh/config`'s `agentspace` entry), and `infra\local.parameters` in [Files in the checkout](state.md#files-in-the-checkout); it owns none of their formats. | Closed |
-| **Q9** | **Closed, both halves, by E0.07-T02-S05 (#0162; the architect's rulings for v0.07-T02, 2026-11-20).** ~~What characters can a localswim Bot token contain, and what characters can a localswim URL contain, and what form MUST it have?~~ The box's wrapper reads the credential file as shell assignments, so a space, quote or `$` in either value would break or change it ([The box's files](#the-boxs-files)). **The token:** the push refuses a token that is not exactly 43 characters of `A-Z`, `a-z`, `0-9`, `-` and `_`, as localswim's `docs/windows-operations.md`, "The credential files", makes every token ([The Bot credential](#the-bot-credential)). **The URL:** the push refuses a receipt whose `base` is not exactly `http://127.0.0.1:PORT`, with `PORT` a decimal port from 1 to 65535, no leading zero and no trailing slash, the form localswim's "The receipt" pins, checked in the push's own code ([The receipt](#the-receipt)). So no value the push sends holds a character the wrapper's shell reading would change. | Closed, both halves: E0.07-T02-S05 |
+| **Q9** | **Closed, both halves, by E0.07-T02-S05 (#0162; the architect's rulings for v0.07-T02, 2026-11-20).** ~~What characters can a localswim Bot token contain, and what characters can a localswim URL contain, and what form MUST it have?~~ The host's wrapper reads the credential file as shell assignments, so a space, quote or `$` in either value would break or change it ([A Linux host's files](#a-linux-hosts-files)). **The token:** the push refuses a token that is not exactly 43 characters of `A-Z`, `a-z`, `0-9`, `-` and `_`, as localswim's `docs/windows-operations.md`, "The credential files", makes every token ([The Bot credential](#the-bot-credential)). **The URL:** the push refuses a receipt whose `base` is not exactly `http://127.0.0.1:PORT`, with `PORT` a decimal port from 1 to 65535, no leading zero and no trailing slash, the form localswim's "The receipt" pins, checked in the push's own code ([The receipt](#the-receipt)). So no value the push sends holds a character the wrapper's shell reading would change. | Closed, both halves: E0.07-T02-S05 |
 | **Q10** | **Closed by D37 (architect, 2026-11-18).** ~~What are the rewrite's entry points called, and does it keep PowerShell-style parameters (`-GiB`, `-Alias`, `-Quiet`)?~~ The operator is `agentspace-operator.exe` and the ProxyCommand `agentspace-ssh-proxy.exe`, installed with the lease CLI and the keeper in `%USERPROFILE%\.agentspace\bin` ([Programs and install layout](#programs-and-install-layout)). Every command line keeps the style this page gives ([Argument style](#argument-style)). The lease alias files on the laptop that name `<checkout>\scripts\ssh-proxy.cmd` keep working by [ProxyCommand lines already on the laptop](#proxycommand-lines-already-on-the-laptop). | Closed |
 | **Q11** | **Closed by [The test seam](#the-test-seam).** `AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD` and `AGENTSPACE_SCP_CMD` name the programs a check stands in for, and a stand-in gets the token only as the real `ssh` does. | Closed |
 | **Q12** | **Closed by [The test seam](#the-test-seam).** `AGENTSPACE_TIMEZONE` gives the push a zone. | Closed |
 | **Q13** | **Later, not blocking:** **What does `deploy` do when `id_ed25519.pub` has changed?** The key is in the instance's user data, which runs at first boot only, so the new key is never installed; and CloudFormation may stop and start the instance to change user data. | `deploy` passes the key as [deploy](#deploy) says, and what CloudFormation then does is AWS's behavior, not the operator's. Later: a deploy on the laptop, or AWS's documentation |
-| **Q14** | **Answered by the template, from E1.1-T01-S01 (#0283; D134, P2):** ~~Does the box require IMDSv2?~~ Until then the template set no metadata options, so the answer came from the image's and the account's defaults, and was unobserved. **The template now sets them**: `HttpEndpoint: enabled`, `HttpTokens: required` and `HttpPutResponseHopLimit: 1` ([The stack](#the-stack)), and an instance's own options take precedence over both defaults. So every host requires IMDSv2 once its stack takes the template. | No operator command and no box step on this page reads instance metadata. **It closes in #0283's install record**, once each instance's options are read live, before and after its stack's update, as comparisons rather than through the mask (D134); until then it stays open |
-| **Q15** | **Later, not blocking:** **SHOULD the region and the stack name be configurable?** Both are fixed in the prototype, in two places each (the operator and the ProxyCommand). | This page fixes both ([The stack](#the-stack)), which is what a drop-in builds; making them configurable is an addition. From v0.07 the stack's name follows the host (D44), the box's stack for the box and `agentspace-host-<project>` for another, and is still not configurable; the region stays fixed. Later: the architect |
+| **Q14** | **Answered by the template, from E1.1-T01-S01 (#0283; D134, P2):** ~~Does a host require IMDSv2?~~ Until then the template set no metadata options, so the answer came from the image's and the account's defaults, and was unobserved. **The template now sets them**: `HttpEndpoint: enabled`, `HttpTokens: required` and `HttpPutResponseHopLimit: 1` ([The stack](#the-stack)), and an instance's own options take precedence over both defaults. So every host requires IMDSv2 once its stack takes the template. | No operator command and no step on a host on this page reads instance metadata. **It closes in #0283's install record**, once each instance's options are read live, before and after its stack's update, as comparisons rather than through the mask (D134); until then it stays open |
+| **Q15** | **Later, not blocking:** **SHOULD the region and the stack name be configurable?** Both are fixed in the prototype, in two places each (the operator and the ProxyCommand). | This page fixes both ([The stack](#the-stack)), which is what a drop-in builds; making them configurable is an addition. From v0.07 the stack's name follows the host (D44), the host's stack for the host and `agentspace-host-<project>` for another, and is still not configurable; the region stays fixed. Later: the architect |
 | **Q16** | **Later, not blocking:** **SHOULD `status` read the volume's type**, rather than print `gp3` as a constant? | [status](#status) states the constant, and the stack makes only `gp3` volumes ([The stack](#the-stack)). Later: the architect |
 | **Q17** | **Later, not blocking:** **Does the rewrite's ProxyCommand still need the console-mode repair?** The damage came from Windows PowerShell 5.1 starting under ssh. A ProxyCommand that never starts it might not need the repair, but this page requires the outcome either way. | [The ProxyCommand](#the-proxycommand) requires the console's state, not the repair, so a drop-in meets it either way. Later: a run on the laptop |
-| **Q18** | **Later, not blocking:** **What does the prototype's runtime write ahead of the push's content?** The box strips a UTF-8 BOM, and the laptop's expected hash ignores one, but whether one is sent today depends on the console's input encoding. | The push works with or without a BOM ([What the box does](#what-the-box-does)), and the rewrite SHOULD send none, so only the prototype's bytes are open. Later: a run on the laptop, with the box's input logged |
-| **Q19** | **Later, not blocking:** **Is a silent skip right when localswim's receipt is missing?** Every other reason the push does not happen warns; this one prints nothing, so a laptop without localswim never learns why the board does not work on the box. | [What the laptop reads](#what-the-laptop-reads) states the behavior to build, the skip, and a warning would be an addition. Later: the architect |
+| **Q18** | **Later, not blocking:** **What does the prototype's runtime write ahead of the push's content?** The host strips a UTF-8 BOM, and the laptop's expected hash ignores one, but whether one is sent today depends on the console's input encoding. | The push works with or without a BOM ([What the host does](#what-the-host-does)), and the rewrite SHOULD send none, so only the prototype's bytes are open. Later: a run on the laptop, with the host's input logged |
+| **Q19** | **Later, not blocking:** **Is a silent skip right when localswim's receipt is missing?** Every other reason the push does not happen warns; this one prints nothing, so a laptop without localswim never learns why the board does not work on the host. | [What the laptop reads](#what-the-laptop-reads) states the behavior to build, the skip, and a warning would be an addition. Later: the architect |
 | **Q20** | **Later, not blocking:** **SHOULD concurrent pushes be serialized?** Two `up`s at once both push and both write the stamp, with no lock. | Both pushes write the same token, so nothing breaks, and each costs only a login ([When it runs](#when-it-runs)). From v0.07 each host has its own stamp (D50), so pushes to two hosts never share one. Later: the architect |
 | **Q21** | **Later, not blocking:** **SHOULD `-Quiet` stop suppressing the push's warnings?** It suppresses them in the prototype, so a quiet `sync` hides a token that did not land. | The rule stands for contract v0: `-Quiet` suppresses them ([Messages](#messages); [What the laptop checks](#what-the-laptop-checks)), as the prototype does, and a drop-in builds that. The ProxyCommand never passes `-Quiet`, so a connection always shows them. Only whether a later contract changes the rule is open. Later: the architect |
 | **Q22** | **Closed by D61 (#0164, architect, 2026-11-21; exit 1 by P7, architect, 2026-11-21, for v0.08-T01).** ~~SHOULD `-GiB` be checked before AWS is asked?~~ Yes, for `grow`: a `-GiB` of 0 or less is a usage error, exit 1, found after the host checks, and no AWS call is made ([grow](#grow)). Every other command still checks the form alone. | Closed, D61 |
 | **Q23** | **Closed by D36 (architect, 2026-11-18): `grow` fails, exit 1, when the online filesystem step fails** ([grow](#grow), step 3), with a message saying that the volume's change stands and the filesystem grows at next boot. The prototype exits 0, which [Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet) lists. | Closed, D36 |
 | **Q24** | **Later, not blocking:** **What exactly does the prototype print when the stack has no `InstanceId` output?** It writes an empty cache, and this page requires otherwise ([Laptop files](#laptop-files)). | The behavior to build is stated there, so only the prototype's text is open. Later: a run on the laptop |
-| **Q25** | **Closed by D36 (architect, 2026-11-18): a failed removal of the box's staging folder fails `sync` before the copy** ([sync](#sync), step 3). Read from the code: the prototype does not check the removal, and a partly removed folder takes the copy one level down, so the install runs whatever install script the removal left, and `sync` can succeed having installed the previous `box/system`. [Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet) lists it. | Closed, D36 |
+| **Q25** | **Closed by D36 (architect, 2026-11-18): a failed removal of the host's staging folder fails `sync` before the copy** ([sync](#sync), step 3). Read from the code: the prototype does not check the removal, and a partly removed folder takes the copy one level down, so the install runs whatever install script the removal left, and `sync` can succeed having installed the previous `box/system`. [Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet) lists it. | Closed, D36 |
 | **Q26** | **Later, not blocking:** **Does the sign-in test catch every form of the AWS CLI's expired-login error?** The prototype matches `expired`, `aws login` or `Unable to locate credentials`. The exact text of the CLI's error after an `aws login` session expires was not recorded with #0034. | [AWS failures](#aws-failures) states the test to build, and a form it misses still fails the command, with the CLI's own text. Later: a run on the laptop with an expired sign-in |
 | **Q27** | **Later, not blocking:** **SHOULD the stamp stay an unsalted hash that covers the token?** It is kept on the laptop, and anyone who can read it can test a guessed token against it. A keyed digest would hide that, but the stamp MUST still change whenever the instance, the zone, the URL or the token does. Its storage is docs/state.md's. | [The stamp](#the-stamp) states the hash to build, and a later change of it costs one push per laptop, since a stamp that does not match only makes the push due. Later: the architect; docs/state.md |
 | **Q28** | **Closed by [What the laptop reads](#what-the-laptop-reads) (E0.04-T05-S01, #0088, 2026-11-18).** It specified the receipt and the Bot credential to the byte, where localswim had not: where each is, its encoding, the receipt's two members, the credential's structure down to the token's hex, the `CryptUnprotectData` call, and the UTF-16LE plaintext, with what each failure does. Since localswim's PR #13 (`8d9d583`), localswim specifies both formats itself, with JSON Schemas, and the section cites them and states only agentspace's own checks (E0.07-T02-S05, #0162). | Closed |
 | **Q29** | **Later, not blocking:** **Does D1 at connect time cover #0034's sign-in message?** The message names AWS and its login command ([AWS failures](#aws-failures)), and a lease's caller who sees it through the ProxyCommand learns the backend ([What a caller sees](#what-a-caller-sees-d1-card-0087)). Whether it MUST be reworded inside the ProxyCommand, with the AWS text behind `AGENTSPACE_DIAGNOSTIC`, is the architect's call. | Contract v0 keeps it as the one exception (A-14): v0's caller runs on the laptop (D8), whose owner already knows the backend and is the one who can sign in again, so it tells nobody anything new. Later: the architect, with a caller off the laptop (#0011) |
 | **Q30** | **Later, not blocking:** **SHOULD the seam also cover `go`, `ssh-keygen`, `icacls` and `taskkill`?** Without it, a check cannot run `sync`'s build step or `ca`'s lockdown against a stand-in; `sync` runs its build when `go` and the localswim checkout are present, and skips it otherwise. From v0.07 the operator's key and certificate for a host also use `ssh-keygen`. | A check can still reach those steps without a stand-in: `sync` skips its build when `go` or the localswim checkout is missing, and `ca` runs against a throwaway home, as the operator's signing does with a throwaway CA ([The test seam](#the-test-seam)). Later: the architect |
-| **Q31** | **Closed (architect, 2026-11-20, for v0.07-T01, P13).** ~~How is each host sized, with one stack parameters file?~~ A host is never sized by the box's parameters: a new host's stack takes only `SubnetId` and `VpcId` from `stack-parameters.json`, with every other parameter at the template's default; an existing host's stack keeps every parameter's previous value; and a host that is not the box changes size only through `deploy -Host <project> -InstanceType <type>`. ~~Plain `deploy` of the box keeps the file as its sizing path (D39, D55).~~ **Its box rule was replaced by D67 (architect, 2026-11-23, v0.09; architect, 2026-11-23, for v0.09-T01, pin P6):** the file sizes no host, the box included; its `InstanceType` is not passed and not used, and is left in the file; and every host, the box included, changes size only through `deploy -InstanceType <type>`, with or without `-Host`, which a provisioning run gives its deploy step from its project's `pending` leases (D68, D71) ([deploy](#deploy)). | Closed; replaced in part by D67 |
+| **Q31** | **Closed (architect, 2026-11-20, for v0.07-T01, P13).** ~~How is each host sized, with one stack parameters file?~~ A host is never sized by the original host's parameters: a new host's stack takes only `SubnetId` and `VpcId` from `stack-parameters.json`, with every other parameter at the template's default; an existing host's stack keeps every parameter's previous value; and a host that is not the original host changes size only through `deploy -Host <project> -InstanceType <type>`. ~~Plain `deploy` of the original host keeps the file as its sizing path (D39, D55).~~ **Its rule for the original host was replaced by D67 (architect, 2026-11-23, v0.09; architect, 2026-11-23, for v0.09-T01, pin P6):** the file sizes no host, the original host included; its `InstanceType` is not passed and not used, and is left in the file; and every host, the original host included, changes size only through `deploy -InstanceType <type>`, with or without `-Host`, which a provisioning run gives its deploy step from its project's `pending` leases (D68, D71) ([deploy](#deploy)). | Closed; replaced in part by D67 |
 | **Q32** | **Closed (architect, 2026-11-20, for v0.07-T01, P13).** ~~Can two commands share the operator's folder at once?~~ None does: each command writes what it sends into `%USERPROFILE%\.agentspace\operator\<hex>\`, a folder of its own that it removes as it ends, and the next command that makes its own removes any such folder older than 24 hours ([The operator's folder, one per command](#the-operators-folder-one-per-command)). So a person MAY run `sync`, or a `deploy` of another host, while a provisioning run works; **from v0.09 a `deploy` of the run's own host is refused while it works**, since it takes that host's `provision.lock` ([deploy](#deploy); architect, 2026-11-23, for v0.09-T01, pins P34 and P36). | Closed |
 | **Q33** | **Closed (architect, 2026-11-20, for v0.07-T01, P17 and P19).** ~~What happens to a host whose first stack creation failed?~~ `deploy -Host`'s existence check reads `Stacks[0].StackStatus`. No stack, or `REVIEW_IN_PROGRESS`, takes the create path; a state an update can start from takes the update path; a `*_IN_PROGRESS` status fails with a message to try again later; and `ROLLBACK_COMPLETE`, or any other state an update cannot start from, fails with a message that names the stack and the `aws cloudformation delete-stack` command that removes it, then says to provision again. `provision` records `failed` for a host that was never `ready`, and a `ready` host stays `ready`. No operator command deletes a stack in v0.07 ([deploy](#deploy)). | Closed |
 | **Q34** | **Later, not blocking:** **How does a replaced CA reach a host?** The operator reaches such a host only with a certificate signed by the CA, so once the CA is replaced, `sync` cannot reach a host that still trusts the old one, and a person recovers each by hand with their own key ([ca](#ca); D17). The candidate fix: install the new public key through Session Manager's Run Command as root, as the patch check already reaches a host ([What up waits for](#what-up-waits-for)), so no ssh is needed. A second `IdentityFile` in the operator's alias was ruled out (architect, 2026-11-20, for v0.07-T01, P19). | The recovery by hand is stated in [ca](#ca), and a replacement is rare (D17). Later: the architect |
