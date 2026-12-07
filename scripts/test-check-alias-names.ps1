@@ -259,6 +259,11 @@ try {
   $altered[$catAt] = "cat`tGet-Contentx"
   $changedCopy = New-CheckCopy 'copy-changed' $altered
 
+  # The same command in another case: -SelfCheck compares commands ordinally, so this is a change.
+  $cased = @($listLines)
+  $cased[$catAt] = "cat`tget-content"
+  $casedCopy = New-CheckCopy 'copy-cased' $cased
+
   # The check and the list in repo-copy/scripts, so the copy's repository root is repo-copy: plants elsewhere
   # under the work folder are outside it, and one under repo-copy/inside is inside it.
   $repoCopy = New-CheckCopy 'repo-copy/scripts' $listLines
@@ -397,6 +402,11 @@ try {
 
     $run = Invoke-Check @('-SelfCheck') $changedCopy
     Test-Outcome 'self-check, a list with one command changed' $run 1 @(
+      '^check-alias-names: changed: cat$', '; 0 extra, 0 missing, 1 changed\.$') @('extra in the list', 'missing from the list') @{
+      '^check-alias-names: changed: ' = 1 }
+
+    $run = Invoke-Check @('-SelfCheck') $casedCopy
+    Test-Outcome 'self-check, a list with one command changed in case only' $run 1 @(
       '^check-alias-names: changed: cat$', '; 0 extra, 0 missing, 1 changed\.$') @('extra in the list', 'missing from the list') @{
       '^check-alias-names: changed: ' = 1 }
   } else {

@@ -72,7 +72,9 @@
 # <path> is relative to the repository root for a file under it, and else, for a path argument outside
 # it, the file's name, or for a folder argument `(folder)/` then the file's place under it
 # (`(folder)/sub/x.ps1`; the folder's own name is never printed, since it can be the home folder): never a
-# full path, which holds the Windows user name. A file that does not
+# full path, which holds the Windows user name. A folder argument that is an ancestor of the home folder
+# (such as C:\Users) prints paths below it that can hold the user name, so a folder argument SHOULD be the
+# scripts' own folder. A file that does not
 # parse is reported as `<path>:<line>: does not parse` (the first error's line, never its text). Then
 # three count lines.
 #
@@ -217,7 +219,7 @@ if ($SelfCheck) {
   }
   $extra = @($committed.Table.Keys | Where-Object { -not $live.Table.ContainsKey($_) } | Sort-Object)
   $missing = @($live.Table.Keys | Where-Object { -not $committed.Table.ContainsKey($_) } | Sort-Object)
-  $changed = @($committed.Table.Keys | Where-Object { $live.Table.ContainsKey($_) -and $live.Table[$_] -cne $committed.Table[$_] } | Sort-Object)
+  $changed = @($committed.Table.Keys | Where-Object { $live.Table.ContainsKey($_) -and -not [string]::Equals($live.Table[$_], $committed.Table[$_], [System.StringComparison]::Ordinal) } | Sort-Object)
   foreach ($n in $extra) { "$prefix extra in the list: $n" }
   foreach ($n in $missing) { "$prefix missing from the list: $n" }
   foreach ($n in $changed) { "$prefix changed: $n" }
