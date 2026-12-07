@@ -23,7 +23,8 @@
 #   X1  The command line: retire's usage errors, -Confirm's rules, the other parameters' refusals, the order of
 #       checks 4, 4a, 5, 6 and 7, retire's help and the top level's byte for byte, and the two command-list
 #       messages naming retire last.
-#   X2  Swimcoach's host, which is no special case, and the confirmation, by the command line alone, before the home and the system folder.
+#   X2  Swimcoach's host, which is no special case, and the confirmation, by the command line alone,
+#       before the home and the system folder.
 #   X3  The refusals before any AWS call: a held provision.lock, a live lease, a lease state file that is
 #       missing or not valid; and what is not refused.
 #   X4  A whole retire for a linux/arm64, a linux/amd64 and a windows/amd64 host: the calls, their order, the
@@ -261,8 +262,8 @@ function Get-RtLeaseFix([string]$Text) {
 }
 # Seeds the world one case runs in, and returns what the case needs to know of it. The target is a host of
 # $Project on $Platform; with it are the same project's host on another platform (whose name is the target's
-# plus a suffix, or the target's without one, so a match by prefix is caught), another project's host, swimcoach's host,
-# the lease state file, lease aliases and folders, the project list, the guard's log, the ssh config and the
+# plus a suffix, or the target's without one, so a match by prefix is caught), another project's host,
+# swimcoach's host, the lease state file, lease aliases and folders, the project list, the guard's log, the ssh config and the
 # user's own known_hosts.
 function Initialize-RtWorld {
   param(

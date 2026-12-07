@@ -281,8 +281,8 @@ fn the_horizon_sent_is_the_later_of_the_projects_horizon_and_the_launch_time() {
         ready_host("pfive", Some(&id(5))),
     ]);
     w.write_leases(&[
-        // Swimcoach's host: two live leases, the later `expires_at` wins; an expired and a released one
-        // with a later `expires_at` add nothing.
+        // Swimcoach's host: two live leases, the later `expires_at` wins; an expired and a released
+        // one with a later `expires_at` add nothing.
         lease_ready("swimcoach", &today("22:00:00")),
         lease_ready("swimcoach", &today("23:30:00")),
         lease_ready("swimcoach", &today("18:00:00")),

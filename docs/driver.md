@@ -137,7 +137,7 @@ to those streams either, and its output MUST be captured for the failure's cause
 **Where the platform enters.** The request carries the platform, the profile and the size the
 caller asked for, and the contract holds no assumption about the host's operating system
 (D4). Wherever this page names Linux, an `ubuntu` user, `sshd` or `systemd`, it is describing
-today's hosts in [The EC2 driver](#the-ec2-driver), and is a property of that driver, never of the
+today's Linux hosts in [The EC2 driver](#the-ec2-driver), and is a property of that driver, never of the
 contract. A Windows host is a platform like any other: unsatisfiable until a driver supports it
 (D5). From v0.12 (#0051) the EC2 driver supports `windows/amd64`, and a lease on it crosses this
 boundary as a Linux lease does, with a login user and an alias, its user `agent` (D93, D95), so the
@@ -3036,8 +3036,9 @@ build, or depends on a rule that row 1 changes:
     (D67).
   - **The guard:** `guard.log` and `status -All` show no stop of the host during a resize, and the
     host is `stopped` within D56's bound after the last release.
-- **Swimcoach's host, which was the box until v1.0-T04, is not resized live** (D70): its first lease after the install records its type at `m`,
-  which changes nothing on it, shown by its registry record and `status -Host swimcoach`.
+- **The box, swimcoach's host until v1.0-T04 (D128), was not resized live** (D70): its first lease
+  after v0.09's install recorded its type at `m`, which changed nothing on it, shown by its registry
+  record and `status -Host swimcoach`.
 
 ### Conformance cases for v0.10
 
@@ -3294,8 +3295,8 @@ none blocks building a drop-in of contract v0.
 6. **Q6: Closed by [state.md, The alias file](state.md#the-alias-file): how a transport override is
    written into the alias.** It is the alias file's own rule: a line break is refused, and each
    percent sign is doubled, because `ssh` expands them.
-7. **Later, not blocking:** v0 has one host, whose rule today's alias carries (D9), so the question
-   arises only with a second host.
+7. **Later, not blocking:** until v0.07 v0 had one host, whose rule the alias carried (D9), so the
+   question arose only with a second host.
    **Q7: Is the alias's host-key check the driver's?** Until v0.07 the alias named the box's known-hosts
    entry and demanded a match, which was true only of the one box (D9). A second host needs its own
    rule, and no decision says who supplies it. **For the EC2 driver, D47 supplies it from v0.07:**
