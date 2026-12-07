@@ -786,9 +786,12 @@ Docs cite its cards as `#0001`.
     <name>` first. A helper named `Rd` (`Remove-Item`) then deleted the laptop's gate files twice
     in 12 hours (#0406, #0418; D149). **`pwsh -NoProfile -File scripts\check-alias-names.ps1`**
     checks every tracked `.ps1` file in the repository against the running pwsh's aliases and the
-    committed list of Windows pwsh 7's (`scripts/windows-pwsh-aliases.txt`), and
+    committed list of Windows pwsh 7's (`scripts/windows-pwsh-aliases.txt`, taken with `-Capture`
+    from `Get-Alias` after every module under `$PSHOME\Modules` is imported, which adds 30 names a
+    plain `pwsh -NoProfile` lacks; `-SelfCheck` compares the list with a fresh capture), and
     `pwsh -NoProfile -File scripts\check-alias-names.ps1 <file or folder> ...` checks a run's own
-    scripts, which MUST pass before they run; exit 0 is a pass, and 1 and 2 are not.
+    scripts, which MUST pass before they run; exit 0 is a pass, and 1 and 2 are not. It does not see
+    a function defined through the `function:` drive, or PowerShell in a file that is not a `.ps1`.
 - **Watcher reader names MUST be unique per session.** The architect reads as `agentspace`; a dev
   lead reads as `agentspace-tN` in the MVP, and as `agentspace-vX.YY-tnn` in a release (for
   example `agentspace-v0.02-t03`; v0.02's first turn read as `agentspace-v0.02-t1`). Two sessions sharing a reader share one place in the mailbox, and
