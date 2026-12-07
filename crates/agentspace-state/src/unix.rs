@@ -13,6 +13,11 @@ use std::path::Path;
 const EINVAL: u32 = 22;
 
 /// Opens `leases.lock` and takes an advisory lock on it, which is let go when the file is closed.
+///
+/// A flock belongs to the open file description, so a child that any thread forks while the file is
+/// open keeps the lock held until the child execs or exits, and a caller that drops the lock and
+/// takes it again in that window reads `Held` (#0402, #0414). The measurements are in
+/// agentspace-hosts' sys.rs, at its `open_lock`, and the exposure is left as it is (D147 E6).
 pub fn open_lock(path: &Path) -> Result<File, OpenFailure> {
     let file = OpenOptions::new()
         .read(true)
