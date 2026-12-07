@@ -7805,6 +7805,26 @@ release epic it fits when that turn closes.** RFC 2119 keywords; the capitals ar
   (driver.md, "Where the count is logged"), or chooses a test-only record, or leaves R15 as it is
   with the gap documented.
 
+### D151. v1.4-T05's and T06's found cards: all four into v1.4
+
+**Decided by the architect, 2026-12-07, at T06's close (written by 5:09pm Eastern, the clock read in
+the same command), under AGENTS.md, The board: a card found during a turn is folded into the
+release epic it fits when that turn closes.** RFC 2119 keywords; the capitals are load-bearing.
+
+- **Which:** #0425 (conformance.md's v1.0-T04-S01 section, history or today's cases, with the
+  findings (e) to (n) its comments carry), #0426 (check-no-agentbox.ps1 still misses six forms of a
+  bare agentspace ssh host), #0427 (three agentspace-hosts lock comments still say no started
+  program holds the lock, untrue on Unix between fork and exec) and #0428 (check-alias-names.ps1
+  does not see a function defined through the `function:` drive).
+- **Where:** v1.4 (#0333), as D146 and D150 put the earlier turns': each is the wording, check or
+  test hygiene that v1.4's epic names, and none fits v1.5 to v1.9's themes. Each card's text, and
+  #0425's comments, is carried whole into #0333's description, and the card is archived.
+- **Not laid out:** their stories MUST wait for Terry's word. v1.4's epic is done only when every
+  folded card's own done-when is met, so these four keep v1.4 open with D150's six until they are
+  laid out and merged, or Terry moves any of them to a later release.
+- **#0428 MAY end with a ruling instead of a story:** its done-when lets Terry rule that the gap
+  stays named and not checked.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
