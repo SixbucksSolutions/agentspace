@@ -3895,8 +3895,9 @@ request's body).
     `Write-CaseLeftovers`, and never by a function that ends a process.**
   - **The tie:** a possibly left behind process is tied when a record at its parent's PID was created no
     later than it, and is not yet gone or went no earlier than 1 ms before it was created, since a child
-    is never born after its parent ended. `Get-CaseLeftovers` keeps no state, and returns every possibly
-    left behind group, with `Tied`.
+    is never born after its parent ended. `Get-CaseLeftovers` keeps no state of its own and remembers no
+    group's tie; its snapshot updates the record, as every snapshot does. It returns every possibly left
+    behind group, with `Tied`.
   - **A tied process gets one warning line**, printed once per run: `Possibly left behind: PID <n>,
     created <s.s> s into case <k> of this run, whose parent was one of the run's own processes and has
     ended. It was not ended.` It carries the PID, the seconds into the case and the case's ordinal, and
@@ -3906,7 +3907,7 @@ request's body).
     (`Write-CaseLeftoverCount`, called by each of the lane's 12 files just before its exit): `<n>
     processes born in the window whose parent is gone could not be tied to the case; none was ended.`,
     with `1 process` when the count is 1. A missing count line means the check did not run.
-  - **L14 to L18** show it: L14 an orphan of the case's own recorded descendant, tied, with one warning
+  - **L14 to L20** show it: L14 an orphan of the case's own recorded descendant, tied, with one warning
     line, not counted and left running; L15 an orphan born in the window whose parent was never one of
     the run's processes, with no line, counted once and left running; L16 and L17 an orphan named, by a
     rewritten snapshot, a child of a recorded descendant created after it, and of one that went before
@@ -3914,31 +3915,38 @@ request's body).
     the record named by the three functions alone, the recorder and the count writer reading no process,
     and each of the lane's files calling the count writer once, just before its exit, each pattern first
     shown to find its probe. L14 to L17's reads pass L08's check. **L10 also shows that a failed read
-    changes no record, mark, count or warning line.** The plants `g13` to `g18` are in the file's plant
-    table; each changes only the recorder, the classifier or a print, so none MAY end anything.
+    changes no record, mark, count or warning line.** L19 shows the tie's 1 ms on the record itself,
+    starting no process: the record of L14's killed descendant, set to go 2 ms before an orphan named its
+    child was created, leaves the orphan untied, and set to go 0.5 ms before, ties it; the record is then
+    restored exactly. L20 shows, on a record alone, that a record whose PID a process created at another
+    time holds is marked gone at that creation time, not at the read time. The plants `g13` to `g21` are
+    in the file's plant table. `g13` to `g20` each change only the recorder, the classifier or a print, so
+    none can end anything; `g21` adds a read of the record's count to `Stop-OwnTree`, which changes nothing
+    it ends.
 - **A snapshot that cannot be read throws, and nothing is ended or reported from it** (Q5): `Stop-RunProcesses`
   raises the error, the case's `finally` does not catch it, and the file exits 1, so the lane fails.
-- **`test-keeper-helpers-scope.ps1` holds the cases, L01 to L13**, in its own style. One case home holds the
+- **`test-keeper-helpers-scope.ps1` holds the cases, L01 to L20**, in its own style. One case home holds the
   five plants of the pin note: L1, a launcher started through WMI's `Win32_Process.Create` (so its parent
   is a WMI host, never the case) that hangs after its claim; L2, a holder that no record or result names,
   below such a launcher that then exits; L3, the orphan of a stub whose record the run read while it ran;
   L2b, a holder with no claim; and L3b, the orphan of a stub whose record was written after it was killed.
   L01 to L04 show the first three found and ended, L05 and L06 the last two returned, counted once with
-  no warning line of their own (from E1.4-T01-S04) and left running, L07 a claim that names a process created after the claim file refused as a root, L08 and
-  L09 the check's reads (through the `Get-CimInstance` stand-in, and from the parsed text of the check,
-  `Write-CaseLeftovers`, `Stop-RunProcesses`, the pins and the dead-root walk, each pattern first shown to
-  find its probe), L10 a failed snapshot, L11 an
-  orphan created before the window not reported, L12 a reused parent PID and a process older than a dead
-  pinned root, and L13, a control, a root that runs ended and a decoy beside it not.
+  no warning line of their own (from E1.4-T01-S04) and left running, L07 a claim that names a process
+  created after the claim file refused as a root, L08 and L09 the check's reads (through the
+  `Get-CimInstance` stand-in, and from the parsed text of the check, `Write-CaseLeftovers`,
+  `Stop-RunProcesses`, the pins and the dead-root walk, each pattern first shown to find its probe), L10
+  a failed snapshot, L11 an orphan created before the window not reported, L12 a reused parent PID and a
+  process older than a dead pinned root, and L13, a control, a root that runs ended and a decoy beside it
+  not. L14 to L20 are E1.4-T01-S04's, above.
 - **Every process a case plants is ended by the case, in its cleanup, through its own Process object,
   whether or not the case passed** (the architect's condition 1). **H02** reads every one, each WMI
   stand-in launcher among them, not alive at the end of the run, by its PID and the creation time the case
   read, through `Test-Alive`.
 - **The plants `g01` to `g12` are in the file's plant table**, each one edit to `keeper-common.ps1`, run
-  with `-Case 'L*'`. **No plant, and no code path, MAY end a process that the case did not plant or that
-  no root ties to it** (the architect's condition 2). A plant MAY change what `Get-CaseLeftovers`, which
-  ends nothing, reports; it MUST NOT make `Stop-OwnTree` or `Stop-RunProcesses` end anything more. Checked
-  plant by plant, as the file's plant table records:
+  with `-Case 'L*'`. **A plant, and any code path, MUST NOT end a process that the case did not plant or
+  that no root ties to it** (the architect's condition 2). A plant MAY change what `Get-CaseLeftovers`,
+  which ends nothing, reports; it MUST NOT make `Stop-OwnTree` or `Stop-RunProcesses` end anything more.
+  Checked plant by plant, as the file's plant table records:
   - `g01`, `g03`, `g08`, `g11` and `g12` change only `Get-CaseLeftovers`'s own snapshot or its class (b)
     test.
   - `g04-dead-root-from-min` and `g09-unpinned-dead-root-walked` change `Get-OwnTree`'s walk only when its
@@ -3988,7 +3996,7 @@ request's body).
 | `conformance/keeper/test-keeper-helpers-scope.ps1` | The WMI stand-in launcher, L01 to L13, H02 and the plants `g01` to `g12` (63 results in all) | #0309 |
 | `conformance/keeper/keeper-hosts-common.ps1` | `Read-HostRecord` registers its record's root (`Register-RecordRoot`) | #0309 |
 | `conformance/keeper/keeper-common.ps1` | `Update-CaseDescendants`, called by `Get-ProcessSnapshot` after a read that succeeded; `Get-CaseLeftovers` adds `Tied`; `Write-CaseLeftovers` warns a tied group with the new tail and counts the rest; `Format-CaseLeftoverCount` and `Write-CaseLeftoverCount` | #0392 |
-| `conformance/keeper/test-keeper-helpers-scope.ps1` | L14 to L18 and the plants `g13` to `g18`; L05 and L06 count L2b's holder and L3b's ping; L10 shows a failed read changes no record, mark or count; L09 reads the recorder and the count writer | #0392 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1` | L14 to L20 and the plants `g13` to `g21`; L05 and L06 count L2b's holder and L3b's ping; L10 shows a failed read changes no record, mark or count; L09 reads the recorder and the count writer | #0392 |
 | The other 11 `test-*.ps1` files of the keeper lane | Each calls `Write-CaseLeftoverCount` once, just before its exit | #0392 |
 
 ### v1.0-T04-S01's cases and plants

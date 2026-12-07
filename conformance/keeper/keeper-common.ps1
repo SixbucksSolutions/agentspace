@@ -1128,9 +1128,10 @@ function Get-RunProcesses([object[]]$Root) {
 # Each class (b) group carries Tied (E1.4-T01-S04, #0392; D144 C11, as the architect ruled it): true when a
 # record of the run's own processes (Update-CaseDescendants) at its head's parent PID was created no later than
 # the head, and either is not yet gone or went no earlier than 1 ms before the head was created, since a child is
-# never born after its parent ended. Get-CaseLeftovers keeps no state: it reads the record and changes nothing,
-# and every class (b) group is still returned, tied or not. A tied head is still never ended unless A12 ties it
-# to a pinned root. $script:caseLeftoverCounted holds each untied head once per run, by "<PID>|<ticks>".
+# never born after its parent ended. Get-CaseLeftovers keeps no state of its own and remembers no group's tie; its
+# snapshot updates the record, as every snapshot does. Every class (b) group is still returned, tied or not. A
+# tied head is still never ended unless A12 ties it to a pinned root. $script:caseLeftoverCounted holds each
+# untied head once per run, by "<PID>|<ticks>".
 $script:caseLeftoverSeen = [System.Collections.Generic.HashSet[string]]::new()
 $script:caseLeftoverReports = [System.Collections.Generic.List[object]]::new()
 $script:caseLeftoverCounted = [System.Collections.Generic.HashSet[string]]::new()

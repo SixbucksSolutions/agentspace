@@ -48,7 +48,9 @@
 #     (Update-CaseDescendants), gets a warning line; every other one is counted, with no line of its own, and the
 #     count is printed once per file, before the summary line (E1.4-T01-S04, card #0392, carrying #0387; D144
 #     C11, as the architect ruled it; L14 to L18). L2b's holder and L3b's ping are now counted (L05, L06). A
-#     failed read changes no record, mark or count (L10).
+#     failed read changes no record, mark or count (L10). The tie's 1 ms after a record went is shown on the record
+#     itself (L19), and a record whose PID a process created at another time holds is marked gone at that creation
+#     time, not at the read time (L20).
 #   The plants L1 to L3b are made by the case, in one case home, and every process it plants is ended in its
 #   cleanup through its own Process object, never by a helper the check may not end it with. The WMI stand-in
 #   launcher is started through Win32_Process.Create, so its parent is a WMI host and never the case. H02 reads
@@ -226,6 +228,14 @@
 #   g18-gone-on-failed-read  Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap = try {
 #                          @(Get-ProcessSnapshot) } catch { Update-CaseDescendants @(); throw }": a failed read marks
 #                          every open record gone. L10.
+#   g19-tie-tolerance-1s   Get-CaseLeftovers: "$born -le $_.Gone.AddMilliseconds(1)" -> "$born -le $_.Gone.AddSeconds(1)":
+#                          a record that went up to a second before the orphan was created ties it. L19.
+#   g20-reuse-gone-unset   Update-CaseDescendants: "elseif ($live.Ticks -ne $rec.Created.Ticks) { $rec.Gone = $live }" ->
+#                          "elseif ($live.Ticks -ne $rec.Created.Ticks) { }": a record whose PID a process created at
+#                          another time holds is never marked gone. L20.
+#   g21-stop-reads-record  Stop-OwnTree: "foreach ($r in @($Roots)) { $null = Get-RootIdentity $r 'Stop-OwnTree' }" -> the
+#                          same, then "; $null = $script:caseDescendants.Count": a function that ends processes names the
+#                          record, reading its count and nothing else. L18.
 #   Every g plant is run with -Case 'L*'. A g plant MAY change what the classifier, Get-CaseLeftovers, reports, and
 #   MUST NOT make a stop path (Stop-OwnTree, Stop-RunProcesses) end a process that the case did not plant or that
 #   no root ties to it (the architect's condition 2). Each, checked against that rule:
@@ -236,10 +246,12 @@
 #   - g05, g06 and g10 only take roots or pins away, so a stop path ends less, never more.
 #   - g02 ends only a process in $script:plantedLeftovers, by its PID and creation time, and g07 makes a root only
 #     of a process the case planted and still holds running ($script:tracked).
-#   - g13 to g18 change only the recorder (Update-CaseDescendants, or the line that calls it), the classifier
+#   - g13 to g20 change only the recorder (Update-CaseDescendants, or the line that calls it), the classifier
 #     (Get-CaseLeftovers's tie) or a print (Format-CaseLeftoverCount). None touches Stop-OwnTree, Get-OwnTree or a
 #     caller of Get-OwnTree that ends a process, and the record is read by no function that ends one, so none of
-#     them MAY end anything (E1.4-T01-S04, #0392; D144 C11).
+#     them can end anything (E1.4-T01-S04, #0392; D144 C11).
+#   - g21 adds one statement to Stop-OwnTree, after its roots are checked, that reads the record's count and discards
+#     it. It changes no root, no snapshot and no walk, so Stop-OwnTree ends exactly what it ends at the head.
 #   The only other end of a process here is the case's own cleanup (Stop-Tracked).
 # The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
 # test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
@@ -1543,6 +1555,30 @@ try {
       # which went before it was created.
       $rec16 = Invoke-Recorded { Get-CaseLeftovers } (New-ParentInjectBlock @{ ([int]$fx14.Amb1Ping.Id) = [int]$fx14.D.Id })
       $rec17 = Invoke-Recorded { Get-CaseLeftovers } (New-ParentInjectBlock @{ ([int]$fx14.Amb2Ping.Id) = [int]$fx14.D.Id })
+      # L19: the tie's 1 ms tolerance after Gone, on the record itself, starting no process. Ambient 2's ping was
+      # created after D (L17), so D's record's Created term holds and its Gone term alone decides. D's record, found
+      # by D's PID and creation time, has its Gone set to 2 ms, then 0.5 ms, before the ping's creation time as the
+      # classifier reads it (L17's group), each read through L17's rewrite, and is then restored exactly. A snapshot
+      # never changes a record whose Gone is set (Update-CaseDescendants), so each call reads the value set.
+      $l19 = $null
+      $left17Out = if ($null -ne $rec17 -and $rec17.Output.Count -eq 1) { $rec17.Output[0] } else { $null }
+      $heads19 = if ($null -ne $left17Out) { @(Get-HeadGroups $left17Out.PossiblyLeftBehind $fx14.Amb2Ping) } else { @() }
+      $dStart = $fx14.D.StartTime.ToUniversalTime()
+      $dRecs = @($script:caseDescendants[[int]$fx14.D.Id] | Where-Object { $null -ne $_ -and [Math]::Abs(($_.Created - $dStart).TotalMilliseconds) -lt 1 })
+      if ($heads19.Count -eq 1 -and $dRecs.Count -eq 1) {
+        $dRec = $dRecs[0]
+        $born19 = $heads19[0].CreationDate.ToUniversalTime()
+        $savedGone = $dRec.Gone
+        $rec19a = $rec19b = $null
+        try {
+          $dRec.Gone = $born19.AddTicks(-20000)
+          $rec19a = Invoke-Recorded { Get-CaseLeftovers } (New-ParentInjectBlock @{ ([int]$fx14.Amb2Ping.Id) = [int]$fx14.D.Id })
+          $dRec.Gone = $born19.AddTicks(-5000)
+          $rec19b = Invoke-Recorded { Get-CaseLeftovers } (New-ParentInjectBlock @{ ([int]$fx14.Amb2Ping.Id) = [int]$fx14.D.Id })
+        } finally { $dRec.Gone = $savedGone }
+        $restored19 = if ($null -eq $savedGone) { $null -eq $dRec.Gone } else { $null -ne $dRec.Gone -and $dRec.Gone.Ticks -eq $savedGone.Ticks -and $dRec.Gone.Kind -eq $savedGone.Kind }
+        $l19 = [pscustomobject]@{ Born = $born19; CreatedHolds = ($dRec.Created -le $born19); Restored = $restored19; A = $rec19a; B = $rec19b }
+      }
       $stop14 = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
       Wait-Settled
     }
@@ -1598,6 +1634,21 @@ try {
       $heads = @(Get-HeadGroups $left17.PossiblyLeftBehind $fx14.Amb2Ping)
       $untied = $heads.Count -eq 1 -and $heads[0].Tied -eq $false -and [int]$heads[0].ParentProcessId -eq $fx14.D.Id
       New-Verdict ($reads.Ok -and $untied) "Reads: $($reads.Why) Ambient 2's ping, $($fx14.Amb2Ping.Id), named a child of D, $($fx14.D.Id), which went before it was created: groups headed by it: $($heads.Count); untied with D as its parent: $untied."
+    }
+    Invoke-ScopeCase 'L19' @('g19-tie-tolerance-1s') 'An orphan named a child of a recorded descendant is untied when the record went 2 ms before it was created, and tied when it went 0.5 ms before' {
+      if ($fx14.Error) { return Get-FixtureVerdict $fx14 }
+      if ($null -eq $l19) { return New-Verdict $false "L17's group for ambient 2's ping, or D's one record, was not found: groups headed by the ping: $($heads19.Count); records of D: $($dRecs.Count)." }
+      $tieOf = {
+        param($Rec)
+        $out = if ($null -ne $Rec -and $null -eq $Rec.Error -and $Rec.Output.Count -eq 1) { $Rec.Output[0] } else { $null }
+        if ($null -eq $out) { return 'no answer' }
+        $h = @(Get-HeadGroups $out.PossiblyLeftBehind $fx14.Amb2Ping)
+        if ($h.Count -ne 1 -or [int]$h[0].ParentProcessId -ne $fx14.D.Id -or $h[0].CreationDate.ToUniversalTime().Ticks -ne $l19.Born.Ticks) { return "groups headed by it with D as its parent and the creation time set against: $($h.Count)" }
+        if ($h[0].Tied -eq $true) { 'tied' } else { 'untied' }
+      }
+      $at2 = & $tieOf $l19.A
+      $at05 = & $tieOf $l19.B
+      New-Verdict ($l19.CreatedHolds -and $at2 -ceq 'untied' -and $at05 -ceq 'tied' -and $l19.Restored) "D's record was created no later than ambient 2's ping, $($fx14.Amb2Ping.Id): $($l19.CreatedHolds). Gone 2 ms before the ping: $at2. Gone 0.5 ms before: $at05. D's record restored exactly: $($l19.Restored)."
     }
     Stop-Tracked
     $script:plantedLeftovers = @()
@@ -1688,7 +1739,7 @@ try {
         GoodProbe = (& $checkCall $goodProbe); BadProbe = (& $checkCall $badProbe); Files = $files.Count; FileProblems = $fileProblems
       }
     }
-    Invoke-ScopeCase 'L18' @('g17-count-nonzero-only') 'The count line is printed for a count of 0, 1 and 3 with its noun agreeing, the record is named by the recorder, Get-CaseLeftovers and Write-CaseLeftovers alone, the recorder and the count writer read no process, and each of the lane''s files calls the count writer once, just before its exit' {
+    Invoke-ScopeCase 'L18' @('g17-count-nonzero-only', 'g21-stop-reads-record') 'The count line is printed for a count of 0, 1 and 3 with its noun agreeing, the record is named by the recorder, Get-CaseLeftovers and Write-CaseLeftovers alone, the recorder and the count writer read no process, and each of the lane''s files calls the count writer once, just before its exit' {
       if ($fx18.Error) { return Get-FixtureVerdict $fx18 }
       $want = [ordered]@{
         '0' = '0 processes born in the window whose parent is gone could not be tied to the case; none was ended.'
@@ -1708,6 +1759,50 @@ try {
       $probesOk = $null -eq $fx18.GoodProbe -and $null -ne $fx18.BadProbe
       $ok = $wrongText.Count -eq 0 -and $fx18.ParseErrors -eq 0 -and -not $recordBlind -and $outside.Count -eq 0 -and $blind.Count -eq 0 -and $reads.Count -eq 0 -and $missing.Count -eq 0 -and $probesOk -and $fx18.Files -ge 12 -and $fx18.FileProblems.Count -eq 0
       New-Verdict $ok "Counts whose line is not the ruled text: $(Format-Pids $wrongText). Parse errors: $($fx18.ParseErrors). The record's pattern missed the recorder: $recordBlind. Functions outside the three that name the record: $(Format-Pids $outside). Patterns that missed their probe: $(Format-Pids $blind). Found: $(Format-Pids $reads). Pieces not found: $(Format-Pids $missing). The call check found its probe and refused the misplaced one: $probesOk. Lane files read: $($fx18.Files); their problems: $(Format-Pids $fx18.FileProblems)."
+    }
+
+    # L20 (E1.4-T01-S04, #0392; D144 C11, as the architect ruled it): the recorder's Gone cut for a reused PID, on a
+    # record alone, starting and ending no process. The run's record, $script:caseDescendants, is set aside whole, and
+    # a table holding one record is put in its place: a PID that runs no process, created at t0. Update-CaseDescendants
+    # then reads a made-up snapshot of one entry, that PID created at t1, later than t0, so another process holds the
+    # PID, with a parent's PID that is no root's, and a read time later than t1. The record's Gone MUST be t1, not the
+    # read time. The PID and the parent's PID are odd, and Windows gives every process a PID that is a multiple of 4,
+    # so no process runs with either; each is also checked against every root of the run and every key of the run's
+    # record, and the PID against a real snapshot. The recorder's walk (Get-OwnTree over the run's roots) finds
+    # nothing in that snapshot: no root's PID is in it, so no root that runs is found, and no entry's parent is a
+    # root's PID, so no dead pinned root has a child in it. The case shows the walk empty, and the table still one
+    # record after the call. The run's own record, never touched, is put back as the same table.
+    $fx20 = New-FixtureOrError {
+      $rootIds = @(foreach ($r in @($script:ownRoots)) { [int](Get-RootIdentity $r 'L20').Id })
+      $real = @(Get-ProcessSnapshot)
+      $realIds = [System.Collections.Generic.HashSet[int]]::new()
+      foreach ($e in $real) { $null = $realIds.Add([int]$e.ProcessId) }
+      $saved = $script:caseDescendants
+      $savedText = Get-LeftoverStateText
+      $id = 999999
+      while ($rootIds -contains $id -or $saved.ContainsKey($id) -or $realIds.Contains($id)) { $id += 2 }
+      $pp = $id + 2
+      while ($rootIds -contains $pp -or $pp -eq $id) { $pp += 2 }
+      $t0 = [DateTime]::UtcNow.AddMinutes(-10)
+      $t1 = $t0.AddSeconds(5)
+      $readAt = $t0.AddMinutes(5)
+      $rec = [pscustomobject]@{ Created = $t0; Gone = $null }
+      $list = [System.Collections.Generic.List[object]]::new()
+      $list.Add($rec)
+      $table = @{}
+      $table[$id] = $list
+      $snap = @([pscustomobject]@{ ProcessId = [uint32]$id; ParentProcessId = [uint32]$pp; CreationDate = $t1 })
+      $tree = @(Get-OwnTree @($script:ownRoots) $snap 'L20').Count
+      $script:caseDescendants = $table
+      try { Update-CaseDescendants $snap -ReadAt $readAt } finally { $script:caseDescendants = $saved }
+      $restored = [object]::ReferenceEquals($script:caseDescendants, $saved) -and (Get-LeftoverStateText) -ceq $savedText
+      [pscustomobject]@{ Gone = $rec.Gone; T1 = $t1; ReadAt = $readAt; Tree = $tree; Keys = $table.Count; Records = $list.Count; Restored = $restored; Odd = (($id % 4) -ne 0 -and ($pp % 4) -ne 0) }
+    }
+    Invoke-ScopeCase 'L20' @('g20-reuse-gone-unset') 'A record whose PID a process created at another time holds is marked gone at that creation time, not at the read time' {
+      if ($fx20.Error) { return Get-FixtureVerdict $fx20 }
+      $atT1 = $null -ne $fx20.Gone -and $fx20.Gone.Ticks -eq $fx20.T1.Ticks
+      $atRead = $null -ne $fx20.Gone -and $fx20.Gone.Ticks -eq $fx20.ReadAt.Ticks
+      New-Verdict ($atT1 -and $fx20.Odd -and $fx20.Tree -eq 0 -and $fx20.Keys -eq 1 -and $fx20.Records -eq 1 -and $fx20.Restored) "Gone at the later creation time: $atT1; at the read time: $atRead; unset: $($null -eq $fx20.Gone). PIDs that no process can have: $($fx20.Odd). Entries the recorder's walk found: $($fx20.Tree). PIDs and records in the table after the call: $($fx20.Keys), $($fx20.Records). The run's record restored: $($fx20.Restored)."
     }
   }
 } finally {
