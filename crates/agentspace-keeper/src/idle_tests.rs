@@ -1823,7 +1823,7 @@ fn a_failed_down_is_left_to_the_guard() {
 /// After a whole act the keeper forgets its warning (D144 C7, #0388): a lease made after the act,
 /// and live at the next check, gets a warning of its own before any release. The test opts in to
 /// `World::releases_mark`, since the real lease CLI leaves each lease the act released as
-/// `released` in the state file, where the fake alone leaves it `ready`. A fake that released
+/// `released` in the state file, where the fake alone leaves it as it was. A fake that released
 /// nothing kept the act's two leases live, and the third check then warned about them, which the
 /// real CLI never lets happen (as D141 A11 found for the failed down). Once the act's leases are
 /// gone, "forgotten" means this: the lease made later is warned about, for a full warning lead
@@ -1868,7 +1868,7 @@ fn after_an_act_the_warning_is_forgotten() {
         .push(serde_json::json!({
             "id": LEASE_LATER, "project": "demo", "state": "ready", "platform": "linux/arm64",
             "profile": "agent-linux", "size": "m", "ttl_seconds": 86400,
-            "created_at": "2026-12-01T08:00:00Z", "driver": "ec2",
+            "created_at": "2026-12-01T12:17:00Z", "driver": "ec2",
             "expires_at": "2026-12-02T12:00:00Z",
             "ssh": {"host_alias": ALIAS_READY, "user": "ubuntu"}
         }));
