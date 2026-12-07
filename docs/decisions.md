@@ -7537,7 +7537,7 @@ load-bearing.
   among them) MUST say what it does when the file is missing, and MUST NOT treat a missing `.exit`
   as a run still going for ever: it reports the file missing. #0406's run folders under
   C:\Projects\as-runs\t01b-* MAY be deleted once the story merges.
-  - **The cause, read by E1.4-T04-S04 (#0412), 2026-12-07, by 10:11am Eastern.** It corrects
+  - **The cause, read by E1.4-T04-S04 (#0412), 2026-12-07, written by 11:19am Eastern.** It corrects
     #0406 and the text above in three places.
     - **The deleter:** T01 dev lead 2's head runner wrote
       `C:\Projects\as-runs\t01b-760-scripts\beside.ps1`, which defines a reading helper named
@@ -7578,9 +7578,21 @@ load-bearing.
     - **Not read:** the USN journal, which needs elevation or new tooling, and OneDrive and
       Search. None was needed once the reading named the cause.
     - **The readers:** scripts\live\observe-once.ps1 reports a missing or unreadable `.start` or
-      `.exit` as a FAIL read naming the file, shown by observe-proof.ps1's plants. The headers of
-      wrap.ps1 and both heavy-gate scripts, and architect.md's waiter rule, say what a missing
-      file means there.
+      `.exit`, or one deleted while it reads, as a FAIL read naming the file, which writes no
+      state. observe-proof.ps1 plants each missing file, and an empty or malformed `.start` and
+      `.exit`. The headers of wrap.ps1 and both heavy-gate scripts, and architect.md's waiter
+      rule, say what a missing file means there.
+    - **It happened again, 2026-12-07, at 10:23:30am Eastern.** A T04 runner's analyze.ps1,
+      whose reading helper was named `Rd`, ran with `-Neighbours` over every `*-gate` folder. It
+      deleted the `.start` and `.exit` files of t04s01-400-gate and t04s02-450-gate.
+      - The keeper found it from the runner's transcript, since the file had been rewritten by then.
+      - #0409's runs lost nothing: alone.csv and loaded.csv had been written beforehand.
+      - #0410's runs 460 and 461, base unmet-hosts-pass and unmet-hosts-watch, lost their `.exit`
+        codes before any read. Their results are read from their `.out` files.
+      - Runs 450 to 459, 462 and 463 are recorded.
+      - From then on, by the architect's word, every tasking MUST say that no PowerShell function
+        is named like an alias, and each function name a script defines MUST be checked with
+        `Get-Alias` before it runs. The check as a tool is #0418.
 - **E5, #0400 and #0401: the last box wording and the alias check's lookahead.** The three places
   #0400 names are reworded to today's behavior under D144 C4's rules (identifiers stay).
   check-no-agentbox.ps1's ssh pattern's lookahead after a bare `agentspace` MUST also take `\` and
