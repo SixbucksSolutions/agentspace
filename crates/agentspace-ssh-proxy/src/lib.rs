@@ -246,7 +246,7 @@ fn up(
 ) -> Result<String, Failure> {
     let lookup_env = Arc::clone(env);
     let runner = Runner::with_lookup(ctx.clone(), move |name| lookup_env.get(name));
-    up_on(
+    up_over(
         ctx,
         say,
         &runner,
@@ -268,7 +268,7 @@ fn up(
 /// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1): a lease alias
 /// MUST NOT reach it, and under `AGENTSPACE_DIAGNOSTIC` [`report`] prints that hint as it stands.
 #[allow(clippy::too_many_arguments)]
-fn up_on(
+fn up_over(
     ctx: &Context,
     say: &dyn Say,
     aws: &dyn Aws,
@@ -1290,7 +1290,7 @@ mod tests {
         let seam = platform_of(&host).unwrap();
         let cap = Capture::default();
         let say = Printer::new(Mode::Caller, false, diagnostic, Box::new(cap.clone()));
-        let failure = up_on(
+        let failure = up_over(
             &ctx,
             &say,
             &NeverReady,
