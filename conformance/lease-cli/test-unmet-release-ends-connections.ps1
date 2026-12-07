@@ -43,6 +43,10 @@
 #                                                     100 milliseconds, by whether the file exists (R2)
 #     run|<label>|<program>|<arguments>|<out>|<err>   starts a program as a child, its streams captured to
 #                                                     files, and writes `<label>.exit` last (R7)
+#     gate|<file>                                     holds every `run` until <file> exists, so that a case
+#                                                     lets a program start once it has seen the stand-ins
+#                                                     it needs running (R7); with no `gate` line a `run`
+#                                                     starts at once
 #   It records every process it starts, and itself, in `pids.txt` beside itself as `<label> <process ID>
 #   <creation time as a file time>`.
 # - A stand-in the check starts is started with its own image and the command line the case gives, first
@@ -60,8 +64,13 @@
 #   code that starts it (docs/conformance.md, "The harness"): the row requires the release to be the
 #   stand-in's child, so the stand-in starts it (the `run` line). The stand-in is given the harness's
 #   environment for the throwaway home (Get-ConformanceChildEnvironment, with the provision tripwire added),
-#   the check's wait for the release is bounded at 60 seconds, and Stop-CeAll ends the stand-in's child
-#   through its `rel` record, as it ends every process a stand-in recorded.
+#   and Stop-CeAll ends the stand-in's child through its `rel` record, as it ends every process a stand-in
+#   recorded. R7's waits are three, each bounded and each failing with a reason of its own (E1.4-T01-S02,
+#   #0390, carrying #0379; D144 C9): the check waits at most $script:CeReadyMs for the spared client and the
+#   second child beside the release to record themselves, and only then writes the file the stand-in's `gate`
+#   line names, so the release MUST NOT start before the second child has recorded itself; it waits at most
+#   60 seconds from that moment for `rel.exit` to hold a whole exit code; and it reads the stand-ins' records
+#   once, after that. A stand-in with no record is told apart from one that was recorded and has ended.
 # - Every write and delete the check makes calls Assert-ConformancePath at the call. The stand-ins' own
 #   writes (`pids.txt`, the R2 and R7 files) are the stand-ins' (docs/conformance.md, "The program under
 #   test is untrusted").
@@ -221,6 +230,13 @@ public static class Stub
         File.WriteAllText(Path.Combine(dir, label + ".exit"), code);
     }
 
+    // Waits until the file exists. It is bounded only by the stand-in's own life, since it runs on a background
+    // thread and the stand-in ends after 5 minutes.
+    static void WaitForFile(string file)
+    {
+        while (!File.Exists(file)) Thread.Sleep(20);
+    }
+
     static void Background(ThreadStart work)
     {
         Thread t = new Thread(work);
@@ -237,6 +253,7 @@ public static class Stub
         Dictionary<string, Process> started = new Dictionary<string, Process>();
         List<string[]> respawns = new List<string[]>();
         List<string[]> later = new List<string[]>();
+        string gate = null;
         string cfg = Path.Combine(dir, "stub.cfg");
         if (File.Exists(cfg))
         {
@@ -250,6 +267,7 @@ public static class Stub
                     Record(f[1], c);
                 }
                 else if (f.Length == 5 && f[0] == "respawn") respawns.Add(f);
+                else if (f.Length == 2 && f[0] == "gate") gate = f[1];
                 else if ((f.Length == 3 && f[0] == "watch") || (f.Length == 6 && f[0] == "run")) later.Add(f);
             }
         }
@@ -264,8 +282,9 @@ public static class Stub
         foreach (string[] f in later)
         {
             string[] g = f;
+            string held = gate;
             if (g[0] == "watch") Background(delegate() { Watch(g[1], g[2]); });
-            else Background(delegate() { RunProgram(g[1], g[2], g[3], g[4], g[5]); });
+            else Background(delegate() { if (held != null) WaitForFile(held); RunProgram(g[1], g[2], g[3], g[4], g[5]); });
         }
         Thread.Sleep(300000);
         return 0;
@@ -442,6 +461,24 @@ function Test-CeAlive($Rec) {
 
 function Test-CeStandAlive($Stand) { Test-CeAlive (Get-CeSelf $Stand) }
 
+# What a stand-in's records say of it: 'norecord' when it has none of itself, 'running', or 'ended' when it
+# recorded itself and the process is not running with the creation time recorded. Test-CeAlive is read as it
+# always was, so no other case's result changes; only R7's reasons ask this (E1.4-T01-S02).
+function Get-CeStandState($Stand) {
+  $r = Get-CeSelf $Stand
+  if ($null -eq $r) { return 'norecord' }
+  if (Test-CeAlive $r) { return 'running' }
+  return 'ended'
+}
+
+function Get-CeStandStateText($Stand) {
+  switch (Get-CeStandState $Stand) {
+    'norecord' { 'had recorded no start' }
+    'running' { 'was running' }
+    'ended' { 'was recorded and no longer running' }
+  }
+}
+
 # Ends the process a stand-in recorded, only when it still has the creation time recorded.
 function Stop-CeRec($Rec) {
   $p = $null
@@ -582,7 +619,15 @@ function Get-CeLineProblems {
   if ($Line.Contains("`r")) { $p.Add('The line holds a carriage return') }
   $t = ConvertFrom-CcTime $m.Groups[1].Value
   if ($t -lt $From.AddSeconds(-1) -or $t -gt $To.AddSeconds(1)) { $p.Add('The time is not within the release''s run') }
-  if ($m.Groups[2].Value -cnotmatch $TextPattern) { $p.Add('The text is not the form driver.md gives') }
+  # The reason carries the text as read, at most 160 characters, masked. The line holds a time, the lease's ID
+  # and the release's text, which has counts and a Windows error number and no path or user name
+  # (agentspace-connections line.rs, release_text); it is masked all the same, since a product that broke
+  # its form could write anything.
+  if ($m.Groups[2].Value -cnotmatch $TextPattern) {
+    $seen = $m.Groups[2].Value
+    if ($seen.Length -gt 160) { $seen = $seen.Substring(0, 160) + '...' }
+    $p.Add("The text is not the form driver.md gives: read '$(ConvertTo-ConformanceMasked $seen)'")
+  }
   return , $p
 }
 
@@ -944,28 +989,60 @@ try {
         if (-not $cli) { Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'Setup, the lease CLI is named') -Status FAIL -Reason 'Neither AGENTSPACE_CMD nor its default names a program'; return }
         $dir = Get-CeStandDir $lab 'r7' 'parent'
         $beside = New-CeStand -Lab $lab -Base $base -Case r7 -Name beside -Image 'helper.exe'
+        # The release is the stand-in's child, as the row requires, but the stand-in holds it (the `gate` line) until
+        # the check has seen the stand-in and the second child beside the release both running and recorded. The
+        # stand-in has no record of the release before it starts it, so the parent's wait counts no `rel` record.
+        $gate = Join-Path $dir 'go'
         $parent = New-CeStand -Lab $lab -Base $base -Case r7 -Name parent -Image 'ssh.exe' -Kids @(@{ Label = 'beside'; Stand = $beside; Args = 'worker' }) `
-          -Extra @("run|rel|$cli|lease release $($l.Id)|$(Join-Path $dir 'rel.out')|$(Join-Path $dir 'rel.err')") -Expect 1
-        $from = Get-CcNowSecond
-        $before = Get-CeLogCounts $lab $l.Id
+          -Extra @("gate|$gate", "run|rel|$cli|lease release $($l.Id)|$(Join-Path $dir 'rel.out')|$(Join-Path $dir 'rel.err')")
         $tripwire = Get-ConformanceTripwirePath -ConformanceHome $lab
         Start-CeStand -Lab $lab -Stand $parent -Line "ssh.exe $($l.Alias)" -Environment @{ AGENTSPACE_PROXY_COMMAND = $script:CcProxy; AGENTSPACE_PROVISION_CMD = $tripwire }
-        # The release is the stand-in's child, started when the stand-in starts. Waits for its exit code, with a bound.
-        $until = [DateTime]::UtcNow.AddSeconds(60)
-        while (-not (Test-Path -LiteralPath (Join-Path $dir 'rel.exit') -PathType Leaf) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
-        $to = [DateTime]::UtcNow
-        if (-not (Test-Path -LiteralPath (Join-Path $dir 'rel.exit') -PathType Leaf)) {
-          Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'The release, started as the child of ssh.exe <a>, finished') -Status FAIL -Reason 'It had not finished within 60 seconds'
+        $readyS = [int]($script:CeReadyMs / 1000)
+        if (-not (Wait-CeStarted -Tops @($parent))) {
+          Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'Setup, the spared ssh.exe <a> and the second child beside the release recorded themselves before the release') -Status FAIL `
+            -Reason "Waited $readyS seconds for ssh.exe <a> to record itself and the second child (2 records) and for the second child to record itself (1 record), both running, and the release was not started: ssh.exe <a> $(Get-CeStandStateText $parent) with $(@(Read-CePids $parent).Count) records, the second child $(Get-CeStandStateText $beside) with $(@(Read-CePids $beside).Count)"
           return
         }
-        $exitText = $utf8.GetString((Read-CeStandFile (Join-Path $dir 'rel.exit'))).Trim()
+        # Read here, after the wait and just before the release is let go, so the log's window is the release's alone.
+        $from = Get-CcNowSecond
+        $before = Get-CeLogCounts $lab $l.Id
+        [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $lab -Path $gate), '', $utf8)
+        # Waits for a whole exit code, with a bound: the stand-in writes rel.exit after the release's exit, and
+        # File.WriteAllText creates the file before it writes it, so a file that exists may still be empty.
+        $until = [DateTime]::UtcNow.AddSeconds(60)
+        $exitFile = Join-Path $dir 'rel.exit'
+        $exitText = $null; $exitSeen = $false; $exitBytes = 0
+        while ($true) {
+          $eb0 = Read-CeStandFile $exitFile
+          if ($null -ne $eb0) {
+            $exitSeen = $true; $exitBytes = $eb0.Length
+            $t0 = $utf8.GetString($eb0)
+            if ($t0 -cmatch '\A-?\d+\z') { $exitText = $t0; break }
+          }
+          if ([DateTime]::UtcNow -ge $until) { break }
+          Start-Sleep -Milliseconds 100
+        }
+        $to = [DateTime]::UtcNow
+        if ($null -eq $exitText) {
+          $seenWhy = if ($exitSeen) { "rel.exit existed but did not hold a whole exit code ($exitBytes bytes)" } else { 'rel.exit did not exist' }
+          Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'The release, started as the child of ssh.exe <a>, finished') -Status FAIL -Reason "It had not finished within 60 seconds of being let start: $seenWhy"
+          return
+        }
         $ob = Read-CeStandFile (Join-Path $dir 'rel.out'); $eb = Read-CeStandFile (Join-Path $dir 'rel.err')
         $out = if ($ob) { $utf8.GetString($ob) } else { '' }
         $err = if ($eb) { $utf8.GetString($eb) } else { '' }
-        $run = [pscustomobject]@{ ExitCode = $(if ($exitText -match '\A-?\d+\z') { [int]$exitText } else { -999 }); Stdout = $out; Stderr = $err; Json = (ConvertFrom-CcJson $out) }
+        $run = [pscustomobject]@{ ExitCode = [int]$exitText; Stdout = $out; Stderr = $err; Json = (ConvertFrom-CcJson $out) }
         $p = New-CeProblems
-        if (-not (Test-CeStandAlive $parent)) { $p.Add('The spared ssh.exe <a>, the release''s parent, was ended') }
-        if (-not (Test-CeStandAlive $beside)) { $p.Add('The second child beside the release, under the spared client, was ended') }
+        # Each is told as it is: a stand-in with no record of itself, which the wait before the release should have
+        # made impossible, is not one that was ended.
+        switch (Get-CeStandState $parent) {
+          'norecord' { $p.Add("The spared ssh.exe <a>, the release's parent, had no start record when read, though the check waited up to $readyS seconds for one before it let the release start") }
+          'ended' { $p.Add('The spared ssh.exe <a>, the release''s parent, was ended') }
+        }
+        switch (Get-CeStandState $beside) {
+          'norecord' { $p.Add("The second child beside the release had no start record when read, though the check waited up to $readyS seconds for one before it let the release start") }
+          'ended' { $p.Add('The second child beside the release, under the spared client, was ended') }
+        }
         Add-CeProblemResult -Name (Get-CeName $aClients 'R7' 'The ssh.exe <a> that the release is a child of, and the second child beside the release, keep running') -Problems $p
         $p = Get-CeDocProblems -Run $run -Id $l.Id -Created $l.Doc -Expires $true
         if (Test-Path -LiteralPath $l.AliasFile) { $p.Add('The alias file is still there') }
