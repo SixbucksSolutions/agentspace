@@ -7536,8 +7536,9 @@ load-bearing.
       release of two walks, which is R15's case: a second client that survives means the second
       walk ended none, so no further walk ran (`walk::further_walk_due`). It is not `cfg(windows)`,
       and the order is the shared code of `ops::after_first_walk`; it passed on `linux/arm64` at
-      b4b6ed3 (11:55am Eastern). R15's header MUST name the precondition and cite the test. The write time MUST also be at or before `ExitTimeUtc`,
-      or the next fallback applies.
+      b4b6ed3, by 11:54am Eastern by the clock read after it. R15's header MUST name the
+      precondition and cite the test. The write time MUST also be at or before `ExitTimeUtc`, or the
+      next fallback applies.
     - **R14, no slack on the write time:** the reviewer asked for `+ 156250`. Not added. 405's
       write-to-exit gaps (3.1 to 3.9 ms) and creation-to-write gaps (3.8 to 133.2 ms, none a tick
       multiple), and the reviewer's own sampling, show the stamps are finer than a timer tick on
