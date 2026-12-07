@@ -376,8 +376,11 @@ these, and retries them within the bounds above:
   place of a share's leading `\\`), so that both are read; a `*` or `?` after any prefix, or a NUL
   anywhere, MUST be refused, and any other form MUST be given as it stands (D141 A6). The POSIX
   rename's own name, the file's absolute path, MUST be given the same prefix by the same rule,
-  since the rename refuses a long one without it (Windows error 206). Neither name is normalized:
-  a `/` or a `..` stays as it is. **Access denied on a read-only file, a folder or a link is a real
+  since the rename refuses a long one without it (Windows error 206). `FindFirstFileW`'s name is
+  given as it stands apart from that prefix, so a `/` or a `..` in it stays as it is. The POSIX
+  rename's name is made absolute first, with Rust's `std::path::absolute`, which on Windows keeps a
+  verbatim path as given and, for any other path, is `GetFullPathNameW`: that resolves `.` and
+  `..` and turns `/` into `\` (D144 C8). **Access denied on a read-only file, a folder or a link is a real
   fault**, and waiting does not change it.
   **Access denied when the file's entry is not found MUST be followed by one more POSIX rename at
   once, with no wait** (D144 C8, #0382): a deletion that finished between the rename and the read
@@ -388,7 +391,8 @@ these, and retries them within the bounds above:
   error 5), at once**, and the rename MUST NOT be tried a third time.
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
   classic rename semantics report a held file as any of the three. Its two names MUST each be made
-  absolute first, as the POSIX rename's own name is, and then MUST take the same long form by the
+  absolute first, as the POSIX rename's own name is, with `std::path::absolute` (so `.` and `..`
+  are resolved and `/` becomes `\` there too), and then MUST take the same long form by the
   same rule as `FindFirstFileW`'s (D141 A6; D144 C8, #0380): an absolute path of 260 UTF-16 units
   or more without the verbatim prefix gets it, and any other form is given as it stands, so a long
   path is moved as well, whether it was given relative or absolute. Given as it stands, a long name
