@@ -80,8 +80,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   it stands alone, and its "Start here" and "The scope ahead: v1.4" say what comes next.
 - **v1.4 (#0333) is laid out on Terry's word** ("Yes, lay it out", 2026-12-06; D144 and D145):
   its design calls are D144's rulings C1 to C12, and its eleven stories run as three turns, T01 on
-  the laptop beside T02 on agentspace's EC2 host, then T03 on EC2 once every T02 PR is merged, if
-  Terry takes the architect's recommendation on Q28. Its plan is
+  the laptop beside T02 on agentspace's EC2 host, then T03 on EC2 once every T02 PR is merged
+  (Terry: "Yes, together then T03", Q28). Its plan is
   [docs/plans/v1.4.json](docs/plans/v1.4.json), and #0333's plan block; its stories are #0389 to
   #0399, in Ready For Work. Each turn starts only when he says so, and the `v1.4` milestone waits on his approval
   putting #0333 In Progress.

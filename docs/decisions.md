@@ -7240,8 +7240,8 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
 ### D145. v1.4's layout: T01 on the laptop beside T02 on EC2, then T03 on EC2
 
 **Decided by the architect, 2026-12-06, on Terry's word to lay out v1.4 (#0333)** ("Yes, lay it
-out"). Whether T01 and T02 run at once is Terry's (Q28); the layout below takes the architect's
-recommendation, as D142 L2 did. The stories, staffing and caps are the architect's. The plan is
+out"), then, by 8:10pm Eastern, his choice of the architect's recommendation, "Yes, together then
+T03" (Q28), over one turn after another. The stories, staffing and caps are the architect's. The plan is
 #0333's plan block and [plans/v1.4.json](plans/v1.4.json). RFC 2119 keywords; the capitals are
 load-bearing.
 
@@ -7254,8 +7254,8 @@ load-bearing.
   - **T03, on EC2, once every T02 PR is merged:** `Target`'s removal (#0320), which changes files
     #0327, #0378 and #0388 change, and operator.md's term (#0322).
 - **L2, T01 and T02 run at once, and T03 starts once every T02 PR is merged** (Q28, the architect's
-  recommendation, as D142 L2). AGENTS.md's gate, that a turn starts only when every PR of the turn
-  before is merged, MAY be set aside for T01 and T02 only on Terry's word, his answer to Q28. T03
+  recommendation, taken by Terry: "Yes, together then T03"). AGENTS.md's gate, that a turn starts
+  only when every PR of the turn before is merged, is set aside for T01 and T02 on that word. T03
   does not wait on T01: no T01 story shares a file with T03's.
 - **L3, the stories:**
 
@@ -7403,4 +7403,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q25** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry approve #0330's design, D138's R1 to R9: a lease made resident at `create` (`--resident`, size `xs`, a 24-hour TTL), kept by the idle backstop while his last input is under 24 hours, each idle line counting the resident leases it leaves, and a live check run with a shortened threshold? The architect recommends yes. T02's S03 and S04 wait on it.~~ Approved: D138's R1 to R9 stand. | D138 |
 | **Q26** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry accept T01-S04 (#0343, #0344) on the laptop, though it needs no Windows? An EC2 turn for it would need an `s` plan lease, which resizes agentspace's `xs` host, releasing the architect's resident lease and stopping its session, for a 1-hour story, and would add a third turn in series. The architect recommends the laptop, this once.~~ The laptop, this once. | D138 |
 | **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
-| **Q28** | **Open, Terry's.** Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03 (the architect's recommendation, as v1.3 did), all three at once, or one after another? T03 waits on T02 in every case, since #0320 changes files #0327 changes. | D145 |
+| **Q28** | **Closed (Terry, 2026-12-06, by 8:10pm Eastern: "Yes, together then T03", the architect's recommendation).** ~~Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03, or one after another?~~ T01 and T02 together, then T03. | D145 |
