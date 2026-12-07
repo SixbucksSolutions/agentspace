@@ -7537,6 +7537,50 @@ load-bearing.
   among them) MUST say what it does when the file is missing, and MUST NOT treat a missing `.exit`
   as a run still going for ever: it reports the file missing. #0406's run folders under
   C:\Projects\as-runs\t01b-* MAY be deleted once the story merges.
+  - **The cause, read by E1.4-T04-S04 (#0412), 2026-12-07, by 10:11am Eastern.** It corrects
+    #0406 and the text above in three places.
+    - **The deleter:** T01 dev lead 2's head runner wrote
+      `C:\Projects\as-runs\t01b-760-scripts\beside.ps1`, which defines a reading helper named
+      `Rd`.
+      - `rd` is a built-in alias of Remove-Item: `Get-Alias rd` reads Remove-Item on the laptop's
+        PowerShell 7.6.10. An alias wins over a function.
+      - So each `Rd` of a `.start`, and of the `.exit` beside it when one existed, deleted the
+        file. The script built no rows and printed "count 0".
+      - AGENTS.md, The board, already says a helper's name MUST NOT match an alias.
+      - #0406's reading cleared this runner because its text never names Remove-Item, which was
+        the wrong test.
+      - The check for alias-named helpers is #0418, not this story's.
+    - **The window:** #0406 gives 12:07:37am to 12:07:41am Eastern. That was the script's second
+      run, at 12:07:40am to 12:07:41am, which deleted `780-load2.start`, written at 12:07:37am.
+      - The bulk ran in its first run, 12:07:05am to 12:07:06am.
+      - Each gate folder's last-write time falls in that run, in the order the script lists them:
+        t01b-700-gate at 12:07:05.169am, t01b-792-gate at 12:07:06.508am.
+      - `780-load.exit` survived because its run was still going at the first run, and its
+        `.start` was already gone at the second.
+    - **The count:** 11 gate folders existed then, not 12. t01b-789-gate and t01b-794-gate were
+      made after the window.
+    - **Every source read:**
+      - Every Claude session's transcript on the laptop from 11:00pm to 12:20am Eastern. T01 dev
+        lead 3's and its five subagents' are among them; its last line is 12:04:19am, before
+        both runs.
+      - The transcripts were read for deleting commands, by a pattern proven on two real deletes
+        first. The only hit on the gate files is beside.ps1's two runs.
+      - T01 dev lead 2's own Write and Edit contents.
+      - Every t01b-*-scripts file. The only helper named like an alias is beside.ps1's `Rd`.
+      - The gate folders' times.
+      - Scheduled tasks: none ran from 12:00am to 12:15am.
+      - The Recycle Bin.
+      - The Defender, Security, System, Task Scheduler and Application event logs, read
+        unelevated: nothing touched as-runs.
+      - Terry, asked through the architect, answered "No" at 10:13am Eastern: he deleted,
+        cleaned and opened nothing under as-runs between 12:07am and 12:08am. So there was no
+        second actor.
+    - **Not read:** the USN journal, which needs elevation or new tooling, and OneDrive and
+      Search. None was needed once the reading named the cause.
+    - **The readers:** scripts\live\observe-once.ps1 reports a missing or unreadable `.start` or
+      `.exit` as a FAIL read naming the file, shown by observe-proof.ps1's plants. The headers of
+      wrap.ps1 and both heavy-gate scripts, and architect.md's waiter rule, say what a missing
+      file means there.
 - **E5, #0400 and #0401: the last box wording and the alias check's lookahead.** The three places
   #0400 names are reworded to today's behavior under D144 C4's rules (identifiers stay).
   check-no-agentbox.ps1's ssh pattern's lookahead after a bare `agentspace` MUST also take `\` and
