@@ -39,5 +39,39 @@
   {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
  {"name":"E1.4-T03-S02","subagents":[
   {"name":"implementer","model":"Sonnet","effort":"high"},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]}]},
+{"name":"T04","budget_minutes":270,"stories":[
+ {"name":"E1.4-T04-S01","subagents":[
+  {"name":"investigator","model":"Opus","effort":"high"},
+  {"name":"runner","model":"Sonnet","effort":"medium","after":["investigator"]},
+  {"name":"implementer","model":"Sonnet","effort":"high","after":["runner"]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
+ {"name":"E1.4-T04-S02","subagents":[
+  {"name":"implementer","model":"Sonnet","effort":"high"},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
+ {"name":"E1.4-T04-S03","subagents":[
+  {"name":"implementer","model":"Opus","effort":"high"},
+  {"name":"runner","model":"Sonnet","effort":"medium","after":["implementer"]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["runner"]}]},
+ {"name":"E1.4-T04-S04","subagents":[
+  {"name":"investigator","model":"Opus","effort":"high"},
+  {"name":"implementer","model":"Sonnet","effort":"high","after":["investigator"]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]}]},
+{"name":"T05","budget_minutes":180,"stories":[
+ {"name":"E1.4-T05-S01","subagents":[
+  {"name":"implementer","model":"Sonnet","effort":"high"},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
+ {"name":"E1.4-T05-S02","subagents":[
+  {"name":"runner","model":"Sonnet","effort":"medium"},
+  {"name":"implementer","model":"Sonnet","effort":"high","after":["runner"]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]}]},
+{"name":"T06","budget_minutes":210,"stories":[
+ {"name":"E1.4-T06-S01","subagents":[
+  {"name":"investigator","model":"Opus","effort":"high"},
+  {"name":"runner","model":"Sonnet","effort":"medium"},
+  {"name":"implementer","model":"Opus","effort":"high","after":["investigator"]},
+  {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]},
+ {"name":"E1.4-T06-S02","subagents":[
+  {"name":"implementer","model":"Opus","effort":"high"},
   {"name":"reviewer","model":"Opus","effort":"high","after":["implementer"]}]}]}
 ]}

@@ -90,8 +90,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Eastern, run past T01's first cap on his word ("Run #0391 now") after its dev lead waited about
   six hours on a permission prompt. **The nine cards they found, #0400 to #0408, are folded into
   v1.4 on his word** ("Fold into whatever versions they fit best in"; D146), #0407 the most
-  pressing; their stories come after T03 and MUST NOT be laid out until Terry says so. T03
-  (#0398, #0399) starts only when he says so.
+  pressing. T03 (#0398, #0399) starts only when he says so.
+- **v1.4's further turns are laid out on Terry's word** ("Extend the lease to eight hours and add
+  the new stories as new turns in 1.4", relayed by the keeper, then "Yes create story cards for
+  turns in v1.4", 2026-12-07; D147 and D148): eight stories, #0409 to #0416, in Ready For Work,
+  carrying the nine found cards. T04 runs on the laptop beside T03, then T05 on agentspace's EC2
+  host beside T06 on the laptop once every T03 PR is merged; their rulings are D147's E1 to E9,
+  their plan [docs/plans/v1.4.json](docs/plans/v1.4.json), and the `v1.4` milestone's cap is 16
+  hours. Each turn starts only when he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

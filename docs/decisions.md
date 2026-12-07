@@ -7425,6 +7425,145 @@ versions they fit best in".** RFC 2119 keywords; the capitals are load-bearing.
 - **Done:** each card's text is folded into #0333's description, each card carries a comment saying
   where, and each is archived, as D136 and D143 did.
 
+### D147. v1.4's further turns: the rulings for D146's nine cards
+
+**Decided by the architect, 2026-12-07, on Terry's word, typed to the keeper and relayed by it:
+"Extend the lease to eight hours and add the new stories as new turns in 1.4"** (as D137 took his
+words typed to the keeper). Each ruling was read from the code at main 64376e1 before it was
+written, or says what its story's investigator MUST read first. RFC 2119 keywords; the capitals are
+load-bearing.
+
+- **E1, #0405: R15's cut-off is the release's own exit, not the check's return.**
+  - **What was read:** test-unmet-release-ends-connections.ps1's header (lines 81 to 89) says R15's
+    cut-off is the moment the check's own call returns, which comes after the release process
+    exited, "so a second client started in the milliseconds between the release's exit and that
+    return is reported FAIL; the error can only go toward a false FAIL". Under load that gap
+    grows, which fits the FAILs #0390's runs counted (5 of 10 loaded at base, 3 of 5 at head, 1 of
+    30 and 20 alone).
+  - **The ruling:** an Opus/high investigator reads R15, its stand-in and the release's path, and
+    reports to the architect before any change: where the release's own exit time can be read
+    (the release's process, or a record its stand-in writes), and whether the FAILs are that gap.
+    If they are, R15's cut-off MUST be the release's exit time read that way, and the error MUST
+    stay one-sided (toward FAIL). If they are not, the report names what they are, and the
+    architect rules again before any change.
+  - **Runs:** 10 alone and 10 beside a two-slot compile-only load at base and at head, CPU sampled,
+    each R15 result counted by an anchored pattern proven on a real line. Done when R15 skips or
+    passes in 10 of 10 loaded at head, and a plant that ends the second client fails R15.
+- **E2, #0408: the three messages say what happened.** Finding 2: `Stop-Tracked` MUST be defined
+  before the `try` in test-keeper-helpers-scope.ps1, so the first error is the one printed.
+  Finding 3: `Remove-KeeperRunHome` MUST print nothing and count nothing when `$script:temp` names
+  no folder that exists; its refused line stays for a folder that exists. Finding 4: in
+  `-SelfCheck` mode a removal failure MUST be reported as a removal failure, not as a case that
+  cannot fail. A plant for each, at head, shows the new text; the keeper lane's counts match base.
+- **E3, #0403: an owner lock, and a sweep that removes only what it can lock.**
+  - **The choice, of the three #0391's investigation named:** an owner lock. Each conformance home
+    a run makes holds a lock file, opened exclusively (no sharing) by the run for its whole life,
+    and made before anything else is written in the home. Windows closes a killed process's
+    handles, so a killed run's lock can be opened; a live run's cannot.
+  - **The sweep:** at a run's start, a sweep looks only under the run's TEMP, and only at folders
+    whose names match a conformance home's form exactly. It MUST remove a folder only when it opens
+    that folder's lock file exclusively, and holds it while it removes the folder. A folder with
+    no lock file MUST be left and counted, whatever its age: it is a home made before this story,
+    or one a run has made and not yet locked. Name or age MUST NOT remove anything (D144 C10 holds).
+  - **Why not the others:** an owner record of PID and creation time needs the process's identity
+    read back, which the gate already gets wrong when PIDs are reused; a per-run TEMP owned by the
+    gate changes every lane's environment and the gate's contract at once.
+  - **Plants:** a run killed from outside leaves its home, and a later run's sweep removes it; a
+    live run's home is left alone while another run sweeps beside it; a lock-less young folder is
+    left. The 5 old keeper homes in the laptop's TEMP have no lock, so the sweep leaves them; they
+    stay Terry's, and the PR body counts them.
+- **E4, #0406: the cause, read or set down as unknown, and the readers that need .start and .exit.**
+  An Opus/high investigator reads what #0406 left unread: T01 dev lead 3's transcript, its
+  command text included (masked, under the keeper's session's rules); the laptop's own records of
+  file deletion where any exist without new tooling; and asks Terry, through the architect, one
+  question about his own activity in the window. It writes the cause, or "unknown" with every
+  source read. Every script that reads a gate's `.start` or `.exit` (scripts\live\observe-once.ps1
+  among them) MUST say what it does when the file is missing, and MUST NOT treat a missing `.exit`
+  as a run still going for ever: it reports the file missing. #0406's run folders under
+  C:\Projects\as-runs\t01b-* MAY be deleted once the story merges.
+- **E5, #0400 and #0401: the last box wording and the alias check's lookahead.** The three places
+  #0400 names are reworded to today's behavior under D144 C4's rules (identifiers stay).
+  check-no-agentbox.ps1's ssh pattern's lookahead after a bare `agentspace` MUST also take `\` and
+  `{`, each shown on a planted line, and the check MUST run clean on main; a new hit it finds there
+  is a finding for the architect before the PR.
+- **E6, #0402: measure first, then serialize only if it still fails.** A runner loops agentspace-sync's
+  lib tests 20 times beside a two-slot load at main through heavy-gate.sh. If none fails, the
+  story adds a comment at open_lock naming the fork-to-exec exposure and the measurement, and
+  changes nothing else. If any fails, the tests that take a registry or lease lock and the tests
+  that start a child MUST hold one test-only mutex, and the loop is run again, 20 of 20 beside the
+  load. A lock taken in a process of its own is not chosen: it changes the locks' contract.
+- **E7, #0407: the cause from a bisect on Windows, then the fix where the fault is.**
+  - **What was read:** the file cannot run on linux/arm64 (run 908 on the host, at main 64376e1:
+    it needs C:\Projects\localswim, and a null `-Path` stops it), so the story is the laptop's.
+  - **The ruling:** an Opus/high investigator finds the file's last clean Windows run in the v1.2
+    and v1.3 run records, then bisects Windows runs of the file between that commit and main, and
+    names the commit and the cause from its code before any fix. If the operator is wrong, the fix
+    is in the operator, with its crate's tests passing on the laptop and on the host; if the test
+    is wrong, the fix is in the test, and the operator's behavior is checked against operator.md.
+    Either way the architect reads the report before the fix. Done when every result of the file
+    passes on Windows at head, the localswim build step included, and a plant that drops the
+    describe-instances call fails it.
+- **E8, #0404: one rule for all three calls.** `find_first_name` MUST make its name absolute before
+  `long_form`, as the rename and the fallback do (D144 C8); state.md, Replacing a file, says so. A
+  Windows case with a long relative target whose deletion is pending reads Held, and a plant that
+  skips the absolute step fails it.
+- **E9, the slips every brief quotes:** v1.3's three run records' "Slips and findings", and v1.4's
+  run records once written. Tonight's found the time written before the clock was read, by the
+  architect and two dev leads; a user name printed into a tool's output five times; a run folder
+  deleted at a subagent's close with another's logs in it; and a bare `pwsh` started outside the
+  gate.
+
+
+### D148. v1.4's further turns: T04 on the laptop beside T03, then T05 on EC2 beside T06 on the laptop
+
+**Decided by the architect, 2026-12-07, on Terry's word: "Yes create story cards for turns in
+v1.4"**, after his word relayed by the keeper (D147). Each turn starts only when Terry says so.
+RFC 2119 keywords; the capitals are load-bearing.
+
+- **M1, where each runs:** a story goes on the laptop only when its part can't be tested on
+  linux/arm64 (D134, D139). #0405, #0408, #0403 and #0406 are Windows conformance and the
+  laptop's gate; #0407's file cannot run on the host (D147 E7, run 908); #0404 is Windows-only code
+  in agentspace-state. #0400 with #0401, and #0402, are testable on the host.
+- **M2, the order:** T03 (#0398, #0399, EC2) changes five crates and runs the operator, sync and
+  keeper lanes as its Windows check. T04's stories touch no file of T03's and MAY run beside it.
+  T05 and T06 wait until every T03 PR is merged: #0407 may change the operator, and #0402 the sync
+  and hosts crates, which T03 changes. T05 and T06 MAY run beside each other. So: T03 and T04
+  together, then T05 and T06 together, each when Terry says so.
+- **M3, the stories:**
+
+  | Story | Card | Carries | Ruling | Estimate | Dev lead |
+  |---|---|---|---|---|---|
+  | E1.4-T04-S01 | #0409 | #0405 | E1 | 2.5 h | T04 dev lead 1 |
+  | E1.4-T04-S02 | #0410 | #0408 | E2 | 1.25 h | T04 dev lead 2, then S03 |
+  | E1.4-T04-S03 | #0411 | #0403 | E3 | 2.5 h | T04 dev lead 2 |
+  | E1.4-T04-S04 | #0412 | #0406 | E4 | 1 h | T04 dev lead 3 |
+  | E1.4-T05-S01 | #0413 | #0400, #0401 | E5 | 1.5 h | T05 dev lead 1 |
+  | E1.4-T05-S02 | #0414 | #0402 | E6 | 2 h | T05 dev lead 2 |
+  | E1.4-T06-S01 | #0415 | #0407 | E7 | 2.75 h | T06 dev lead 1 |
+  | E1.4-T06-S02 | #0416 | #0404 | E8 | 1.5 h | T06 dev lead 2 |
+
+- **M4, shared files:** S02 and S03 of T04 both change keeper-common.ps1, so they share a dev
+  lead and S02 merges first; S03 starts from main once S02 is merged. #0413 and T04's stories
+  both MAY touch docs/conformance.md in different sections: the later PR rebases on main.
+- **M5, caps:** T04 4.5 h on the laptop, no lease; T05 3 h on agentspace's EC2 host under an `m`
+  plan lease; T06 3.5 h on the laptop, no lease. The v1.4 milestone's cap becomes 16: T01 and T02's
+  5, T01's 3-hour restart, T03 and T04's 4.5, and T05 and T06's 3.5.
+- **M6, Windows checks:** a laptop story's own runs are its Windows check (D145 L3). T05's stories
+  change no program the laptop runs, so they get none; #0413's check-no-agentbox.ps1 runs the same
+  under pwsh on the host.
+- **M7, the sessions:** T04's dev leads `Agentspace Inception v1.4 T04 dev lead (laptop)`, `... 2`
+  and `... 3`, started by the keeper (AGENTS.md: the keeper starts all Windows sessions), gate runs
+  400 to 449, 450 to 499 and 500 to 549; T05's `Agentspace Inception v1.4 T05 dev lead (EC2)` and
+  `... 2`, started by the architect, runs 550 to 574 and 575 to 599; T06's `Agentspace Inception
+  v1.4 T06 dev lead (laptop)` and `... 2`, started by the keeper, runs 960 to 979 and 980 to 999.
+  T03's briefs, not yet written, MUST take numbers outside these.
+  Each brief names its cards, branches (`v1.4/e1.4-tnn-smm`),
+  staffing, rulings, the heavy-gate rules, the mask, the identity check, the identifier scan,
+  `cargo xtask anchors` for any `.md` change, and D147 E9's slips.
+- **M8, the board:** each story is a child of #0333 in Ready For Work, citing its folded cards,
+  which stay archived in #0333's description (D136). T04-S02 `blocks` T04-S03. T05's and T06's wait
+  on T03 is the turn gate, not a relationship.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
