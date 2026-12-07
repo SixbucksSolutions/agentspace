@@ -357,8 +357,9 @@ function Test-HpSameBytes($A, $B) {
   $x -ceq $y
 }
 
-# The files `deploy` and the project list need: the public key, the stack parameters (the box's own
-# sizing members among them, which a host MUST NOT take), the project list and the registry.
+# The files `deploy` and the project list need: the public key, the stack parameters (their
+# `InstanceType` and `RootVolumeGiB` among them, which no host takes from the file: a new host's
+# stack takes `SubnetId` and `VpcId` alone), the project list and the registry.
 function Initialize-HpHome {
   param(
     [Parameter(Mandatory)]$H,

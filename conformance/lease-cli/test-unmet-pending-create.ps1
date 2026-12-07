@@ -13,7 +13,7 @@
 # for longer than 30 seconds, or a run that lasts a minute, are in the two files beside this one
 # (test-unmet-pending-create-long.ps1: C6 and C29; test-unmet-pending-create-lock.ps1: C22).
 #   C5   A listed project with no record: pending, no expires_at, ssh or reasons, no lease files, the record
-#        creating with last_attempt_at within the run beside swimcoach's record, and the stand-in started
+#        creating with last_attempt_at within the run, as the registry's only record, and the stand-in started
 #        once with exactly `provision -Host <project>`.
 #   C7   The stand-in's working folder, standard input, standard output and standard error, and the four
 #        variables of its environment that the detached start sets.

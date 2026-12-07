@@ -14,9 +14,11 @@
 #   1. No line of any file outside the history class holds `agentbox`, compared without regard to
 #      case.
 #   2. No line of a Markdown (`.md`) or Rust (`.rs`) file outside the history class uses the bare
-#      alias `agentspace` as an ssh host: `ssh agentspace` followed by a command, a quote or the
-#      line's end, with any ssh options before the host (`ssh -L 1455:localhost:1455 agentspace`),
-#      or `Host agentspace` as an ssh config block's line. `agentspace-project.<x>`,
+#      alias `agentspace` as an ssh host: `ssh agentspace` followed by the line's end, white space,
+#      a double or single quote, a backtick, a closing parenthesis, a backslash (a Rust escape, as in
+#      `"ssh agentspace\njournalctl"`) or an opening brace (as in `format!("ssh agentspace{}", x)`),
+#      with any ssh options before the host (`ssh -L 1455:localhost:1455 agentspace`), or
+#      `Host agentspace` as an ssh config block's line. `agentspace-project.<x>`,
 #      `agentspace-host.<x>` and the word agentspace anywhere else are not matched. Rust source is
 #      read because a message a program prints is written there (D144 C1): a test that asserts the
 #      bare form is absent MUST build it in pieces (`format!("ssh {} ", "agentspace")`), so that no
@@ -90,8 +92,9 @@ if ($files.Count -eq 0) {
 
 $wordPattern = [regex]::new('agentbox', 'IgnoreCase')
 # `ssh`, any options (a flag alone, or a flag and its value), then `agentspace` followed by the
-# line's end, white space or a quote: never `agentspace-` or `agentspace.`.
-$sshPattern = [regex]::new('(^|[\s`"''(])ssh(\s+-[A-Za-z]+(\s+[^\s-][^\s]*)?)*\s+agentspace(?=$|[\s"''`)])')
+# line's end, white space, a double or single quote, a backtick, a closing parenthesis, a backslash
+# or an opening brace: never `agentspace-` or `agentspace.`.
+$sshPattern = [regex]::new('(^|[\s`"''(])ssh(\s+-[A-Za-z]+(\s+[^\s-][^\s]*)?)*\s+agentspace(?=$|[\s"''`)\\{])')
 $hostPattern = [regex]::new('^\s*Host\s+agentspace\s*$')
 
 $wordHits = 0
