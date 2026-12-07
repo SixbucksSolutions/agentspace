@@ -214,28 +214,33 @@
 #                          $parent.CreationDate.ToUniversalTime() -gt $born" -> "$parentGone = $null -eq $parent".
 #                          L12.
 #   g13-no-descendant-record  Get-ProcessSnapshot: the line "  Update-CaseDescendants $s -ReadAt ([DateTime]::UtcNow)"
-#                          removed: nothing is recorded, so no orphan is tied. L14.
+#                          removed: nothing is recorded, so no orphan is tied. L14; L19 fails too, untagged, as it
+#                          finds no record of D.
 #   g14-warn-every-orphan  Get-CaseLeftovers: "$tied = @($script:caseDescendants[[int]$e.ParentProcessId] |
 #                          Where-Object { $null -ne $_ -and $_.Created -le $born -and ($null -eq $_.Gone -or $born -le
 #                          $_.Gone.AddMilliseconds(1)) }).Count -gt 0" -> "$tied = $true": every class (b) head is
-#                          tied, and gets a warning line. L05, L06, L15, L16, L17.
+#                          tied, and gets a warning line. L05, L06, L15, L16, L17; L19 fails too, untagged, as a
+#                          record that went 2 ms before the orphan then ties it.
 #   g15-tie-ignores-order  Get-CaseLeftovers: "$_.Created -le $born -and " -> "": a record created after the orphan
 #                          ties it. L16.
 #   g16-tie-ignores-gone   Get-CaseLeftovers: " -and ($null -eq $_.Gone -or $born -le $_.Gone.AddMilliseconds(1))"
-#                          -> "": a record that went before the orphan was created ties it. L17.
+#                          -> "": a record that went before the orphan was created ties it. L17; L19 fails too,
+#                          untagged, as a record that went 2 ms before the orphan then ties it.
 #   g17-count-nonzero-only Format-CaseLeftoverCount: "function Format-CaseLeftoverCount([int]$Count) {" -> the same,
 #                          then " if ($Count -eq 0) { return }": a count of 0 prints no line. L18.
 #   g18-gone-on-failed-read  Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap = try {
 #                          @(Get-ProcessSnapshot) } catch { Update-CaseDescendants @(); throw }": a failed read marks
 #                          every open record gone. L10.
-#   g19-tie-tolerance-1s   Get-CaseLeftovers: "$born -le $_.Gone.AddMilliseconds(1)" -> "$born -le $_.Gone.AddSeconds(1)":
-#                          a record that went up to a second before the orphan was created ties it. L19.
-#   g20-reuse-gone-unset   Update-CaseDescendants: "elseif ($live.Ticks -ne $rec.Created.Ticks) { $rec.Gone = $live }" ->
-#                          "elseif ($live.Ticks -ne $rec.Created.Ticks) { }": a record whose PID a process created at
-#                          another time holds is never marked gone. L20.
-#   g21-stop-reads-record  Stop-OwnTree: "foreach ($r in @($Roots)) { $null = Get-RootIdentity $r 'Stop-OwnTree' }" -> the
-#                          same, then "; $null = $script:caseDescendants.Count": a function that ends processes names the
-#                          record, reading its count and nothing else. L18.
+#   g19-tie-tolerance-1s   Get-CaseLeftovers: "$born -le $_.Gone.AddMilliseconds(1)" -> "$born -le
+#                          $_.Gone.AddSeconds(1)": a record that went up to a second before the orphan was created
+#                          ties it. L19; L17 MAY fail too, untagged, as it does whenever ambient 2's ping was created
+#                          within a second of D's Gone.
+#   g20-reuse-gone-unset   Update-CaseDescendants: "elseif ($live.Ticks -ne $rec.Created.Ticks) { $rec.Gone = $live
+#                          }" -> "elseif ($live.Ticks -ne $rec.Created.Ticks) { }": a record whose PID a process
+#                          created at another time holds is never marked gone. L20.
+#   g21-stop-reads-record  Stop-OwnTree: "foreach ($r in @($Roots)) { $null = Get-RootIdentity $r 'Stop-OwnTree' }"
+#                          -> the same, then "; $null = $script:caseDescendants.Count": a function that ends
+#                          processes names the record, reading its count and nothing else. L18.
 #   Every g plant is run with -Case 'L*'. A g plant MAY change what the classifier, Get-CaseLeftovers, reports, and
 #   MUST NOT make a stop path (Stop-OwnTree, Stop-RunProcesses) end a process that the case did not plant or that
 #   no root ties to it (the architect's condition 2). Each, checked against that rule:
@@ -1767,11 +1772,12 @@ try {
     # then reads a made-up snapshot of one entry, that PID created at t1, later than t0, so another process holds the
     # PID, with a parent's PID that is no root's, and a read time later than t1. The record's Gone MUST be t1, not the
     # read time. The PID and the parent's PID are odd, and Windows gives every process a PID that is a multiple of 4,
-    # so no process runs with either; each is also checked against every root of the run and every key of the run's
-    # record, and the PID against a real snapshot. The recorder's walk (Get-OwnTree over the run's roots) finds
-    # nothing in that snapshot: no root's PID is in it, so no root that runs is found, and no entry's parent is a
-    # root's PID, so no dead pinned root has a child in it. The case shows the walk empty, and the table still one
-    # record after the call. The run's own record, never touched, is put back as the same table.
+    # so no process runs with either. The PID is also checked against every root of the run, every key of the run's
+    # record and a real snapshot, and the parent's PID against every root of the run and against the PID. The
+    # recorder's walk (Get-OwnTree over the run's roots) finds nothing in that snapshot: no root's PID is in it, so no
+    # root that runs is found, and no entry's parent is a root's PID, so no dead pinned root has a child in it. The
+    # case shows the walk empty, and the table still one record after the call. The run's own record, never touched,
+    # is put back as the same table.
     $fx20 = New-FixtureOrError {
       $rootIds = @(foreach ($r in @($script:ownRoots)) { [int](Get-RootIdentity $r 'L20').Id })
       $real = @(Get-ProcessSnapshot)
