@@ -294,6 +294,23 @@ if (-not $IsWindows) {
 $script:cimReal = Get-Command -Name Get-CimInstance -CommandType Cmdlet
 
 . (Join-Path $PSScriptRoot 'keeper-common.ps1')
+
+# Every Process object a case holds. Each has its handle taken, which pins its PID, and each is one the case
+# started or a child kept by the rule above (the rule is stated with the helpers below), so Stop-Tracked ends
+# only the case's own processes. It and Stop-Tracked are defined before the try that follows, so a throw early
+# in the try (Initialize-KeeperRun's refusal, say) leaves the closing finally's Stop-Tracked callable, and the
+# first error is the one printed.
+$script:tracked = [System.Collections.Generic.List[object]]::new()
+
+# Ends every process the case holds, through its object, whatever a helper did. Leaves go first.
+function Stop-Tracked {
+  for ($i = $script:tracked.Count - 1; $i -ge 0; $i--) {
+    $p = $script:tracked[$i]
+    try { if (-not $p.HasExited) { $p.Kill() } } catch { }
+  }
+  foreach ($p in @($script:tracked)) { try { $null = $p.WaitForExit(10000) } catch { } }
+}
+
 # The run's folder is made inside this try, with everything after it down to the closing finally, so that the
 # finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
 try {
@@ -398,10 +415,6 @@ function Invoke-ScopedStop($Roots, [switch]$SparingHolders) {
 # only of the fixture's own processes, one at a time, through Get-OwnCommandLine (a read by its PID of
 # ProcessId, CreationDate and CommandLine, used only when that creation time is the snapshot's). These
 # reads are made outside Invoke-Recorded, so the stand-in records none of them.
-
-# Every Process object a case holds. Each has its handle taken, which pins its PID, and each is one the case
-# started or a child kept by the rule above, so Stop-Tracked ends only the case's own processes.
-$script:tracked = [System.Collections.Generic.List[object]]::new()
 
 # The snapshot entry of a process the case holds: its PID with a creation time within 1 ms of the Process
 # object's start time, or $null.
@@ -571,15 +584,6 @@ function New-InjectBlock([int]$DecoyId, [int]$RootId) {
       } else { $r }
     }
   }.GetNewClosure()
-}
-
-# Ends every process the case holds, through its object, whatever a helper did. Leaves go first.
-function Stop-Tracked {
-  for ($i = $script:tracked.Count - 1; $i -ge 0; $i--) {
-    $p = $script:tracked[$i]
-    try { if (-not $p.HasExited) { $p.Kill() } } catch { }
-  }
-  foreach ($p in @($script:tracked)) { try { $null = $p.WaitForExit(10000) } catch { } }
 }
 
 # A process that was ended by a helper may still read as running for a moment: wait before reading a
