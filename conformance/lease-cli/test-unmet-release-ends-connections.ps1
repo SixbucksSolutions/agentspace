@@ -755,9 +755,13 @@ function Invoke-CeRelease {
 # negative when the client was created before that moment, and a moment the harness could not read is `none`.
 # One fixed form, a runner counts it by an anchored pattern: Second client created ms: from release start <n>, from release exit <n>, from return <n>
 # Each <n> is a number with one decimal and an optional minus sign, or none for the first two.
-function Get-CeSecondCreationText($Run, [long]$SecondStart, [long]$ToFile) {
+# The same line then goes on (D147 E1, R7), kept last on it: the file time of release.log's last write, read once the
+# release returned, so the text ends: ; release.log written ms: from release start <n>, from release exit <n>; second client created ms from release.log written <n>
+# A number is the first-named moment less the second, so negative when the first-named is earlier, and none when a moment could not be read.
+function Get-CeSecondCreationText($Run, [long]$SecondStart, [long]$ToFile, $LogWrite = $null) {
   $ci = [Globalization.CultureInfo]::InvariantCulture
   $ms = { param($Moment) if ($null -eq $Moment) { 'none' } else { (($SecondStart - [long]$Moment) / 10000.0).ToString('0.0', $ci) } }
+  $logMs = { param($Moment) if ($null -eq $Moment -or $null -eq $LogWrite) { 'none' } else { (([long]$LogWrite - [long]$Moment) / 10000.0).ToString('0.0', $ci) } }
   $startMoment = $null
   $exitMoment = $null
   if ($null -ne $Run) {
@@ -766,7 +770,18 @@ function Get-CeSecondCreationText($Run, [long]$SecondStart, [long]$ToFile) {
     $ep = $Run.PSObject.Properties['ExitTimeUtc']
     if ($null -ne $ep) { $exitMoment = $ep.Value }
   }
-  "Second client created ms: from release start $(& $ms $startMoment), from release exit $(& $ms $exitMoment), from return $(& $ms $ToFile)"
+  $fromLog = if ($null -eq $LogWrite) { 'none' } else { (($SecondStart - [long]$LogWrite) / 10000.0).ToString('0.0', $ci) }
+  "Second client created ms: from release start $(& $ms $startMoment), from release exit $(& $ms $exitMoment), from return $(& $ms $ToFile); release.log written ms: from release start $(& $logMs $startMoment), from release exit $(& $logMs $exitMoment); second client created ms from release.log written $fromLog"
+}
+
+# release.log's last write time, as a file time, or $null when the file is not there or cannot be read. R15 reads it
+# once, right after the release returns (D147 E1, R7): a measurement only, never a condition of a result.
+function Get-CeLogWriteMoment($Lab) {
+  try {
+    $path = Join-Path $Lab.StateDir 'release.log'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    return [IO.File]::GetLastWriteTimeUtc($path).ToFileTimeUtc()
+  } catch { return $null }
 }
 
 # An error's text, masked before it is printed (AGENTS.md, Terry's real files): the throwaway homes' roots are
@@ -1300,6 +1315,7 @@ try {
         if (-not (Wait-CeStarted -Tops @($sup))) { Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'Setup, the supervisor stand-in started its first client') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
         $rel = Invoke-CeRelease -Lab $lab -Id $l.Id
         $toFile = $rel.To.ToFileTimeUtc()
+        $logWrite = Get-CeLogWriteMoment -Lab $lab
         # The second client starts when the first has exited. Waits, with a bound, for its record.
         $until = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
         while (-not (@(Read-CePids $sup | Where-Object { $_.Label -ceq 'second' })[0]) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
@@ -1312,7 +1328,7 @@ try {
         $lateReason = 'The stand-in started its second client after the release had returned, so the build was not shown wrong'
         # The measurement (R3, #0409) is printed only when a second client was recorded, and is the last part of a reason.
         $creationText = $null
-        if ($null -ne $secondRec) { $creationText = Get-CeSecondCreationText -Run $rel.Run -SecondStart ([long]$secondRec.Start) -ToFile ([long]$toFile) }
+        if ($null -ne $secondRec) { $creationText = Get-CeSecondCreationText -Run $rel.Run -SecondStart ([long]$secondRec.Start) -ToFile ([long]$toFile) -LogWrite $logWrite }
         if ($late) {
           Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "${lateReason}; $creationText")
         } else {
