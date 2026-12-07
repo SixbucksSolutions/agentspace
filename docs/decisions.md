@@ -7174,6 +7174,11 @@ path, read it). RFC 2119 keywords; the capitals are load-bearing.
     260 UTF-16 units or more, which fails with Windows error 206 today; calling the fallback is
     what forces it, and no file system that refuses POSIX semantics is needed. A plant that drops
     `long_form` there fails it. state.md's "Its names are given as they stand" changes to match.
+    **Each name is made absolute first, as `posix_rename` makes its own** (architect, 2026-12-06,
+    for E1.4-T01-S01): `std::path::absolute`, then `long_form`, a failure of the first being
+    `Other(ERROR_BAD_PATHNAME)` as in `posix_rename` (`windows.rs`, line 208 at 0ec1f85), since
+    `long_form` prefixes an absolute path alone and a relative long name would otherwise keep the
+    classic limit in the fallback while the POSIX rename is given the prefix.
   - **#0382, the rule:** when the POSIX rename is refused with access denied and the target's
     entry is not found, **the rename is tried once more at once**, with no wait. Its result is
     classified as any POSIX rename's is, except that **a second access denied that again finds no
