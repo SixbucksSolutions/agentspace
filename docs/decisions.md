@@ -7505,6 +7505,25 @@ load-bearing.
       between the last walk's read and the log's write, the done criterion is reported unmet. A
       product-side record of the last walk's read time in ms would be a new card for the architect
       to raise, not part of #0409. R4's plants stand.
+  - **The ruling on R3's table, 2026-12-07 (11:33am Eastern, the clock read), R9 to R12.** R3 ran
+    404-01 to 404-03 at base and 405-01 to 405-07 with R7's print. The log was written 3.1 to 3.9 ms
+    before the exit in all 7 of 405's runs. 405-06 FAILed at base with its second client created
+    3.8 ms after the log write and 0.5 ms after the exit. 404-01 and 404-03 FAILed 32.3 and 110.1 ms
+    before the exit, under a load whose CPU median was 100%.
+    - **R9:** R6 lands, with R2 as its first fallback. 405-06 is the run that separates them: R6
+      SKIPs it, and R2 would FAIL it by one timer tick. R15's FAIL reason MUST name the release.log
+      count it read.
+    - **R10, loaded:** a run counts as loaded when a compile-only load holds its slots across the
+      run's whole window, by the gate files, and the run's CPU median is 90% or more. The minimum is
+      reported and never used to discard a run. It is applied to every run alike, so 404-01 to
+      404-03 count as loaded, their two FAILs included. The runner's own "every sample 80% or more"
+      is dropped, since no compile-only load met it.
+    - **R11, the head loop:** 10 runs with R6 built beside a two-slot compile-only load, started once
+      the gate's other runs have left it. Every run prints the log's write time. R4's plants run at
+      head: (d) alone and loaded MUST FAIL, and (e) MUST SKIP.
+    - **R12:** a loaded head FAIL whose second client was created before the log write is R8's case.
+      The story is reported unmet with its table, its PR with R6 still opens, and the architect
+      raises a card for a product-side record of the last walk's read.
 - **E2, #0408: the three messages say what happened.** Finding 2: `Stop-Tracked` MUST be defined
   before the `try` in test-keeper-helpers-scope.ps1, so the first error is the one printed.
   Finding 3: `Remove-KeeperRunHome` MUST print nothing and count nothing when `$script:temp` names
