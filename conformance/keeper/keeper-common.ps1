@@ -68,8 +68,10 @@
 #   when the case's watcher pinned its PID at capture and the pinned process was created between its request's
 #   and its claim's creation times, within 1 ms. The case's own processes are ended, as roots. A process
 #   created in the case's window whose parent is gone and that no root ties to the case is possibly left
-#   behind: it is reported by a warning line that fails nothing, and it MUST NOT be ended, since it can be
-#   anything of Terry's started in that window.
+#   behind, and it MUST NOT be ended, since it can be anything of Terry's started in that window. It gets a
+#   warning line that fails nothing only when its parent was one of the run's own processes, recorded at a
+#   snapshot (Update-CaseDescendants; E1.4-T01-S04, #0392; D144 C11); every other one is counted, and the
+#   count is printed once per file (Write-CaseLeftoverCount), before the summary line.
 # - One case denies PROCESS_TERMINATE on a stub of its own, through the stub's DACL, so that the
 #   keeper cannot open it to stop it. Lock-Process records the stub's Process object, whose handle pins
 #   the PID, and its start time. Cleanup gives that right back, through that handle, to that stub
@@ -622,7 +624,50 @@ function Get-RootIdentity($Root, [string]$Caller) {
 function Get-ProcessSnapshot {
   $s = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate -ErrorAction Stop)
   if ($s.Count -eq 0) { throw 'Get-ProcessSnapshot read no process, so the snapshot failed.' }
+  Update-CaseDescendants $s -ReadAt ([DateTime]::UtcNow)
   $s
+}
+
+# ---- The run's own processes, recorded at each snapshot (E1.4-T01-S04, #0392; D144 C11, as the architect ruled it) ----
+#
+# Get-ProcessSnapshot calls Update-CaseDescendants after a read that succeeded, and only then, with the read
+# time taken once the read is known good (only its count check, which reads no clock and no process, comes
+# between). It takes no snapshot of its own. It walks the run's roots as they stand ($script:ownRoots) with
+# Get-OwnTree, with no -SparingHolders, so it reads no command line; it never gathers roots (Get-RunRoots,
+# Update-RunRoots), which take snapshots. Every entry of the roots' trees, roots included, is recorded by PID
+# as { Created; Gone }, once per creation time to the tick, for the whole run, and never cleared. Each snapshot
+# sets Gone once on a record whose PID is absent from it, or held by a process created at another time: Gone is
+# that other creation time when there is one, else the read time. The record holds no handle and no root. It
+# is read by Update-CaseDescendants, Get-CaseLeftovers and Write-CaseLeftovers alone, and never by a function
+# that ends a process (Get-OwnTree, Stop-OwnTree, Get-RunRoots, Update-RunRoots, Register-OwnRoot); L18 checks
+# that from the text. A recorded process is not pinned, so a PID reused within one snapshot interval can tie an
+# unrelated orphan, which costs a warning line and never an end (C11, Q6; conformance.md's gap G1).
+$script:caseDescendants = @{}
+
+function Update-CaseDescendants([object[]]$Snapshot, [object]$ReadAt = $null) {
+  $at = if ($ReadAt -is [datetime]) { $ReadAt.ToUniversalTime() } else { [DateTime]::UtcNow }
+  $now = @{}
+  foreach ($e in @($Snapshot)) {
+    if ($null -eq $e -or $null -eq $e.CreationDate) { continue }
+    $now[[int]$e.ProcessId] = $e.CreationDate.ToUniversalTime()
+  }
+  foreach ($id in @($script:caseDescendants.Keys)) {
+    foreach ($rec in $script:caseDescendants[$id]) {
+      if ($null -ne $rec.Gone) { continue }
+      $live = $now[$id]
+      if ($null -eq $live) { $rec.Gone = $at }
+      elseif ($live.Ticks -ne $rec.Created.Ticks) { $rec.Gone = $live }
+    }
+  }
+  foreach ($e in @(Get-OwnTree @($script:ownRoots) $Snapshot 'Update-CaseDescendants')) {
+    $id = [int]$e.ProcessId
+    $created = $e.CreationDate.ToUniversalTime()
+    $list = $script:caseDescendants[$id]
+    if ($null -eq $list) { $list = [System.Collections.Generic.List[object]]::new(); $script:caseDescendants[$id] = $list }
+    $known = $false
+    foreach ($rec in $list) { if ($rec.Created.Ticks -eq $created.Ticks) { $known = $true; break } }
+    if (-not $known) { $list.Add([pscustomobject]@{ Created = $created; Gone = $null }) }
+  }
 }
 
 # The creation time, in UTC, of the process that runs now with a root's PID, when it is within 1 ms of the
@@ -1080,8 +1125,15 @@ function Get-RunProcesses([object[]]$Root) {
 # Everything else, class (c), is left alone: a process created before the window, or one whose parent runs
 # and is not the case's. Class (b) MUST NOT be ended by any helper: it can be anything of Terry's started in
 # the window. A snapshot that cannot be read throws, and nothing is classified from it (R18, P9).
+# Each class (b) group carries Tied (E1.4-T01-S04, #0392; D144 C11, as the architect ruled it): true when a
+# record of the run's own processes (Update-CaseDescendants) at its head's parent PID was created no later than
+# the head, and either is not yet gone or went no earlier than 1 ms before the head was created, since a child is
+# never born after its parent ended. Get-CaseLeftovers keeps no state: it reads the record and changes nothing,
+# and every class (b) group is still returned, tied or not. A tied head is still never ended unless A12 ties it
+# to a pinned root. $script:caseLeftoverCounted holds each untied head once per run, by "<PID>|<ticks>".
 $script:caseLeftoverSeen = [System.Collections.Generic.HashSet[string]]::new()
 $script:caseLeftoverReports = [System.Collections.Generic.List[object]]::new()
+$script:caseLeftoverCounted = [System.Collections.Generic.HashSet[string]]::new()
 
 function Get-CaseLeftovers([object[]]$Roots) {
   if (-not $PSBoundParameters.ContainsKey('Roots')) { $Roots = @(Get-RunRoots) }
@@ -1109,6 +1161,7 @@ function Get-CaseLeftovers([object[]]$Roots) {
     $parent = $byId[[int]$e.ParentProcessId]
     $parentGone = $null -eq $parent -or $parent.CreationDate.ToUniversalTime() -gt $born
     if (-not $parentGone) { continue }
+    $tied = @($script:caseDescendants[[int]$e.ParentProcessId] | Where-Object { $null -ne $_ -and $_.Created -le $born -and ($null -eq $_.Gone -or $born -le $_.Gone.AddMilliseconds(1)) }).Count -gt 0
     $below = [System.Collections.Generic.List[int]]::new()
     $walk = [System.Collections.Generic.List[object]]::new()
     $walk.Add([pscustomobject]@{ Id = $id; Born = $born })
@@ -1124,26 +1177,43 @@ function Get-CaseLeftovers([object[]]$Roots) {
         $walk.Add([pscustomobject]@{ Id = $cid; Born = $cBorn })
       }
     }
-    $groups.Add([pscustomobject]@{ ProcessId = $id; ParentProcessId = [int]$e.ParentProcessId; CreationDate = $born; Below = $below.ToArray() })
+    $groups.Add([pscustomobject]@{ ProcessId = $id; ParentProcessId = [int]$e.ParentProcessId; CreationDate = $born; Below = $below.ToArray(); Tied = $tied })
   }
   [pscustomobject]@{ Own = $own; PossiblyLeftBehind = $groups.ToArray() }
 }
 
-# Prints each class (b) group once per run, when first found (pin note P6; the architect's ruling, Q3): one
-# warning line that carries the group's PID, the seconds from the case's start to its creation and the
-# case's ordinal, and nothing else, through the run's mask. It fails nothing. It is written to the host,
-# not to the pipeline, so a caller that keeps Stop-RunProcesses's output gets none, and it is kept in
-# $script:caseLeftoverReports for a check to read.
+# Classifies each class (b) group once per run, when first found (pin note P6; the architect's ruling, Q3;
+# E1.4-T01-S04, #0392; D144 C11). A tied group gets one warning line that carries the group's PID, the seconds
+# from the case's start to its creation and the case's ordinal, and nothing else, through the run's mask. It
+# fails nothing. It is written to the host, not to the pipeline, so a caller that keeps Stop-RunProcesses's
+# output gets none, and it is kept in $script:caseLeftoverReports for a check to read. An untied group gets no
+# line of its own: it is added to $script:caseLeftoverCounted, which Write-CaseLeftoverCount prints as a count.
 function Write-CaseLeftovers($Groups) {
   foreach ($g in @($Groups)) {
     if ($null -eq $g) { continue }
     $born = $g.CreationDate.ToUniversalTime()
-    if (-not $script:caseLeftoverSeen.Add("$([int]$g.ProcessId)|$($born.Ticks)")) { continue }
+    $key = "$([int]$g.ProcessId)|$($born.Ticks)"
+    if (-not $script:caseLeftoverSeen.Add($key)) { continue }
+    if (-not $g.Tied) { $null = $script:caseLeftoverCounted.Add($key); continue }
     $seconds = if ($null -ne $script:caseWindowStart) { ($born - $script:caseWindowStart).TotalSeconds } else { 0 }
-    $line = ConvertTo-ConformanceMasked "Possibly left behind: PID $([int]$g.ProcessId), created $($seconds.ToString('0.0', $ci)) s into case $($script:caseOrdinal) of this run, whose parent has ended and cannot be tied to one of the run's roots. It was not ended."
+    $line = ConvertTo-ConformanceMasked "Possibly left behind: PID $([int]$g.ProcessId), created $($seconds.ToString('0.0', $ci)) s into case $($script:caseOrdinal) of this run, whose parent was one of the run's own processes and has ended. It was not ended."
     $script:caseLeftoverReports.Add([pscustomobject]@{ ProcessId = [int]$g.ProcessId; CreationDate = $born; Line = $line })
     Write-Host $line
   }
+}
+
+# The count line (E1.4-T01-S04, #0392; D144 C11, as the architect ruled it, Q5 and Q7): how many processes born
+# in a case's window, whose parent is gone, could not be tied to the case, its noun agreeing with the count.
+function Format-CaseLeftoverCount([int]$Count) {
+  $noun = if ($Count -eq 1) { 'process' } else { 'processes' }
+  "$Count $noun born in the window whose parent is gone could not be tied to the case; none was ended."
+}
+
+# Prints the count line once, a count of 0 included, so that a missing line means the check did not run. Each
+# of the keeper lane's files calls it once, just before its exit, so it comes before the summary line, which
+# scripts\run-conformance-files.ps1 reads alone. It counts the run's untied heads ($script:caseLeftoverCounted).
+function Write-CaseLeftoverCount {
+  Write-Host (Format-CaseLeftoverCount -Count $script:caseLeftoverCounted.Count)
 }
 
 # Stops the case's watcher of launch results and joins it, then stops every tree of the run's roots, and

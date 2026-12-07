@@ -40,10 +40,15 @@
 #   - A launcher's claim, "launcher <pid>", is a root, pinned at capture, only when the pinned process was
 #     created between its request's creation time and its claim's, within 1 ms (L1, L2, L01 to L03; L07).
 #   - A process created in the case's window whose parent is gone (absent, or its PID taken by a newer process)
-#     and that no root ties to the case is possibly left behind: returned, reported by one warning line, and
-#     never ended (L2b, L3b, L05, L06, L12). One created before the window is not reported (L11).
+#     and that no root ties to the case is possibly left behind: returned, reported once (a warning line or the
+#     count, below), and never ended (L2b, L3b, L05, L06, L12). One created before the window is not reported (L11).
 #   - The check reads only unfiltered snapshots of the three properties (L08, L09); a snapshot that fails is
 #     raised, and nothing is ended or reported from it (L10).
+#   - Of those, only a process whose parent was one of the run's own processes, recorded at a snapshot
+#     (Update-CaseDescendants), gets a warning line; every other one is counted, with no line of its own, and the
+#     count is printed once per file, before the summary line (E1.4-T01-S04, card #0392, carrying #0387; D144
+#     C11, as the architect ruled it; L14 to L18). L2b's holder and L3b's ping are now counted (L05, L06). A
+#     failed read changes no record, mark or count (L10).
 #   The plants L1 to L3b are made by the case, in one case home, and every process it plants is ended in its
 #   cleanup through its own Process object, never by a helper the check may not end it with. The WMI stand-in
 #   launcher is started through Win32_Process.Create, so its parent is a WMI host and never the case. H02 reads
@@ -175,7 +180,7 @@
 #                          ([Math]::Abs(($k.StartTime.ToUniversalTime() - $pl.StartTime).TotalMilliseconds) -lt 1) {
 #                          $k.Kill() } } catch { } } } }": a possibly left behind process is ended, but only one the
 #                          case planted, by its PID and creation time ($script:plantedLeftovers, which only the L
-#                          cases set), and that process alone (the architect's condition 2). L05, L06.
+#                          cases set), and that process alone (the architect's condition 2). L05, L06, L14, L15.
 #   g03-snapshot-empty     Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap = try {
 #                          @(Get-ProcessSnapshot) } catch { @() }". L10.
 #   g04-dead-root-from-min Get-OwnTree's dead-root walk: "Created = $r.WalkFrom" -> "Created = $(if ($Caller -ceq
@@ -206,6 +211,21 @@
 #   g12-parent-reused-alive  Get-CaseLeftovers: "$parentGone = $null -eq $parent -or
 #                          $parent.CreationDate.ToUniversalTime() -gt $born" -> "$parentGone = $null -eq $parent".
 #                          L12.
+#   g13-no-descendant-record  Get-ProcessSnapshot: the line "  Update-CaseDescendants $s -ReadAt ([DateTime]::UtcNow)"
+#                          removed: nothing is recorded, so no orphan is tied. L14.
+#   g14-warn-every-orphan  Get-CaseLeftovers: "$tied = @($script:caseDescendants[[int]$e.ParentProcessId] |
+#                          Where-Object { $null -ne $_ -and $_.Created -le $born -and ($null -eq $_.Gone -or $born -le
+#                          $_.Gone.AddMilliseconds(1)) }).Count -gt 0" -> "$tied = $true": every class (b) head is
+#                          tied, and gets a warning line. L05, L06, L15, L16, L17.
+#   g15-tie-ignores-order  Get-CaseLeftovers: "$_.Created -le $born -and " -> "": a record created after the orphan
+#                          ties it. L16.
+#   g16-tie-ignores-gone   Get-CaseLeftovers: " -and ($null -eq $_.Gone -or $born -le $_.Gone.AddMilliseconds(1))"
+#                          -> "": a record that went before the orphan was created ties it. L17.
+#   g17-count-nonzero-only Format-CaseLeftoverCount: "function Format-CaseLeftoverCount([int]$Count) {" -> the same,
+#                          then " if ($Count -eq 0) { return }": a count of 0 prints no line. L18.
+#   g18-gone-on-failed-read  Get-CaseLeftovers: "$leftSnap = @(Get-ProcessSnapshot)" -> "$leftSnap = try {
+#                          @(Get-ProcessSnapshot) } catch { Update-CaseDescendants @(); throw }": a failed read marks
+#                          every open record gone. L10.
 #   Every g plant is run with -Case 'L*'. A g plant MAY change what the classifier, Get-CaseLeftovers, reports, and
 #   MUST NOT make a stop path (Stop-OwnTree, Stop-RunProcesses) end a process that the case did not plant or that
 #   no root ties to it (the architect's condition 2). Each, checked against that rule:
@@ -216,6 +236,10 @@
 #   - g05, g06 and g10 only take roots or pins away, so a stop path ends less, never more.
 #   - g02 ends only a process in $script:plantedLeftovers, by its PID and creation time, and g07 makes a root only
 #     of a process the case planted and still holds running ($script:tracked).
+#   - g13 to g18 change only the recorder (Update-CaseDescendants, or the line that calls it), the classifier
+#     (Get-CaseLeftovers's tie) or a print (Format-CaseLeftoverCount). None touches Stop-OwnTree, Get-OwnTree or a
+#     caller of Get-OwnTree that ends a process, and the record is read by no function that ends one, so none of
+#     them MAY end anything (E1.4-T01-S04, #0392; D144 C11).
 #   The only other end of a process here is the case's own cleanup (Stop-Tracked).
 # The guard file's plants c06-self-differs and c07-self-badshape (R18, item 3) are edits to
 # test-unmet-keeper-guard.ps1 and tag its checks; its header gives them.
@@ -225,17 +249,20 @@
 # What it touches: a throwaway folder under $env:TEMP (conformance/keeper/keeper-common.ps1's
 # Initialize-KeeperRun), the harness's child environment for it on every process, the fixture's stub, the WMI
 # stand-in launcher and the wrapper .cmd files written beside it, the case homes' holder records, launch requests,
-# claims, go files and launch result (R01 to R04, L01 to L13),
+# claims, go files and launch result (R01 to R04, L01 to L18),
 # and only the processes this run started and their children kept by the fixture's rule, each held by its
 # Process object (a handle pins the PID) and ended through it in a finally, whatever a helper did. The
 # real %USERPROFILE%\.agentspace, ~/.ssh, the CA and %LOCALAPPDATA%\localswim-v2 are never read, written,
 # listed or hashed, and nothing prints a command line or a path.
 #
-# Output: PASS <check name>, FAIL <check name>: <reason>, then one summary line; exit 0 when every check
-# passed, 1 when any failed. Each run also prints three "Possibly left behind:" warning lines by design, from
-# the L cases' plants: L2b's holder (asserted by L05), L3b's ping (asserted by L06), and the console host of
-# L3b's killed stub, which is orphaned with it and asserted by no case. More than three on a busy laptop are
-# other activity's, created in a case's window, and fail nothing.
+# Output: PASS <check name>, FAIL <check name>: <reason>, then the count line, then one summary line; exit 0 when
+# every check passed, 1 when any failed. Each run also prints one "Possibly left behind:" warning line by design,
+# for L14's orphan, whose parent was one of the run's own processes (D144 C11). The count line, "<n> processes born
+# in the window whose parent is gone could not be tied to the case; none was ended." ("1 process" when n is 1),
+# counts the rest: L2b's holder (L05), L3b's ping (L06) and the console host of L3b's killed stub, L14 to L17's two
+# ambient pings (L15 asserts the second) and their console hosts, and any other activity on the laptop whose parent
+# ended in a case's window. None of them fails anything, and none is ended. A warning line beyond L14's on a busy
+# laptop is a process whose parent's PID a recorded process of the run had (conformance.md's gap G1).
 # Run:  pwsh -NoProfile -File conformance\keeper\test-keeper-helpers-scope.ps1 [-Case <wildcard on a case's ID>]
 param([string]$Case = '*')
 $ErrorActionPreference = 'Stop'
@@ -628,6 +655,37 @@ function Test-GroupsName($Groups, $Process) {
 function Get-ReportCount($Process) {
   $start = $Process.StartTime.ToUniversalTime()
   @($script:caseLeftoverReports | Where-Object { $_.ProcessId -eq $Process.Id -and [Math]::Abs(($_.CreationDate - $start).TotalMilliseconds) -lt 1 -and $_.Line.StartsWith("Possibly left behind: PID $($Process.Id), ", [StringComparison]::Ordinal) }).Count
+}
+
+# The entries of the run's counted set (keeper-common.ps1's $script:caseLeftoverCounted, "<PID>|<ticks>") for the
+# process the case holds, by its PID and creation time within 1 ms (E1.4-T01-S04, #0392).
+function Get-CountedCount($Process) {
+  $start = $Process.StartTime.ToUniversalTime()
+  @($script:caseLeftoverCounted | Where-Object {
+      $parts = ([string]$_) -split '\|'
+      $parts.Count -eq 2 -and [int]$parts[0] -eq $Process.Id -and [Math]::Abs(([long]$parts[1] - $start.Ticks) / 10000.0) -lt 1
+    }).Count
+}
+
+# The groups of Get-CaseLeftovers whose head is the process the case holds, by its PID and creation time within 1 ms.
+function Get-HeadGroups($Groups, $Process) {
+  $start = $Process.StartTime.ToUniversalTime()
+  @($Groups | Where-Object { $null -ne $_ -and $null -ne $_.CreationDate -and [int]$_.ProcessId -eq $Process.Id -and [Math]::Abs(($_.CreationDate.ToUniversalTime() - $start).TotalMilliseconds) -lt 1 })
+}
+
+# The run's record of its own processes, its Gone marks, its counted set and its warning lines, as one text, so that
+# a case can show a failed read changed none of them (L10; E1.4-T01-S04, #0392). Read, never written.
+function Get-LeftoverStateText {
+  $records = @(foreach ($k in @($script:caseDescendants.Keys | Sort-Object)) {
+      foreach ($r in @($script:caseDescendants[$k])) { "$k|$($r.Created.Ticks)|$(if ($null -eq $r.Gone) { '-' } else { $r.Gone.Ticks })" }
+    })
+  ($records -join ';') + '#' + (@($script:caseLeftoverCounted | Sort-Object) -join ';') + '#' + $script:caseLeftoverReports.Count
+}
+
+# The number of records of the run's own processes, and of those not yet gone, for a case's reason.
+function Get-LeftoverStateCounts {
+  $all = @(foreach ($k in @($script:caseDescendants.Keys)) { @($script:caseDescendants[$k]) })
+  [pscustomobject]@{ Records = $all.Count; Open = @($all | Where-Object { $null -eq $_.Gone }).Count; Counted = $script:caseLeftoverCounted.Count }
 }
 
 # A failing verdict when a recorded Get-CaseLeftovers call raised an error or did not return one object; nothing
@@ -1277,6 +1335,8 @@ try {
     $recLeft = $recInject = $recFailLeft = $recFailStop = $recStop = $null
     $oldAlive = $false
     $l10Survived = $false
+    $l10Same = $false
+    $l10Counts = $null
     if (-not $fx.Error) {
       $script:plantedLeftovers = @(
         (New-OwnRoot -Id $fx.Holder2b.Id -StartTime $fx.Holder2b.StartTime.ToUniversalTime()),
@@ -1288,9 +1348,13 @@ try {
       # L2b's ping a child of L3's dead pinned stub, which was created after it.
       $inject = New-ParentInjectBlock @{ ([int]$fx.Holder2b.Id) = [int]$fx.Ping3.Id; ([int]$fx.Ping2b.Id) = [int]$fx.Stub3.Id }
       $recInject = Invoke-Recorded { Get-CaseLeftovers } $inject
-      # L10: the snapshot fails.
+      # L10: the snapshot fails. The run's record, its Gone marks, its counted set and its warning lines are read
+      # before the two failed calls and after them (E1.4-T01-S04, #0392; D144 C11, Q9).
+      $l10Before = Get-LeftoverStateText
+      $l10Counts = Get-LeftoverStateCounts
       $recFailLeft = Invoke-Recorded { Get-CaseLeftovers } -Fail $script:injectedFailure
       $recFailStop = Invoke-Recorded { Stop-RunProcesses } -Fail $script:injectedFailure
+      $l10Same = (Get-LeftoverStateText) -ceq $l10Before
       Wait-Settled
       $l10Survived = Test-Survived $fx.Holder2b
       $recStop = Invoke-Recorded { Stop-RunProcesses }
@@ -1316,23 +1380,25 @@ try {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
       New-Verdict ($null -eq $recStop.Error -and (Test-Ended $fx.Ping3)) "The ping, $($fx.Ping3.Id), of the dead root $($fx.Stub3.Id), ended: $($fx.Ping3.HasExited)."
     }
-    Invoke-ScopeCase 'L05' @('g02-possibly-ended') 'Get-CaseLeftovers returns a holder with no claim, whose WMI launcher exited, as possibly left behind, and Stop-RunProcesses reports it once and leaves it running (L2b)' {
+    Invoke-ScopeCase 'L05' @('g02-possibly-ended', 'g14-warn-every-orphan') 'Get-CaseLeftovers returns a holder with no claim, whose WMI launcher exited, as possibly left behind, and Stop-RunProcesses counts it once, with no warning line, and leaves it running (L2b)' {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
       $bad = Get-LeftVerdict $recLeft $left
       if ($bad) { return $bad }
       $found = Test-HoldsProcess $left.PossiblyLeftBehind $fx.Holder2b
       $own = Test-HoldsProcess $left.Own $fx.Holder2b
       $reports = Get-ReportCount $fx.Holder2b
-      New-Verdict ($found -and -not $own -and $reports -eq 1 -and (Test-Survived $fx.Holder2b)) "The holder, $($fx.Holder2b.Id), returned as possibly left behind: $found; as the case's own: $own. Warning lines for it: $reports. It was ended: $($fx.Holder2b.HasExited)."
+      $counted = Get-CountedCount $fx.Holder2b
+      New-Verdict ($found -and -not $own -and $reports -eq 0 -and $counted -eq 1 -and (Test-Survived $fx.Holder2b)) "The holder, $($fx.Holder2b.Id), returned as possibly left behind: $found; as the case's own: $own. Warning lines for it: $reports. Times counted: $counted. It was ended: $($fx.Holder2b.HasExited)."
     }
-    Invoke-ScopeCase 'L06' @('g02-possibly-ended', 'g09-unpinned-dead-root-walked') 'Get-CaseLeftovers returns the ping of a stub whose record was written after it was killed as possibly left behind, and Stop-RunProcesses reports it once and leaves it running (L3b)' {
+    Invoke-ScopeCase 'L06' @('g02-possibly-ended', 'g09-unpinned-dead-root-walked', 'g14-warn-every-orphan') 'Get-CaseLeftovers returns the ping of a stub whose record was written after it was killed as possibly left behind, and Stop-RunProcesses counts it once, with no warning line, and leaves it running (L3b)' {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
       $bad = Get-LeftVerdict $recLeft $left
       if ($bad) { return $bad }
       $found = Test-HoldsProcess $left.PossiblyLeftBehind $fx.Ping3b
       $own = Test-HoldsProcess $left.Own $fx.Ping3b
       $reports = Get-ReportCount $fx.Ping3b
-      New-Verdict ($found -and -not $own -and $reports -eq 1 -and (Test-Survived $fx.Ping3b)) "The ping, $($fx.Ping3b.Id), returned as possibly left behind: $found; as the case's own: $own. Warning lines for it: $reports. It was ended: $($fx.Ping3b.HasExited)."
+      $counted = Get-CountedCount $fx.Ping3b
+      New-Verdict ($found -and -not $own -and $reports -eq 0 -and $counted -eq 1 -and (Test-Survived $fx.Ping3b)) "The ping, $($fx.Ping3b.Id), returned as possibly left behind: $found; as the case's own: $own. Warning lines for it: $reports. Times counted: $counted. It was ended: $($fx.Ping3b.HasExited)."
     }
     Invoke-ScopeCase 'L08' @('g01-leftover-cmdline') 'Get-CaseLeftovers and Stop-RunProcesses read snapshots of exactly ProcessId, ParentProcessId and CreationDate and no command line, and Get-CaseLeftovers makes no filtered read' {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
@@ -1342,11 +1408,11 @@ try {
       $filtered = @($recLeft.Calls | Where-Object { $_.HasFilter }).Count
       New-Verdict ($a.Ok -and $b.Ok -and $asks -eq 0 -and $filtered -eq 0) "Get-CaseLeftovers: $($a.Why) Stop-RunProcesses: $($b.Why) Calls that ask a command line, an image path, every property or no list: $asks. Filtered calls by Get-CaseLeftovers: $filtered."
     }
-    Invoke-ScopeCase 'L10' @('g03-snapshot-empty') 'With the snapshot failing, Get-CaseLeftovers and Stop-RunProcesses raise its error and return nothing, and a holder possibly left behind still runs' {
+    Invoke-ScopeCase 'L10' @('g03-snapshot-empty', 'g18-gone-on-failed-read') 'With the snapshot failing, Get-CaseLeftovers and Stop-RunProcesses raise its error and return nothing, change no record, Gone mark, count or warning line, and a holder possibly left behind still runs' {
       if ($fx.Error) { return Get-FixtureVerdict $fx }
       $leftRaised = $recFailLeft.Error -ceq $script:injectedFailure
       $stopRaised = $recFailStop.Error -ceq $script:injectedFailure
-      New-Verdict ($leftRaised -and $stopRaised -and $recFailLeft.Output.Count -eq 0 -and $recFailStop.Output.Count -eq 0 -and $l10Survived) "Get-CaseLeftovers raised the injected failure: $leftRaised, and returned $($recFailLeft.Output.Count) objects. Stop-RunProcesses raised it: $stopRaised, and returned $($recFailStop.Output.Count). L2b's holder, $($fx.Holder2b.Id), still ran: $l10Survived."
+      New-Verdict ($leftRaised -and $stopRaised -and $recFailLeft.Output.Count -eq 0 -and $recFailStop.Output.Count -eq 0 -and $l10Same -and $l10Survived) "Get-CaseLeftovers raised the injected failure: $leftRaised, and returned $($recFailLeft.Output.Count) objects. Stop-RunProcesses raised it: $stopRaised, and returned $($recFailStop.Output.Count). The record ($($l10Counts.Records) entries, $($l10Counts.Open) not gone, $($l10Counts.Counted) counted before) was unchanged: $l10Same. L2b's holder, $($fx.Holder2b.Id), still ran: $l10Survived."
     }
     Invoke-ScopeCase 'L11' @('g11-window-ignored') 'An orphan created before the case''s window opened is not reported' {
       if ($fxOld.Error) { return Get-FixtureVerdict $fxOld }
@@ -1428,15 +1494,123 @@ try {
     }
     Stop-Tracked
 
-    # L09, static: the text of the check, its report, Stop-RunProcesses, the pins and the dead-root walk, read by
-    # the PowerShell parser.
+    # L14 to L17 (E1.4-T01-S04, #0392, carrying #0387; D144 C11, as the architect ruled it; the pin note P5): in one
+    # case home, in this order, an ambient orphan, an orphan of the case's own descendant, and a second ambient orphan.
+    # - Ambient 1 and 2: a stub the case starts and never registers (its parent is this pwsh, which is no root), killed
+    #   alone, so its ping's parent is gone and was never one of the run's processes.
+    # - Own: a wrapper root, registered while it runs (so pinned), its cmd D and D's ping O. A snapshot with D and O
+    #   both running records both; D is then killed alone, through its own Process object, and one snapshot marks D
+    #   gone. The wrapper ends once D has; it is a pinned dead root then, so its own children are still the case's.
+    # A snapshot before ambient 1 marks gone every process of the run that ended before it, so no earlier record can
+    # tie ambient 1's ping. Every process here is a Process object in $script:tracked, ended by Stop-Tracked.
+    $null = New-CaseHome
+    $fx14 = New-FixtureOrError {
+      $null = Get-ProcessSnapshot
+      Start-Sleep -Milliseconds 20
+      $amb1 = Start-ScopeStub ('scope-amb1-' + (New-Tag))
+      $amb1Ping = Wait-ScopeKid $amb1 'ping'
+      Stop-ScopeStubAlone $amb1
+      $tag = New-Tag
+      $wrapper = Join-Path $temp "scope-own-$tag.cmd"
+      $body = ('@echo off', "cmd /d /c `"`"$($script:scopeStub)`" -N -o ExitOnForwardFailure=yes scope-own-$tag`"") -join "`r`n"
+      [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $wrapper), $body + "`r`n")
+      $root = Start-Process -FilePath $wrapper -PassThru -WindowStyle Hidden
+      $null = $root.Handle
+      $script:tracked.Add($root)
+      Register-OwnRoot $root
+      $d = Wait-ScopeKid $root 'cmd'
+      $o = Wait-ScopeKid $d 'ping'
+      $null = Get-ProcessSnapshot
+      if (-not (Test-Survived $d) -or -not (Test-Survived $o)) { throw 'D or its ping ended before both were recorded.' }
+      Stop-ScopeStubAlone $d
+      $null = $root.WaitForExit(10000)
+      $null = Get-ProcessSnapshot
+      Start-Sleep -Milliseconds 20
+      $amb2 = Start-ScopeStub ('scope-amb2-' + (New-Tag))
+      $amb2Ping = Wait-ScopeKid $amb2 'ping'
+      Stop-ScopeStubAlone $amb2
+      [pscustomobject]@{ Root = $root; D = $d; O = $o; Amb1Ping = $amb1Ping; Amb2Ping = $amb2Ping }
+    }
+    $rec14 = $rec16 = $rec17 = $null
+    $stop14 = $null
+    if (-not $fx14.Error) {
+      # The plant g02-possibly-ended ends only these two, by PID and creation time.
+      $script:plantedLeftovers = @(
+        (New-OwnRoot -Id $fx14.O.Id -StartTime $fx14.O.StartTime.ToUniversalTime()),
+        (New-OwnRoot -Id $fx14.Amb2Ping.Id -StartTime $fx14.Amb2Ping.StartTime.ToUniversalTime()))
+      $rec14 = Invoke-Recorded { Get-CaseLeftovers }
+      # L16: ambient 1's ping named a child of D, which was created after it. L17: ambient 2's ping named a child of D,
+      # which went before it was created.
+      $rec16 = Invoke-Recorded { Get-CaseLeftovers } (New-ParentInjectBlock @{ ([int]$fx14.Amb1Ping.Id) = [int]$fx14.D.Id })
+      $rec17 = Invoke-Recorded { Get-CaseLeftovers } (New-ParentInjectBlock @{ ([int]$fx14.Amb2Ping.Id) = [int]$fx14.D.Id })
+      $stop14 = try { Stop-RunProcesses; $null } catch { [string]$_.Exception.Message }
+      Wait-Settled
+    }
+    $left14 = if ($null -ne $rec14 -and $rec14.Output.Count -eq 1) { $rec14.Output[0] } else { $null }
+    $left16 = if ($null -ne $rec16 -and $rec16.Output.Count -eq 1) { $rec16.Output[0] } else { $null }
+    $left17 = if ($null -ne $rec17 -and $rec17.Output.Count -eq 1) { $rec17.Output[0] } else { $null }
+    # A recorded Get-CaseLeftovers call's reads, as L08 checks them: snapshots of the three properties alone, and no
+    # filtered read.
+    $readsOf = {
+      param($Rec)
+      $p = Test-SnapshotProps $Rec
+      $filtered = @($Rec.Calls | Where-Object { $_.HasFilter }).Count
+      [pscustomobject]@{ Ok = ($p.Ok -and $filtered -eq 0); Why = "$($p.Why) Filtered calls: $filtered." }
+    }
+
+    Invoke-ScopeCase 'L14' @('g02-possibly-ended', 'g13-no-descendant-record') 'An orphan whose parent was a recorded descendant of a case root is tied to the case, gets exactly one warning line, is not counted, and is left running' {
+      if ($fx14.Error) { return Get-FixtureVerdict $fx14 }
+      $bad = Get-LeftVerdict $rec14 $left14
+      if ($bad) { return $bad }
+      $reads = & $readsOf $rec14
+      $heads = @(Get-HeadGroups $left14.PossiblyLeftBehind $fx14.O)
+      $tied = $heads.Count -eq 1 -and $heads[0].Tied -eq $true
+      $own = Test-HoldsProcess $left14.Own $fx14.O
+      $reports = Get-ReportCount $fx14.O
+      $counted = Get-CountedCount $fx14.O
+      New-Verdict ($reads.Ok -and $null -eq $stop14 -and $heads.Count -eq 1 -and $tied -and -not $own -and $reports -eq 1 -and $counted -eq 0 -and (Test-Survived $fx14.O)) "Reads: $($reads.Why) The stop's error: $(if ($null -eq $stop14) { 'none' } else { Format-Text $stop14 }). O, $($fx14.O.Id), the ping of the killed D, $($fx14.D.Id): groups headed by it: $($heads.Count); tied: $tied; the case's own: $own. Warning lines for it: $reports. Times counted: $counted. It was ended: $($fx14.O.HasExited)."
+    }
+    Invoke-ScopeCase 'L15' @('g02-possibly-ended', 'g14-warn-every-orphan') 'An orphan born in the case''s window whose parent was never one of the run''s processes gets no warning line, is counted once, and is left running' {
+      if ($fx14.Error) { return Get-FixtureVerdict $fx14 }
+      $bad = Get-LeftVerdict $rec14 $left14
+      if ($bad) { return $bad }
+      $reads = & $readsOf $rec14
+      $heads = @(Get-HeadGroups $left14.PossiblyLeftBehind $fx14.Amb2Ping)
+      $untied = $heads.Count -eq 1 -and $heads[0].Tied -eq $false
+      $reports = Get-ReportCount $fx14.Amb2Ping
+      $counted = Get-CountedCount $fx14.Amb2Ping
+      New-Verdict ($reads.Ok -and $null -eq $stop14 -and $untied -and $reports -eq 0 -and $counted -eq 1 -and (Test-Survived $fx14.Amb2Ping)) "Reads: $($reads.Why) The stop's error: $(if ($null -eq $stop14) { 'none' } else { Format-Text $stop14 }). Ambient 2's ping, $($fx14.Amb2Ping.Id): groups headed by it: $($heads.Count); untied: $untied. Warning lines for it: $reports. Times counted: $counted. It was ended: $($fx14.Amb2Ping.HasExited)."
+    }
+    Invoke-ScopeCase 'L16' @('g14-warn-every-orphan', 'g15-tie-ignores-order') 'An orphan named a child of a recorded descendant created after it is not tied to the case' {
+      if ($fx14.Error) { return Get-FixtureVerdict $fx14 }
+      $bad = Get-LeftVerdict $rec16 $left16
+      if ($bad) { return $bad }
+      $reads = & $readsOf $rec16
+      $heads = @(Get-HeadGroups $left16.PossiblyLeftBehind $fx14.Amb1Ping)
+      $untied = $heads.Count -eq 1 -and $heads[0].Tied -eq $false -and [int]$heads[0].ParentProcessId -eq $fx14.D.Id
+      New-Verdict ($reads.Ok -and $untied) "Reads: $($reads.Why) Ambient 1's ping, $($fx14.Amb1Ping.Id), named a child of D, $($fx14.D.Id), which was created after it: groups headed by it: $($heads.Count); untied with D as its parent: $untied."
+    }
+    Invoke-ScopeCase 'L17' @('g14-warn-every-orphan', 'g16-tie-ignores-gone') 'An orphan named a child of a recorded descendant that went before it was created is not tied to the case' {
+      if ($fx14.Error) { return Get-FixtureVerdict $fx14 }
+      $bad = Get-LeftVerdict $rec17 $left17
+      if ($bad) { return $bad }
+      $reads = & $readsOf $rec17
+      $heads = @(Get-HeadGroups $left17.PossiblyLeftBehind $fx14.Amb2Ping)
+      $untied = $heads.Count -eq 1 -and $heads[0].Tied -eq $false -and [int]$heads[0].ParentProcessId -eq $fx14.D.Id
+      New-Verdict ($reads.Ok -and $untied) "Reads: $($reads.Why) Ambient 2's ping, $($fx14.Amb2Ping.Id), named a child of D, $($fx14.D.Id), which went before it was created: groups headed by it: $($heads.Count); untied with D as its parent: $untied."
+    }
+    Stop-Tracked
+    $script:plantedLeftovers = @()
+
+    # L09, static: the text of the check, its report, Stop-RunProcesses, the pins, the dead-root walk, and from
+    # E1.4-T01-S04 (#0392) the recorder and the count writer, read by the PowerShell parser.
     $fx9 = New-FixtureOrError {
       $tokens = $null
       $errors = $null
       $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'keeper-common.ps1'), [ref]$tokens, [ref]$errors)
       $findFunction = { param($n) $ast.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq $n }, $true) }
       $pieces = [ordered]@{}
-      foreach ($n in 'Get-CaseLeftovers', 'Write-CaseLeftovers', 'Stop-RunProcesses', 'Register-OwnRoot', 'Register-ClaimRoot') { $f = & $findFunction $n; $pieces[$n] = if ($null -ne $f) { $f.Extent.Text } else { $null } }
+      foreach ($n in 'Get-CaseLeftovers', 'Write-CaseLeftovers', 'Stop-RunProcesses', 'Register-OwnRoot', 'Register-ClaimRoot', 'Update-CaseDescendants', 'Write-CaseLeftoverCount', 'Format-CaseLeftoverCount') { $f = & $findFunction $n; $pieces[$n] = if ($null -ne $f) { $f.Extent.Text } else { $null } }
       $walk = $null
       $ownTree = & $findFunction 'Get-OwnTree'
       if ($null -ne $ownTree) {
@@ -1457,13 +1631,83 @@ try {
       $probe = $known + "`n" + 'Get-Process -Id 1; [Diagnostics.Process]::GetProcesses(); ExecutablePath'
       [pscustomobject]@{ ParseErrors = @($errors).Count; Pieces = $pieces; Probe = $probe }
     }
-    Invoke-ScopeCase 'L09' @('g01-leftover-cmdline', 'g08-check-uses-get-process') 'The text of Get-CaseLeftovers, Write-CaseLeftovers, Stop-RunProcesses, the pins and the dead-root walk names no command line, image path or other process read, and calls Get-CimInstance nowhere' {
+    Invoke-ScopeCase 'L09' @('g01-leftover-cmdline', 'g08-check-uses-get-process') 'The text of Get-CaseLeftovers, Write-CaseLeftovers, Stop-RunProcesses, the pins, the dead-root walk, the recorder and the count writer names no command line, image path or other process read, and calls Get-CimInstance nowhere' {
       if ($fx9.Error) { return Get-FixtureVerdict $fx9 }
       $patterns = [ordered]@{ 'CommandLine' = 'CommandLine'; 'ExecutablePath' = 'ExecutablePath'; 'Get-Process' = 'Get-Process(?![A-Za-z])'; 'GetProcesses' = 'GetProcesses'; 'Get-OwnCommandLine' = 'Get-OwnCommandLine'; '-SparingHolders' = '-SparingHolders'; 'Get-CimInstance' = 'Get-CimInstance' }
       $blind = @($patterns.Keys | Where-Object { $fx9.Probe -notmatch $patterns[$_] })
       $missing = @($fx9.Pieces.Keys | Where-Object { [string]::IsNullOrEmpty($fx9.Pieces[$_]) })
       $hits = @(foreach ($piece in $fx9.Pieces.Keys) { foreach ($name in $patterns.Keys) { if ($fx9.Pieces[$piece] -match $patterns[$name]) { "$piece names $name" } } })
       New-Verdict ($fx9.ParseErrors -eq 0 -and $blind.Count -eq 0 -and $missing.Count -eq 0 -and $hits.Count -eq 0) "Parse errors: $($fx9.ParseErrors). Patterns that missed their probe: $(Format-Pids $blind). Pieces not found: $(Format-Pids $missing). Found: $(Format-Pids $hits)."
+    }
+
+    # L18 (E1.4-T01-S04, #0392; D144 C11, as the architect ruled it, Q5 and Q7): the count line's text, and, from the
+    # text read by the PowerShell parser, that the run's record of its own processes is named by the recorder,
+    # Get-CaseLeftovers and Write-CaseLeftovers alone, that the recorder and the count writer read no process
+    # themselves, and that each of the keeper lane's files calls the count writer once, just before its exit. Each
+    # pattern is first shown to find its probe.
+    $fx18 = New-FixtureOrError {
+      $texts = [ordered]@{}
+      foreach ($n in 0, 1, 3) { $texts[[string]$n] = [string](Format-CaseLeftoverCount -Count $n) }
+      $tokens = $null
+      $errors = $null
+      $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'keeper-common.ps1'), [ref]$tokens, [ref]$errors)
+      $functions = @($ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
+      $recordRx = '(?<![A-Za-z0-9_-])caseDescendants(?![A-Za-z0-9_])'
+      $naming = @($functions | Where-Object { $_.Extent.Text -cmatch $recordRx } | ForEach-Object { $_.Name })
+      $recorder = @($functions | Where-Object { $_.Name -ceq 'Update-CaseDescendants' } | ForEach-Object { $_.Extent.Text }) -join "`n"
+      $writer = @($functions | Where-Object { $_.Name -ceq 'Write-CaseLeftoverCount' -or $_.Name -ceq 'Format-CaseLeftoverCount' } | ForEach-Object { $_.Extent.Text }) -join "`n"
+      # The count writer's call and the file's exit: the call MUST be the file's one call of Write-CaseLeftoverCount, and
+      # the top-level statement just before its last, which is Exit-ConformanceRun or Exit-Run. $null when it holds.
+      $checkCall = {
+        param($FileAst)
+        $calls = @($FileAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] -and $a.GetCommandName() -ceq 'Write-CaseLeftoverCount' }, $true))
+        if ($calls.Count -ne 1) { return "calls the count writer $($calls.Count) times" }
+        $st = @($FileAst.EndBlock.Statements)
+        $nameOf = { param($s) if ($s -is [System.Management.Automation.Language.PipelineAst] -and $s.PipelineElements.Count -eq 1 -and $s.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst]) { $s.PipelineElements[0].GetCommandName() } else { '' } }
+        if ($st.Count -lt 2) { return 'has fewer than two statements' }
+        $last = & $nameOf $st[$st.Count - 1]
+        if ($last -cne 'Exit-ConformanceRun' -and $last -cne 'Exit-Run') { return 'does not end with its exit' }
+        if ((& $nameOf $st[$st.Count - 2]) -cne 'Write-CaseLeftoverCount') { return 'does not call the count writer just before its exit' }
+        $null
+      }
+      $probeTokens = $null
+      $probeErrors = $null
+      $goodProbe = [System.Management.Automation.Language.Parser]::ParseInput("Write-Host 'x'`nWrite-CaseLeftoverCount`nExit-ConformanceRun`n", [ref]$probeTokens, [ref]$probeErrors)
+      $badProbe = [System.Management.Automation.Language.Parser]::ParseInput("Write-CaseLeftoverCount`nWrite-Host 'x'`nExit-Run`n", [ref]$probeTokens, [ref]$probeErrors)
+      $files = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'test-*.ps1' -File | Sort-Object Name)
+      $fileProblems = @(foreach ($file in $files) {
+          $ft = $null
+          $fe = $null
+          $fa = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$ft, [ref]$fe)
+          if (@($fe).Count -gt 0) { "$($file.Name) does not parse"; continue }
+          $why = & $checkCall $fa
+          if ($null -ne $why) { "$($file.Name) $why" }
+        })
+      [pscustomobject]@{
+        ParseErrors = @($errors).Count; Texts = $texts; Naming = $naming; RecordRx = $recordRx; Recorder = $recorder; Writer = $writer
+        GoodProbe = (& $checkCall $goodProbe); BadProbe = (& $checkCall $badProbe); Files = $files.Count; FileProblems = $fileProblems
+      }
+    }
+    Invoke-ScopeCase 'L18' @('g17-count-nonzero-only') 'The count line is printed for a count of 0, 1 and 3 with its noun agreeing, the record is named by the recorder, Get-CaseLeftovers and Write-CaseLeftovers alone, the recorder and the count writer read no process, and each of the lane''s files calls the count writer once, just before its exit' {
+      if ($fx18.Error) { return Get-FixtureVerdict $fx18 }
+      $want = [ordered]@{
+        '0' = '0 processes born in the window whose parent is gone could not be tied to the case; none was ended.'
+        '1' = '1 process born in the window whose parent is gone could not be tied to the case; none was ended.'
+        '3' = '3 processes born in the window whose parent is gone could not be tied to the case; none was ended.'
+      }
+      $wrongText = @($want.Keys | Where-Object { $fx18.Texts[$_] -cne $want[$_] })
+      $allowed = @('Update-CaseDescendants', 'Get-CaseLeftovers', 'Write-CaseLeftovers')
+      $recordBlind = $fx18.Recorder -cnotmatch $fx18.RecordRx
+      $outside = @($fx18.Naming | Where-Object { $allowed -cnotcontains $_ })
+      $patterns = [ordered]@{ 'CommandLine' = 'CommandLine'; 'ExecutablePath' = 'ExecutablePath'; 'Get-Process' = 'Get-Process(?![A-Za-z])'; 'GetProcesses' = 'GetProcesses'; 'Get-OwnCommandLine' = 'Get-OwnCommandLine'; '-SparingHolders' = '-SparingHolders'; 'Get-CimInstance' = 'Get-CimInstance' }
+      $probe = 'Get-CimInstance -Property CommandLine,ExecutablePath; Get-Process -Id 1; [Diagnostics.Process]::GetProcesses(); Get-OwnCommandLine $e; Get-OwnTree -SparingHolders'
+      $blind = @($patterns.Keys | Where-Object { $probe -notmatch $patterns[$_] })
+      $parts = [ordered]@{ 'the recorder' = $fx18.Recorder; 'the count writer' = $fx18.Writer }
+      $reads = @(foreach ($part in $parts.Keys) { foreach ($name in $patterns.Keys) { if ($parts[$part] -match $patterns[$name]) { "$part names $name" } } })
+      $missing = @($parts.Keys | Where-Object { [string]::IsNullOrEmpty($parts[$_]) })
+      $probesOk = $null -eq $fx18.GoodProbe -and $null -ne $fx18.BadProbe
+      $ok = $wrongText.Count -eq 0 -and $fx18.ParseErrors -eq 0 -and -not $recordBlind -and $outside.Count -eq 0 -and $blind.Count -eq 0 -and $reads.Count -eq 0 -and $missing.Count -eq 0 -and $probesOk -and $fx18.Files -ge 12 -and $fx18.FileProblems.Count -eq 0
+      New-Verdict $ok "Counts whose line is not the ruled text: $(Format-Pids $wrongText). Parse errors: $($fx18.ParseErrors). The record's pattern missed the recorder: $recordBlind. Functions outside the three that name the record: $(Format-Pids $outside). Patterns that missed their probe: $(Format-Pids $blind). Found: $(Format-Pids $reads). Pieces not found: $(Format-Pids $missing). The call check found its probe and refused the misplaced one: $probesOk. Lane files read: $($fx18.Files); their problems: $(Format-Pids $fx18.FileProblems)."
     }
   }
 } finally {
@@ -1495,4 +1739,6 @@ if ($null -ne $script:lPlanted) {
   if ($standIns.Count -ge 3 -and $planted.Count -ge $standIns.Count -and $aliveStandIns -eq 0 -and $alivePlanted -eq 0) { Write-ConformanceResult -Name $h02 -Status PASS }
   else { Write-ConformanceResult -Name $h02 -Status FAIL -Reason "WMI stand-in launchers recorded: $($standIns.Count), still running: $aliveStandIns. Planted processes recorded: $($planted.Count), still running: $alivePlanted." }
 }
+# The count line of D144 C11 (keeper-common.ps1, Write-CaseLeftoverCount), once, before the summary line.
+Write-CaseLeftoverCount
 Exit-ConformanceRun
