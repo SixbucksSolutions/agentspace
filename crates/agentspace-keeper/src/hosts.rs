@@ -8,7 +8,7 @@
 //! `agentspace_hosts::HostKey` (D101), and the keeper holds one holder per host. Every host is
 //! named by its key, swimcoach's `linux/arm64` host included (D128).
 
-use agentspace_hosts::{HostKey, Hosts, HostsError, Target, target_for_keyed};
+use agentspace_hosts::{HostKey, Hosts, HostsError, target_for_keyed};
 use agentspace_keeper_files::{host_of_holder_record_file, host_of_holder_ssh_log_file};
 use std::collections::HashSet;
 use std::path::Path;
@@ -47,9 +47,7 @@ fn unreadable_error(home: &Path) -> String {
 /// Both are compared exactly, as stored.
 pub(crate) fn host_of(hosts: &Hosts, project: &str, platform: &str) -> Option<HostKey> {
     let key = HostKey::new(project, platform);
-    match target_for_keyed(hosts, &key)? {
-        Target::Host(_) => Some(key),
-    }
+    target_for_keyed(hosts, &key).map(|_| key)
 }
 
 /// The hosts of a pass, each once, in the order of their turns (keeper.md, The hosts of a pass;

@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use agentspace_box::{CacheRead, InstanceIdCache, cache_bytes, parse_cache};
 use agentspace_hosts::{
-    Host, HostKey, Hosts, HostsError, Target, host_for_keyed, hosts_path, is_normalized_project,
+    Host, HostKey, Hosts, HostsError, host_for_keyed, hosts_path, is_normalized_project,
     target_for_keyed,
 };
 use agentspace_operator_api::{CallerFailure, Failure, Say};
@@ -431,7 +431,7 @@ pub fn choose<'a>(
         return Err(no_lease_refusal(alias));
     };
     match target_for_keyed(hosts, key) {
-        Some(Target::Host(_)) => host_for_keyed(hosts, key).ok_or_else(|| {
+        Some(_) => host_for_keyed(hosts, key).ok_or_else(|| {
             could_not_reach("agentspace: The host registry changed while it was read.".into())
         }),
         None => Err(no_ready_host_refusal(alias)),

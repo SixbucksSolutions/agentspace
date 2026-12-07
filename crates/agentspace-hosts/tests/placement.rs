@@ -6,8 +6,13 @@
 
 mod common;
 
-use agentspace_hosts::{HostState, Target, host_for, read, target_for};
+use agentspace_hosts::{Host, HostState, host_for, read, target_for};
 use common::*;
+
+/// The project of the host record a target answered.
+fn named(target: Option<&Host>) -> Option<&str> {
+    target.map(|host| host.project.as_str())
+}
 
 #[test]
 fn host_for_finds_a_record_by_its_project_in_every_state() {
@@ -86,10 +91,7 @@ fn a_project_whose_host_failed_has_no_target() {
 #[test]
 fn a_project_whose_host_is_ready_goes_to_that_host() {
     let h = with_swimcoach(vec![host("agentspace", HostState::Ready)]);
-    assert_eq!(
-        target_for(&h, "agentspace"),
-        Some(Target::Host("agentspace"))
-    );
+    assert_eq!(named(target_for(&h, "agentspace")), Some("agentspace"));
 }
 
 #[test]
@@ -97,10 +99,7 @@ fn a_ready_host_needs_no_instance_id_to_be_the_target() {
     // state.md: a ready record need not carry instance_id.
     let h = with_swimcoach(vec![host("agentspace", HostState::Ready)]);
     assert!(h.hosts[1].instance_id.is_none());
-    assert_eq!(
-        target_for(&h, "agentspace"),
-        Some(Target::Host("agentspace"))
-    );
+    assert_eq!(named(target_for(&h, "agentspace")), Some("agentspace"));
 }
 
 #[test]
@@ -111,21 +110,18 @@ fn a_ready_host_with_a_time_and_an_id_is_the_target_too() {
         "i-1234567890abcdef0",
         "2026-11-20T19:05:42Z",
     )]);
-    assert_eq!(
-        target_for(&h, "agentspace"),
-        Some(Target::Host("agentspace"))
-    );
+    assert_eq!(named(target_for(&h, "agentspace")), Some("agentspace"));
 }
 
 #[test]
 fn swimcoachs_ordinary_record_is_a_host_and_never_the_box() {
     // R4: the stack is agentspace-host-swimcoach, so the target is a host named for the project.
     assert_eq!(
-        target_for(&swimcoach_only(), "swimcoach"),
-        Some(Target::Host("swimcoach"))
+        named(target_for(&swimcoach_only(), "swimcoach")),
+        Some("swimcoach")
     );
     let h = with_swimcoach(vec![host("agentspace", HostState::Ready)]);
-    assert_eq!(target_for(&h, "swimcoach"), Some(Target::Host("swimcoach")));
+    assert_eq!(named(target_for(&h, "swimcoach")), Some("swimcoach"));
 }
 
 #[test]
@@ -136,10 +132,10 @@ fn the_target_follows_each_projects_own_record() {
         host("c", HostState::Failed),
         host("d", HostState::Ready),
     ]);
-    assert_eq!(target_for(&h, "a"), Some(Target::Host("a")));
+    assert_eq!(named(target_for(&h, "a")), Some("a"));
     assert_eq!(target_for(&h, "b"), None);
     assert_eq!(target_for(&h, "c"), None);
-    assert_eq!(target_for(&h, "d"), Some(Target::Host("d")));
+    assert_eq!(named(target_for(&h, "d")), Some("d"));
     assert_eq!(target_for(&h, "e"), None);
 }
 
@@ -155,8 +151,8 @@ fn the_target_compares_the_project_exactly() {
 fn the_target_names_the_project_the_caller_can_use_for_the_hosts_alias() {
     let h = with_swimcoach(vec![host("agentspace", HostState::Ready)]);
     match target_for(&h, "agentspace") {
-        Some(Target::Host(p)) => assert_eq!(
-            agentspace_hosts::host_alias(p),
+        Some(host) => assert_eq!(
+            agentspace_hosts::host_alias(&host.project),
             "agentspace-host.agentspace"
         ),
         other => panic!("A ready host is the target: {other:?}"),
@@ -174,11 +170,8 @@ fn the_target_of_a_registry_read_from_the_disk_follows_the_file() {
         "../../../schemas/state/samples/hosts.state.full.json"
     ));
     let h = read(t.path()).unwrap();
-    assert_eq!(
-        target_for(&h, "agentspace"),
-        Some(Target::Host("agentspace"))
-    );
-    assert_eq!(target_for(&h, "swimcoach"), Some(Target::Host("swimcoach")));
+    assert_eq!(named(target_for(&h, "agentspace")), Some("agentspace"));
+    assert_eq!(named(target_for(&h, "swimcoach")), Some("swimcoach"));
     t.put_hosts(include_str!(
         "../../../schemas/state/samples/hosts.state.creating-and-failed.json"
     ));

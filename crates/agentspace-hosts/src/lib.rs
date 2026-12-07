@@ -37,7 +37,7 @@ pub use error::{Failure, HostsError, Invalid};
 pub use guardlock::{GuardLock, guard_is_running, try_guard_lock};
 pub use key::{HostKey, LINUX_ARM64, is_host_platform, platform_in_name};
 pub use model::{
-    Host, HostState, Hosts, Target, host_alias, host_for, host_for_keyed, is_normalized_project,
+    Host, HostState, Hosts, host_alias, host_for, host_for_keyed, is_normalized_project,
     stack_name, target_for, target_for_keyed,
 };
 pub use paths::{

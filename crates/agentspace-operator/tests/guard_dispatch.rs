@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use agentspace_guard::{Input, Report as GuardReport};
 use agentspace_operator::{
     Aws, CaEnv, CallerFailure, Clock, Context, Failure, Mode, Outcome, Parsed, Parts, Printer,
-    Reach, Remote, Say, SystemReach, Target, dispatch, parse,
+    Reach, Remote, Say, SystemReach, dispatch, parse,
 };
 use agentspace_operator_api::{AwsError, Call};
 use common::Capture;
@@ -151,7 +151,7 @@ impl Reach for Standin {
         &self,
         _: &Context,
         _: &CaEnv,
-        _: Target<'_>,
+        _: &str,
         _: &dyn Say,
         _: &dyn Aws,
         _: &dyn Remote,
@@ -172,7 +172,7 @@ impl Reach for Standin {
         &self,
         _: &Context,
         _: &CaEnv,
-        _: Target<'_>,
+        _: &str,
         _: Option<&str>,
         _: &dyn Say,
         _: &dyn Aws,
@@ -184,7 +184,7 @@ impl Reach for Standin {
         &self,
         _: &Context,
         _: &CaEnv,
-        _: Target<'_>,
+        _: &str,
         _: &dyn Say,
         _: &dyn Aws,
         _: &dyn Remote,

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use agentspace_box::{Clock, InstanceIdCache};
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{Host as Record, HostKey, HostState, Hosts, Target, host_for_keyed};
+use agentspace_hosts::{Host as Record, HostKey, HostState, Hosts, host_for_keyed};
 use agentspace_operator_api::{
     Aws, Call, CallerFailure, Context, Failure, HostPlatform, Output, Remote, SIGN_IN_MESSAGE, Say,
 };
@@ -50,7 +50,7 @@ pub trait Reach {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
@@ -72,7 +72,7 @@ pub trait Reach {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         instance_type: Option<&str>,
         say: &dyn Say,
         aws: &dyn Aws,
@@ -83,7 +83,7 @@ pub trait Reach {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
@@ -119,8 +119,8 @@ pub trait Reach {
     }
 
     /// `sync` of the host `key`. The default calls [`Reach::sync`] with the `linux/arm64` host's
-    /// [`Target`], and fails as not built for any other platform: a bare `Target` names a project
-    /// alone, so it MUST NOT carry a host of another platform (#183's review).
+    /// project, and fails as not built for any other platform: a project alone names its
+    /// `linux/arm64` host, so it MUST NOT stand for a host of another platform (#183's review).
     fn sync_keyed(
         &self,
         ctx: &Context,
@@ -130,8 +130,8 @@ pub trait Reach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        match linux_arm64_target(key) {
-            Some(target) => self.sync(ctx, env, target, say, aws, remote),
+        match linux_arm64_project(key) {
+            Some(project) => self.sync(ctx, env, project, say, aws, remote),
             None => Err(not_built()),
         }
     }
@@ -149,8 +149,8 @@ pub trait Reach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        match linux_arm64_target(key) {
-            Some(target) => self.deploy(ctx, env, target, instance_type, say, aws, remote),
+        match linux_arm64_project(key) {
+            Some(project) => self.deploy(ctx, env, project, instance_type, say, aws, remote),
             None => Err(not_built()),
         }
     }
@@ -166,8 +166,8 @@ pub trait Reach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        match linux_arm64_target(key) {
-            Some(target) => self.bootstrap(ctx, env, target, say, aws, remote),
+        match linux_arm64_project(key) {
+            Some(project) => self.bootstrap(ctx, env, project, say, aws, remote),
             None => Err(not_built()),
         }
     }
@@ -251,10 +251,10 @@ pub(crate) fn not_built() -> Failure {
     }
 }
 
-/// The `linux/arm64` host `key` as a bare [`Target`], which names a project alone, or `None` for a
-/// host of any other platform, which a `Target` cannot name (#183's review).
-pub(crate) fn linux_arm64_target(key: &HostKey) -> Option<Target<'_>> {
-    key.is_linux_arm64().then_some(Target::Host(&key.project))
+/// The project of the `linux/arm64` host `key`, or `None` for a host of any other platform, which a
+/// project alone cannot name (#183's review).
+pub(crate) fn linux_arm64_project(key: &HostKey) -> Option<&str> {
+    key.is_linux_arm64().then_some(key.project.as_str())
 }
 
 /// A host as a command sees it: its record, and what a command takes from it (operator.md, From

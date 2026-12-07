@@ -11,7 +11,7 @@
 mod common;
 
 use agentspace_hosts::{
-    HostKey, HostState, Target, host_for, host_for_keyed, read, target_for, target_for_keyed,
+    HostKey, HostState, host_for, host_for_keyed, read, target_for, target_for_keyed,
 };
 use common::*;
 
@@ -46,8 +46,8 @@ fn arm64_key() -> HostKey {
     HostKey::linux_arm64("agentspace")
 }
 
-fn is_host_target(t: Option<Target<'_>>) -> bool {
-    matches!(t, Some(Target::Host(_)))
+fn is_host_target(t: Option<&agentspace_hosts::Host>) -> bool {
+    t.is_some()
 }
 
 // --- host_for_keyed ---------------------------------------------------------------------------
@@ -141,7 +141,7 @@ fn the_keyed_find_follows_a_file_read_from_the_disk() {
 // state.md, Which host a connection reaches, pin P13 (T01) as D128 changed it: a lease reaches the
 // host of its project on its platform when that record is `ready`; **there is no fallback to
 // another host on any platform**, and a lease whose project has no `ready` record on its platform
-// reaches no host. So the keyed target answers `Some(Target::Host(..))` for a ready record, and
+// reaches no host. So the keyed target answers `Some` of the host's record for a ready record, and
 // `None` for a platform with no host to reach.
 
 #[test]
@@ -207,16 +207,17 @@ fn a_linux_arm64_host_not_ready_reaches_no_host() {
 fn the_arm64_hosts_target_names_the_project_as_before() {
     let h = with_swimcoach(vec![host("agentspace", HostState::Ready)]);
     assert_eq!(
-        target_for_keyed(&h, &arm64_key()),
-        Some(Target::Host("agentspace"))
+        target_for_keyed(&h, &arm64_key()).map(|host| host.project.as_str()),
+        Some("agentspace")
     );
 }
 
 #[test]
 fn swimcoachs_linux_arm64_record_is_a_host_like_any_other() {
     assert_eq!(
-        target_for_keyed(&swimcoach_only(), &HostKey::linux_arm64("swimcoach")),
-        Some(Target::Host("swimcoach"))
+        target_for_keyed(&swimcoach_only(), &HostKey::linux_arm64("swimcoach"))
+            .map(|host| host.project.as_str()),
+        Some("swimcoach")
     );
 }
 
@@ -252,8 +253,8 @@ fn target_for_a_project_means_its_linux_arm64_host() {
         host("agentspace", HostState::Ready),
     ]);
     assert_eq!(
-        target_for(&both, "agentspace"),
-        Some(Target::Host("agentspace"))
+        target_for(&both, "agentspace").map(|host| host.project.as_str()),
+        Some("agentspace")
     );
     let arm64_creating = with_swimcoach(vec![
         windows(HostState::Ready),
@@ -271,7 +272,10 @@ fn swimcoachs_linux_arm64_host_is_found_beside_its_hosts_of_other_platforms() {
         "agentspace-windows-amd64-host-swimcoach",
         HostState::Ready,
     )]);
-    assert_eq!(target_for(&h, "swimcoach"), Some(Target::Host("swimcoach")));
+    assert_eq!(
+        target_for(&h, "swimcoach").map(|host| host.project.as_str()),
+        Some("swimcoach")
+    );
 }
 
 // --- The setters, keyed ----------------------------------------------------------------------

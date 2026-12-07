@@ -26,7 +26,6 @@ mod hostcalls;
 
 use std::time::{Duration, Instant};
 
-use agentspace_sync::Target;
 use common::hosts::*;
 use common::*;
 use hostcalls::setup::*;
@@ -73,7 +72,7 @@ fn a_new_stack_records_the_type_describe_stacks_reads_back() {
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), None),
+            rig.do_deploy_sized(&say, PROJECT, None),
             "deploy -Host",
         );
         let log = rig.log();
@@ -113,7 +112,7 @@ fn an_update_records_the_type_the_stack_holds_after_it_and_keeps_the_old_one_unt
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), None),
+            rig.do_deploy_sized(&say, PROJECT, None),
             "deploy -Host",
         );
         let log = rig.log();
@@ -174,7 +173,7 @@ fn an_update_with_an_instance_type_removes_the_type_before_cloudformation_deploy
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER)),
+            rig.do_deploy_sized(&say, PROJECT, Some(AFTER)),
             "deploy -Host -InstanceType",
         );
         let log = rig.log();
@@ -209,7 +208,7 @@ fn the_type_recorded_is_the_stacks_own_never_the_one_asked_for() {
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER)),
+            rig.do_deploy_sized(&say, PROJECT, Some(AFTER)),
             "deploy -Host -InstanceType",
         );
         rig.check(
@@ -230,7 +229,7 @@ fn a_new_stack_with_an_instance_type_records_what_the_stack_reports_and_has_none
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER)),
+            rig.do_deploy_sized(&say, PROJECT, Some(AFTER)),
             "deploy -Host -InstanceType",
         );
         let log = rig.log();
@@ -278,7 +277,7 @@ fn recording_the_type_waits_for_the_registry_lock() {
         }
         let start = Instant::now();
         let say = rig.say();
-        let done = rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER));
+        let done = rig.do_deploy_sized(&say, PROJECT, Some(AFTER));
         let waited = start.elapsed();
         let _ = holder.join();
         rig.succeeded(done, "deploy -Host -InstanceType");
@@ -313,7 +312,7 @@ fn a_failed_deploy_that_passed_an_instance_type_leaves_the_record_with_no_type()
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER)),
+            rig.do_deploy_sized(&say, PROJECT, Some(AFTER)),
             "deploy -Host -InstanceType",
         );
         rig.same("The failure's message", &f.message, DEPLOY_FAILED);
@@ -339,7 +338,7 @@ fn a_failed_deploy_that_passed_no_instance_type_keeps_the_type() {
     rig.run(|rig| {
         let say = rig.say();
         let f = rig.failure(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), None),
+            rig.do_deploy_sized(&say, PROJECT, None),
             "deploy -Host",
         );
         rig.same("The failure's message", &f.message, DEPLOY_FAILED);
@@ -360,7 +359,7 @@ fn failed_read_back_case(instance_type: Option<&'static str>) {
     rig.run(move |rig| {
         let say = rig.say();
         let f = rig.failure(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), instance_type),
+            rig.do_deploy_sized(&say, PROJECT, instance_type),
             "deploy -Host",
         );
         rig.same(
@@ -404,7 +403,7 @@ fn p22_case(answer: String) {
     rig.run(move |rig| {
         let say = rig.say();
         let f = rig.failure(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), None),
+            rig.do_deploy_sized(&say, PROJECT, None),
             "deploy -Host",
         );
         rig.same(
@@ -512,7 +511,7 @@ fn a_missing_instance_id_is_reported_before_a_missing_instance_type() {
     rig.run(move |rig| {
         let say = rig.say();
         let f = rig.failure(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), None),
+            rig.do_deploy_sized(&say, PROJECT, None),
             "deploy -Host",
         );
         rig.same(
@@ -635,7 +634,7 @@ fn a_hosts_deploy_holds_its_provision_lock_for_its_whole_life_and_no_other_lock_
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER)),
+            rig.do_deploy_sized(&say, PROJECT, Some(AFTER)),
             "deploy -Host -InstanceType",
         );
         let log = rig.log();
@@ -708,9 +707,9 @@ fn held_message(project: &str) -> String {
     )
 }
 
-/// A deploy of `project` (`target`) while another program holds its `provision.lock`: refused at
+/// A deploy of `project` while another program holds its `provision.lock`: refused at
 /// once, with no AWS call, no other lock, no file written and no line in `provision.log`.
-fn refused_while_held(rig: &Rig, project: &str, target: Target<'_>, instance_type: Option<&str>) {
+fn refused_while_held(rig: &Rig, project: &str, instance_type: Option<&str>) {
     let before = rig.hosts_bytes();
     let held = match agentspace_hosts::try_run_lock(&rig.home, project) {
         Ok(Some(lock)) => lock,
@@ -719,7 +718,7 @@ fn refused_while_held(rig: &Rig, project: &str, target: Target<'_>, instance_typ
     let entries_before = rig.operator_entries();
     let say = rig.say();
     let f = rig.failure(
-        rig.do_deploy_sized(&say, target, instance_type),
+        rig.do_deploy_sized(&say, project, instance_type),
         "deploy while provision.lock is held",
     );
     rig.same("The refusal", &f.message, &held_message(project));
@@ -754,7 +753,7 @@ fn a_hosts_deploy_is_refused_while_a_run_holds_its_provision_lock() {
     let rig = host_rig(true);
     rig.seed_hosts(&[Seed::new(PROJECT, "ready").id(ID).itype(BEFORE)]);
     rig.stack_status("CREATE_COMPLETE");
-    rig.run(|rig| refused_while_held(rig, PROJECT, Target::Host(PROJECT), None));
+    rig.run(|rig| refused_while_held(rig, PROJECT, None));
 }
 
 #[test]
@@ -762,19 +761,19 @@ fn a_hosts_deploy_with_an_instance_type_is_refused_before_it_removes_the_type() 
     let rig = host_rig(true);
     rig.seed_hosts(&[Seed::new(PROJECT, "ready").id(ID).itype(BEFORE)]);
     rig.stack_status("CREATE_COMPLETE");
-    rig.run(|rig| refused_while_held(rig, PROJECT, Target::Host(PROJECT), Some(AFTER)));
+    rig.run(|rig| refused_while_held(rig, PROJECT, Some(AFTER)));
 }
 
 #[test]
 fn swimcoachs_deploy_is_refused_while_a_run_holds_its_provision_lock() {
     let rig = box_rig();
-    rig.run(|rig| refused_while_held(rig, "swimcoach", Target::Host("swimcoach"), None));
+    rig.run(|rig| refused_while_held(rig, "swimcoach", None));
 }
 
 #[test]
 fn swimcoachs_deploy_with_an_instance_type_is_refused_while_the_lock_is_held() {
     let rig = box_rig();
-    rig.run(|rig| refused_while_held(rig, "swimcoach", Target::Host("swimcoach"), Some(AFTER)));
+    rig.run(|rig| refused_while_held(rig, "swimcoach", Some(AFTER)));
 }
 
 #[test]
@@ -784,7 +783,7 @@ fn a_held_lock_refuses_a_deploy_before_its_missing_public_key_does() {
     let rig = host_rig(true);
     rig.seed_hosts(&[Seed::new(PROJECT, "ready").id(ID).itype(BEFORE)]);
     rig.remove_home(".ssh/id_ed25519.pub");
-    rig.run(|rig| refused_while_held(rig, PROJECT, Target::Host(PROJECT), None));
+    rig.run(|rig| refused_while_held(rig, PROJECT, None));
 }
 
 #[test]
@@ -797,7 +796,7 @@ fn a_provision_lock_that_cannot_be_taken_for_another_reason_fails_the_deploy_bef
         let before = rig.hosts_bytes();
         let say = rig.say();
         let f = rig.failure(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(AFTER)),
+            rig.do_deploy_sized(&say, PROJECT, Some(AFTER)),
             "deploy -Host",
         );
         let path = agentspace_hosts::host_run_lock_path(&rig.home, PROJECT);

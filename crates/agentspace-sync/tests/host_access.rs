@@ -3,7 +3,7 @@
 //! operator's key and certificate, A host's operator alias, The `Include` line).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each test runs the crate's hidden
-//! `sync_target_using` for `Target::Host` in a child of the test binary, under a throwaway home with
+//! `sync_target_using` for a project in a child of the test binary, under a throwaway home with
 //! a throwaway CA. The certificate is read with the real `ssh-keygen -L` (operator.md, The test
 //! seam, "Not covered"), which reads one file of the throwaway home and reaches no host. What goes
 //! wrong is in `host_access_failures`.
@@ -14,7 +14,6 @@ mod hostcalls;
 
 use std::fs;
 
-use agentspace_sync::Target;
 use common::expect::*;
 use common::hosts::*;
 use common::*;
@@ -46,7 +45,7 @@ fn sync_makes_the_operators_key_certificate_and_alias_before_it_connects() {
         let registry_before = rig.hosts_bytes();
         let say = rig.say();
         rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
+            rig.do_sync_target(&say, PROJECT),
             "sync -Host",
         );
         let log = rig.log();
@@ -133,10 +132,7 @@ fn the_alias_file_is_the_documented_bytes() {
     let rig = sync_rig(false);
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "sync -Host",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
         let bytes = fs::read(rig.alias_file(PROJECT)).unwrap();
         rig.check(
             !bytes.starts_with(b"\xEF\xBB\xBF")
@@ -196,18 +192,12 @@ fn an_existing_key_is_kept_and_the_alias_comes_out_the_same_bytes() {
     let rig = sync_rig(false);
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "The first sync",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "The first sync");
         let folder = rig.host_folder(PROJECT);
         let key = fs::read(folder.join("id_ed25519")).unwrap();
         let public = fs::read(folder.join("id_ed25519.pub")).unwrap();
         let alias = fs::read(rig.alias_file(PROJECT)).unwrap();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "The second sync",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "The second sync");
         rig.check(
             fs::read(folder.join("id_ed25519")).unwrap() == key
                 && fs::read(folder.join("id_ed25519.pub")).unwrap() == public,
@@ -235,10 +225,7 @@ fn a_stale_certificate_with_no_key_is_replaced_by_a_new_one() {
     );
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "sync -Host",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
         let info = rig.cert_info(PROJECT);
         rig.same("The key ID", &info.key_id, &format!("operator-{PROJECT}"));
         let leftovers = fs::read_dir(rig.host_folder(PROJECT))

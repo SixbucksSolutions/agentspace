@@ -20,7 +20,7 @@ agentspace-push = { path = "../agentspace-push" }
 agentspace-run = { path = "../agentspace-run" }
 # write_atomically, for the instance-ID cache (state.md, Replacing a file).
 agentspace-state = { path = "../agentspace-state" }
-# Target, which names the host a command acts on (D49, D55); the host registry, the project list
+# The host registry, whose records name the host a command acts on (D49, D55); the project list
 # and a host's provisioning run lock.
 agentspace-hosts = { path = "../agentspace-hosts" }
 # A host's operator alias, and the operator's key and certificate for it (operator.md, How the

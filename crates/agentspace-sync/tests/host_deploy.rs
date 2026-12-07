@@ -4,7 +4,7 @@
 //! docs/state.md, The host registry).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each test runs the crate's hidden
-//! `deploy_target_using` for `Target::Host` in a child of the test binary, under a throwaway home,
+//! `deploy_target_using` for a project in a child of the test binary, under a throwaway home,
 //! with stand-ins for the AWS CLI, ssh, scp and go. The failures are in `host_deploy_failures`.
 //!
 //! **A new host's stack takes only `SubnetId` and `VpcId` from the parameters file**, so the file
@@ -15,7 +15,6 @@
 mod common;
 mod hostcalls;
 
-use agentspace_sync::Target;
 use common::expect::*;
 use common::hosts::*;
 use common::*;
@@ -39,10 +38,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
     let Some(out) = rig.run(|rig| {
         let fp = fingerprint(rig);
         let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let aws = log.calls("aws");
 
@@ -154,10 +150,7 @@ fn a_stack_in_review_in_progress_is_created_with_the_creation_parameters() {
     rig.stack_first_status("REVIEW_IN_PROGRESS");
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let aws = log.calls("aws");
         let template = template_arg(&aws[2].args);
@@ -181,10 +174,7 @@ fn update_case(status: &'static str, state: &'static str) {
     rig.run(move |rig| {
         let fp = fingerprint(rig);
         let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let aws = log.calls("aws");
         rig.same_list(
@@ -260,7 +250,7 @@ fn deploy_by_itself_writes_no_state_and_leaves_the_attempt_alone() {
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
+            rig.do_deploy_target(&say, PROJECT),
             "deploy -Host",
         );
         let record = rig.record(PROJECT);
@@ -286,10 +276,7 @@ fn a_leftover_instance_id_cache_is_never_read_and_is_left_as_it_was() {
     rig.stack_status("CREATE_COMPLETE");
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         rig.same_list(
             "The first call of sync's start-and-wait",
@@ -323,7 +310,7 @@ fn an_old_command_folder_is_swept_and_a_younger_one_and_other_names_are_left() {
     rig.run(move |rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
+            rig.do_deploy_target(&say, PROJECT),
             "deploy -Host",
         );
         let left = rig.operator_entries();
@@ -351,10 +338,7 @@ fn the_command_folder_is_removed_after_a_failed_deploy_too() {
     rig.rule("aws", 0, "cloudformation deploy", 1, "", "stack failed\\n");
     rig.run(|rig| {
         let say = rig.say();
-        let f = rig.failure(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        let f = rig.failure(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         rig.same(
             "The failure message",
             &f.message,

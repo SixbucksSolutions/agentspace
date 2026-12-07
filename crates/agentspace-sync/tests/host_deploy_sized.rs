@@ -16,7 +16,6 @@
 mod common;
 mod hostcalls;
 
-use agentspace_sync::Target;
 use common::hosts::*;
 use common::*;
 use hostcalls::setup::*;
@@ -45,7 +44,7 @@ fn an_existing_hosts_stack_gets_the_instance_type_alone() {
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(TYPE)),
+            rig.do_deploy_sized(&say, PROJECT, Some(TYPE)),
             "deploy -Host -InstanceType",
         );
         let log = rig.log();
@@ -80,7 +79,7 @@ fn a_new_hosts_stack_gets_the_instance_type_with_the_creation_parameters() {
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_deploy_sized(&say, Target::Host(PROJECT), Some(TYPE)),
+            rig.do_deploy_sized(&say, PROJECT, Some(TYPE)),
             "deploy -Host -InstanceType",
         );
         let log = rig.log();

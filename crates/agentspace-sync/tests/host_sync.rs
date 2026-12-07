@@ -4,7 +4,7 @@
 //! The token push; docs/state.md, A host's folder and A host's push stamp).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each test runs the crate's hidden
-//! `sync_target_using` for `Target::Host` in a child of the test binary, under a throwaway home with
+//! `sync_target_using` for a project in a child of the test binary, under a throwaway home with
 //! a throwaway CA, with stand-ins for the AWS CLI, ssh, scp and go. The operator's key, certificate
 //! and alias are in `host_access`, and the failures in `host_sync_failures`.
 #![cfg(windows)]
@@ -12,7 +12,6 @@
 mod common;
 mod hostcalls;
 
-use agentspace_sync::Target;
 use common::expect::*;
 use common::hosts::*;
 use common::*;
@@ -26,10 +25,7 @@ fn sync_over_a_hosts_alias_makes_the_calls_of_the_box_in_order() {
         let fp = fingerprint(rig);
         let alias = alias_of(PROJECT);
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "sync -Host",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
         let log = rig.log();
         let built = built(rig);
         rig.same_list(
@@ -85,10 +81,7 @@ fn sync_copies_box_system_to_a_host_as_it_does_to_the_box() {
     let rig = sync_rig(false);
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "sync -Host",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
         let log = rig.log();
         let snap = log.dir_snap("scp", 1);
         let want = embedded_listing(
@@ -107,14 +100,8 @@ fn two_syncs_each_write_into_a_folder_of_their_own() {
     let rig = sync_rig(false);
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "The first sync",
-        );
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "The second sync",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "The first sync");
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "The second sync");
         let log = rig.log();
         let scp = log.calls("scp");
         let first = command_folder_of(&scp[0].args[4]);
@@ -140,7 +127,7 @@ fn sync_sweeps_an_old_command_folder_and_leaves_a_younger_one() {
     rig.run(move |rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
+            rig.do_sync_target(&say, PROJECT),
             "sync -Host",
         );
         rig.check(
@@ -160,10 +147,7 @@ fn a_record_with_no_instance_id_is_filled_from_the_stack_and_nothing_else_change
     rig.run(|rig| {
         let (stack, _) = names();
         let say = rig.say();
-        rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
-            "sync -Host",
-        );
+        rig.succeeded(rig.do_sync_target(&say, PROJECT), "sync -Host");
         let log = rig.log();
         let aws = log.calls("aws");
         rig.same_list(
@@ -194,7 +178,7 @@ fn synced_in_state(state: &'static str) {
     rig.run(move |rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
+            rig.do_sync_target(&say, PROJECT),
             "sync -Host",
         );
         let now = rig.record(PROJECT).state;
@@ -228,7 +212,7 @@ fn the_token_push_goes_over_the_hosts_alias_and_writes_that_hosts_stamp() {
         let alias = alias_of(PROJECT);
         let say = rig.say();
         rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
+            rig.do_sync_target(&say, PROJECT),
             "sync -Host",
         );
         let log = rig.log();
@@ -265,7 +249,7 @@ fn the_token_push_goes_over_the_hosts_alias_and_writes_that_hosts_stamp() {
 
         // The push is forced: a second sync pushes again, whatever the stamp says.
         rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
+            rig.do_sync_target(&say, PROJECT),
             "The second sync",
         );
         let pushes = rig
@@ -289,7 +273,7 @@ fn a_push_a_host_does_not_confirm_warns_and_does_not_fail_sync_or_write_the_stam
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
-            rig.do_sync_target(&say, Target::Host(PROJECT)),
+            rig.do_sync_target(&say, PROJECT),
             "sync MUST NOT fail on the push",
         );
         rig.check(

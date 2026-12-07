@@ -20,7 +20,6 @@ mod waitcalls;
 
 use std::time::Duration;
 
-use agentspace_sync::Target;
 use common::hosts::*;
 use common::provlog::LogLine;
 use common::*;
@@ -63,7 +62,7 @@ fn a_run_that_never_finishes_fails_at_30_minutes_with_its_message_and_runs_no_ro
         let say = rig.say();
         let clock = FakeClock::new();
         let f = rig.failure(
-            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            rig.do_sync_clocked(&say, "swimcoach", &clock),
             "A patch run that never finishes MUST fail sync",
         );
         rig.same(
@@ -117,10 +116,7 @@ fn a_host_that_never_comes_back_fails_at_30_minutes_with_the_hosts_alias_in_its_
         let alias = alias_of(PROJECT);
         let say = rig.say();
         let clock = FakeClock::new();
-        let f = rig.failure(
-            rig.do_sync_clocked(&say, Target::Host(PROJECT), &clock),
-            "sync -Host",
-        );
+        let f = rig.failure(rig.do_sync_clocked(&say, PROJECT, &clock), "sync -Host");
         rig.same(
             "The failure message: `agentspace` in it is the host's alias",
             &f.message,
@@ -166,7 +162,7 @@ fn the_deadline_is_tested_after_a_check_that_was_not_ready_and_a_last_answer_sti
         let say = rig.say();
         let clock = FakeClock::new();
         rig.succeeded(
-            rig.do_sync_clocked(&say, Target::Host("swimcoach"), &clock),
+            rig.do_sync_clocked(&say, "swimcoach", &clock),
             "A check at the deadline that finds `patched` MUST end the wait well",
         );
         rig.check(

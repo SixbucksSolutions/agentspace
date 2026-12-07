@@ -1716,12 +1716,12 @@ impl Reach for Zoned {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        self.inner.sync(ctx, env, target, say, aws, remote)
+        self.inner.sync(ctx, env, project, say, aws, remote)
     }
     fn sync_all(
         &self,
@@ -1738,25 +1738,25 @@ impl Reach for Zoned {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         instance_type: Option<&str>,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
         self.inner
-            .deploy(ctx, env, target, instance_type, say, aws, remote)
+            .deploy(ctx, env, project, instance_type, say, aws, remote)
     }
     fn bootstrap(
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        self.inner.bootstrap(ctx, env, target, say, aws, remote)
+        self.inner.bootstrap(ctx, env, project, say, aws, remote)
     }
     fn provision(
         &self,
