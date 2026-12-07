@@ -7491,8 +7491,9 @@ load-bearing.
       exit's stand-in, and here it is a bound between the last walk and the exit. The line's own
       whole-second time stays rejected.
       **Clocks (the same day, on 405-01's print):** the release's `ExitTimeUtc` read 3.3 ms after the
-      check's own return there, and 2.9 ms in 404-02, so the kernel's process and file times and
-      `[DateTime]::UtcNow` are not one clock. R6 MUST compare only the second client's creation time
+      check's own return there, and 2.9 ms in 404-02, so the kernel's process times and
+      `[DateTime]::UtcNow` do not order as one clock would (corrected at R15: not shown to be two
+      clocks). R6 MUST compare only the second client's creation time
       with release.log's write time, both stamped by the kernel. An equal reading is a FAIL, so
       flooring both to one timer tick keeps the error toward FAIL. The return's time stays the last
       fallback, and its SKIP reason MUST say it mixes clocks. The PR body names each printed time's
@@ -7527,6 +7528,21 @@ load-bearing.
     - **R12:** a loaded head FAIL whose second client was created before the log write is R8's case.
       The story is reported unmet with its table, its PR with R6 still opens, and the architect
       raises a card for a product-side record of the last walk's read.
+  - **The ruling on #0409's review, 2026-12-07 (11:50am Eastern, the clock read), R13 to R15.**
+    - **R13, the order of the line:** R6 relies on the build writing its release.log line after its
+      walks. That is the product's MUST (ops.rs's module doc; driver.md, "The order of a release"),
+      shown by the crate test `the_alias_file_is_deleted_after_the_first_walk_and_before_the_second`,
+      whose walk observer sees no release.log at the start of either walk. R15's header MUST name
+      the precondition and cite the test. The write time MUST also be at or before `ExitTimeUtc`,
+      or the next fallback applies.
+    - **R14, no slack on the write time:** the reviewer asked for `+ 156250`. Not added. 405's
+      write-to-exit gaps (3.1 to 3.9 ms) and creation-to-write gaps (3.8 to 133.2 ms, none a tick
+      multiple), and the reviewer's own sampling, show the stamps are finer than a timer tick on
+      the laptop, so the floor argument needs none. The header MUST state that precondition and its
+      evidence, and it MUST be shown again before R15 is trusted on another Windows machine.
+    - **R15:** the stale comment goes, and the header says "MUST NOT be reported SKIPPED". The
+      return fallback's reason names it "the last fallback, after the release's exit", with no
+      claim about clocks.
 - **E2, #0408: the three messages say what happened.** Finding 2: `Stop-Tracked` MUST be defined
   before the `try` in test-keeper-helpers-scope.ps1, so the first error is the one printed.
   Finding 3: `Remove-KeeperRunHome` MUST print nothing and count nothing when `$script:temp` names
