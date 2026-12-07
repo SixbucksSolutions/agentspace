@@ -1872,13 +1872,15 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
   `AGENTSPACE_OPERATOR_CMD` is set and not empty, and `agentspace-ssh-proxy.exe` is not a file in the
   folder of the program it names, the case MUST be a FAIL with one fixed reason, which names
   [operator.md, How each program finds the others](operator.md#how-each-program-finds-the-others) and
-  `cargo xtask dist` and no path, and MUST run nothing, the AWS gate included. Every such case reaches
-  `sync`, whose alias step MUST fail without the proxy
-  ([operator.md, How the operator reaches a host](operator.md#how-the-operator-reaches-a-host), step 4),
-  so a build of only `agentspace-operator` and `agentspace-cli` read as 15 of 18 in
-  `test-unmet-host-provision.ps1` before this check (runs 391, 392 and 394). With the variable unset or
-  empty, the program is the install folder's, and the check MUST NOT be made, since a check touches an
-  installed program only by running it ([Naming the program under test](#naming-the-program-under-test)).
+  `cargo xtask dist` and no path, and MUST run none of the case's own work: not the AWS gate, the
+  stand-ins or the case's body. The throwaway home's setup, `New-ConformanceHome`, has already run the
+  operator's `ca -Quiet` by then. A run that reaches `sync` fails at its alias step without the proxy, as
+  it MUST ([operator.md, How the operator reaches a host](operator.md#how-the-operator-reaches-a-host),
+  step 4), though many cases end before `sync`. So such a build is not the one under test, and the check
+  fails every case alike with the one reason. A build of only `agentspace-operator` and
+  `agentspace-cli` read as 15 of 18 in `test-unmet-host-provision.ps1` before this check (runs 391, 392
+  and 394). With the variable unset or empty, the program is the install folder's, and the check
+  MUST NOT be made, since a check touches an installed program only by running it ([Naming the program under test](#naming-the-program-under-test)).
 - **v0.08's operator files** (E0.08-T04-S01, #0182; D56, D57, D60, D61, D63) are `test-unmet-*` files
   beside these, through the same AWS gate and the same seam, each dot-sourcing the helper of its
   kind: `test-unmet-guard.ps1`, with `host-guard-common.ps1` as its own helper (which dot-sources

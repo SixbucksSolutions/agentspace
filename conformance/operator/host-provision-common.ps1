@@ -534,12 +534,15 @@ $script:HpTimeForm = '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3
 # ---- Shared checks ------------------------------------------------------------------------------------
 # The one reason of a case whose operator, named by AGENTSPACE_OPERATOR_CMD, has no agentspace-ssh-proxy.exe beside
 # it (E1.4-T06-S01, #0415; D147 E7). It is fixed text and MUST name no path.
-$script:HpNoProxyReason = 'agentspace-ssh-proxy.exe is not beside the program AGENTSPACE_OPERATOR_CMD names, so sync''s alias step fails before the steps a case checks, as operator.md, How each program finds the others, says it MUST; nothing was run: build every program into one folder with cargo xtask dist, and name the operator there'
+$script:HpNoProxyReason = 'agentspace-ssh-proxy.exe is not beside the program AGENTSPACE_OPERATOR_CMD names, so this build is not the one under test: a run that reaches sync fails at its alias step without it, as operator.md, How each program finds the others, and How the operator reaches a host, step 4, say it MUST; none of the case''s own steps was run, its AWS gate included: build every program into one folder with cargo xtask dist, and name the operator there'
 # True when the gate and the program allow the file's checks to run; otherwise writes the one result.
 #   1. When AGENTSPACE_OPERATOR_CMD is set and not empty, and agentspace-ssh-proxy.exe is not a file in the folder
-#      of the program it names, the case is a FAIL with $script:HpNoProxyReason, and nothing runs, the AWS gate
-#      included: every case here reaches sync, whose alias step MUST fail without the proxy (docs/operator.md, How
-#      each program finds the others; How the operator reaches a host, step 4). The check is made only on that
+#      of the program it names, the case is a FAIL with $script:HpNoProxyReason, and none of the case's own work
+#      runs: not the AWS gate, the stand-ins or $Body. New-ConformanceHome has already run the operator's
+#      ca -Quiet for the throwaway home by then. A run that reaches sync fails at its alias step without the proxy,
+#      as it MUST (docs/operator.md, How each program finds the others; How the operator reaches a host, step 4),
+#      though many cases here end before sync. So such a build is not the one under test, and every case fails
+#      alike with the one reason (D147 E7, R1). The check is made only on that
 #      path, the one Get-ConformanceProgram takes for a set variable. With the variable unset or empty, the
 #      program is the install folder's default, which a check touches only by running it (docs/conformance.md,
 #      Naming the program under test), so no check is made there.
