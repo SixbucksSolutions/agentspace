@@ -60,6 +60,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script:passes = 0
 $script:failures = 0
+$script:removalFailures = 0
 $script:skips = 0
 $script:mut = [bool]$SelfCheck
 $script:caseFails = 0
@@ -97,7 +98,8 @@ function Write-Skipped([string]$Text, [string]$Why) {
 function Exit-Run {
   if ($SelfCheck) {
     Write-Output "Self check: $($script:failures) case(s) cannot fail."
-    if ($script:failures) { exit 1 }
+    if ($script:removalFailures) { Write-Output "Self check: the run's folder could not be removed." }
+    if ($script:failures -or $script:removalFailures) { exit 1 }
     exit 0
   }
   Write-Output "$($script:passes) passed, $($script:failures) failed, $($script:skips) skipped"
@@ -1072,7 +1074,8 @@ $farFuture = '2099-01-01T00:00:00Z'
     $leftBehind = @(Get-RunProcesses).Count
   } finally {
     # The run's folder goes whatever the steps above threw, and a throw from them still fails the file after it.
-    Remove-KeeperRunHome -OnFail { $script:failures++ }
+    # Under -SelfCheck the failure count means "cases that cannot fail", so a removal failure is counted apart.
+    Remove-KeeperRunHome -OnFail { if ($SelfCheck) { $script:removalFailures++ } else { $script:failures++ } }
   }
 }
 

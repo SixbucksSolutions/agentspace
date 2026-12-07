@@ -390,11 +390,17 @@ function Initialize-KeeperRun {
 # It retries as the harness's Remove-ConformanceHome does (5 tries, 300 ms apart, harness.ps1). A folder that
 # stays prints one FAIL line with the path masked and counts as a failure of the file, as the harness's line
 # does; a folder that went prints nothing, so a run that removed it leaves its results and counts as they were.
+# A name that names no folder that exists (the run threw before making it) prints nothing and counts nothing;
+# the refusal line below is for a folder that exists and is refused.
 # A file that keeps its own failure count (test-keeper.ps1) passes -OnFail, which counts the one failure.
 function Remove-KeeperRunHome([scriptblock]$OnFail = { $global:ConformanceCounts['FAIL']++ }) {
   if ([string]::IsNullOrEmpty($script:temp)) { return }
   # The folder's name is checked at the call: this run's folder, by the form Initialize-KeeperRun gives it.
   if ((Split-Path -Leaf $script:temp) -cnotmatch '\Aagentspace-conformance-keeper-[0-9a-f]{32}\z') { return }
+  # A name that names no folder that exists prints nothing and counts nothing (E1.4-T04-S02, #0410; D147 E2):
+  # a run whose Initialize-KeeperRun threw before it made the folder has nothing to remove, and a FAIL line here
+  # would bury the first error.
+  if (-not (Test-Path -LiteralPath $script:temp)) { return }
   $root = $null
   try { $root = Assert-ConformanceHomeRoot -Root $script:temp } catch { }
   if ($null -eq $root) {
