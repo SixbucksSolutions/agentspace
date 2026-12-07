@@ -7399,6 +7399,32 @@ load-bearing.
   on T02 is the turn gate (D142 L9), and the stories that share a dev lead have no dependency
   between them.
 
+### D146. v1.4's found cards: all nine into v1.4
+
+**Decided by the architect on Terry's word, 2026-12-07, by 9:44am Eastern: "Fold into whatever
+versions they fit best in".** RFC 2119 keywords; the capitals are load-bearing.
+
+- **The cards:** the nine v1.4's T01 and T02 found and left in Backlog, #0400 to #0408 (AGENTS.md,
+  The board: a card found during a turn is folded into the release epic it fits when that turn
+  closes). T01 and T02 ran at once and closed within an hour of each other, so their cards were
+  folded in one pass.
+- **All nine fit v1.4 (#0333) best**, by its title, the box's last traces and test hygiene:
+  - **The box's last traces:** #0400, box wording left outside #0397's files, and #0401,
+    check-no-agentbox.ps1's ssh pattern missing a bare alias before a Rust escape or brace.
+  - **Test hygiene:** #0402, a forked child holding a sync test's flock; #0403, a safe sweep for a
+    conformance home an outside kill left; #0404, agentspace-state reading a long relative target's
+    entry without the prefix; #0405, R15 failing under load; #0406, the gate's `.start` and `.exit`
+    files deleted by an unknown cause; #0407, test-unmet-host-provision.ps1 failing 15 of 18 on
+    Windows at main; and #0408, three misleading messages around the keeper run folder's removal.
+  - **None fits a later release better.** v1.5's orphans are a host's processes, not conformance
+    homes (#0403). v1.8's Windows work is Windows hosts, not the laptop's operator (#0407).
+- **#0407 is the most pressing:** a core operator conformance file fails on Windows at main, and
+  nothing caught it until #0397's Windows check (PR #249, runs 392 and 394).
+- **Their stories are not laid out here.** They come after T03 (#0398, #0399), as one or more
+  further turns of v1.4, laid out only when Terry says so.
+- **Done:** each card's text is folded into #0333's description, each card carries a comment saying
+  where, and each is archived, as D136 and D143 did.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

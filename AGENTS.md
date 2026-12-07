@@ -85,6 +85,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/plans/v1.4.json](docs/plans/v1.4.json), and #0333's plan block; its stories are #0389 to
   #0399, in Ready For Work. Each turn starts only when he says so, and the `v1.4` milestone waits on his approval
   putting #0333 In Progress.
+- **v1.4's T01 and T02 ran from 2026-12-06 into 2026-12-07** on Terry's word ("Start T01 and T02"):
+  all nine of their stories are merged and in Ready For Review, #0391 last as 584a99b at 6:52am
+  Eastern, run past T01's first cap on his word ("Run #0391 now") after its dev lead waited about
+  six hours on a permission prompt. **The nine cards they found, #0400 to #0408, are folded into
+  v1.4 on his word** ("Fold into whatever versions they fit best in"; D146), #0407 the most
+  pressing; their stories come after T03 and MUST NOT be laid out until Terry says so. T03
+  (#0398, #0399) starts only when he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
