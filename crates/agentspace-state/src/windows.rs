@@ -252,21 +252,28 @@ fn posix_rename(temp: &File, to: &Path) -> Result<(), u32> {
     }
 }
 
+/// The NUL-terminated name `MoveFileExW` is given for `path` (state.md, Replacing a file; D144 C8,
+/// #0380): `path` made absolute (`std::path::absolute`), as `posix_rename` makes its own name, and
+/// then in `long_form`, so a long path is given the verbatim prefix whether it was given absolute
+/// or relative. `None` when `path` cannot be made absolute or holds a NUL.
+fn fallback_name(path: &Path) -> Option<Vec<u16>> {
+    let full = std::path::absolute(path).ok()?;
+    let wide: Vec<u16> = full.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
+        return None;
+    }
+    let mut name = long_form(&wide);
+    name.push(0);
+    Some(name)
+}
+
 /// The fallback: `MoveFileExW`, which classic Windows rename semantics make fail while any process
-/// has the target open. Each name is given in `long_form`, by the rule `find_first_name` and
-/// `posix_rename` follow (D141 A6; D144 C8, #0380), so a long absolute path is moved from and to
-/// as well; any other form is given as it stands. A name that holds a NUL is refused.
+/// has the target open. Each name is `fallback_name`'s: made absolute first, as `posix_rename`
+/// makes its own, then given in `long_form` by the rule `find_first_name` and `posix_rename` follow
+/// (D141 A6; D144 C8, #0380), so a long path is moved from and to as well, relative or absolute. A
+/// name that cannot be made absolute or holds a NUL is refused with `ERROR_BAD_PATHNAME`.
 fn move_file_ex(from: &Path, to: &Path) -> Result<(), ReplaceFailure> {
-    let wide = |p: &Path| -> Option<Vec<u16>> {
-        let w: Vec<u16> = p.as_os_str().encode_wide().collect();
-        if w.contains(&0) {
-            return None;
-        }
-        let mut name = long_form(&w);
-        name.push(0);
-        Some(name)
-    };
-    let (Some(from_w), Some(to_w)) = (wide(from), wide(to)) else {
+    let (Some(from_w), Some(to_w)) = (fallback_name(from), fallback_name(to)) else {
         return Err(ReplaceFailure::Other(ERROR_BAD_PATHNAME));
     };
     // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call, and have no NUL inside.
@@ -755,6 +762,48 @@ mod tests {
             move_file_ex(&good, &bad),
             Err(ReplaceFailure::Other(ERROR_BAD_PATHNAME))
         );
+        assert_eq!(fallback_name(&bad), None);
+    }
+
+    /// `units` and then the NUL that ends a name.
+    fn terminated(units: &[u16]) -> Vec<u16> {
+        let mut name = units.to_vec();
+        name.push(0);
+        name
+    }
+
+    /// A relative name long enough on its own is made absolute first, and its absolute form, 260
+    /// UTF-16 units or more, gets the verbatim prefix, as the POSIX rename's own name does (D144 C8,
+    /// #0380). Given as it stands, the relative name would keep the classic limit, under which a
+    /// long name failed the fallback with Windows error 3, not 206, on Windows 11 build 26300
+    /// (E1.4-T01-S01, run 602). Nothing on disk is touched, and the current folder is only read.
+    #[test]
+    fn the_fallback_makes_a_long_relative_name_absolute_and_gives_it_the_prefix() {
+        let mut relative = PathBuf::new();
+        while relative.as_os_str().encode_wide().count() + r"\x.json".len() < LONG_PATH + 20 {
+            relative.push("a".repeat(40));
+        }
+        let relative = relative.join("x.json");
+        assert!(relative.is_relative());
+        assert!(relative.as_os_str().encode_wide().count() >= LONG_PATH);
+        let full = absolute_drive_path(&relative);
+        let units: Vec<u16> = full.as_os_str().encode_wide().collect();
+        assert!(units.len() >= LONG_PATH, "{}", units.len());
+        assert!(!units.starts_with(&VERBATIM));
+        let mut expected = VERBATIM.to_vec();
+        expected.extend_from_slice(&units);
+        assert_eq!(fallback_name(&relative), Some(terminated(&expected)));
+    }
+
+    /// A short relative name is made absolute, and its absolute form, under 260 UTF-16 units, is
+    /// given with no prefix.
+    #[test]
+    fn the_fallback_makes_a_short_relative_name_absolute_with_no_prefix() {
+        let relative = Path::new("x.json");
+        let full = absolute_drive_path(relative);
+        let units: Vec<u16> = full.as_os_str().encode_wide().collect();
+        assert!(units.len() < LONG_PATH, "{}", units.len());
+        assert_eq!(fallback_name(relative), Some(terminated(&units)));
     }
 
     /// The fallback codes, as numbers, the first rename can give.

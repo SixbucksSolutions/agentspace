@@ -387,10 +387,13 @@ these, and retries them within the bounds above:
   POSIX semantics. **A second access denied that again finds no entry is a real fault (Windows
   error 5), at once**, and the rename MUST NOT be tried a third time.
 - **From the `MoveFileEx` fallback:** access denied, a sharing violation or a lock violation, since
-  classic rename semantics report a held file as any of the three. Its two names MUST take the
-  same long form by the same rule as `FindFirstFileW`'s (D141 A6; D144 C8, #0380): an absolute
-  path of 260 UTF-16 units or more without the verbatim prefix gets it, and any other form is given
-  as it stands, so a long path is moved as well.
+  classic rename semantics report a held file as any of the three. Its two names MUST each be made
+  absolute first, as the POSIX rename's own name is, and then MUST take the same long form by the
+  same rule as `FindFirstFileW`'s (D141 A6; D144 C8, #0380): an absolute path of 260 UTF-16 units
+  or more without the verbatim prefix gets it, and any other form is given as it stands, so a long
+  path is moved as well, whether it was given relative or absolute. Given as it stands, a long name
+  failed the fallback with Windows error 3 on Windows 11 build 26300. A name that cannot be made
+  absolute, or that holds a NUL, MUST be refused as a real fault (Windows error 161).
 
 **Every other failure of the rename MUST fail at once, and carries its code in the error of every
 writer that has no text of its own; the lease state file's writer and the host registry's keep their
