@@ -6804,7 +6804,8 @@ the capitals are load-bearing.
     Windows error 206 (`ERROR_FILENAME_EXCED_RANGE`), read as Other, before the target was reached.
     One rule, `long_form`, MUST give both calls their name. The `MoveFileExW` fallback, used only on
     a file system that refuses POSIX semantics, keeps the classic limit; #0380 holds it. `long_form`
-    does not normalize `/` or `..`.
+    does not normalize `/` or `..`. **D144 C8 ended the fallback's classic limit** (E1.4-T01-S01):
+    its names are made absolute and then take `long_form`.
   - **On the laptop:** the change and its cases are Windows-only code with no Linux-testable part
     (D139 E1).
 - **A7, #0323: one anchors checker, `cargo xtask anchors`.**
