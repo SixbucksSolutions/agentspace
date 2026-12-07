@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use agentspace_box::{CacheRead, InstanceIdCache, cache_bytes, parse_cache};
 use agentspace_hosts::{
-    Host, HostKey, Hosts, HostsError, Target, host_for, host_for_keyed, hosts_lock_path, hosts_path,
+    Host, HostKey, Hosts, HostsError, host_for, host_for_keyed, hosts_lock_path, hosts_path,
 };
 use agentspace_operator_api::{CallerFailure, Failure};
 
@@ -102,22 +102,20 @@ pub(crate) fn host_flags(key: &HostKey) -> String {
     }
 }
 
-/// The record `target` names: a project's record is its own, swimcoach's included (D128). A project
-/// with no record fails with the "has no host" message.
-pub(crate) fn find(hosts: &Hosts, target: Target<'_>) -> Result<Host, Failure> {
-    match target {
-        Target::Host(project) => host_for(hosts, project)
-            .cloned()
-            .ok_or_else(|| no_host_keyed(&HostKey::linux_arm64(project))),
-    }
+/// The record of `project`'s `linux/arm64` host: a project's record is its own, swimcoach's
+/// included (D128). A project with no record fails with the "has no host" message.
+pub(crate) fn find(hosts: &Hosts, project: &str) -> Result<Host, Failure> {
+    host_for(hosts, project)
+        .cloned()
+        .ok_or_else(|| no_host_keyed(&HostKey::linux_arm64(project)))
 }
 
 /// The record of the host `key` (D91): the record whose project and platform are the key's, and
 /// none is the "has no host" message for that host. A record of the project on another platform
 /// never stands in.
 pub(crate) fn find_keyed(hosts: &Hosts, key: &HostKey) -> Result<Host, Failure> {
-    match crate::linux_arm64_target(key) {
-        Some(target) => find(hosts, target),
+    match crate::linux_arm64_project(key) {
+        Some(project) => find(hosts, project),
         None => host_for_keyed(hosts, key)
             .cloned()
             .ok_or_else(|| no_host_keyed(key)),
@@ -300,11 +298,11 @@ mod tests {
     fn a_host_is_found_and_an_unknown_project_is_refused() {
         let hosts = swimcoach_hosts();
         assert_eq!(
-            find(&hosts, Target::Host("swimcoach")).unwrap().stack,
+            find(&hosts, "swimcoach").unwrap().stack,
             "agentspace-host-swimcoach"
         );
         assert_eq!(
-            find(&hosts, Target::Host("nothing")).unwrap_err().message,
+            find(&hosts, "nothing").unwrap_err().message,
             "agentspace: Project 'nothing' has no host; provision -Host nothing makes one."
         );
     }

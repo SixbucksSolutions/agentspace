@@ -37,7 +37,6 @@
 #![cfg(windows)]
 #![allow(dead_code)]
 
-use agentspace_sync::Target;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
@@ -868,22 +867,14 @@ impl Rig {
     }
 
     /// `sync` as the operator runs it for swimcoach's host, but for `go` and the localswim folder,
-    /// which are the rig's: the crate's `sync_target_using` with `Target::Host("swimcoach")`, with
-    /// its own clock, CA check and push. There is no sync with no target (D128).
+    /// which are the rig's: the crate's `sync_target_using` with `"swimcoach"`, with
+    /// its own clock, CA check and push. There is no sync with no project (D128).
     pub fn do_sync(&self, say: &RecSay) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
         let find_go = || self.found_go();
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
-            agentspace_sync::sync_target_using(
-                &ctx,
-                &ca_env(),
-                agentspace_hosts::Target::Host("swimcoach"),
-                say,
-                &run,
-                &run,
-                seams,
-            )
+            agentspace_sync::sync_target_using(&ctx, &ca_env(), "swimcoach", say, &run, &run, seams)
         })
     }
 
@@ -896,7 +887,7 @@ impl Rig {
             agentspace_sync::deploy_target_sized_using(
                 &ctx,
                 &ca_env(),
-                agentspace_hosts::Target::Host("swimcoach"),
+                "swimcoach",
                 None,
                 say,
                 &run,
@@ -936,7 +927,7 @@ impl Rig {
         self.refuse_unless_no_go_can_be_found();
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
-        agentspace_sync::sync(&ctx, &ca_env(), Target::Host("swimcoach"), say, &run, &run)
+        agentspace_sync::sync(&ctx, &ca_env(), "swimcoach", say, &run, &run)
     }
 
     /// The pinned `deploy` itself, where no `go` can be found.
@@ -944,7 +935,7 @@ impl Rig {
         self.refuse_unless_no_go_can_be_found();
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
-        agentspace_sync::deploy(&ctx, &ca_env(), Target::Host("swimcoach"), say, &run, &run)
+        agentspace_sync::deploy(&ctx, &ca_env(), "swimcoach", say, &run, &run)
     }
 
     // ---- Reading what happened

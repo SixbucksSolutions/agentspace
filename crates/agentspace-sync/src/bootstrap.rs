@@ -38,7 +38,7 @@ use std::process::{Command, Stdio};
 
 use agentspace_box::start_and_wait_on;
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{HostKey, Target};
+use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, Remote, Say, ScriptDelivery};
 use agentspace_run::Program;
 
@@ -55,17 +55,25 @@ fn failure(message: String) -> Failure {
     }
 }
 
-/// [`crate::bootstrap`] over [`Seams`]: [`run_key`] of the target's `linux/arm64` key.
+/// [`crate::bootstrap`] over [`Seams`]: [`run_key`] of the project's `linux/arm64` key.
 pub(crate) fn run(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    run_key(ctx, ca_env, &crate::key_of(target), say, aws, remote, seams)
+    run_key(
+        ctx,
+        ca_env,
+        &HostKey::linux_arm64(project),
+        say,
+        aws,
+        remote,
+        seams,
+    )
 }
 
 /// `bootstrap` for the host `key` over [`Seams`] (operator.md, bootstrap; bootstrap on a Windows

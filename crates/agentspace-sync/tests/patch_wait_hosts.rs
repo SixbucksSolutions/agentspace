@@ -15,7 +15,6 @@ mod hostcalls;
 mod waitcalls;
 
 use agentspace_operator_api::SIGN_IN_MESSAGE;
-use agentspace_sync::Target;
 use common::expect::*;
 use common::hosts::*;
 use common::provlog::{LogLine, PATCH_FAILED_LINE};
@@ -39,7 +38,7 @@ fn a_failed_answer_names_the_hosts_alias_in_its_warning_and_sync_goes_on() {
         let say = rig.say();
         let clock = FakeClock::new();
         rig.succeeded(
-            rig.do_sync_clocked(&say, Target::Host(PROJECT), &clock),
+            rig.do_sync_clocked(&say, PROJECT, &clock),
             "A failed patch run MUST NOT fail sync -Host",
         );
         let log = rig.log();
@@ -82,10 +81,7 @@ fn another_host_gets_the_same_wait() {
     rig.run(|rig| {
         let say = rig.say();
         let clock = FakeClock::new();
-        rig.succeeded(
-            rig.do_sync_clocked(&say, Target::Host(PROJECT), &clock),
-            "sync -Host",
-        );
+        rig.succeeded(rig.do_sync_clocked(&say, PROJECT, &clock), "sync -Host");
         let want = with_wait(
             expected_timeline(&fingerprint(rig), true, false),
             Want::new()
@@ -589,10 +585,7 @@ fn deploy_for_a_host_makes_the_waits_calls_after_its_install() {
     rig.script_checks(ID2, &[Check::Answer("patched")]);
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let want = with_wait(
             expected_timeline(&fingerprint(rig), false, false),

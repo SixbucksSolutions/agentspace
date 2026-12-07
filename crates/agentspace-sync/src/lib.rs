@@ -5,18 +5,18 @@
 //! # Public API
 //!
 //! - [`sync`] and [`deploy`], the pinned entry points (D42; the `CaEnv` parameter was added to the
-//!   pin by the architect on 2026-11-19, and the [`Target`] parameter on 2026-11-20, before
-//!   v0.07-T03, D55), and [`bootstrap`] and [`provision`], stubs pinned the same day for
+//!   pin by the architect on 2026-11-19, and the project parameter on 2026-11-20, before
+//!   v0.07-T03, D55; D144 C2 made it a plain `&str`, the project whose `linux/arm64` host the
+//!   command acts on), and [`bootstrap`] and [`provision`], stubs pinned the same day for
 //!   E0.07-T03-S03 to build. Their signatures are the pin, and a change to them is the
 //!   architect's.
 //! - [`sync_keyed`], [`deploy_keyed`], [`bootstrap_keyed`] and [`provision_keyed`]: the same four
 //!   commands for a host named by its [`HostKey`] (D91, D101; the dev lead's pin P2 for
 //!   E0.12-T03-S03), on every supported platform, each step a platform supplies taken from the
 //!   platform seam through `agentspace_platforms::for_platform` (operator.md, The platform seam).
-//!   A `linux/arm64` key is today's command for `Target::Host(<project>)`, byte for byte,
+//!   A `linux/arm64` key is today's command for its project's host, byte for byte,
 //!   swimcoach's included (D128). Each has a hidden `<name>_using` twin over `Seams`.
-//!   The functions that take a [`Target`] or a project keep their signatures, and mean
-//!   `linux/arm64`.
+//!   The functions that take a project mean that project's `linux/arm64` host.
 //! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams`, and
 //!   `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
@@ -88,9 +88,6 @@ use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform
 
 use files::Places;
 use folder::CommandFolder;
-
-/// The host a command acts on (D49, D55), re-exported so the operator names it through this crate.
-pub use agentspace_hosts::Target;
 
 use agentspace_hosts::HostKey;
 
@@ -199,18 +196,18 @@ impl Seams<'_> {
 /// installs `box\system` and the CA's public key, copies `CLAUDE.md`, builds and installs the
 /// localswim CLI when the laptop can, and pushes the token, forced.
 ///
-/// `target` names the host (D49). A host is reached over its own alias,
-/// `agentspace-host.<project>`, which `sync` writes with the operator's key and a fresh
+/// `project` names the host (D49): the project's `linux/arm64` host. A host is reached over its own
+/// alias, `agentspace-host.<project>`, which `sync` writes with the operator's key and a fresh
 /// certificate, and its push uses that host's own stamp (operator.md, sync; D128).
 pub fn sync(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
 ) -> Result<(), Failure> {
-    with_real_seams(|seams| sync_target_using(ctx, ca_env, target, say, aws, remote, seams))
+    with_real_seams(|seams| sync_target_using(ctx, ca_env, project, say, aws, remote, seams))
 }
 
 /// `operator sync -All` (docs/operator.md, Every host at once): `sync` for every `ready` host in the
@@ -241,35 +238,35 @@ pub fn sync_all_using(
     syncing::sync_all(ctx, ca_env, say, aws, remote, seams)
 }
 
-/// [`sync`] for `target` over [`Seams`].
+/// [`sync`] for `project` over [`Seams`].
 #[doc(hidden)]
 pub fn sync_target_using(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    syncing::sync_target(ctx, ca_env, target, say, aws, remote, seams).map(|_| ())
+    syncing::sync_target(ctx, ca_env, project, say, aws, remote, seams).map(|_| ())
 }
 
 /// `operator deploy` (docs/operator.md, deploy): creates or updates the host's stack, refreshes the
 /// instance ID in the host's record, then runs `sync` with the same [`Say`], so `deploy -Quiet`
 /// quiets it too.
 ///
-/// `target` as for [`sync`] (the pin before v0.07-T03, D55). Without `-InstanceType`; see
+/// `project` as for [`sync`] (the pin before v0.07-T03, D55). Without `-InstanceType`; see
 /// [`deploy_with_instance_type`].
 pub fn deploy(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
 ) -> Result<(), Failure> {
-    deploy_with_instance_type(ctx, ca_env, target, None, say, aws, remote)
+    deploy_with_instance_type(ctx, ca_env, project, None, say, aws, remote)
 }
 
 /// `operator deploy [-Host <project>] [-InstanceType <type>]` (docs/operator.md, deploy):
@@ -282,29 +279,29 @@ pub fn deploy(
 pub fn deploy_with_instance_type(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     instance_type: Option<&str>,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
 ) -> Result<(), Failure> {
     with_real_seams(|seams| {
-        deploy_target_sized_using(ctx, ca_env, target, instance_type, say, aws, remote, seams)
+        deploy_target_sized_using(ctx, ca_env, project, instance_type, say, aws, remote, seams)
     })
 }
 
-/// [`deploy`] for `target` over [`Seams`].
+/// [`deploy`] for `project` over [`Seams`].
 #[doc(hidden)]
 pub fn deploy_target_using(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    deploy_target_sized_using(ctx, ca_env, target, None, say, aws, remote, seams)
+    deploy_target_sized_using(ctx, ca_env, project, None, say, aws, remote, seams)
 }
 
 /// [`deploy_with_instance_type`] over [`Seams`].
@@ -313,18 +310,18 @@ pub fn deploy_target_using(
 pub fn deploy_target_sized_using(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     instance_type: Option<&str>,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    // The target's `linux/arm64` key, swimcoach's included (D128).
+    // The project's `linux/arm64` key, swimcoach's included (D128).
     deploy_keyed_using(
         ctx,
         ca_env,
-        &key_of(target),
+        &HostKey::linux_arm64(project),
         instance_type,
         say,
         aws,
@@ -334,17 +331,17 @@ pub fn deploy_target_sized_using(
 }
 
 /// `operator bootstrap` (docs/operator.md, bootstrap): runs the embedded toolchain bootstrap on
-/// the target's host (D46), over the host's alias, as the login user. The script is
+/// the project's `linux/arm64` host (D46), over the host's alias, as the login user. The script is
 /// `box\bootstrap.sh`, embedded and sent on an ssh's stdin.
 pub fn bootstrap(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
 ) -> Result<(), Failure> {
-    with_real_seams(|seams| bootstrap_using(ctx, ca_env, target, say, aws, remote, seams))
+    with_real_seams(|seams| bootstrap_using(ctx, ca_env, project, say, aws, remote, seams))
 }
 
 /// [`bootstrap`] over [`Seams`].
@@ -355,13 +352,13 @@ pub fn bootstrap(
 pub fn bootstrap_using(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<(), Failure> {
-    bootstrap::run(ctx, ca_env, target, say, aws, remote, seams)
+    bootstrap::run(ctx, ca_env, project, say, aws, remote, seams)
 }
 
 /// `operator provision -Host <project>` (docs/operator.md, provision): the provisioning run
@@ -432,22 +429,15 @@ pub(crate) fn seam_for(platform: &str) -> Result<&'static dyn HostPlatform, Fail
     })
 }
 
-/// The [`Target`] of a `linux/arm64` key, `Target::Host(<project>)`, swimcoach's included (D128),
-/// or `None` for a key on any other platform.
-pub(crate) fn linux_arm64_target(key: &HostKey) -> Option<Target<'_>> {
-    key.is_linux_arm64().then_some(Target::Host(&key.project))
-}
-
-/// The `linux/arm64` key a [`Target`] names.
-pub(crate) fn key_of(target: Target<'_>) -> HostKey {
-    match target {
-        Target::Host(project) => HostKey::linux_arm64(project),
-    }
+/// The project of a `linux/arm64` key, swimcoach's included (D128), or `None` for a key on any
+/// other platform.
+pub(crate) fn linux_arm64_project(key: &HostKey) -> Option<&str> {
+    key.is_linux_arm64().then_some(key.project.as_str())
 }
 
 /// [`sync`] for the host `key` names (D91, D101): its record is the one whose project and
 /// platform are the key's, and every step its platform supplies is the seam's (operator.md, sync;
-/// The platform seam). A `linux/arm64` key is [`sync`] of its [`Target`], byte for byte. A
+/// The platform seam). A `linux/arm64` key is [`sync`] of its project, byte for byte. A
 /// platform agentspace has no seam for is refused before anything is read or run.
 pub fn sync_keyed(
     ctx: &Context,
@@ -756,25 +746,30 @@ mod keyed_tests {
     #[test]
     fn a_linux_arm64_key_names_todays_target() {
         assert_eq!(
-            linux_arm64_target(&HostKey::linux_arm64("swimcoach")),
-            Some(Target::Host("swimcoach"))
+            linux_arm64_project(&HostKey::linux_arm64("swimcoach")),
+            Some("swimcoach")
         );
         assert_eq!(
-            linux_arm64_target(&HostKey::linux_arm64("demo")),
-            Some(Target::Host("demo"))
+            linux_arm64_project(&HostKey::linux_arm64("demo")),
+            Some("demo")
         );
         for platform in ["linux/amd64", "windows/amd64"] {
             assert_eq!(
-                linux_arm64_target(&HostKey::new("swimcoach", platform)),
+                linux_arm64_project(&HostKey::new("swimcoach", platform)),
                 None
             );
-            assert_eq!(linux_arm64_target(&HostKey::new("demo", platform)), None);
+            assert_eq!(linux_arm64_project(&HostKey::new("demo", platform)), None);
         }
-        assert_eq!(
-            key_of(Target::Host("swimcoach")),
-            HostKey::linux_arm64("swimcoach")
-        );
-        assert_eq!(key_of(Target::Host("demo")), HostKey::linux_arm64("demo"));
+        // The project a key names and the `linux/arm64` key of that project are each other's
+        // inverse, which replaces `key_of`'s two assertions (D144 C2).
+        for project in ["swimcoach", "demo"] {
+            let key = HostKey::linux_arm64(project);
+            assert_eq!(linux_arm64_project(&key), Some(project));
+            assert_eq!(
+                HostKey::linux_arm64(linux_arm64_project(&key).unwrap()),
+                key
+            );
+        }
     }
 
     /// Each `_keyed` twin of a `linux/arm64` key does what today's function does for its target,
@@ -786,8 +781,8 @@ mod keyed_tests {
         let dir = scratch.path().join("home-run");
         let ca = CaEnv::default();
         let keys = [
-            (HostKey::linux_arm64("swimcoach"), Target::Host("swimcoach")),
-            (HostKey::linux_arm64("demo"), Target::Host("demo")),
+            (HostKey::linux_arm64("swimcoach"), "swimcoach"),
+            (HostKey::linux_arm64("demo"), "demo"),
         ];
         for (key, target) in &keys {
             let target = *target;
@@ -836,10 +831,10 @@ mod keyed_tests {
 
         // Two projects differ, so each comparison above names its own target.
         let swimcoach = outcome(&dir, |c, s, a, r, seams| {
-            sync_target_using(c, &ca, Target::Host("swimcoach"), s, a, r, seams)
+            sync_target_using(c, &ca, "swimcoach", s, a, r, seams)
         });
         let other = outcome(&dir, |c, s, a, r, seams| {
-            sync_target_using(c, &ca, Target::Host("demo"), s, a, r, seams)
+            sync_target_using(c, &ca, "demo", s, a, r, seams)
         });
         assert_ne!(swimcoach, other);
     }

@@ -16,7 +16,7 @@ use agentspace_operator_api::{
 };
 use serde_json::Value;
 
-use crate::{Reach, Report, Target};
+use crate::{Reach, Report};
 
 /// A throwaway folder under the temp folder, removed when it drops.
 pub(crate) struct TempHome(PathBuf);
@@ -354,10 +354,8 @@ fn key_text(key: &HostKey) -> String {
     format!("key:{}", key.host_name())
 }
 
-fn target_text(target: Target<'_>) -> String {
-    match target {
-        Target::Host(project) => format!("host:{project}"),
-    }
+fn target_text(project: &str) -> String {
+    format!("host:{project}")
 }
 
 impl Reach for FakeReach {
@@ -402,8 +400,8 @@ impl Reach for FakeReach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        match crate::commands::linux_arm64_target(key) {
-            Some(target) => self.sync(ctx, env, target, say, aws, remote),
+        match crate::commands::linux_arm64_project(key) {
+            Some(project) => self.sync(ctx, env, project, say, aws, remote),
             None => self.record(&format!("sync {}", key_text(key))),
         }
     }
@@ -417,8 +415,8 @@ impl Reach for FakeReach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        match crate::commands::linux_arm64_target(key) {
-            Some(target) => self.deploy(ctx, env, target, instance_type, say, aws, remote),
+        match crate::commands::linux_arm64_project(key) {
+            Some(project) => self.deploy(ctx, env, project, instance_type, say, aws, remote),
             None => self.record(&format!(
                 "deploy {} {}",
                 key_text(key),
@@ -435,8 +433,8 @@ impl Reach for FakeReach {
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        match crate::commands::linux_arm64_target(key) {
-            Some(target) => self.bootstrap(ctx, env, target, say, aws, remote),
+        match crate::commands::linux_arm64_project(key) {
+            Some(project) => self.bootstrap(ctx, env, project, say, aws, remote),
             None => self.record(&format!("bootstrap {}", key_text(key))),
         }
     }
@@ -459,12 +457,12 @@ impl Reach for FakeReach {
         &self,
         _ctx: &Context,
         _env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         _say: &dyn Say,
         _aws: &dyn Aws,
         _remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        self.record(&format!("sync {}", target_text(target)))
+        self.record(&format!("sync {}", target_text(project)))
     }
     fn sync_all(
         &self,
@@ -480,7 +478,7 @@ impl Reach for FakeReach {
         &self,
         _ctx: &Context,
         _env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         instance_type: Option<&str>,
         _say: &dyn Say,
         _aws: &dyn Aws,
@@ -488,7 +486,7 @@ impl Reach for FakeReach {
     ) -> Result<(), Failure> {
         self.record(&format!(
             "deploy {} {}",
-            target_text(target),
+            target_text(project),
             instance_type.unwrap_or("-")
         ))
     }
@@ -496,12 +494,12 @@ impl Reach for FakeReach {
         &self,
         _ctx: &Context,
         _env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         _say: &dyn Say,
         _aws: &dyn Aws,
         _remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        self.record(&format!("bootstrap {}", target_text(target)))
+        self.record(&format!("bootstrap {}", target_text(project)))
     }
     fn provision(
         &self,

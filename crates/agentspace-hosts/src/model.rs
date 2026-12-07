@@ -115,13 +115,6 @@ pub struct Hosts {
     pub hosts: Vec<Host>,
 }
 
-/// Where a lease's connection goes (docs/state.md, Which host a connection reaches).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target<'a> {
-    /// The `ready` host of this project.
-    Host(&'a str),
-}
-
 /// The stack a writer gives `project`'s `linux/arm64` host when it adds its record (D44, D128):
 /// `agentspace-host-<project>` for every project, swimcoach's included. It is
 /// [`HostKey::stack_name`] of [`HostKey::linux_arm64`]; an existing record's stack is its own.
@@ -148,21 +141,18 @@ pub fn host_for_keyed<'a>(hosts: &'a Hosts, key: &HostKey) -> Option<&'a Host> {
     hosts.hosts.iter().find(|h| h.is_for(key))
 }
 
-/// Where a connection for `project`'s `linux/arm64` lease goes: [`target_for_keyed`] of
+/// The host a connection for `project`'s `linux/arm64` lease goes to: [`target_for_keyed`] of
 /// [`HostKey::linux_arm64`].
-pub fn target_for<'a>(hosts: &'a Hosts, project: &str) -> Option<Target<'a>> {
+pub fn target_for<'a>(hosts: &'a Hosts, project: &str) -> Option<&'a Host> {
     target_for_keyed(hosts, &HostKey::linux_arm64(project))
 }
 
-/// Where a connection for a `ready` lease of the host `key` goes (docs/state.md, "Which host a
-/// connection reaches"; D91, D128): `Some(Target::Host(project))` when the key's record is `ready`,
-/// and `None` otherwise, on every platform: a project with no record, or with a record that is not
+/// The host a connection for a `ready` lease of the host `key` goes to (docs/state.md, "Which host
+/// a connection reaches"; D91, D128, D144 C2): `Some` of the key's record when it is `ready`, and
+/// `None` otherwise, on every platform: a project with no record, or with a record that is not
 /// `ready`, reaches no host, and its lease is refused with no tunnel.
-pub fn target_for_keyed<'a>(hosts: &'a Hosts, key: &HostKey) -> Option<Target<'a>> {
-    match host_for_keyed(hosts, key) {
-        Some(host) if host.state == HostState::Ready => Some(Target::Host(&host.project)),
-        _ => None,
-    }
+pub fn target_for_keyed<'a>(hosts: &'a Hosts, key: &HostKey) -> Option<&'a Host> {
+    host_for_keyed(hosts, key).filter(|host| host.state == HostState::Ready)
 }
 
 /// Whether `s` is in the lease contract's normalized project form,
@@ -654,13 +644,13 @@ mod tests {
             HostState::Failed,
         ));
         assert_eq!(
-            target_for(&hosts, "agentspace"),
-            Some(Target::Host("agentspace"))
+            target_for(&hosts, "agentspace").map(|h| h.project.as_str()),
+            Some("agentspace")
         );
         // swimcoach's record is a host like any other (D128).
         assert_eq!(
-            target_for(&hosts, "swimcoach"),
-            Some(Target::Host("swimcoach"))
+            target_for(&hosts, "swimcoach").map(|h| h.project.as_str()),
+            Some("swimcoach")
         );
         assert_eq!(target_for(&hosts, "creating-one"), None);
         assert_eq!(target_for(&hosts, "failed-one"), None);
@@ -776,8 +766,8 @@ mod tests {
         let mut ready = hosts.clone();
         ready.hosts[1].state = HostState::Ready;
         assert_eq!(
-            target_for_keyed(&ready, &win),
-            Some(Target::Host("agentspace"))
+            target_for_keyed(&ready, &win).map(|h| h.project.as_str()),
+            Some("agentspace")
         );
         assert_eq!(target_for(&ready, "agentspace"), None);
         let amd = HostKey::new("agentspace", "linux/amd64");

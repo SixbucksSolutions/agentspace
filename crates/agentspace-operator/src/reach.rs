@@ -10,7 +10,6 @@ use std::sync::Arc;
 use agentspace_ca::CaEnv;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Aws, Context, Failure, Remote, Say};
-use agentspace_sync::Target;
 
 use crate::Reach;
 use crate::access::Access;
@@ -214,19 +213,19 @@ impl Reach for SystemReach {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        agentspace_sync::sync(ctx, env, target, say, aws, remote)
+        agentspace_sync::sync(ctx, env, project, say, aws, remote)
     }
 
     fn deploy(
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         instance_type: Option<&str>,
         say: &dyn Say,
         aws: &dyn Aws,
@@ -237,7 +236,7 @@ impl Reach for SystemReach {
         agentspace_sync::deploy_with_instance_type(
             ctx,
             env,
-            target,
+            project,
             instance_type,
             say,
             aws,
@@ -260,12 +259,12 @@ impl Reach for SystemReach {
         &self,
         ctx: &Context,
         env: &CaEnv,
-        target: Target<'_>,
+        project: &str,
         say: &dyn Say,
         aws: &dyn Aws,
         remote: &dyn Remote,
     ) -> Result<(), Failure> {
-        agentspace_sync::bootstrap(ctx, env, target, say, aws, remote)
+        agentspace_sync::bootstrap(ctx, env, project, say, aws, remote)
     }
 
     fn provision(

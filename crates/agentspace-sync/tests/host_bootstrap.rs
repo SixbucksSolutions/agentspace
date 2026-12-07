@@ -13,7 +13,6 @@ mod hostcalls;
 
 use std::fs;
 
-use agentspace_sync::Target;
 use common::expect::*;
 use common::hosts::*;
 use common::*;
@@ -68,7 +67,7 @@ fn bootstrap_sends_the_script_on_the_ssh_stdin_over_a_hosts_alias() {
         let alias = alias_of(PROJECT);
         let say = rig.say();
         rig.succeeded(
-            rig.do_bootstrap(&say, Target::Host(PROJECT)),
+            rig.do_bootstrap(&say, PROJECT),
             "bootstrap -Host",
         );
         let log = rig.log();
@@ -131,10 +130,7 @@ fn failed_case(code: i32) {
     rig.rule("ssh", 1, "", code, "", "");
     rig.run(|rig| {
         let say = rig.say();
-        let f = rig.failure(
-            rig.do_bootstrap(&say, Target::Host(PROJECT)),
-            "bootstrap -Host",
-        );
+        let f = rig.failure(rig.do_bootstrap(&say, PROJECT), "bootstrap -Host");
         rig.same(
             "The failure message",
             &f.message,
@@ -165,10 +161,7 @@ fn a_ca_that_fails_its_check_stops_a_hosts_bootstrap_before_its_ssh() {
     rig.remove_home(".agentspace/ca");
     rig.run(|rig| {
         let say = rig.say();
-        let f = rig.failure(
-            rig.do_bootstrap(&say, Target::Host(PROJECT)),
-            "bootstrap -Host",
-        );
+        let f = rig.failure(rig.do_bootstrap(&say, PROJECT), "bootstrap -Host");
         let want = match agentspace_ca::check_for_sync(&rig.ctx(), &ca_env()) {
             Err(w) => w,
             Ok(_) => panic!("The CA check passed, so this case is not a CA failure"),

@@ -29,15 +29,7 @@ fn sync_using(
     seams: &Seams,
 ) -> Result<(), Failure> {
     hold_swimcoach(&ctx.home);
-    crate::sync_target_using(
-        ctx,
-        ca_env,
-        agentspace_hosts::Target::Host("swimcoach"),
-        say,
-        aws,
-        remote,
-        seams,
-    )
+    crate::sync_target_using(ctx, ca_env, "swimcoach", say, aws, remote, seams)
 }
 
 /// `deploy` of swimcoach's host over [`Seams`], as [`sync_using`] is.
@@ -50,16 +42,7 @@ fn deploy_using(
     seams: &Seams,
 ) -> Result<(), Failure> {
     hold_swimcoach(&ctx.home);
-    crate::deploy_target_sized_using(
-        ctx,
-        ca_env,
-        agentspace_hosts::Target::Host("swimcoach"),
-        None,
-        say,
-        aws,
-        remote,
-        seams,
-    )
+    crate::deploy_target_sized_using(ctx, ca_env, "swimcoach", None, say, aws, remote, seams)
 }
 
 /// Writes swimcoach's registry into `home` when it has no `hosts.json` (D128).
@@ -1336,7 +1319,7 @@ fn no_test_calls_the_pinned_pair_but_the_rigs_guarded_two() {
         assert_eq!(file, "tests/common/mod.rs", "{call}");
         assert!(
             call.ends_with(&format!(
-                "agentspace_sync::{pinned}(&ctx, &ca_env(), Target::Host(\"swimcoach\"), say, &run, &run)"
+                "agentspace_sync::{pinned}(&ctx, &ca_env(), \"swimcoach\", say, &run, &run)"
             )),
             "{call}"
         );
@@ -1511,12 +1494,12 @@ fn the_library_reads_no_environment_variable_but_path_and_the_ssh_folder() {
     );
 }
 
-use agentspace_hosts::{HostState, Target};
+use agentspace_hosts::HostState;
 
 impl World {
     fn sync_target(
         &self,
-        target: Target<'_>,
+        project: &str,
         say: &FakeSay,
         aws: &FakeAws,
         remote: &FakeRemote,
@@ -1525,7 +1508,7 @@ impl World {
             crate::sync_target_using(
                 &self.ctx,
                 &CaEnv::default(),
-                target,
+                project,
                 say,
                 aws,
                 remote,
@@ -1550,7 +1533,7 @@ fn a_project_with_no_record_fails_before_any_program_starts() {
         FakeRemote::default(),
     );
     let failure = w
-        .sync_target(Target::Host("agentspace"), &say, &aws, &remote)
+        .sync_target("agentspace", &say, &aws, &remote)
         .unwrap_err();
     assert_eq!(
         failure.message,
@@ -2797,14 +2780,14 @@ mod host_deploy_and_provision {
             w: &World,
             aws: &dyn Aws,
             remote: &dyn Remote,
-            target: crate::Target<'_>,
+            project: &str,
             instance_type: Option<&str>,
         ) -> Result<(), Failure> {
             w.run(|seams| {
                 crate::deploy_target_sized_using(
                     &w.ctx,
                     &CaEnv::default(),
-                    target,
+                    project,
                     instance_type,
                     &FakeSay::default(),
                     aws,
@@ -2944,7 +2927,7 @@ mod host_deploy_and_provision {
                 &w,
                 &aws,
                 &FakeRemote::default(),
-                crate::Target::Host("swimcoach"),
+                "swimcoach",
                 Some("m9g.2xlarge"),
             )
             .unwrap();
@@ -2955,14 +2938,7 @@ mod host_deploy_and_provision {
             let w = World::new("sized-seed-plain").with_deploy_files();
             let before = registry_text(&w);
             let aws = Probe::new(&w, "swimcoach", vec![]);
-            person(
-                &w,
-                &aws,
-                &FakeRemote::default(),
-                crate::Target::Host("swimcoach"),
-                None,
-            )
-            .unwrap();
+            person(&w, &aws, &FakeRemote::default(), "swimcoach", None).unwrap();
             assert_eq!(aws.at("cloudformation deploy").hosts, before);
             // After a successful deploy the record holds what the stack reports, with the ID.
             let r = record(&w, "swimcoach");
@@ -3049,7 +3025,7 @@ mod host_deploy_and_provision {
             *aws.inner.stack.borrow_mut() =
                 json!({"Stacks": [{"Outputs": [{"OutputKey": "InstanceId", "OutputValue": ID}]}]});
             let remote = FakeRemote::default();
-            let f = person(&w, &aws, &remote, crate::Target::Host("swimcoach"), None).unwrap_err();
+            let f = person(&w, &aws, &remote, "swimcoach", None).unwrap_err();
             assert_eq!(
                 f.message,
                 "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceType parameter."
@@ -3127,10 +3103,10 @@ mod host_deploy_and_provision {
 
         #[test]
         fn a_held_lock_refuses_every_deploy_before_anything_is_done() {
-            let cases: [(crate::Target<'_>, &str); 3] = [
-                (crate::Target::Host("swimcoach"), "swimcoach"),
-                (crate::Target::Host("swimcoach"), "swimcoach"),
-                (crate::Target::Host(PROJECT), PROJECT),
+            let cases: [(&str, &str); 3] = [
+                ("swimcoach", "swimcoach"),
+                ("swimcoach", "swimcoach"),
+                (PROJECT, PROJECT),
             ];
             for (target, project) in cases {
                 for instance_type in [None, Some("m9g.2xlarge")] {
@@ -3171,28 +3147,14 @@ mod host_deploy_and_provision {
                 .unwrap()
                 .unwrap();
             let aws = ScriptedAws::new(vec![]);
-            let f = person(
-                &w,
-                &aws,
-                &FakeRemote::default(),
-                crate::Target::Host("swimcoach"),
-                None,
-            )
-            .unwrap_err();
+            let f = person(&w, &aws, &FakeRemote::default(), "swimcoach", None).unwrap_err();
             assert!(
                 f.message
                     .contains("is already running; the deploy did not run.")
             );
             drop(held);
             // A project with no record is reported first, and makes no lock.
-            let f = person(
-                &w,
-                &aws,
-                &FakeRemote::default(),
-                crate::Target::Host("nothing"),
-                None,
-            )
-            .unwrap_err();
+            let f = person(&w, &aws, &FakeRemote::default(), "nothing", None).unwrap_err();
             assert_eq!(
                 f.message,
                 "agentspace: Project 'nothing' has no host; provision -Host nothing makes one."
@@ -3200,14 +3162,7 @@ mod host_deploy_and_provision {
             assert!(!agentspace_hosts::host_run_lock_path(&home(&w), "nothing").exists());
             // A registry that is not valid is reported before the lock too.
             std::fs::write(agentspace_hosts::hosts_path(&home(&w)), "not json").unwrap();
-            let f = person(
-                &w,
-                &aws,
-                &FakeRemote::default(),
-                crate::Target::Host("swimcoach"),
-                None,
-            )
-            .unwrap_err();
+            let f = person(&w, &aws, &FakeRemote::default(), "swimcoach", None).unwrap_err();
             assert!(f.message.starts_with("agentspace: The host registry "));
             assert!(aws.calls().is_empty());
         }
@@ -3218,14 +3173,7 @@ mod host_deploy_and_provision {
             let path = agentspace_hosts::host_run_lock_path(&home(&w), "swimcoach");
             std::fs::create_dir_all(&path).unwrap();
             let aws = ScriptedAws::new(vec![]);
-            let f = person(
-                &w,
-                &aws,
-                &FakeRemote::default(),
-                crate::Target::Host("swimcoach"),
-                None,
-            )
-            .unwrap_err();
+            let f = person(&w, &aws, &FakeRemote::default(), "swimcoach", None).unwrap_err();
             assert!(
                 f.message
                     .starts_with(&format!("agentspace: Cannot take {}: ", path.display()))
@@ -3249,14 +3197,7 @@ mod host_deploy_and_provision {
                 calls: Cell::new(0),
                 held: Cell::new(0),
             };
-            person(
-                &w,
-                &aws,
-                &remote,
-                crate::Target::Host("swimcoach"),
-                Some("m9g.2xlarge"),
-            )
-            .unwrap();
+            person(&w, &aws, &remote, "swimcoach", Some("m9g.2xlarge")).unwrap();
             assert!(remote.calls.get() > 0);
             assert_eq!(
                 remote.held.get(),

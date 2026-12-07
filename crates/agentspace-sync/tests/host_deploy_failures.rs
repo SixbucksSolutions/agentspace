@@ -12,7 +12,6 @@ mod common;
 mod hostcalls;
 
 use agentspace_operator_api::{Failure, SIGN_IN_MESSAGE};
-use agentspace_sync::Target;
 use common::hosts::*;
 use common::*;
 use hostcalls::setup::*;
@@ -23,10 +22,7 @@ fn case(beside: bool, setup: impl FnOnce(&Rig), check: impl FnOnce(&Rig, &Failur
     setup(&rig);
     rig.run(|rig| {
         let say = rig.say();
-        let f = rig.failure(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        let f = rig.failure(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         check(rig, &f, &log);
     });
@@ -212,10 +208,7 @@ fn a_missing_stack_is_found_in_any_case_and_created() {
     rig.stack_status("CREATE_COMPLETE");
     rig.run(|rig| {
         let say = rig.say();
-        rig.succeeded(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        rig.succeeded(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         let log = rig.log();
         let aws = log.calls("aws");
         // The existence check, then linux/arm64's image read (D111), then the deploy.
@@ -552,10 +545,7 @@ fn a_failed_sync_fails_deploy_with_the_syncs_message() {
     rig.rule("ssh", 1, "", 1, "", "");
     rig.run(|rig| {
         let say = rig.say();
-        let f = rig.failure(
-            rig.do_deploy_target(&say, Target::Host(PROJECT)),
-            "deploy -Host",
-        );
+        let f = rig.failure(rig.do_deploy_target(&say, PROJECT), "deploy -Host");
         rig.same(
             "The failure message",
             &f.message,

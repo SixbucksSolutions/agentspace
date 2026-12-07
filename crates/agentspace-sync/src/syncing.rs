@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 
 use agentspace_box::{Clock, start_and_wait_on};
 use agentspace_ca::CaEnv;
-use agentspace_hosts::{Host, HostKey, HostState, Hosts, Target};
+use agentspace_hosts::{Host, HostKey, HostState, Hosts};
 use agentspace_operator_api::{
     Aws, CallerFailure, Context, Failure, HostPlatform, LocalswimTarget, Remote, SIGN_IN_MESSAGE,
     Say, SyncPlan,
@@ -82,10 +82,10 @@ impl Plan {
     }
 }
 
-/// The host `target` names, read once as the command starts.
-pub(crate) fn plan(places: &Places, target: Target<'_>) -> Result<Plan, Failure> {
+/// The `linux/arm64` host of `project`, read once as the command starts.
+pub(crate) fn plan(places: &Places, project: &str) -> Result<Plan, Failure> {
     let hosts = registry::read(places.home())?;
-    let host = registry::find(&hosts, target)?;
+    let host = registry::find(&hosts, project)?;
     Ok(Plan::for_record(places, &host))
 }
 
@@ -143,19 +143,19 @@ pub(crate) struct InstallWatch<'a> {
     pub(crate) unread: &'a dyn Fn(),
 }
 
-/// `sync` for `target` over [`Seams`], and how its patch wait ended, which `provision`'s step 6
+/// `sync` for `project` over [`Seams`], and how its patch wait ended, which `provision`'s step 6
 /// logs.
 pub(crate) fn sync_target(
     ctx: &Context,
     ca_env: &CaEnv,
-    target: Target<'_>,
+    project: &str,
     say: &dyn Say,
     aws: &dyn Aws,
     remote: &dyn Remote,
     seams: &Seams,
 ) -> Result<PatchOutcome, Failure> {
     let places = Places::new(ctx);
-    let plan = plan(&places, target)?;
+    let plan = plan(&places, project)?;
     run(
         ctx,
         ca_env,

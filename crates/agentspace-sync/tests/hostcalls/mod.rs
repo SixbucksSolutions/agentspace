@@ -14,38 +14,37 @@
 #![allow(dead_code)]
 
 use agentspace_operator_api::Failure;
-use agentspace_sync::Target;
 
 use crate::common::{RecSay, Rig, ca_env};
 
 pub mod setup;
 
 impl Rig {
-    /// The crate's `sync_target_using` for `target`.
-    pub fn do_sync_target(&self, say: &RecSay, target: Target<'_>) -> Result<(), Failure> {
+    /// The crate's `sync_target_using` for `project`.
+    pub fn do_sync_target(&self, say: &RecSay, project: &str) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
         let find_go = || self.found_go();
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
-            agentspace_sync::sync_target_using(&ctx, &ca_env(), target, say, &run, &run, seams)
+            agentspace_sync::sync_target_using(&ctx, &ca_env(), project, say, &run, &run, seams)
         })
     }
 
-    /// The crate's `deploy_target_using` for `target`.
-    pub fn do_deploy_target(&self, say: &RecSay, target: Target<'_>) -> Result<(), Failure> {
+    /// The crate's `deploy_target_using` for `project`.
+    pub fn do_deploy_target(&self, say: &RecSay, project: &str) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
         let find_go = || self.found_go();
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
-            agentspace_sync::deploy_target_using(&ctx, &ca_env(), target, say, &run, &run, seams)
+            agentspace_sync::deploy_target_using(&ctx, &ca_env(), project, say, &run, &run, seams)
         })
     }
 
-    /// The crate's `deploy_target_sized_using` for `target`, with `-InstanceType`'s value.
+    /// The crate's `deploy_target_sized_using` for `project`, with `-InstanceType`'s value.
     pub fn do_deploy_sized(
         &self,
         say: &RecSay,
-        target: Target<'_>,
+        project: &str,
         instance_type: Option<&str>,
     ) -> Result<(), Failure> {
         let ctx = self.ctx();
@@ -55,7 +54,7 @@ impl Rig {
             agentspace_sync::deploy_target_sized_using(
                 &ctx,
                 &ca_env(),
-                target,
+                project,
                 instance_type,
                 say,
                 &run,
@@ -75,13 +74,13 @@ impl Rig {
         })
     }
 
-    /// The crate's `bootstrap_using` for `target`.
-    pub fn do_bootstrap(&self, say: &RecSay, target: Target<'_>) -> Result<(), Failure> {
+    /// The crate's `bootstrap_using` for `project`.
+    pub fn do_bootstrap(&self, say: &RecSay, project: &str) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
         let find_go = || self.found_go();
         agentspace_sync::Seams::real_except_go(&find_go, self.localswim(), |seams| {
-            agentspace_sync::bootstrap_using(&ctx, &ca_env(), target, say, &run, &run, seams)
+            agentspace_sync::bootstrap_using(&ctx, &ca_env(), project, say, &run, &run, seams)
         })
     }
 

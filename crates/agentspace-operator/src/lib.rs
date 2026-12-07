@@ -30,7 +30,7 @@
 //! - From v0.12 a host is its project's on one platform (D91): [`Request::platform`] is
 //!   `-Platform`, one of [`PLATFORMS`], `linux/arm64` without it, and [`Request::host_key`] the
 //!   [`HostKey`] the line names. Every step that names a host's folder, alias, stack or record
-//!   carries that key, never a bare [`Target`]; [`Reach::seam`] gives a platform's
+//!   carries that key, never a bare project; [`Reach::seam`] gives a platform's
 //!   [`HostPlatform`] rows, through `agentspace_platforms::for_platform` alone (D101).
 //!
 //! The library reads no environment variable but through the lookup [`run`] is given, once, and
@@ -65,7 +65,6 @@ pub use agentspace_hosts::HostKey;
 pub use agentspace_operator_api::{
     Aws, CallerFailure, CallerLine, Context, Failure, HostPlatform, Mode, Remote, Say,
 };
-pub use agentspace_sync::Target;
 pub use cache::HostCache;
 pub use cli::{
     Command, DEFAULT_GIB, HelpLevel, PLATFORMS, Parsed, Request, help, needs_host, parse,

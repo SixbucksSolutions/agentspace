@@ -25,7 +25,7 @@ use std::time::{Duration, SystemTime};
 
 use agentspace_box::Clock;
 use agentspace_operator_api::Failure;
-use agentspace_sync::{Seams, Target};
+use agentspace_sync::Seams;
 
 use crate::common::{Item, Log, Rec, RecSay, Rig, ca_env, json_invocation, json_online, json_sent};
 
@@ -103,17 +103,17 @@ impl Rig {
         Seams::real_except_go_and_clock(&find_go, self.localswim(), clock, run)
     }
 
-    /// `sync` for `target` with the fake clock.
+    /// `sync` for `project` with the fake clock.
     pub fn do_sync_clocked(
         &self,
         say: &RecSay,
-        target: Target<'_>,
+        project: &str,
         clock: &FakeClock,
     ) -> Result<(), Failure> {
         let ctx = self.ctx();
         let run = agentspace_run::Runner::new(ctx.clone());
         self.with_clock(clock, |seams| {
-            agentspace_sync::sync_target_using(&ctx, &ca_env(), target, say, &run, &run, seams)
+            agentspace_sync::sync_target_using(&ctx, &ca_env(), project, say, &run, &run, seams)
         })
     }
 
