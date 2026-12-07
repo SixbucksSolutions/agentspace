@@ -145,21 +145,59 @@ pub(crate) fn ctx_in(dir: &Path) -> Context {
 }
 
 /// A stand-in program in `dir` named `name` (`name.cmd` on Windows) whose body is `body`, as is.
+/// On Unix a child process makes the file, so that no write descriptor to it is held in the test
+/// process (`stand_in_made_by_a_child`).
 pub(crate) fn raw_stand_in(dir: &Path, name: &str, body: &str) -> PathBuf {
     if cfg!(windows) {
         let path = dir.join(format!("{name}.cmd"));
         std::fs::write(&path, body).unwrap();
         path
     } else {
-        let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            stand_in_made_by_a_child(dir, name, body)
         }
-        path
+        #[cfg(not(unix))]
+        {
+            let path = dir.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            path
+        }
     }
+}
+
+/// The Unix stand-in `name` in `dir`, whose file a child process makes, not the test process.
+///
+/// The race (#0378): a write holds the file open for writing, and a test on another thread that
+/// forks in that window gives its child a duplicate of that write descriptor, which the child
+/// keeps until its own exec. While any process holds a file open for writing, Linux refuses to
+/// exec it with ETXTBSY. A rename or a hard link keeps the inode, so the duplicate still refuses
+/// the exec, and a copy made in the test process opens a new write descriptor with the same
+/// window. Here the body goes to a sibling source file, which nothing ever runs, and `cp` makes
+/// the stand-in from it. The write descriptor of the stand-in's inode is held by the `cp` child
+/// alone, which no fork in the test process can inherit, and `cp` has exited, and so closed it,
+/// before this function returns. The mode is set last, by path, which opens no descriptor.
+#[cfg(unix)]
+fn stand_in_made_by_a_child(dir: &Path, name: &str, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let source = dir.join(format!(".{name}.stand-in-source"));
+    std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
+    let path = dir.join(name);
+    let status = std::process::Command::new("cp")
+        .arg("--")
+        .arg(&source)
+        .arg(&path)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap_or_else(|e| panic!("The stand-in {name} could not be made: cp did not start: {e}"));
+    assert!(
+        status.success(),
+        "The stand-in {name} could not be made: cp failed with {status}"
+    );
+    std::fs::remove_file(&source).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
 }
 
 /// A stand-in program that exits with `code`.
