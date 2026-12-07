@@ -30,7 +30,7 @@
 #      line last; every ssh and scp naming agentspace-host.<project>; one operator\<hex>\ folder for
 #      the deploy and the sync, named to the stand-ins and removed at the end; provision.lock held at
 #      every call and released at the end; -Quiet.
-#   2. The box's own `provision -Host swimcoach` cases ended with D128 (E1.0-T05-S01): swimcoach's host
+#   2. The special `provision -Host swimcoach` cases ended with D128 (E1.0-T05-S01): swimcoach's host
 #      is a host like any other, and sections 3 and 4 cover a run for any host with a record.
 #   3. A run for a project with a record, whatever the project list holds: a `failed` record goes to
 #      `creating` and on to `ready`; a project list that is not valid does not stop it.
@@ -165,7 +165,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     if ($null -eq $lsAt -or -not (Test-HpTimeBetween $ls $t0 $t1)) { $p.Add('last_success_at is not in the UTC form, or not a time within the run') }
     elseif ($null -eq $laAt -or $lsAt -lt $laAt) { $p.Add('last_success_at is before last_attempt_at') }
   }
-  if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpHostsFile $h)) $wantBytes)) { $p.Add("hosts.json is not the box's record unchanged and the host's: ready, instance_id the stack's, last_attempt_at the run's start, last_success_at last ($(Format-Rec $final)); written compact, UTF-8, one LF") }
+  if (-not (Test-HpSameBytes (Get-HpFileBytes (Get-HpHostsFile $h)) $wantBytes)) { $p.Add("hosts.json is not swimcoach's record unchanged and the host's: ready, instance_id the stack's, last_attempt_at the run's start, last_success_at last ($(Format-Rec $final)); written compact, UTF-8, one LF") }
   Write-HpProblems "${sec}: step 8 records the host ready with the instance ID the deploy read and last_attempt_at left as step 3 wrote it, step 9's end adds last_success_at at or after it, and no other record changes (steps 8 and 9; D77)" $p
 
   $p = New-HpProblems
@@ -249,7 +249,7 @@ Invoke-HpInHome -Name "${sec}: a new host's first run" -NeedsLocalswim -Body {
     if ($gotA.Count -ne $wantA.Count) { $p.Add("cloudformation deploy got $($gotA.Count) arguments, not $($wantA.Count)") }
     else { for ($i = 0; $i -lt $wantA.Count; $i++) { if ($gotA[$i] -cne $wantA[$i]) { $p.Add("cloudformation deploy argument $($i + 1) is not as the spec gives it"); break } } }
   } else { $p.Add('No cloudformation deploy was made') }
-  Write-HpProblems "${sec}: a new host's stack is created with SshPublicKey, only SubnetId and VpcId of the stack parameters file, HostName and the CA's key with no comment, then ImageId=<image> of the platform's parameter, never the box's InstanceType or RootVolumeGiB (step 4; deploy, step 4; pin L2)" $p
+  Write-HpProblems "${sec}: a new host's stack is created with SshPublicKey, only SubnetId and VpcId of the stack parameters file, HostName and the CA's key with no comment, then ImageId=<image> of the platform's parameter, never the stack parameters file's InstanceType or RootVolumeGiB (step 4; deploy, step 4; pin L2)" $p
 
   $p = New-HpProblems
   $leases = Get-HpFileBytes (Get-HpLeasesFile $h)

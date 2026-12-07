@@ -35,7 +35,7 @@ fn strings(lines: &[&str]) -> Vec<String> {
 ///
 /// | Project | Record | Instance | Lease state | Decided |
 /// |---|---|---|---|---|
-/// | `swimcoach` | the box, ID `id(0)` | running since 08:00 | live `ready` until 23:00 | explained |
+/// | `swimcoach` | `ready`, ID `id(0)` | running since 08:00 | live `ready` until 23:00 | explained |
 /// | `alpha` | `ready`, ID `id(1)` | running since 08:00 | released at 19:30 | due at 19:45: stopped |
 /// | `beta` | `ready`, no ID, stack gives `ZEROS` | running since 09:00 | released at 19:50 | unexplained, stops 20:05 |
 /// | `gamma` | `creating`, no ID | none | none | skipped |
@@ -91,7 +91,7 @@ fn sign_in_at(step: &str) -> String {
     sign_in_line().replace("SSS", step)
 }
 
-/// A box that a live lease explains, and two hosts that no lease explains and that are due: the
+/// A host that a live lease explains, and two hosts that no lease explains and that are due: the
 /// run's time is 20:00, and both last leases ended at 19:00.
 fn two_due(name: &str) -> World {
     let w = World::new(name);
@@ -281,7 +281,7 @@ fn the_horizon_sent_is_the_later_of_the_projects_horizon_and_the_launch_time() {
         ready_host("pfive", Some(&id(5))),
     ]);
     w.write_leases(&[
-        // The box: two live leases, the later `expires_at` wins; an expired and a released one
+        // Swimcoach's host: two live leases, the later `expires_at` wins; an expired and a released one
         // with a later `expires_at` add nothing.
         lease_ready("swimcoach", &today("22:00:00")),
         lease_ready("swimcoach", &today("23:30:00")),
@@ -798,7 +798,7 @@ fn the_since_is_the_later_of_the_launch_and_the_last_lease_end() {
         lease_released("swimcoach", &today("19:00:00"), Some(&today("23:00:00"))),
         lease_released("alpha", &today("19:20:00"), None),
     ]);
-    // The box: the end 19:00, the launch 19:30; alpha: the end 19:20, the launch 19:10; beta: none, the launch 19:33.
+    // Swimcoach's host: the end 19:00, the launch 19:30; alpha: the end 19:20, the launch 19:10; beta: none, the launch 19:33.
     w.aws
         .add_instance(&id(0), "running", Some(&launch("19:30:00")));
     w.aws
@@ -850,8 +850,8 @@ fn a_lease_is_live_until_its_expiry_and_a_pending_lease_is_live() {
 }
 
 /// state.md, A project's leases: a lease of another project explains no host, a lease of a
-/// project with no host record explains none and not the box, and a released or an unsatisfiable
-/// lease is not live: so the box is guarded like any host, and stopped.
+/// project with no host record explains none and not swimcoach's host, and a released or an
+/// unsatisfiable lease is not live: so swimcoach's host is guarded like any host, and stopped.
 #[test]
 fn only_a_live_lease_of_the_hosts_own_project_explains_it() {
     let w = World::new("scoping");
@@ -1442,7 +1442,7 @@ fn a_running_instance_with_no_usable_launch_time_fails_its_hosts_part() {
     ];
     for (name, bad) in cases {
         let w = mixed(&format!("launch-{name}"));
-        // The box is explained, and alpha is due: both fail the same way.
+        // Swimcoach's host is explained, and alpha is due: both fail the same way.
         w.aws.set_launch_time(&id(0), bad);
         w.aws.set_launch_time(&id(1), bad);
         let report = w.run_ok(now());

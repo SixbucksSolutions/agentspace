@@ -23,7 +23,7 @@
 #   X1  The command line: retire's usage errors, -Confirm's rules, the other parameters' refusals, the order of
 #       checks 4, 4a, 5, 6 and 7, retire's help and the top level's byte for byte, and the two command-list
 #       messages naming retire last.
-#   X2  The box and the confirmation, by the command line alone, before the home and the system folder.
+#   X2  Swimcoach's host, which is no special case, and the confirmation, by the command line alone, before the home and the system folder.
 #   X3  The refusals before any AWS call: a held provision.lock, a live lease, a lease state file that is
 #       missing or not valid; and what is not refused.
 #   X4  A whole retire for a linux/arm64, a linux/amd64 and a windows/amd64 host: the calls, their order, the
@@ -261,7 +261,7 @@ function Get-RtLeaseFix([string]$Text) {
 }
 # Seeds the world one case runs in, and returns what the case needs to know of it. The target is a host of
 # $Project on $Platform; with it are the same project's host on another platform (whose name is the target's
-# plus a suffix, or the target's without one, so a match by prefix is caught), another project's host, the box,
+# plus a suffix, or the target's without one, so a match by prefix is caught), another project's host, swimcoach's host,
 # the lease state file, lease aliases and folders, the project list, the guard's log, the ssh config and the
 # user's own known_hosts.
 function Initialize-RtWorld {
@@ -280,7 +280,7 @@ function Initialize-RtWorld {
   $o2 = Get-PfFiles $Project $platform2
   $o1 = Get-PfFiles 'bravo' 'linux/arm64'
   $type = if ($Platform -ceq 'linux/arm64') { 'm9g.xlarge' } else { 'm8a.xlarge' }
-  # The registry: the box, the target, the project's other host, another project's host.
+  # The registry: swimcoach's host, the target, the project's other host, another project's host.
   $recT = New-PfRecord -Project $Project -Platform $Platform -InstanceId $script:IdA -InstanceType $type -NoInstanceType:$NoType
   $recTBare = New-PfRecord -Project $Project -Platform $Platform -InstanceId $script:IdA -NoInstanceType
   $recO2 = New-PfRecord -Project $Project -Platform $platform2 -InstanceId $script:IdB
@@ -689,9 +689,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     Test-RtLine "${x}: $($l[0])" ([string[]]$l[1]) -Exit 0 -Stdout (Get-RtHelp $l[2])
   }
 
-  # ============ X2: the box and the confirmation, by the command line alone ============
+  # ============ X2: swimcoach's host, which is no special case, and the confirmation, by the command line alone ============
   $x = "${rt}: X2"
-  # D128: no host is refused as the box. swimcoach's line passes the command line, as any project's does, and the
+  # D128: no host is refused by name. Swimcoach's line passes the command line, as any project's does, and the
   # registry decides: with no record of swimcoach there is nothing to retire, exit 0.
   $noSwimcoachRecord = { Set-HostsRecords @((New-HostRecord -Project 'bravo' -InstanceId $script:IdC)); $null }
   foreach ($l in @(
@@ -699,11 +699,11 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       @('-Platform linux/arm64', @('retire', '-Host', 'swimcoach', '-Platform', 'linux/arm64', '-Confirm', 'swimcoach')),
       @('swimcoach named in other cases', @('retire', '-Host', 'SwimCoach', '-Platform', 'LINUX/ARM64', '-Confirm', 'swimcoach'))
     )) {
-    Test-RtLine "${x}: $($l[0]) is not refused as the box: the registry decides, and with no record there is nothing to retire (plant R6-box-refusal)" ([string[]]$l[1]) -Exit 0 -Stderr (Get-RtMsgNoRecord 'swimcoach') -Seed $noSwimcoachRecord
+    Test-RtLine "${x}: $($l[0]) is not refused by its name: the registry decides, and with no record there is nothing to retire (plant R6-box-refusal)" ([string[]]$l[1]) -Exit 0 -Stderr (Get-RtMsgNoRecord 'swimcoach') -Seed $noSwimcoachRecord
   }
   Test-RtLine "${x}: swimcoach's -Confirm is checked as any project's is: -Confirm nope is refused by the confirmation check alone (plant R6-box-refusal)" @('retire', '-Host', 'swimcoach', '-Confirm', 'nope') -Stderr (Get-RtMsgConfirm 'nope' 'swimcoach')
   Test-RtLine "${x}: swimcoach's -Confirm is refused with SystemRoot unset too, since its check needs no system folder (plant R6-box-refusal)" @('retire', '-Host', 'swimcoach', '-Confirm', 'nope') -Stderr (Get-RtMsgConfirm 'nope' 'swimcoach') -Environment @{ SystemRoot = $null }
-  Test-RtLine "${x}: swimcoach's host on linux/amd64 is not the box: it is looked up, has no record and has nothing to retire" @('retire', '-Host', 'swimcoach', '-Platform', 'linux/amd64', '-Confirm', 'swimcoach.linux-amd64') -Exit 0 -Stderr (Get-RtMsgNoRecord 'swimcoach.linux-amd64')
+  Test-RtLine "${x}: swimcoach's host on linux/amd64 is not refused by name: it is looked up, has no record and has nothing to retire" @('retire', '-Host', 'swimcoach', '-Platform', 'linux/amd64', '-Confirm', 'swimcoach.linux-amd64') -Exit 0 -Stderr (Get-RtMsgNoRecord 'swimcoach.linux-amd64')
   foreach ($l in @(
       @('another case', @('retire', '-Host', 'Agentspace', '-Confirm', 'Agentspace'), 'Agentspace', 'agentspace'),
       @('all capitals', @('retire', '-Host', 'agentspace', '-Confirm', 'AGENTSPACE'), 'AGENTSPACE', 'agentspace'),
