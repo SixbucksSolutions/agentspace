@@ -417,7 +417,13 @@ impl World {
         std::fs::create_dir_all(&checkout).unwrap();
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).unwrap();
+        #[cfg(windows)]
         let go = Some(exit_stand_in(&bin, "go", 0));
+        // On Unix the file is made when `sync` asks for `go` (`World::run`), since making it starts
+        // a child process, and a start on one test thread lets that child hold a duplicate of
+        // another thread's descriptor, a held lock's included, until the child's exec.
+        #[cfg(not(windows))]
+        let go = Some(bin.join("go"));
         World {
             dir,
             ctx,
@@ -468,7 +474,15 @@ impl World {
             self.ca_checked.set(true);
             self.ca.clone()
         };
-        let find_go = || self.go.clone();
+        let find_go = || {
+            #[cfg(not(windows))]
+            {
+                if let Some(go) = self.go.as_deref().filter(|go| !go.exists()) {
+                    exit_stand_in(go.parent().unwrap(), "go", 0);
+                }
+            }
+            self.go.clone()
+        };
         let push = |_: &Context, _: &dyn Say, id: &str, alias: &str, host: &str| {
             self.pushed.borrow_mut().push(id.into());
             self.pushes.borrow_mut().push(format!("{alias} {host}"));
