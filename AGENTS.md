@@ -106,6 +106,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   1:30pm Eastern; T04 merged #0409 to #0412, the last, #0411, as 2f70a0a at 3:14pm, past its
   2:33pm cap. Their six found cards are folded into v1.4 (D150), not laid out. T05 and T06 start
   only when Terry says so.
+- **T05 and T06 started on Terry's word** ("Start T05 and T06", 2026-12-07), two dev leads each.
+  **T05 is closed:** it merged #0413 as 98f4e04 at 3:54pm Eastern and #0414 as df04b23 at 4:05pm.
+  #0414's loops at bae1a6d failed 0 of 20 twice beside a two-slot load, so it changed comments
+  only (D147 E6). T06, on the laptop, merged #0416 as adad818 at 4:04pm; #0415 and #0421 run on.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
