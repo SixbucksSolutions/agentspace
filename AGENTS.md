@@ -113,6 +113,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   as 0853eb2 at 4:42pm and #0421 as cf64003 at 5:08pm. Every one of v1.4's 20 laid-out stories is
   in Ready For Review. The four cards T05 and T06 found are folded into v1.4 (D151), with D150's
   six, not laid out; they keep v1.4's epic in In Progress until Terry lays them out or moves them.
+- **Work stopped for the night** (Terry, 8:36pm Eastern, 2026-12-07: "Shutting down for the night,
+  land all work cleanly"). Everything merged is pushed, and no dev lead runs. **v1.4's run records,
+  `docs/runs/v1.4-t01.md` to `-t06.md`, are not written yet.** Their source is the architect's
+  notes on agentspace's EC2 host, `/home/ubuntu/briefs/v1.4-architect-slips.md` and the dev
+  leads' reports in `/home/ubuntu/review/runrecord/`, outside the repository. The laptop's run logs
+  the PRs cite (`C:\Projects\as-runs\t06s01\out`, `t06s03-900` to `-959`, `t06b-notes`) MUST stay
+  until those records are written. The laptop worktrees `t06-s03` and `t04-s03`, every branch in
+  them merged, wait on Terry's word to the keeper before they are removed.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
