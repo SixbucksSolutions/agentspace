@@ -30,7 +30,9 @@
 #        valid: state.md, "The project list".)
 # - C14  `list` never starts the stand-in, whatever its leases' states.
 # - C15  `release` of a pending lease records it released, with no expires_at, starts nothing and
-#        leaves hosts.json as it was, and never reads hosts.json or projects.json.
+#        leaves hosts.json as it was, and never reads hosts.json or projects.json. From v1.05 (E1.05-T02-S01,
+#        D153 F3, D158 U1) the one exception is the project's last lease on a `ready` host, whose release asks
+#        the one stop, `down -Host <project> -Unleased -Quiet` (plant sp1-never-asks).
 # - C19  A record in state ready never has its state changed: a `get` that starts the stand-in changes
 #        only its last_attempt_at, and a `get` whose AGENTSPACE_PROVISION_CMD names no file changes
 #        nothing.
@@ -259,6 +261,21 @@ function Get-PgOnceProblems {
   return , $p
 }
 
+# The problems with the one stop a release of the project's last lease asks on a ready host (E1.05-T02-S01; D153 F3, D158 U2): exactly one
+# start, whose first four arguments, as the stand-in parsed them, are down, -Host, the project and -Unleased. The stand-in records no
+# fifth argument, so -Quiet is shown by conformance/lease-cli/test-release-stop.ps1's J1, which reads them all.
+function Get-PgStopProblems {
+  param($Starts, [string]$Project)
+  $p = [System.Collections.Generic.List[string]]::new()
+  if ($Starts.Count -ne 1) { $p.Add("The stand-in was started $($Starts.Count) time(s), not once"); return , $p }
+  $m = [regex]::Match($Starts[0].Trim(), '\AA1=\[(.*)\] A2=\[(.*)\] A3=\[(.*)\] A4=\[(.*)\]\z')
+  if (-not $m.Success) { $p.Add('The stand-in''s record is not in the form the stand-in writes'); return , $p }
+  if ($m.Groups[1].Value -cne 'down' -or $m.Groups[2].Value -cne '-Host' -or $m.Groups[3].Value -cne $Project -or $m.Groups[4].Value -cne '-Unleased') {
+    $p.Add('The stand-in''s arguments are not down, -Host, the project and -Unleased')
+  }
+  return , $p
+}
+
 # --- Running a command, and what it MUST print --------------------------------------------------------
 
 # Runs one lease command with the stand-in named, and keeps the clock before and after and the time it
@@ -467,7 +484,7 @@ try {
   # ---- C15: release of a pending lease ------------------------------------------------------------------------------
   $c15 = @(
     @{ Name = 'a host that is creating, with a run due'; Hosts = @($scRec, (New-PgHostRecord 'agentspace' 'creating' (Get-PgTime -10))); Projects = $null; Raw = $false },
-    @{ Name = 'a ready host, with no last_attempt_at'; Hosts = @($scRec, (New-PgHostRecord 'agentspace' 'ready')); Projects = $null; Raw = $false },
+    @{ Name = 'a ready host, with no last_attempt_at'; Hosts = @($scRec, (New-PgHostRecord 'agentspace' 'ready')); Projects = $null; Raw = $false; Stop = $true },
     @{ Name = 'a listed project with no record and no hosts.json'; Hosts = $null; Projects = @('agentspace'); Raw = $false },
     @{ Name = 'a hosts.json and a projects.json that are not valid, which release never reads'; Hosts = '{"version":0,"hosts":['; Projects = '{"version":0,"projects":['; Raw = $true })
   foreach ($c in $c15) {
@@ -483,8 +500,11 @@ try {
     $snap = Get-PgSnapshot $lab
     $si = New-PgStandIn $lab
     $g = Invoke-PgLease $lab @('release', $pending['id']) $si.Cmd
-    $starts = Wait-PgNoStart $si
-    Test-Cc "C15 ($releaseDoc): Release of a pending lease on $($c.Name) records it released with released_at and no expires_at, starts nothing and leaves hosts.json and projects.json as they were" {
+    # From v1.05 the release of the project's last live lease on a ready host asks the one stop (D153 F3, D158 U1 and U2), and on no
+    # other host asks anything: that is this case's one change, as the version-5 text of its ready arm.
+    $starts = if ($c.Stop) { Wait-PgStart $si } else { Wait-PgNoStart $si }
+    $startsWhat = if ($c.Stop) { 'asks the one stop of the last lease, down -Host <project> -Unleased -Quiet (plant sp1-never-asks)' } else { 'starts nothing' }
+    Test-Cc "C15 ($releaseDoc): Release of a pending lease on $($c.Name) records it released with released_at and no expires_at, $startsWhat and leaves hosts.json and projects.json as they were" {
       if (-not (Test-CcSuccess $g.Run)) { return "The release gave $(Format-CcRun $g.Run)" }
       $doc = ConvertFrom-CcJson $g.Run.Stdout
       if ($doc['state'] -cne 'released') { return 'The lease is not printed released.' }
@@ -494,7 +514,8 @@ try {
       if ($null -eq $rec -or $rec['state'] -cne 'released' -or $rec['released_at'] -cne $doc['released_at']) { return 'The lease state file does not hold the record released with the printed released_at.' }
       foreach ($k in 'expires_at', 'ssh', 'reasons') { if ($rec.ContainsKey($k)) { return "The record has a $k." } }
       foreach ($k in 'id', 'project', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at', 'driver') { if ([string]$rec[$k] -cne [string]$pending[$k]) { return "The record's $k changed." } }
-      if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
+      if ($c.Stop) { $q = Get-PgStopProblems -Starts $starts -Project 'agentspace'; if ($q.Count -gt 0) { return ($q -join '; ') + '.' } }
+      elseif ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
       $after = Get-PgSnapshot $lab
       if ($after.Hosts -cne $snap.Hosts -or $after.Projects -cne $snap.Projects) { return 'hosts.json or projects.json changed.' }
       $true
