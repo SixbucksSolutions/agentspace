@@ -3235,7 +3235,7 @@ and the capitals are load-bearing.
   `ready` record it seeds or keeps, unless `-NoHolder`.
 - **The earlier rows that F1 changes, and the files that hold them:** Z1 and Z12, whose text says
   a `create` with no other lease of the project answers `ready`, and M1, whose text says the same
-  with no other lease; with them C4, Z3, Z4, Z7, Z9's `ready` rows, Z13, Z14's other state
+  with no other lease; with them C3, C4, Z3, Z4, Z4x, Z7, Z9's `ready` rows, Z13, Z14's other state
   folder, M4's first case, M7's second, M12's second, M13 and M15, and the cases of
   `test-unmet-sizes-place.ps1` (L1, L2), `test-unmet-lease-platform-create.ps1` (LP1) and
   `test-unmet-no-capacity.ps1` whose first lease is expected `ready`

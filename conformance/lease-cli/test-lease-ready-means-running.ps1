@@ -435,7 +435,9 @@ Use-PvLab -Name "K8 ($lockSec; D153 F2): With the case holding the lease state l
   # and the wait ends at its first read after the create, with no poll. The limit of 12 seconds is the lock's 8 and 4
   # for the create's own work and two process starts. A bound counted from the end of the create (rr13) reads the lease
   # under the bound there, and sleeps at least one poll of 5 seconds first, so it returns after 8 + 5 = 13 seconds at
-  # the least: over the limit.
+  # the least: over the limit. A false failure of this limit on a loaded machine is fixed by a longer lock hold
+  # (AfterSeconds, with AtLeast and Under raised by the same amount), never by a looser limit alone, which would let
+  # rr13 pass (the architect's rule for #0429).
   foreach ($x in (Get-KrSecondsProblems -Run $run -AtLeast 8 -Under 12 -What 'create --wait')) { $p.Add($x) }
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:KrProject -Platform $script:KrArm)) { $p.Add($x) }
   return , @{ 'create --wait waits for the lock for its create, its bound counted from the command''s start, and prints the pending document, exit 0, in under 12 seconds (plant rr13-wait-from-create)' = $p }
