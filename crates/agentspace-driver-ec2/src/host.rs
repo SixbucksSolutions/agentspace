@@ -2417,6 +2417,51 @@ mod tests {
         }
     }
 
+    /// D158 U5 (b): a lease made after `down -Unleased` read the lease state file, while it holds
+    /// the host's `provision.lock`, MUST NOT be answered `ready` on the host being stopped: with the
+    /// project's last lease released it is `pending`, starts no run while the lock is held and
+    /// writes nothing to the registry, and a later `check_pending` (a `get`) that finds the lock
+    /// free starts the run that starts the host (D156 T4). (plants st11, st12)
+    #[test]
+    fn u5b_a_lease_made_while_the_stop_holds_the_run_lock_stays_pending_until_the_lock_is_free() {
+        for platform in ["linux/arm64", AMD, WIN] {
+            let f = fx();
+            f.hosts_with(&[&ready_m_host(platform)]);
+            // The project's last lease was just released: the file holds it `released` and nothing
+            // live.
+            let mut gone = lease_on(platform, live(holding("other")));
+            gone.id = ID6.to_string();
+            gone.state = "released".to_string();
+            gone.released_at = Some(ago(5));
+            gone.expires_at = None;
+            gone.ssh = None;
+            f.leases(&[gone]);
+            let held = hosts::try_run_lock_keyed(&f.ctx.home, &HostKey::new("other", platform))
+                .unwrap()
+                .unwrap();
+            let before = f.registry();
+            assert_eq!(
+                f.place_past_ca(ID2, platform, "m").unwrap(),
+                Placed::Pending,
+                "{platform}: never ready on the host being stopped"
+            );
+            assert!(f.starts().is_empty(), "{platform}: no run while the lock is held");
+            assert_eq!(f.registry(), before, "{platform}: nothing written");
+            f.nothing_issued();
+            // The lease is recorded `pending` by the CLI; a later `get` finds the lock free.
+            drop(held);
+            let lease = LeaseRef {
+                id: ID2,
+                project: "other",
+                platform,
+            };
+            check_pending(&f.ctx, &lease, &f.detach).unwrap();
+            let starts = f.starts();
+            assert_eq!(starts.len(), 1, "{platform}: the run starts once the lock is free");
+            assert_eq!(starts[0].args, args_for(platform), "{platform}");
+        }
+    }
+
     /// (iii) Only a live `ready` lease of the project on the platform holds the host: an expired,
     /// `released`, `pending` or `unsatisfiable` lease of it, a live `ready` lease of it on another
     /// platform, and one of another project each leave the first lease `pending`, with one run

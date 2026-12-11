@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 $script:PfHelp = @{}
 # top (operator.md lines 2223 to 2267)
 $script:PfHelp['top'] = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
@@ -84,6 +84,8 @@ Parameters:
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out
+  -Unleased        For down: stop the host only if no live lease of the
+                   project on its platform exists and no run is making it
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
@@ -205,14 +207,20 @@ Exit codes: 0 the CA exists and is sound, 1 failure.
 '@
 # down (operator.md lines 3694 to 3701)
 $script:PfHelp['down'] = @'
-Usage: agentspace-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
 sessions on it end. The next connection to it, a lease's or the operator's,
 starts it again. It needs -Host or -All; -Platform picks the host's platform
 (default: linux/arm64).
 
-Exit codes: 0 the stop was requested, 1 failure.
+With -Unleased, which needs -Host and never -All, it stops the host only when
+no live lease of the project on that platform exists and no provisioning run
+holds the host; otherwise it stops nothing, exits 0 and says why on stderr,
+-Quiet or not. It writes no alias and signs no certificate. A lease's last
+release asks for this stop.
+
+Exit codes: 0 the stop was requested, or none was needed; 1 failure.
 '@
 # status (operator.md lines 3921 to 3937)
 $script:PfHelp['status'] = @'

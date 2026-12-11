@@ -2381,7 +2381,7 @@ operator -h | --help
 **Help** (v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
@@ -2419,6 +2419,8 @@ Parameters:
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out
+  -Unleased        For down: stop the host only if no live lease of the
+                   project on its platform exists and no run is making it
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
@@ -4061,14 +4063,20 @@ codes:** 0 and 1.
 **Help:**
 
 ```
-Usage: agentspace-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
 sessions on it end. The next connection to it, a lease's or the operator's,
 starts it again. It needs -Host or -All; -Platform picks the host's platform
 (default: linux/arm64).
 
-Exit codes: 0 the stop was requested, 1 failure.
+With -Unleased, which needs -Host and never -All, it stops the host only when
+no live lease of the project on that platform exists and no provisioning run
+holds the host; otherwise it stops nothing, exits 0 and says why on stderr,
+-Quiet or not. It writes no alias and signs no certificate. A lease's last
+release asks for this stop.
+
+Exit codes: 0 the stop was requested, or none was needed; 1 failure.
 ```
 
 ### status

@@ -425,6 +425,9 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
     let host = resolve(&registry, &named_key(request)?)?;
     match request.command {
         Command::Up => up(parts, &host, request.alias.as_deref()),
+        // `down -Unleased` (D153 F3, D158 U4): the stop a release asks, which stops nothing under a
+        // live lease or a held `provision.lock`, and signs and writes no alias.
+        Command::Down if request.unleased => crate::unleased::down_unleased(parts, &host),
         Command::Down => down(parts, &host),
         Command::Status => status(parts, &host),
         Command::Grow => grow(parts, &host, request.gib),
@@ -644,7 +647,7 @@ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 /// The stop alone: asks EC2 to stop the instance, whatever state it is in, and prints
 /// `Stopping <id>.` once the request is accepted. It does not wait. `down -All` runs it for each
 /// host, and signs nothing.
-fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     parts.aws.call(&Call {
         service: "ec2",
