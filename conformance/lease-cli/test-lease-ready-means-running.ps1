@@ -23,16 +23,16 @@
 #        (D77) and leaves the registry as it was.
 #   K5   `get --wait` on a `pending` lease returns once the lease is `ready`, exit 0, before the bound: the case
 #        rewrites the stored lease to `ready` under the lease state lock a few seconds after the get starts.
-#   K6   At the bound (AGENTSPACE_WAIT_SECONDS 6), `get --wait` and `create --wait` print the `pending` document, exit 0,
-#        after at least the bound and well under 1800 seconds; a `create --wait` answered `ready` or `unsatisfiable`
-#        returns at once.
+#   K6   Once the bound has passed (AGENTSPACE_WAIT_SECONDS 6; the wait ends at its first read past the bound, never
+#        before it, D156 T12), `get --wait` and `create --wait` print the `pending` document, exit 0, after at least
+#        the bound and well under 1800 seconds; a `create --wait` answered `ready` or `unsatisfiable` returns at once.
 #   K7   `--wait` twice, or with a value, is `usage` with field `wait` on create and on get (D156 T5); on renew, release
 #        and list it is an unknown option, `usage` with no field. Such an error validates against contract v3's error
 #        schema (schemas\error.output.schema.json) and not against v2's (schemas\v2\error.output.schema.json).
-#   K8   A wait never takes the lease state lock: with the case holding leases.lock, `get --wait` still returns at the
-#        bound; `create --wait`'s own create still waits for the lock (lease-api.md, "Concurrency and atomicity"), and
-#        its bound counts from the command's start, so with the lock held 8 seconds and a bound of 6 it returns at its
-#        first read after the create, in under 12 seconds.
+#   K8   A wait never takes the lease state lock: with the case holding leases.lock, `get --wait` still returns once
+#        the bound has passed; `create --wait`'s own create still waits for the lock (lease-api.md, "Concurrency and
+#        atomicity"), and its bound counts from the command's start, so with the lock held 8 seconds and a bound of 6
+#        it returns at its first read after the create, in under 12 seconds.
 #
 # Each case carries its plant tag in the form scripts\plant-verdict.ps1 reads, `(plant <id>-<name>)`,
 # `(plants <id>-<name>, <id>-<name>)` or `(no plant: <why>)`, each tag under 32 characters. The plants are one edit under
@@ -65,8 +65,8 @@
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-lease-ready-means-running.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
-# Time: about 3 minutes (each case that waits to the bound waits 6 seconds, and a stand-in that MUST NOT start is
-# watched for 3 seconds).
+# Time: about 3 minutes (each case that waits out the bound of 6 seconds returns at its first poll past it, about 10
+# seconds, and a stand-in that MUST NOT start is watched for 3 seconds).
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')

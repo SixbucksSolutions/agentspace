@@ -46,6 +46,21 @@ fn run_waiting_on(
     ids: &[&str],
     extra: &[(&str, &str)],
 ) -> Waited {
+    let step = |now: i64, d: Duration| now + i64::try_from(d.as_secs()).unwrap();
+    run_waiting_stepped(clock, env, args, drivers, ids, extra, &step)
+}
+
+/// [`run_waiting_on`], with `step` giving the clock after each sleep from the clock before it and
+/// the time slept.
+fn run_waiting_stepped(
+    clock: &Rc<Cell<i64>>,
+    env: &Env,
+    args: &[&str],
+    drivers: &[Box<dyn Driver>],
+    ids: &[&str],
+    extra: &[(&str, &str)],
+    step: &dyn Fn(i64, Duration) -> i64,
+) -> Waited {
     let ids: RefCell<Vec<String>> =
         RefCell::new(ids.iter().rev().map(|s| (*s).to_owned()).collect());
     let mut vars = env.vars.clone();
@@ -67,7 +82,7 @@ fn run_waiting_on(
             "The wait did not keep its bound"
         );
         slept.set(slept.get() + d);
-        clock.set(clock.get() + i64::try_from(d.as_secs()).unwrap());
+        clock.set(step(clock.get(), d));
     };
     let new_id = || ids.borrow_mut().pop().unwrap_or_default();
     let world = World {
@@ -213,8 +228,8 @@ fn get_wait_polls_a_pending_lease_until_it_is_ready() {
 }
 
 /// A lease still `pending` at the bound, 1800 seconds by default, is printed `pending` with exit 0,
-/// after 360 polls of 5 seconds and 361 checks: one at each read, the last at the bound. (plant
-/// P-e)
+/// after 361 polls of 5 seconds and 362 checks: one at each read, the read at the bound polling
+/// again and the last 5 seconds past it (D156 T12). (plant P-e)
 #[test]
 fn get_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending_with_exit_0() {
     let env = Env::new();
@@ -224,31 +239,32 @@ fn get_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending_with_exit_0(
     let w = run_waiting(&env, &["lease", "get", ID_A, "--wait"], &drivers, &[], &[]);
     assert_eq!(w.out.exit_code, 0);
     assert_eq!(doc(&w.out)["state"], "pending");
-    assert_eq!(w.sleeps, 360);
-    assert_eq!(w.slept, Duration::from_secs(1800));
-    assert_eq!(checks.checks.get(), 361);
+    assert_eq!(w.sleeps, 361);
+    assert_eq!(w.slept, Duration::from_secs(1805));
+    assert_eq!(checks.checks.get(), 362);
 }
 
 /// `AGENTSPACE_WAIT_SECONDS` is whole seconds from 1 to 1800; unset or empty is 1800 (D156 T6). A
 /// value that is set but outside 1 to 1800, or not whole seconds, is read as unset, 1800 (D156
-/// T6).
+/// T6). The wait ends at the first read more than the bound past the start (D156 T12), so a bound
+/// that is a whole number of polls takes one poll more.
 /// (plant P-e)
 #[test]
 fn the_bound_is_agentspace_wait_seconds_and_1800_when_it_is_unset_or_empty() {
     for (value, sleeps) in [
         (Some("1"), 1),
-        (Some("5"), 1),
+        (Some("5"), 2),
         (Some("6"), 2),
-        (Some("10"), 2),
-        (Some("900"), 180),
-        (Some("1800"), 360),
-        (Some(""), 360),
-        (None, 360),
-        (Some("0"), 360),
-        (Some("1801"), 360),
-        (Some("-5"), 360),
-        (Some(" 5"), 360),
-        (Some("5s"), 360),
+        (Some("10"), 3),
+        (Some("900"), 181),
+        (Some("1800"), 361),
+        (Some(""), 361),
+        (None, 361),
+        (Some("0"), 361),
+        (Some("1801"), 361),
+        (Some("-5"), 361),
+        (Some(" 5"), 361),
+        (Some("5s"), 361),
     ] {
         let env = Env::new();
         pending_a(&env);
@@ -328,7 +344,7 @@ fn get_wait_never_takes_the_lease_state_lock() {
         String::from_utf8_lossy(&w.out.stderr)
     );
     assert_eq!(doc(&w.out)["state"], "pending");
-    assert_eq!((w.sleeps, checks.checks.get()), (2, 3));
+    assert_eq!((w.sleeps, checks.checks.get()), (3, 4));
 }
 
 /// A lease removed by hand during the wait is `get`'s `not_found`, exit 3. No plant is named for
@@ -394,8 +410,9 @@ fn create_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending() {
 
 /// `create --wait`'s bound is counted from the command's start, not from the end of its create: a
 /// place that takes 600 seconds of the stand-in clock leaves 1200 of the 1800, so a lease still
-/// `pending` is polled 240 times, not 360, and checked 241 times. (plant P-i, rr13's edit: the
-/// start read after the create, which polls 360 times)
+/// `pending` is polled 241 times, not 361, and checked 242 times, the read at the bound polling
+/// again (D156 T12). (plant P-i, rr13's edit: the start read after the create, which polls 361
+/// times)
 #[test]
 fn create_wait_counts_its_bound_from_the_commands_start() {
     let env = Env::new();
@@ -420,9 +437,60 @@ fn create_wait_counts_its_bound_from_the_commands_start() {
     );
     assert_eq!(w.out.exit_code, 0);
     assert_eq!(doc(&w.out)["state"], "pending");
-    assert_eq!(w.slept, Duration::from_secs(1200));
-    assert_eq!((w.sleeps, checks.checks.get()), (240, 241));
-    assert_eq!(clock.get(), NOW + 1800);
+    assert_eq!(w.slept, Duration::from_secs(1205));
+    assert_eq!((w.sleeps, checks.checks.get()), (241, 242));
+    assert_eq!(clock.get(), NOW + 1805);
+}
+
+/// The wait MUST NOT end before its bound (D156 T12): with the command begun at 100 seconds past
+/// `NOW` and a bound of 6, a lease that stays `pending` is read again at 106, exactly the bound,
+/// and polled again there; the read at 107, past the bound, prints it `pending`, exit 0. Shown for
+/// `get --wait` and `create --wait`, on a clock that each sleep moves to the next read's second.
+/// (plant P-j: `>` put back to `>=` at show.rs's `now.saturating_sub(begun) > bound`, which ends
+/// the wait at 106, after one sleep)
+#[test]
+fn a_read_at_exactly_the_bound_polls_again() {
+    for create in [false, true] {
+        let env = Env::new();
+        if !create {
+            pending_a(&env);
+        }
+        let log = Log::default();
+        let placed = create.then_some(Placed::Pending);
+        let (drivers, checks) = checking(&env, &log, placed, None, None);
+        let begun = NOW + 100;
+        let clock = Rc::new(Cell::new(begun));
+        let reads = RefCell::new(vec![begun + 7, begun + 6]);
+        let step = |_: i64, _: Duration| reads.borrow_mut().pop().expect("A third sleep");
+        let args: &[&str] = if create {
+            &["lease", "create", "--project", "demo", "--wait"]
+        } else {
+            &["lease", "get", ID_A, "--wait"]
+        };
+        let w = run_waiting_stepped(
+            &clock,
+            &env,
+            args,
+            &drivers,
+            &[ID_A],
+            &[("AGENTSPACE_WAIT_SECONDS", "6")],
+            &step,
+        );
+        assert_eq!(
+            w.out.exit_code,
+            0,
+            "{create}: {}",
+            String::from_utf8_lossy(&w.out.stderr)
+        );
+        assert_eq!(doc(&w.out)["state"], "pending", "{create}");
+        assert_eq!(doc(&w.out)["id"], ID_A, "{create}");
+        assert_eq!(
+            (w.sleeps, checks.checks.get()),
+            (2, 3),
+            "{create}: the read at the bound ended the wait"
+        );
+        assert_eq!(clock.get(), begun + 7, "{create}");
+    }
 }
 
 /// `create --wait` whose answer is `ready` or `unsatisfiable`, or that fails, returns at once:

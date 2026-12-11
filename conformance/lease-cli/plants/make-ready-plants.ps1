@@ -31,7 +31,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against
 # E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, and its
-# Rust test came in f7f5532; rr14's is the operator's retire as f173fed left it.
+# Rust test came in f7f5532; rr6's is rewritten against show's strict `>` of D156 T12; rr14's is the operator's
+# retire as f173fed left it.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -104,10 +105,10 @@ $defs = [ordered]@{
   rr6 = @{
     File = 'crates/agentspace-cli/src/commands/show.rs'
     Old = @'
-        if !pending || now.saturating_sub(begun) >= bound {
+        if !pending || now.saturating_sub(begun) > bound {
 '@
     New = @'
-        if !pending || now.saturating_sub(begun) >= bound || bound > 0 {
+        if !pending || now.saturating_sub(begun) > bound || bound > 0 {
 '@
     Fault = '--wait is read and ignored: the command answers at once'
   }

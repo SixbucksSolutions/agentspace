@@ -66,8 +66,8 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
   Each is one edit to one file under `crates/`, and no patch of them is kept here: their one
   definition is their exact edit in the script.
 - **Their exact text is written against the commits that build the behavior**, 633bb26 (the EC2
-  driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, and rr14's is the operator's
-  `retire` as f173fed left it. A later change to a planted line stops the script on that
+  driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, rr6's is rewritten against
+  `show`'s strict `>` of D156 T12, and rr14's is the operator's `retire` as f173fed left it. A later change to a planted line stops the script on that
   plant, naming it, since its text is then found no times; the plant is rewritten against the new
   text, never dropped.
 

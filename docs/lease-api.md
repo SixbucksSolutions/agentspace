@@ -91,7 +91,7 @@ keep their `$id`s.
 |---|---|---|
 | `ready` means the host takes SSH now, not that a connection is expected to succeed after a start of a few minutes (D153 F1) | [States](#states), [A host's life follows its leases](#a-hosts-life-follows-its-leases) | No: no document changes |
 | A project's first live lease on an existing host, at exactly the host's size, is answered `pending`, not `ready`, while no other live `ready` lease of the project on its platform holds the host, and becomes `ready` once the host is started (D153 F1, D156 T4) | [States](#states), [A host's life follows its leases](#a-hosts-life-follows-its-leases), [docs/driver.md](driver.md#on-a-ready-host) | No: `pending` is a state v3 has |
-| `create --wait` and `get --wait`, a switch that takes no value, poll a `pending` lease as `get` does, outside the lease state lock, until it is no longer `pending` or 30 minutes pass, then print it as it stands (D153 F2) | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get), [Command lines](#command-lines) | No: an input v3 refused, and documents v3 printed |
+| `create --wait` and `get --wait`, a switch that takes no value, poll a `pending` lease as `get` does, outside the lease state lock, until it is no longer `pending` or more than 30 minutes have passed, never ending before them, then print it as it stands (D153 F2, D156 T12) | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get), [Command lines](#command-lines) | No: an input v3 refused, and documents v3 printed |
 | `wait`, a new value of the error document's `field`, of `usage` alone: `--wait` given a value, or given twice; one new case in which `usage` carries `field`, seventeen in all (D156 T5) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `field` was an enum of twelve until v1.05, and the error schema gains `wait` in place. Only a caller that gives `--wait`, written for v1.05, can receive it |
 | `AGENTSPACE_WAIT_SECONDS`, a check's variable that bounds `--wait` in place of 30 minutes; a caller in normal use MUST NOT set it, and a value outside 1 to 1800, or not whole seconds, is read as unset (D156 T6) | [Environment](#environment) | No |
 | The help of `create` and `get`: a `--wait` row, the usage line, and `create`'s line that begins `A pending lease` | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: help is text, not a document |
@@ -1094,8 +1094,9 @@ timeouts ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
 
 **A caller MUST handle `pending`**, by calling `get` until the state changes, or from agentspace's
 v1.05 release (#0434) by giving `create` or `get` the switch `--wait`, which does that polling for
-it, up to 30 minutes ([`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get); D153
-F2). Until agentspace's
+it, for 30 minutes and never less, ending at its first poll past them
+([`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get); D153 F2, D156 T12). Until
+agentspace's
 v0.07 release (#0047), `create` answered `ready` or `unsatisfiable` straight away. **From v0.07,
 `create` MAY answer `pending`**: a lease for a project whose compute is still being made stays
 `pending` until it is, which can take minutes, and is then made `ready` by agentspace, never by a
@@ -2255,7 +2256,9 @@ to check either, and goes with every other flag.
   When the answer is `ready` or `unsatisfiable`, or `create` fails, it prints that at once, as it
   would without `--wait`.
 - **The bound counts from the command's start**: 30 minutes, or the seconds that
-  [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check.
+  [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check. **The wait MUST NOT end before its
+  bound** (D156 T12): it ends at the first poll once more than the bound has passed, so it MAY
+  end up to a second and a poll after the bound, never before it.
 - **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
   recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
 - **A lease still `pending` at the bound is printed `pending`, with exit 0**, as any `pending`
@@ -2536,9 +2539,12 @@ passed is printed as `expired`.
   Each poll is one read of the lease, and its check when it is still `pending`, exactly as one
   `get` without `--wait` makes; a poll reads the lease again about every 5 seconds, a spacing that
   is the CLI's own and not part of the contract (D156 T6). It stops at the first read of a lease
-  that is not `pending`, or at the first read once 30 minutes have passed since the command
-  started, or the seconds that [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check, and
-  prints the lease as that read found it.
+  that is not `pending`, or at the first read once more than its bound has passed since the
+  command started, the bound being 30 minutes, or the seconds that
+  [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check, and prints the lease as that read
+  found it. **The wait MUST NOT end before its bound** (D156 T12): the CLI's clock is whole
+  seconds, and a read at exactly the bound polls again, so a wait MAY end up to a second and a poll
+  after its bound, never before it.
   - **It MUST NOT take the lease state lock**, as `get` never does
     ([Concurrency and atomicity](#concurrency-and-atomicity)), so a wait never holds up another
     command.
@@ -3144,7 +3150,7 @@ starts, and one that is unset or empty means the default.
 | `AGENTSPACE_SSH_DIR` | `create` makes the lease's alias usable from the OpenSSH client folder named here, instead of the calling user's own, and `release` removes it from there ([docs/state.md](state.md)). From v1.0-T00, `create`, `renew` and `release` keep the project's stable alias there too ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)). |
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
-| `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`. Unset or empty, it is 1800; set but outside 1 to 1800, or not whole seconds in ASCII digits alone, it is read as unset, 1800 (D156 T6). It changes no output but for when the wait ends. |
+| `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`, which ends at its first poll once more than this many seconds have passed, never before them (D156 T12). Unset or empty, it is 1800; set but outside 1 to 1800, or not whole seconds in ASCII digits alone, it is read as unset, 1800 (D156 T6). It changes no output but for when the wait ends. |
 
 - **They exist so that a check, or a worktree, can run the CLI without touching the caller's real
   leases or OpenSSH configuration.** A caller in normal use MUST NOT set them.

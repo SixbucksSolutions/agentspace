@@ -65,10 +65,12 @@ pub fn get(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> 
 }
 
 /// Shows lease `id` as `get` does, `at` being the command's start and the time of the first read.
-/// With a `bound` (`--wait`), while the lease is stored `pending` and fewer than `bound` seconds
-/// have passed since the command's start, it sleeps the poll interval, reads the clock, and reads
-/// the lease again; it then prints the lease as it stands, a lease still `pending` at the bound
-/// included, which is not an error (lease-api.md, `get`; D153 F2). It never takes the lease state
+/// With a `bound` (`--wait`), while the lease is stored `pending` and no more than `bound` whole
+/// seconds have passed since the command's start, it sleeps the poll interval, reads the clock, and
+/// reads the lease again; it then prints the lease as it stands, a lease still `pending` at the
+/// bound included, which is not an error (lease-api.md, `get`; D153 F2). The clock is whole
+/// seconds, so a read at exactly `bound` seconds polls again: the wait MUST NOT end before its
+/// bound, and MAY end up to a second and a poll after it (D156 T12). It never takes the lease state
 /// lock. `create --wait` polls its new lease through it.
 pub fn show(
     world: &World<'_>,
@@ -85,7 +87,7 @@ pub fn show(
         let Some(bound) = bound else {
             return Ok(doc);
         };
-        if !pending || now.saturating_sub(begun) >= bound {
+        if !pending || now.saturating_sub(begun) > bound {
             return Ok(doc);
         }
         (world.sleep)(POLL);
