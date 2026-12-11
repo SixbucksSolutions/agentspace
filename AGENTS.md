@@ -131,6 +131,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   out until Terry says so. Its run records are
   [docs/runs/v1.4-t01.md](docs/runs/v1.4-t01.md) to [docs/runs/v1.4-t06.md](docs/runs/v1.4-t06.md),
   written on 2026-12-11; the laptop's run logs the bullet above names MAY now be deleted.
+  **v1.4's programs were installed on the laptop only at 7:07am Eastern, 2026-12-11**, from
+  2ea5a53: every story that changes a program (#0389, #0393, #0398, #0416) had merged after the
+  installed programs, dated 2026-12-06, and none had been installed. The keeper installed the
+  whole dist (8 files, 0 mismatched), and the operator, lease list and an ssh through the resident
+  lease's alias passed. The running keeper stays the old build until Terry restarts it or his next
+  logon.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
