@@ -149,6 +149,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   ask agentspace's keeper for anything below the lease.
   **The architect who runs v1.05 reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md) first**; it
   stands alone, and its "Start here" and "How to run T01" say what comes next.
+- **v1.05-T01 ran 7:46am to 1:39pm Eastern, 2026-12-11,** on Terry's word ("Start T01"), its cap
+  raised to 7 hours and the release's to 12.5 on his word (D157). It merged #0429 (9fff726), #0431
+  (c378775) and #0432 (52b380e), each after its Windows runner's pass; its rulings are D156 T1 to
+  T12, and its run record [docs/runs/v1.05-t01.md](docs/runs/v1.05-t01.md). Its three found cards,
+  #0435 to #0437, are folded into v1.06 (#0334). The installs are the keeper's, the keeper
+  program's restart on Terry's typed word, and at #0432's the section "Eight hours without Terry"
+  below is rewritten for the hour without proof of life. T02 (#0430, #0433) starts only when he
+  says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
