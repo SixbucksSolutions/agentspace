@@ -211,7 +211,9 @@ try {
     # a ready create below uses gets one, once, before any process runs. The unsatisfiable creates
     # (conc1..6, gatec, locked) are unsupported requests, which never reach the host registry.
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'ready1', 'ready2', 'ready3', 'mixa', 'mixb', 'gatea', 'gateb', 'lockedready')
-    $script:CcHolderIds = @(Get-ConformanceHolderIds -ConformanceHome $lab)
+    # The function returns its array whole (`, @(...)`), so it is taken as returned: an @() around
+    # the call would nest it, and -cnotcontains would then exclude no holder.
+    $script:CcHolderIds = Get-ConformanceHolderIds -ConformanceHome $lab
 
     # ---- A. Unsatisfiable creates and a reader ------------------------------------------------------
     $roundsA = 8
