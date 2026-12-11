@@ -33,6 +33,8 @@ struct Fake {
     on_renew: Box<dyn Fn()>,
     /// Runs inside `check_pending`, after the call is logged (the `--wait` tests, D153 F2).
     on_check: Box<dyn Fn()>,
+    /// Runs inside `place`, after the call is logged (the `--wait` tests: a place that takes time).
+    on_place: Box<dyn Fn()>,
     rollback_fails: bool,
     check_fails: bool,
     check_panics: bool,
@@ -53,6 +55,7 @@ impl Fake {
             leftovers: Vec::new(),
             on_renew: Box::new(|| {}),
             on_check: Box::new(|| {}),
+            on_place: Box::new(|| {}),
             rollback_fails: false,
             check_fails: false,
             check_panics: false,
@@ -107,6 +110,7 @@ impl Driver for Fake {
             req.ttl_seconds,
             ctx.proxy_override
         ));
+        (self.on_place)();
         Ok(match self.placed.clone() {
             Placed::Ready {
                 host_alias,

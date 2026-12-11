@@ -34,6 +34,18 @@ fn run_waiting(
     ids: &[&str],
     extra: &[(&str, &str)],
 ) -> Waited {
+    run_waiting_on(&Rc::new(Cell::new(NOW)), env, args, drivers, ids, extra)
+}
+
+/// [`run_waiting`], on the clock given, which the test's fake driver MAY also move.
+fn run_waiting_on(
+    clock: &Rc<Cell<i64>>,
+    env: &Env,
+    args: &[&str],
+    drivers: &[Box<dyn Driver>],
+    ids: &[&str],
+    extra: &[(&str, &str)],
+) -> Waited {
     let ids: RefCell<Vec<String>> =
         RefCell::new(ids.iter().rev().map(|s| (*s).to_owned()).collect());
     let mut vars = env.vars.clone();
@@ -45,7 +57,6 @@ fn run_waiting(
         read.borrow_mut().push(name.to_owned());
         vars.get(name).cloned()
     };
-    let clock = Cell::new(NOW);
     let sleeps = Cell::new(0u32);
     let slept = Cell::new(Duration::ZERO);
     let now = || clock.get();
@@ -108,6 +119,18 @@ fn checking(
     ready_at: Option<u32>,
     gone_at: Option<u32>,
 ) -> (Vec<Box<dyn Driver>>, Checks) {
+    checking_placing(env, log, placed, ready_at, gone_at, Box::new(|| {}))
+}
+
+/// [`checking`], with `on_place` run inside the fake's `place`.
+fn checking_placing(
+    env: &Env,
+    log: &Log,
+    placed: Option<Placed>,
+    ready_at: Option<u32>,
+    gone_at: Option<u32>,
+    on_place: Box<dyn Fn()>,
+) -> (Vec<Box<dyn Driver>>, Checks) {
     let checks = Rc::new(Cell::new(0u32));
     let locked = Rc::new(Cell::new(0u32));
     let state_dir = env.state_dir();
@@ -116,6 +139,7 @@ fn checking(
     if let Some(placed) = placed {
         fake.placed = placed;
     }
+    fake.on_place = on_place;
     fake.on_check = Box::new(move || {
         c.set(c.get() + 1);
         if !lock_is_free(&state_dir) {
@@ -366,6 +390,39 @@ fn create_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending() {
     assert_eq!(w.out.exit_code, 0);
     assert_eq!(doc(&w.out)["state"], "pending");
     assert_eq!((w.sleeps, checks.checks.get()), (3, 4));
+}
+
+/// `create --wait`'s bound is counted from the command's start, not from the end of its create: a
+/// place that takes 600 seconds of the stand-in clock leaves 1200 of the 1800, so a lease still
+/// `pending` is polled 240 times, not 360, and checked 241 times. (plant rr13's Rust twin: the
+/// start read after the create, which polls 360 times)
+#[test]
+fn create_wait_counts_its_bound_from_the_commands_start() {
+    let env = Env::new();
+    let log = Log::default();
+    let clock = Rc::new(Cell::new(NOW));
+    let c = clock.clone();
+    let (drivers, checks) = checking_placing(
+        &env,
+        &log,
+        Some(Placed::Pending),
+        None,
+        None,
+        Box::new(move || c.set(c.get() + 600)),
+    );
+    let w = run_waiting_on(
+        &clock,
+        &env,
+        &["lease", "create", "--project", "demo", "--wait"],
+        &drivers,
+        &[ID_A],
+        &[],
+    );
+    assert_eq!(w.out.exit_code, 0);
+    assert_eq!(doc(&w.out)["state"], "pending");
+    assert_eq!(w.slept, Duration::from_secs(1200));
+    assert_eq!((w.sleeps, checks.checks.get()), (240, 241));
+    assert_eq!(clock.get(), NOW + 1800);
 }
 
 /// `create --wait` whose answer is `ready` or `unsatisfiable`, or that fails, returns at once:
