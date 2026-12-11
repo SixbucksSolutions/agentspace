@@ -4373,7 +4373,7 @@ which MUST fail on it. A result line of the file carries the ids it MUST fail on
 | A running host off `linux/arm64` is not read (D156 T10, S4) | `ka14-windows-host-read` | The platform test becomes `if false {` | A7 |
 | A failed `status -All` leaves every stale host (D156 T10, S4) | `ka15-act-on-status-fail` | `status -All`'s exit is not read | A9 |
 | The ssh read's remote holds no `%`, so a batch stand-in can be given it (#0432's review) | `ka16-remote-percent` | `stat`'s format is written `'alive %Y'` again | None here: the crate's own tests, `t13_the_remote_command_is_exact` and `the_ssh_reads_arguments_pass_cmd_quoting`, on every target. On Windows every read through the stand-in then cannot start, so A1 to A3, A5, A6 and A13 fail too, though no result line names it |
-| A host's records are read again just before its first release (#0432's review) | `ka17-no-reread` | The host's first read stands in for the second | None: the stand-ins cannot write `leases.json` while a check runs; the crate's own test `reread_a_touch_written_while_status_all_runs_keeps_the_host` |
+| A host's records are read again just before its first release (D156 T10, from #0432's review) | `ka17-no-reread` | The host's first read stands in for the second | None: the stand-ins cannot write `leases.json` while a check runs; the crate's own test `reread_a_touch_written_while_status_all_runs_keeps_the_host` |
 
 **The edits of ka1 to ka17, exactly** (pinned against `idle.rs` as E1.05-T01-S03 commits it, each
 applied alone to a `git archive` of that head; ka16 and ka17, and ka1's and ka9's old texts as they

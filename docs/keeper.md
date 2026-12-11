@@ -2174,16 +2174,16 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    - **Not in the report**: `reason=The host is not in the status report.`
 6. **The host's proof is the newest of its recorded proof and what its read found.** Under an hour
    old, the host is kept with no line.
-7. **Otherwise, just before the host's first release, read the lease state file again** (#0432's
-   review), as step 1 does, and work out the host's live leases and recorded proof again against
-   the same `now`, so a `renew` or `lease touch` made while steps 4 to 6 ran, which can take
-   minutes, is not lost. **Its recorded proof now under an hour old, or no live lease of it left:
-   the host is kept, with no line.** A file that cannot be read or is not valid at that point: one
-   `idle failed step=leases` line, and **nothing more is released in that check** (D153 F13: no
+7. **Otherwise, just before the host's first release, read the lease state file again** (D156 T10,
+   from #0432's review), as step 1 does, and work out the host's live leases and recorded proof
+   again against the same `now`, so a `renew` or `lease touch` made while steps 4 to 6 ran, which
+   can take minutes, is not lost. **Its recorded proof now under an hour old, or no live lease of it
+   left: the host is kept, with no line.** A file that cannot be read or is not valid at that point:
+   one `idle failed step=leases` line, and **nothing more is released in that check** (D153 F13: no
    act on a guess); releases already made stand. `last=` is the newest of step 6's proof and the
-   recorded proof read here. **A residual window remains** (architect, ruling on #0432's review):
-   a `renew` or `lease touch` made between this re-read and that lease's `lease release` is not
-   seen, and the lease is released all the same.
+   recorded proof read here. **A residual window remains** (D156 T10): a `renew` or `lease touch`
+   made between this re-read and that lease's `lease release` is not seen, and the lease is released
+   all the same.
 8. **Then release each lease of the host still live, in the file's order**, one at a time, with
    `"<cli>" lease release <id>`. An exit of 0, or of 3 (`not_found`: the lease is gone,
    [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)), counts as released.
