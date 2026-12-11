@@ -8156,6 +8156,12 @@ load-bearing.
 - **The turns keep their `start`**, so the reporter keeps their totals (D134); only `cap_hours`
   changes, in `scripts/milestones.json` and `docs/plans/v1.05.json`'s `budget_minutes`.
 - **A turn that will still run past its raised cap is brought to Terry before the cap**, not at it.
+- **T01 raised again, to 7 hours, and the release by the same 2 hours, to 12.5** (Terry, 10:51am
+  Eastern, typed to the architect: "Raise T01 to 7 hours and add the same delta to 1.05"). At
+  10:50am, 3.1 of T01's 5 hours were spent with one story of three merged: E1.05-T01-S01's Windows
+  check found four Windows-only driver tests and a lease-cli case not fitted to F1, then a `--wait`
+  bound that could end a second early (D156 T12), and E1.05-T01-S03 rebases on it and needs its own
+  Windows check. T01's cap ends at 2:46pm Eastern; T02 keeps 5.5 hours.
 
 ## Keys
 
