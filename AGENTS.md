@@ -135,8 +135,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   2ea5a53: every story that changes a program (#0389, #0393, #0398, #0416) had merged after the
   installed programs, dated 2026-12-06, and none had been installed. The keeper installed the
   whole dist (8 files, 0 mismatched), and the operator, lease list and an ssh through the resident
-  lease's alias passed. The running keeper stays the old build until Terry restarts it or his next
-  logon.
+  lease's alias passed. On Terry's word to the keeper session ("Yes, restart it"), the keeper
+  program was restarted through its logon task at 7:09am on the new build; its `board-holder.log`
+  shows the guard started and both ready leases kept. It writes `idle.log` only on a warning, an
+  act or a failure, so a fresh start writes none there.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
