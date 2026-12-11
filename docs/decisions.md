@@ -8202,6 +8202,21 @@ apply D153 F3; U1 narrows it.
 - **U7, `IDLE_MINUTES`:** D156 T8's "sync's write of `IDLE_MINUTES=480` stays until T02-S01
   removes it" is already true at main (`box/system/idle.conf` holds `HORIZON_GRACE_MINUTES` alone),
   so S01 only corrects operator.md's sentence; the install brings it.
+- **U8, what `lease touch` reaches** (asked by T02's dev lead for E1.05-T02-S02; ruled at 6:56pm):
+  `agentspace lease touch` records proof in the lease's record on the laptop, which holds off the
+  keeper's release (F13), and the host never reads it: the host's own proof stop (F14) reads only
+  on-host proof, the proof file, transcripts and the boot. So a host whose only proof for an hour
+  is a laptop's `lease touch` stops itself while its lease stays `ready`, and the next connection
+  through the lease's alias starts it again, since the ProxyCommand runs `up` before each
+  connection (D156 T9). That is what T01 merged; F11 and F14 read together promise more, and the
+  gap is carded for v1.06. **The guide and lease-api.md's `touch` MUST say so**, and point a long
+  quiet job at `agentspace-touch --` on the host.
+- **U9, the guide's strengths** (same question): taking a lease with `--wait`, using the installed
+  CLI, and wrapping a quiet job in `agentspace-touch --` are SHOULD, since lease-api.md requires
+  only that a caller handle `pending`. A project's session MUST NOT start or stop a host by any
+  means but the lease commands, run `agentspace-operator` or `aws`, or read agentspace's state
+  files (F9, D155). lease-api.md's "A host's life follows its leases" is brought up to D153 in
+  E1.05-T02-S02, as the card's "docs for D153".
 
 ## Keys
 
