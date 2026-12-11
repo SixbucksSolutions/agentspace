@@ -153,10 +153,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   raised to 7 hours and the release's to 12.5 on his word (D157). It merged #0429 (9fff726), #0431
   (c378775) and #0432 (52b380e), each after its Windows runner's pass; its rulings are D156 T1 to
   T12, and its run record [docs/runs/v1.05-t01.md](docs/runs/v1.05-t01.md). Its three found cards,
-  #0435 to #0437, are folded into v1.06 (#0334). The installs are the keeper's, the keeper
-  program's restart on Terry's typed word, and at #0432's the section "Eight hours without Terry"
-  below is rewritten for the hour without proof of life. T02 (#0430, #0433) starts only when he
-  says so.
+  #0435 to #0437, are folded into v1.06 (#0334). **Its programs were installed on the laptop at
+  6:03pm Eastern, 2026-12-11** (8 files, 0 mismatched), the keeper program restarted on the new
+  build on Terry's typed "Yes, restart it", and agentspace's host synced with every read-back
+  passing; the section "Eight hours without Terry" became "A lease needs proof of life", below.
+- **v1.05-T02 started on Terry's word** ("Start T02", 5:35pm Eastern, 2026-12-11): one dev lead,
+  #0430 then #0433, under D158's rulings and a 5.5-hour cap (D157).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -584,75 +586,36 @@ that "v0.4 T01 dev lead (EC2)".
 - **This repo's sessions are `Agentspace Inception keeper (laptop)` and, under it,
   `Agentspace Inception Architect (EC2)`** (D126), the names Terry gave them.
 
-## Eight hours without Terry: leases released, hosts stopped
+## A lease needs proof of life: an hour without it, its leases are released
 
-**Terry, 2026-12-02, typed to the keeper: "extend all idle shutoffs to minimum of 8 hours -- these
-EC2 shutdowns are way too aggressive"** (D137). It changes D122's 2 hours and D11's 60 minutes
-below. **No idle shutoff MAY be shorter than 8 hours.** From #0341's install (9:00am Eastern,
-2026-12-03, the operator and `agentspace-ssh-proxy` by 9:10am) they are the repository's defaults: the keeper's
-`-IdleSeconds` is 28800 by default and its task runs plain `-Watch`, and every `sync` writes
-`IDLE_MINUTES=480` to the host, the idle
-checks' own fallback being 480 too. A host not synced since then keeps the value it has, so the
-first `sync` of such a host MUST be followed by a read-back of 480 (swimcoach's host, stopped at
-the install, still read 60). The hand-set argument and the 480 set again after each `sync`, the
-interim steps of 2026-12-02, end with the install. **An install of a change to any file under
-`box/` MUST rebuild and install every program that embeds it** (found at #0341's install,
-2026-12-03): the operator and `agentspace-ssh-proxy`, which embed `box/` through
-`agentspace-platforms` and `agentspace-windows` when built. `cargo tree -i agentspace-platforms`
-lists every program that links them, and each installed one is checked for the changed bytes; the
-lease CLI `agentspace` links them but holds no `idle.conf`. The keeper alone was installed first,
-and the old programs wrote 60 to ItineraryWatch's host. The rules below are D122's as written, with 8 hours in
-place of 2.
-
-
-**Terry, 2026-11-30 (D122):** he tells ItineraryWatch's keeper when his daily work sessions start
-and stop, and the keeper makes and releases the leases then. **As a backstop, when Terry has typed
-nothing for 2 hours, every ready or pending lease MUST be released and every running host
-stopped.**
-- **His input is a message he typed into a Claude Code session**, on the laptop or on a running
-  host: a transcript entry whose origin is human. Peer messages, notifications and hooks don't
-  count.
-- **A resident lease is left by the backstop while Terry's last input is under 24 hours** (D138 R4
-  and R5, from #0353's install at 1:01am Eastern, 2026-12-06; by R8 it replaces D135's "released
-  like any other"). A lease made with `agentspace lease create --resident` (R1 to R3) is kept: the
-  act releases every ready or pending lease with no `resident` member, then runs `down -All -Quiet`
-  when no live resident lease is left, or else `down -Host <project> -Platform <os/arch> -Quiet` for
-  each running host that holds none. Once his last input is older than the keeper's
-  `-ResidentSeconds` (86400 by default), every lease is treated as plain, released, and every host
-  stopped, after a warning of its own. Every `idle warning` and `idle acted` line carries
-  `resident=<n>`. A milestone MUST NOT be made only to hold the backstop off.
-- **A turn's dev lead MAY use the turn's whole time budget without Terry's input** (Terry,
-  2026-11-30: "dev lead is allowed to use all five hours of his time, don't shut down in two
-  hours, let it finish first"; D129). The backstop MUST NOT act on a lease or host before a running
-  turn's cap is spent.
-- **From #0297's install, the installed keeper does it** (D130), at every logon, through
-  `agentspace-keeper -Watch` under its logon task, as
-  [docs/keeper.md, The idle backstop](docs/keeper.md#the-idle-backstop) says:
-  - **Its lines go to `idle.log`** in the keeper's state folder (`%USERPROFILE%\.agentspace` on the
-    laptop): `idle warning`, `idle acted` and `idle failed`, with no lease ID, alias or path.
-  - **The threshold is `-IdleSeconds`, 8 hours (28800) by default from #0341 (D137; 2 hours
-    before), held off by every running turn until
-    its cap is spent** (D129, D130): a turn counts from the copies of each project's
-    `milestones.json` in `<state folder>\milestones\`. A release milestone never counts.
-  - **`scripts\report-milestones.ps1` MUST keep `agentspace.json` there current**, which it does
-    at every pass, so the keeper session MUST check the reporter is running at its start, as it
-    already does ("Status on Terry's phone"). A turn stops counting when the architect removes its milestone, or at its
-    cap. ItineraryWatch's copy is its own keeper's to write; until it does, its turns do not hold
-    the deadline off.
-  - **The product pushes nothing to Terry.** The keeper session MUST follow `idle.log` under a
-    Monitor and relay each warning and failure to him
-    ([docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md)).
-  - **It MUST NOT act on a guess**: a laptop transcript, a running host, the lease state file, a
-    milestones copy or AWS that cannot be read writes one `idle failed` line and acts on nothing.
-    A running host off `linux/arm64` reads as unreadable until a Windows remote is built (D130).
-- **Until #0297's install, and history after it:** `scripts\terry-idle.ps1` MUST be kept armed
-  under a Monitor by the keeper session (the architect's until D126), re-armed when it ends its 28-minute
-  window. It warns 15 minutes before it acts, and acts on nothing when it cannot read a running
-  host or reach AWS. While a turn runs it is armed with `-IdleHours` set to the turn's cap (5 for
-  v1.0-T04, first applied at 8:55pm Eastern, 2026-11-30), and returned to 2 once the turn's PRs
-  merge or its cap is spent. **At the install the architect deletes the script**, once the
-  installed keeper's first `idle.log` line is seen (D130, pin P10), and these rules end with it.
-  The keeper's version was first carded as #0290, and is built by #0297.
+**From #0432's install (v1.05-T01, D153 F10 to F15, D156 T8 to T11), a lease lives while its host
+shows proof of life, and a host with no proof for an hour has every live lease on it released.**
+It replaces D122's "Eight hours without Terry" backstop, D137's 8 hours and D138 R4 and R5's
+resident rules, which end at that install. RFC 2119 keywords; the capitals are load-bearing.
+- **Proof of life is the newest of** (D156 T10, S1): any session's newest transcript line on the
+  host; the host's proof file (`/var/lib/agentspace/alive`, `C:\ProgramData\agentspace\alive` on
+  Windows), which `agentspace-touch`, every SSH connection (`/etc/ssh/sshrc`) and the host's boot
+  stamp; and each live lease's `touched_at`, which `create`, `renew` and `agentspace lease touch`
+  write. Terry's input is no longer read, and a turn's milestone no longer holds anything off.
+- **The installed keeper checks every live lease's host** under `agentspace-keeper -Watch`, and
+  releases each live lease of a host whose newest proof is an hour old or more, with one
+  `alive acted` line in `idle.log` (docs/keeper.md, "The idle backstop"). It reads a running
+  `linux/arm64` host over ssh with `AGENTSPACE_NO_PROOF=1`, so its own read proves nothing (D156
+  T11). It stops no host: the last release does once E1.05-T02-S01 (#0430) is installed, and until
+  then the guard stops a host no live lease explains (D56).
+- **A host also stops itself** after an hour without proof, with no patch run under way (D153
+  F14, the idle check on the host), whatever the keeper does.
+- **A resident lease is a lease like any other** (D153 F10). The architect's resident lease lives
+  while its own session writes, and an hour of silence on its host releases it and stops the host.
+- **It MUST NOT act on a guess** (D122, kept): a host whose proof cannot be read is left, with one
+  `idle failed` line, and a lease state file that cannot be read leaves everything.
+- **A long command with no session writing MUST run under `agentspace-touch --`**, which stamps
+  the proof file every 5 minutes; `scripts/heavy-gate.sh` does so when the program is on PATH
+  (D156 T2).
+- **The keeper session MUST follow `idle.log` under a Monitor** and relay each `alive acted` and
+  `idle failed` line to Terry (docs/handoff-v1.0-keeper.md).
+- **No idle shutoff MAY be shorter than 8 hours (D137) is replaced** by the hour of D153 F10, on
+  Terry's approval of D153.
 
 ## Terry's real files in a review
 

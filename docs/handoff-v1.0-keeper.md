@@ -21,8 +21,8 @@ of ItineraryWatch's measured turns. This file stands alone.
      'C:/Projects/agentspace/scripts/terry-idle.ps1'`. It ends itself after 28 minutes; re-arm
      each time. **From #0297's install the keeper runs the backstop itself** (D130), and this
      line is replaced by the next one.
-   - The idle backstop's follower, from #0297's install, under a Monitor (below, "When D122's
-     backstop warns or acts"). Re-arm it when it ends.
+   - The idle backstop's follower, from #0297's install, under a Monitor (below, "When the
+     proof-of-life check acts or fails"). Re-arm it when it ends.
    - The swimcoach reporter, as a background shell, not a Monitor:
      `pwsh -NoProfile -File C:\Projects\agentspace\scripts\report-milestones.ps1 -Watch`. It MUST
      be checked running at the session's start, since a laptop restart ends it silently. **From
@@ -184,29 +184,33 @@ keywords; the capitals are load-bearing. Two acts are yours:
   merges nothing; a failure goes to the dev lead and the architect with its masked text. Archive it once its comment
   is posted, unless the architect asks for a rerun.
 
-## When D122's backstop warns or acts
+## When the proof-of-life check acts or fails
 
-**From #0297's install the installed keeper runs the backstop, and pushes nothing** (D130; R2 on
-pin P3): its lines go to `idle.log` in `%USERPROFILE%\.agentspace`, and **you MUST follow that
-file under a Monitor and relay its `idle warning` and `idle failed` lines to Terry**, as
-docs/keeper.md, "The idle backstop", says. Arm it once the file exists, creating it empty when it
-is missing (docs/state.md, "The keeper's logs", allows a follower that), since a follower handed a
-missing file exits at once and looks armed:
+**From #0432's install (6:03pm Eastern, 2026-12-11) the installed keeper's idle backstop is the
+proof-of-life check, and it pushes nothing** (D153 F10, F13; D156 T10; D130 R2 on pin P3): its lines
+go to `idle.log` in `%USERPROFILE%\.agentspace`, and **you MUST follow that file under a Monitor
+and relay its `alive acted` and `idle failed` lines to Terry**, as docs/keeper.md, "The idle
+backstop", says. There is no warning line: a host none of whose proof is under an hour old has its
+live leases released at the next check. Arm the follower once the file exists, creating it empty
+when it is missing (docs/state.md, "The keeper's logs", allows a follower that), since a follower
+handed a missing file exits at once and looks armed:
 
 ```
-pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p | Out-Null }; Get-Content -LiteralPath $p -Wait -Tail 0 | Where-Object { $_ -match " idle (warning|failed|acted) " }'
+pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Path $p | Out-Null }; Get-Content -LiteralPath $p -Wait -Tail 0 | Where-Object { $_ -match " (alive acted|idle failed) " }'
 ```
 
-- **On `idle warning`**, push it to Terry, with its `acts=` time as `h:mm` plus `am` or `pm` in
-  the laptop's zone read from the clock, and message every project keeper with a live lease, as
-  for `IDLE WARNING` below. Terry's next message in any session moves the deadline.
+- **On `alive acted`**, tell Terry which project and platform had its leases released, how many
+  (`released=` of `of=`), and its `last=` proof as `h:mm` plus `am` or `pm` in the laptop's zone
+  read from the clock; and message that project's keeper, so it can tell Terry in its own session.
+  The check stops no host: the lease CLI's last release does from #0430's install (D153 F3), and
+  until then the guard, within 25 minutes (D56). Confirm with `status -All` and `lease list`.
 - **On `idle failed`**, tell Terry its `step=` and `reason=`, once for each step and reason in a
-  row: a failure that lasts writes the same line every 5 minutes, and only a change is news. A
-  failed check acts on nothing, so the hosts run on until it clears; `step=status` with an expired
-  sign-in goes to him as `aws login --remote` (AGENTS.md).
-- **On `idle acted`**, do what `IDLE` below says.
-- **Until #0297's install, `scripts\terry-idle.ps1` writes the lines below**, and the two rules
-  that follow apply to them as written.
+  row: a failure that lasts writes the same line at every check, and only a change is news. A
+  failed check releases nothing, so the leases live on until it clears; `step=status` with an
+  expired sign-in goes to him as `aws login --remote` (AGENTS.md).
+- **The lines below are history**: `idle warning` and `idle acted` were #0297's backstop's, retired
+  by D153 F13 at #0432's install, and `IDLE WARNING` and `IDLE` were `scripts\terry-idle.ps1`'s,
+  before #0297's install.
 
 - **On an `IDLE WARNING` line, push it to Terry and message every project keeper with a live
   lease** (ItineraryWatch's, swimcoach's), so each can tell Terry in its own session. Found
