@@ -1158,11 +1158,13 @@ while the project holds a live lease, and is stopped a short grace after its las
   in [docs/state.md](state.md#live-leases-and-the-lease-horizon) (architect, 2026-11-21, for
   v0.08-T01, S03 marks).
 - **A lease's end is its release or its expiry**, whichever comes first.
-- **A lease is placed `ready` only on running compute, from agentspace's v1.05 release (#0434;
-  D153 F1).** A lease that would be `ready` is `pending` instead while no other live `ready` lease
+- **From agentspace's v1.05 release (#0434; D153 F1), a lease is placed `ready` only beside
+  another live `ready` lease of the project on its platform, or once a run has started its
+  compute.** A lease that would be `ready` is `pending` instead while no other live `ready` lease
   of the project on its platform holds the compute; agentspace starts the compute, and the lease
-  becomes `ready` once it takes SSH ([States](#states)). **A live lease still does not keep compute
-  running for ever:** while one is live, the project's compute is not stopped for want of a lease,
+  becomes `ready` once it takes SSH ([States](#states)). A lease placed beside another is placed on
+  compute that lease holds, which MAY have stopped idle meanwhile, as below, and which the
+  ProxyCommand's `up` starts again at the next connection (D153 F6). **A live lease still does not keep compute running for ever:** while one is live, the project's compute is not stopped for want of a lease,
   but it MAY still stop when it is idle, and the next connection starts it again. That is why a
   connection after a quiet spell MAY take a few minutes.
 - **A quiet live lease MAY cost compute**, with no connection open, until it ends or its compute
@@ -3367,7 +3369,8 @@ agentspace's release are two numbers, kept apart (D26). Every change v3 makes is
 [Changes from v2](#changes-from-v2), every change v2 made in [Changes from v1](#changes-from-v1),
 and every change v1 made in [Changes from v0](#changes-from-v0). What v0.12 and v1.0 changed within
 v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
-[Changes in v1.0, within v2](#changes-in-v10-within-v2).
+[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05 changed within v3 in
+[Changes in v1.05, within v3](#changes-in-v105-within-v3).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -3449,6 +3452,15 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
   no caller outside agentspace's repository had to move with v3.
 - **Output schemas stay strict** (D76, D87). No rule tells a client to ignore an unknown member, so
   a later new output member is a new version again, as v3's is.
+- **v1.05's changes stay within v3 by ruling, though the first rule of "What makes a new version"
+  would make each a new version** ([Changes in v1.05, within v3](#changes-in-v105-within-v3)):
+  `ready`'s new meaning, that the host takes SSH now, is a change to an output's meaning, and
+  `wait`, a new value of the error document's `field`, could fail v3's error schema as it stood
+  before v1.05, as v0.11's new `field` values made v2 (D87). **D153 F7 keeps the contract v3** for
+  `ready`'s meaning and `--wait`, since a caller that handles `pending`, as v3 already requires,
+  needs no change; **D156 T5 adds `wait` to v3's error schema in place**, since only a caller that
+  gives `--wait`, written for v1.05, can receive it. They are those rulings' exceptions; the rules
+  above stand for every other change.
 
 **v2's history, kept as v2's:** "What made v2", its "What is not a change" and "What v2 keeps of
 v1", word for word as they stood in contract v2 at agentspace's v1.0 release.
