@@ -2378,6 +2378,7 @@ mod tests {
         let mut released = holder(ID6, "other", "linux/arm64");
         released.state = "released".to_string();
         released.released_at = Some(ago(60));
+        released.ssh = None;
         let mut pending = live(lease("pending", "other", None, "m"));
         pending.id = ID6.to_string();
         let mut unsatisfiable = live(lease("unsatisfiable", "other", Some("ec2"), "m"));
