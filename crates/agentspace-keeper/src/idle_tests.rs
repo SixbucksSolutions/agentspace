@@ -1376,7 +1376,10 @@ fn reread_a_touch_keeps_its_own_host_alone() {
     during_status_all(
         &p,
         &w,
-        vec![lease(1).on("alpha").touched(5 * MINUTE), lease(2).on("beta")],
+        vec![
+            lease(1).on("alpha").touched(5 * MINUTE),
+            lease(2).on("beta"),
+        ],
     );
     check(&p, &w);
     assert_eq!(w.script.released(), vec![id(2)]);
