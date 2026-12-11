@@ -8025,6 +8025,35 @@ capitals are load-bearing.
   - **The rulings each story cites are D153's**, F1 to F15, and D153 L4 (installs) and L5 (Q29)
     stand.
 
+### D155. Everything below the lease is agentspace's keeper's; a project's sessions run no operator command
+
+**Terry, 2026-12-11, 7:44am Eastern, typed to the architect: "Q29: I accept you rrecommendation",
+closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
+
+- **A project's sessions MUST NOT run any `agentspace-operator` command**, `status` and `grow`
+  included, nor `aws`, and MUST NOT read agentspace's state files (D153 F9). What they need below
+  the lease (a host's status, a disk grow, a host check) they MUST ask of agentspace's keeper,
+  which runs it for them under its own rules, a grow under AGENTS.md's "Growing the box's disk".
+- **This settles D153 L5:** E1.05-T02-S02's guide (`docs/using-agentspace.md`) says so, and names
+  the keeper as the one to ask.
+
+### D156. v1.05-T01's rulings at its start
+
+**Terry, 2026-12-11, 7:43am Eastern: "Start T01".** The architect's rulings for T01's briefs. RFC
+2119 keywords; the capitals are load-bearing.
+
+- **T1, the contract section's name:** D153 F7's "Changes in v1.5, within v3" was written before
+  D154 renamed the release, so lease-api.md's section MUST be headed "Changes in v1.05, within v3".
+  E1.05-T01-S01 makes it; E1.05-T01-S03 adds `lease touch` and the recorded proof time to it once
+  it rebases on S01.
+- **T2, `heavy-gate.sh` before `agentspace-touch` is installed:** D153 F11 has the gate run each run
+  under `agentspace-touch`, which no host has until E1.05-T01-S02's install. So `heavy-gate.sh`
+  MUST run a run under `agentspace-touch --` when that program is on `PATH`, and otherwise MUST run
+  it as today, writing one line to the run's output that it ran without proof stamps. A gate run
+  MUST NOT fail for want of `agentspace-touch`.
+- **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
+  F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -8120,4 +8149,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q26** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry accept T01-S04 (#0343, #0344) on the laptop, though it needs no Windows? An EC2 turn for it would need an `s` plan lease, which resizes agentspace's `xs` host, releasing the architect's resident lease and stopping its session, for a 1-hour story, and would add a third turn in series. The architect recommends the laptop, this once.~~ The laptop, this once. | D138 |
 | **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
 | **Q28** | **Closed (Terry, 2026-12-06, by 8:10pm Eastern: "Yes, together then T03", the architect's recommendation).** ~~Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03, or one after another?~~ T01 and T02 together, then T03. | D145 |
-| **Q29** | **Open (architect, 2026-12-11, for D153).** May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do. | D153 |
+| **Q29** | **Closed (Terry, 2026-12-11, 7:44am Eastern: "Q29: I accept you rrecommendation"; D155).** ~~May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do.~~ Everything below the lease goes to agentspace's keeper. | D153, D155 |
