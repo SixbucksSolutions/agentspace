@@ -2163,7 +2163,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | #0163: the install starting `agentspace-patch.service` with no marker, `Patch run: started for this boot, as /run/agentspace/patched is missing`, and `sync` waiting for it and going on with no 15-minute wait; `provision -Host agentspace`'s patch step the same; a `sync` while the run is under way issuing the same `systemctl start --no-block`, printing `Patch run: already running this boot; not started again`, and the start merging into the run's job, no second run in the unit's journal | Live check, E0.08-T05-S01, on agentspace's host with this boot's `/run/agentspace/patched` removed by hand first (D61's change); no new host is made in v0.08 |
 | The install starting nothing when the marker exists, with `Patch run: finished this boot; not started again`; a patch reboot during the wait, if the run asks for one, which T05 cannot force (its record says whether it did) | Live check, E0.08-T05-S01, by `sync` on both hosts |
 | #0166: `/etc/environment`'s `PATH` lines as [What sync installs](#what-sync-installs) gives them, its other lines kept, the `Installed:` line's `(added)` then `(already there)` at a second `sync`, and `ssh <alias> 'command -v rustc cargo codex claude gh'` finding all five | Live check, E0.08-T05-S01, on both hosts after their `sync` (D62); the edit's edges by S05's own test of `install.sh`, where it has one |
-| The idle check with no usable horizon (missing, empty, a folder, non-digits, a CR, 16 digits): D11's rule alone, CPU work keeping the host up; past `<h>` plus 60 times `<g>` with no session, no patch run and CPU busy, the exact `Past lease horizon <h:mm><am\|pm> plus <g> min with no session; powering off` line and one `systemctl poweroff`; one second before it, D11's rule; a session past the horizon keeping the host up with its `Active:` line; a patch run past the horizon, with no session and CPU busy, holding the host up with `Active: Patching` (P9); `HORIZON_GRACE_MINUTES` read from the settings file, 15 when it is not set, and an invalid one warned and replaced by 15; `date` unable to format giving `@<h>`; D11's lines and limits unchanged | `box/tests` case, E0.08-T01-S05's test of the idle check, with the three seams and stand-ins on `PATH`; run against T03's build by E0.08-T04 |
+| The idle check with no usable horizon (missing, empty, a folder, non-digits, a CR, 16 digits): D11's rule alone, CPU work keeping the host up; past `<h>` plus 60 times `<g>` with no session, no patch run and CPU busy, the exact `Past lease horizon <h:mm><am\|pm> plus <g> min with no session; powering off` line and one `systemctl poweroff`; one second before it, D11's rule; a session past the horizon keeping the host up with its `Active:` line; a patch run past the horizon, with no session and CPU busy, holding the host up with `Active: Patching` (P9); `HORIZON_GRACE_MINUTES` read from the settings file, 15 when it is not set, and an invalid one warned and replaced by 15; `date` unable to format giving `@<h>`; D11's rule, its lines and its limits are retired by D153 F14 and D156 T8, and the proof stop's cases replace them (E1.05-T01-S02) | `box/tests` case, E0.08-T01-S05's test of the idle check, with the three seams and stand-ins on `PATH`; run against T03's build by E0.08-T04 |
 | The check on a host with no seam set: the laptop away, a CPU-busy process left on agentspace's host, the keeper stopped, and the host powering itself off past its horizon plus the grace, its journal holding the line | Live check, E0.08-T05-S01 (D62, "The laptop away") |
 | `/run/agentspace/lease-horizon` on a real host after a guard run: one line of digits and an LF, root-owned, 0644; the command's comment in Session Manager's history; the real AWS CLI accepting the filter form of `ec2 describe-instances` and the command's `--parameters` | Live check, E0.08-T05-S01, read over ssh on agentspace's host |
 | The alarm: `Period` 3600, `EvaluationPeriods` 24 and the description; the original host's stack's change set holding only the alarm's modification | The template's story, E0.08-T01-S04, read live before its merge; deployed, and the alarm read back, by E0.08-T05-S01 (D62, "The alarm") |
@@ -4634,7 +4634,7 @@ checks ([Command line](#command-line)):
      sign**, which the AWS CLI's shorthand syntax for `--parameters` would split on, or MUST be
      passed in a form that is not split, as the patch check's. Its text is the operator's own
      (D34). On a Linux host `/run` is cleared at every boot, so a host that has just started holds
-     no horizon until the next run (D57), and its idle check keeps D11's rule alone until then
+     no horizon until the next run (D57), and its idle check keeps the proof stop alone until then
      ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)).
    - **The send is the call alone:** it succeeds when `ssm send-command` exits 0, and the guard
      never polls the command's invocation (architect, 2026-11-21, for v0.08-T01, S01 batch). Whether the host ran it is
@@ -6231,6 +6231,13 @@ set a keyword that another drop-in already sets.
 - **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`.
+- **Then puts the proof of life in place** (E1.05-T01-S02; D153 F11, F12; D156 T9, T11): the
+  program `agentspace-touch`, `/var/lib/agentspace/alive`, the boot unit and `/etc/ssh/sshrc`, as
+  [The proof of life](#the-proof-of-life) gives them, printing `Installed: proof of life,
+  agentspace-touch and the proof file (mode 0666), stamped at boot (enabled) and by every SSH
+  connection (<state>)`. **Its failure MUST NOT fail the install** (P4): one `install.sh: warning:
+  proof of life is not as pinned: ...` line on stderr and in the warnings file, the exit status
+  unchanged.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
   architect, 2026-11-21, for v0.08-T01), in `/etc/environment`, which PAM reads at the start of
   every ssh session, a non-login, non-interactive one included, and reads without expanding
@@ -6284,12 +6291,17 @@ set a keyword that another drop-in already sets.
   `clientalivecountmax 5`, `clientaliveinterval 15`, `logingracetime 30` and
   `persourcepenaltyexemptlist 127.0.0.1`. A failure here comes after the reload, so the new files
   stay in place.
-- **Prints three closing lines:**
+- **Checks that sshd accepts `AGENTSPACE_NO_PROOF` from a client** (D156 T11): `sshd -T` MUST list
+  `acceptenv agentspace_no_proof`, since `AcceptEnv` accumulates across the drop-ins and another
+  setting cannot remove it, and the install exits 1 with `install.sh: sshd does not list AcceptEnv
+  AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf` if not.
+- **Prints four closing lines:**
 
   ```
   Installed: SSH trusts the agentspace CA (<fp>), root login closed
   Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds
   Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)
+  Installed: sshd accepts AGENTSPACE_NO_PROOF from a client, which keeps a session from stamping the proof of life
   ```
 
 - **Then sets up the Amazon CloudWatch agent, the pinned version with its config** (D120, D121;
@@ -6639,19 +6651,21 @@ E1.0-T01-S03 (#0302) adds it.
 |---|---|---|
 | `/usr/local/sbin/agentspace-patch`, `/etc/systemd/system/agentspace-patch.service` (enabled) | `sync` | Patches the host at every boot, within the unit's own 20-minute limit (`TimeoutStartSec=20min`), and leaves the marker `up` and `sync` wait for. `sync`'s install also starts it when this boot has no marker (#0163) |
 | `/run/agentspace/patched` | The patch run | Exists once this boot's patch run has finished. Removed as each run starts, and gone at every boot. `up` waits for it, and `sync` waits for it after its install |
-| `/run/agentspace/last-active`, `/run/agentspace/busy` | The idle check | When the host was last active, and the CPU counter at the last check; gone at every boot, so each boot starts a fresh idle window |
+| `/run/agentspace/last-active` | The idle check | This boot's start, the first check's time (D153 F11; D156 T8); gone at every boot, so each boot starts a fresh proof window. The `busy` file, the CPU counter of earlier releases, is no longer written |
+| `/var/lib/agentspace/alive` (mode 0666, empty, made by the install and the boot unit's `agentspace-touch`) | `sync`, then every `agentspace-touch` and SSH connection | The proof file (D153 F12): only its modification time counts ([The proof of life](#the-proof-of-life)) |
 | `/run/agentspace/lease-horizon` | The guard, through Run Command ([guard](#guard)) | The host's lease horizon: one line, the horizon as Unix seconds and an LF, root-owned, mode 0644 (D63). Read by the idle check alone ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)); gone at every boot, so a host just started has none until the next guard run (D57) |
 | `/var/lib/agentspace/last-patch-reboot` | The patch run | Keeps the patch run from rebooting more than once per 15 minutes |
 | `/var/lib/agentspace/bootstrapped` (root's, mode 0644, empty) | `bootstrap`, as its last act | The marker that the toolchain bootstrap finished (D132); `sync`'s swap step makes no swap file without it ([bootstrap](#bootstrap); [What sync installs](#what-sync-installs)). Kept across boots, and never removed |
 | `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward; the patch run starts it |
 | `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the host off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
-| `/etc/agentspace/idle.conf` | `sync` | The idle limits: 480 minutes (D137; 60 until then, D11), and 6 CPU-seconds per 5-minute check; and the horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63) |
+| `/etc/agentspace/idle.conf` | `sync` | The horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63), alone (D156 T8: the proof stop's 60 minutes has no setting, and `IDLE_MINUTES` and `BUSY_CPU_SECONDS` are not read) |
+| `/usr/local/bin/agentspace-touch`, `/etc/systemd/system/agentspace-alive.service` (enabled), `/etc/ssh/sshrc` | `sync` | The proof of life's stamp, its boot stamp and its per-connection stamp (D153 F11, F12; D156 T9, T11); a foreign `/etc/ssh/sshrc` is left as it is ([The proof of life](#the-proof-of-life)) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
-| `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, and a dead client dropped after about 90 seconds (D7, D12) |
+| `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), and `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11) |
 | `/etc/environment`, its `PATH` lines | `sync` | Puts the login user's tool folders on every ssh session's `PATH` (#0166); the file's other lines are left as they are ([What sync installs](#what-sync-installs)) |
 | `/opt/aws/amazon-cloudwatch-agent/` (the agent, its ctl, `bin/CWAGENT_VERSION` and its config under `etc/`), `/usr/bin/amazon-cloudwatch-agent-ctl` (a link to the ctl) | `sync`, through `apt-get`, from the pinned .deb | The Amazon CloudWatch agent, about 250 MB installed (D120, D121; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its config under `etc/` is the ctl's translation of the record's file, and MUST NOT be edited on the host |
 | `/etc/systemd/system/amazon-cloudwatch-agent.service` (enabled, started) | The package; enabled and started by the ctl's `fetch-config -s` at `sync` | Runs the agent, which sends memory, swap and the root filesystem's use to `CWAgent` every 60 seconds |
@@ -6957,22 +6971,119 @@ its own alarm (D44).
 - **The guard stops a host its project's live leases do not explain**, a grace (15 minutes) after
   the later of its launch time and its project's last lease end ([guard](#guard); D56). It runs on
   the laptop, started by the keeper, so it needs the laptop on.
-- **The host's own idle check powers it off** after 480 minutes (D137; 60 until then) with no SSH session, no Session
-  Manager session, no patch run and less than 6 CPU-seconds of work per 5-minute check (D11), or,
-  once its lease horizon and the grace have passed, at the first check with no SSH or Session
-  Manager session and no patch run, whatever its CPU is doing (D57; P9, architect, 2026-11-21, for
-  v0.08-T01; [The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)). That
-  is what bounds a host's cost while the laptop is off or asleep.
+- **The host's own idle check powers it off** 60 minutes after the host's newest proof of life
+  (D153 F10 to F15; D156 T8): the newest of a stamp of the proof file `/var/lib/agentspace/alive`,
+  a line of any Claude Code transcript on the host and this boot's start ([The proof of
+  life](#the-proof-of-life)). **An SSH or Session Manager session and CPU work no longer hold it
+  off**, and the 480 minutes of D137 (60 until then) and D11's CPU reading are gone with them; a
+  patch run under way still holds it. **Once its lease horizon and the grace have passed, it also
+  powers off at the first check with no SSH or Session Manager session and no patch run, whatever
+  its proof says** (D57; P9, architect, 2026-11-21, for v0.08-T01; [The idle check and the lease
+  horizon](#the-idle-check-and-the-lease-horizon)). That is what bounds a host's cost while the
+  laptop is off or asleep.
 - **The stack's alarm stops it after 24 hours averaging under 1% CPU**, whatever sessions are open
   ([The stack](#the-stack); D58). It is the backstop for a host whose idle check has died, idle,
   with the laptop away.
 
-**The CloudWatch agent MUST NOT keep a host awake** (D120): it is not a session, so it never holds
-off either stop, and its own CPU, planted at 3 CPU-seconds a check in the tests (D121), is half of
-the idle check's 6, so a host running nothing but the agent reads idle ([Which checks show
-it](#which-checks-show-it)). **The architect's live check measures it, and a reading of 4
-CPU-seconds or more a check stops the story before the threshold is touched** (D121). The alarm's
-1% of the instance's CPU over 24 hours is far above it.
+**The CloudWatch agent MUST NOT keep a host awake** (D120): it is not a proof of life, so it never
+holds off either stop, and its CPU is no longer read at all (D156 T8), so a host running nothing
+but the agent reads as having no proof, and is stopped 60 minutes after its last one ([Which checks
+show it](#which-checks-show-it)). The alarm's 1% of the instance's CPU over 24 hours is far above
+it.
+
+### The proof of life
+
+**RFC 2119 keywords in this section; the capitals are load-bearing.** **A lease means a running
+host** (D153), and **a host stops 60 minutes after its newest proof of life** (F10 to F15; D156
+T2, T8, T9, T11). The proof is the newest of three things, which the idle check reads each run
+(F11):
+
+1. **The proof file's modification time** (F12): `/var/lib/agentspace/alive` on Linux and
+   `C:\ProgramData\agentspace\alive` on Windows, a file whose content is never read or written. It
+   is stamped at every boot, by every SSH connection (Linux) and by every `agentspace-touch`.
+2. **The newest transcript line of any Claude Code session on the host**, subagents included, of
+   any origin: the latest `"timestamp":"<t>"` in any `*.jsonl` under the host user's
+   `.claude/projects` folder (`/home/ubuntu/.claude/projects`; on Windows the login user
+   `agent`'s profile folder, read from the profile list), in a file modified in the last 65
+   minutes. A time more than 5 minutes after now is not proof, and one up to 5 minutes after now
+   counts as now. **A missing folder is no transcript proof; a folder that exists and cannot be
+   read, or a file that cannot, is proof now**, with `Proof unreadable: <what>` on stderr: a host
+   MUST NOT stop on a guess (D122).
+3. **This boot's start**: the time of this boot's first check, kept in `last-active`, so a host
+   just started is never stopped for want of proof (F11).
+
+**`agentspace-touch` is the host's stamp** (F11, F12), `/usr/local/bin/agentspace-touch` on Linux
+and `C:\ProgramData\agentspace\bin\agentspace-touch.ps1`, with a Git Bash shim `agentspace-touch`
+beside it, on Windows. Its two forms:
+
+- **`agentspace-touch`** sets the proof file's modification time to now and exits 0. A file that is
+  missing or cannot be written gets one line on stderr and exit 1; as root on Linux it makes the
+  file first, mode 0666. It prints nothing on stdout.
+- **`agentspace-touch -- <command> [args...]`** stamps once, runs the command with its own stdin,
+  stdout and stderr, stamps again every 300 seconds until the command exits, and exits with the
+  command's exit code (127 for a command that cannot be found, 126 for one that cannot be run, and
+  128 plus the signal's number for one a signal ended). A failed stamp warns once on stderr and
+  never changes the exit code or stops the command. SIGTERM, SIGINT and SIGHUP are forwarded to
+  the command, and nothing is left running when it exits. **A command given SIGINT ignored by its
+  parent, as a background job of a non-interactive shell has it, keeps it ignored.**
+- **Any other shape is a usage line on stderr and exit 2.** It prints nothing of its own on stdout
+  in either form.
+- **`scripts/heavy-gate.sh` runs each command under it** when it is on `PATH` (D156 T2); when it
+  is not, the run goes on, and the first line of the run's `.err` is `Heavy-gate: agentspace-touch
+  is not on PATH; this run ran without proof stamps.` A gate run MUST NOT fail for want of it.
+
+**On a Linux host the install puts all of it in place** ([What sync installs](#what-sync-installs)):
+the program (mode 0755), `/var/lib/agentspace/alive` (mode 0666, made empty only when missing, the
+mode put right when it differs, its time never changed by the install), the unit
+`/etc/systemd/system/agentspace-alive.service` (a oneshot running `agentspace-touch` at
+`multi-user.target`, enabled), and `/etc/ssh/sshrc`.
+
+- **`/etc/ssh/sshrc` stamps the proof file on every SSH connection** (D156 T9). It runs for every
+  session, interactive or not, before the user's shell or command, and its stdout is read by sshd
+  as X11 authentication data when forwarding is on, so it MUST print nothing and MUST NOT fail the
+  session; it exits 0 whatever the stamp did.
+- **A session that carries `AGENTSPACE_NO_PROOF=1` is not stamped** (D156 T11), so the keeper's
+  own proof read (E1.05-T01-S03) is not itself proof. The variable reaches sshd's session only
+  because `51-agentspace-logins.conf` holds `AcceptEnv AGENTSPACE_NO_PROOF`; **`AcceptEnv`
+  accumulates across the drop-ins**, so the install checks that `sshd -T` lists
+  `acceptenv agentspace_no_proof` and exits 1 with `install.sh: sshd does not list AcceptEnv
+  AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf` when it does not. Only
+  the value `1` withholds the stamp.
+- **No agentspace path uses X11 forwarding**: the certificates the lease signs carry no
+  `permit-X11-forwarding` ([lease-api.md](lease-api.md), the certificate's extensions;
+  [state.md](state.md)), so `/etc/ssh/sshrc` runs in place of `xauth` and never needs to pass it
+  data. sshd runs the system rc whatever `permit-user-rc` says.
+- **A file already at `/etc/ssh/sshrc` that is not agentspace's is left as it is.** The file the
+  install ships holds the line `# agentspace-sshrc-marker`; a file with it is agentspace's, put
+  again when it differs, and any other file, a symlink and a folder included, is foreign. A foreign
+  one gets `install.sh: warning: proof of life is not as pinned: /etc/ssh/sshrc is not agentspace's,
+  so it was left as it was ...` on stderr and in the warnings file, the `Installed:` line says
+  `but not by SSH connections (another sshrc is there)`, the boot stamp and `agentspace-touch`
+  still work, and the install's exit status is unchanged. The next `sync` tries again.
+- **A failure of the proof-of-life step is one warning and nothing else** (P4): the install's exit
+  status is unchanged, and the host is usable.
+
+**The step prints one line** (state: `installed`, `already there` or `replaced` for sshrc, and
+`enabled` for the unit):
+
+```
+Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at boot (enabled) and by every SSH connection (<state>)
+```
+
+**On a Windows host** the install puts `agentspace-touch.ps1` and its shim in
+`C:\ProgramData\agentspace\bin` (on the machine `PATH`), makes `C:\ProgramData\agentspace\alive` when
+it is missing and gives `BUILTIN\Users` write access to it, and prints `Installed: proof of life,
+agentspace-touch and the proof file (users may write it), stamped at boot by the boot task`. The
+boot task stamps the file at every boot ([The boot task](#the-boot-task)). **Windows has no sshrc in
+v1.05-T01**: its SSH connections are not stamped by the install.
+
+**Its seams, for `box/tests` and `box/windows/tests` alone** (D63): `AGENTSPACE_ALIVE_FILE` replaces
+the proof file's path and `AGENTSPACE_TOUCH_SECONDS` the 300 seconds between stamps (a value that
+is not 1 to 6 digits, or is 0, is 300), both read by `agentspace-touch`; `AGENTSPACE_ALIVE_FILE` and
+`AGENTSPACE_IDLE_PROJECTS` (the projects folder) are read by the Linux idle check; and on Linux
+`install.sh` reads `AGENTSPACE_ALIVE_ROOT`, a folder put before the step's four paths, with
+`AGENTSPACE_INSTALL_ONLY=alive` running the step alone. **No unit, script or file that `sync`
+installs sets any of them.**
 
 ### The idle check and the lease horizon
 
@@ -6980,10 +7091,12 @@ CPU-seconds or more a check stops the story before the threshold is touched** (D
 `agentspace-idle.service`, which `agentspace-idle.timer` starts 5 minutes after boot and then 5
 minutes after each run started** (`OnBootSec=5min`, `OnUnitActiveSec=5min`), each start within
 `AccuracySec=30s` of its time, so the 5 minutes between checks are approximate. Each run decides once, prints one line to its journal, and either does
-nothing more or powers the host off with `systemctl poweroff`. **D11's rule is unchanged** (D57);
-**the lease horizon adds one rule ahead of its CPU test.** What this section gives is the check as
-E0.08-T01-S05 builds `box/system/agentspace-idle-check`; a detail that no decision or pin fixes was
-confirmed as written by the architect, 2026-11-21, for v0.08-T01, S01 batch, and is cited so.
+nothing more or powers the host off with `systemctl poweroff`. **From E1.05-T01-S02 D11's rule is
+replaced by the proof stop** (D153 F14; D156 T8): 60 minutes after the host's newest proof of life,
+with no setting ([The proof of life](#the-proof-of-life)); **the lease horizon's rule is unchanged**
+(D57). What this section gives is the check as `box/system/agentspace-idle-check` is built; a
+detail that no decision or pin fixes was confirmed as written by the architect, 2026-11-21, for
+v0.08-T01, S01 batch, and is cited so.
 
 **The horizon file is `/run/agentspace/lease-horizon`** (D63). The guard writes it to every running
 host at every run, with one `ssm send-command` whose comment is `agentspace guard: lease horizon`
@@ -6998,50 +7111,44 @@ nothing else** (as built). **Anything else counts as no horizon file, and is ign
 word**: a missing file, one it cannot read, a folder at the path, an empty first line, a sign, a
 space, a CR, or 16 digits or more. Lines after the first are not read.
 
-**The settings are read from `/etc/agentspace/idle.conf`**, as shell assignments, when it is
-readable. Each has a default in the check itself, used when the file is missing or does not set it
+**The one setting is read from `/etc/agentspace/idle.conf`**, as shell assignments, when it is
+readable. It has a default in the check itself, used when the file is missing or does not set it
 (architect, 2026-11-21, for v0.08-T01, S01 batch):
 
 | Setting | In `idle.conf` | Default in the check | Means |
 |---|---|---|---|
-| `IDLE_MINUTES` | `480` | `480` | Minutes with no session, no patch run and no CPU work before D11's power-off. **480 since D137** (Terry, 2026-12-02: no idle shutoff shorter than 8 hours), 60 before; the check's own default is the same, so a missing file or setting MUST NOT shorten it |
-| `BUSY_CPU_SECONDS` | `6` | `6` | CPU-seconds of work since the last check that count as activity |
 | `HORIZON_GRACE_MINUTES` | `15` | `15` | Minutes past the horizon before the horizon's power-off; D56's grace, a constant that `sync` installs, never a parameter of any command (D63) |
 
-**A value that is not all decimal digits MUST be taken as missing, for each of the three settings**
-(D138, B2; #0344): an empty one, a signed one such as `-5` or `+60`, a decimal such as `1.5`, one
-with a space or text in it. `IDLE_MINUTES` then is 480 and `BUSY_CPU_SECONDS` is 6, so a negative
-`IDLE_MINUTES` MUST NOT power the host off at once, and `HORIZON_GRACE_MINUTES` is 15, as follows.
-**An `IDLE_MINUTES` of more than 9 digits MUST be taken as missing too** (#0355), so it is 480, as on
-Windows; bash cannot compare a value past 64 bits, and the check would never power the host off.
-**A `BUSY_CPU_SECONDS` of more than 9 digits MUST be taken as missing too** (#0360, D141 A3), so it
-is 6, as on Windows; bash cannot compare one past 64 bits either, and the check would never count
-CPU work as activity.
-The Windows check does the same ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)).
+**`IDLE_MINUTES` and `BUSY_CPU_SECONDS` are gone** (D156 T8): the proof stop's window is a fixed 60
+minutes and the CPU is not read. **A host synced before E1.05-T01-S02 may still hold both in its
+`idle.conf`, and neither is read**: `sync`'s own write of `IDLE_MINUTES=480` into the file stays
+until E1.05-T02-S01 removes it from the operator, and the check ignores whatever it finds. **A `HORIZON_GRACE_MINUTES` that is not all decimal digits MUST be taken
+as missing** (D138, B2; #0344): an empty one, a signed one such as `-5` or `+60`, a decimal such as
+`1.5`, one with a space or text in it, so it is 15, as follows. The Windows check does the same
+([The idle check on a Windows host](#the-idle-check-on-a-windows-host)).
 
 **A `HORIZON_GRACE_MINUTES` that is not 1 to 6 decimal digits** is replaced by 15, and the check
 prints `Invalid HORIZON_GRACE_MINUTES in <conf>; using 15` to stderr, where `<conf>` is the
 settings file's path. It is read, and the line printed, only when there is a horizon the check can
 use and no session or patch run holds the host (as built).
 
-**Each run, in this order** (as built; the order is the architect's, 2026-11-21, for v0.08-T01,
-S01 batch):
-1. **Measures the CPU work since the last check**, from the busy fields of `/proc/stat`'s `cpu`
-   line (user, nice, system, irq, softirq and steal), and records the counter for the next run, as
-   before.
+**Each run, in this order** (as built):
+1. **Takes this boot's start**: the first line of `last-active` in the state folder, when it is 1
+   to 15 decimal digits, else now, written there. `/run` is cleared at every boot, so every boot
+   starts a fresh window. A time after now is taken as now.
 2. **Looks for a session**: an SSH session open (an established TCP connection on port 22), or a
    Session Manager session open: a running `ssm-session-worker` that holds an established
    connection to the host's sshd, or runs a shell of its own, which is a person's Session Manager
    shell (D78; architect, 2026-11-26, for v0.12-T02, pin P6). **A worker that does neither is not a session**:
    its sshd end is gone, as sshd drops a dead client within about 90 seconds (D59), so the horizon's
    power-off comes at most one check after the last sshd login ends, whatever ended its client
-   (#0195). **With none, looks for a patch
-   run under way** (`systemctl is-active --quiet agentspace-patch.service`, the test D11's rule
-   uses).
-3. **The horizon rule** (D57): with no session and no patch run, when there is a horizon the check
-   can use and the time now, in Unix seconds, is at or after `<h>` plus 60 times `<g>`, where `<h>` is the
-   horizon and `<g>` the grace (at or after is the architect's, 2026-11-21, for v0.08-T01, S01
-   batch), it prints
+   (#0195).
+3. **A patch run under way holds both stops off** (`systemctl is-active --quiet
+   agentspace-patch.service`): it prints `Active: Patching` and exits.
+4. **The horizon stop** (D57): with no session, when there is a horizon the check can use and the
+   time now, in Unix seconds, is at or after `<h>` plus 60 times `<g>`, where `<h>` is the horizon
+   and `<g>` the grace (at or after is the architect's, 2026-11-21, for v0.08-T01, S01 batch), it
+   prints
 
    ```
    Past lease horizon <h:mm><am|pm> plus <g> min with no session; powering off
@@ -7049,38 +7156,45 @@ S01 batch):
 
    and powers the host off (P6, architect, 2026-11-21, for v0.08-T01). `<h:mm><am|pm>` is the
    horizon in the host's own zone, as `date -d @<h> +%-I:%M%P` gives it (D32: the host's zone is
-   the laptop's), and `@<h>`, the horizon's seconds, when `date` cannot format it. **Its CPU does
-   not stop it** (D57). **A session or a patch run holds it off** (P9, architect, 2026-11-21, for
-   v0.08-T01): a power-off in the middle of an upgrade can leave dpkg half configured, and the
-   patch unit's own 20-minute limit (`TimeoutStartSec=20min`) bounds the hold.
-4. **D11's rule, unchanged**, for every other case: a session, a patch run under way, or at least
-   `BUSY_CPU_SECONDS` of CPU work since the last check, in that order, is activity: it records the
-   time as the host's last activity and prints `Active: SSH session open`,
-   `Active: Session Manager session open`, `Active: Patching` or
-   `Active: CPU work: <n> s since last check`. Otherwise, at `IDLE_MINUTES` or more since the last
-   activity, it prints `Idle for <n> min (limit <limit>); powering off` and powers the host off;
-   below that, `Idle for <n> min of <limit> (CPU <n> s since last check)`. The last activity starts
-   as the first run's time each boot, since `/run` is cleared.
+   the laptop's), and `@<h>`, the horizon's seconds, when `date` cannot format it. **Its proof
+   does not stop it** (D57). **A session holds this stop off, as a patch run does** (P9, architect,
+   2026-11-21, for v0.08-T01; D156 T8): a power-off in the middle of an upgrade can leave dpkg
+   half configured, and the patch unit's own 20-minute limit (`TimeoutStartSec=20min`) bounds
+   that hold. **A session no longer holds the proof stop.**
+5. **The proof stop** (D153 F14; D156 T8): the proof is the newest of this boot's start, the proof
+   file's modification time and the newest transcript line ([The proof of life](#the-proof-of-life);
+   a proof file or a line more than 5 minutes ahead of the clock is no proof, and one up to 5
+   minutes ahead counts as now). At 60 minutes or more since the proof it prints
+
+   ```
+   No proof of life for <n> min (limit 60); powering off
+   ```
+
+   and powers the host off; below that, `Proof of life <n> min ago (limit 60)`. A transcript
+   folder that cannot be read counts as proof now, with `Proof unreadable: <what>` on stderr.
 
 **So a host left with work running on it, with the laptop away, stops no later than its horizon,
-the grace and one 5-minute check after its last session and patch run end** (D57); an idle one
-stops after 480 minutes (60 until D137). **The check writes nothing to the horizon file**, and changes
-nothing on the host but its own two state files, `last-active` and `busy`, and the power-off.
+the grace and one 5-minute check after its last session and patch run end** (D57); a host with no
+proof of life stops 60 minutes after the last. **The check writes nothing to the horizon file or
+the proof file**, and changes nothing on the host but its own state file, `last-active`, and the
+power-off.
 
-**Its seams, for `box/tests` alone** (D63). Three environment variables replace three paths, so a
+**Its seams, for `box/tests` alone** (D63). Four environment variables replace four paths, so a
 test can run the check on any machine against files of its own:
 
 | Variable | Replaces | Default |
 |---|---|---|
-| `AGENTSPACE_IDLE_STATE` | The state folder, which holds `last-active`, `busy` and `lease-horizon` | `/run/agentspace` |
+| `AGENTSPACE_IDLE_STATE` | The state folder, which holds `last-active` and `lease-horizon` | `/run/agentspace` |
 | `AGENTSPACE_IDLE_CONF` | The settings file | `/etc/agentspace/idle.conf` |
-| `AGENTSPACE_PROC_STAT` | The CPU counters' file | `/proc/stat` |
+| `AGENTSPACE_ALIVE_FILE` | The proof file | `/var/lib/agentspace/alive` |
+| `AGENTSPACE_IDLE_PROJECTS` | The Claude projects folder the transcripts are read under | `/home/ubuntu/.claude/projects` |
 
 - **No unit, script or file that `sync` installs sets any of them**, and a host MUST run the check
-  with all three unset. Unset or empty, each is its default (architect, 2026-11-21, for v0.08-T01, S01 batch).
-- **The programs the check starts, `ss`, `pgrep`, `systemctl`, `getconf` and `date` among them, are
-  found on `PATH`**, so a test puts stand-ins first on it, `systemctl poweroff` among them; no seam
-  variable names them (architect, 2026-11-21, for v0.08-T01, S01 batch).
+  with all four unset. Unset or empty, each is its default (architect, 2026-11-21, for v0.08-T01, S01 batch).
+  `AGENTSPACE_PROC_STAT` and the CPU reading it served are gone (D156 T8).
+- **The programs the check starts, `ss`, `pgrep`, `systemctl`, `find`, `grep` and `date` among
+  them, are found on `PATH`**, so a test puts stand-ins first on it, `systemctl poweroff` among
+  them; no seam variable names them (architect, 2026-11-21, for v0.08-T01, S01 batch).
 
 ## Windows hosts
 
@@ -7390,7 +7504,11 @@ still installs it on a host that lacks it. The install, in this order:
    again. It holds `bin\`, `localswim\` and every file of [The host agent's files](#the-host-agents-files).
 4. **Installs the host agent's files** from beside itself into that folder, replacing each, and
    writes `idle.conf` only when the file there differs. Each replaced file is written whole to a
-   temporary name in its folder and renamed over the old one.
+   temporary name in its folder and renamed over the old one. **It then makes
+   `C:\ProgramData\agentspace\alive` when it is missing, with an access rule that lets `BUILTIN\Users`
+   (S-1-5-32-545) write it** (D153 F12; D156 T9), so an agent that is not an Administrator can stamp
+   it, and prints `Installed: proof of life, agentspace-touch and the proof file (users may write it),
+   stamped at boot by the boot task` ([The proof of life](#the-proof-of-life)).
 5. **Turns off Windows Update's own installs and restarts again** ([The patch run and its restart
    rule](#the-patch-run-and-its-restart-rule)), so a host whose policy was changed by hand gets it
    back at its next `sync`.
@@ -7548,23 +7666,25 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 |---|---|---|---|
 | `bootstrap.ps1` | Not installed: `bootstrap` copies it, runs it and removes it | By `bootstrap`, as `agent`, under Windows PowerShell 5.1 | The toolchain, by winget or each tool's own installer ([The tools](#the-tools)), and `DefaultShell` once Git is in place. Safe to run again |
 | `install.ps1` | Not installed: run from the staging folder | By `sync`'s row 4, as `agent` | [What the install does](#what-the-install-does) |
-| `agentspace-boot.ps1` | `C:\ProgramData\agentspace\agentspace-boot.ps1` | At every boot, by its task, as SYSTEM | Removes this boot's state files left by the last boot, grows `C:` to fill its volume, then starts the patch task ([The boot task](#the-boot-task)) |
+| `agentspace-boot.ps1` | `C:\ProgramData\agentspace\agentspace-boot.ps1` | At every boot, by its task, as SYSTEM | Removes this boot's state files left by the last boot, grows `C:` to fill its volume, starts the patch task, then stamps the proof of life ([The boot task](#the-boot-task)) |
 | `agentspace-patch.ps1` | `C:\ProgramData\agentspace\agentspace-patch.ps1` | By its task, as SYSTEM, at each boot and when the install starts it | Windows Update through the Windows Update Agent's API, the restart rule, then the tools ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)) |
 | `agentspace-patch-check.ps1` | `C:\ProgramData\agentspace\agentspace-patch-check.ps1` | By Run Command, as SYSTEM, for `up`'s and `sync`'s patch check | Prints one word: `patched`, `failed`, `pending` or `unknown` (N6) |
-| `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | D11's, D57's and D78's rules ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
+| `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | The proof stop, D57's horizon stop and D78's sessions ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
 | `agentspace-tools.ps1` | `C:\ProgramData\agentspace\agentspace-tools.ps1` | By the patch run, as SYSTEM | Moves the tools forward, best effort ([The tools](#the-tools)) |
 | `localswim.ps1` | `C:\ProgramData\agentspace\bin\localswim.ps1` | By an agent, as `agent`, from PowerShell | The board's wrapper (D96) ([The board's wrapper](#the-boards-wrapper)) |
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
+| `agentspace-touch.ps1` | `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` | By an agent, as `agent`, from PowerShell, or by a script | Stamps the proof of life, alone or around a command ([The proof of life](#the-proof-of-life)); runs under Windows PowerShell 5.1 and PowerShell 7 alike |
+| `agentspace-touch` | `C:\ProgramData\agentspace\bin\agentspace-touch` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-touch.ps1`, as `localswim` runs its wrapper; LF line endings alone |
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
-| `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The idle limits and the horizon's grace, as Linux's: `IDLE_MINUTES=480` (60 until D137), `BUSY_CPU_SECONDS=6`, `HORIZON_GRACE_MINUTES=15` (N14) |
+| `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
 its test runs through its seam (architect, 2026-11-26, for v0.12-T02, pin P17); `localswim`, since an agent's Bash tool on Windows runs Git Bash, which cannot run a
-`.ps1` file by its name; and `idle.conf`, which Linux has in `box/system`. **`localswim` MUST hold
-LF line endings alone**, which bash needs; every other file's line endings are free, since the
+`.ps1` file by its name; and `idle.conf`, which Linux has in `box/system`. **`localswim` and
+`agentspace-touch` MUST hold LF line endings alone**, which bash needs; every other file's line endings are free, since the
 install writes `sshd_config`'s lines with its own.
 
 **The host's other files**, which no `box/windows` file is:
@@ -7573,7 +7693,8 @@ install writes `sshd_config`'s lines with its own.
 |---|---|---|
 | `C:\ProgramData\agentspace\lease-horizon` | The guard, through Run Command | The lease horizon ([The horizon on a Windows host](#the-horizon-on-a-windows-host)) |
 | `C:\ProgramData\agentspace\patched`, `patch-failed` | The patch run | This boot's run finished, or failed |
-| `C:\ProgramData\agentspace\last-active`, `busy` | The idle check | When the host was last active, and the CPU counter at the last check |
+| `C:\ProgramData\agentspace\last-active` | The idle check | This boot's start, the first check's time (D156 T8); the `busy` file of earlier releases is no longer written, and the boot task still removes one left |
+| `C:\ProgramData\agentspace\alive` (empty; `BUILTIN\Users` may write it) | The install, then the boot task and every `agentspace-touch` | The proof file (D153 F12) ([The proof of life](#the-proof-of-life)) |
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
 | `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log` | The first boot, the boot task, the patch run, the idle check | Each one's lines, with the time in UTC (N18) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
@@ -7627,11 +7748,15 @@ into a run under way.
    filesystem at every boot, before any login, as [A Linux host's files](#a-linux-hosts-files) requires of
    every host. A partition with nothing to grow is no error, and a failure is logged and does not
    stop the next step.
-3. **Starts the patch task**, and exits 0.
+3. **Starts the patch task.**
+4. **Stamps the proof of life** (D153 F11, F12; D156 T9): makes `C:\ProgramData\agentspace\alive`
+   when it is missing, empty, and sets its last write time to now, so a host just started is never
+   stopped for want of proof. It logs `Stamped the proof of life`; a failure is logged as `Could not
+   stamp the proof of life: <reason>` and does not stop anything. The task exits 0.
 
 **A guard send that lands in the moments before step 1 is removed with the rest**, and the next
 guard run, within 5 minutes, sends it again; the host then holds no horizon in between, which keeps
-D11's rule alone, as a Linux host does after a boot (D57). **Its seam for the tests is [The tests'
+the proof stop alone, as a Linux host does after a boot (D57). **Its seam for the tests is [The tests'
 seams](#the-tests-seams)'** (architect, 2026-11-26, for v0.12-T02, pin P17).
 
 ### The patch run and its restart rule
@@ -7720,18 +7845,16 @@ a run longer than the 20-minute limit goes back to the architect with that measu
 
 ### The idle check on a Windows host
 
-**`agentspace-idle-check.ps1` is the Linux check's rules on Windows** (D11, D57, D78, D96): each run
-decides once, writes one line to `C:\ProgramData\agentspace\idle.log` with the time in UTC and to
-its stdout, and either does nothing more or powers the host off with `shutdown.exe /s /t 0`, which
-stops the instance, since its shutdown behavior is stop (D96). **Its lines, its settings and the
-order of its rules are [The idle check and the lease
-horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active:`, `Idle for`, `Past
-lease horizon` and `Invalid HORIZON_GRACE_MINUTES` lines included, and only what it measures
-differs. Each run, in this order:
-1. **Measures the CPU work since the last check**, as the busy time Windows' `GetSystemTimes` gives
-   over every processor, its kernel and user times less its idle time, in 100-nanosecond units,
-   and records the counter in `busy` for the next run. The seconds are that count's difference
-   divided by 10,000,000, rounded down.
+**`agentspace-idle-check.ps1` is the Linux check's rules on Windows** (D57, D78, D96; D153 F14, D156
+T8): each run decides once, writes one line to `C:\ProgramData\agentspace\idle.log` with the time in
+UTC and to its stdout, and either does nothing more or powers the host off with `shutdown.exe /s /t
+0`, which stops the instance, since its shutdown behavior is stop (D96). **Its lines, its one
+setting and the order of its rules are [The idle check and the lease
+horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active: Patching`, `No proof
+of life`, `Proof of life`, `Past lease horizon`, `Proof unreadable` and `Invalid
+HORIZON_GRACE_MINUTES` lines included, and only what it measures differs. Each run, in this order:
+1. **Takes this boot's start**: the first line of `last-active`, written this boot, when it is 1 to
+   15 decimal digits, else now, written there.
 2. **Looks for a session** (D78 on Windows, N8; architect, 2026-11-26, for v0.12-T02, pin P16):
    - **An SSH session**: an established TCP connection whose local port is 22, in IPv4 or IPv6,
      since the tunnel's reaches sshd from `::1`.
@@ -7744,36 +7867,37 @@ differs. Each run, in this order:
      at most one check after the last sshd login ends (#0195). **`conhost.exe` is passed over**
      because Windows gives a console program started without a console a `conhost.exe` child of
      its own, a port session's worker among them, which would count every such session for as
-     long as Session Manager keeps it. **No idle check ran on the spike**: the worker's test rests
-     on the `[::1]:22` pair in the spike's `netstat`, and a check counting it is first seen live,
-     in E0.12-T05-S02.
-   - **With none, a patch run under way**: the patch task's state is running.
-3. **The horizon rule** (D57), as Linux's: with no session and no patch run, when there is a
-   horizon it can use and the time now is at or after the horizon plus 60 times the grace, it
-   writes the `Past lease horizon` line and powers the host off, whatever its CPU is doing.
-4. **D11's rule, unchanged**, for every other case.
+     long as Session Manager keeps it.
+   - **A patch run under way**: the patch task's state is running.
+3. **A patch run under way holds both stops off**: it writes `Active: Patching` and stops.
+4. **The horizon stop** (D57), as Linux's: with no session, when there is a horizon it can use
+   and the time now is at or after the horizon plus 60 times the grace, it writes the `Past lease
+   horizon` line and powers the host off, whatever its proof says.
+5. **The proof stop**, as Linux's, with 60 minutes fixed: the proof is the newest of this boot's
+   start, the last write time of `C:\ProgramData\agentspace\alive` when it is a file, and the newest
+   `"timestamp":"<t>"` of any `*.jsonl` under the login user `agent`'s `.claude\projects` folder,
+   subagents included, in a file written in the last 65 minutes. **The user's profile folder is
+   read from the profile list, as `install.ps1` reads it, never assumed to be `C:\Users\agent`**,
+   and a missing user or folder is no transcript proof. The transcript files are opened for
+   reading with sharing read, write and delete, since a running session holds them. **A session
+   and CPU work no longer hold it** (D156 T8), and the CPU reading, `GetSystemTimes` and the
+   `busy` file are gone.
 
 - **A horizon it can use is the file's first line, when it is 1 to 15 decimal digits and nothing
   else**, as Linux's reader rule is: the first line is the bytes before the first LF, or the whole
   file when it holds no LF, so `1764000000` then LF, as the guard's command writes it, and
   `1764000000` alone are each a horizon. **A line ending in a CR is no horizon, ignored without a
-  word, so the host keeps D11's rule alone** (architect, 2026-11-26, for v0.12-T02, pin P12): so
+  word, so the host keeps the proof stop alone** (architect, 2026-11-26, for v0.12-T02, pin P12): so
   `1764000000` then CR LF is no horizon. **Anything else counts as no horizon file, without a
   word**: a missing file, one it cannot read, a folder at the path, an empty first line, a sign, a
   space, a CR anywhere, 16 digits or more, and **a file last written before this boot's start**
   (N7; pin P16).
 - **`idle.conf` is read as text, never run**: each line `NAME=value`, a line starting `#` ignored,
-  the three settings and their defaults as Linux's; a missing file or setting takes the default,
-  and so does an `IDLE_MINUTES` that is not 1 to 9 decimal digits, which MUST give 480 and never a
-  shorter limit (D137).
+  `HORIZON_GRACE_MINUTES` the one setting and its default as Linux's; a missing file or setting
+  takes the default. `IDLE_MINUTES` and `BUSY_CPU_SECONDS` are not read (D156 T8).
 - **`<h:mm><am|pm>`** is the horizon in the host's own zone, which the push sets to the laptop's
   (D32, D96), formatted `h:mm` and lowercase `am` or `pm`.
-- **The last activity starts as the first run's time each boot**, since the boot task removes
-  `last-active`.
-- **Windows' own background work, at 6 CPU-seconds per 5-minute check, is unmeasured**: a host
-  whose background work passes that would count as active and run to its horizon or the guard,
-  never to the idle limit (D11's 60 minutes until D137, 480 since). E0.12-T05-S02's record holds the check's lines with a lease held and
-  idle.
+- **The boot's start is recorded once**, since the boot task removes `last-active` at every boot.
 
 ### The horizon on a Windows host
 
@@ -8089,10 +8213,11 @@ keeper's test
 
 | Script | Variables, set together or not at all | What they replace |
 |---|---|---|
-| `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active`, `busy` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `cpu_busy_ticks`, the busy counter in 100-nanosecond units, `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
+| `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `alive_file`, the proof file's path, and `projects`, the Claude projects folder's path (each a non-empty string, naming a path with nothing at it when the file or folder is not there; D156 T8 removed `cpu_busy_ticks`), `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
 | `agentspace-patch.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` | The state folder, which holds the markers, `last-patch-reboot` and `patch.log`; and Windows Update and the session probes: a JSON file holding `boot`, `result` (`ok` or `failed`), `restart_needed`, a boolean, `logins_since_boot`, a count, and `workers`, a count. **It calls no Windows Update API and starts no tools, and in place of `shutdown.exe /r` it writes `restart` in the state folder**, in `poweroff`'s form |
 | `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines |
-| `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, and it exits 0 |
+| `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
+| `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
 
 - **A seam set in part** makes the script write
@@ -8231,7 +8356,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The wait for `Running` (D121, as amended at the review): `$cloudWatchServiceWaitSeconds` `30` (`W-WAITSECS`); its one call exactly (`W-NOWAIT`, `W-WAITFOREVER`); a service the ctl leaves starting, reading `Running` once waited for, reported installed (`W-NOWAIT`); a service that never reads it waited for once, with the case's limit, and the run ending within it (`W-WAITFOREVER`), then the "after the install" reason (`W-WAITCATCH`) and no record (`W-RECORD-EARLY`) | `box/windows` test, E1.0-T00-S03 |
 | The run cases kept off the laptop's services: every generated driver defining the `Get-Service` and `Set-Service` stand-ins ahead of its `try`, shown failing on a planted driver without them; every run passing the service name `AgentspaceTestCloudWatch` | `box/windows` test, E1.0-T00-S03 (architect, 2026-11-30) |
 | The bounds (D121, as amended): the download's exact call, `Invoke-WebRequest @download`, its hashtable exactly `-UseBasicParsing`, `-Uri`, `-OutFile` and `-TimeoutSec 600`, and `OperationTimeoutSeconds = 60` added to it once, only under exactly `$PSVersionTable.PSVersion.Major -ge 7`; `$cloudWatchCtlLimitSeconds` `120`, and the ctl's one call through `Invoke-AgentspaceProgramLimited` with it; a ctl that outlasts its limit stopped at it, reported with its reason and leaving the record as it was; `taskkill` by its full path and the PID from `$process`, each line exactly; `msiexec` waited for with no limit and never stopped | `box/windows` test, E1.0-T00-S03; plants `W-NOTIMEOUT`, `W-NOSTALL`, `W-STALLALWAYS`, `W-CTLSECS`, `W-CTLWAIT`, `W-MSILIMIT`, `W-TASKKILL-BARE` and `W-TASKKILL-PID` |
-| A host running only the agent, 3 CPU-seconds a check (30,000,000 ticks), read idle against the shipped `box/windows/idle.conf` | `box/windows/tests/test-agentspace-idle-check.ps1`, E1.0-T00-S03 (D121) |
+| A host running only the agent, 3 CPU-seconds a check, read idle against the shipped `box/windows/idle.conf`: retired, the CPU is no longer read (D156 T8) and the proof stop's cases of `test-agentspace-idle-check.ps1` replace it | `box/windows/tests/test-agentspace-idle-check.ps1`, E1.0-T00-S03 (D121); E1.05-T01-S02 |
 | `delivery.rs`'s spec list naming `cloudwatch-agent.json`, so the operator carries it to a Windows host | Crate test of `agentspace-windows`, E1.0-T00-S03 |
 | The agent on a real Windows host: the ctl's `fetch-config -s` starting the service, the metrics in the console | Not shown in E1.0-T00-S03: no Windows host is made for it (D120). The first Windows host made after the install is its first run |
 | **`windows/amd64`'s live check**: the lease `pending`, then its run making the host from the image the parameter named, and the lease `ready`; the first boot's log; `sync`'s `Installed:` lines; the bootstrap's tools each found by `command -v` in Git Bash over the lease's alias; `localswim` answering from Git Bash; `DefaultShell` Git Bash's; Terry's sign-ins as `agent` (D52); a desktop-app session working a card on the board; the release letting the guard stop the host within D56's bound | Live check, E0.12-T05-S02 (D100), with instance, volume and image IDs and the host's computer name masked in its record |
