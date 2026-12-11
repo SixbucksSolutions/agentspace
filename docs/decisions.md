@@ -8130,6 +8130,15 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
   (`-o SetEnv=AGENTSPACE_NO_PROOF=1`), each shown by a case: E1.05-T01-S02's that a connection with
   it leaves the proof file's time unchanged, and E1.05-T01-S03's that its read sends it. Setting it
   only withholds proof, so misuse can do no harm.
+- **T12, `--wait` MUST NOT end before its bound has passed** (found by T01's Windows runner 1 on
+  PR #268, relayed by the keeper; ruled at 10:45am; amends T6). The CLI's clock is whole Unix
+  seconds, and the loop ended when `now - begun >= bound`; a command that starts late in a second
+  can read that difference as `bound` after `bound - 1` seconds and a fraction, so a wait could end
+  up to a second early, and K6 and K8, which require at least the bound, could fail at random on a
+  sound build. **The loop MUST end on a strictly greater difference, `now - begun > bound`**, which
+  on whole seconds means more than `bound` seconds have passed: a wait ends up to a second late,
+  never early, beside the 5-second poll it already rounds up to. A Rust case with the world's clock
+  MUST show a read at exactly `begun + bound` still polls, and a plant of `>=` MUST fail it.
 - **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
   F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
 
