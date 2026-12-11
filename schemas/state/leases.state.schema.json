@@ -32,6 +32,10 @@
         },
         "ttl_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
         "created_at": { "$ref": "#/$defs/time" },
+        "touched_at": {
+          "description": "The lease's recorded proof of life, from v1.05 (D153 F11, D156 T10): a time in the record's form, on any record, in every state, stored right after created_at. create writes it as its created_at, renew and lease touch write the time they run, and release and a provisioning run keep it as they read it. A record without it is read as having its created_at as its proof, and is written back without it. It is in this file alone, never in the lease document or any other output. The keeper's proof-of-life check reads it (keeper.md, The idle backstop).",
+          "$ref": "#/$defs/time"
+        },
         "expires_at": { "$ref": "#/$defs/time" },
         "released_at": { "$ref": "#/$defs/time" },
         "ssh": { "$ref": "#/$defs/ssh" },

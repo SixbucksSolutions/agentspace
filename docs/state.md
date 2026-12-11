@@ -111,6 +111,10 @@ made without it has none ([What a resident lease adds](#what-a-resident-lease-ad
 D138 and D139 E2 left a point open, the architect ruled it on the dev lead's pins for v1.2-T04,
 and each ruling is cited "architect, 2026-12-05, for v1.2-T04, pin Pn" where it stands.**
 
+**A recorded touch (v1.05, D153 F11, D156 T10, #0432).** A record MAY keep one more member,
+`touched_at`, the time its lease last proved life from the laptop, which no output prints
+([What a recorded touch adds](#what-a-recorded-touch-adds)).
+
 **Defects carried in.** #0041's second and third points (a record without its driver; the order
 of renew's and release's writes) are carried into this page as requirements on behavior (D28,
 D34), where they touch the files; the rest of #0041, and #0029, are
@@ -150,7 +154,8 @@ the conformance file for each of these points passes against it. The last column
 - [Every file at a glance](#every-file-at-a-glance)
 - [The lease state file](#the-lease-state-file), with
   [what a plan lease adds](#what-a-plan-lease-adds),
-  [what a resident lease adds](#what-a-resident-lease-adds), and
+  [what a resident lease adds](#what-a-resident-lease-adds),
+  [what a recorded touch adds](#what-a-recorded-touch-adds), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -580,6 +585,9 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `true`, on the record of every lease created with
   `create --resident`, in every state, and on no other (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). Its rules are
   in [What a resident lease adds](#what-a-resident-lease-adds).
+- **`touched_at`**, from v1.05, is one more member, as `driver` is: the lease's recorded proof of
+  life, a time, which MUST NOT reach any output (D153 F11, D156 T10). Its rules are in
+  [What a recorded touch adds](#what-a-recorded-touch-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -622,7 +630,9 @@ neither. **Nor is `plan_source`, from v0.11**: a board lease's record carries it
 beside `sized_for` and `plan` ([What a plan lease adds](#what-a-plan-lease-adds); architect,
 2026-11-25, for v0.11-T01, pin P7). **Nor is `resident`, from v1.2**: a resident lease's record
 carries it in every state ([What a resident lease adds](#what-a-resident-lease-adds); architect, 2026-12-05, for v1.2-T04,
-pin P7). **An `unsatisfiable` record whose `reasons` hold `plan_too_large` has rules of its own**
+pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every state
+([What a recorded touch adds](#what-a-recorded-touch-adds)). **An `unsatisfiable` record whose
+`reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
 **The driver is kept for as long as the lease is (#0041, point 2).** `renew` and `release` hand it
@@ -958,6 +968,52 @@ can be made through it.
 - **The member is not part of the lease contract's versioning**, which this file is not part of
   either ([lease-api.md, Schemas](lease-api.md#schemas)); the lease document's `resident` is
   contract v3's ([lease-api.md, Changes from v2](lease-api.md#changes-from-v2)).
+
+### What a recorded touch adds
+
+**From v1.05 a record MAY carry the time its lease last proved life from the laptop** (D153 F11,
+D156 T10). RFC 2119 keywords; the capitals are load-bearing. A record without it is what v1.2 wrote,
+byte for byte.
+
+**`touched_at`** is one more member, as `driver` is:
+- **It is a time in the record's form, `YYYY-MM-DDTHH:MM:SSZ`**, the state schema's `time`, as
+  `created_at` is. `null`, a number, another form and a time that names no real instant each make
+  the file not valid ([The lease state file](#the-lease-state-file)).
+- **It stands right after `created_at`**, before `expires_at`. This fixes a record's bytes; a reader
+  MUST NOT depend on member order.
+- **A reader MUST read a missing member as the record's `created_at`**, so a record written before
+  v1.05 has its creation as its proof. A writer that finds none MUST NOT add one but by the rules
+  below, and writes such a record back without it, byte for byte.
+- **It is in this file alone.** It MUST NOT reach the lease document, the list document, an error
+  document or any other output: a new output field would be contract v4
+  ([lease-api.md, Versioning](lease-api.md#versioning)). The state schema holds it; no output
+  schema does.
+- **Any record MAY carry it**, in every state, a resident lease's and a plan lease's included. No
+  state requires or forbids it.
+
+**Who writes it** (D156 T10):
+- **`create` MUST write it as its `created_at`**, the same string, in the record it appends, so a
+  new lease has an hour to be used (D153 F11).
+- **`renew` and `lease touch` MUST write the time they run**, read as `created_at` is, truncated to
+  the whole second, and change nothing else for it.
+- **`release` and a provisioning run's `place_pending` MUST keep it exactly as they read it**, as
+  they keep `resident`, and MUST NOT add it to a record that lacks it.
+- **Until E1.05-T01-S03's CLI part is installed, no program writes it**: the lease CLI keeps a
+  record's `touched_at` through every rewrite, since every record passes through `Record`, and every
+  record it writes has none, so every lease's proof is its `created_at`.
+
+**Who reads it:** the keeper's proof-of-life check, which takes the newest `touched_at` (or
+`created_at` where it is absent) of a host's live leases as that host's recorded proof
+([keeper.md, The idle backstop](keeper.md#the-idle-backstop)). Nothing else reads it.
+
+**Its form, and programs built before v1.05:** **the file's `version` stays `0`.** A program built
+before v1.05 refuses a lease state file that holds `touched_at` as not valid, by its schema, as one
+built before v1.2 refuses `resident` ([What a resident lease adds](#what-a-resident-lease-adds)).
+- **At the install, every program that links `agentspace-state` MUST be installed in one step**,
+  as for `resident`: `cargo tree -i agentspace-state` lists them.
+- **A rollback to a build from before v1.05 first removes every `touched_at` member from the state
+  file by hand**, before any program of that build is installed. A record without it is the record
+  such a build wrote.
 
 ## Live leases and the lease horizon
 
