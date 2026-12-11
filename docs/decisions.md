@@ -8071,7 +8071,8 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
 - **T6, `--wait`'s bound in a check** (dev lead 1's Q4; ruled at 7:48am): `AGENTSPACE_WAIT_SECONDS`,
   whole seconds from 1 to 1800, unset or empty being 1800, documented in lease-api.md's Environment
   beside `AGENTSPACE_PROVISION_CMD` as a check's variable that a caller in normal use MUST NOT set.
-  The poll interval is the CLI's own, not a contract value.
+  The poll interval is the CLI's own, not a contract value. **A value out of that range, or not a
+  whole number, reads as unset (1800)** (asked by dev lead 1, 7:52am; ruled then, recorded at 8:50am).
 - **T7, plants** (dev lead 1's Q3; ruled at 7:48am): each behavior gets a Rust test with a plant proven
   on `linux/arm64`, and each new conformance case a plant in the lane's `plants` form, which the
   story's Windows runner runs with `plant-verdict.ps1` as part of its check. Both are required.
