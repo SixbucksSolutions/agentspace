@@ -1,9 +1,14 @@
 # agentspace
 
 A Graviton EC2 instance in us-east-2 for running coding agents off the laptop. It is stopped
-most of the time: connecting starts it, and it stops itself when nobody is using it. Once v0.08
-is installed, it is also stopped once its project holds no live lease
-([A host's life](#a-hosts-life)). Lead agents are told to "run this in agentspace".
+most of the time: connecting starts it, and it stops itself when it has had no proof of life for an
+hour. Once v0.08 is installed, it is also stopped once its project holds no live lease, and from
+v1.05 the last release of a project's leases stops it at once ([A host's life](#a-hosts-life)). Lead
+agents are told to "run this in agentspace".
+
+**A project that uses agentspace reads [docs/using-agentspace.md](docs/using-agentspace.md)**, the
+guide to taking a lease, connecting, renewing, releasing and proving life, and to what a project's
+sessions MUST NOT do (D153 F9, D155).
 
 **How it was built, what Terry set up, and how agents on it reach the laptop's localswim board:
 [docs/how-it-was-built.md](docs/how-it-was-built.md).**
@@ -35,6 +40,13 @@ the old box's record, its stack or its files.
 
 ## Use it
 
+**A project's sessions use agentspace through a lease alone, as
+[docs/using-agentspace.md](docs/using-agentspace.md) says** (D153 F9, D155): they take one with
+`agentspace lease create --project <project> --wait`, connect, renew it, and release it when the
+work is done, and they run no `agentspace-operator` command and no `aws`, read none of agentspace's
+state files, and ask agentspace's keeper for anything below the lease. The rest of this page is
+agentspace's own: how the box works, and what its keeper and Terry run.
+
 ```bat
 ssh agentspace-project.<project>
 ```
@@ -43,18 +55,24 @@ A project's stable alias, `agentspace-project.<project>`, reaches that project's
 `ready` lease that expires last ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias);
 D118): swimcoach's is `agentspace-project.swimcoach`. Its ProxyCommand, `agentspace-ssh-proxy.exe`,
 starts the instance if it is stopped, waits until its boot-time patch run has finished, and
-tunnels SSH through Session Manager. The first connection after a stop takes under a minute,
-longer when a new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH
+tunnels SSH through Session Manager. **From v1.05 a lease is `ready` only when its host takes SSH
+now** (D153 F1), so a connection under a `ready` lease finds the host running, unless it stopped
+since for want of proof of life ([A host's life](#a-hosts-life)); the first connection after such a
+stop takes under a minute, longer when a new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH
 connections can use the same host name. The operator reaches a host over its operator alias,
 `agentspace-host.<project>` ([A host's life](#a-hosts-life)).
 
 **Every connection is made under a live lease of the host's project** (D56; Terry, 2026-11-21), or
 the guard stops the host within 25 minutes of the later of its launch and its project's last lease
-end, sessions and all ([A host's life](#a-hosts-life)). `agentspace-ssh-proxy.exe` given no
+end, sessions and all; and from v1.05 the release of a project's last lease stops its host at once
+([A host's life](#a-hosts-life)). `agentspace-ssh-proxy.exe` given no
 argument refuses the connection (D128).
 
 **The programs are the installed Rust programs** (D28, D37), kept in `%USERPROFILE%\.agentspace\bin`.
 A person builds and installs them as [Build](#build) and [Install it](#install-it) below say.
+
+**These commands are agentspace's keeper's and Terry's, never a project's session's** (D155). A
+project asks agentspace's keeper for what it needs below the lease, and the keeper runs it:
 
 ```bat
 agentspace-operator status -Host <project>
@@ -230,23 +248,29 @@ Include agentspace.d/*
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-How a project such as swimcoach runs its agents on a lease. The commands are in "The lease CLI"
+How a project such as swimcoach runs its agents on a lease. **[docs/using-agentspace.md](docs/using-agentspace.md)
+is the guide a project's sessions follow**, and this section is the same steps with their
+details (D153 F9). The commands are in "The lease CLI"
 above and [docs/lease-api.md](docs/lease-api.md), the alias in "Lease host aliases", and the board
 in "The localswim board on the box" below. Story E3.03 ran these steps
 ([D9](docs/decisions.md#d9-reachability-belongs-to-the-driver),
 [D12](docs/decisions.md#d12-board-access-is-unchanged)).
 
-1. **Create the lease with the installed CLI**, from any folder:
+1. **Create the lease with the installed CLI**, from any folder, and wait for it:
 
    ```bat
-   agentspace lease create --project swimcoach
+   agentspace lease create --project swimcoach --wait
    ```
 
    Where the install folder is not yet on `PATH`, call it by its full path,
    `%USERPROFILE%\.agentspace\bin\agentspace.exe`. The default ProxyCommand names the install's
    `agentspace-ssh-proxy.exe`, so no checkout needs to exist ([Install it](#install-it)). The JSON
-   gives the lease's `id`, its `expires_at` (8 hours from now unless `--ttl` says otherwise) and
-   `ssh.host_alias`, such as `agentspace-swimcoach-3a9c5e21`.
+   gives the lease's `id`, its `state`, its `expires_at` (8 hours from now unless `--ttl` says
+   otherwise) and `ssh.host_alias`, such as `agentspace-swimcoach-3a9c5e21`. **From v1.05 a
+   project's first live lease on a platform is `pending` while its host starts, and `--wait` polls
+   it until it is `ready`, for up to 30 minutes** (D153 F1, F2); `ready` then means the host takes
+   SSH now. **A lease still `pending` after the wait is not an error**, and a session connects only
+   to a `ready` one ([docs/using-agentspace.md, Taking a lease](docs/using-agentspace.md#taking-a-lease)).
 
    **Once v0.11 is installed, a lease for a turn of an epic MAY be sized from the plan on the
    epic's card** ([D83](docs/decisions.md#d83-an-epic-carries-its-plan-as-one-fenced-agentspace-plan-block-in-its-description-holding-exactly-a-plan-document),
@@ -393,8 +417,10 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    exact behavior is [lease-api.md](docs/lease-api.md)'s and [driver.md](docs/driver.md)'s), and
    the host drops each ended session about 90 seconds later. **Archiving a desktop-app session
    does not close its SSH connections** (E0.02-T03-S01); the release ends them, and no session
-   keeps a host up once the project holds no live lease: the guard stops it within 25 minutes of
-   the release ([A host's life](#a-hosts-life)). A desktop SSH environment whose host is the
+   keeps a host up once the project holds no live lease. **From v1.05 the release of a project's
+   last lease on a platform asks that host's stop at once** (D153 F3, D158), and the guard stops
+   it within 25 minutes of the release if that stop was not made
+   ([A host's life](#a-hosts-life)). A desktop SSH environment whose host is the
    lease's own alias SHOULD then be removed, since that alias no longer exists; one whose host is
    the project's stable alias SHOULD be kept (step 3). The project's checkout stays on the box.
 
@@ -406,6 +432,20 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    finding, card #0044). A new holder started before then exits under `ExitOnForwardFailure`, so
    the keeper retries it with backoff. Only a session still holding them after 2 minutes is cleared by hand:
    it MUST be cleared as D12's E3.03 finding says.
+
+**Between the steps, a lease is renewed and kept alive** (D153 F10, F11; both are
+[docs/using-agentspace.md](docs/using-agentspace.md)'s, under "Renewing" and "Proof of life"):
+- **A lease MUST be renewed before its `expires_at`** when the work will outlast it:
+  `agentspace lease renew <id>`. Nothing renews a lease on its own, and an expired lease cannot be
+  renewed.
+- **A lease needs proof of life.** A host with no proof for an hour has every live lease on it
+  released by the keeper, and powers itself off ([A host's life](#a-hosts-life)). The host's own
+  proof is any session's work on it, a stamp of `agentspace-touch` (`agentspace-touch -- <command>`
+  for a long quiet job), a Linux host's SSH connection, and its boot; the keeper also counts a
+  `lease touch`, a `create` or a `renew` of the host's leases.
+- **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
+  agentspace state file** (D153 F9, D155): it asks agentspace's keeper for a host's status, a disk
+  grow or a host check.
 
 #### Measure a turn
 
@@ -606,10 +646,35 @@ CPU work included. What counts as a project's live lease, its last lease end and
 **Once v0.12 is installed, a project holds a host per platform**
 ([D91](docs/decisions.md#d91-a-host-per-project-and-platform)), and a live lease explains the host of
 its own platform alone: a running Windows host with only Linux leases is unexplained.
-Three things stop a host:
+
+**From v1.05 (#0434; D153) a lease means a running host, and a lease needs proof of life.**
+[docs/using-agentspace.md](docs/using-agentspace.md) is the guide that tells a project what that
+asks of it:
+- **A lease is `ready` only when its host takes SSH now** (F1): the host is running and its
+  boot-time patch run has finished. A project's first live lease on a platform is `pending` while
+  its host starts, and `agentspace lease create --wait` and `get --wait` poll it until it is `ready`
+  (F2). A lease placed beside another `ready` lease of its project on the platform is `ready` at
+  once, since that lease holds the host.
+- **The release of a project's last live lease on a platform stops its host** (F3; D158 U1): the
+  lease CLI asks the stop as the release ends and never waits for it, and the stop is made only
+  when no live lease of the project on the platform exists and no provisioning run holds the host.
+  A release of a project that still holds another live lease stops nothing.
+- **Holding a lease costs a running host** (F8), so a lease that is no longer needed SHOULD be
+  released at once.
+- **A host with no proof of life for 60 minutes has every live lease on it released, and powers
+  itself off** (F10, F13, F14). Proof is any Claude Code session's work on the host, a stamp of
+  `agentspace-touch`, a Linux host's SSH connection and its boot, and the keeper also counts the
+  time a `lease touch`, a `create` or a `renew` recorded
+  ([operator.md, The proof of life](docs/operator.md#the-proof-of-life); [keeper.md, The idle
+  backstop](docs/keeper.md#the-idle-backstop)). **The keeper releases; it stops no host.** A
+  resident lease is no exception, and an open session and CPU work are not proof: a connection
+  stamps once, when it is made.
+
+Four things stop a host:
 
 | Stop | Where it runs | When |
 |---|---|---|
+| The last release | The laptop, the lease CLI | At the release of a project's last live lease on the platform, asked at once and not waited for (D153 F3; D158) |
 | The guard | The laptop, while the keeper runs | Within 25 minutes of the project's last live lease's end, by release or by expiry |
 | The idle check | The host | 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a transcript line or the boot, with no patch run (D153 F14; it was 480 minutes with no session and no CPU work from D137); and, past the host's lease horizon plus the grace, at the first check with no session and no patch run, whatever its CPU is doing |
 | The backstop | CloudWatch | After 24 hours averaging under 1% CPU, for a host whose idle check has died |
@@ -625,8 +690,10 @@ Three things stop a host:
 - **The grace is 15 minutes, a constant** (Terry, 2026-11-21). With up to 5 minutes until the next
   guard run and the rest for the stop itself, a host is `stopped` within 25 minutes of its last
   live lease's end. A host started with no lease at all is stopped within 25 minutes of its launch.
-- **A stopped host stays `ready`** in the host registry, and its project's next lease starts it with
-  its first connection, as before.
+- **A stopped host stays `ready`** in the host registry. **From v1.05 its project's next lease is
+  `pending` while a provisioning run starts the host**, and is `ready` once the host takes SSH; a
+  connection through the alias of a lease that is still `ready` on a host stopped meanwhile starts
+  it again (D153 F1, F6).
 - **A host is kept until it is retired, and nothing in agentspace removes one on its own.** Once
   v0.12-T06 is installed, `agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm
   <host name>` removes one host: its stack, and with it its instance and its root volume, then its
@@ -661,14 +728,15 @@ Three things stop a host:
 - **Nothing renews a lease on its own.** A lease ends at its `expires_at` unless whoever holds it
   renews it
   ([D24](docs/decisions.md#d24-a-leases-ttl-is-8-hours-by-default-at-least-1-minute-and-at-most-24-hours)),
-  and its host is stopped a grace later. Whoever needs a host past its lease's `expires_at` MUST
-  renew the lease before then. Sessions open at expiry stay open, since a certificate is checked
+  and its host is stopped by the guard within 25 minutes of the project's last lease end. Whoever
+  needs a host past its lease's `expires_at` MUST renew the lease before then. Sessions open at expiry stay open, since a certificate is checked
   only at login, and end when the host stops. The architect's turns SHOULD give a dev lead's lease
   a TTL that covers the turn, and renew it when a turn runs long.
 - **Work on a host by hand MUST be done under a live lease of its project on its platform**: the sign-in below, a
   `sync`, `grow` or `bootstrap` run by a person, and any direct session. Without one, the guard
   stops the host within 25 minutes of the later of its launch and its project's last lease end,
-  whatever is running there.
+  whatever is running there. **A project's sessions run no operator command at all** (D153 F9,
+  D155): `sync`, `grow` and the rest are agentspace's keeper's, asked of it.
 - **Every host is guarded alike** (Terry, 2026-11-21), swimcoach's included (D128).
 
 ### Memory in the console

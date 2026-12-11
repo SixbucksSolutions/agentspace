@@ -44,6 +44,10 @@ of ItineraryWatch's measured turns. This file stands alone.
 - **AWS and the operator**: `agentspace-operator` status, deploy, sync, grow, down, retire. Check
   AWS by exit code only (`aws sts get-caller-identity`). An expired sign-in goes to Terry as `aws
   login --remote`, its link in a fresh Incognito window with every other Incognito window closed.
+  **They are yours alone, and a project's sessions run none of them** (D153 F9, D155): a project asks
+  you for a host's status, a disk grow or a host check, as
+  [using-agentspace.md](using-agentspace.md) says, and you run it under agentspace's own rules,
+  a grow under AGENTS.md's "Growing the box's disk".
 - **The lease CLI**, `%USERPROFILE%\.agentspace\bin\agentspace.exe`: every lease made, renewed and
   released, and the CA key that signs them (D17), which MUST NOT leave the laptop.
 - **Installs** of a merged build (`cargo xtask dist --release`, then the copy with the keeper task
@@ -202,15 +206,27 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
 - **On `alive acted`**, tell Terry which project and platform had its leases released, how many
   (`released=` of `of=`), and its `last=` proof as `h:mm` plus `am` or `pm` in the laptop's zone
   read from the clock; and message that project's keeper, so it can tell Terry in its own session.
-  The check stops no host: the lease CLI's last release does from #0430's install (D153 F3), and
-  until then the guard, within 25 minutes (D56). Confirm with `status -All` and `lease list`.
+  **That message MUST cite [using-agentspace.md](using-agentspace.md) and MUST name no operator
+  command** (D153 F9): it says that the project's leases on that platform were released for want
+  of proof of life for an hour, that a new lease is `agentspace lease create --project <project>
+  --wait`, that `agentspace-touch -- <command>` keeps a long quiet job's host alive, and that
+  anything below the lease is asked of you. The check stops no host: the lease CLI's last release
+  does from #0430's install (D153 F3), and until then the guard, within 25 minutes (D56). Confirm
+  with `status -All` and `lease list`; those are your steps, and no part of the message.
+- **Every message you send a project's keeper MUST follow the same rule**: it cites
+  [using-agentspace.md](using-agentspace.md), names no `agentspace-operator` command and no `aws`,
+  and gives a project what it needs as a lease command or as your own act on request. A project that
+  runs an operator command, as one project's keeper did with `up` and `status` before D153, is
+  told so in a message that cites the guide's "What a project's session MUST NOT do", and MUST NOT
+  be told to run one instead.
 - **On `idle failed`**, tell Terry its `step=` and `reason=`, once for each step and reason in a
   row: a failure that lasts writes the same line at every check, and only a change is news. A
   failed check releases nothing, so the leases live on until it clears; `step=status` with an
   expired sign-in goes to him as `aws login --remote` (AGENTS.md).
 - **The lines below are history**: `idle warning` and `idle acted` were #0297's backstop's, retired
   by D153 F13 at #0432's install, and `IDLE WARNING` and `IDLE` were `scripts\terry-idle.ps1`'s,
-  before #0297's install.
+  before #0297's install. **A message to a project today follows the two bullets above**, never the
+  history's.
 
 - **On an `IDLE WARNING` line, push it to Terry and message every project keeper with a live
   lease** (ItineraryWatch's, swimcoach's), so each can tell Terry in its own session. Found

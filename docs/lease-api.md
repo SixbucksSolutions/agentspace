@@ -32,6 +32,9 @@ rather than restating it:
 - **The operator's commands**, among them setting up agentspace's certificate authority (CA):
   [docs/operator.md](operator.md).
 - **The keeper, which holds the board's forwards:** [docs/keeper.md](keeper.md).
+- **How a project uses agentspace, step by step:** [docs/using-agentspace.md](using-agentspace.md),
+  the guide to taking a lease, connecting, renewing, releasing and proving life, and to what a
+  project's sessions MUST NOT do (D153 F9, D155).
 
 **Hardening carried in.** Two hardening cards against the prototype, #0029 and #0041, are carried
 into this contract as requirements on behavior (D28, D34). Each requirement names its card where
@@ -100,6 +103,9 @@ version stays v3, and its schemas keep their `$id`s.
 | The help of `agentspace lease` gains a `touch` row, and `touch` has its own help | [`agentspace lease`](#agentspace-lease), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
 | A `release` that leaves a project with no live lease on its platform, on a host whose record is `ready`, also asks the host's stop, started in the background and never waited for, so a host nobody wants is not left running; the release's document, exit code and output are unchanged (D153 F3, D158 U1 to U3 and U6) | [`release`](#agentspace-lease-release) | No: no document changes |
 
+- **A caller reads [docs/using-agentspace.md](using-agentspace.md)** for how `--wait`, `touch` and a
+  release are used from a project; this section says what changed in the contract, and
+  that guide how a project works with it.
 - **Nothing else changes.** A command line without `--wait`, `touch` excepted, prints what v1.2
   printed for the same leases, but for the help of `agentspace lease`, `create` and `get`; what
   changes is when a lease is answered `ready`.
