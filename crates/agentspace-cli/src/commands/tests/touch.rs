@@ -32,7 +32,12 @@ fn ready_created(id: &str, created: i64) -> Record {
 
 /// The one error document a refused touch prints, and that it printed nothing else.
 fn refused(out: &Outcome, exit: u8) -> Value {
-    assert_eq!(out.exit_code, exit, "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.exit_code,
+        exit,
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     err(out)
 }
 
@@ -219,7 +224,11 @@ fn touch_usage_errors_are_renews_without_ttl() {
         (&["lease", "touch", ID_A, ID_B], "usage", None),
         (&["lease", "touch", ID_A, "--ttl", "8h"], "usage", None),
         (&["lease", "touch", "--bogus", ID_A], "usage", None),
-        (&["lease", "touch", "not-an-id"], "invalid_value", Some("id")),
+        (
+            &["lease", "touch", "not-an-id"],
+            "invalid_value",
+            Some("id"),
+        ),
     ];
     for (line, code, field) in cases {
         let e = refused(&env.run(line, &[], &[]), 2);
@@ -368,11 +377,7 @@ fn renew_writes_touched_at_as_its_time() {
         let log = Log::default();
         let d = doc(&env.run(&["lease", "renew", ID_A], &fake(&log), &[]));
         assert!(d.get("touched_at").is_none());
-        assert_eq!(
-            env.records()[0].touched_at,
-            Some(now_text()),
-            "{touched:?}"
-        );
+        assert_eq!(env.records()[0].touched_at, Some(now_text()), "{touched:?}");
     }
 }
 

@@ -311,9 +311,16 @@ fn missing_partner(flags: &[(String, OsString)]) -> Option<LeaseError> {
 }
 
 fn sub_from(arg: &Arg<'_>) -> Option<Sub> {
-    [Sub::Create, Sub::Get, Sub::Renew, Sub::Release, Sub::List, Sub::Touch]
-        .into_iter()
-        .find(|s| arg.eq_ignore_case(s.name()))
+    [
+        Sub::Create,
+        Sub::Get,
+        Sub::Renew,
+        Sub::Release,
+        Sub::List,
+        Sub::Touch,
+    ]
+    .into_iter()
+    .find(|s| arg.eq_ignore_case(s.name()))
 }
 
 /// Reads the command line, which is the arguments after the program's name.
