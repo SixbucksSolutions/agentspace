@@ -139,6 +139,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   program was restarted through its logon task at 7:09am on the new build; its `board-holder.log`
   shows the guard started and both ready leases kept. It writes `idle.log` only on a warning, an
   act or a failure, so a fresh start writes none there.
+- **v1.5-T00 is laid out on Terry's word** ("Yes, amend D153 and lay it out", 7:29am Eastern,
+  2026-12-11), ahead of v1.5's own layout. D153: a lease is `ready` only when its host takes SSH,
+  the last release stops the host at once, and a lease needs proof of life: any session's work on
+  its host, `agentspace-touch` or `agentspace lease touch`, at least once an hour, or it is
+  released. Five stories, #0429 to #0433, in Ready For Work, one turn on agentspace's EC2 host;
+  its plan is [docs/plans/v1.5.json](docs/plans/v1.5.json). It starts only when he says so, and
+  v1.5's own turns MUST NOT be laid out until he says so. Q29, whether a project's sessions may run
+  any operator command, is open.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

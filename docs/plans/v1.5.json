@@ -1,0 +1,101 @@
+{
+ "name": "v1.5",
+ "turns": [
+  {
+   "name": "T00",
+   "budget_minutes": 360,
+   "stories": [
+    {
+     "name": "E1.5-T00-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.5-T00-S02",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.5-T00-S03",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.5-T00-S04",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.5-T00-S05",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

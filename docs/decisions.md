@@ -7890,12 +7890,9 @@ agentspace's host at 6:35am that morning. The ProxyCommand would have started th
   `provision.lock` is held**, so a lease made between the release and the stop wins. Plain `down`
   stays a person's way to stop a host whatever its leases. Release still tells the host nothing
   and still works on a stopped host (D59).
-- **F4, no idle stop under a live lease:** the host's idle check MUST NOT stop a host for having
-  no session and no CPU work (`IDLE_MINUTES`, D11 and D137) while the lease horizon it was last sent
-  is in the future. Past the horizon plus the grace it stops as today. **A host that has never been
-  sent a horizon keeps the 480-minute stop**, since nothing else bounds it before the backstop. On
-  `linux/arm64`, `linux/amd64` and `windows/amd64` alike. **CloudWatch's 24-hour backstop (D58)
-  stays, the one stop a live lease does not prevent**, for a host whose idle check has died.
+- **F4, no idle stop under a live lease** (as first written, 7:23am; **replaced by F10 to F15 the
+  same morning**): the host's idle check was not to stop a host for having no session and no CPU
+  work while its lease horizon was in the future.
 - **F5, an expiry is unchanged:** a lease that ends by expiry, not release, is stopped by the guard
   within 25 minutes of the project's last lease end (D56), and the keeper's idle backstop (D137,
   D138) releases leases as before, whose release now stops the host by F3.
@@ -7903,8 +7900,9 @@ agentspace's host at 6:35am that morning. The ProxyCommand would have started th
   crash or a person's `down`.
 - **F7, the contract stays v3**, with a section "Changes in v1.5, within v3": `ready`'s meaning,
   `pending` for a project's first lease on an existing host, `--wait`, and release's stop. A caller
-  that handles `pending`, as v3 already requires, needs no change. No field, state or error is
-  added.
+  that handles `pending`, as v3 already requires, needs no change. No state or error is added;
+  F11's `lease touch` and the time it records are additions within v3, under lease-api.md's
+  [Versioning](lease-api.md#versioning).
 - **F8, holding a lease costs a running host.** A lease that is no longer needed SHOULD be released
   at once, and the guide (F9) says so.
 - **F9, a guide for a project that uses agentspace:** `docs/using-agentspace.md`, RFC 2119: take a
@@ -7914,15 +7912,80 @@ agentspace's host at 6:35am that morning. The ProxyCommand would have started th
   NOT read agentspace's state files**; what it may ask of agentspace's keeper is Q29's.
   [handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)'s messages to a project MUST cite the guide and
   name no operator command.
-- **Proposed layout, not laid out:** as v1.5-T00, ahead of v1.5's own layout, as v1.0-T00 ran
-  ahead of v1.0's (D111). It is laid out, carded and started only on Terry's word.
-  - S01, F1, F2 and F7: the EC2 driver's place and `check_pending`, and the CLI's `--wait`; EC2,
-    with a Windows check of the lease CLI and the lease-cli lane.
-  - S02, F3: release's stop and the operator's `-Unleased`; EC2, after S01 in the same dev lead,
-    since both change the driver; a Windows check of the operator lane.
-  - S03, F4: the idle checks under `box/`; EC2; its install rebuilds every program that embeds
-    `box/` (AGENTS.md, "Eight hours without Terry").
-  - S04, F9: the guide, README's "A host's life", and the keeper handoff; EC2, docs only.
+**Amended the same morning: a lease needs proof of life.** Terry, 7:27am: "ah, can we update that
+to 'any session has done work on that lease', so if _claude_ hasn't done anything on an EC2 that
+requires a lease in an hour, the lease is revoked?"; then "require like an hour watchdog kind of
+thing. Lease needs proof of life"; and at 7:29am, "Yes, amend D153 and lay it out. I've never seen
+claude go quiet for more than a minute or two when work is being done, so an hour means all
+directed work landed but I wasn't around to surrender the lease". During the layout, between 7:29am
+and 7:30am: "maybe a CLI cmd for 'lease touch' or equivalent, thinking UNXIU touch".
+
+- **F10, the hour:** every live lease has a proof-of-life deadline, 60 minutes after the last proof
+  for its project's host on its platform. **A lease whose deadline has passed MUST be released**,
+  and by F3 its host is stopped once no live lease is left. Resident leases are no exception
+  (D138's 24-hour hold ends). There is no warning: an hour without proof means the directed work
+  has landed.
+- **F11, what counts as proof**, per host, any of:
+  - **Work by any Claude Code session on the host:** the newest line of any transcript under the
+    host user's Claude projects folder, timed by its `timestamp`, as the keeper already reads
+    transcripts for Terry's input ([keeper.md, Terry's input](keeper.md#terrys-input)), but of any
+    origin, a subagent's included. A working session proves life without doing anything.
+  - **`agentspace-touch` on the host:** a new program under `box/`, for Linux and Windows hosts,
+    which stamps the host's proof file. **`agentspace-touch -- <command>` runs the command and
+    stamps every 5 minutes until it exits, returning its exit code**, so a long build or test run
+    keeps its lease while its session waits quietly. `scripts/heavy-gate.sh` MUST run every gate
+    run under it.
+  - **`agentspace lease touch <id>` on the laptop:** a new CLI command, contract v3, which records
+    proof for the lease's host without renewing its certificate, as a time in the lease's record.
+    `create` and `renew` record it too, so a new lease has an hour to be used.
+  - **The host's boot, and each `operator up`**, which stamp the proof file, so a host just
+    started is never stopped for want of proof.
+- **F12, the proof file:** `/var/lib/agentspace/alive` on Linux hosts and
+  `C:\ProgramData\agentspace\alive` on Windows hosts; its modification time is the proof, and its
+  content is never read. Any user on the host MAY touch it.
+- **F13, the keeper enforces it:** the keeper program's idle backstop becomes the proof-of-life
+  check. At each due point it reads, for each running host with a live lease, the newest proof by
+  F11, over the same programs it runs now, and releases with `lease release <id>` every live lease
+  of a host whose proof is older than 60 minutes. Its lines go to `idle.log` as before, an `alive
+  acted` line naming the project and platform and the count released, no lease ID. **It MUST NOT
+  act on a guess** (D122): a host whose proof cannot be read gets one `idle failed` line and is
+  left. **The keeper's no-input rule (D122, D137) and its resident 24-hour rule (D138 R4, R5) end**,
+  and with them the running turn's hold-off (D129): a dev lead that is working proves life, and one
+  that is not has landed or is stuck. The keeper session still relays each act to Terry.
+- **F14, the host enforces it when the laptop is off:** the host's idle check replaces its
+  `IDLE_MINUTES` stop with a proof stop: **no proof by F11 for 60 minutes, and no patch run, stops
+  the host**, whatever its lease horizon. The lease records catch up at the keeper's next pass,
+  which finds the proof stale and releases them. The horizon stop stays. On `linux/arm64`,
+  `linux/amd64` and `windows/amd64` alike. A host whose transcripts the keeper cannot read, which
+  is every host off `linux/arm64` today (D130), is bounded by this alone.
+- **F15, CloudWatch's 24-hour backstop (D58) stays**, for a host whose idle check has died.
+
+**The layout, on Terry's word, 7:29am: v1.5-T00, ahead of v1.5's own layout** (as v1.0-T00 ran ahead
+of v1.0's, D111), children of #0334 in Ready For Work, #0429 to #0433, its plan in
+[plans/v1.5.json](plans/v1.5.json) and #0334's plan block. S05 waits on each of the others by a
+`blocks` relationship, and S02 on S01. It starts only when Terry says so.
+
+- **L1, one turn on agentspace's `linux/arm64` host** (D134, D139 E1), cap 6 hours, an `m` plan
+  lease beside the architect's resident `m` lease, no resize. Peak: 3 dev leads and their
+  subagents, one at a time each, so 6 agents.
+- **L2, the stories:**
+
+  | Story | What | Rulings | Dev lead | Windows check | Estimate |
+  |---|---|---|---|---|---|
+  | E1.5-T00-S01 (#0429) | A lease is `ready` only when its host takes SSH; `--wait` | F1, F2, F7 | 1 | `agentspace-cli` and the EC2 driver's tests; the lease-cli lane | 2.75 h |
+  | E1.5-T00-S02 (#0430) | The last release stops the host; `down -Unleased` | F3 | 1, after S01 | The operator's tests; the operator and lease-cli lanes | 2.5 h |
+  | E1.5-T00-S03 (#0431) | Proof of life on the host: `agentspace-touch`, the proof stop, the boot and `up` stamps, heavy-gate.sh | F11, F12, F14 | 2 | `agentspace-platforms`' tests, for `box/windows` | 2.75 h |
+  | E1.5-T00-S04 (#0432) | The keeper revokes a lease with no proof of life; `lease touch` | F10, F11, F13 | 3 | The keeper's tests and lane; the lease-cli lane | 2.75 h |
+  | E1.5-T00-S05 (#0433) | The project guide, README's "A host's life", lease-api's "Changes in v1.5, within v3", the keeper handoff | F8, F9, and every ruling's docs | 2, after S03 | None, docs only | 1.5 h |
+
+- **L3, shared files:** S01 and S02 both change the EC2 driver, so they share a dev lead in that
+  order. S04's `lease touch` changes `agentspace-cli`, which S01 changes, so S04 rebases on `main`
+  once S01 merges, its CLI part last. S05 describes the others and merges last.
+- **L4, installs:** S03 changes `box/`, so every program that embeds it is rebuilt and installed
+  (AGENTS.md, "Eight hours without Terry"). AGENTS.md's "Eight hours without Terry" is rewritten
+  to F10 to F15 at S04's install, not before.
+- **L5, Q29 stays open:** S05's guide names what a project MAY ask agentspace's keeper for once
+  Terry answers it, and until then says only that a project runs no operator command.
 
 ## Keys
 
