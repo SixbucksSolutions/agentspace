@@ -53,9 +53,10 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 
 ## The v1.05 ready plants
 
-These are the plants of `conformance/lease-cli/test-lease-ready-means-running.ps1`, cases K1 to K8
-(E1.05-T01-S01, #0429; D153 F1 and F2, D156 T4 to T7), named in that file's header comment. Each
-case of that file names the plant it fails on, or says `(no plant: <why>)`. The rules above apply
+These are the plants of `conformance/lease-cli/test-lease-ready-means-running.ps1`, cases K1 to K8,
+and `rr14` of `conformance/operator/test-unmet-host-retire.ps1`'s X8 (E1.05-T01-S01, #0429; D153 F1
+and F2, D156 T4 to T7), named in those files' header comments. Each
+case of those files names the plant it fails on, or says `(no plant: <why>)`. The rules above apply
 to them as written: a plant is a test asset, applied only to a `git archive` extraction outside
 every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read with
 `scripts\plant-verdict.ps1`.
@@ -65,7 +66,8 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
   Each is one edit to one file under `crates/`, and no patch of them is kept here: their one
   definition is their exact edit in the script.
 - **Their exact text is written against the commits that build the behavior**, 633bb26 (the EC2
-  driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too. A later change to a planted line stops the script on that
+  driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, and rr14's is the operator's
+  `retire` as f173fed left it. A later change to a planted line stops the script on that
   plant, naming it, since its text is then found no times; the plant is rewritten against the new
   text, never dropped.
 
@@ -84,3 +86,4 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
 | rr11 | `agentspace-cli` | Each poll of a wait takes the lease state lock | K8 |
 | rr12 | `agentspace-cli` | A `create --wait` answered `ready` or `unsatisfiable` waits the bound before it prints | K6 |
 | rr13 | `agentspace-cli` | `create --wait` counts its bound from the end of its create, not from the command's start: the start is read after the create | K8 |
+| rr14 | `agentspace-operator` | `retire`'s step 5 leaves the record's `instance_type` in place, so a `create` made while the stack is deleted answers row 3a, `ready`, beside a holder; run with the operator lane's `test-unmet-host-retire.ps1` against the planted operator and lease CLI | X8 of `test-unmet-host-retire.ps1`, and X4's check of the registry at the first call |

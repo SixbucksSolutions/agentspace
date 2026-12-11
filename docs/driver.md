@@ -3205,9 +3205,9 @@ and the capitals are load-bearing.
   end before the bound sets it to 60 (D156 T6). The poll interval is the CLI's own, so a case
   asserts no time between a change and the answer beyond its bound.
 - **Each case names the plant it fails on** in the form `scripts\plant-verdict.ps1` reads, or says
-  `(no plant: <why>)`. The plants are `rr1` to `rr12`, one edit under `crates/` each, made by
+  `(no plant: <why>)`. The plants are `rr1` to `rr14`, one edit under `crates/` each, made by
   `conformance/lease-cli/plants/make-ready-plants.ps1`; their table is the plants README's "The
-  v1.05 ready plants".
+  v1.05 ready plants". `rr13` is K8's, and `rr14` is X8's, below.
 
 | Case | What it shows | Where the rule is |
 |---|---|---|
@@ -3237,6 +3237,14 @@ and the capitals are load-bearing.
   given no holder**, since a live `ready` lease would turn row 6 into row 4 or 5. A case whose
   later steps need the lease it made to be the only one holding the host (Z7, L1) removes the
   holder once that lease is made.
+- **X8 of `conformance/operator/test-unmet-host-retire.ps1` is given one, though it expects
+  `pending` by row 2.** `retire`'s step 5 removes the record's `instance_type` so that a `create`
+  made while the stack is deleted answers row 2 ([operator.md, retire](operator.md#retire)); with
+  no holder, a `retire` that left the type would answer row 3b, `pending` with no run while it
+  holds `provision.lock`, and X8 would pass on the fault. The holder is seeded once `retire` waits
+  for the delete, past its step 4, its only read of the lease state file, so it changes nothing
+  `retire` does, and a kept type then answers row 3a, `ready`. Its plant is `rr14`, `retire`'s
+  step 5 leaving the type in place.
 
 **What no stand-in for the lease CLI shows,** and where each is shown instead:
 - **The start run placing the first lease once the host takes SSH**: the run is the operator's

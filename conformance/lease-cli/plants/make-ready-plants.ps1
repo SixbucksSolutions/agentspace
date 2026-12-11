@@ -1,7 +1,7 @@
 #Requires -Version 7
-# Makes the v1.05 ready plants rr1 to rr13 (conformance/lease-cli/plants/README.md, "The v1.05 ready plants"), the
-# plants of conformance/lease-cli/test-lease-ready-means-running.ps1's cases K1 to K8 (E1.05-T01-S01, #0429; D153 F1
-# and F2, D156 T4 to T7). Process tool, not product (D28). A plant is a test asset and MUST NOT be applied to a build
+# Makes the v1.05 ready plants rr1 to rr14 (conformance/lease-cli/plants/README.md, "The v1.05 ready plants"), the
+# plants of conformance/lease-cli/test-lease-ready-means-running.ps1's cases K1 to K8, and rr14 of
+# conformance/operator/test-unmet-host-retire.ps1's X8 (E1.05-T01-S01, #0429; D153 F1 and F2, D156 T4 to T7). Process tool, not product (D28). A plant is a test asset and MUST NOT be applied to a build
 # that ships.
 #
 # RFC 2119 keywords; the capitals are load-bearing.
@@ -12,7 +12,7 @@
 #            <Out>\planted-<rrN>, the plant's one edit is made in it, and its patch is written to
 #            <Out>\patches\<rrN>.patch.
 #   -Ref     The commit whose tree is planted; HEAD by default.
-#   -Plants  The plants to make; rr1 to rr13 by default.
+#   -Plants  The plants to make; rr1 to rr14 by default.
 #
 # Each plant is one exact edit under crates\: its text MUST be found exactly once in its file, and the file's hash
 # MUST change, or the script stops (a plant that changes nothing would read as a pass). A plant whose exact text is
@@ -22,7 +22,7 @@
 param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Ref = 'HEAD',
-  [string[]]$Plants = @('rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'rr7', 'rr8', 'rr9', 'rr10', 'rr11', 'rr12', 'rr13')
+  [string[]]$Plants = @('rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'rr7', 'rr8', 'rr9', 'rr10', 'rr11', 'rr12', 'rr13', 'rr14')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..')).Path
@@ -31,7 +31,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against
 # E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, and its
-# Rust test came in f7f5532.
+# Rust test came in f7f5532; rr14's is the operator's retire as f173fed left it.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -192,6 +192,17 @@ $defs = [ordered]@{
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
 '@
     Fault = 'create --wait counts its bound from the end of its create, not from the command''s start'
+  }
+  rr14 = @{
+    File = 'crates/agentspace-operator/src/retire.rs'
+    Old = @'
+        && record.instance_type.is_some()
+'@
+    New = @'
+        && record.instance_type.is_some()
+        && key.project.is_empty()
+'@
+    Fault = 'retire''s step 5 leaves the record''s instance_type in place'
   }
 }
 

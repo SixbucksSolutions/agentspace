@@ -4875,7 +4875,7 @@ the text `ds12-no-resync` plants, so `make-plants.ps1` and `patches/ds12.patch` 
 **RFC 2119 keywords again.** E1.05-T01-S01 (#0429; D153 F1 and F2, D156 T4 to T7) adds one lease
 CLI file, `test-lease-ready-means-running.ps1`, with the cases K1 to K8 of
 [driver.md, Conformance cases for v1.05](driver.md#conformance-cases-for-v105), and the plants
-`rr1` to `rr12`. **The installed v1.4 programs fail it**, since they answer a first lease on a
+`rr1` to `rr14`, `rr14` being X8's in `conformance/operator/test-unmet-host-retire.ps1`. **The installed v1.4 programs fail it**, since they answer a first lease on a
 `ready` host `ready` at once and know no `--wait`; **a v1.05 build MUST pass every result line.**
 From v1.05 a `ready` record alone answers a project's first lease `pending` (D153 F1), so **every
 earlier case that expects `ready` at once from a seeded `ready` record seeds the harness's holder
@@ -4885,7 +4885,7 @@ holder out of a count.
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
 | `conformance/lease-cli/test-lease-ready-means-running.ps1` | K1 to K8, each naming its plant | [driver.md, Conformance cases for v1.05](driver.md#conformance-cases-for-v105) | #0429 |
-| `conformance/lease-cli/plants/make-ready-plants.ps1` and the plants README, changed | No case: the plants `rr1` to `rr12`, one edit under `crates/` each, written against 633bb26 and 57df72c | As above | #0429 |
+| `conformance/lease-cli/plants/make-ready-plants.ps1` and the plants README, changed | No case: the plants `rr1` to `rr14`, one edit under `crates/` each, written against 633bb26 and 57df72c, and `rr14` against `retire`'s step 5 in the operator | As above | #0429 |
 | `conformance/lease-cli/harness.ps1`, changed | No case of its own: `Add-ConformanceHolderLease`, `Get-ConformanceHolderIds` and `Remove-ConformanceHolderLeases`, and `Add-ConformanceReadyHost` seeding the holder unless `-NoHolder` ([The harness](#the-harness)) | [driver.md, On a `ready` host](driver.md#on-a-ready-host), row 3 | #0429 |
 | `conformance/lease-cli/lease-check-support.ps1`, changed | No case of its own: `New-CcReadyLease` seeds the holder in the state folder its lease is made in | As above | #0429 |
 | `test-home-userprofile.ps1`, `test-unmet-unknown-driver.ps1`, `test-unmet-include-message.ps1`, `test-unmet-no-ca.ps1`, `test-unmet-failed-create-cleanup.ps1`, `test-create-get.ps1`, `test-resident.ps1`, `test-lease-concurrency.ps1` and `test-board-plan.ps1`, changed | Each count of the lease state file's records leaves the holder out by its ID, and no more | As above | #0429 |
@@ -4895,13 +4895,17 @@ holder out of a count.
 | `test-unmet-lease-platform-create.ps1` (M1, M15, LP1), `test-unmet-lease-platform-hosts.ps1` (M7's second case) and `test-unmet-lease-platform-place.ps1` (M4's first case, M12's second, M13), changed | A holder on each platform whose first lease is expected `ready`; the cases that expect `pending` are as they were | As above | #0429 |
 | `test-unmet-sizes-place.ps1` (Z1, Z3, Z4, Z4x, Z7, Z13, L1, L2), `test-unmet-sizes-pending.ps1` (Z9's `ready` rows, Z12's row 3, Z14's other state folder) and `test-unmet-no-capacity.ps1` (its `ready` rows), changed | A holder where a lease is expected `ready`; Z7 and L1 remove it once their first lease is made, so their later `pending` and `no_capacity` steps are as they were; Z13's is in the second state folder | As above | #0429 |
 | `conformance/operator/test-unmet-proxy-not-ready.ps1` and `conformance/operator/test-unmet-host-alias-file.ps1`, changed | A holder beside the `ready` record whose lease the case makes `ready` | As above | #0429 |
+| `conformance/operator/test-unmet-host-retire.ps1` (X8), changed | A holder seeded once `retire` waits for the delete, past its step 4, its only read of the lease state file, so a record that kept its `instance_type` would answer `ready` by row 3a; the case's assertions are as they were, and its first case and X4's check of the registry at the first call carry the plant `rr14-retire-keeps-type` | [operator.md, retire](operator.md#retire), step 5; [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 2 and 3 | #0429 |
 
 - **The holder's driver is `conformance-holder`, a name no driver has.** A live `ready` lease of
   any driver holds the host ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 3), the
   stable alias chooses the EC2 driver's leases only, and no case renews, releases or gets it.
 - **A case that expects `pending` by row 2, row 6 or a held lock, or `unsatisfiable`, is given no
   holder**: the `test-unmet-pending-*` files, `test-unmet-lease-platform-reasons.ps1`,
-  `test-unmet-state-duplicate-id.ps1` and `test-unmet-host-retire.ps1` are unchanged.
+  `test-unmet-state-duplicate-id.ps1` and the rest of `test-unmet-host-retire.ps1` are unchanged.
+  **X8 is given one, though it expects `pending` by row 2**: without it, a `retire` that left the
+  record's `instance_type` would answer row 3b, `pending` with no run while `retire` holds
+  `provision.lock`, which X8 asserts, so the fault would pass.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the
   EC2 host, and not run there.
 
