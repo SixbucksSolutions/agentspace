@@ -258,6 +258,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         plan: None,
         plan_source: None,
         resident: false,
+        touched_at: None,
         id: id.to_owned(),
         project: "demo".to_owned(),
         state: state.to_owned(),
@@ -1172,6 +1173,9 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
         None
     );
 }
+
+/// The lease CLI's `touch`, and `touched_at` (E1.05-T01-S03, #0432).
+mod touch;
 
 mod board;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).

@@ -77,9 +77,12 @@ fn expected_ready(id: &str, project: &str, ttl: u32, expires_at: i64) -> Value {
     })
 }
 
+/// The record `create` writes for a document: the document, the driver's name, and from v1.05
+/// `touched_at` as its `created_at` (docs/state.md, What a recorded touch adds; #0432).
 fn with_driver_member(doc: &Value, driver: &str) -> Value {
     let mut v = doc.clone();
     v["driver"] = json!(driver);
+    v["touched_at"] = v["created_at"].clone();
     v
 }
 

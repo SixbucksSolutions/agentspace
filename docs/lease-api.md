@@ -66,8 +66,8 @@ of the change.
 - [Profiles](#profiles): [agent-linux](#agent-linux), [agent-windows](#agent-windows)
 - [Commands](#commands): [`agentspace`](#agentspace), [`agentspace lease`](#agentspace-lease),
   [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get),
-  [`renew`](#agentspace-lease-renew), [`release`](#agentspace-lease-release),
-  [`list`](#agentspace-lease-list)
+  [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch),
+  [`release`](#agentspace-lease-release), [`list`](#agentspace-lease-list)
 - [Exit codes and errors](#exit-codes-and-errors)
 - [Environment](#environment)
 - [Schemas](#schemas)
@@ -77,15 +77,15 @@ of the change.
 
 ## Changes in v1.05, within v3
 
-**agentspace's v1.05 release (#0434) changes what `ready` promises, and adds `--wait`, within
-contract v3** (D153 F1, F2 and F7, D156 T1, T4 to T6). **A lease is `ready` only when its host
-takes SSH now**: running, its boot-time patch run finished. So a project's first live lease on an
-existing host, which `create` answered `ready` at once before v1.05 whether or not the host was
-running, is now answered `pending` while the host is started, and becomes `ready` when it takes
-SSH. **A caller that handles `pending`, as v3 already requires ([States](#states)), needs no
-change.** No state, error code, reason code or exit code is added or removed, and no member of a
-lease document is added or changes its meaning; the contract's version stays v3, and its schemas
-keep their `$id`s.
+**agentspace's v1.05 release (#0434) changes what `ready` promises, and adds `--wait` and `lease
+touch`, within contract v3** (D153 F1, F2, F7 and F11, D156 T1, T4 to T6 and T10). **A lease is
+`ready` only when its host takes SSH now**: running, its boot-time patch run finished. So a
+project's first live lease on an existing host, which `create` answered `ready` at once before
+v1.05 whether or not the host was running, is now answered `pending` while the host is started,
+and becomes `ready` when it takes SSH. **A caller that handles `pending`, as v3 already requires
+([States](#states)), needs no change.** No state, error code, reason code or exit code is added
+or removed, and no member of a lease document is added or changes its meaning; the contract's
+version stays v3, and its schemas keep their `$id`s.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -95,9 +95,15 @@ keep their `$id`s.
 | `wait`, a new value of the error document's `field`, of `usage` alone: `--wait` given a value, or given twice; one new case in which `usage` carries `field`, seventeen in all (D156 T5) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `field` was an enum of twelve until v1.05, and the error schema gains `wait` in place. Only a caller that gives `--wait`, written for v1.05, can receive it |
 | `AGENTSPACE_WAIT_SECONDS`, a check's variable that bounds `--wait` in place of 30 minutes; a caller in normal use MUST NOT set it, and a value outside 1 to 1800, or not whole seconds, is read as unset (D156 T6) | [Environment](#environment) | No |
 | The help of `create` and `get`: a `--wait` row, the usage line, and `create`'s line that begins `A pending lease` | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: help is text, not a document |
+| `agentspace lease touch <id>`, a new subcommand, records proof of life for a live lease's host as the time `touched_at` in the lease's record, which only the lease state file holds and no output carries; `create` writes it as its `created_at`, and `renew` as the renew's time (D153 F11, D156 T10) | [`touch`](#agentspace-lease-touch), [docs/state.md](state.md#what-a-recorded-touch-adds) | No: an input v3 refused, and the lease document v3 printed |
+| `invalid_state` from `touch`, for a lease that is `expired`, `released` or `unsatisfiable`, and `not_found` for no such lease (D156 T10) | [`touch`](#agentspace-lease-touch), [Exit codes and errors](#exit-codes-and-errors) | No: codes v3 has |
+| The help of `agentspace lease` gains a `touch` row, and `touch` has its own help | [`agentspace lease`](#agentspace-lease), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
 
-- **Nothing else changes.** A command line without `--wait` prints what v1.2 printed for the same
-  leases, but for the help of `create` and `get`; what changes is when a lease is answered `ready`.
+- **Nothing else changes.** A command line without `--wait`, `touch` excepted, prints what v1.2
+  printed for the same leases, but for the help of `agentspace lease`, `create` and `get`; what
+  changes is when a lease is answered `ready`.
+- **The touch request schema, `lease-touch.input.schema.json`, is new**, and the v3 CLI never reads
+  it, as it reads no request schema ([Schemas](#schemas)).
 - **The create request schema is unchanged.** `--wait` asks how the command waits, not what the
   lease is, so the request document has no `wait` member, and the schema still refuses one.
 - **The error schema keeps v3's `$id`.** D156 T5 adds `wait` to its `field` enum in place, with the
@@ -340,9 +346,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     opens a closed standard stream on `/dev/null` before the program starts, so the program cannot
     tell the two apart in safe code. Contract v3's caller is Windows (D8), and a full or broken
     stdout still fails there.
-  - **A change the command already recorded stays recorded.** A `create`, `renew` or `release`
-    whose record was written before its document failed to reach stdout has made its change, and
-    is not undone, which is an exception to
+  - **A change the command already recorded stays recorded.** A `create`, `renew`, `release` or,
+    from v1.05, `touch` whose record was written before its document failed to reach stdout has
+    made its change, and is not undone, which is an exception to
     [Concurrency and atomicity](#concurrency-and-atomicity)'s rule for a failed command, as the
     connections a failed `release` ended are. Its message MUST say that the change was made and
     that `get` or `list` shows it, as in `agentspace lease create failed: The lease was
@@ -423,8 +429,9 @@ covers form only:
   `--ttl`, `--TTL=8h`. Anything else that starts with `-` is an unknown option, among them `-ttl`,
   `-p`, a bare `-`, a bare `--` (which does not end the options) and `--help=yes`.
 - **`-h` and `--help`, in any case, ask for help.**
-- **Any other argument is positional.** The subcommands `get`, `renew` and `release` take one, the
-  lease ID, anywhere on the line among their flags. An empty argument is a positional argument.
+- **Any other argument is positional.** The subcommands `get`, `renew`, `release` and, from v1.05,
+  `touch` take one, the lease ID, anywhere on the line among their flags. An empty argument is a
+  positional argument.
 
 **A flag's value:**
 - **It MAY follow the flag after an equals sign (`--ttl=8h`).** This form always gives a value:
@@ -459,7 +466,7 @@ as `--resident` is, with `wait` in place of `resident`:
 - **`--wait=<x>` is a usage error, "takes no value", with `field` `wait`**, whatever `<x>` is, an
   empty value after the `=` included.
 - **Given twice, in any case, it is "given twice"** with `field` `wait`, as any flag is.
-- **On `renew`, `release` and `list` it is an unknown option**, with no `field`.
+- **On `renew`, `release`, `touch` and `list` it is an unknown option**, with no `field`.
 - **It pairs with no other flag**: no other flag on the line makes it a usage error, or is made one
   by it.
 
@@ -502,7 +509,8 @@ as `--resident` is, with `wait` in place of `resident`:
   `list`.
 - **`agentspace` with no command, and `agentspace lease` with no subcommand**, so that a script
   never mistakes help text for JSON.
-- **A missing lease ID** for `get`, `renew` or `release`, and a missing `--project` for `create`.
+- **A missing lease ID** for `get`, `renew`, `release` or `touch`, and a missing `--project` for
+  `create`.
 - **From v2, a missing partner, to `create`** (D84, D86; architect, 2026-11-25, for v0.11-T01, pin
   P4): `--board` without `--epic` and `--epic` without `--board`, because one names the board and
   the other the card on it, and `--turn` without `--plan` or `--epic`, because there is no plan to
@@ -578,10 +586,10 @@ P4). These are the order that steps 3 and 4 give them:
   poll** (D153 F2), and so never hold another command back while they wait. `create --wait` lets
   the lock go once its lease is recorded and placed, before its first poll; each poll then reads
   the leases as `get` does.
-- **`create`, `renew` and `release` MUST wait for one another for up to 30 seconds, and MUST NOT
-  wait longer. One that cannot start within 30 seconds MUST fail with `internal`, change nothing,
-  and say to try again** (architect ruling, 2026-11-18). `release` of a lease that needs no change
-  MAY wait too.
+- **`create`, `renew`, `release` and `touch` MUST wait for one another for up to 30 seconds, and
+  MUST NOT wait longer. One that cannot start within 30 seconds MUST fail with `internal`, change
+  nothing, and say to try again** (architect ruling, 2026-11-18). `release` of a lease that needs
+  no change MAY wait too.
 - **`create` reads and parses the plan of `--plan` before it starts to wait**, as it checks every
   value before then, so a plan that is not well formed, or is large, never lengthens how long
   `create` holds the others back, and is refused with `invalid_value` without waiting for them
@@ -823,8 +831,9 @@ same plan given with `--plan` would print, with the same members (D83):
 
 ### Fields
 
-**One lease document is printed by `create`, `get`, `renew` and `release`, and `list` prints an
-array of them.** Its schema is [`lease.output.schema.json`](../schemas/lease.output.schema.json).
+**One lease document is printed by `create`, `get`, `renew`, `release` and, from v1.05, `touch`,
+and `list` prints an array of them.** Its schema is
+[`lease.output.schema.json`](../schemas/lease.output.schema.json).
 
 | Field | Type | Present | Meaning |
 |---|---|---|---|
@@ -2110,8 +2119,8 @@ line feed after every line, and a change to either MUST change both.
 
 **Each command's errors are listed with it.** Every command can also fail with `usage` for the
 reasons in [Command lines](#command-lines), and with `internal` when its lease records cannot be
-read, or, for `create`, `renew` and `release`, cannot be written or are busy for 30 seconds
-([Messages](#messages)).
+read, or, for `create`, `renew`, `release` and `touch`, cannot be written or are busy for 30
+seconds ([Messages](#messages)).
 
 ### agentspace
 
@@ -2152,7 +2161,8 @@ agentspace lease [--help]
 agentspace lease <subcommand> ...
 ```
 
-**The lease commands.** The subcommands are `create`, `get`, `renew`, `release` and `list`.
+**The lease commands.** The subcommands are `create`, `get`, `renew`, `touch`, `release` and
+`list`; `touch` is from v1.05 ([`touch`](#agentspace-lease-touch)).
 
 | Flag | Meaning |
 |---|---|
@@ -2170,6 +2180,7 @@ Subcommands:
   create   Request a lease for a project
   get      Show one lease
   renew    Issue a ready lease a new certificate with a new expiry
+  touch    Record proof of life for a lease's host
   release  Give a lease back and delete its local credential and alias
   list     Show leases, optionally filtered by project and state
 
@@ -2620,7 +2631,8 @@ agentspace lease renew <id> [--ttl <duration>]
   the alias need nothing new. **Nor does `resident`, from v1.2:** a resident lease stays one, and
   its TTL's default is its own `ttl_seconds`, as for any lease, never the 24 hours of its
   `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
-- **A retry is safe:** each call sets a new expiry from its own time, and changes nothing else.
+- **A retry is safe:** each call sets a new expiry from its own time, and from v1.05 records its
+  time as the lease's proof of life ([`touch`](#agentspace-lease-touch)), and changes nothing else.
 - **There is no limit on how many times a lease is renewed.** Each certificate is limited by the
   maximum TTL, and that is what bounds a leaked one (D24).
 
@@ -2682,6 +2694,80 @@ Options:
 
 Exit 3 means no lease has that ID.
 Exit 4 means the lease is not ready; the error names its state.
+```
+
+### agentspace lease touch
+
+```
+agentspace lease touch <id>
+```
+
+**Records proof of life for a live lease's host, and prints the lease** (from v1.05; D153 F11,
+D156 T10). Every live lease of a host whose newest proof of life is an hour old or more is released
+by agentspace's keeper (D153 F10, F13). Work by any session on the host is proof too, and a `touch`
+of one lease is proof for every lease of its host
+([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)).
+- **It records the time it runs as the lease's proof of life**, in the lease's record and in no
+  output: its `touched_at`, to the whole second as [Times](#times) says, the time read once the
+  lease records are locked
+  ([docs/state.md, What a recorded touch adds](state.md#what-a-recorded-touch-adds)).
+- **It MUST change nothing else.** It contacts no host, issues no certificate and asks no backend,
+  and it leaves the lease's state, `expires_at`, `ttl_seconds`, credential and alias, and every
+  other lease, as they were. `create` and `renew` record the same proof, so a lease just made or
+  renewed needs no `touch`.
+- **Its document is the lease's, as `get` prints it, and MUST NOT hold `touched_at`**, and no other
+  command's output MAY hold it: a new output member would be a new contract version
+  ([Versioning](#versioning); D153 F7).
+- **It waits for `create`, `renew` and `release`, and they wait for it**, as
+  [Concurrency and atomicity](#concurrency-and-atomicity) says: for up to 30 seconds,
+  then `internal`, changing nothing. A failed `touch` MUST leave every lease as it was.
+- **A retry is safe:** each call records its own time and changes nothing else.
+
+**Only a live lease can be touched: a `ready` lease not past its `expires_at`, or a `pending`
+lease.** Any other state is `invalid_state` (exit 4) and changes nothing:
+- **`expired`:** an expired lease stays expired. Renew before `expires_at`, or `create` a new lease.
+- **`released` and `unsatisfiable`:** both are terminal.
+
+| Argument or flag | Type | Default | Notes |
+|---|---|---|---|
+| `<id>` | [Lease ID](#lease-id) | None; required | |
+| `-h`, `--help` | | | Print the help below and exit 0. |
+
+**Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
+[`lease-touch.input.schema.json`](../schemas/lease-touch.input.schema.json), with the member `id`.
+
+**Output:** the lease document. **Exit codes:** 0, 1, 2, 3 and 4.
+
+**Errors:**
+
+| Code | Field or members | When |
+|---|---|---|
+| `usage` | `id` | No lease ID. |
+| `usage` | None | A second positional argument, or an unknown option, `--ttl` among them. |
+| `invalid_value` | `id` | The ID is not a [lease ID](#lease-id). |
+| `not_found` | `lease_id` | No kept lease has that ID. |
+| `invalid_state` | `lease_id` and `state` | The lease is not live; `state` is the state it is in: `expired`, `released` or `unsatisfiable`. |
+| `internal` | None | The lease records could not be read, written or locked. The lease is unchanged. |
+
+**Help:**
+
+```
+Usage: agentspace lease touch <id>
+
+Records proof of life for a lease's host, and prints the lease.
+Every live lease of a host with no proof of life for an hour is released.
+Work on the host is proof of life too.
+Only a ready or pending lease can be touched. Nothing else changes:
+no certificate is issued, no host is contacted, and the expiry stays the same.
+
+Arguments:
+  <id>        The lease ID, a UUIDv4 in any case
+
+Options:
+  -h, --help  Print this help and exit
+
+Exit 3 means no lease has that ID.
+Exit 4 means the lease is not ready or pending; the error names its state.
 ```
 
 ### agentspace lease release
@@ -2929,7 +3015,7 @@ Options:
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)). |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
-| 4 | `invalid_state` | The lease's state does not allow the subcommand; in v3, only `renew`. |
+| 4 | `invalid_state` | The lease's state does not allow the subcommand; in v3, `renew` and, from v1.05, `touch`. |
 
 **An exit code not in the table MUST NOT be used.** Each non-zero exit code MUST come with one of
 the error codes beside it, and every failure that fits none of the others is `internal`.
@@ -2964,9 +3050,9 @@ the error codes beside it, and every failure that fits none of the others is `in
    ([Messages](#messages)), which belongs here when the state folder is the default one under the
    home (architect, 2026-11-19, gap FB-22). **A command fails with no home only when it needs a
    path under the home folder, and at the first point it needs one:** with `AGENTSPACE_STATE_DIR`
-   set, `get` and `list` need none and run, and `create`, `renew` and `release` read their records
-   first, so a `not_found` or `invalid_state` comes before the no-home failure, and a `release` of
-   a `pending` or `unsatisfiable` lease, which needs no file, succeeds
+   set, `get` and `list` need none and run, and `create`, `renew`, `release` and `touch` read
+   their records first, so a `not_found` or `invalid_state` comes before the no-home failure, and
+   a `release` of a `pending` or `unsatisfiable` lease, which needs no file, succeeds
    ([docs/state.md](state.md#the-home-folder)).
 4. **`not_found`**, from looking the lease up.
 5. **`invalid_state`**, from the lease's state.
@@ -3117,6 +3203,7 @@ them differently where this page does not say MUST.
 | `out_of_range` | `ttl` | `TTL '<value>' is outside the allowed range. Give from 1m to 24h; it is never clamped.` |
 | `not_found` | Any subcommand | `No lease has ID '<id>'.` The prototype's `renew` and `release` say `No lease has the ID '<id>'.` |
 | `invalid_state` | `renew` | `Lease '<id>' is <state>, and only a ready lease can be renewed. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, `Wait for it to be ready.` for `pending`, and `The <state> state is final.` for `released` and `unsatisfiable` |
+| `invalid_state` | `touch`, from v1.05 | `Lease '<id>' is <state>, and only a ready or pending lease can be touched. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, and `The <state> state is final.` for `released` and `unsatisfiable` |
 | `internal` | Records unreadable | `The lease records could not be read: <why>. Nothing was changed.`, where `<why>` is `the state file is not valid` for a file that does not validate, and otherwise says what kept it from being read, as in `the state file could not be opened` (gap FA-08) |
 | `internal` | Key missing (`renew`) | `agentspace lease renew failed: The lease's key could not be found, so no certificate can be issued. Nothing was changed.` (gap FA-08) |
 | `internal` | Records busy | `The lease records are busy: another agentspace lease command held them for 30 seconds. Try again.` |
@@ -3200,12 +3287,13 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
 
 | Schema | Document | Used by |
 |---|---|---|
-| `lease.output.schema.json` | One lease | Output of `create`, `get`, `renew`, `release` |
+| `lease.output.schema.json` | One lease | Output of `create`, `get`, `renew`, `release`, `touch` |
 | `lease-list.output.schema.json` | A list of leases | Output of `list` |
 | `error.output.schema.json` | One error | Stderr of every command that fails |
 | `lease-create.input.schema.json` | A `create` request | The flags of `create` |
 | `lease-get.input.schema.json` | A `get` request | The argument of `get` |
 | `lease-renew.input.schema.json` | A `renew` request | The argument and flag of `renew` |
+| `lease-touch.input.schema.json` | A `touch` request, from v1.05 | The argument of `touch` |
 | `lease-release.input.schema.json` | A `release` request | The argument of `release` |
 | `lease-list.input.schema.json` | A `list` request | The flags of `list` |
 | `plan.input.schema.json` | A plan | The file `--plan` names, an epic's plan block, and the `plan` of a `create` request ([Plan](#plan)) |

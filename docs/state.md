@@ -111,6 +111,10 @@ made without it has none ([What a resident lease adds](#what-a-resident-lease-ad
 D138 and D139 E2 left a point open, the architect ruled it on the dev lead's pins for v1.2-T04,
 and each ruling is cited "architect, 2026-12-05, for v1.2-T04, pin Pn" where it stands.**
 
+**A recorded touch (v1.05, D153 F11, D156 T10, #0432).** A record MAY keep one more member,
+`touched_at`, the time its lease last proved life from the laptop, which no output prints
+([What a recorded touch adds](#what-a-recorded-touch-adds)).
+
 **Defects carried in.** #0041's second and third points (a record without its driver; the order
 of renew's and release's writes) are carried into this page as requirements on behavior (D28,
 D34), where they touch the files; the rest of #0041, and #0029, are
@@ -150,7 +154,8 @@ the conformance file for each of these points passes against it. The last column
 - [Every file at a glance](#every-file-at-a-glance)
 - [The lease state file](#the-lease-state-file), with
   [what a plan lease adds](#what-a-plan-lease-adds),
-  [what a resident lease adds](#what-a-resident-lease-adds), and
+  [what a resident lease adds](#what-a-resident-lease-adds),
+  [what a recorded touch adds](#what-a-recorded-touch-adds), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -230,7 +235,7 @@ starts; unset or empty means the default. What each means to the lease CLI is
 
 | Variable | Moves | Does not move |
 |---|---|---|
-| `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 `.claude\projects`, which the keeper's idle backstop reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
+| `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 until #0432 `.claude\projects`, which the keeper's idle backstop read ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
 | `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)) | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
 | `AGENTSPACE_SSH_DIR` | `config`, its backups, `agentspace.d` and the alias files, for `create` and `release`, and `config`, its backups and `agentspace.d` for the operator; a host's operator alias and its temporary file, for the operator's commands that write it ([A host's operator alias](#a-hosts-operator-alias)); and from v1.0-T00 a project's stable alias and its temporary file, for `create`, `renew`, `release` and a provisioning run's `place_pending` ([A project's stable alias](#a-projects-stable-alias); D118) | The user's `known_hosts`, agentspace's `known_hosts`, and the user's own key; ssh itself reads neither variable |
 | `LOCALAPPDATA` | The localswim receipt, which the operator reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | Anything agentspace writes |
@@ -511,8 +516,8 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder-launch.<hex>.json.<hex>.tmp`, `board-holder-launch.<hex>.result.json.<hex>.tmp` | The launch request's and result's temporary files | The keeper and its launcher | None | At once |
 | `<state folder>\board-holder-launcher-errors.log` | [The task launcher's error log](#the-keepers-logs) | The task's launcher | People | Never |
 | `<state folder>\idle.log` | [The idle backstop's log](#the-keepers-logs), from #0297 (D130) | A keeper's idle backstop check, which appends to it, and nobody else | People, and the keeper session's follower ([docs/handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)) | Never |
-| `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check, which lists it | Never |
-| `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only | Never by agentspace |
+| `<state folder>\milestones\` | [The milestones copies](#the-milestones-copies)' folder, from #0297 (D130) | The first writer of a copy, which creates it | A keeper's idle backstop check listed it until #0432; nothing of agentspace's from it (D156 T10) | Never |
+| `<state folder>\milestones\<project>.json` | [A milestones copy](#the-milestones-copies): a verbatim copy of one project's `milestones.json` | agentspace's `scripts\report-milestones.ps1` for `agentspace.json`, at every pass; another project's keeper for its own | A keeper's idle backstop check, read-only, until #0432; nothing of agentspace's from it (D156 T10) | Never by agentspace |
 | `<state folder>\milestones\<project>.json.<hex>.tmp` | A copy's temporary file | Its writer | None | At once |
 | `%USERPROFILE%\.agentspace\bin\` and the programs in it | The install folder ([operator.md, Programs and install layout](operator.md#the-install-folder)), with [the keeper task's launcher](#the-keeper-tasks-launcher) | An install | Whatever runs a program; Task Scheduler, for the task | Never by agentspace, but for the `.old-` files an install renames aside and removes later ([operator.md](operator.md#the-install-folder)) |
 | `%USERPROFILE%\.agentspace\BoardHolderLauncher.exe` | The prototype's task launcher, which the rewrite does not use ([The keeper task's launcher](#the-keeper-tasks-launcher)) | The prototype's keeper install | Task Scheduler, for the prototype's task | The prototype's `-Uninstall`; the rewrite's installer, a real install or `-Uninstall` |
@@ -580,6 +585,9 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `true`, on the record of every lease created with
   `create --resident`, in every state, and on no other (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). Its rules are
   in [What a resident lease adds](#what-a-resident-lease-adds).
+- **`touched_at`**, from v1.05, is one more member, as `driver` is: the lease's recorded proof of
+  life, a time, which MUST NOT reach any output (D153 F11, D156 T10). Its rules are in
+  [What a recorded touch adds](#what-a-recorded-touch-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -622,7 +630,9 @@ neither. **Nor is `plan_source`, from v0.11**: a board lease's record carries it
 beside `sized_for` and `plan` ([What a plan lease adds](#what-a-plan-lease-adds); architect,
 2026-11-25, for v0.11-T01, pin P7). **Nor is `resident`, from v1.2**: a resident lease's record
 carries it in every state ([What a resident lease adds](#what-a-resident-lease-adds); architect, 2026-12-05, for v1.2-T04,
-pin P7). **An `unsatisfiable` record whose `reasons` hold `plan_too_large` has rules of its own**
+pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every state
+([What a recorded touch adds](#what-a-recorded-touch-adds)). **An `unsatisfiable` record whose
+`reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
 **The driver is kept for as long as the lease is (#0041, point 2).** `renew` and `release` hand it
@@ -677,8 +687,9 @@ point (2026-11-18):
   next lease. So no hold spans several placements. It keeps every other member as it was: `id`,
   `project`, `platform`, `profile`, `size`, `ttl_seconds`, `created_at` and `driver`, and, from
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
-  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident`
-  (architect, 2026-12-05, for v1.2-T04, pin P7). **A record
+  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
+  (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.05 `touched_at` (D156 T10).
+  **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
   [driver.md](driver.md#place_pending)'s.
@@ -698,10 +709,13 @@ point (2026-11-18):
   truncated to the whole second, and either MAY come first
   ([lease-api.md](lease-api.md#fields)). The prototype reads `created_at` after signing.
 - **`renew`** sets `expires_at` to the new certificate's valid-before time and `ttl_seconds` to the
-  TTL used, and changes nothing else, `sized_for` and `plan` included (pin P17), from v0.11
-  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04,
-  pin P7). Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's
-  included.
+  TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
+  `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
+  v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7).
+  Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
+- **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
+  has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
+  record it writes nothing ([lease-api.md](lease-api.md#agentspace-lease-touch)).
 - **`release` of a stored `ready` or `pending` record** sets `state` to `released`, adds
   `released_at`, and removes `ssh`, keeping `expires_at`. **`release` of a `released` record**
   changes nothing in it, keeping its first `released_at`, though it removes the files a failed
@@ -709,7 +723,8 @@ point (2026-11-18):
   ([Release, and what it leaves](#release-and-what-it-leaves)). **`release` of an
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
-  P7), **and from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7).
+  P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **and from v1.05
+`touched_at`** (D156 T10).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -934,8 +949,9 @@ and its record is what v1.0 wrote for it, byte for byte.
   it**, and a record is never rewritten to drop it.
 - **It reaches every lease document of its lease**, `create`'s, `get`'s, `renew`'s, `release`'s
   and each of `list`'s, as stored, in every state, `expired` included (D138 R3). It is how a
-  reader tells a resident lease from another: the keeper's idle backstop reads it from
-  `agentspace lease list`'s document, never from this file (D138 R4; #0353).
+  reader tells a resident lease from another. The keeper's idle backstop read it from
+  `agentspace lease list`'s document from #0353 (D138 R4); from #0432 it reads this file's
+  records and treats a resident lease as any other (D153 F10; D156 T10).
 
 **Its form, and programs built before v1.2** (D138 R2 and R3, as the architect ruled R3 for #0352,
 2026-12-05, which keeps R2's design and replaces pin P8): **the file's `version` stays `0`.** A
@@ -958,6 +974,49 @@ can be made through it.
 - **The member is not part of the lease contract's versioning**, which this file is not part of
   either ([lease-api.md, Schemas](lease-api.md#schemas)); the lease document's `resident` is
   contract v3's ([lease-api.md, Changes from v2](lease-api.md#changes-from-v2)).
+
+### What a recorded touch adds
+
+**From v1.05 a record MAY carry the time its lease last proved life from the laptop** (D153 F11,
+D156 T10). RFC 2119 keywords; the capitals are load-bearing. A record without it is what v1.2 wrote,
+byte for byte.
+
+**`touched_at`** is one more member, as `driver` is:
+- **It is a time in the record's form, `YYYY-MM-DDTHH:MM:SSZ`**, the state schema's `time`, as
+  `created_at` is. `null`, a number, another form and a time that names no real instant each make
+  the file not valid ([The lease state file](#the-lease-state-file)).
+- **It stands right after `created_at`**, before `expires_at`. This fixes a record's bytes; a reader
+  MUST NOT depend on member order.
+- **A reader MUST read a missing member as the record's `created_at`**, so a record written before
+  v1.05 has its creation as its proof. A writer that finds none MUST NOT add one but by the rules
+  below, and writes such a record back without it, byte for byte.
+- **It is in this file alone.** It MUST NOT reach the lease document, the list document, an error
+  document or any other output: a new output field would be contract v4
+  ([lease-api.md, Versioning](lease-api.md#versioning)). The state schema holds it; no output
+  schema does.
+- **Any record MAY carry it**, in every state, a resident lease's and a plan lease's included. No
+  state requires or forbids it.
+
+**Who writes it** (D156 T10):
+- **`create` MUST write it as its `created_at`**, the same string, in the record it appends, so a
+  new lease has an hour to be used (D153 F11).
+- **`renew` and `lease touch` MUST write the time they run**, read as `created_at` is, truncated to
+  the whole second, and change nothing else for it.
+- **`release` and a provisioning run's `place_pending` MUST keep it exactly as they read it**, as
+  they keep `resident`, and MUST NOT add it to a record that lacks it.
+
+**Who reads it:** the keeper's proof-of-life check, which takes the newest `touched_at` (or
+`created_at` where it is absent) of a host's live leases as that host's recorded proof
+([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). Nothing else reads it.
+
+**Its form, and programs built before v1.05:** **the file's `version` stays `0`.** A program built
+before v1.05 refuses a lease state file that holds `touched_at` as not valid, by its schema, as one
+built before v1.2 refuses `resident` ([What a resident lease adds](#what-a-resident-lease-adds)).
+- **At the install, every program that links `agentspace-state` MUST be installed in one step**,
+  as for `resident`: `cargo tree -i agentspace-state` lists them.
+- **A rollback to a build from before v1.05 first removes every `touched_at` member from the state
+  file by hand**, before any program of that build is installed. A record without it is the record
+  such a build wrote.
 
 ## Live leases and the lease horizon
 
@@ -3820,9 +3879,10 @@ long, and what a second taker does, is [keeper.md#locks](keeper.md#locks)'s.
 ### The milestones copies
 
 **`<state folder>\milestones\` holds one copy of each project's milestone file, which the keeper's
-idle backstop reads to learn which turns are running** (D129; D130, pin P4; R2). What the keeper
-does with a running turn is [keeper.md, The threshold](keeper.md#the-threshold)'s; this section owns
-the folder and its files.
+idle backstop read to learn which turns were running until #0432** (D129; D130, pin P4; R2). **From
+#0432 no keeper reads it** (D153 F13; D156 T10, S6; [keeper.md, Terry's input](keeper.md#terrys-input)):
+the reporter still writes it, and the read rules below are the record of the keeper before #0432.
+This section owns the folder and its files.
 - **Each copy is `<project>.json`**, a verbatim copy, byte for byte, of that project's
   `milestones.json` as its writer read it: agentspace's is `agentspace.json`, of
   `scripts\milestones.json` ([Files in the checkout](#files-in-the-checkout)).
@@ -3835,12 +3895,13 @@ the folder and its files.
   the file is in use MAY retry, and MUST stop within 5 seconds, as for the keeper's JSON files.
   The reporter is a PowerShell script, whose .NET rename is the `MoveFileEx` fallback; its retry
   covers a keeper's read that holds the file open.
-- **Read by**: a keeper's idle backstop check, and nothing else of agentspace's. **The keeper never
-  writes, creates or removes the folder or any file in it.**
+- **Read by**: a keeper's idle backstop check until #0432, and nothing else of agentspace's; from
+  #0432, nothing of agentspace's. **The keeper never writes, creates or removes the folder or any
+  file in it.**
 - **Access rules: inherited.** **Removed by**: nothing in agentspace. A person MAY remove a copy;
   its project's turns then stop counting.
 
-**The keeper's read rules** (D130, pin P4):
+**The keeper's read rules, until #0432** (D130, pin P4):
 - **A missing folder is no running turn, and not an error**: the threshold applies, 8 hours by default (D137; it was 2). An empty folder is the
   same.
 - **The keeper lists the folder itself, not the folders under it, and reads every file whose name
@@ -4014,7 +4075,7 @@ and owns none of their formats but the project list's.
 | `%USERPROFILE%\.ssh\id_ed25519` | The user | `ssh`, given it by a person ([operator.md, ca](operator.md#ca)) | Logging in to a host as the user, not as a lease, to recover it after the CA is replaced |
 | `%USERPROFILE%\.ssh\id_ed25519.pub` | The user | The operator's `deploy` | One line, the user's public key, trimmed ([operator.md](operator.md#deploy)) |
 | `%USERPROFILE%\.claude\CLAUDE.md` | The user | The operator's `sync`, and `provision` through it | Copied to each host as it is ([operator.md](operator.md#sync); D50) |
-| `%USERPROFILE%\.claude\projects\`, every `*.jsonl` under it | Claude Code, which writes its sessions' transcripts there | The keeper's idle backstop, from #0297 (D130) | Each file's last write time, and its complete lines: a line holding the bytes `"origin":{"kind":"human"}` is Terry's input, timed by the latest `"timestamp"` in it ([keeper.md, Terry's input](keeper.md#terrys-input)). The keeper opens a file sharing read, write and delete, reads only those written within its window, and never writes, creates or removes anything here. The format is Claude Code's internal one, not a published one (pin P1's risk) |
+| `%USERPROFILE%\.claude\projects\`, every `*.jsonl` under it | Claude Code, which writes its sessions' transcripts there | The keeper's idle backstop, from #0297 (D130) until #0432, which reads it no more (D153 F13; D156 T10) | Until #0432, each file's last write time, and its complete lines: a line holding the bytes `"origin":{"kind":"human"}` is Terry's input, timed by the latest `"timestamp"` in it ([keeper.md, Terry's input](keeper.md#terrys-input)). The keeper opens a file sharing read, write and delete, reads only those written within its window, and never writes, creates or removes anything here. The format is Claude Code's internal one, not a published one (pin P1's risk) |
 | `%USERPROFILE%\.aws\` | The user, through the AWS CLI | The AWS CLI that the operator and the ProxyCommand run | The AWS sign-in; agentspace reads nothing in it itself. The AWS CLI finds it through `USERPROFILE`, so moving that variable loses the sign-in ([What moves which files](#what-moves-which-files)) |
 | `%LOCALAPPDATA%\localswim-v2\service.json`, the receipt | localswim: its launcher, `scripts/Start-Localswim.ps1`, which a logon task runs at sign-in, writes the receipt after a cold start (#0194; localswim PR #14) (localswim's `docs/windows-operations.md`, "The receipt") | The operator's token push, in `up` and `sync` | Its `base` and `credential_directory` members. The format is localswim's, and what the push checks in it is [operator.md, The receipt](operator.md#the-receipt)'s |
 | `bot.json` in the folder the receipt's `credential_directory` names | localswim: `New-LocalswimCredentialFolder`, in its `scripts/LocalswimCredential.ps1`, makes it beside the Human credential, `human.json`, at each cold start (localswim's `docs/windows-operations.md`, "The credential files") | The token push, after the receipt | The Bot token in its `token_dpapi_hex` member. The format is localswim's, and what the push checks in it is [operator.md, The Bot credential](operator.md#the-bot-credential)'s |

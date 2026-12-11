@@ -75,6 +75,12 @@ pub struct Record {
     /// `size` and `sized_for`, and left out when false, never written `false`, so a record written
     /// before v1.2 reads as `false` and is written back byte for byte. Only `create` sets it.
     pub resident: bool,
+    /// The lease's recorded proof of life (docs/state.md, What a recorded touch adds; D153 F11,
+    /// D156 T10): a UTC time in the record's time form, stored right after `created_at`, in the
+    /// lease state file alone and never in the lease document or any other output. A record without
+    /// it reads as `None`, which a reader takes as its `created_at`, and is written back without it,
+    /// byte for byte.
+    pub touched_at: Option<String>,
 }
 
 /// A board lease's `plan_source` (docs/state.md; D86, D89; architect, 2026-11-25, for v0.11-T01,
@@ -254,6 +260,7 @@ fn record_from(v: &Value) -> Option<Record> {
         size: text(o, "size")?,
         ttl_seconds: integer(o.get("ttl_seconds")?)?,
         created_at: text(o, "created_at")?,
+        touched_at: optional("touched_at")?,
         expires_at: optional("expires_at")?,
         released_at: optional("released_at")?,
         ssh,
@@ -308,10 +315,13 @@ fn base_members(r: &Record) -> Map<String, Value> {
     o
 }
 
-/// A record's members as a JSON object, `driver`, `plan` and `plan_source` included, for the
-/// schema check.
+/// A record's members as a JSON object, `touched_at`, `driver`, `plan` and `plan_source` included,
+/// for the schema check. `touched_at` is never in [`base_members`], so no lease document holds it.
 fn record_value(r: &Record) -> Value {
     let mut o = base_members(r);
+    if let Some(t) = &r.touched_at {
+        o.insert("touched_at".into(), t.clone().into());
+    }
     if let Some(d) = &r.driver {
         o.insert("driver".into(), d.clone().into());
     }
@@ -327,6 +337,9 @@ fn record_value(r: &Record) -> Value {
 /// Every time of a record names a real instant (state.md, gap FA-10).
 fn times_are_real(r: &Record) -> bool {
     parse_time(&r.created_at).is_some()
+        && r.touched_at
+            .as_deref()
+            .is_none_or(|t| parse_time(t).is_some())
         && r.expires_at
             .as_deref()
             .is_none_or(|t| parse_time(t).is_some())
@@ -495,6 +508,11 @@ fn push_record(out: &mut String, r: &Record) {
     push_member(out, &mut first, "created_at", |o| {
         push_string(o, &r.created_at)
     });
+    // Right after `created_at`, and only when the record has one (state.md, What a recorded touch
+    // adds; D156 T10).
+    if let Some(t) = &r.touched_at {
+        push_member(out, &mut first, "touched_at", |o| push_string(o, t));
+    }
     if let Some(t) = &r.expires_at {
         push_member(out, &mut first, "expires_at", |o| push_string(o, t));
     }
@@ -640,9 +658,9 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
     schemas::validate(name, doc) == Some(true)
 }
 
-/// Validates a document against one of the fifteen embedded schemas, named by its file name
+/// Validates a document against one of the sixteen embedded schemas, named by its file name
 /// without `.schema.json`, such as `lease-create.input`, `plan.input` or `leases.state`: contract
-/// v1's nine (lease-api.md, Schemas) and six state schemas. `None` for a name that is not one of
+/// v3's ten (lease-api.md, Schemas), `lease-touch.input` from v1.05, and six state schemas. `None` for a name that is not one of
 /// them, v0's kept schemas under `schemas/v0/` included, which are not embedded.
 pub fn validate_schema(name: &str, doc: &Value) -> Option<bool> {
     schemas::validate(name, doc)
@@ -702,6 +720,7 @@ mod tests {
             plan: None,
             plan_source: None,
             resident: false,
+            touched_at: None,
         }
     }
 
@@ -1437,5 +1456,94 @@ mod tests {
             ..resident()
         };
         assert!(serialize(&one(m)).is_ok());
+    }
+
+    // A recorded touch (state.md, What a recorded touch adds; D153 F11, D156 T10).
+
+    const TOUCHED: &str = "2026-11-24T18:40:00Z";
+
+    /// A `ready` lease whose proof of life was recorded at [`TOUCHED`].
+    fn touched() -> Record {
+        Record {
+            touched_at: Some(TOUCHED.to_string()),
+            ..ready(plain())
+        }
+    }
+
+    /// A touched record is written with `touched_at` right after `created_at`, and read back with
+    /// it.
+    #[test]
+    fn a_touched_record_is_written_after_created_at_and_read_back() {
+        let text = text_of(&one(touched()));
+        assert!(
+            text.contains(&format!(
+                "\"created_at\":\"{CREATED}\",\"touched_at\":\"{TOUCHED}\",\"expires_at\":"
+            )),
+            "{text}"
+        );
+        let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+        assert_eq!(r.touched_at.as_deref(), Some(TOUCHED));
+        assert_eq!(r, touched());
+    }
+
+    /// A record without the member, as every record before v1.05 is, reads as `None` and is
+    /// written back with no new bytes.
+    #[test]
+    fn a_record_without_touched_at_reads_as_none_and_is_written_as_before() {
+        for before in [plain(), ready(plain()), planned(), resident()] {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("touched_at"), "{text}");
+            let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+            assert_eq!(r.touched_at, None);
+            assert_eq!(r, before);
+        }
+    }
+
+    /// The member never reaches a lease or list document, in any state, so no output field is
+    /// added (lease-api.md, Versioning).
+    #[test]
+    fn no_document_carries_touched_at() {
+        for when in [at(CREATED), at(EXPIRES)] {
+            let doc = lease_document(&touched(), when);
+            assert!(doc.get("touched_at").is_none(), "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
+        }
+        let gone = lease_document(&released(touched()), at(CREATED));
+        assert!(gone.get("touched_at").is_none(), "{gone}");
+        let list = list_document(&one(touched()), None, &[], at(CREATED));
+        assert!(!list.to_string().contains("touched_at"), "{list}");
+        assert!(validate_output(OutputKind::LeaseList, &list));
+    }
+
+    /// A stored `touched_at` that is not a real time, or not of the form, makes the file not valid,
+    /// and such a change is never written.
+    #[test]
+    fn a_touched_at_out_of_its_form_is_refused() {
+        let text = text_of(&one(touched()));
+        for to in [
+            "\"touched_at\":\"2026-02-30T00:00:00Z\"",
+            "\"touched_at\":\"2026-11-24T18:40:00+00:00\"",
+            "\"touched_at\":null",
+            "\"touched_at\":1",
+        ] {
+            let bad = text.replace(&format!("\"touched_at\":\"{TOUCHED}\""), to);
+            assert_ne!(bad, text);
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        for t in ["2026-02-30T00:00:00Z", "2026-11-24 18:40:00Z"] {
+            let r = Record {
+                touched_at: Some(t.to_string()),
+                ..touched()
+            };
+            assert_eq!(
+                serialize(&one(r)).unwrap_err(),
+                NotValid(WHY_CHANGE.to_string()),
+                "{t}"
+            );
+        }
     }
 }

@@ -1,12 +1,12 @@
-//! The five lease commands (lease-api.md, Commands; driver.md, Ordering and concurrency;
+//! The six lease commands (lease-api.md, Commands; driver.md, Ordering and concurrency;
 //! docs/state.md, The lease state file and The lease state lock).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
 //! - **The world's `var` MUST be the only way these commands read the environment**, and nothing
 //!   here calls `std::env` (the architect's conditions on the seam, 2026-11-19).
-//! - **`create`, `renew` and `release` take the lease state lock before they read the records, and
-//!   hold it until the outcome is recorded; `get` and `list` MUST NOT take it.**
+//! - **`create`, `renew`, `release` and `touch` take the lease state lock before they read the
+//!   records, and hold it until the outcome is recorded; `get` and `list` MUST NOT take it.**
 //! - **Each command checks its values in its table's order, after the parser's usage errors, and
 //!   reports errors in lease-api.md's order** (Exit codes and errors): the values, then the records
 //!   or the no-home failure, then `not_found`, then `invalid_state`, then any other `internal`.
@@ -20,6 +20,7 @@ mod release;
 mod renew;
 mod show;
 mod support;
+mod touch;
 
 #[cfg(test)]
 mod tests;
@@ -43,5 +44,6 @@ pub fn run(cmd: ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
         Sub::Renew => renew::renew(&cmd, world),
         Sub::Release => release::release(&cmd, world),
         Sub::List => show::list(&cmd, world),
+        Sub::Touch => touch::touch(&cmd, world),
     }
 }

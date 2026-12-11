@@ -319,7 +319,7 @@ fn stdout_is_missing(_stdout: &std::io::StdoutLock<'_>) -> bool {
 }
 
 /// The change a run made, when it made one and its document is on the way to stdout: a `create`,
-/// `renew` or `release` that succeeded has recorded its change, which stays recorded when the
+/// `renew`, `release` or `touch` that succeeded has recorded its change, which stays recorded when the
 /// document cannot be written (lease-api.md, Output). A `release` whose lease is not `released`
 /// (an `unsatisfiable` one) changed nothing, and help, which is not a lease document, records
 /// nothing.
@@ -331,6 +331,7 @@ fn recorded_change(outcome: &Outcome) -> Option<&'static str> {
         Sub::Create => "recorded",
         Sub::Renew => "renewed",
         Sub::Release => "released",
+        Sub::Touch => "touched",
         Sub::Get | Sub::List => return None,
     };
     let doc: Value = serde_json::from_slice(&outcome.stdout).ok()?;

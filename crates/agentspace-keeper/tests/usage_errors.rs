@@ -211,7 +211,7 @@ fn a_value_is_skipped_and_never_read_as_a_name() {
 
 // ---- Check 2: the numbers ----
 
-const WATCH_ONLY: [&str; 11] = [
+const WATCH_ONLY: [&str; 8] = [
     "-IntervalSeconds",
     "-MaxPasses",
     "-BackoffBaseSeconds",
@@ -219,12 +219,8 @@ const WATCH_ONLY: [&str; 11] = [
     "-ReleaseGraceSeconds",
     "-FastFailureSeconds",
     "-GuardIntervalSeconds",
-    // The idle backstop's three (D130; #0297's pin P5).
-    "-IdleSeconds",
+    // The proof-of-life check's interval (D130; #0297's pin P5; D156 T10).
     "-IdleIntervalSeconds",
-    "-IdleWarnSeconds",
-    // The resident cap (D138 R5).
-    "-ResidentSeconds",
 ];
 
 #[test]
@@ -550,50 +546,22 @@ fn the_backoff_order_comes_before_the_ssh_path_and_an_equal_pair_passes_it() {
     );
 }
 
-// ---- Check 4: the resident cap (D138 R5) ----
+// ---- The idle backstop's removed arguments (D156 T10) ----
 
+/// `-IdleSeconds`, `-IdleWarnSeconds` and `-ResidentSeconds` are gone with the warning, Terry's
+/// input and the resident cap they timed: each is check 1's unknown argument, exit 2, with or
+/// without `-Watch`, whatever its value.
 #[test]
-fn a_resident_cap_less_than_the_threshold_is_refused() {
+fn the_removed_idle_arguments_are_unknown() {
     let b = Bin::new();
-    let msg = "-ResidentSeconds is less than -IdleSeconds.";
-    expect_usage(
-        &b,
-        &["-Watch", "-IdleSeconds", "600", "-ResidentSeconds", "599"],
-        msg,
-    );
-    // Defaults count: the threshold is 28800.
-    expect_usage(&b, &["-Watch", "-ResidentSeconds", "28799"], msg);
-    // After the backoff order, and before -SshExe's check 5.
-    expect_usage(
-        &b,
-        &[
-            "-Watch",
-            "-BackoffMaxSeconds",
-            "29",
-            "-ResidentSeconds",
-            "1",
-        ],
-        "-BackoffMaxSeconds is less than -BackoffBaseSeconds.",
-    );
-    expect_usage(
-        &b,
-        &["-Watch", "-ResidentSeconds", "1", "-SshExe", "ssh.exe"],
-        msg,
-    );
-    // Equal is not less, so check 5 is the next to fail.
-    expect_usage(
-        &b,
-        &[
-            "-Watch",
-            "-IdleSeconds",
-            "600",
-            "-ResidentSeconds",
-            "600",
-            "-SshExe",
-            "ssh.exe",
-        ],
-        "SshExe 'ssh.exe' is not a full path.",
-    );
+    for name in ["-IdleSeconds", "-IdleWarnSeconds", "-ResidentSeconds"] {
+        expect_usage(
+            &b,
+            &["-Watch", name, "60"],
+            &format!("Unknown argument '{name}'."),
+        );
+        expect_usage(&b, &[name, "0"], &format!("Unknown argument '{name}'."));
+    }
 }
 
 // ---- Check 5: -SshExe ----

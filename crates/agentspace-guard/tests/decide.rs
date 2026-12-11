@@ -32,6 +32,7 @@ fn lease(project: &str, state: &str, expires: Option<i64>, released: Option<i64>
         plan: None,
         plan_source: None,
         resident: false,
+        touched_at: None,
         id: "00000000-0000-4000-8000-000000000000".to_string(),
         project: project.to_string(),
         state: state.to_string(),

@@ -30,19 +30,11 @@ pub struct WatchOptions {
     /// `-GuardIntervalSeconds`, hidden, 300 by default: the least time between two attempts of the
     /// guard's start (keeper.md, When the keeper starts it; D63).
     pub guard_interval_seconds: u32,
-    /// `-IdleSeconds`, 28800 by default (D137; it was 7200): the idle backstop's threshold T,
-    /// which running turns' caps extend (D122, D129, D130; #0297's pin P5). It is in keeper.md's
-    /// argument table and out of the usage lines.
-    pub idle_seconds: u32,
-    /// `-IdleIntervalSeconds`, hidden, 300 by default: the least time from the end of one idle
-    /// check to the next (pin P8).
+    /// `-IdleIntervalSeconds`, hidden, 300 by default: the least time from the end of one
+    /// proof-of-life check to the next (#0297's pin P8). The check's hour is a constant, with no
+    /// argument (D156 T10), and `-IdleSeconds`, `-IdleWarnSeconds` and `-ResidentSeconds` are gone
+    /// with the warning and the input they timed.
     pub idle_interval_seconds: u32,
-    /// `-IdleWarnSeconds`, hidden, 900 by default: how long before the deadline the check warns,
-    /// and the least time from its warning to its act (D122's 15 minutes; pins P5 and P6).
-    pub idle_warn_seconds: u32,
-    /// `-ResidentSeconds`, hidden, 86400 by default and at least `-IdleSeconds`: the resident cap,
-    /// how long Terry may type nothing before the backstop releases a resident lease too (D138 R5).
-    pub resident_seconds: u32,
 }
 
 impl Default for WatchOptions {
@@ -55,10 +47,7 @@ impl Default for WatchOptions {
             release_grace_seconds: 95,
             fast_failure_seconds: 60,
             guard_interval_seconds: 300,
-            idle_seconds: 28800,
             idle_interval_seconds: 300,
-            idle_warn_seconds: 900,
-            resident_seconds: 86400,
         }
     }
 }
@@ -88,13 +77,10 @@ enum Name {
     ReleaseGraceSeconds,
     FastFailureSeconds,
     GuardIntervalSeconds,
-    IdleSeconds,
     IdleIntervalSeconds,
-    IdleWarnSeconds,
-    ResidentSeconds,
 }
 
-const NAMES: [Name; 14] = [
+const NAMES: [Name; 11] = [
     Name::SshExe,
     Name::Now,
     Name::Watch,
@@ -105,10 +91,7 @@ const NAMES: [Name; 14] = [
     Name::ReleaseGraceSeconds,
     Name::FastFailureSeconds,
     Name::GuardIntervalSeconds,
-    Name::IdleSeconds,
     Name::IdleIntervalSeconds,
-    Name::IdleWarnSeconds,
-    Name::ResidentSeconds,
 ];
 
 impl Name {
@@ -125,10 +108,7 @@ impl Name {
             Name::ReleaseGraceSeconds => "ReleaseGraceSeconds",
             Name::FastFailureSeconds => "FastFailureSeconds",
             Name::GuardIntervalSeconds => "GuardIntervalSeconds",
-            Name::IdleSeconds => "IdleSeconds",
             Name::IdleIntervalSeconds => "IdleIntervalSeconds",
-            Name::IdleWarnSeconds => "IdleWarnSeconds",
-            Name::ResidentSeconds => "ResidentSeconds",
         }
     }
 
@@ -278,17 +258,10 @@ pub fn parse_args(
         release_grace_seconds: pick(Name::ReleaseGraceSeconds, defaults.release_grace_seconds),
         fast_failure_seconds: pick(Name::FastFailureSeconds, defaults.fast_failure_seconds),
         guard_interval_seconds: pick(Name::GuardIntervalSeconds, defaults.guard_interval_seconds),
-        idle_seconds: pick(Name::IdleSeconds, defaults.idle_seconds),
         idle_interval_seconds: pick(Name::IdleIntervalSeconds, defaults.idle_interval_seconds),
-        idle_warn_seconds: pick(Name::IdleWarnSeconds, defaults.idle_warn_seconds),
-        resident_seconds: pick(Name::ResidentSeconds, defaults.resident_seconds),
     };
     if options.backoff_max_seconds < options.backoff_base_seconds {
         return Err("-BackoffMaxSeconds is less than -BackoffBaseSeconds.".to_string());
-    }
-    // D138 R5: the resident cap is at least the threshold, defaults included.
-    if options.resident_seconds < options.idle_seconds {
-        return Err("-ResidentSeconds is less than -IdleSeconds.".to_string());
     }
 
     // Check 5, on the default too when -SshExe is not given.
@@ -394,10 +367,7 @@ mod tests {
                 release_grace_seconds: 5,
                 fast_failure_seconds: 2,
                 guard_interval_seconds: 3,
-                idle_seconds: 28800,
                 idle_interval_seconds: 300,
-                idle_warn_seconds: 900,
-                resident_seconds: 86400,
             })
         );
     }
@@ -574,51 +544,21 @@ mod tests {
         );
     }
 
-    /// #0297's pin P5: the idle backstop's three numbers default to 28800, 300 and 900 (D137
-    /// changed the first from 7200).
+    /// #0297's pin P5: the hidden interval defaults to 300 seconds, five minutes.
     #[test]
-    fn the_idle_numbers_default_to_eight_hours_five_minutes_and_fifteen() {
+    fn the_idle_interval_defaults_to_five_minutes() {
         let o = parse(&["-Watch"]).unwrap().watch.unwrap();
-        assert_eq!(
-            (o.idle_seconds, o.idle_interval_seconds, o.idle_warn_seconds),
-            (28800, 300, 900)
-        );
+        assert_eq!(o.idle_interval_seconds, 300);
     }
 
-    /// Pin P5: each takes a whole number from 1 to 86400 with `-Watch`.
+    /// Pin P5: it takes a whole number from 1 to 86400 with `-Watch`, without regard to case.
     #[test]
-    fn the_idle_numbers_take_their_values_with_watch() {
-        let o = parse(&[
-            "-Watch",
-            "-IdleSeconds",
-            "86400",
-            "-idleintervalseconds",
-            "2",
-            "-IDLEWARNSECONDS",
-            "1",
-        ])
-        .unwrap()
-        .watch
-        .unwrap();
-        assert_eq!(
-            (o.idle_seconds, o.idle_interval_seconds, o.idle_warn_seconds),
-            (86400, 2, 1)
-        );
-    }
-
-    /// Pin P5 and conformance case I24: `-IdleSeconds` without `-Watch` is check 2's first message.
-    #[test]
-    fn idle_seconds_without_watch_is_for_watch() {
-        assert_eq!(err(&["-IdleSeconds", "5"]), "-IdleSeconds is for -Watch.");
-    }
-
-    /// Case I24: `-Watch -IdleSeconds 0` is check 2's second message.
-    #[test]
-    fn idle_seconds_zero_is_not_a_whole_number_from_1_to_86400() {
-        assert_eq!(
-            err(&["-Watch", "-IdleSeconds", "0"]),
-            "-IdleSeconds '0' is not a whole number from 1 to 86400."
-        );
+    fn the_idle_interval_takes_its_value_with_watch() {
+        let o = parse(&["-Watch", "-idleintervalseconds", "2"])
+            .unwrap()
+            .watch
+            .unwrap();
+        assert_eq!(o.idle_interval_seconds, 2);
     }
 
     /// Pin P5: the hidden interval is for `-Watch` too.
@@ -630,33 +570,13 @@ mod tests {
         );
     }
 
-    /// Pin P5: the hidden warning time is for `-Watch` too.
+    /// Pin P5: check 2 takes `-GuardIntervalSeconds` before the idle interval.
     #[test]
-    fn the_idle_warning_time_is_for_watch() {
-        assert_eq!(
-            err(&["-IdleWarnSeconds", "5"]),
-            "-IdleWarnSeconds is for -Watch."
-        );
-    }
-
-    /// Pin P5: the hidden warning time is a whole number from 1 to 86400.
-    #[test]
-    fn the_idle_warning_time_is_at_most_86400() {
-        assert_eq!(
-            err(&["-Watch", "-IdleWarnSeconds", "86401"]),
-            "-IdleWarnSeconds '86401' is not a whole number from 1 to 86400."
-        );
-    }
-
-    /// Pin P5: check 2 takes `-GuardIntervalSeconds` before every idle number.
-    #[test]
-    fn the_guard_interval_is_checked_before_the_idle_numbers() {
+    fn the_guard_interval_is_checked_before_the_idle_interval() {
         assert_eq!(
             err(&[
                 "-Watch",
-                "-IdleWarnSeconds",
-                "0",
-                "-IdleSeconds",
+                "-IdleIntervalSeconds",
                 "0",
                 "-GuardIntervalSeconds",
                 "0"
@@ -665,118 +585,27 @@ mod tests {
         );
     }
 
-    /// Pin P5: `-IdleIntervalSeconds` comes before `-IdleWarnSeconds`.
+    /// D156 T10 (T15): the backstop's threshold, its warning time and the resident cap are gone,
+    /// so each is an unknown argument, with `-Watch` or without, whatever its value.
     #[test]
-    fn the_idle_interval_is_checked_before_the_warning_time() {
+    fn the_removed_idle_arguments_are_unknown() {
+        for name in ["-IdleSeconds", "-IdleWarnSeconds", "-ResidentSeconds"] {
+            assert_eq!(
+                err(&["-Watch", name, "60"]),
+                format!("Unknown argument '{name}'.")
+            );
+            assert_eq!(err(&[name, "0"]), format!("Unknown argument '{name}'."));
+        }
         assert_eq!(
-            err(&[
-                "-Watch",
-                "-IdleWarnSeconds",
-                "0",
-                "-IdleIntervalSeconds",
-                "0"
-            ]),
-            "-IdleIntervalSeconds '0' is not a whole number from 1 to 86400."
+            err(&["-watch", "-idleseconds", "28800"]),
+            "Unknown argument '-idleseconds'."
         );
     }
 
-    /// Pin P5: `-IdleSeconds` comes before `-IdleWarnSeconds`, without `-Watch` too.
-    #[test]
-    fn idle_seconds_is_checked_before_the_warning_time() {
-        assert_eq!(
-            err(&["-IdleWarnSeconds", "5", "-IdleSeconds", "5"]),
-            "-IdleSeconds is for -Watch."
-        );
-    }
-
-    /// Pin P5: the usage lines are pinned byte for byte, so the idle numbers are not in them, nor
-    /// the resident cap (D138 R5).
+    /// Pin P5: the usage lines are pinned byte for byte, so the idle interval is not in them.
     #[test]
     fn the_usage_lines_hold_no_idle_number() {
         assert!(!USAGE.contains("Idle"));
         assert!(!USAGE.contains("Resident"));
-    }
-
-    /// D138 R5: the resident cap defaults to 86400, a day.
-    #[test]
-    fn the_resident_cap_defaults_to_a_day() {
-        let o = parse(&["-Watch"]).unwrap().watch.unwrap();
-        assert_eq!(o.resident_seconds, 86400);
-    }
-
-    /// D138 R5: it takes a whole number with `-Watch`, without regard to case.
-    #[test]
-    fn the_resident_cap_takes_its_value_with_watch() {
-        let o = parse(&["-Watch", "-IdleSeconds", "60", "-residentseconds", "90"])
-            .unwrap()
-            .watch
-            .unwrap();
-        assert_eq!((o.idle_seconds, o.resident_seconds), (60, 90));
-    }
-
-    /// D138 R5: it is for `-Watch`, as every hidden number is.
-    #[test]
-    fn the_resident_cap_is_for_watch() {
-        assert_eq!(
-            err(&["-ResidentSeconds", "5"]),
-            "-ResidentSeconds is for -Watch."
-        );
-    }
-
-    /// D138 R5: it is a whole number from 1 to 86400.
-    #[test]
-    fn the_resident_cap_is_a_whole_number_from_1_to_86400() {
-        for bad in ["0", "86401", "abc"] {
-            assert_eq!(
-                err(&["-Watch", "-ResidentSeconds", bad]),
-                format!("-ResidentSeconds '{bad}' is not a whole number from 1 to 86400.")
-            );
-        }
-    }
-
-    /// D138 R5: check 2 takes it last, after `-IdleWarnSeconds`.
-    #[test]
-    fn the_resident_cap_is_checked_after_the_warning_time() {
-        assert_eq!(
-            err(&["-Watch", "-ResidentSeconds", "0", "-IdleWarnSeconds", "0"]),
-            "-IdleWarnSeconds '0' is not a whole number from 1 to 86400."
-        );
-        assert_eq!(
-            err(&["-ResidentSeconds", "5", "-IdleWarnSeconds", "5"]),
-            "-IdleWarnSeconds is for -Watch."
-        );
-    }
-
-    /// D138 R5: a cap less than the threshold is check 4's, defaults included; an equal one passes.
-    #[test]
-    fn a_resident_cap_less_than_the_threshold_is_refused() {
-        let msg = "-ResidentSeconds is less than -IdleSeconds.";
-        assert_eq!(
-            err(&["-Watch", "-IdleSeconds", "600", "-ResidentSeconds", "599"]),
-            msg
-        );
-        // The default threshold is 28800.
-        assert_eq!(err(&["-Watch", "-ResidentSeconds", "28799"]), msg);
-        assert!(parse(&["-Watch", "-ResidentSeconds", "28800"]).is_ok());
-        assert!(parse(&["-Watch", "-IdleSeconds", "600", "-ResidentSeconds", "600"]).is_ok());
-    }
-
-    /// D138 R5: check 4 takes the backoff order first, and the cap comes before `-SshExe`'s check 5.
-    #[test]
-    fn the_resident_cap_comes_after_the_backoff_order_and_before_the_ssh_path() {
-        assert_eq!(
-            err(&[
-                "-Watch",
-                "-BackoffMaxSeconds",
-                "29",
-                "-ResidentSeconds",
-                "1"
-            ]),
-            "-BackoffMaxSeconds is less than -BackoffBaseSeconds."
-        );
-        assert_eq!(
-            err(&["-Watch", "-ResidentSeconds", "1", "-SshExe", "rel"]),
-            "-ResidentSeconds is less than -IdleSeconds."
-        );
     }
 }

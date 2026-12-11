@@ -72,6 +72,8 @@ fn renew_gives_a_new_expiry_records_it_and_then_commits() {
     );
     let mut want_rec = old.record();
     want_rec["expires_at"] = json!(fmt_time(NOW + 3600));
+    // From v1.05 renew records proof of life at its own time (docs/state.md; #0432).
+    want_rec["touched_at"] = json!(fmt_time(NOW));
     assert_eq!(lab.records(), [want_rec]);
     assert_eq!(ran.now_calls, 1, "The clock is read once per command");
     assert_never_dropped(&h);

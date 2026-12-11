@@ -543,6 +543,12 @@ function New-CaseHome([hashtable]$Environment = @{}) {
   foreach ($variable in $tripwires.Keys) {
     if (-not $Environment.ContainsKey($variable)) { $child[$variable] = $tripwires[$variable] }
   }
+  # The idle check's three seams name a program that does not exist (keeper.md, Checking the keeper; D156 T10), so a keeper whose check
+  # finds a stale live lease starts no program for it and writes its step=status line instead. test-unmet-keeper-idle.ps1 names its
+  # stand-ins after this; a case that passes its own value in -Environment keeps it.
+  foreach ($variable in @('AGENTSPACE_IDLE_OPERATOR_CMD', 'AGENTSPACE_IDLE_LEASE_CMD', 'AGENTSPACE_IDLE_SSH_CMD')) {
+    if (-not $Environment.ContainsKey($variable)) { $child[$variable] = Join-Path $userProfile 'tripwire\no-idle-program.cmd' }
+  }
   Set-CaseEnvironment $child
   Write-CaseRegistry $h
   $h

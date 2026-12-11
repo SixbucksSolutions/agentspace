@@ -391,10 +391,13 @@ try {
       if (-not (Test-CcStateFile $lab)) { return 'The state file does not validate against its schema.' }
       $rec = Get-CcRecord $lab $c1.Id
       if ($null -eq $rec) { return 'There is no stored record.' }
-      # The record holds the driver's name and the document does not (lease-api.md, "Fields"); no other member differs.
+      # The record holds the driver's name and, from v1.05, touched_at, and the document holds neither (lease-api.md, "Fields"; docs/state.md,
+      # "What a recorded touch adds": touched_at is one more member, as driver is, and no output prints it); no other member differs. create
+      # writes touched_at as its created_at, the same string, and no command has run on this lease since its create.
       $docKeys = @($c1.Doc.Keys)
       $recKeys = @($rec.Keys)
-      if (@($recKeys | Where-Object { $docKeys -cnotcontains $_ -and $_ -cne 'driver' }).Count -gt 0) { return 'The stored record holds a member that is neither the document''s nor the driver.' }
+      if (@($recKeys | Where-Object { $docKeys -cnotcontains $_ -and $_ -cne 'driver' -and $_ -cne 'touched_at' }).Count -gt 0) { return 'The stored record holds a member that is neither the document''s, the driver nor touched_at.' }
+      if (-not $rec.ContainsKey('touched_at') -or $rec['touched_at'] -isnot [string] -or $rec['touched_at'] -cne $rec['created_at']) { return 'The stored record''s touched_at is not its created_at, as create writes it.' }
       if (@($docKeys | Where-Object { $recKeys -cnotcontains $_ }).Count -gt 0) { return 'The document holds a member the stored record does not.' }
       $true
     }

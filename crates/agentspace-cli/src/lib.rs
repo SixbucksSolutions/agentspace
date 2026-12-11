@@ -17,7 +17,7 @@ use std::ffi::OsString;
 pub use quote::quote_os;
 pub use run::{Outcome, World, execute, execute_in, main_with};
 
-/// The five lease subcommands.
+/// The six lease subcommands; `touch` is from v1.05 (D153 F11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sub {
     Create,
@@ -25,6 +25,7 @@ pub enum Sub {
     Renew,
     Release,
     List,
+    Touch,
 }
 
 impl Sub {
@@ -36,6 +37,7 @@ impl Sub {
             Sub::Renew => "renew",
             Sub::Release => "release",
             Sub::List => "list",
+            Sub::Touch => "touch",
         }
     }
 }

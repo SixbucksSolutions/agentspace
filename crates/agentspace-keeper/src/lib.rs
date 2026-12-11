@@ -25,9 +25,9 @@
 //!   whole and not valid, and one that could not be read apart (D134, R1).
 //! - [`Deps`]: the pinned traits and [`Records`], as one pass uses them, and the keeper's
 //!   [`GuardStarter`].
-//! - [`IdleRunner`]: the keeper's seam for the idle backstop's programs, the operator, the lease
-//!   CLI and ssh, each bounded and killed with its tree at its bound (D122, D129, D130);
-//!   [`ProcessIdleRunner`] is the real one, and a test gives its own.
+//! - [`IdleRunner`]: the keeper's seam for the proof-of-life check's programs, the operator, the
+//!   lease CLI and ssh, each bounded and killed with its tree at its bound (D130; D153 F13, D156
+//!   T10); [`ProcessIdleRunner`] is the real one, and a test gives its own.
 //! - [`GuardStarter`]: the keeper's seam for the guard's start, the try of `guard.lock` and the
 //!   detached start (keeper.md, Starting the guard; D56, D63); [`DetachGuard`] is the real one,
 //!   over `agentspace-detach`, and a test gives its own, which starts nothing.
@@ -55,8 +55,9 @@ pub use args::{Options, PROGRAM, USAGE, WatchOptions, parse_args};
 pub use front::{Env, run};
 pub use guard::{DetachGuard, GUARD_CMD, GuardLockTry, GuardStarter, START_BOUND};
 pub use idle::{
-    DOWN_BOUND, IDLE_LEASE_CMD, IDLE_OPERATOR_CMD, IDLE_SSH_CMD, IdleRun, IdleRunError, IdleRunner,
-    ProcessIdleRunner, RELEASE_BOUND, SSH_BOUND, STATUS_ALL_BOUND, STATUS_HOST_BOUND,
+    IDLE_LEASE_CMD, IDLE_OPERATOR_CMD, IDLE_SSH_CMD, IdleRun, IdleRunError, IdleRunner,
+    PROOF_HOUR_MS, ProcessIdleRunner, RELEASE_BOUND, SSH_BOUND, STATUS_ALL_BOUND,
+    STATUS_HOST_BOUND, TRANSCRIPT_WINDOW_MINUTES,
 };
 pub use pass::{Action, PassContext, PassReport, run_pass};
 pub use records::FileRecords;
@@ -155,8 +156,8 @@ pub struct Deps<'a> {
     /// still set `AGENTSPACE_GUARD_CMD` to a stand-in in its throwaway home (conformance.md, The
     /// harness; pin P15).
     pub guard: &'a dyn GuardStarter,
-    /// The idle check's programs (D130; #0297's pin P7). Only a keeper (`-Watch`) uses it, at its
-    /// idle check's due points; a pass and a one-pass run never do. A test MUST give a fake that
+    /// The proof-of-life check's programs (D130; #0297's pin P7; D156 T10). Only a keeper
+    /// (`-Watch`) uses it, at its check's due points; a pass and a one-pass run never do. A test MUST give a fake that
     /// starts no real program unless it means to.
     pub idle: &'a dyn IdleRunner,
 }

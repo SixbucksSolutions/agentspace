@@ -1,38 +1,40 @@
-//! The idle backstop: D122's check, as D129 changed it, run by the keeper itself (D130; the pins
-//! P0 to P8 of #0297, E1.0-T03-S01, and the architect's ruling R2).
+//! The proof-of-life check: the keeper's idle backstop as D153 F10, F11 and F13 made it, with the
+//! rulings D156 T10 and T11. It keeps D130's runner, seams, bounds, log and cadence.
 //!
 //! RFC 2119 keywords in this file's comments, and the capitals are load-bearing.
 //!
-//! **This module decides what a check does; `watch` decides when** (P8): at a keeper's first
-//! iteration, then every `-IdleIntervalSeconds` from the end of the last check, at the guard's due
-//! points, never inside a pass and never in a one-pass run. A check changes no host's state, no
-//! hold-off and no exit code.
+//! **This module decides what a check does; `watch` decides when** (D130, pin P8): at a keeper's
+//! first iteration, then every `-IdleIntervalSeconds` from the end of the last check, at the
+//! guard's due points, never inside a pass and never in a one-pass run. A check changes no host's
+//! state, no hold-off and no exit code.
 //!
-//! **One check, in order (P6).** Each failing step writes one `idle failed` line and ends the check
-//! with nothing done:
-//! 1. `leases.json`, read without a lock; not readable or not valid: step `leases`.
-//! 2. The turns, from every `*.json` in `<state folder>\milestones\` (P4): step `turns`.
-//! 3. The live leases: stored `ready` with `expires_at` after now, and stored `pending`, each
-//!    resident (`"resident": true`, D138 R2) or plain. None: the check ends, with no line and no
-//!    program, and forgets any warning (R6 of v1.0-T03).
-//! 4. Terry's input on the laptop, from `<home>\.claude\projects` (P1): step `laptop`.
-//! 5. The gate: nothing more while the deadline is too far off to warn or act before the next check.
-//! 6. `status -All` (P7.1): step `status`.
-//! 7. Each running host, in the file's order: `status -Host` and the ssh read (P2): step `host`.
-//! 8. The deadlines `D = max(L + T, latest end of a running turn)` (P4) and, with a live resident
-//!    lease, the resident cap `C = max(L + R, latest end of a running turn)` (D138 R5), and the act
-//!    they give: the plain act at `D` while a plain lease is live and `C - W` has not come, else the
-//!    whole act at `C` (at `D` with no live resident lease, as before D138).
-//! 9. A warning, kept only once its line is written (R4 of v1.0-T03), which stands while no newer
-//!    input is found, the deadline moves no later (R5 of v1.0-T03) and the act it was written for
-//!    is still the one due.
-//! 10. The act, at the later of the deadline and the warning's `acts=` (R5 of v1.0-T03), so never
-//!     sooner than `-IdleWarnSeconds` after the warning's line. The whole act: each live lease
-//!     released, in file order, then `down -All -Quiet`. The plain act (D138 R4): each live plain
-//!     lease released, in file order, then `down -Host <project> -Platform <os/arch> -Quiet` for
-//!     each running host that holds no live resident lease, in `status -All`'s order. Then one
-//!     `idle acted` line. The warning is forgotten after a whole act, and after a plain act once
-//!     every plain release has succeeded, even when a down failed (D138 R4, ruled for #0353).
+//! **One check, in order** (D156 T10):
+//! 1. `leases.json`, read without a lock; not readable or not valid: one `step=leases` line, and
+//!    nothing more.
+//! 2. The live leases: stored `ready` with `expires_at` after now, and stored `pending`, resident
+//!    or not alike (D153 F10). None: the check ends, with no line and no program.
+//! 3. The hosts, in the file's order of first appearance, each with its recorded proof: the newest
+//!    `touched_at`, or `created_at` where it is absent, of its live leases (D156 T10). A host whose
+//!    recorded proof is under an hour old is kept, with no program started.
+//! 4. Only when a host is stale by its records: one `status -All`. Failed: one `step=status` line,
+//!    and every stale host is left.
+//! 5. Each stale host, in order: reported `stopped`, its proof is its records; reported `running`
+//!    on `linux/arm64`, `status -Host` and one ssh read, which sends `AGENTSPACE_NO_PROOF=1` so that
+//!    it proves no life (D156 T11), give the newest transcript time and the proof file's time; any
+//!    other state, a host not reported, a host off `linux/arm64` or a read that fails: one
+//!    `step=host` line, and the host is left. The other hosts are still checked.
+//! 6. A host whose newest proof is an hour old or more has `leases.json` read again, just before
+//!    its first release, and its live leases and recorded proof worked out again against the
+//!    check's time, so a `renew` or `lease touch` made while steps 4 and 5 ran is not lost (#0432's
+//!    review). Its recorded proof now fresh, or no live lease left: the host is kept, with no line.
+//!    Not readable or not valid: one `step=leases` line, and nothing more is released in the check.
+//!    Otherwise every lease still live is released, in the file's order, through
+//!    `lease release <id>`, then one `alive acted` line, `of=` counting them. A failed release:
+//!    one `step=release` line, and that host's later leases are not tried.
+//!
+//! **The keeper only releases.** The last release stops the host by D153 F3 once E1.05-T02-S01
+//! (#0430) is installed; until then the guard stops a host no live lease explains, within 25
+//! minutes of its last lease's end (D56). The check never runs `down`.
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
 //! a process unless it means to. The real one is [`ProcessIdleRunner`]: it runs each child in a
@@ -41,8 +43,8 @@
 //! descendant ends, a descendant whose parent has already ended included (#0316).
 //!
 //! **The lines go to `idle.log` in the keeper's state folder (P3)**, never to `board-holder.log`
-//! or stdout, and carry UTC times, counts and project or host names only: never a lease ID, an
-//! alias or a path.
+//! or stdout, and carry UTC times, counts and project, platform or host names only: never a lease
+//! ID, an alias or a path.
 
 use crate::Deps;
 use crate::args::is_batch;
@@ -51,11 +53,11 @@ use crate::log::reason_text;
 use agentspace_keeper_api::Clock;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------------------------
 // The seams, the files and the bounds.
@@ -74,8 +76,6 @@ const LEASE_FILE: &str = "agentspace.exe";
 
 /// The check's log, in the keeper's state folder (P3).
 pub(crate) const IDLE_LOG: &str = "idle.log";
-/// The folder of the projects' milestone files, in the keeper's state folder (P4).
-pub(crate) const MILESTONES: &str = "milestones";
 
 /// `status -All`'s bound (P2).
 pub const STATUS_ALL_BOUND: Duration = Duration::from_secs(120);
@@ -87,39 +87,48 @@ pub const SSH_BOUND: Duration = Duration::from_secs(90);
 /// `release` up to 30 seconds for busy records and at most six connection searches of 10 seconds
 /// each, so 120 seconds holds both with room to start the program.
 pub const RELEASE_BOUND: Duration = Duration::from_secs(120);
-/// `down -All`'s bound, pinned by the implementer: one AWS call per host and no wait for the stop
-/// (operator.md, down), so `status -All`'s 120 seconds. `down -Host`'s too (D138 R4): one host's
-/// stop, then its alias and a one-hour certificate (operator.md, down), well inside it.
-pub const DOWN_BOUND: Duration = Duration::from_secs(120);
 
-/// The platform of a host whose part of `status -All`'s report has no `Platform` line (operator.md,
-/// status), which `down -Host` is given as `-Platform` (D138 R4).
-const DEFAULT_PLATFORM: &str = "linux/arm64";
+/// D153 F10's hour, in milliseconds: a host whose newest proof is younger is kept, and one whose
+/// proof is this old or older has its live leases released. A constant, with no argument (D156
+/// T8, T10).
+pub const PROOF_HOUR_MS: i64 = 3_600_000;
 
-/// The exact bytes of a human entry's mark (P1).
-pub(crate) const MARK: &[u8] = br#""origin":{"kind":"human"}"#;
-/// What starts a timestamp's value in a transcript line (P1).
-const TIMESTAMP_KEY: &[u8] = br#""timestamp":""#;
-/// The line the remote prints last when it has read the host's transcripts (P2).
+/// How far back, in minutes, the ssh read looks for a transcript written (D156 T10, S5): a
+/// transcript last written longer ago holds no line under an hour old, so twice the hour misses
+/// none.
+pub const TRANSCRIPT_WINDOW_MINUTES: u32 = 120;
+
+/// The only platform whose hosts the keeper can read (D130): any other reads as unreadable.
+const READABLE_PLATFORM: &str = "linux/arm64";
+
+/// The line the remote prints last when it has read the host's proof (P2).
 const READ_OK: &str = "read-ok";
+
+/// The ssh read's options, in order, before the alias (D156 T11): batch mode, no forwarding, a
+/// 30-second connection, and `AGENTSPACE_NO_PROOF=1`, so the host's `sshrc` does not stamp the
+/// proof file for the keeper's own connection.
+pub(crate) const SSH_OPTIONS: &[&str] = &[
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ConnectTimeout=30",
+    "-o",
+    "SetEnv=AGENTSPACE_NO_PROOF=1",
+];
 
 /// An open of `idle.log` that fails is tried up to 5 times, 50 ms apart (P3).
 const OPEN_TRIES: u32 = 5;
 const OPEN_GAP: Duration = Duration::from_millis(50);
 
-/// How much a transcript's window reaches past the threshold (P1).
-const WINDOW_EXTRA_MS: i64 = 3_600_000;
-
-/// The steps a failed line names (P3).
+/// The steps a failed line names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Step {
     Leases,
-    Turns,
-    Laptop,
     Status,
     Host,
     Release,
-    Down,
     Check,
 }
 
@@ -127,12 +136,9 @@ impl Step {
     fn word(self) -> &'static str {
         match self {
             Step::Leases => "leases",
-            Step::Turns => "turns",
-            Step::Laptop => "laptop",
             Step::Status => "status",
             Step::Host => "host",
             Step::Release => "release",
-            Step::Down => "down",
             Step::Check => "check",
         }
     }
@@ -578,39 +584,26 @@ fn time_text(ms: i64) -> String {
     agentspace_state::format_time(ms.div_euclid(1000))
 }
 
-/// The same, rounded up to the second, for a time the check will not act before.
-fn time_text_up(ms: i64) -> String {
-    time_text(up_to_second(ms))
+/// A time truncated to the whole second.
+fn whole_second(ms: i64) -> i64 {
+    ms.div_euclid(1000) * 1000
 }
 
-/// A time in milliseconds rounded up to the whole second.
-fn up_to_second(ms: i64) -> i64 {
-    ms.saturating_add(999).div_euclid(1000).saturating_mul(1000)
-}
-
-/// A file's last write as milliseconds since the Unix epoch.
-fn modified_ms(t: SystemTime) -> i64 {
-    match t.duration_since(UNIX_EPOCH) {
-        Ok(d) => i64::try_from(d.as_millis()).unwrap_or(i64::MAX),
-        Err(e) => -i64::try_from(e.duration().as_millis()).unwrap_or(i64::MAX),
-    }
+/// Whether a proof at `proof_ms` holds a host at `now_ms`: strictly under an hour old (D153 F10;
+/// D156 T10). A proof that is an hour old, or older, does not.
+pub(crate) fn fresh(now_ms: i64, proof_ms: i64) -> bool {
+    now_ms.saturating_sub(proof_ms) < PROOF_HOUR_MS
 }
 
 // ---------------------------------------------------------------------------------------------
-// The lines (P3).
+// The lines (P3; D156 T10).
 
 /// Appends one line to `idle.log`, with the current second as its time: UTF-8 without a byte
 /// order mark, one LF, the whole line in one write at the end of the file, opened sharing read,
 /// write and delete, as `guard.log` is. An open that fails is tried 5 times, 50 ms apart, and then
 /// the line is dropped. Says whether it was written.
 pub(crate) fn write_line(state_dir: &Path, clock: &dyn Clock, text: &str) -> bool {
-    write_line_at(state_dir, clock, clock.utc_now_ms(), text)
-}
-
-/// The same, with the line's time, `at_ms`, read by the caller: the warning reads it first, since
-/// its `acts=` and the `W` it waits count from the line's own time (R4 of v1.0-T03).
-fn write_line_at(state_dir: &Path, clock: &dyn Clock, at_ms: i64, text: &str) -> bool {
-    let line = format!("{} {text}\n", time_text(at_ms));
+    let line = format!("{} {text}\n", time_text(clock.utc_now_ms()));
     let path = state_dir.join(IDLE_LOG);
     let mut tries = 0;
     let mut file = loop {
@@ -646,33 +639,19 @@ pub(crate) fn failed_text(step: Step, host: Option<&str>, reason: &str) -> Strin
     )
 }
 
-/// `last=<time|none>`'s value.
-fn last_text(last: Option<i64>) -> String {
-    last.map_or_else(|| "none".to_string(), time_text)
-}
-
-/// `idle warning last=<time|none> acts=<time> resident=<n>`, without its time: `resident=` last,
-/// the live resident leases the act it warns of leaves (D138 R6; 0 for the whole act).
-pub(crate) fn warning_text(last: Option<i64>, acts_ms: i64, resident: usize) -> String {
-    format!(
-        "idle warning last={} acts={} resident={resident}",
-        last_text(last),
-        time_text_up(acts_ms)
-    )
-}
-
-/// `idle acted last=<time|none> released=<n> of=<m> down=<exit> resident=<n>`, without its time:
-/// `resident=` last, the live resident leases the act left (D138 R6; 0 for the whole act).
-pub(crate) fn acted_text(
-    last: Option<i64>,
+/// `alive acted project=<project> platform=<os/arch> last=<time> released=<n> of=<m>`, without its
+/// time (D153 F13; D156 T10): one line per host whose live leases were all released, `last=` the
+/// newest proof found for it.
+pub(crate) fn alive_acted_text(
+    project: &str,
+    platform: &str,
+    last_ms: i64,
     released: usize,
     of: usize,
-    down: i32,
-    resident: usize,
 ) -> String {
     format!(
-        "idle acted last={} released={released} of={of} down={down} resident={resident}",
-        last_text(last)
+        "alive acted project={project} platform={platform} last={} released={released} of={of}",
+        time_text(last_ms)
     )
 }
 
@@ -682,298 +661,52 @@ pub(crate) fn panic_reason(message: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The turns (P4).
+// The host's proof (D153 F11, F12; D156 T10, T11).
 
-/// A running turn's span, in milliseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Turn {
-    pub start_ms: i64,
-    pub end_ms: i64,
-    pub cap_ms: i64,
-}
-
-/// Whether a milestone's name is a turn's: `^v\d+\.\d+-T\d+$`, case-sensitive, ASCII digits.
-pub(crate) fn is_turn_name(name: &str) -> bool {
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    let Some(rest) = name.strip_prefix('v') else {
-        return false;
-    };
-    let Some((release, turn)) = rest.split_once("-T") else {
-        return false;
-    };
-    let Some((major, minor)) = release.split_once('.') else {
-        return false;
-    };
-    digits(major) && digits(minor) && digits(turn)
-}
-
-/// Every turn-shaped milestone of one copy, or `None` when the copy is not valid (P4; state.md,
-/// The milestones copies): not UTF-8 JSON (one leading byte order mark allowed), not an object, no
-/// `milestones` array, an element that is not an object with a string `name`, or a turn whose
-/// `start` is not a time with `Z` or whose `cap_hours` is not a number greater than 0. Any other
-/// element is read for its name alone.
-pub(crate) fn turns_of(bytes: &[u8]) -> Option<Vec<Turn>> {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    let doc: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let list = doc.as_object()?.get("milestones")?.as_array()?;
-    let mut turns = Vec::new();
-    for entry in list {
-        let name = entry.as_object()?.get("name")?.as_str()?;
-        if !is_turn_name(name) {
-            continue;
-        }
-        let start_ms = parse_ms(entry.get("start")?.as_str()?)?;
-        let cap = entry.get("cap_hours")?.as_f64()?;
-        if !cap.is_finite() || cap <= 0.0 {
-            return None;
-        }
-        let cap_ms = (cap * 3_600_000.0).round();
-        if cap_ms >= i64::MAX as f64 {
-            return None;
-        }
-        let cap_ms = cap_ms as i64;
-        turns.push(Turn {
-            start_ms,
-            end_ms: start_ms.saturating_add(cap_ms),
-            cap_ms,
-        });
-    }
-    Some(turns)
-}
-
-/// Every turn-shaped milestone in `<state folder>\milestones\*.json` (P4). A missing folder holds
-/// none; a folder that cannot be listed, or a file that cannot be read or is not valid, is the
-/// reason of step `turns`.
-pub(crate) fn read_turns(state_dir: &Path) -> Result<Vec<Turn>, String> {
-    let folder = state_dir.join(MILESTONES);
-    let entries = match fs::read_dir(&folder) {
-        Ok(e) => e,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => {
-            return Err(format!(
-                "The milestones folder could not be listed: {}",
-                windows_error(&e)
-            ));
-        }
-    };
-    let mut copies = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| {
-            format!(
-                "The milestones folder could not be listed: {}",
-                windows_error(&e)
-            )
-        })?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.to_ascii_lowercase().ends_with(".json") {
-            continue;
-        }
-        // A folder under it is never read.
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            continue;
-        }
-        copies.push((name, entry.path()));
-    }
-    copies.sort();
-    let mut turns = Vec::new();
-    for (name, path) in copies {
-        // The copy's file name alone, never its path (keeper.md, Its log).
-        let bytes = read_shared(&path).map_err(|e| {
-            format!(
-                "The milestones copy {name} could not be read: {}",
-                windows_error(&e)
-            )
-        })?;
-        let Some(found) = turns_of(&bytes) else {
-            return Err(format!("The milestones copy {name} is not valid."));
-        };
-        turns.extend(found);
-    }
-    Ok(turns)
-}
-
-/// Opens a file for reading, sharing read, write and delete (P1), and reads it whole.
-fn read_shared(path: &Path) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    open_shared(path)?.read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-fn open_shared(path: &Path) -> io::Result<fs::File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(0x1 | 0x2 | 0x4);
-    }
-    options.open(path)
-}
-
-// ---------------------------------------------------------------------------------------------
-// Terry's input (P1).
-
-/// Where `needle` first appears in `hay` at or after `from`.
-fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if needle.is_empty() || hay.len() < needle.len() || from > hay.len() - needle.len() {
-        return None;
-    }
-    hay[from..]
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .map(|p| p + from)
-}
-
-/// The latest `"timestamp":"<time>"` of a line, in milliseconds, among those whose value is a
-/// time of P1's form; `None` when it has none.
-pub(crate) fn latest_timestamp(line: &[u8]) -> Option<i64> {
-    let mut latest: Option<i64> = None;
-    let mut at = 0;
-    while let Some(p) = find(line, TIMESTAMP_KEY, at) {
-        let start = p + TIMESTAMP_KEY.len();
-        at = start;
-        let Some(len) = line[start..].iter().position(|&c| c == b'"') else {
-            break;
-        };
-        if let Some(t) = std::str::from_utf8(&line[start..start + len])
-            .ok()
-            .and_then(parse_ms)
-        {
-            latest = Some(latest.map_or(t, |l| l.max(t)));
-        }
-    }
-    latest
-}
-
-/// An input's time, truncated to the whole second (keeper.md, Terry's input).
-fn whole_second(ms: i64) -> i64 {
-    ms.div_euclid(1000) * 1000
-}
-
-/// The latest human input in one transcript: each complete line holding the mark, timed by its
-/// latest timestamp, truncated to the second. A last line with no LF is a write in flight, and is
-/// not read.
-pub(crate) fn latest_in(reader: impl Read) -> io::Result<Option<i64>> {
-    let mut reader = BufReader::new(reader);
-    let mut line = Vec::new();
-    let mut latest: Option<i64> = None;
-    loop {
-        line.clear();
-        let n = reader.read_until(b'\n', &mut line)?;
-        if n == 0 || line.last() != Some(&b'\n') {
-            return Ok(latest);
-        }
-        if find(&line, MARK, 0).is_some()
-            && let Some(t) = latest_timestamp(&line).map(whole_second)
-        {
-            latest = Some(latest.map_or(t, |l| l.max(t)));
-        }
-    }
-}
-
-/// The reason of step `laptop` for a link under `<home>\.claude\projects` (R8 of v1.0-T03).
-const LINK_FOUND: &str = "A link was found.";
-
-/// Whether `path` is itself a link, a symbolic link or a junction, its own type read without
-/// following it. A missing path is not one; it is read_dir's to report.
-fn is_link(path: &Path) -> io::Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(m) => Ok(m.file_type().is_symlink()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
-}
-
-/// Terry's latest input on the laptop (P1): every `*.jsonl` under `<home>\.claude\projects`, at any
-/// depth, whose last write is no older than `window_ms` before `now_ms`. A missing folder, a folder
-/// that cannot be listed, a `<home>\.claude` or a folder that is itself a link, an entry whose type
-/// cannot be read, a link under the folder, or a file in the window that cannot be opened or read is
-/// the reason of step `laptop`; a folder with no human line in the window is no input.
-pub(crate) fn read_laptop(home: &Path, now_ms: i64, window_ms: i64) -> Result<Option<i64>, String> {
-    let claude = home.join(".claude");
-    let root = claude.join("projects");
-    let listed =
-        |e: io::Error| format!("The transcripts could not be listed: {}", windows_error(&e));
-    // `<home>\.claude` itself, then the folder, each read without following it: either one a link
-    // fails the step as a link under the folder does (L1 of D138; R9 of v1.0-T03). The home folder
-    // itself is not read (L1). `.claude` is read first, so the folder's own type is never read
-    // through a linked `.claude`.
-    if is_link(&claude).map_err(listed)? {
-        return Err(String::from(LINK_FOUND));
-    }
-    if is_link(&root).map_err(listed)? {
-        return Err(String::from(LINK_FOUND));
-    }
-    let top = match fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return Err("The folder does not exist.".to_string());
-        }
-        // A file at its path included (ERROR_DIRECTORY).
-        Err(e) => return Err(listed(e)),
-    };
-    let since = now_ms.saturating_sub(window_ms);
-    let mut latest: Option<i64> = None;
-    let mut pending = vec![top];
-    while let Some(entries) = pending.pop() {
-        for entry in entries {
-            let entry = entry.map_err(listed)?;
-            // An entry whose type cannot be read is one that cannot be listed. A link, a symbolic
-            // link or a junction, to a folder or a file, is never followed and never skipped: it
-            // fails the step, so that the check acts on nothing rather than miss Terry's input
-            // (R8 of v1.0-T03).
-            let kind = entry.file_type().map_err(listed)?;
-            if kind.is_symlink() {
-                return Err(LINK_FOUND.to_string());
-            }
-            if kind.is_dir() {
-                pending.push(fs::read_dir(entry.path()).map_err(listed)?);
-                continue;
-            }
-            if !kind.is_file() {
-                continue;
-            }
-            let name = entry.file_name();
-            if !name
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .ends_with(".jsonl")
-            {
-                continue;
-            }
-            let unreadable =
-                |e: io::Error| format!("A transcript could not be read: {}", windows_error(&e));
-            // The file's own last write time, not its folder's listing, which NTFS may not have
-            // brought up to date for a file held open (keeper.md, Terry's input).
-            let modified = fs::metadata(entry.path())
-                .and_then(|m| m.modified())
-                .map_err(unreadable)?;
-            if modified_ms(modified) < since {
-                continue;
-            }
-            let file = open_shared(&entry.path()).map_err(unreadable)?;
-            if let Some(t) = latest_in(file).map_err(unreadable)? {
-                latest = Some(latest.map_or(t, |l| l.max(t)));
-            }
-        }
-    }
-    Ok(latest)
-}
-
-/// The remote command of the ssh read (P2), for a window of `minutes`.
-pub(crate) fn remote_command(minutes: i64) -> String {
+/// The remote command of the ssh read (D156 T10, S5): the latest `"timestamp":"<t>"` of any line
+/// of any transcript under the host user's `~/.claude/projects` written in the last
+/// [`TRANSCRIPT_WINDOW_MINUTES`], any origin, a subagent's included; then the proof file's
+/// modification time as `alive <seconds>`, when the file exists; then `read-ok`.
+///
+/// **It MUST hold no `%`** (#0432's review): a batch stand-in for ssh is given its arguments
+/// through cmd.exe, which expands a `%` even in quotes, so [`cmd_line`] refuses one and the read
+/// could not start. `stat`'s `%Y` is written `$(printf '\045')Y`, which the host's shell makes
+/// `%Y` before `stat` sees it.
+pub(crate) fn remote_command() -> String {
     format!(
-        "find ~/.claude/projects -name '*.jsonl' -mmin -{minutes} -print0 2>/dev/null | xargs -0 -r \
-         grep -h -F '{}' | grep -o '\"timestamp\":\"[^\"]*Z\"' | sort | tail -1; echo read-ok",
-        String::from_utf8_lossy(MARK)
+        "find ~/.claude/projects -name '*.jsonl' -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 \
+         2>/dev/null | xargs -0 -r grep -h -o '\"timestamp\":\"[^\"]*Z\"' | sort | tail -1; \
+         stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
     )
 }
 
-/// What a host's ssh read printed (P2; keeper.md, A running host's input): `Ok(None)` for no
-/// input, `Ok(Some(t))` for its input, truncated to the second, or the reason it is unreadable.
-/// Split at each LF, a CR before it dropped and an empty piece after the last LF ignored, it MUST
-/// be zero or one line `"timestamp":"<t>"` and then a last line `read-ok`.
-pub(crate) fn parse_remote(stdout: &[u8]) -> Result<Option<i64>, String> {
+/// What a host's ssh read found: its newest transcript time, truncated to the second, and its proof
+/// file's modification time, each in milliseconds, or `None` for none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct HostRead {
+    pub time: Option<i64>,
+    pub alive: Option<i64>,
+}
+
+/// The read's reasons (keeper.md, Its log).
+const NO_READ_OK: &str = "The read gave no read-ok line.";
+const NOT_A_TIME: &str = "The read gave a line that is not a time.";
+const BAD_ALIVE: &str = "The read gave an alive line that is not a time.";
+
+/// `alive <decimal epoch seconds>`'s seconds in milliseconds: one to eighteen ASCII digits, and
+/// nothing else.
+fn alive_ms(rest: &str) -> Option<i64> {
+    if rest.is_empty() || rest.len() > 18 || !rest.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    rest.parse::<i64>().ok()?.checked_mul(1000)
+}
+
+/// What a host's ssh read printed (D156 T10, S5), or the reason it is unreadable. Split at each
+/// LF, a CR before it dropped and an empty piece after the last LF ignored, it MUST be at most one
+/// line `"timestamp":"<t>"`, then at most one line `alive <seconds>`, then a last line `read-ok`.
+/// No time line and no alive line is a readable host with no host proof.
+pub(crate) fn parse_remote(stdout: &[u8]) -> Result<HostRead, String> {
     let text = String::from_utf8_lossy(stdout);
     let lines: Vec<&str> = text.lines().collect();
     let Some((last, before)) = lines.split_last() else {
@@ -982,24 +715,43 @@ pub(crate) fn parse_remote(stdout: &[u8]) -> Result<Option<i64>, String> {
     if *last != READ_OK {
         return Err(NO_READ_OK.to_string());
     }
-    match before {
-        [] => Ok(None),
-        [one] => one
+    let mut read = HostRead::default();
+    for line in before {
+        if let Some(rest) = line.strip_prefix("alive ") {
+            // At most one, after any time line.
+            if read.alive.is_some() {
+                return Err(BAD_ALIVE.to_string());
+            }
+            read.alive = Some(alive_ms(rest).ok_or_else(|| BAD_ALIVE.to_string())?);
+            continue;
+        }
+        // A time line comes first: one after an alive line, or a second one, is not in the form.
+        if read.time.is_some() || read.alive.is_some() {
+            return Err(NOT_A_TIME.to_string());
+        }
+        let time = line
             .strip_prefix("\"timestamp\":\"")
             .and_then(|r| r.strip_suffix('"'))
             .and_then(parse_ms)
-            .map(|t| Some(whole_second(t)))
-            .ok_or_else(|| NOT_A_TIME.to_string()),
-        _ => Err(NOT_A_TIME.to_string()),
+            .ok_or_else(|| NOT_A_TIME.to_string())?;
+        read.time = Some(whole_second(time));
     }
+    Ok(read)
 }
 
-/// The read's reasons (keeper.md, Its log).
-const NO_READ_OK: &str = "The read gave no read-ok line.";
-const NOT_A_TIME: &str = "The read gave a line that is not a time.";
-
 // ---------------------------------------------------------------------------------------------
-// The hosts (P2, P7.1).
+// The hosts (P7.1; D156 T10, S3).
+
+/// A host's state in `status -All`'s report (D156 T10, S3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reported {
+    /// A line that is exactly `State     running`.
+    Running,
+    /// A line that is exactly `State     stopped`.
+    Stopped,
+    /// Any other state line, or none.
+    Other,
+}
 
 /// One host of `status -All`'s report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1007,11 +759,12 @@ pub(crate) struct ReportedHost {
     pub name: String,
     /// The `Platform` line's value, when the report gave one (a host off `linux/arm64`).
     pub platform: Option<String>,
-    pub running: bool,
+    pub state: Reported,
 }
 
 /// `status -All`'s hosts, in its order: a host begins at `^Host {6}(\S+) \(`, its platform is an
-/// optional `^Platform  (\S+)`, and it runs when a line is exactly `State     running` (P7.1).
+/// optional `^Platform  (\S+)`, and its state is a line that is exactly `State     running` or
+/// `State     stopped`, any other being [`Reported::Other`] (P7.1; D156 T10, S3).
 pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
     let text = String::from_utf8_lossy(stderr);
     let mut hosts: Vec<ReportedHost> = Vec::new();
@@ -1023,7 +776,7 @@ pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
                 hosts.push(ReportedHost {
                     name,
                     platform: None,
-                    running: false,
+                    state: Reported::Other,
                 });
             }
             continue;
@@ -1037,111 +790,79 @@ pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
                 current.platform = Some(value);
             }
         } else if line == "State     running" {
-            current.running = true;
+            current.state = Reported::Running;
+        } else if line == "State     stopped" {
+            current.state = Reported::Stopped;
+        } else if line.starts_with("State ") {
+            current.state = Reported::Other;
         }
     }
     hosts
 }
 
 // ---------------------------------------------------------------------------------------------
-// The check (P6).
+// The check (D156 T10).
 
-/// The settings of the check (P5): `-IdleSeconds`, `-IdleWarnSeconds`, `-IdleIntervalSeconds` and
-/// `-ResidentSeconds` (D138 R5), which is at least `-IdleSeconds`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct IdleOptions {
-    pub threshold_secs: u32,
-    pub warn_secs: u32,
-    pub interval_secs: u32,
-    pub resident_secs: u32,
-}
-
-/// Which act a deadline is for (D138 R4 and R5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Act {
-    /// Every live lease released, then `down -All -Quiet`: the act with no live resident lease, as
-    /// before D138, and the act past the resident cap.
-    Whole,
-    /// Every live plain lease released, then `down -Host` for each running host that holds no live
-    /// resident lease: the act at `D` while a resident lease is live and the cap is not near.
-    Plain,
-}
-
-/// The warning a check wrote (P6, step 9): the deadline, the latest input and the act it was
-/// written for, and its `acts=` time, whole seconds, as its line gives it. It is kept only once its
-/// line is written (R4 of v1.0-T03), and stands while no newer input is found, the deadline is no
-/// later than its own (R5 of v1.0-T03) and the act due is still its own (D138 R5). A check that
-/// finds no live lease forgets it, as an act does (R6 of v1.0-T03).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Warning {
-    deadline_ms: i64,
-    last: Option<i64>,
-    acts_ms: i64,
-    act: Act,
-}
-
-/// The check's state between checks, in the keeper's process alone (P6, step 9).
-#[derive(Debug, Default)]
-pub(crate) struct IdleState {
-    warning: Option<Warning>,
-}
-
-/// P4's deadline: `max(L + T, the latest end of a running turn)`, in milliseconds. No input
-/// anywhere means the window has passed, so with no running turn either it is long past.
-pub(crate) fn deadline(last: Option<i64>, t_ms: i64, turn_end: Option<i64>) -> i64 {
-    [last.map(|l| l.saturating_add(t_ms)), turn_end]
-        .into_iter()
-        .flatten()
-        .max()
-        .unwrap_or(i64::MIN)
-}
-
-/// One live lease: its ID, which goes to `lease release` and nowhere else; whether it is resident
-/// (D138 R2); and the name of the host it is on, from its project and platform (keeper.md, A
-/// host's key and name), which is the name `status -All` gives that host.
+/// The live leases of one host, in the file's order, and their newest recorded proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Live {
-    id: String,
-    resident: bool,
-    host: String,
+pub(crate) struct HostLeases {
+    /// The host's name (keeper.md, A host's key and name), which `status -All` gives that host.
+    pub name: String,
+    /// Its project and platform, from its leases' records.
+    pub project: String,
+    pub platform: String,
+    /// Each live lease's ID, which goes to `lease release` and nowhere else.
+    pub ids: Vec<String>,
+    /// The newest recorded proof of its live leases, in milliseconds: each lease's `touched_at`,
+    /// or its `created_at` where it has none (D156 T10, S8). `None` when a record's time cannot
+    /// be read, which a valid file never holds.
+    pub recorded_ms: Option<i64>,
 }
 
-/// The live leases, in the file's order.
-fn live_leases(leases: &[agentspace_state::Record], now_ms: i64) -> Vec<Live> {
-    leases
-        .iter()
-        .filter(|r| match r.state.as_str() {
-            "pending" => true,
-            "ready" => r
-                .expires_at
-                .as_deref()
-                .and_then(agentspace_state::parse_time)
-                .is_some_and(|e| e.saturating_mul(1000) > now_ms),
-            _ => false,
-        })
-        .map(|r| Live {
-            id: r.id.clone(),
-            resident: r.resident,
-            host: agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str())
-                .host_name(),
-        })
-        .collect()
+/// One lease's recorded proof: its `touched_at`, or its `created_at` where it has none.
+fn recorded_proof(r: &agentspace_state::Record) -> Option<i64> {
+    let at = r.touched_at.as_deref().unwrap_or(&r.created_at);
+    agentspace_state::parse_time(at).and_then(|s| s.checked_mul(1000))
 }
 
-/// A running host's `down -Host` arguments (D138 R4): its project, the host name before its first
-/// `.` (a project holds none, keeper.md, A host's key and name), and its platform, the report's
-/// `Platform` line or `linux/arm64` when it has none.
-pub(crate) fn down_host_args(host: &ReportedHost) -> (String, String) {
-    let project = host
-        .name
-        .split_once('.')
-        .map_or(host.name.as_str(), |(p, _)| p)
-        .to_string();
-    let platform = host
-        .platform
-        .clone()
-        .unwrap_or_else(|| DEFAULT_PLATFORM.to_string());
-    (project, platform)
+/// The live leases, `ready` with `expires_at` after `now_ms` or `pending`, resident or not alike
+/// (D153 F10), grouped by host in the file's order of first appearance (D156 T10, S2).
+pub(crate) fn live_hosts(leases: &[agentspace_state::Record], now_ms: i64) -> Vec<HostLeases> {
+    let mut hosts: Vec<HostLeases> = Vec::new();
+    let live = leases.iter().filter(|r| match r.state.as_str() {
+        "pending" => true,
+        "ready" => r
+            .expires_at
+            .as_deref()
+            .and_then(agentspace_state::parse_time)
+            .is_some_and(|e| e.saturating_mul(1000) > now_ms),
+        _ => false,
+    });
+    for r in live {
+        let name =
+            agentspace_hosts::HostKey::new(r.project.as_str(), r.platform.as_str()).host_name();
+        let proof = recorded_proof(r);
+        let at = match hosts.iter().position(|h| h.name == name) {
+            Some(i) => i,
+            None => {
+                hosts.push(HostLeases {
+                    name,
+                    project: r.project.clone(),
+                    platform: r.platform.clone(),
+                    ids: Vec::new(),
+                    recorded_ms: Some(i64::MIN),
+                });
+                hosts.len() - 1
+            }
+        };
+        let host = &mut hosts[at];
+        host.ids.push(r.id.clone());
+        host.recorded_ms = match (host.recorded_ms, proof) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            _ => None,
+        };
+    }
+    hosts
 }
 
 /// The words a call's failure is said with.
@@ -1154,34 +875,28 @@ fn call_reason(what: &str, bound: Duration, e: &IdleRunError) -> String {
     }
 }
 
-/// What step 7 found.
-enum HostsRead {
-    Latest(Option<i64>),
-    Unreadable { host: String, reason: String },
-}
+/// The reason of a host a valid file cannot give: a live lease whose time cannot be read.
+const RECORD_TIME: &str = "A lease record's time could not be read.";
+/// The reason of a host `status -All` did not report.
+const NOT_REPORTED: &str = "The host is not in the status report.";
+/// The reason of a host reported in a state other than running or stopped.
+const NOT_RUNNING_OR_STOPPED: &str = "The host is neither running nor stopped.";
+/// The reason of a host off `linux/arm64` (D130).
+const NOT_READABLE_PLATFORM: &str = "The host is not linux/arm64.";
 
-/// The check's context: the setup, the runner and the clock, the options and the place to log.
+/// The check's context: the setup, the runner and the clock, and the place to log.
 struct Check<'a> {
     setup: &'a IdleSetup,
     deps: &'a Deps<'a>,
-    options: IdleOptions,
 }
 
 impl Check<'_> {
-    fn now(&self) -> i64 {
-        self.deps.clock.utc_now_ms()
-    }
-
-    fn log(&self, text: &str) -> bool {
-        write_line(&self.setup.state_dir, self.deps.clock, text)
-    }
-
-    fn log_at(&self, at_ms: i64, text: &str) -> bool {
-        write_line_at(&self.setup.state_dir, self.deps.clock, at_ms, text)
-    }
-
     fn failed(&self, step: Step, host: Option<&str>, reason: &str) {
-        let _ = self.log(&failed_text(step, host, reason));
+        let _ = write_line(
+            &self.setup.state_dir,
+            self.deps.clock,
+            &failed_text(step, host, reason),
+        );
     }
 
     fn run(
@@ -1197,84 +912,40 @@ impl Check<'_> {
             .run(&program.0, &all, &self.setup.home, bound)
     }
 
-    /// Step 7: each running host, in the report's order; the first that cannot be read ends it.
-    fn read_hosts(
+    /// A running host's read (D156 T10, S4 and S5): `status -Host <name> -Quiet`, which signs the
+    /// operator's certificate for it and writes its alias, then one ssh read through that alias.
+    /// The reason it is unreadable otherwise.
+    fn read_host(
         &self,
         operator: &(PathBuf, Vec<String>),
-        hosts: &[ReportedHost],
-        window_ms: i64,
-    ) -> HostsRead {
-        let mut latest: Option<i64> = None;
-        let minutes = (window_ms + 59_999).div_euclid(60_000);
-        for host in hosts.iter().filter(|h| h.running) {
-            let unreadable = |reason: String| HostsRead::Unreadable {
-                host: host.name.clone(),
-                reason,
-            };
-            // R2: a running host off linux/arm64, one whose part holds a Platform line, cannot be
-            // read, so the check acts on nothing.
-            if host.platform.is_some() {
-                return unreadable("The host is not linux/arm64.".to_string());
-            }
-            match self.run(
-                operator,
-                &["status", "-Host", &host.name, "-Quiet"],
-                STATUS_HOST_BOUND,
-            ) {
-                Ok(r) if r.exit == 0 => {}
-                Ok(r) => return unreadable(format!("status -Host exited {}.", r.exit)),
-                Err(e) => return unreadable(call_reason("status -Host", STATUS_HOST_BOUND, &e)),
-            }
-            let ssh = match self.setup.program(&self.setup.ssh) {
-                Ok(p) => p,
-                Err(why) => return unreadable(why),
-            };
-            let alias = format!("agentspace-host.{}", host.name);
-            let remote = remote_command(minutes);
-            let read = self.run(
-                &ssh,
-                &[
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    "ClearAllForwardings=yes",
-                    "-o",
-                    "ConnectTimeout=30",
-                    &alias,
-                    &remote,
-                ],
-                SSH_BOUND,
-            );
-            match read {
-                Ok(r) if r.exit == 0 => match parse_remote(&r.stdout) {
-                    Ok(Some(t)) => latest = Some(latest.map_or(t, |l| l.max(t))),
-                    Ok(None) => {}
-                    Err(reason) => return unreadable(reason),
-                },
-                Ok(r) => return unreadable(format!("ssh exited {}.", r.exit)),
-                Err(e) => return unreadable(call_reason("ssh", SSH_BOUND, &e)),
-            }
+        host: &HostLeases,
+    ) -> Result<HostRead, String> {
+        match self.run(
+            operator,
+            &["status", "-Host", &host.name, "-Quiet"],
+            STATUS_HOST_BOUND,
+        ) {
+            Ok(r) if r.exit == 0 => {}
+            Ok(r) => return Err(format!("status -Host exited {}.", r.exit)),
+            Err(e) => return Err(call_reason("status -Host", STATUS_HOST_BOUND, &e)),
         }
-        HostsRead::Latest(latest)
+        let ssh = self.setup.program(&self.setup.ssh)?;
+        let alias = format!("agentspace-host.{}", host.name);
+        let remote = remote_command();
+        let mut args: Vec<&str> = SSH_OPTIONS.to_vec();
+        args.push(&alias);
+        args.push(&remote);
+        match self.run(&ssh, &args, SSH_BOUND) {
+            Ok(r) if r.exit == 0 => parse_remote(&r.stdout),
+            Ok(r) => Err(format!("ssh exited {}.", r.exit)),
+            Err(e) => Err(call_reason("ssh", SSH_BOUND, &e)),
+        }
     }
 
-    /// The whole check, steps 1 to 10.
-    fn check(&self, state: &mut IdleState) {
-        let t_ms = i64::from(self.options.threshold_secs) * 1000;
-        // R, at least T (D138 R5; args.rs refuses less).
-        let r_ms = i64::from(self.options.resident_secs)
-            .max(i64::from(self.options.threshold_secs))
-            * 1000;
-        let w_ms = i64::from(self.options.warn_secs) * 1000;
-        let i_ms = i64::from(self.options.interval_secs) * 1000;
-
-        // The check's time: the current UTC second when step 1 begins, read once; every step
-        // compares against it (keeper.md, A check).
-        let now = whole_second(self.now());
-
-        // 1. The lease state, read without a lock.
-        let leases = match agentspace_state::read(&self.setup.state_dir) {
-            Ok(file) => file.leases,
+    /// The lease state file, read without a lock, or `None` with its `step=leases` line written.
+    fn read_leases(&self) -> Option<Vec<agentspace_state::Record>> {
+        match agentspace_state::read(&self.setup.state_dir) {
+            Ok(file) => Some(file.leases),
             Err(e) => {
                 use agentspace_state::StoreError;
                 let why = match e {
@@ -1290,71 +961,102 @@ impl Check<'_> {
                     None,
                     &format!("Lease state could not be read: {why}"),
                 );
-                return;
+                None
             }
-        };
-
-        // 2. The turns.
-        let turns = match read_turns(&self.setup.state_dir) {
-            Ok(t) => t,
-            Err(reason) => {
-                self.failed(Step::Turns, None, &reason);
-                return;
-            }
-        };
-
-        // 3. The live leases. None: nothing, no line, no program, and the warning is forgotten, as
-        // an act forgets it: a warning is about the leases it would release, so a lease made later
-        // gets a warning of its own and its own W (R6 of v1.0-T03).
-        let live = live_leases(&leases, now);
-        if live.is_empty() {
-            state.warning = None;
-            return;
         }
-        // The live resident and plain leases (D138 R4).
-        let residents = live.iter().filter(|l| l.resident).count();
-        let plains = live.len() - residents;
-        let running: Vec<Turn> = turns
+    }
+
+    /// `host` as the lease state file holds it now, judged against the check's `now`: `Ok(None)`
+    /// when no live lease of it is left, `Err(())` when the file cannot be read, its line written.
+    fn host_again(&self, host: &HostLeases, now: i64) -> Result<Option<HostLeases>, ()> {
+        let leases = self.read_leases().ok_or(())?;
+        Ok(live_hosts(&leases, now)
             .into_iter()
-            .filter(|t| t.start_ms <= now && now < t.end_ms)
+            .find(|h| h.name == host.name))
+    }
+
+    /// Releases a stale host's live leases (step 6), `proof` the newest proof the check found for
+    /// it. **The records are read again first** (#0432's review), since `status -All` and the read
+    /// can take minutes, and a `renew` or `lease touch` made meanwhile MUST NOT be lost: a host whose
+    /// recorded proof is now fresh is kept with no line, and only the leases still live are
+    /// released, in the file's order, `of=` counting them. A host with none left is passed by with
+    /// no line. Each release that fails writes one `step=release` line, and the host's later leases
+    /// are not tried, and no `alive acted` line is written for it.
+    ///
+    /// Says whether the check goes on: a state file that cannot be read at that point writes one
+    /// `step=leases` line, and the check releases nothing more (D153 F13: no act on a guess).
+    fn release(&self, host: &HostLeases, proof: i64, now: i64) -> bool {
+        let current = match self.host_again(host, now) {
+            Ok(Some(current)) => current,
+            Ok(None) => return true,
+            Err(()) => return false,
+        };
+        let Some(recorded) = current.recorded_ms else {
+            self.failed(Step::Host, Some(&host.name), RECORD_TIME);
+            return true;
+        };
+        let last_ms = proof.max(recorded);
+        if fresh(now, last_ms) {
+            return true;
+        }
+        let host = &current;
+        let cli = match self.setup.program(&self.setup.lease) {
+            Ok(p) => p,
+            Err(why) => {
+                self.failed(Step::Release, Some(&host.name), &why);
+                return true;
+            }
+        };
+        let mut released = 0;
+        for id in &host.ids {
+            let failure = match self.run(&cli, &["lease", "release", id], RELEASE_BOUND) {
+                // 3 is `not_found`: nothing left to release (lease-api.md, release).
+                Ok(r) if r.exit == 0 || r.exit == 3 => None,
+                Ok(r) => Some(format!("lease release exited {}.", r.exit)),
+                Err(e) => Some(call_reason("lease release", RELEASE_BOUND, &e)),
+            };
+            if let Some(why) = failure {
+                self.failed(Step::Release, Some(&host.name), &why);
+                return true;
+            }
+            released += 1;
+        }
+        let _ = write_line(
+            &self.setup.state_dir,
+            self.deps.clock,
+            &alive_acted_text(
+                &host.project,
+                &host.platform,
+                last_ms,
+                released,
+                host.ids.len(),
+            ),
+        );
+        true
+    }
+
+    /// The whole check (D156 T10, S2 to S7).
+    fn check(&self) {
+        // The check's time: the current UTC second when it begins, read once; every host is
+        // judged against it.
+        let now = whole_second(self.deps.clock.utc_now_ms());
+
+        // 1. The lease state, read without a lock.
+        let Some(leases) = self.read_leases() else {
+            return;
+        };
+
+        // 2 and 3. The live leases by host. A host whose records prove life within the hour is
+        // kept with no program started: records first (D156 T10).
+        let stale: Vec<HostLeases> = live_hosts(&leases, now)
+            .into_iter()
+            .filter(|h| !h.recorded_ms.is_some_and(|r| fresh(now, r)))
             .collect();
-        let turn_end = running.iter().map(|t| t.end_ms).max();
-        // The effective threshold: T, or R while a resident lease is live, since its cap counts
-        // from an input up to R old (D138 R5), or the longest cap of a running turn (D129), and
-        // the transcripts' window an hour past it (P1).
-        let base = if residents > 0 { r_ms } else { t_ms };
-        let threshold = running.iter().map(|t| t.cap_ms).fold(base, i64::max);
-        let window_ms = threshold.saturating_add(WINDOW_EXTRA_MS);
-
-        // 4. The laptop's transcripts; no program has started yet.
-        let laptop = match read_laptop(&self.setup.home, now, window_ms) {
-            Ok(l) => l,
-            Err(reason) => {
-                self.failed(Step::Laptop, None, &reason);
-                return;
-            }
-        };
-
-        // 5. The gate: the deadline is at least max(L_laptop + T, the latest turn end), since a
-        // host's input can only move it later; with resident leases alone live, the deadline is the
-        // cap's, at least max(L_laptop + R, the latest turn end) (D138 R5). While a warning cannot
-        // fall due before the next check, nothing more is read.
-        let gate_ms = if residents > 0 && plains == 0 {
-            r_ms
-        } else {
-            t_ms
-        };
-        let lower = [laptop.map(|l| l.saturating_add(gate_ms)), turn_end]
-            .into_iter()
-            .flatten()
-            .max();
-        if let Some(lower) = lower
-            && now < lower.saturating_sub(w_ms).saturating_sub(i_ms)
-        {
+        if stale.is_empty() {
             return;
         }
 
-        // 6. status -All.
+        // 4. One status -All for every stale host. Failed: every stale host is left.
         let operator = match self.setup.program(&self.setup.operator) {
             Ok(p) => p,
             Err(why) => {
@@ -1362,7 +1064,7 @@ impl Check<'_> {
                 return;
             }
         };
-        let hosts = match self.run(&operator, &["status", "-All"], STATUS_ALL_BOUND) {
+        let reported = match self.run(&operator, &["status", "-All"], STATUS_ALL_BOUND) {
             Ok(r) if r.exit == 0 => parse_status_all(&r.stderr),
             // An expired AWS sign-in included.
             Ok(r) => {
@@ -1383,229 +1085,56 @@ impl Check<'_> {
             }
         };
 
-        // 7. Each running host.
-        let hosts_latest = match self.read_hosts(&operator, &hosts, window_ms) {
-            HostsRead::Latest(l) => l,
-            HostsRead::Unreadable { host, reason } => {
-                self.failed(Step::Host, Some(&host), &reason);
+        // 5 and 6. Each stale host, in order; one that cannot be judged is left with its line, and
+        // the others are still checked.
+        for host in &stale {
+            let Some(recorded) = host.recorded_ms else {
+                self.failed(Step::Host, Some(&host.name), RECORD_TIME);
+                continue;
+            };
+            let Some(report) = reported.iter().find(|r| r.name == host.name) else {
+                self.failed(Step::Host, Some(&host.name), NOT_REPORTED);
+                continue;
+            };
+            let read = match report.state {
+                // A stopped host has no proof beyond its records (D153 F14's catch-up).
+                Reported::Stopped => HostRead::default(),
+                Reported::Other => {
+                    self.failed(Step::Host, Some(&host.name), NOT_RUNNING_OR_STOPPED);
+                    continue;
+                }
+                Reported::Running => {
+                    if host.platform != READABLE_PLATFORM || report.platform.is_some() {
+                        self.failed(Step::Host, Some(&host.name), NOT_READABLE_PLATFORM);
+                        continue;
+                    }
+                    match self.read_host(&operator, host) {
+                        Ok(read) => read,
+                        Err(reason) => {
+                            self.failed(Step::Host, Some(&host.name), &reason);
+                            continue;
+                        }
+                    }
+                }
+            };
+            let proof = [Some(recorded), read.time, read.alive]
+                .into_iter()
+                .flatten()
+                .max()
+                .unwrap_or(recorded);
+            if fresh(now, proof) {
+                continue;
+            }
+            // 6. Its records again, then its releases; a state file unreadable there ends the check.
+            if !self.release(host, proof, now) {
                 return;
             }
-        };
-
-        // 8. The deadlines and the act due. Every step compares against the check's one time, `now`.
-        // With no live resident lease: the whole act at D, as before D138. With one: the plain act
-        // at D while a plain lease is live and the cap's warning is not yet due, else the whole act
-        // at the cap C (D138 R4, R5). R >= T, so C >= D.
-        let last = [laptop, hosts_latest].into_iter().flatten().max();
-        let plain_deadline = deadline(last, t_ms, turn_end);
-        let (deadline, act) = if residents == 0 {
-            (plain_deadline, Act::Whole)
-        } else {
-            let cap = deadline(last, r_ms, turn_end);
-            if plains > 0 && now < cap.saturating_sub(w_ms) {
-                (plain_deadline, Act::Plain)
-            } else {
-                (cap, Act::Whole)
-            }
-        };
-        // The live resident leases the act leaves (D138 R6).
-        let leaves = match act {
-            Act::Plain => residents,
-            Act::Whole => 0,
-        };
-
-        // 9. The warning (R5 of v1.0-T03). A warning stands while there is no newer input and the
-        // deadline is no later than the one it was written for: a turn that ends, or a milestone
-        // file that drops one, brings the deadline sooner, and an input that has left the window is
-        // older, not newer; the warning already written covers both, with its acts= time. A newer
-        // input, or a later deadline, lapses it, and it is forgotten: a new one is due at the new
-        // deadline less W. `None`, no input, is older than any input. A warning of another act than
-        // the one now due lapses too (D138 R5), so an act never comes on a warning that announced
-        // another.
-        let standing = state
-            .warning
-            .filter(|w| last <= w.last && deadline <= w.deadline_ms && w.act == act);
-        state.warning = standing;
-        let Some(warned) = standing else {
-            if now >= deadline.saturating_sub(w_ms) {
-                // The W it waits counts from the line's own time, read as it is written (R4 of
-                // v1.0-T03), and acts= is a whole second, as the line gives it.
-                let at = whole_second(self.now());
-                let acts = up_to_second(deadline.max(at.saturating_add(w_ms)));
-                // A warning counts only once its line is written (R4 of v1.0-T03): a dropped line
-                // is no warning, and the next check tries again, so the act never comes before a
-                // warning Terry could see, and never while idle.log cannot be written.
-                let written = self.log_at(at, &warning_text(last, acts, leaves));
-                if written {
-                    state.warning = Some(Warning {
-                        deadline_ms: deadline,
-                        last,
-                        acts_ms: acts,
-                        act,
-                    });
-                }
-            }
-            return;
-        };
-
-        // 10. The act, at the later of the deadline and the warning's acts= (R5 of v1.0-T03): never
-        // sooner than the time Terry was told, a deadline that moved earlier included, and so
-        // never sooner than W after the warning's line.
-        if now < deadline.max(warned.acts_ms) {
-            return;
         }
-        // After a whole act the keeper forgets its warning, so a lease made later gets a warning
-        // of its own (keeper.md, A check, step 10). After the plain act it MUST forget it once
-        // every plain release has succeeded, even when a down failed (D138 R4, ruled for #0353):
-        // a plain lease made later then gets a warning of its own, a full W ahead, and is never
-        // released on the old one. Any other failed step leaves the warning as it was.
-        let forget = match act {
-            Act::Whole => self.act_whole(&live, last),
-            Act::Plain => self.act_plain(&live, &hosts, last),
-        };
-        if forget {
-            state.warning = None;
-        }
-    }
-
-    /// Releases each of `leases`, in order, through the lease CLI. Says how many were released, or
-    /// `None` when one failed, its `step=release` line written and no further release made.
-    fn release(&self, leases: &[&Live]) -> Option<usize> {
-        let cli = match self.setup.program(&self.setup.lease) {
-            Ok(p) => p,
-            Err(why) => {
-                self.failed(Step::Release, None, &why);
-                return None;
-            }
-        };
-        let mut released = 0;
-        for lease in leases {
-            match self.run(&cli, &["lease", "release", &lease.id], RELEASE_BOUND) {
-                // 3 is `not_found`: nothing left to release (lease-api.md, release).
-                Ok(r) if r.exit == 0 || r.exit == 3 => released += 1,
-                Ok(r) => {
-                    self.failed(
-                        Step::Release,
-                        None,
-                        &format!("lease release exited {}.", r.exit),
-                    );
-                    return None;
-                }
-                Err(e) => {
-                    self.failed(
-                        Step::Release,
-                        None,
-                        &call_reason("lease release", RELEASE_BOUND, &e),
-                    );
-                    return None;
-                }
-            }
-        }
-        Some(released)
-    }
-
-    /// One `down` with `args`, named `what` in its reason: `None` when it exited 0, else the
-    /// reason its `step=down` line gives. It writes no line.
-    fn down_failure(&self, args: &[&str], what: &str) -> Option<String> {
-        match self.setup.program(&self.setup.operator) {
-            Ok(op) => match self.run(&op, args, DOWN_BOUND) {
-                Ok(r) if r.exit == 0 => None,
-                Ok(r) => Some(format!("{what} exited {}.", r.exit)),
-                Err(e) => Some(call_reason(what, DOWN_BOUND, &e)),
-            },
-            Err(why) => Some(why),
-        }
-    }
-
-    /// One `down` with `args`, named `what` in its reason. Says whether it exited 0; otherwise its
-    /// `step=down` line is written.
-    fn down(&self, args: &[&str], what: &str) -> bool {
-        // A down that fails fails the check at step down, with no acted line (keeper.md, Its log:
-        // an acted line carries down=0); the releases already made stand.
-        match self.down_failure(args, what) {
-            Some(why) => {
-                self.failed(Step::Down, None, &why);
-                false
-            }
-            None => true,
-        }
-    }
-
-    /// The whole act: every live lease released, in the file's order, then `down -All -Quiet`,
-    /// then the `acted` line with `resident=0`. Says whether it wrote the `acted` line's act whole,
-    /// every release and the down.
-    fn act_whole(&self, live: &[Live], last: Option<i64>) -> bool {
-        let all: Vec<&Live> = live.iter().collect();
-        let Some(released) = self.release(&all) else {
-            return false;
-        };
-        if !self.down(&["down", "-All", "-Quiet"], "down -All") {
-            return false;
-        }
-        let _ = self.log(&acted_text(last, released, all.len(), 0, 0));
-        true
-    }
-
-    /// The plain act (D138 R4): every live plain lease released, in the file's order, then
-    /// `down -Host <project> -Platform <os/arch> -Quiet` for each running host of `hosts`, in its
-    /// order, that no live resident lease is on, then the `acted` line with `resident=` the live
-    /// resident leases it leaves. A down that fails does not stop the others: every host chosen is
-    /// downed, and then, when any failed, one `step=down` line names the first failure and no
-    /// `acted` line is written (D138 R5, ruled for #0353). A host whose down failed is not downed
-    /// again on the same warning, since its plain leases are then released: it is left to the guard
-    /// (D56), and is downed again only by a later act on a warning of its own. Says whether every
-    /// plain release succeeded, the downs aside, so that the check forgets the warning (D138 R4,
-    /// ruled for #0353); a failed release says `false`, and the warning stands for the next check.
-    fn act_plain(&self, live: &[Live], hosts: &[ReportedHost], last: Option<i64>) -> bool {
-        let plain: Vec<&Live> = live.iter().filter(|l| !l.resident).collect();
-        let kept: Vec<&str> = live
-            .iter()
-            .filter(|l| l.resident)
-            .map(|l| l.host.as_str())
-            .collect();
-        let Some(released) = self.release(&plain) else {
-            return false;
-        };
-        let mut first_failure: Option<String> = None;
-        for host in hosts
-            .iter()
-            .filter(|h| h.running && !kept.contains(&h.name.as_str()))
-        {
-            let (project, platform) = down_host_args(host);
-            let args = [
-                "down",
-                "-Host",
-                project.as_str(),
-                "-Platform",
-                platform.as_str(),
-                "-Quiet",
-            ];
-            if let Some(why) = self.down_failure(&args, "down -Host") {
-                first_failure.get_or_insert(why);
-            }
-        }
-        if let Some(why) = first_failure {
-            // Every plain release succeeded, so the warning is forgotten all the same.
-            self.failed(Step::Down, None, &why);
-            return true;
-        }
-        let _ = self.log(&acted_text(
-            last,
-            released,
-            plain.len(),
-            0,
-            live.len() - plain.len(),
-        ));
-        true
     }
 }
 
-/// One check (P6). It never panics out: the caller catches a panic and logs it as step `check`.
-pub(crate) fn check(setup: &IdleSetup, deps: &Deps, options: IdleOptions, state: &mut IdleState) {
-    Check {
-        setup,
-        deps,
-        options,
-    }
-    .check(state);
+/// One check (D156 T10). It never panics out: the caller catches a panic and logs it as step
+/// `check`.
+pub(crate) fn check(setup: &IdleSetup, deps: &Deps) {
+    Check { setup, deps }.check();
 }
