@@ -34,10 +34,9 @@ pub const WAIT_SECONDS: i64 = 1800;
 const WAIT_VAR: &str = "AGENTSPACE_WAIT_SECONDS";
 
 /// `--wait`'s bound, in whole seconds: `AGENTSPACE_WAIT_SECONDS` when it is whole seconds from 1
-/// to 1800, ASCII digits alone, and 1800 when it is unset or empty.
-///
-/// QUESTION for the architect: D156 T6 does not say what a value that is set and not of that form
-/// does. Interim: it reads as 1800, the default, and no error is reported.
+/// to 1800, ASCII digits alone, and 1800 when it is unset or empty (D156 T6). A value that is set
+/// but outside 1 to 1800, or not whole seconds in ASCII digits alone, is read as unset, 1800, and
+/// is no error (the architect's ruling of 2026-12-11 for #0429; lease-api.md, Environment).
 pub fn wait_bound(world: &World<'_>) -> i64 {
     let Some(value) = (world.var)(WAIT_VAR) else {
         return WAIT_SECONDS;

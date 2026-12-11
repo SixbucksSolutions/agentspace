@@ -205,8 +205,9 @@ fn get_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending_with_exit_0(
     assert_eq!(checks.checks.get(), 361);
 }
 
-/// `AGENTSPACE_WAIT_SECONDS` is whole seconds from 1 to 1800; unset or empty is 1800. A value that
-/// is set and not of that form reads as 1800 for now (the dev lead's QUESTION to the architect).
+/// `AGENTSPACE_WAIT_SECONDS` is whole seconds from 1 to 1800; unset or empty is 1800 (D156 T6). A
+/// value that is set but outside 1 to 1800, or not whole seconds, is read as unset, 1800 (the
+/// architect's ruling of 2026-12-11 for #0429).
 /// (plant P-e)
 #[test]
 fn the_bound_is_agentspace_wait_seconds_and_1800_when_it_is_unset_or_empty() {
