@@ -187,6 +187,12 @@ rulings; read them before any brief.
   (`C:\Projects\as-runs\t06s01\out`, `t06s03-900` to `-959`, `t06b-notes`) and the worktrees
   `t06-s03` and `t04-s03`. T04's `t04s01-*-gate` folders MUST stay until #0423, folded into v1.06,
   is laid out.
+- **Project keepers not yet told of the hour without proof of life:** from #0432's install
+  (6:03pm Eastern, 2026-12-11) the laptop's keeper releases any project's leases after an hour
+  with no proof on its host. agentspace's keeper told mileagedollartracker's at 6:09pm; those of
+  ItineraryWatch, swimcoach, MobileFlow and Personal Assistant were not reachable, their hosts all
+  stopped. Each MUST be told, by agentspace's keeper when it appears or by Terry, before it next
+  takes a lease; T02-S02's guide (#0433), once merged, goes to every one.
 - **mileagedollartracker's keeper uses `agentspace-operator up` and `status`** today, as agentspace
   taught it. Once T02-S02's guide is merged, ask the keeper to send that project's keeper the
   guide.
