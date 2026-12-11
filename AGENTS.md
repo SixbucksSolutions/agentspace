@@ -128,8 +128,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   `milestones.json` holds none.
 - **v1.4 is in Completed** (Terry, "Reviewed & approved" on the board, by 6:42am Eastern,
   2026-12-11): #0333 and its 20 stories. v1.5 (#0334) is next in order, and it MUST NOT be laid
-  out until Terry says so. Its run records, `docs/runs/v1.4-t01.md` to `-t06.md`, are still to be
-  written, from the notes the bullet above names.
+  out until Terry says so. Its run records are
+  [docs/runs/v1.4-t01.md](docs/runs/v1.4-t01.md) to [docs/runs/v1.4-t06.md](docs/runs/v1.4-t06.md),
+  written on 2026-12-11; the laptop's run logs the bullet above names MAY now be deleted.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
