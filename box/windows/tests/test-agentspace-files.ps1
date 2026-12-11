@@ -981,6 +981,26 @@ try {
     Assert-Wt ($t.Contains("'C:\ProgramData\agentspace\alive'")) 'agentspace-touch.ps1 MUST name C:\ProgramData\agentspace\alive'
     Assert-Wt ($t -notmatch '(?m)^\s*Write-Host\b|\bWrite-Output\b|\[Console\]::Out\b') 'agentspace-touch.ps1 MUST NOT write to stdout itself'
   }
+  # The architect, 7:51am Eastern, 2026-12-11: a projects folder counted as proof because it cannot be read
+  # writes its line to idle.log on every check that counts it. The check's seam writes no log, so its
+  # run cases cannot see the write; this reads it from the script (reviewer of #0431). Plant: W-UNREADABLE-LOG.
+  Test-WtCase 'Idle (text) [W-UNREADABLE-LOG]: The Proof unreadable line goes to stderr and to idle.log, and the check writes it wherever it counts an unreadable read' {
+    $ast = Get-WtScriptAst -Name 'agentspace-idle-check.ps1'
+    $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-AgentspaceUnreadable' }, $true))
+    Assert-WtEqual $defs.Count 1 'Write-AgentspaceUnreadable definitions'
+    $inner = @($defs[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+    Assert-Wt (@($inner | Where-Object { $_.GetCommandName() -eq 'Write-AgentspaceError' }).Count -eq 1) 'Write-AgentspaceUnreadable MUST write its line to stderr'
+    $logCalls = @($inner | Where-Object {
+        $_.GetCommandName() -eq 'Write-AgentspaceLog' -and $_.CommandElements.Count -ge 3 -and
+        $_.CommandElements[1] -is [System.Management.Automation.Language.VariableExpressionAst] -and
+        $_.CommandElements[1].VariablePath.UserPath -eq 'logPath' })
+    Assert-WtEqual $logCalls.Count 1 'Write-AgentspaceUnreadable''s writes to $logPath'
+    $uses = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Write-AgentspaceUnreadable' }, $true))
+    Assert-Wt ($uses.Count -ge 1) 'The check MUST write the line through Write-AgentspaceUnreadable'
+    $t = Read-WtScriptCode 'agentspace-idle-check.ps1'
+    Assert-Wt ($t.Contains("`$logPath = 'C:\ProgramData\agentspace\idle.log'")) 'Without its seam the check''s log MUST be C:\ProgramData\agentspace\idle.log'
+    Assert-WtEqual ([regex]::Matches($t, "'Proof unreadable: '").Count) 1 'The places that build the Proof unreadable line'
+  }
 
   # --- PowerShell 7's pinned release ------------------------------------------------------------------------------------
   Test-WtCase 'PowerShell 7 (pin): install.ps1 and bootstrap.ps1 each assign the version, the SHA-256 and the release base once, as constants, to the same values' {
