@@ -289,6 +289,16 @@ class TouchCommand(TouchBase):
         left = subprocess.run(["pgrep", "-s", str(sid)], stdout=subprocess.PIPE, text=True)
         self.assertEqual((left.returncode, left.stdout), (1, ""), "Processes left in its session")
 
+    def test_a_command_that_ends_at_once_does_not_keep_the_output_pipes_open(self):
+        # A stop that reaches the stamping loop between its sleep's start and the loop noting the
+        # sleep's number leaves that sleep alive; holding the caller's pipes, it kept the caller's
+        # read open for the whole interval (found in the first run of this file, 2026-12-11).
+        self.old_alive()
+        for i in range(60):
+            code, out, err = self.run_touch("--", "true", env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"),
+                                            timeout=15)
+            self.assertEqual((code, out, err), (0, "", ""), i)
+
     @staticmethod
     def kill_session(sid):
         subprocess.run(["pkill", "-KILL", "-s", str(sid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

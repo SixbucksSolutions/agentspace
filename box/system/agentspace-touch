@@ -85,12 +85,14 @@ if ! stamp_once >/dev/null; then warned=1; fi
 ) <&0 &
 child=$!
 
-# The stamping loop: a subshell whose own sleep is killed when it is stopped.
+# The stamping loop: a subshell whose own sleep is killed when it is stopped. The sleep holds no
+# stdout or stderr, so one that outlives the loop (a stop that arrives between its start and
+# `sleeper=$!`, as a command that fails at once brings it) cannot keep the caller's pipes open.
 (
   sleeper=""
   trap '[ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null; exit 0' TERM
   while :; do
-    sleep "$interval" &
+    sleep "$interval" >/dev/null 2>&1 &
     sleeper=$!
     wait "$sleeper" || true
     if ! stamp_once >/dev/null 2>&1; then
