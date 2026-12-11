@@ -2217,6 +2217,8 @@ mod tests {
     // was taken, and nothing of it is started or written to the registry.
 
     const ID6: &str = "6f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+    /// Used by m1 alone, a test that runs only on Windows.
+    #[cfg(windows)]
     const ID7: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
 
     /// A live `ready` lease `id` of `project` on `platform`, by the real clock, which holds that
