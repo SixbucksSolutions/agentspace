@@ -7960,9 +7960,10 @@ and 7:30am: "maybe a CLI cmd for 'lease touch' or equivalent, thinking UNXIU tou
   is every host off `linux/arm64` today (D130), is bounded by this alone.
 - **F15, CloudWatch's 24-hour backstop (D58) stays**, for a host whose idle check has died.
 
-**The layout, on Terry's word, 7:29am: v1.5-T00, ahead of v1.5's own layout** (as v1.0-T00 ran ahead
+**The layout, on Terry's word, 7:29am: v1.5-T00, ahead of v1.5's own layout; replaced by D154 the
+same morning, which makes this work a release of its own, v1.05, in two turns** (as v1.0-T00 ran ahead
 of v1.0's, D111), children of #0334 in Ready For Work, #0429 to #0433, its plan in
-[plans/v1.5.json](plans/v1.5.json) and #0334's plan block. S05 waits on each of the others by a
+`plans/v1.5.json` (renamed [plans/v1.05.json](plans/v1.05.json) by D154) and #0334's plan block. S05 waits on each of the others by a
 `blocks` relationship, and S02 on S01. It starts only when Terry says so.
 
 - **L1, one turn on agentspace's `linux/arm64` host** (D134, D139 E1), cap 6 hours, an `m` plan
@@ -7986,6 +7987,43 @@ of v1.0's, D111), children of #0334 in Ready For Work, #0429 to #0433, its plan 
   to F10 to F15 at S04's install, not before.
 - **L5, Q29 stays open:** S05's guide names what a project MAY ask agentspace's keeper for once
   Terry answers it, and until then says only that a project runs no operator command.
+
+### D154. The D153 work becomes v1.05, a release of its own, and the releases after it move down one, named with two digits
+
+**Terry, 2026-12-11, 7:36am Eastern: "Let's move all epics down. current v1.5 becomes v1.6. The
+newly scoped work becomes multiple turns of a brand new 1.5"; and at 7:37am, asked what the tenth
+release would be called: "Go double digit, so 1.05 through 1.10".** RFC 2119 keywords; the
+capitals are load-bearing.
+
+- **N1, the names:** a release from v1.05 on is named with two digits after the point, `v1.05` to
+  `v1.10`, as v0.02 to v0.12 were. v1.0 to v1.4 keep their names. Its stories are `E1.05-Tnn-Smm`,
+  its branches `v1.05/e1.05-tnn-smm`, its milestones `v1.05` and `v1.05-Tnn`, and its plan
+  `docs/plans/v1.05.json`. This changes D136's one-digit rule ("1.2-1.9").
+- **N2, the epics:** a new epic, #0434, is v1.05, holding D153's work. The five epics after it are
+  renamed one release down, each keeping its card and folded cards: #0334 v1.5 to v1.06, #0335 v1.6
+  to v1.07, #0336 v1.7 to v1.08, #0337 v1.8 to v1.09, #0338 v1.9 to v1.10. #0333 `blocks` #0434,
+  which `blocks` #0334; #0333's `blocks` of #0334 is removed. Earlier text that names "v1.5
+  (#0334)", D152 among them, means v1.06.
+- **N3, the turns, replacing D153's layout (L1 to L3):** both on agentspace's `linux/arm64` host,
+  each under an `m` plan lease beside the architect's resident `m` lease, each started only when
+  Terry says so.
+
+  | Story | Card | Was | Dev lead | Estimate |
+  |---|---|---|---|---|
+  | E1.05-T01-S01 | #0429 | E1.5-T00-S01 | T01 dev lead 1 | 2.75 h |
+  | E1.05-T01-S02 | #0431 | E1.5-T00-S03 | T01 dev lead 2 | 2.75 h |
+  | E1.05-T01-S03 | #0432 | E1.5-T00-S04 | T01 dev lead 3 | 2.75 h |
+  | E1.05-T02-S01 | #0430 | E1.5-T00-S02 | T02 dev lead | 2.5 h |
+  | E1.05-T02-S02 | #0433 | E1.5-T00-S05 | T02 dev lead, after S01 | 1.5 h |
+
+  - **T01, cap 3.5 hours:** three dev leads side by side, sharing no file but `agentspace-cli`,
+    which T01-S01 and T01-S03 both change; T01-S03 rebases on `main` once T01-S01 merges, its CLI
+    part last.
+  - **T02, cap 4.5 hours, once every T01 PR is merged:** one dev lead, T02-S01 then T02-S02,
+    since T02-S01 changes the EC2 driver T01-S01 changed, and T02-S02 describes what all four
+    merged. #0430 and #0433 keep their `blocks` relationships.
+  - **The rulings each story cites are D153's**, F1 to F15, and D153 L4 (installs) and L5 (Q29)
+    stand.
 
 ## Keys
 

@@ -123,13 +123,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   them merged, wait on Terry's word to the keeper before they are removed.
 - **v1.4's epic is in Ready For Review** (2026-12-11, D152). Terry left the choice to the
   architect ("whatever you prefer, one more 1.4 or add to 1.5, it'll be done regardless", 6:40am
-  Eastern), and the ten folded cards moved to v1.5 (#0334). So no folded card was left in v1.4, and
-  all 20 of its stories were in Ready For Review. Its `v1.4` milestone is ended, and
+  Eastern), and the ten folded cards moved to v1.5 (#0334, v1.06 since D154). So no folded card
+  was left in v1.4, and all 20 of its stories were in Ready For Review. Its `v1.4` milestone is ended, and
   `milestones.json` holds none.
 - **v1.4 is in Completed** (Terry, "Reviewed & approved" on the board, by 6:42am Eastern,
-  2026-12-11): #0333 and its 20 stories. v1.5 (#0334) is next in order, and it MUST NOT be laid
-  out until Terry says so. Its run records are
-  [docs/runs/v1.4-t01.md](docs/runs/v1.4-t01.md) to [docs/runs/v1.4-t06.md](docs/runs/v1.4-t06.md),
+  2026-12-11): #0333 and its 20 stories. v1.5 (#0334, v1.06 since D154) was then next in order.
+  Its run records are [docs/runs/v1.4-t01.md](docs/runs/v1.4-t01.md) to [docs/runs/v1.4-t06.md](docs/runs/v1.4-t06.md),
   written on 2026-12-11; the laptop's run logs the bullet above names MAY now be deleted.
   **v1.4's programs were installed on the laptop only at 7:07am Eastern, 2026-12-11**, from
   2ea5a53: every story that changes a program (#0389, #0393, #0398, #0416) had merged after the
@@ -139,14 +138,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   program was restarted through its logon task at 7:09am on the new build; its `board-holder.log`
   shows the guard started and both ready leases kept. It writes `idle.log` only on a warning, an
   act or a failure, so a fresh start writes none there.
-- **v1.5-T00 is laid out on Terry's word** ("Yes, amend D153 and lay it out", 7:29am Eastern,
-  2026-12-11), ahead of v1.5's own layout. D153: a lease is `ready` only when its host takes SSH,
-  the last release stops the host at once, and a lease needs proof of life: any session's work on
-  its host, `agentspace-touch` or `agentspace lease touch`, at least once an hour, or it is
-  released. Five stories, #0429 to #0433, in Ready For Work, one turn on agentspace's EC2 host;
-  its plan is [docs/plans/v1.5.json](docs/plans/v1.5.json). It starts only when he says so, and
-  v1.5's own turns MUST NOT be laid out until he says so. Q29, whether a project's sessions may run
-  any operator command, is open.
+- **v1.05 (#0434) is a new release, laid out on Terry's word** (2026-12-11; D153, D154): a lease
+  means a running host. It is `ready` only when its host takes SSH, the last release stops the
+  host at once, and a lease needs proof of life: any session's work on its host, `agentspace-touch`
+  or `agentspace lease touch`, at least once an hour, or it is released. Five stories, #0429 to
+  #0433, in two turns on agentspace's EC2 host: T01's three side by side, then T02's two; its plan
+  is [docs/plans/v1.05.json](docs/plans/v1.05.json). Each turn starts only when he says so. The
+  releases after it moved down one (D154): v1.06 (#0334) to v1.10 (#0338), and none MAY be laid
+  out until he says so. Q29, whether a project's sessions may run any operator command, is open.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -752,11 +751,14 @@ Docs cite its cards as `#0001`.
   Backlog. **On 2026-11-17 Terry moved the release epics on the path to 1.0 into Ready For Work**,
   so Backlog held what comes after 1.0, defects and hardening. An epic MUST NOT be broken
   into stories until Terry says so.
-- **From 2026-12-02, Backlog holds release epics only, v1.2 to v1.9** (Terry: "replace the backlog
+- **From 2026-12-02, Backlog holds release epics only, v1.2 to v1.9, and v1.05 to v1.10 from
+  2026-12-11** (Terry: "replace the backlog
   cards with version epic cards ... let's make a plan for most pressing first"; D136). Each epic
   folds its cards in whole, and they are archived; each `blocks` the next, from v1.1, so the
   board sorts them in order ("set dependencies on previous release so they sort for me
-  properly"). A release is named with one digit after the point, `v1.2` to `v1.9` (Terry, "1.2-1.9").
+  properly"). A release was named with one digit after the point, `v1.2` to `v1.9` (Terry,
+  "1.2-1.9"), until 2026-12-11; **from v1.05 a release is named with two digits after the point,
+  `v1.05` to `v1.10`** (Terry: "Go double digit, so 1.05 through 1.10"; D154).
   - **From 9:13am Eastern, 2026-12-03, the eight epics are in Ready For Work** (Terry, typed to
     the architect: "Yes, move them", after "move all other epics to RFW" once v1.1 was at a clean
     stop). Backlog is then empty but for cards found during a turn. An epic in Ready For Work is

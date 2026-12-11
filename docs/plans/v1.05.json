@@ -1,12 +1,12 @@
 {
- "name": "v1.5",
+ "name": "v1.05",
  "turns": [
   {
-   "name": "T00",
-   "budget_minutes": 360,
+   "name": "T01",
+   "budget_minutes": 210,
    "stories": [
     {
-     "name": "E1.5-T00-S01",
+     "name": "E1.05-T01-S01",
      "subagents": [
       {
        "name": "implementer",
@@ -24,25 +24,7 @@
      ]
     },
     {
-     "name": "E1.5-T00-S02",
-     "subagents": [
-      {
-       "name": "implementer",
-       "model": "Sonnet",
-       "effort": "high"
-      },
-      {
-       "name": "reviewer",
-       "model": "Opus",
-       "effort": "high",
-       "after": [
-        "implementer"
-       ]
-      }
-     ]
-    },
-    {
-     "name": "E1.5-T00-S03",
+     "name": "E1.05-T01-S02",
      "subagents": [
       {
        "name": "implementer",
@@ -60,7 +42,7 @@
      ]
     },
     {
-     "name": "E1.5-T00-S04",
+     "name": "E1.05-T01-S03",
      "subagents": [
       {
        "name": "implementer",
@@ -76,9 +58,33 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "name": "T02",
+   "budget_minutes": 270,
+   "stories": [
+    {
+     "name": "E1.05-T02-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
     },
     {
-     "name": "E1.5-T00-S05",
+     "name": "E1.05-T02-S02",
      "subagents": [
       {
        "name": "implementer",
