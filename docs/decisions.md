@@ -8110,6 +8110,11 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
   - **Lines:** `alive acted project=<project> platform=<os/arch> last=<time> released=<n> of=<m>`,
     one per host acted on; a failed release is `idle failed step=release`, and that host's later
     releases are skipped.
+  - **Records re-read before a host's releases** (found by E1.05-T01-S03's review; ruled at 8:37am):
+    a renew or touch made during the pass's `status -All` and ssh read keeps its leases, since the
+    pass re-reads the lease state file just before each host's releases; a lease fresh by then is
+    kept, and an unreadable file stops the releases with `idle failed step=leases`. A renew in the
+    short gap between that re-read and `lease release` remains possible, as keeper.md says.
   - **The recorded touch is a record member, `touched_at`, in the lease state file only**, never in
     the lease document, since a new output field would be v4. `create` writes it as `created_at`,
     `renew` and `touch` write the time, and a record without one reads as its `created_at`. **It
