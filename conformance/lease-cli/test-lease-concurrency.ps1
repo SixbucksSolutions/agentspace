@@ -35,7 +35,9 @@
 #   - every lease a `create` printed (and so told the caller was made) is in it exactly once, and no
 #     other record is;
 #   - every `renew` that printed an expiry is in the record, and the certificate on disk, the
-#     record and the printed document agree on the expiry and the TTL.
+#     record and the printed document agree on the expiry and the TTL; in rounds C and G the record
+#     also changes in nothing else but touched_at, which is the time of the round (docs/state.md,
+#     "What a recorded touch adds").
 # A lost update breaks the second or the third. The check also records the time each process started
 # and ended, with its own clock, and fails a round whose processes did not all overlap, so that a run
 # of processes that happened one after another cannot pass.
@@ -166,6 +168,24 @@ function Get-CcRecordsById($Lab) {
 }
 
 function Get-CcRecordCount($Lab) { $s = Read-CcState $Lab; if ($s) { @($s['leases']).Count } else { 0 } }
+
+# A renew writes touched_at, the time it runs, truncated to the whole second (docs/state.md, "What a recorded touch adds", D156 T10), and
+# changes nothing else for it. So a before-and-after compare across a renew exempts touched_at alone, as it exempts expires_at and
+# ttl_seconds: the copy of the record after takes the record before's touched_at, or none when that record had none.
+function Set-CcTouchFromBefore($Target, $Source) {
+  if ($Source.ContainsKey('touched_at')) { $Target['touched_at'] = $Source['touched_at'] } else { [void]$Target.Remove('touched_at') }
+}
+
+# The exemption's positive half: the record's touched_at MUST be present and a time within the round, from $From, the whole second read
+# before the round, to $To, the whole second read after it, both in ConvertTo-CcTime's form, which sorts as the times do. Returns $null when
+# it holds, or the problem's text.
+function Get-CcTouchProblem($Record, [string]$From, [string]$To) {
+  if (-not $Record.ContainsKey('touched_at')) { return 'the record has no touched_at after a renew.' }
+  $t = $Record['touched_at']
+  if ($t -isnot [string] -or $t -cnotmatch '\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z') { return 'the record''s touched_at is not a time in the record''s form.' }
+  if ([string]::CompareOrdinal($t, $From) -lt 0 -or [string]::CompareOrdinal($t, $To) -gt 0) { return "the record's touched_at, $t, is not within the round, $From to $To." }
+  $null
+}
 
 $lab = New-ConformanceHome
 try {
@@ -334,7 +354,9 @@ try {
         @{ Tag = "renew $i"; Args = @('renew', $pool[$i], '--ttl', "$($ttls[$pool[$i]])s") }
       }
       $stateBefore = Get-CcRecordsById $lab
+      $roundFrom = ConvertTo-CcTime (Get-CcNowSecond)
       $res = Invoke-CcRound $lab @($jobs)
+      $roundTo = ConvertTo-CcTime (Get-CcNowSecond)
       if (-not (Test-CcOverlap $res)) { $problems.Overlap.Add("C round $round`: the processes did not all overlap.") }
       if (-not (Test-CcStateFile $lab)) { $problems.Valid.Add("C round $round`: the state file does not validate.") }
       $stateAfter = Get-CcRecordsById $lab
@@ -349,11 +371,14 @@ try {
         }
         $c = Get-CcCertificate (Join-Path (Get-CcLeaseDir $lab ([string]$doc['id'])) 'id_ed25519-cert.pub')
         if ((ConvertTo-CcTime $c.To) -cne $rec['expires_at']) { $problems.Renew.Add("C round $round`: lease $($doc['id'].Substring(0, 8)): the certificate's valid-before is not the record's expires_at.") }
-        # Nothing but the expiry and the TTL may differ from before the round.
+        # Nothing but the expiry, the TTL and touched_at may differ from before the round, and touched_at is the time of the round.
         $was = ConvertTo-CcCanonical $stateBefore[[string]$doc['id']]
         $copy = ConvertFrom-CcJson (ConvertTo-CcCanonical $rec)
         $copy['expires_at'] = $stateBefore[[string]$doc['id']]['expires_at']; $copy['ttl_seconds'] = $stateBefore[[string]$doc['id']]['ttl_seconds']
-        if ((ConvertTo-CcCanonical $copy) -cne $was) { $problems.Renew.Add("C round $round`: lease $($doc['id'].Substring(0, 8)): a renew changed more than expires_at and ttl_seconds.") }
+        Set-CcTouchFromBefore $copy $stateBefore[[string]$doc['id']]
+        if ((ConvertTo-CcCanonical $copy) -cne $was) { $problems.Renew.Add("C round $round`: lease $($doc['id'].Substring(0, 8)): a renew changed more than expires_at, ttl_seconds and touched_at.") }
+        $touch = Get-CcTouchProblem $rec $roundFrom $roundTo
+        if ($touch) { $problems.Renew.Add("C round $round`: lease $($doc['id'].Substring(0, 8)): $touch") }
       }
     }
     Test-Cc "$conc`: C. Renews of four leases at once, $roundsC rounds: each renew reports a valid lease, and the state file stays valid and whole" {
@@ -446,6 +471,7 @@ try {
     if ($haveGate) {
       $gRenewA = [string]$readyIds[0]; $gRenewB = [string]$readyIds[1]; $gRelease = [string]$readyIds[2]
       $gBefore = Get-CcRecordsById $lab
+      $gFrom = ConvertTo-CcTime (Get-CcNowSecond)
       $gJobs = @(
         @{ Tag = 'create ready 1'; Args = @('create', '--project', 'gatea'); Token = 'gatea' },
         @{ Tag = 'create ready 2'; Args = @('create', '--project', 'gateb'); Token = 'gateb' },
@@ -454,6 +480,7 @@ try {
         @{ Tag = 'renew 2'; Args = @('renew', $gRenewB, '--ttl', '5460s'); Token = $gRenewB },
         @{ Tag = 'release'; Args = @('release', $gRelease); Token = $gRelease })
       $gate = Invoke-CcGatedRound $lab $gJobs
+      $gTo = ConvertTo-CcTime (Get-CcNowSecond)
     }
     $gRes = if ($gate) { @($gate.Results) } else { @() }
     $gTtl = @{ 'renew 1' = 5400; 'renew 2' = 5460 }
@@ -492,7 +519,10 @@ try {
           if ((ConvertTo-CcTime $c.To) -cne $rec['expires_at']) { $gRecordProblems.Add("$($x.Tag): the certificate's valid-before is not the record's expires_at.") }
           $copy = ConvertFrom-CcJson (ConvertTo-CcCanonical $rec)
           $copy['expires_at'] = $gBefore[[string]$doc['id']]['expires_at']; $copy['ttl_seconds'] = $gBefore[[string]$doc['id']]['ttl_seconds']
-          if ((ConvertTo-CcCanonical $copy) -cne (ConvertTo-CcCanonical $gBefore[[string]$doc['id']])) { $gRecordProblems.Add("$($x.Tag): a renew changed more than expires_at and ttl_seconds.") }
+          Set-CcTouchFromBefore $copy $gBefore[[string]$doc['id']]
+          if ((ConvertTo-CcCanonical $copy) -cne (ConvertTo-CcCanonical $gBefore[[string]$doc['id']])) { $gRecordProblems.Add("$($x.Tag): a renew changed more than expires_at, ttl_seconds and touched_at.") }
+          $touch = Get-CcTouchProblem $rec $gFrom $gTo
+          if ($touch) { $gRecordProblems.Add("$($x.Tag): $touch") }
         }
         $rel = $gAfter[$gRelease]
         if (-not $rel -or $rel['state'] -cne 'released' -or $rel.ContainsKey('ssh')) { $gRecordProblems.Add('The released lease is not recorded as released without ssh.') }
