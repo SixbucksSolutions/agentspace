@@ -260,9 +260,9 @@ fn other_ready(n: u32) -> L {
 #[test]
 fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live_ready_lease() {
     // The host's type against the size asked for, with and without another live `ready` lease of
-    // the project: exactly (ready, whatever holds the host), larger (ready when another holds it,
-    // otherwise pending and a run), smaller (no_capacity when another holds it, otherwise pending
-    // and a run).
+    // the project: exactly (ready when another holds it, otherwise pending and a run, from v1.05:
+    // D153 F1, D156 T4), larger (ready when another holds it, otherwise pending and a run), smaller
+    // (no_capacity when another holds it, otherwise pending and a run).
     let (fx, _) = world();
     let mut n = 0;
     for (ti, ty) in TYPES.iter().enumerate() {
@@ -278,11 +278,9 @@ fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live
                 let run = attempt(&fx, n, PROJECT, size);
                 let why = format!("host {ty}, size {size}, another live ready lease {other}");
                 match (ti.cmp(&si), other) {
-                    (std::cmp::Ordering::Equal, _) => run.assert_ready(&fx, &why),
+                    (std::cmp::Ordering::Equal, true) => run.assert_ready(&fx, &why),
                     (std::cmp::Ordering::Greater, true) => run.assert_ready(&fx, &why),
-                    (std::cmp::Ordering::Greater, false) | (std::cmp::Ordering::Less, false) => {
-                        run.assert_pending_started(&fx, &why, HostState::Ready)
-                    }
+                    (_, false) => run.assert_pending_started(&fx, &why, HostState::Ready),
                     (std::cmp::Ordering::Less, true) => run.assert_no_capacity(&fx, &why),
                 }
             }
@@ -292,10 +290,10 @@ fn every_row_of_d66s_table_by_the_hosts_type_the_size_asked_for_and_another_live
 }
 
 #[test]
-fn a_ready_host_at_exactly_the_size_is_ready_whatever_holds_it_and_whether_or_not_a_run_holds_the_lock()
- {
-    // Row 3. Another live ready lease, a pending lease of another project, and a held
-    // provision.lock change nothing.
+fn a_held_ready_host_at_exactly_the_size_is_ready_whether_or_not_a_run_holds_the_lock() {
+    // Row 3, beside another live ready lease of the project, which from v1.05 it needs (D153 F1;
+    // until then this test was named for a host at exactly the size being ready "whatever holds
+    // it"). A pending lease of another project and a held provision.lock change nothing.
     let (fx, _) = world();
     for (i, size) in SIZES.iter().enumerate() {
         let n = 10 + i as u32;
@@ -485,9 +483,9 @@ fn the_expiry_of_a_ready_lease_decides_whether_it_holds_the_host() {
 
 #[test]
 fn a_refusal_needs_no_ca_but_a_pending_answer_checks_it_first() {
-    // Pending, by row 1, row 2 and row 6, fails with the no-CA wording and writes and starts
-    // nothing. An unsatisfiable answer needs no CA.
-    for what in ["row 1", "row 2", "row 6"] {
+    // Pending, by row 1, row 2, row 3 with nothing holding the host (D153 F1) and row 6, fails
+    // with the no-CA wording and writes and starts nothing. An unsatisfiable answer needs no CA.
+    for what in ["row 1", "row 2", "row 3", "row 6"] {
         let mut fx = Fx::without_ca();
         fx.install_operator();
         match what {
@@ -496,6 +494,7 @@ fn a_refusal_needs_no_ca_but_a_pending_answer_checks_it_first() {
                 fx.write_leases(&[L::pending(&id_n(5001), PROJECT).size("l")]);
             }
             "row 2" => fx.write_hosts(&[H::ready_untyped(PROJECT)]),
+            "row 3" => fx.write_hosts(&[H::ready(PROJECT)]),
             _ => fx.write_hosts(&[H::ready(PROJECT).typed("m9g.2xlarge")]),
         }
         let before = fx.snapshot();
@@ -563,12 +562,13 @@ fn a_pending_lease_a_run_would_not_place_does_not_hold_the_projects_leases_pendi
     ];
     for (i, (what, lease)) in hand_edited.iter().enumerate() {
         let n = 400 + 10 * i as u32;
-        // Exactly: ready.
+        // Exactly, with nothing holding the host: pending, and a run (D153 F1; until v1.05, ready).
         fx.write_hosts(&[H::ready(PROJECT)]);
         fx.write_leases(std::slice::from_ref(lease));
-        attempt(&fx, n, PROJECT, "m").assert_ready(&fx, what);
-        // Larger with another live ready lease: ready.
+        attempt(&fx, n, PROJECT, "m").assert_pending_started(&fx, what, HostState::Ready);
+        // Exactly, and larger, with another live ready lease: ready.
         fx.write_leases(&[lease.clone(), other_ready(5002)]);
+        attempt(&fx, n + 3, PROJECT, "m").assert_ready(&fx, what);
         attempt(&fx, n + 1, PROJECT, "s").assert_ready(&fx, what);
         // Smaller with another live ready lease: no_capacity, not pending.
         attempt(&fx, n + 2, PROJECT, "xl").assert_no_capacity(&fx, what);
@@ -576,16 +576,18 @@ fn a_pending_lease_a_run_would_not_place_does_not_hold_the_projects_leases_pendi
 }
 
 #[test]
-fn a_run_that_is_not_due_or_is_running_starts_nothing_for_rows_1_2_and_6() {
+fn a_run_that_is_not_due_or_is_running_starts_nothing_for_rows_1_2_3_and_6() {
     // The 5-minute rule and the held provision.lock, as every pending answer of place has them
-    // (P27). The registry is not written and no run is started.
-    let rows: [(&str, H, Vec<L>); 3] = [
+    // (P27), row 3's with nothing holding the host among them from v1.05 (D153 F1, D156 T4). The
+    // registry is not written and no run is started.
+    let rows: [(&str, H, Vec<L>); 4] = [
         (
             "row 1",
             H::ready(PROJECT),
             vec![L::pending(&id_n(5001), PROJECT).size("l")],
         ),
         ("row 2", H::ready_untyped(PROJECT), vec![]),
+        ("row 3", H::ready(PROJECT), vec![]),
         ("row 6", H::ready(PROJECT).typed("m9g.2xlarge"), vec![]),
     ];
     for (what, host, leases) in rows {
@@ -707,13 +709,23 @@ fn a_swimcoach_record_at_m9g_xlarge_is_an_ordinary_host_that_meets_m_and_below()
     let (fx, _) = world_for("swimcoach");
     fx.write_hosts(&[H::ready("swimcoach")]);
 
-    // A default lease is ready, with the ordinary alias form.
+    // A default lease with no other lease is the project's first: pending, and a run (D153 F1;
+    // until v1.05, ready).
     fx.write_leases(&[]);
     let run = attempt(&fx, 1, "swimcoach", "m");
-    run.assert_ready(&fx, "default size, an ordinary swimcoach record");
+    run.assert_pending_started(
+        &fx,
+        "default size, an ordinary swimcoach record, no other lease",
+        HostState::Ready,
+    );
 
-    // A larger host with another live ready lease of swimcoach: ready.
+    // With another live ready lease of swimcoach, a default lease is ready, with the ordinary
+    // alias form, and so is a larger host's.
     fx.write_leases(&[L::ready(&id_n(5001), "swimcoach")]);
+    attempt(&fx, 5, "swimcoach", "m").assert_ready(
+        &fx,
+        "default size, an ordinary swimcoach record, another lease",
+    );
     attempt(&fx, 2, "swimcoach", "s").assert_ready(&fx, "s on swimcoach's host with another lease");
 
     // Smaller, with another live ready lease: no_capacity.
@@ -902,7 +914,14 @@ fn a_missing_lease_state_file_means_no_leases() {
     let (fx, _) = world();
     fx.write_hosts(&[H::ready(PROJECT)]);
     assert!(fx.leases_bytes().is_none());
-    attempt(&fx, 1, PROJECT, "m").assert_ready(&fx, "exactly");
+    // Exactly, with no lease to hold the host: pending, and a run (D153 F1; until v1.05, ready).
+    attempt(&fx, 1, PROJECT, "m").assert_pending_started(
+        &fx,
+        "exactly, no other lease",
+        HostState::Ready,
+    );
+    // The record again as it was, so the next run is due.
+    fx.write_hosts(&[H::ready(PROJECT)]);
     attempt(&fx, 2, PROJECT, "s").assert_pending_started(
         &fx,
         "larger, no other lease",
