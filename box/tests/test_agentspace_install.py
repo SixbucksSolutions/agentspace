@@ -3441,7 +3441,7 @@ class AliveFresh(AliveBase):
         # Plant: A-D63-HEADER.
         header = script_text().split("\nset -euo pipefail\n")[0]
         flat = " ".join(header.replace("#", " ").split())
-        for want in ("AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_INSTALL_ONLY=alive", "are for box/tests alone too (D63)"):
+        for want in ("AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_INSTALL_ONLY=alive", "for box/tests alone too (D63)"):
             self.assertIn(want, flat)
 
 

@@ -35,6 +35,13 @@ SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 HOUR = 3600
 
 
+def sigint_default():
+    """Runs in each child before exec. A run through scripts/heavy-gate.sh, or any background job of a
+    non-interactive shell, starts this suite with SIGINT ignored, and a program started with it ignored
+    cannot take it back; the cases that send or raise SIGINT need it at its default."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def argv_for(path):
     return [path] if os.access(path, os.X_OK) else ["bash", path]
 
@@ -68,7 +75,7 @@ class TouchBase(unittest.TestCase):
     def run_touch(self, *args, env=None, stdin=None, timeout=60):
         r = subprocess.run(argv_for(TOUCH) + list(args), env=env if env is not None else self.env(),
                            input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           cwd=self.work, timeout=timeout)
+                           cwd=self.work, timeout=timeout, preexec_fn=sigint_default)
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def assertStampedNow(self, before):
@@ -274,7 +281,7 @@ class TouchCommand(TouchBase):
         p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", "sleep 0.3; exit 6"],
                              env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"), cwd=self.work,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True)
+                             start_new_session=True, preexec_fn=sigint_default)
         sid = p.pid
         self.addCleanup(self.kill_session, sid)
         out, err = p.communicate(timeout=30)
@@ -297,7 +304,7 @@ class TouchSignals(TouchBase):
         p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", script],
                              env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"), cwd=self.work,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             start_new_session=True)
+                             start_new_session=True, preexec_fn=sigint_default)
         self.addCleanup(TouchCommand.kill_session, p.pid)
         deadline = time.time() + 15
         while not os.path.exists(ready) and time.time() < deadline:
@@ -360,7 +367,8 @@ class SshrcBase(TouchBase):
     def run_sshrc(self, program, shell="sh", extra=None, stdin=b""):
         env = self.env(**(extra or {}))
         r = subprocess.run([shell, self.copy_with(program)], env=env, input=stdin,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work, timeout=60)
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work, timeout=60,
+                           preexec_fn=sigint_default)
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
 
@@ -448,7 +456,8 @@ def seam_scan_files():
     out = []
     system = os.path.join(REPO, "box", "system")
     for name in sorted(os.listdir(system)):
-        out.append(os.path.join(system, name))
+        if os.path.isfile(os.path.join(system, name)):
+            out.append(os.path.join(system, name))
     out.append(os.path.join(REPO, "box", "bootstrap.sh"))
     crates = os.path.join(REPO, "crates")
     for d, dirs, files in os.walk(crates):

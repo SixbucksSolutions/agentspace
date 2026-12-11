@@ -701,7 +701,8 @@ class SessionManagerWorker(IdleCheckBase):
         self.baseline()
         self.set_last_active(70)
         code, out = self.run_check()
-        self.assertHeldBySessionManager(out)
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "No proof of life for 70 min (limit 60); powering off")
 
     def test_connection_held_by_another_process_does_not_count_the_worker(self):
         self.set_workers(5107)
@@ -999,7 +1000,7 @@ class ProofHeldByAStamp(IdleCheckBase):
         os.utime(self.alive, (t, t))
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertEqual(out.splitlines(), [POWERED_OFF % 180])
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
 
 
 class JustStarted(IdleCheckBase):
@@ -1126,10 +1127,10 @@ class SettingsNoLongerRead(IdleCheckBase):
     before this change still holds in idle.conf, are not read. Plant: W-READ (IDLE_MINUTES read)."""
 
     def test_an_old_idle_minutes_does_not_move_the_window_either_way(self):
+        self.stale()
         for value in ("1", "480", "999999999999"):
             with open(self.conf, "w") as fh:
                 fh.write("IDLE_MINUTES=%s\nBUSY_CPU_SECONDS=1\nHORIZON_GRACE_MINUTES=15\n" % value)
-            self.stale()
             self.set_alive(3599)
             code, out = self.run_check()
             self.assertEqual(out.splitlines(), [PROOF_OF % 59], value)

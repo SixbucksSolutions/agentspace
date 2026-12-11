@@ -639,10 +639,13 @@ alive_warn() {
 install_alive() {
   local staged_touch="$script_dir/agentspace-touch" staged_unit="$script_dir/agentspace-alive.service"
   local staged_sshrc="$script_dir/sshrc" mode rc=0 enabled ssh_state
-  install -D -m 0755 "$staged_touch" "$alive_bin" </dev/null >/dev/null 2>&1 || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    alive_warn "agentspace-touch could not be installed (install exited $rc)"
-    return 1
+  mode=$(stat -c '%a' -- "$alive_bin" 2>/dev/null) || mode=""
+  if [ "$mode" != 755 ] || ! cmp -s "$staged_touch" "$alive_bin"; then
+    install -D -m 0755 "$staged_touch" "$alive_bin" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      alive_warn "agentspace-touch could not be installed (install exited $rc)"
+      return 1
+    fi
   fi
   install -d -m 0755 "$alive_dir" </dev/null >/dev/null 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
