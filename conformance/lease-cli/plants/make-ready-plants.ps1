@@ -1,5 +1,5 @@
 #Requires -Version 7
-# Makes the v1.05 ready plants rr1 to rr12 (conformance/lease-cli/plants/README.md, "The v1.05 ready plants"), the
+# Makes the v1.05 ready plants rr1 to rr13 (conformance/lease-cli/plants/README.md, "The v1.05 ready plants"), the
 # plants of conformance/lease-cli/test-lease-ready-means-running.ps1's cases K1 to K8 (E1.05-T01-S01, #0429; D153 F1
 # and F2, D156 T4 to T7). Process tool, not product (D28). A plant is a test asset and MUST NOT be applied to a build
 # that ships.
@@ -12,7 +12,7 @@
 #            <Out>\planted-<rrN>, the plant's one edit is made in it, and its patch is written to
 #            <Out>\patches\<rrN>.patch.
 #   -Ref     The commit whose tree is planted; HEAD by default.
-#   -Plants  The plants to make; rr1 to rr12 by default.
+#   -Plants  The plants to make; rr1 to rr13 by default.
 #
 # Each plant is one exact edit under crates\: its text MUST be found exactly once in its file, and the file's hash
 # MUST change, or the script stops (a plant that changes nothing would read as a pass). A plant whose exact text is
@@ -22,7 +22,7 @@
 param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Ref = 'HEAD',
-  [string[]]$Plants = @('rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'rr7', 'rr8', 'rr9', 'rr10', 'rr11', 'rr12')
+  [string[]]$Plants = @('rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'rr7', 'rr8', 'rr9', 'rr10', 'rr11', 'rr12', 'rr13')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..')).Path
@@ -30,7 +30,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 
 # Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against
-# E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI).
+# E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, and its
+# Rust test came in f7f5532.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -179,6 +180,18 @@ $defs = [ordered]@{
     }
 '@
     Fault = 'A create --wait answered ready or unsatisfiable waits the bound before it prints'
+  }
+  rr13 = @{
+    File = 'crates/agentspace-cli/src/commands/create.rs'
+    Old = @'
+    let begun = flag(cmd, WAIT).map(|_| (world.now)());
+    let doc = create_once(cmd, world, reader)?;
+'@
+    New = @'
+    let doc = create_once(cmd, world, reader)?;
+    let begun = flag(cmd, WAIT).map(|_| (world.now)());
+'@
+    Fault = 'create --wait counts its bound from the end of its create, not from the command''s start'
   }
 }
 

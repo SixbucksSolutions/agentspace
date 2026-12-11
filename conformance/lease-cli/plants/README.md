@@ -65,7 +65,7 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
   Each is one edit to one file under `crates/`, and no patch of them is kept here: their one
   definition is their exact edit in the script.
 - **Their exact text is written against the commits that build the behavior**, 633bb26 (the EC2
-  driver) and 57df72c (the lease CLI). A later change to a planted line stops the script on that
+  driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too. A later change to a planted line stops the script on that
   plant, naming it, since its text is then found no times; the plant is rewritten against the new
   text, never dropped.
 
@@ -83,3 +83,4 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
 | rr10 | `agentspace-cli` | `--wait` is accepted, and ignored, by `renew`, `release` and `list` | K7 |
 | rr11 | `agentspace-cli` | Each poll of a wait takes the lease state lock | K8 |
 | rr12 | `agentspace-cli` | A `create --wait` answered `ready` or `unsatisfiable` waits the bound before it prints | K6 |
+| rr13 | `agentspace-cli` | `create --wait` counts its bound from the end of its create, not from the command's start: the start is read after the create | K8 |

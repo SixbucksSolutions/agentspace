@@ -31,7 +31,8 @@
 #        schema (schemas\error.output.schema.json) and not against v2's (schemas\v2\error.output.schema.json).
 #   K8   A wait never takes the lease state lock: with the case holding leases.lock, `get --wait` still returns at the
 #        bound; `create --wait`'s own create still waits for the lock (lease-api.md, "Concurrency and atomicity"), and
-#        its bound counts from the command's start.
+#        its bound counts from the command's start, so with the lock held 8 seconds and a bound of 6 it returns at its
+#        first read after the create, in under 12 seconds.
 #
 # Each case carries its plant tag in the form scripts\plant-verdict.ps1 reads, `(plant <id>-<name>)`,
 # `(plants <id>-<name>, <id>-<name>)` or `(no plant: <why>)`, each tag under 32 characters. The plants are one edit under
@@ -49,6 +50,7 @@
 #   rr10-wait-other-cmds      `--wait` is accepted, and ignored, by renew, release and list.
 #   rr11-wait-takes-lock      Each poll of a wait takes the lease state lock.
 #   rr12-wait-full-bound      A `create --wait` answered `ready` or `unsatisfiable` waits the bound before it prints.
+#   rr13-wait-from-create     `create --wait` counts its bound from the end of its create, not from the command's start.
 #
 # Sections enforced: driver.md "On a ready host" and "Starting a provisioning run"; lease-api.md "agentspace lease
 # create", "agentspace lease get", "Command lines", "Concurrency and atomicity", "Environment" and "Changes in v1.05,
@@ -430,10 +432,13 @@ Use-PvLab -Name "K8 ($lockSec; D153 F2): With the case holding the lease state l
   Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
   $p = Get-LpPendingProblems -Lab $lab -Run $run -Project $script:KrProject -Platform $script:KrArm
   # Its own create waits for the lock (8 seconds); the bound counts from the command's start, so it is past by then,
-  # and the wait ends at its first poll after the create.
-  foreach ($x in (Get-KrSecondsProblems -Run $run -AtLeast 8 -Under 40 -What 'create --wait')) { $p.Add($x) }
+  # and the wait ends at its first read after the create, with no poll. The limit of 12 seconds is the lock's 8 and 4
+  # for the create's own work and two process starts. A bound counted from the end of the create (rr13) reads the lease
+  # under the bound there, and sleeps at least one poll of 5 seconds first, so it returns after 8 + 5 = 13 seconds at
+  # the least: over the limit.
+  foreach ($x in (Get-KrSecondsProblems -Run $run -AtLeast 8 -Under 12 -What 'create --wait')) { $p.Add($x) }
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:KrProject -Platform $script:KrArm)) { $p.Add($x) }
-  return , @{ 'create --wait waits for the lock for its create, its bound counted from the command''s start, and prints the pending document, exit 0, in under 40 seconds (no plant: create''s lock is old)' = $p }
+  return , @{ 'create --wait waits for the lock for its create, its bound counted from the command''s start, and prints the pending document, exit 0, in under 12 seconds (plant rr13-wait-from-create)' = $p }
 }
 
 Exit-ConformanceRun
