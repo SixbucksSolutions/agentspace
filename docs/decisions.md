@@ -8127,6 +8127,21 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
 - **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
   F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
 
+### D157. v1.05's caps raised before they are needed
+
+**Terry, 2026-12-11, 7:51am Eastern, typed to the architect during v1.05-T01: "Go ahead and raise
+any caps now, I'd rather land within bounds than extend".** RFC 2119 keywords; the capitals are
+load-bearing.
+
+- **T01's cap is 5 hours (was 3.5), T02's 5.5 (was 4.5), and the `v1.05` milestone's 10.5 (was
+  8).** T01's rulings at its start (D156) grew its stories: E1.05-T01-S01's harness seeds (D156 T4,
+  29 uses of `Add-ConformanceReadyHost`), the operator lane in its Windows check and Windows plant
+  runs (T7); and each story's Windows check waits on the laptop. T02 carries D155's guide and T8's
+  removal of `sync`'s idle settings.
+- **The turns keep their `start`**, so the reporter keeps their totals (D134); only `cap_hours`
+  changes, in `scripts/milestones.json` and `docs/plans/v1.05.json`'s `budget_minutes`.
+- **A turn that will still run past its raised cap is brought to Terry before the cap**, not at it.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

@@ -3,7 +3,7 @@
  "turns": [
   {
    "name": "T01",
-   "budget_minutes": 210,
+   "budget_minutes": 300,
    "stories": [
     {
      "name": "E1.05-T01-S01",
@@ -63,7 +63,7 @@
   },
   {
    "name": "T02",
-   "budget_minutes": 270,
+   "budget_minutes": 330,
    "stories": [
     {
      "name": "E1.05-T02-S01",

@@ -3,13 +3,13 @@
     {
       "name": "v1.05",
       "start": "2026-12-11T12:46:08Z",
-      "cap_hours": 8,
+      "cap_hours": 10.5,
       "tickets": [429, 430, 431, 432, 433]
     },
     {
       "name": "v1.05-T01",
       "start": "2026-12-11T12:46:08Z",
-      "cap_hours": 3.5,
+      "cap_hours": 5,
       "tickets": [429, 431, 432]
     }
   ]
