@@ -30,6 +30,13 @@ fn world(project: &str) -> (Fx, std::sync::Arc<FakeDetach>) {
     (fx, detach)
 }
 
+/// From v1.05 a lease exactly a `ready` host's size is placed at once only beside another live
+/// `ready` lease of the project on the platform (D153 F1, D156 T4): the tests below that place one
+/// `ready` seed this lease, which holds the host, in the lease state file.
+fn hold(fx: &Fx, project: &str) {
+    fx.write_leases(&[L::ready(&id_n(5001), project)]);
+}
+
 fn no_capacity_message(project: &str) -> String {
     format!(
         "No capacity can be found for project '{project}': it has no host and is not on agentspace's project list."
@@ -66,6 +73,7 @@ fn a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing(
     // any host: its own HostKeyAlias and known_hosts lines, never the box's form (D128).
     let (fx, detach) = world("swimcoach");
     fx.write_hosts(&[H::ready("swimcoach")]);
+    hold(&fx, "swimcoach");
     let before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
     match fx.place_for(&d, "swimcoach") {
@@ -108,6 +116,7 @@ fn a_ready_host_that_is_not_the_box_gets_its_own_key_lines_and_starts_nothing() 
     let (fx, detach) = world(PROJECT);
     // No instance_id: place MUST NOT read, check for or depend on it.
     fx.write_hosts(&[H::ready(PROJECT)]);
+    hold(&fx, PROJECT);
     let before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
     match fx.place_for(&d, PROJECT) {
@@ -133,6 +142,7 @@ fn a_ready_host_with_a_transport_override_has_both_the_override_and_the_host_key
     let (mut fx, detach) = world(PROJECT);
     fx.ctx.proxy_override = Some("my-transport --stdio".to_string());
     fx.write_hosts(&[H::ready(PROJECT).instance(INSTANCE)]);
+    hold(&fx, PROJECT);
     let d = fx.driver_with(&detach);
     fx.place_for(&d, PROJECT).expect("Ready");
     assert_alias_bytes(&fx, ID, PROJECT);
@@ -148,6 +158,7 @@ fn a_record_places_its_project_whether_or_not_the_project_is_listed() {
     ] {
         let (fx, detach) = world(PROJECT);
         fx.write_hosts(&[H::ready(PROJECT)]);
+        hold(&fx, PROJECT);
         if let Some(bytes) = list {
             fx.write_projects_raw(bytes);
         }
@@ -162,7 +173,8 @@ fn a_record_places_its_project_whether_or_not_the_project_is_listed() {
 
 #[test]
 fn a_ready_host_is_placed_while_its_run_lock_is_held_and_whatever_its_last_attempt() {
-    // driver.md, from place: a ready record answers ready and starts nothing (conformance C20).
+    // driver.md, from place: a ready record answers ready and starts nothing (conformance C20),
+    // beside another live ready lease of the project from v1.05 (D153 F1).
     for attempt in [None, Some(30), Some(3600)] {
         let (fx, detach) = world(PROJECT);
         let mut record = H::ready(PROJECT);
@@ -170,6 +182,7 @@ fn a_ready_host_is_placed_while_its_run_lock_is_held_and_whatever_its_last_attem
             record = record.attempted_ago(ago);
         }
         fx.write_hosts(&[record]);
+        hold(&fx, PROJECT);
         let _run = agentspace_hosts::try_run_lock(&fx.home, PROJECT)
             .unwrap()
             .expect("The run lock is free");
@@ -775,6 +788,7 @@ fn a_project_list_that_is_not_valid_matters_only_to_a_project_with_no_record() {
     // Conformance C21.
     let (fx, detach) = world("swimcoach");
     fx.write_hosts(&[H::ready("swimcoach")]);
+    hold(&fx, "swimcoach");
     fx.write_projects_raw(b"{");
     let d = fx.driver_with(&detach);
     assert!(matches!(

@@ -32,6 +32,18 @@ fn world() -> (Fx, Arc<FakeDetach>) {
     (fx, FakeDetach::new())
 }
 
+/// From v1.05 a lease exactly a `ready` host's size is placed at once only beside another live
+/// `ready` lease of the project on the platform (D153 F1, D156 T4): the tests below that place one
+/// `ready` seed one such lease for each of `platforms`, which holds that host.
+fn hold_on(fx: &Fx, platforms: &[&str]) {
+    let leases: Vec<L> = platforms
+        .iter()
+        .enumerate()
+        .map(|(i, p)| L::ready(&id_n(9000 + i as u32), PROJECT).on(p))
+        .collect();
+    fx.write_leases(&leases);
+}
+
 fn codes(reasons: &[Reason]) -> Vec<&'static str> {
     reasons.iter().map(|r| r.code).collect()
 }
@@ -242,6 +254,7 @@ fn a_ready_host_serves_a_lease_on_its_platform_as_that_platforms_user() {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
         fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(instance_type)]);
+        hold_on(&fx, &[platform]);
         let hosts_before = fx.hosts_bytes();
         let d = fx.driver_with(&detach);
         let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
@@ -270,6 +283,7 @@ fn the_certificate_principal_is_the_platforms_user_and_not_ubuntu_on_windows() {
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
     fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
     assert!(
@@ -498,6 +512,7 @@ fn a_host_on_another_platform_does_not_stand_for_an_approval() {
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::plain(PROJECT)]);
     fx.write_hosts(&[H::ready(PROJECT)]);
+    hold_on(&fx, &[ARM]);
     let hosts_before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, AMD, "m");
@@ -518,6 +533,7 @@ fn a_record_on_the_platform_places_the_lease_whatever_the_list_says() {
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::plain("someone-else")]);
     fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
     assert_ready_on(&fx, got, ID, WIN);
@@ -530,6 +546,7 @@ fn a_project_list_that_cannot_be_read_fails_only_a_lease_on_a_platform_with_no_h
     // nothing and leaves the registry as it was.
     let (fx, detach) = world();
     fx.write_hosts(&[H::ready(PROJECT)]);
+    hold_on(&fx, &[ARM]);
     fx.write_projects_raw(b"not json");
     let hosts_before = fx.hosts_bytes();
     let d = fx.driver_with(&detach);
@@ -590,6 +607,7 @@ fn records_of_one_project_on_two_platforms_are_valid_and_each_lease_is_placed_by
     // M12: a record on linux/arm64 at m9g.xlarge and one on linux/amd64 at m8a.xlarge.
     let (fx, detach) = world();
     fx.write_hosts(&[H::ready(PROJECT), H::ready(PROJECT).on(AMD).typed(U_M)]);
+    hold_on(&fx, &[ARM, AMD]);
     let d = fx.driver_with(&detach);
     for (n, platform) in [(1u32, ARM), (2, AMD)] {
         let id = id_n(n);
@@ -662,8 +680,9 @@ fn the_m8a_column_places_by_the_hosts_type_on_both_amd64_platforms() {
 
 #[test]
 fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
-    // The map, shown through place: on the host `ready` at the type of size S, a default lease of
-    // size S is `ready` at once (row 3), on each of the three columns.
+    // The map, shown through place: on the host `ready` at the type of size S, held by another
+    // live `ready` lease of the project (D153 F1), a default lease of size S is `ready` at once
+    // (row 3), on each of the three columns.
     // From v1.0, xs on the two Linux columns too (D131); windows/amd64 has no xs.
     let columns: [(&str, &[(&str, &str)]); 3] = [
         (
@@ -693,6 +712,7 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
             let (fx, detach) = world();
             fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
             fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(instance_type)]);
+            hold_on(&fx, &[platform]);
             let d = fx.driver_with(&detach);
             let got = fx.place_default_on(&d, PROJECT, ID, platform, size);
             assert_ready_on(&fx, got, ID, platform);
@@ -716,9 +736,11 @@ fn the_arm64_type_does_not_serve_an_amd64_size_and_the_amd64_type_does_not_serve
 
 #[test]
 fn xs_is_ready_at_once_on_a_c9g_large_host() {
+    // Beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[ARM])]);
     fx.write_hosts(&[H::ready(PROJECT).typed("c9g.large")]);
+    hold_on(&fx, &[ARM]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, ARM, "xs");
     assert_ready_on(&fx, got, ID, ARM);
@@ -727,9 +749,11 @@ fn xs_is_ready_at_once_on_a_c9g_large_host() {
 
 #[test]
 fn xs_is_ready_at_once_on_a_c8a_large_host() {
+    // Beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[AMD])]);
     fx.write_hosts(&[H::ready(PROJECT).on(AMD).typed("c8a.large")]);
+    hold_on(&fx, &[AMD]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, AMD, "xs");
     assert_ready_on(&fx, got, ID, AMD);
@@ -823,11 +847,16 @@ fn a_live_ready_lease_on_another_platform_holds_nothing_here() {
 #[test]
 fn a_pending_lease_on_another_platform_does_not_hold_this_platforms_leases_pending() {
     // M7: with a stored `pending` lease of the project on linux/arm64 at l and none on
-    // linux/amd64, a default linux/amd64 lease is `ready` and starts nothing (D91).
+    // linux/amd64, a default linux/amd64 lease is `ready` and starts nothing (D91). From v1.05 a
+    // live `ready` lease of the project on linux/amd64 holds that host beside it, as `hold_on`'s
+    // does, or row 3 would answer `pending` for want of one (D153 F1, D156 T4).
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD])]);
     fx.write_hosts(&[H::ready(PROJECT), H::ready(PROJECT).on(AMD).typed(U_M)]);
-    fx.write_leases(&[L::pending(&id_n(7), PROJECT).size("l")]);
+    fx.write_leases(&[
+        L::pending(&id_n(7), PROJECT).size("l"),
+        L::ready(&id_n(9000), PROJECT).on(AMD),
+    ]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, AMD, "m");
     assert_ready_on(&fx, got, ID, AMD);
@@ -898,6 +927,8 @@ fn a_renewed_windows_certificate_names_the_same_user_as_the_first() {
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
     fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    // Placed beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
+    hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
     assert_ready_on(&fx, got, ID, WIN);
@@ -926,6 +957,8 @@ fn a_windows_lease_is_released_with_its_files_removed() {
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
     fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    // Placed beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
+    hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
     assert_ready_on(&fx, got, ID, WIN);
@@ -949,6 +982,8 @@ fn renew_and_check_pending_take_the_platform_from_the_lease_ref_and_not_the_stat
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
     fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    // Placed beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
+    hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
     assert_ready_on(&fx, got, ID, WIN);

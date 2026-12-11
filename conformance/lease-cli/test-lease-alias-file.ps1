@@ -307,6 +307,9 @@ try {
     # file: the run is incomplete, never passed. Any other failure of the create is a FAIL.
     Reset-CcSshDir $lab
     $leasesDirD = Join-Path $lab.UserProfile '.agentspace\leases'
+    # The seed's host and holder lease (D153 F1) are written before the snapshot, so that the snapshot sees only what the
+    # create itself writes; New-CcReadyLease's own seed then adds nothing.
+    [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'cfgdef')
     $snapD = "$((Get-CcFileNames $leasesDirD) -join '|');$((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')) -join '|');$(Get-CcStateCanonical $lab)"
     $dflt = New-CcReadyLease -Lab $lab -Project 'cfgdef' -EnvVars @{ AGENTSPACE_PROXY_COMMAND = $null }
     $snapAfterD = "$((Get-CcFileNames $leasesDirD) -join '|');$((Get-CcFileNames (Join-Path $lab.SshDir 'agentspace.d')) -join '|');$(Get-CcStateCanonical $lab)"

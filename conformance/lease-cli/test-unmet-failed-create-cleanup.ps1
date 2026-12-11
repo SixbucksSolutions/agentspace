@@ -136,8 +136,10 @@ try {
       Test-Cc "$sec`: The failed create leaves no lease record, so none is ready" {
         if ($null -eq $stateAfter) { return $true }
         $seedId = [string](ConvertFrom-CcJson $seed.Stdout)['id']
-        $others = @($stateAfter['leases'] | Where-Object { $_['id'] -cne $seedId }).Count
-        $ready = @($stateAfter['leases'] | Where-Object { $_['state'] -ceq 'ready' }).Count
+        # The holder lease the seed added (Add-ConformanceHolderLease; D153 F1) is left out of both counts, and nothing else.
+        $holders = Get-ConformanceHolderIds -ConformanceHome $lab
+        $others = @($stateAfter['leases'] | Where-Object { $_['id'] -cne $seedId -and $holders -cnotcontains [string]$_['id'] }).Count
+        $ready = @($stateAfter['leases'] | Where-Object { $_['state'] -ceq 'ready' -and $holders -cnotcontains [string]$_['id'] }).Count
         if ($others -eq 0 -and $ready -eq 0) { $true } else { "$others record(s) besides the seed's, and $ready ready." }
       }
       Test-Cc "$sec`: The failed create changes nothing else: the seed lease's record, the file in the way and the ssh folder's entries" {

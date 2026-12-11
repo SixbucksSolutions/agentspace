@@ -629,9 +629,14 @@ fn a_placed_lease_is_renewed_and_released_like_any_ready_lease() {
 
 /// What a placement killed after its key was made leaves: a real place's files for a lease whose
 /// record is still `pending`.
+///
+/// From v1.05 a lease exactly a `ready` host's size is placed at once only beside another live
+/// `ready` lease of the project (D153 F1), so one is seeded first; the caller replaces the lease
+/// state file afterwards.
 fn killed_after_the_key(fx: &Fx, project: &str, how_far: u8) {
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
+    fx.write_leases(&[L::ready(&id_n(5001), project)]);
     fx.place_project(&d, project, A)
         .expect("A real place makes the files");
     assert_eq!(detach.count(), 0);

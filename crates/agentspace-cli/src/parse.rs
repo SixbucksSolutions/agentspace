@@ -73,18 +73,29 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
             "project", "platform", "profile", "plan", "board", "epic", "turn", "size", "ttl",
-            SWITCH,
+            SWITCH, WAIT,
         ],
-        Sub::Get | Sub::Release => &[],
+        Sub::Get => &[WAIT],
+        Sub::Release => &[],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state"],
     }
 }
 
-/// `create`'s one switch, a flag that takes no value: `--resident` (lease-api.md, Command lines;
-/// D138 R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1). It is kept among the flags with
-/// an empty value.
+/// `create`'s switch `--resident`, a flag that takes no value (lease-api.md, Command lines; D138
+/// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1). It is kept among the flags with an
+/// empty value.
 pub const SWITCH: &str = "resident";
+
+/// The switch `--wait` of `create` and `get`, from v1.05 (lease-api.md, Command lines; D153 F2,
+/// D156 T5): a flag that takes no value, kept among the flags with an empty value, as `--resident`
+/// is.
+pub const WAIT: &str = "wait";
+
+/// Whether a flag of a subcommand is a switch, which takes no value: `--resident` or `--wait`.
+fn is_switch(name: &str) -> bool {
+    name == SWITCH || name == WAIT
+}
 
 /// A flag of the subcommand, as it stands in one argument.
 struct FlagArg {
@@ -347,16 +358,18 @@ pub fn parse(args: &[OsString]) -> Parsed {
             // The flag's value: after an equals sign always, else the next argument unless it
             // starts with `--` or asks for help (which is not consumed, and is read next). A switch
             // takes no value: in the `=` form it is a usage error, and the next argument is never
-            // taken as its value, so it is read as a word or an option of its own (pin P1).
-            let value: Option<Vec<u32>> = if flag.name == SWITCH {
+            // taken as its value, so it is read as a word or an option of its own (pin P1; for
+            // `--wait`, D156 T5).
+            let value: Option<Vec<u32>> = if is_switch(flag.name) {
                 if flag.equals_value.is_some() {
                     first_error.get_or_insert_with(|| {
                         usage(
                             format!(
-                                "Option --{SWITCH} takes no value. Run 'agentspace lease \
-                                 {sub_name} --help'."
+                                "Option --{} takes no value. Run 'agentspace lease {sub_name} \
+                                 --help'.",
+                                flag.name
                             ),
-                            Some(SWITCH),
+                            Some(flag.name),
                         )
                     });
                     continue;
@@ -386,7 +399,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 });
                 continue;
             };
-            if value.is_empty() && flag.name != SWITCH {
+            if value.is_empty() && !is_switch(flag.name) {
                 first_error.get_or_insert_with(|| {
                     usage(
                         format!(

@@ -91,7 +91,10 @@ function Invoke-CcLease {
 # host registry up itself.
 function New-CcReadyLease {
   param([Parameter(Mandatory)]$Lab, [string]$Project = 'conf', [string]$Ttl, [hashtable]$EnvVars = @{}, [switch]$NoHost)
-  if (-not $NoHost) { [void](Add-ConformanceReadyHost -ConformanceHome $Lab -Project $Project) }
+  # From v1.05 the seed also holds the host with a holder lease (Add-ConformanceHolderLease; D153 F1, D156 T4), in
+  # the state folder this create reads: the AGENTSPACE_STATE_DIR it is given, or the home's .agentspace when it is
+  # given one unset or empty, or the harness's own.
+  if (-not $NoHost) { [void](Add-ConformanceReadyHost -ConformanceHome $Lab -Project $Project -StateDir (Get-CcStateDirOf -Lab $Lab -EnvVars $EnvVars)) }
   $a = @('create', '--project', $Project)
   if ($Ttl) { $a += @('--ttl', $Ttl) }
   $run = Invoke-CcLease -Lab $Lab -Arguments $a -EnvVars $EnvVars
@@ -130,6 +133,17 @@ function Test-CcFailure {
 # --- The lease state file (docs/state.md, "The lease state file") -----------------------------------
 
 function Get-CcStatePath($Lab) { Join-Path $Lab.StateDir 'leases.json' }
+
+# The state folder a CLI run with $EnvVars reads: the harness's StateDir when $EnvVars does not name
+# AGENTSPACE_STATE_DIR, the home's .agentspace when it names it unset or empty, and otherwise the folder it names,
+# made full against this process's working folder, as the CLI makes a relative one full against its own.
+function Get-CcStateDirOf {
+  param([Parameter(Mandatory)]$Lab, [hashtable]$EnvVars = @{})
+  if (-not $EnvVars.ContainsKey('AGENTSPACE_STATE_DIR')) { return $Lab.StateDir }
+  $v = [string]$EnvVars['AGENTSPACE_STATE_DIR']
+  if ([string]::IsNullOrEmpty($v)) { return (Join-Path $Lab.UserProfile '.agentspace') }
+  return [IO.Path]::GetFullPath($v, [Environment]::CurrentDirectory)
+}
 
 function Read-CcState($Lab) {
   $p = Get-CcStatePath $Lab

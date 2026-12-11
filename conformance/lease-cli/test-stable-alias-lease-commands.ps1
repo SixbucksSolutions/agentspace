@@ -320,6 +320,11 @@ try {
       (New-LpHostRecord -Project 'stab' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'duo' -InstanceType 'm9g.xlarge'),
       (New-LpHostRecord -Project 'duo' -Platform $win -InstanceType $script:LpPlatform[$win].Type['m']),
       (New-LpHostRecord -Project 'blk' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'fil' -InstanceType 'm9g.xlarge'), (New-LpHostRecord -Project 'filb' -InstanceType 'm9g.xlarge'))
+    # From v1.05 a ready record answers a first lease pending (D153 F1, D156 T4): the harness's holder lease holds each host
+    # this lab creates on. Its driver is not the EC2 driver's, so the stable alias never chooses it, and it has no files.
+    foreach ($hold in @(@('stab', $arm), @('duo', $arm), @('duo', $win), @('swimcoach', $arm), @('blk', $arm), @('fil', $arm), @('filb', $arm))) {
+      [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $hold[0] -Platform $hold[1])
+    }
     $adir = Get-SaAliasDir $lab
 
     # ---- create, renew and release of one project's leases ('stab') -----------------------------------------------

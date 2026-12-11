@@ -258,6 +258,9 @@ try {
       # A case that can reach `pending` MUST name a stand-in provisioning program, so the lease CLI never
       # starts the real operator (operator.md, "The test seam", step 8). The host is ready, so it is never run.
       $provisionStandIn = New-OperatorStandIn -ConformanceHome $h -Name 'provision-tripwire' -Body @('exit /b 0')
+      # From v1.05 a ready record answers a first lease pending unless another live ready lease of the project holds the
+      # host (D153 F1, D156 T4): the lease-cli harness's holder lease does, so the create is still ready at once.
+      [void](Add-ConformanceHolderLease -ConformanceHome $h -Project $project)
       $create = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--project', $project) -Environment @{ AGENTSPACE_PROVISION_CMD = $provisionStandIn }
       $doc = $create.Json
       $p = New-HpProblems

@@ -36,6 +36,11 @@
 //!   host"): the size asked for, the record's `instance_type` and the project's leases, read from
 //!   the lease state file read-only, under the lease state lock its caller holds, which the driver
 //!   MUST NOT take. Place makes no AWS call.
+//! - **From v1.05, a lease exactly the `ready` record's size MUST be placed at once only while
+//!   another live `ready` lease of the project on the platform holds the host** (D153 F1, D156
+//!   T4): with none, place MUST answer `pending` and start the provisioning run it starts today,
+//!   `provision -Host <project> [-Platform <os/arch>]`, when one is due. No other answer of the
+//!   table changes.
 //! - **Place MUST decide from `agentspace_hosts::read` under `hosts.lock`, and MUST start every
 //!   write of `hosts.json` from what that read gave, under the same hold** (pins P31 and P38). A
 //!   missing file reads as no records (D128): a listed project's lease answers `pending`, and any
@@ -123,9 +128,10 @@ fn projects_why(e: HostsError) -> &'static str {
 /// `ready` host"), before anything is issued or written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OnReady {
-    /// Rows 3 and 4: placed on the host at once.
+    /// Row 3 while another live `ready` lease holds the host, and row 4: placed on the host at once.
     Ready,
-    /// Rows 1, 2 and 6: `pending`, and a run started when one is due.
+    /// Rows 1, 2 and 6, and from v1.05 row 3 while nothing holds the host (D153 F1, D156 T4):
+    /// `pending`, and a run started when one is due.
     Pending,
     /// Row 5: `unsatisfiable`, with D66's `no_capacity`.
     Refused,
@@ -153,6 +159,13 @@ pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
 /// nothing else. `size` is the request's normalized size, one of `SIZES`; `instance_type` is the
 /// record's; `leases` are the records of the lease state file, read at `now`; `key` is the
 /// lease's host, its project on its platform, whose column alone judges the type (pin P28).
+///
+/// **From v1.05, row 3 is split by D153 F1 and D156 T4:** a lease exactly the record's size is
+/// placed at once only while another live `ready` lease of the project on the platform holds the
+/// host, since only then is the host known to be running and to take SSH; with none, the project's
+/// first lease there, it answers `pending`, and place starts the provisioning run it starts today
+/// when one is due, which starts the host, waits for it, and places the lease. Place still reads
+/// no instance state and makes no AWS call (D21).
 fn on_ready(
     size: &str,
     instance_type: Option<&str>,
@@ -172,11 +185,18 @@ fn on_ready(
     let Some(have) = instance_type.filter(|t| is_mapped_on(platform, t)) else {
         return OnReady::Pending;
     };
-    // Row 3: exactly, whatever other leases hold the host.
+    let held = holds_host(leases, key, now);
+    // Row 3: exactly. Placed at once while another live `ready` lease holds the host, and
+    // `pending` with a run when due while none does: the project's first lease on the platform
+    // waits for the host to take SSH (D153 F1, D156 T4).
     if instance_type_on(platform, size) == Some(have) {
-        return OnReady::Ready;
+        return if held {
+            OnReady::Ready
+        } else {
+            OnReady::Pending
+        };
     }
-    match (meets_on(platform, have, size), holds_host(leases, key, now)) {
+    match (meets_on(platform, have, size), held) {
         // Row 4: larger, and another live `ready` lease holds the host.
         (true, true) => OnReady::Ready,
         // Row 5: smaller, and another live `ready` lease holds the host.
@@ -236,8 +256,22 @@ fn not_approved(list: &hosts::Projects, req: &PlaceRequest) -> Placed {
     }
 }
 
+/// The CA check a `pending` answer makes first: `check_ca` in the product, a stand-in in a unit
+/// test, since the CA's access rules can be checked only on Windows (agentspace-credential).
+type CaCheck = fn(&Path) -> Result<(), agentspace_credential::CaFailure>;
+
 /// Place, by the project's host on the lease's platform (driver.md, Where it places a lease).
 pub fn place(ctx: &Context, req: &PlaceRequest, detach: &SharedDetach) -> Result<Placed, Failure> {
+    place_checked(ctx, req, detach, check_ca)
+}
+
+/// [`place`], with the CA check a `pending` answer makes given.
+fn place_checked(
+    ctx: &Context,
+    req: &PlaceRequest,
+    detach: &SharedDetach,
+    ca: CaCheck,
+) -> Result<Placed, Failure> {
     let unmet = reasons(req.platform, req.profile, req.size);
     if !unmet.is_empty() {
         return Ok(Placed::Unsatisfiable { reasons: unmet });
@@ -280,7 +314,7 @@ pub fn place(ctx: &Context, req: &PlaceRequest, detach: &SharedDetach) -> Result
     };
 
     // A `pending` answer checks the CA first, and reads only (pin P14.1).
-    check_ca(&ctx.home).map_err(|f| failure(ca_failure_message(f).to_string(), Vec::new()))?;
+    ca(&ctx.home).map_err(|f| failure(ca_failure_message(f).to_string(), Vec::new()))?;
 
     // Steps 2 to 4, then step 5: the lock is released before any run is started. The write starts
     // from the read that decided, under the same hold (pins P31 and P38).
@@ -1354,8 +1388,11 @@ mod tests {
             );
         }
         // Only a run's lease counts: another driver's, none, a size outside SIZES, another
-        // project's and a `ready` one do not hold the place `pending`.
+        // project's and a `ready` one do not hold the place `pending`. From v1.05 a live `ready`
+        // lease of the project stands beside them, or row 3 would answer `pending` for want of one
+        // (D153 F1).
         let not_a_runs = [
+            holding("p"),
             lease("pending", "p", Some("x"), "l"),
             lease("pending", "p", None, "l"),
             lease("pending", "p", Some("ec2"), "xxl"),
@@ -1373,15 +1410,50 @@ mod tests {
         assert_eq!(decide("s", Some("M9G.large"), &leases), OnReady::Pending);
     }
 
+    /// Row 3, as v1.05 splits it (D153 F1, D156 T4): exactly the size is `ready` while another
+    /// live `ready` lease of the project on the platform holds the host, and `pending` while none
+    /// does. Until v1.05 this test was `row_3_exactly_is_ready_whatever_holds_the_host`, and its
+    /// first assertion, `ready` with no lease at all, is now `pending`. (plant P-a)
     #[test]
-    fn row_3_exactly_is_ready_whatever_holds_the_host() {
+    fn row_3_exactly_is_ready_only_while_another_live_ready_lease_holds_the_host() {
         for size in SIZES {
             let have = instance_type_for(size);
-            assert_eq!(decide(size, have, &[]), OnReady::Ready, "{size}");
+            assert_eq!(decide(size, have, &[]), OnReady::Pending, "{size}");
             assert_eq!(
                 decide(size, have, &[holding("p")]),
                 OnReady::Ready,
                 "{size}"
+            );
+        }
+    }
+
+    /// A live `ready` lease of the project on the platform holds the host whatever its driver:
+    /// another driver's, such as the lease-cli lane's `conformance-holder`, and one with no
+    /// driver, hold it as the EC2 driver's own does, for rows 3 to 5 (driver.md, "On a `ready`
+    /// host"; D56's live lease names no driver). The lane's holder lease relies on it. (plant P-h:
+    /// `holds_host` counting the driver `ec2` alone, which answers these `pending`)
+    #[test]
+    fn a_live_ready_lease_of_any_driver_holds_the_host() {
+        for driver in [Some("conformance-holder"), Some("x"), None] {
+            let leases = [lease("ready", "p", driver, "m")];
+            assert!(
+                holds_host(&leases, &HostKey::linux_arm64("p"), NOW),
+                "{driver:?}"
+            );
+            assert_eq!(
+                decide("m", Some("m9g.xlarge"), &leases),
+                OnReady::Ready,
+                "{driver:?}"
+            );
+            assert_eq!(
+                decide("s", Some("m9g.xlarge"), &leases),
+                OnReady::Ready,
+                "{driver:?}"
+            );
+            assert_eq!(
+                decide("l", Some("m9g.xlarge"), &leases),
+                OnReady::Refused,
+                "{driver:?}"
             );
         }
     }
@@ -1432,9 +1504,15 @@ mod tests {
     // ---- v1.0: xs, a resident lease's size (D131) --------------------------------------------
 
     #[test]
-    fn xs_on_a_c9g_large_host_is_ready_at_once() {
-        // Row 3: exactly, whatever holds the host.
-        assert_eq!(decide("xs", Some("c9g.large"), &[]), OnReady::Ready);
+    fn xs_on_a_held_c9g_large_host_is_ready_at_once_and_on_one_nothing_holds_is_pending() {
+        // Row 3: exactly. From v1.05 it is `ready` only while another live `ready` lease holds the
+        // host (D153 F1); until then this test was `xs_on_a_c9g_large_host_is_ready_at_once`, and
+        // asserted `ready` with no lease at all. (plant P-a)
+        assert_eq!(
+            decide("xs", Some("c9g.large"), &[holding("p")]),
+            OnReady::Ready
+        );
+        assert_eq!(decide("xs", Some("c9g.large"), &[]), OnReady::Pending);
     }
 
     #[test]
@@ -1811,6 +1889,9 @@ mod tests {
             &rec(AMD, "ready", r#","instance_type":"m8a.xlarge""#),
             &rec(WIN, "ready", r#","instance_type":"m8a.xlarge""#),
         ]);
+        // From v1.05 a lease exactly the size is placed at once only beside another live `ready`
+        // lease of the project on its platform (D153 F1), so each host is held by one.
+        f.leases(&[holder(ID6, "other", AMD), holder(ID7, "other", WIN)]);
         let before = f.registry();
         for (id, platform, user, name) in [
             (ID2, WIN, "agent", "agentspace-host.other.windows-amd64"),
@@ -1939,7 +2020,9 @@ mod tests {
             ARM_READY_XLARGE,
             &rec(AMD, "ready", r#","instance_type":"m8a.xlarge""#),
         ]);
-        f.leases(&[live(waiting("other", "l"))]);
+        // From v1.05 the linux/amd64 host is held by a lease of its own, or row 3 would answer
+        // `pending` for want of one (D153 F1).
+        f.leases(&[live(waiting("other", "l")), holder(ID6, "other", AMD)]);
         assert!(matches!(
             f.place_on(AMD, "m").unwrap(),
             Placed::Ready { .. }
@@ -2067,6 +2150,8 @@ mod tests {
         f.ctx.proxy_override = Some("proxy %h".to_string());
         f.seed_with(ARM_READY_XLARGE);
         f.write("projects.json", "{}");
+        // From v1.05 the linux/arm64 host is held, so its lease is `ready` at once (D153 F1).
+        f.leases(&[holder(ID6, "other", "linux/arm64")]);
         let before = f.registry();
         assert!(matches!(
             f.place_size("other", "m").unwrap(),
@@ -2117,8 +2202,10 @@ mod tests {
 
     #[test]
     fn a_resize_counts_the_projects_leases_on_its_platform_alone() {
-        // Row 1 for linux/amd64 sees only linux/amd64's pending leases, and row 4 to 6 only its
-        // `ready` ones.
+        // Row 1 for linux/amd64 sees only linux/amd64's pending leases, and rows 3 to 6 only its
+        // `ready` ones. From v1.05 row 3 needs a live `ready` lease of the platform's own to answer
+        // `ready` (D153 F1), so the linux/amd64 lease that holds the host stands beside the
+        // linux/arm64 pending one.
         let key = HostKey::new("p", AMD);
         let arm_pending = waiting("p", "l");
         let amd_holding = lease_on(AMD, holding("p"));
@@ -2126,7 +2213,7 @@ mod tests {
             on_ready(
                 "m",
                 Some("m8a.xlarge"),
-                std::slice::from_ref(&arm_pending),
+                &[arm_pending.clone(), amd_holding.clone()],
                 &key,
                 NOW
             ),
@@ -2150,5 +2237,298 @@ mod tests {
             on_ready("l", Some("m8a.xlarge"), &[amd_holding], &key, NOW),
             OnReady::Refused
         );
+    }
+
+    // ---- v1.05: a lease is `ready` only when its host takes SSH (D153 F1, D156 T4) -----------
+    //
+    // These place through `place_checked` with a CA check that passes, since the CA's access
+    // rules can be checked only on Windows: what place does after the check is then shown on every
+    // platform. A `ready` answer goes on to issue, which fails for want of a CA in the fixture's
+    // home, on Windows and elsewhere alike; that failure is how these tests see the `ready` path
+    // was taken, and nothing of it is started or written to the registry.
+
+    const ID6: &str = "6f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+    /// Used by m1 alone, a test that runs only on Windows.
+    #[cfg(windows)]
+    const ID7: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+
+    /// A live `ready` lease `id` of `project` on `platform`, by the real clock, which holds that
+    /// host.
+    fn holder(id: &str, project: &str, platform: &str) -> Lease {
+        let mut l = lease_on(platform, live(holding(project)));
+        l.id = id.to_string();
+        l.ssh = Some(agentspace_state::Ssh {
+            host_alias: format!("agentspace-{project}-{}", &id[..8]),
+            user: "ubuntu".to_string(),
+        });
+        l
+    }
+
+    /// The CA check, passing.
+    fn ca_passes(_: &Path) -> Result<(), agentspace_credential::CaFailure> {
+        Ok(())
+    }
+
+    impl Fx {
+        /// Place lease `id` of `other` on `platform` at `size`, its CA check passing.
+        fn place_past_ca(&self, id: &str, platform: &str, size: &str) -> Result<Placed, Failure> {
+            let mut r = request("other");
+            r.id = id;
+            r.platform = platform;
+            r.profile = the_profile(platform);
+            r.size = size;
+            place_checked(&self.ctx, &r, &self.detach, ca_passes)
+        }
+        fn nothing_issued(&self) {
+            assert!(!self.ctx.home.join(".agentspace").join("leases").exists());
+            assert!(!self.ctx.ssh_dir.join("agentspace.d").exists());
+            assert!(!self.ctx.ssh_dir.join("config").exists());
+        }
+    }
+
+    /// `other`'s `ready` host on `platform` at the `m` size's type, its last run having succeeded,
+    /// with an instance ID: a host that may be stopped.
+    fn ready_m_host(platform: &str) -> String {
+        let (ty, extra) = if platform == "linux/arm64" {
+            ("m9g.xlarge", String::new())
+        } else {
+            ("m8a.xlarge", format!(r#","platform":"{platform}""#))
+        };
+        let stack = if platform == "linux/arm64" {
+            "agentspace-host-other".to_string()
+        } else {
+            format!("agentspace-{}-host-other", platform.replace('/', "-"))
+        };
+        format!(
+            r#"{{"project":"other"{extra},"stack":"{stack}","state":"ready","instance_id":"i-1234567890abcdef0","instance_type":"{ty}","last_attempt_at":"{}","last_success_at":"{}"}}"#,
+            ago(3600),
+            ago(3500)
+        )
+    }
+
+    fn args_for(platform: &str) -> Vec<String> {
+        if platform == "linux/arm64" {
+            ["provision", "-Host", "other"].map(str::to_string).to_vec()
+        } else {
+            five(platform).to_vec()
+        }
+    }
+
+    /// (i) A project's first lease, exactly its `ready` host's size, with no other lease at all:
+    /// `pending`, one start of today's provisioning run, `provision -Host other` with
+    /// `-Platform` only off `linux/arm64`; `last_attempt_at` written and `last_success_at` removed
+    /// in the same write; the record still `ready` with its type and instance ID; no credential,
+    /// alias or lease record made. (plant P-a)
+    #[test]
+    fn f1_a_first_lease_exactly_the_size_on_a_ready_host_is_pending_and_starts_one_run() {
+        for platform in ["linux/arm64", AMD, WIN] {
+            let f = fx();
+            f.hosts_with(&[&ready_m_host(platform)]);
+            let t0 = now();
+            assert_eq!(
+                f.place_past_ca(ID2, platform, "m").unwrap(),
+                Placed::Pending,
+                "{platform}"
+            );
+            let t1 = now();
+            let starts = f.starts();
+            assert_eq!(starts.len(), 1, "{platform}");
+            assert_eq!(starts[0].args, args_for(platform), "{platform}");
+            assert_eq!(
+                starts[0].program,
+                f.ctx.operator_program.clone().unwrap(),
+                "{platform}"
+            );
+            let host = f.host_on(platform).unwrap();
+            assert_eq!(host.state, HostState::Ready, "{platform}");
+            let want_type = if platform == "linux/arm64" {
+                "m9g.xlarge"
+            } else {
+                "m8a.xlarge"
+            };
+            assert_eq!(host.instance_type.as_deref(), Some(want_type), "{platform}");
+            assert_eq!(
+                host.instance_id.as_deref(),
+                Some("i-1234567890abcdef0"),
+                "{platform}"
+            );
+            let at = parse_time(host.last_attempt_at.as_deref().unwrap()).unwrap();
+            assert!(t0 <= at && at <= t1, "{platform}");
+            assert_eq!(host.last_success_at, None, "{platform}");
+            f.nothing_issued();
+            assert!(!f.ctx.state_dir.join("leases.json").exists(), "{platform}");
+        }
+    }
+
+    /// (ii) With another live `ready` lease of the project on the platform, the same lease is
+    /// placed at once, as before v1.05: it goes on to issue (which fails here for want of a CA),
+    /// and starts nothing and writes nothing to the registry. No plant is named for it: P-b and P-c
+    /// count more leases as holding the host, and this case already has one that does.
+    #[test]
+    fn f1_beside_another_live_ready_lease_of_the_project_on_the_platform_it_is_ready_at_once() {
+        for platform in ["linux/arm64", AMD, WIN] {
+            let f = fx();
+            f.hosts_with(&[&ready_m_host(platform)]);
+            f.leases(&[holder(ID6, "other", platform)]);
+            let before = f.registry();
+            let leases_before = fs::read(f.ctx.state_dir.join("leases.json")).unwrap();
+            let e = f.place_past_ca(ID2, platform, "m").unwrap_err();
+            assert!(
+                e.message.starts_with("agentspace's certificate authority"),
+                "{platform}: the ready path issues"
+            );
+            assert!(f.starts().is_empty(), "{platform}");
+            assert_eq!(f.registry(), before, "{platform}");
+            assert_eq!(
+                fs::read(f.ctx.state_dir.join("leases.json")).unwrap(),
+                leases_before,
+                "{platform}"
+            );
+            // And the table's own answer.
+            let key = HostKey::new("other", platform);
+            let leases = [holder(ID6, "other", platform)];
+            let ty = if platform == "linux/arm64" {
+                "m9g.xlarge"
+            } else {
+                "m8a.xlarge"
+            };
+            assert_eq!(
+                on_ready("m", Some(ty), &leases, &key, now()),
+                OnReady::Ready,
+                "{platform}"
+            );
+        }
+    }
+
+    /// (iii) Only a live `ready` lease of the project on the platform holds the host: an expired,
+    /// `released`, `pending` or `unsatisfiable` lease of it, a live `ready` lease of it on another
+    /// platform, and one of another project each leave the first lease `pending`, with one run
+    /// started. (plants P-b for another platform, P-c for an expired lease)
+    #[test]
+    fn f1_only_a_live_ready_lease_of_the_project_on_the_platform_holds_the_host() {
+        let mut expired = holder(ID6, "other", "linux/arm64");
+        expired.expires_at = Some(ago(1));
+        let mut released = holder(ID6, "other", "linux/arm64");
+        released.state = "released".to_string();
+        released.released_at = Some(ago(60));
+        released.ssh = None;
+        let mut pending = live(lease("pending", "other", None, "m"));
+        pending.id = ID6.to_string();
+        let mut unsatisfiable = live(lease("unsatisfiable", "other", Some("ec2"), "m"));
+        unsatisfiable.id = ID6.to_string();
+        unsatisfiable.reasons = Some(vec![agentspace_state::Reason {
+            code: "no_capacity".to_string(),
+            message: no_capacity_at_size("other", "m"),
+        }]);
+        let on_amd = holder(ID6, "other", AMD);
+        let another_project = holder(ID6, "q", "linux/arm64");
+        for (what, other) in [
+            ("expired", expired),
+            ("released", released),
+            ("pending", pending),
+            ("unsatisfiable", unsatisfiable),
+            ("another platform", on_amd),
+            ("another project", another_project),
+        ] {
+            let f = fx();
+            f.hosts_with(&[&ready_m_host("linux/arm64")]);
+            f.leases(std::slice::from_ref(&other));
+            assert_eq!(
+                f.place_past_ca(ID2, "linux/arm64", "m").unwrap(),
+                Placed::Pending,
+                "{what}"
+            );
+            assert_eq!(f.starts().len(), 1, "{what}");
+            assert_eq!(f.starts()[0].args, args_for("linux/arm64"), "{what}");
+            f.nothing_issued();
+            assert_eq!(
+                on_ready(
+                    "m",
+                    Some("m9g.xlarge"),
+                    &[other],
+                    &HostKey::linux_arm64("other"),
+                    now()
+                ),
+                OnReady::Pending,
+                "{what}"
+            );
+        }
+    }
+
+    /// (iv) A start that fails leaves the lease `pending` and the record as step 4 wrote it, and a
+    /// second create within 5 minutes starts nothing and writes nothing: the failure is retried as
+    /// a provisioning run's is (D77). (plant P-a)
+    #[test]
+    fn f1_a_start_that_fails_leaves_the_lease_pending_and_is_retried_as_a_runs_failure() {
+        let f = fx_with(Fake {
+            refuse: true,
+            ..Fake::default()
+        });
+        f.hosts_with(&[&ready_m_host("linux/arm64")]);
+        assert_eq!(
+            f.place_past_ca(ID2, "linux/arm64", "m").unwrap(),
+            Placed::Pending
+        );
+        assert_eq!(f.starts().len(), 1, "The start was begun, and refused");
+        let host = f.host_on("linux/arm64").unwrap();
+        assert_eq!(host.state, HostState::Ready);
+        assert!(host.last_attempt_at.is_some());
+        assert_eq!(host.last_success_at, None);
+        let before = f.registry();
+        assert_eq!(
+            f.place_past_ca(ID6, "linux/arm64", "m").unwrap(),
+            Placed::Pending
+        );
+        assert_eq!(f.starts().len(), 1);
+        assert_eq!(f.registry(), before);
+        f.nothing_issued();
+    }
+
+    /// (v) A run that is not due starts nothing: the host's run lock held, or a failed attempt
+    /// under 5 minutes old. The first lease is still `pending`, and the registry is unchanged.
+    /// (plant P-a)
+    #[test]
+    fn f1_a_run_that_is_not_due_leaves_the_first_lease_pending_and_starts_nothing() {
+        let f = fx();
+        f.hosts_with(&[&ready_m_host("linux/arm64")]);
+        let held = hosts::try_run_lock(&f.ctx.home, "other").unwrap().unwrap();
+        let before = f.registry();
+        assert_eq!(
+            f.place_past_ca(ID2, "linux/arm64", "m").unwrap(),
+            Placed::Pending
+        );
+        assert!(f.starts().is_empty());
+        assert_eq!(f.registry(), before);
+        drop(held);
+
+        let f = fx();
+        f.hosts_with(&[&format!(
+            r#"{{"project":"other","stack":"agentspace-host-other","state":"ready","instance_type":"m9g.xlarge","last_attempt_at":"{}"}}"#,
+            ago(60)
+        )]);
+        let before = f.registry();
+        assert_eq!(
+            f.place_past_ca(ID2, "linux/arm64", "m").unwrap(),
+            Placed::Pending
+        );
+        assert!(f.starts().is_empty());
+        assert_eq!(f.registry(), before);
+        f.nothing_issued();
+    }
+
+    /// The other rows are unchanged by F1 (D156 T4): through place, row 4 still places a smaller
+    /// lease at once beside a holder, and row 5 still refuses a larger one. No plant is named.
+    #[test]
+    fn f1_changes_no_answer_but_row_3s() {
+        let f = fx();
+        f.hosts_with(&[ARM_READY_XLARGE]);
+        f.leases(&[holder(ID6, "other", "linux/arm64")]);
+        let e = f.place_past_ca(ID2, "linux/arm64", "s").unwrap_err();
+        assert!(e.message.starts_with("agentspace's certificate authority"));
+        assert_eq!(
+            no_capacity_message(f.place_past_ca(ID2, "linux/arm64", "l").unwrap()),
+            no_capacity_at_size("other", "l")
+        );
+        assert!(f.starts().is_empty());
     }
 }

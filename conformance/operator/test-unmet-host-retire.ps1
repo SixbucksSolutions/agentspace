@@ -37,7 +37,14 @@
 #   X7  What it never touches.
 #   X8  A lease made while the delete is held open answers pending, never ready, and starts no run. Its `aws`
 #       stand-in is this file's own, which holds describe-stacks at DELETE_IN_PROGRESS until the case releases
-#       it, so the case runs the real lease CLI's create while retire waits.
+#       it, so the case runs the real lease CLI's create while retire waits. From v1.05 the case seeds the lease-cli
+#       harness's holder lease (Add-ConformanceHolderLease) once retire waits, after its step 4, which is its only
+#       read of the lease state file: a record that kept its instance_type would then answer row 3a, `ready`, and
+#       not row 3b's `pending` with no run, which a record whose type is removed answers too (D153 F1, D156 T4).
+#
+# Each case that a plant fails carries its tag in the form scripts\plant-verdict.ps1 reads; the plant is made by
+# conformance\lease-cli\plants\make-ready-plants.ps1 (its README, "The v1.05 ready plants"):
+#   rr14-retire-keeps-type    retire's step 5 leaves the record's instance_type in place.
 #
 # NOT SHOWN HERE (docs/conformance.md): the wait's 30-minute deadline and its message, a lock file left
 # because a new run took the lock (pin P17), and a real stack's delete. The operator crate's tests and
@@ -789,7 +796,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
         'exits 0 with the progress lines in order and the closing Retired line on stderr, and nothing on stdout' = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
         'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, and makes no ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
-        'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call (pin P16)' = { param($c)
+        'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call (pin P16) (plant rr14-retire-keeps-type)' = { param($c)
           $t = Get-RtHostsAtCall @(Get-AwsCalls) 0
           if ($null -eq $t) { 'No call was made, so there is no registry to read' } elseif ($t -cne $c.W.HostsFirst) { 'At its first call, hosts.json is not the registry with the record''s instance_type removed and nothing else changed' } }
         'holds the host''s provision.lock at each of its calls' = { param($c)
@@ -1080,13 +1087,18 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       Start-Sleep -Milliseconds 100
     }
     $create = $null
+    # From v1.05, a live ready lease of the project holds the host (driver.md, On a ready host, row 3; D153 F1): the
+    # holder, seeded in the state folder the create uses once retire is past its step 4, its only read of the lease
+    # state file, makes a record that kept its instance_type answer `ready`, so only step 5's removal (row 2) answers
+    # `pending` here.
+    if ($held) { [void](Add-ConformanceHolderLease -ConformanceHome $fx.H -Project 'agentspace') }
     if ($held) { $create = Invoke-AgentspaceCli -ConformanceHome $fx.H -Arguments @('lease', 'create', '--project', 'agentspace', '--size', 'm') -Environment @{ AGENTSPACE_PROVISION_CMD = $recorder } }
     Write-RtText (Join-Path $fx.Standins 'hold-release.flag') 'release'
     $done = Wait-RtOperator $op
     $res = [pscustomobject]@{ Held = $held; Create = $create; Done = $done; Starts = (Get-StandInCallCount (Join-Path $fx.Standins 'provision-recorder-calls.log')); W = $w }
   } catch { $why = $_.Exception.Message }
   $stackA = 'agentspace-host-agentspace'
-  Invoke-PfCase "${x}: a create of the project, made while retire waits for the delete, answers pending and never ready (pin P16)" {
+  Invoke-PfCase "${x}: a create of the project, made while retire waits for the delete, answers pending and never ready (pin P16) (plant rr14-retire-keeps-type)" {
     param($p)
     if ($null -eq $res) { throw "The run could not be made: $why" }
     if (-not $res.Held) { $p.Add('retire did not come to its wait for the delete, so no create was made'); return }

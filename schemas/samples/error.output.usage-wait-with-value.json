@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --wait takes no value. Run 'agentspace lease get --help'.",
+  "field": "wait"
+}

@@ -429,6 +429,9 @@ try {
     } else {
       $S2 = New-HpStandIns $h2
       Set-HpRegistry $h2 @((New-HpHostRecord 'swimcoach' 'ready' $HpIdBox), (New-HpHostRecord 'conf' 'ready' $HpIdOther))
+      # From v1.05 a ready record answers a first lease pending unless another live ready lease of the project holds the
+      # host (D153 F1, D156 T4): the lease-cli harness's holder lease does, and has no alias file for the proxy to find.
+      [void](Add-ConformanceHolderLease -ConformanceHome $h2 -Project 'conf')
       $cliEnv = @{ AGENTSPACE_AWS_CMD = $S2.Aws }
       $c = Invoke-AgentspaceCli -ConformanceHome $h2 -Arguments @('lease', 'create', '--project', 'conf') -Environment $cliEnv
       $doc = ConvertFrom-ConformanceJson $c.Stdout

@@ -31,6 +31,10 @@ struct Fake {
     leftovers: Vec<String>,
     /// Runs inside `renew`, after the renewal is made.
     on_renew: Box<dyn Fn()>,
+    /// Runs inside `check_pending`, after the call is logged (the `--wait` tests, D153 F2).
+    on_check: Box<dyn Fn()>,
+    /// Runs inside `place`, after the call is logged (the `--wait` tests: a place that takes time).
+    on_place: Box<dyn Fn()>,
     rollback_fails: bool,
     check_fails: bool,
     check_panics: bool,
@@ -50,6 +54,8 @@ impl Fake {
             release_failures: Cell::new(0),
             leftovers: Vec::new(),
             on_renew: Box::new(|| {}),
+            on_check: Box::new(|| {}),
+            on_place: Box::new(|| {}),
             rollback_fails: false,
             check_fails: false,
             check_panics: false,
@@ -104,6 +110,7 @@ impl Driver for Fake {
             req.ttl_seconds,
             ctx.proxy_override
         ));
+        (self.on_place)();
         Ok(match self.placed.clone() {
             Placed::Ready {
                 host_alias,
@@ -149,6 +156,7 @@ impl Driver for Fake {
             ctx.proxy_override,
             ctx.ssh_dir.file_name()
         ));
+        (self.on_check)();
         if self.check_fails {
             return Err(Failure {
                 message: "The lease's host cannot be made.".to_owned(),
@@ -235,6 +243,7 @@ impl Env {
             cwd: Some(self.dir.path()),
             own_exe: &self.own_exe,
             now: &now,
+            sleep: &|_: std::time::Duration| {},
             new_id: &new_id,
             drivers,
         };
@@ -732,6 +741,7 @@ fn list_decides_every_state_at_one_instant() {
         cwd: Some(env.dir.path()),
         own_exe: Path::new("agentspace"),
         now: &now,
+        sleep: &|_: std::time::Duration| {},
         new_id: &new_id,
         drivers: &[],
     };
@@ -1106,6 +1116,7 @@ fn operator_program_of(
         cwd,
         own_exe,
         now: &now,
+        sleep: &|_: std::time::Duration| {},
         new_id: &new_id,
         drivers: &[],
     };
@@ -1167,3 +1178,5 @@ mod board;
 mod plan;
 /// The lease CLI's `--resident` (E1.2-T03-S03, #0352).
 mod resident;
+/// The lease CLI's `--wait` (E1.05-T01-S01, #0429).
+mod wait;

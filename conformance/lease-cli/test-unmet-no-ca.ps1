@@ -78,7 +78,9 @@ function Get-UnmetRecordCount {
   param([Parameter(Mandatory)]$Lab)
   $path = Join-Path $Lab.StateDir 'leases.json'
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0 }
-  try { return @(([IO.File]::ReadAllText($path) | ConvertFrom-Json -Depth 50 -ErrorAction Stop).leases).Count } catch { return -1 }
+  # The holder leases the seeds added (Add-ConformanceHolderLease; D153 F1) are not counted, and nothing else is left out.
+  $holders = Get-ConformanceHolderIds -ConformanceHome $Lab
+  try { return @(([IO.File]::ReadAllText($path) | ConvertFrom-Json -Depth 50 -ErrorAction Stop).leases | Where-Object { $holders -cnotcontains [string]$_.id }).Count } catch { return -1 }
 }
 
 function Get-UnmetFileNames {

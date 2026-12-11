@@ -90,12 +90,16 @@ function Use-PlLab {
 # --- What the cases write ------------------------------------------------------------------------------------
 
 # The host registry's text: swimcoach's record, then the project's, ready at the type given.
+# -Holder also seeds the harness's holder lease of the project (Add-ConformanceHolderLease): from v1.05 a ready record with
+# no other live ready lease of the project answers a first lease pending (D153 F1, D156 T4), so a case whose first lease is
+# placed ready at the record's type needs it; a case about a host that no live lease holds (row 6) passes no -Holder.
 function Set-PlHost {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$InstanceType)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$InstanceType, [switch]$Holder)
   $record = '{"project":"' + $script:PlProject + '","stack":"agentspace-host-' + $script:PlProject + '","state":"ready","instance_type":"' + $InstanceType + '"}'
   $text = '{"version":0,"hosts":[' + $script:PlSwimcoach + ',' + $record + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
+  if ($Holder) { [void](Add-ConformanceHolderLease -ConformanceHome $Lab -Project $script:PlProject) }
 }
 
 # A JSON string for a name: the two characters that need an escape, as printable ASCII names can hold them.
@@ -323,7 +327,7 @@ $script:PlE4 = @{ Plan = 'Epic platform'; Turn = 'Platform turn'; Agents = 4 }
 # ---- Ready, expired and released ----------------------------------------------------------------------------
 Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for as ready, expired and released' -Body {
   param($lab)
-  Set-PlHost -Lab $lab -InstanceType $script:PlType['m']
+  Set-PlHost -Lab $lab -InstanceType $script:PlType['m'] -Holder
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $outputs = [System.Collections.Generic.List[string]]::new()
@@ -408,7 +412,7 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 # unsatisfiable lease prints it unchanged.
 Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for as unsatisfiable' -Body {
   param($lab)
-  Set-PlHost -Lab $lab -InstanceType $script:PlType['m']
+  Set-PlHost -Lab $lab -InstanceType $script:PlType['m'] -Holder
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $outputs = [System.Collections.Generic.List[string]]::new()

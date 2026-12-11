@@ -48,12 +48,12 @@ Exit codes:
 
 pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                               [--turn <name>] [--ttl <duration>] [--resident]
+                               [--turn <name>] [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
 A ready lease's host alias is in your OpenSSH configuration: ssh <host alias>.
-A pending lease becomes ready or unsatisfiable; poll it with get.
+A pending lease becomes ready or unsatisfiable; poll it with get, or give --wait.
 An unsatisfiable lease lists its reasons. Nothing was issued, and the exit code is still 0.
 
 Options:
@@ -80,6 +80,8 @@ Options:
   --resident            A long-lived lease, such as an architect's between turns.
                         Size xs by default, or m. TTL 24h by default.
                         Not with --plan, --board or --epic.
+  --wait                While the lease is pending, poll as get does, up to 30 minutes,
+                        then print it as it stands. Still pending then is not an error.
   -h, --help            Print this help and exit
 
 In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
@@ -89,7 +91,7 @@ Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;
 
-pub const GET: &str = r##"Usage: agentspace lease get <id>
+pub const GET: &str = r##"Usage: agentspace lease get <id> [--wait]
 
 Prints one lease as JSON, as it stands now. Changes nothing.
 A ready lease whose expiry has passed is shown as expired.
@@ -98,6 +100,8 @@ Arguments:
   <id>        The lease ID, a UUIDv4 in any case
 
 Options:
+  --wait      While the lease is pending, poll until it is not, up to 30 minutes,
+              then print it as it stands. Still pending then is not an error.
   -h, --help  Print this help and exit
 
 Exit 3 means no lease has that ID.

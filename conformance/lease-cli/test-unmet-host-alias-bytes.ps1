@@ -32,7 +32,9 @@
 #
 # - Each case writes its own hosts.json and, where it needs one, its own pending record in the lease
 #   state file, in the throwaway home, in the forms of docs/state.md, and each of those writes calls
-#   Assert-ConformancePath at the call. It depends on no new harness helper.
+#   Assert-ConformancePath at the call. From v1.05 each case that expects a first `ready` also seeds the
+#   harness's holder lease for its project (Add-ConformanceHolderLease; D153 F1, D156 T4), since a `ready`
+#   record with no other live `ready` lease of the project now answers `pending`.
 # - Every `create` is given AGENTSPACE_PROVISION_CMD, a .cmd stand-in under the home that records,
 #   beside itself, its arguments and its start time, and nothing of its environment. It makes no host.
 #   "Started nothing" is shown by no record after a wait of 4 seconds. A detached start (WMI's
@@ -254,6 +256,7 @@ try {
     # ---- C3, second case: swimcoach's record gives the alias of a host, beside another host -----------------
     Reset-PgCase $lab
     Write-PgHosts $lab @((New-PgHostRecord 'swimcoach' 'ready'), (New-PgHostRecord 'agentspace' 'ready'))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'swimcoach')
     $hostsBefore = Get-PgHostsHash $lab
     $si = New-PgStandIn $lab
     $r = New-CcReadyLease -Lab $lab -Project 'swimcoach' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
@@ -277,6 +280,7 @@ try {
     # ---- C4: another project's ready host -----------------------------------------------------------------
     Reset-PgCase $lab
     Write-PgHosts $lab @((New-PgHostRecord 'swimcoach' 'ready'), (New-PgHostRecord 'agentspace' 'ready'))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'agentspace')
     $hostsBefore = Get-PgHostsHash $lab
     $si = New-PgStandIn $lab
     $r = New-CcReadyLease -Lab $lab -Project 'agentspace' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
@@ -318,6 +322,7 @@ try {
     # ---- C4, second case: the project is normalized before the lookup, and a hyphen is kept ---------------
     Reset-PgCase $lab
     Write-PgHosts $lab @((New-PgHostRecord 'swimcoach' 'ready'), (New-PgHostRecord 'lab-host' 'ready'))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'lab-host')
     $si = New-PgStandIn $lab
     $r = New-CcReadyLease -Lab $lab -Project 'Lab-Host' -NoHost -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
     $starts = Wait-PgNoStart $si

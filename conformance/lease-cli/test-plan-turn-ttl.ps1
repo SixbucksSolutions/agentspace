@@ -535,6 +535,9 @@ function Set-TtHosts {
   $text = '{"version":0,"hosts":[' + ($recs -join ',') + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
+  # From v1.05 a ready record answers a first lease pending (D153 F1, D156 T4): the harness's holder lease holds each host,
+  # so a lease at the record's type is still placed ready at once. A second call adds none, since each host is held.
+  foreach ($s in 's', 'm', 'l', 'xl') { [void](Add-ConformanceHolderLease -ConformanceHome $Lab -Project "tt-$s") }
 }
 
 # Makes a throwaway home for a group of cases, with no CA unless -KeepCa, a plans folder that is the program's working folder

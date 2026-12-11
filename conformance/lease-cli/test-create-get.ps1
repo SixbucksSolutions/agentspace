@@ -367,7 +367,10 @@ try {
     if (Get-ConformanceHasBom $bytes) { $p.Add('The file starts with a byte order mark') }
     if (-not (Test-ConformanceOneLine $text) -or -not (Test-ConformanceJsonCompact $text.TrimEnd("`n"))) { $p.Add('The file is not compact JSON followed by one line feed') }
     $doc = Read-ConformanceStateFile -ConformanceHome $h
-    if (@($doc.leases).Count -ne $made) { $p.Add("The file holds $(@($doc.leases).Count) records, not the $made that create recorded") }
+    # The holder lease the seed added (Add-ConformanceHolderLease; D153 F1) is not one of create's, and is the only record left out.
+    $holders = Get-ConformanceHolderIds -ConformanceHome $h
+    $made2 = @($doc.leases | Where-Object { $holders -cnotcontains [string]$_.id }).Count
+    if ($made2 -ne $made) { $p.Add("The file holds $made2 records besides the holder lease, not the $made that create recorded") }
     $noDriver = @($doc.leases | Where-Object { -not $_.driver })
     if ($noDriver.Count -gt 0) { $p.Add('A record has no driver') }
   }

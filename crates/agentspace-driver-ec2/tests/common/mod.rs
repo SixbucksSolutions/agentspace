@@ -21,6 +21,8 @@ pub const OTHER_ID: &str = "99999999-5b7d-4a60-8c11-0d2e4f6a8b90";
 pub const PROJECT: &str = "swimcoach";
 pub const ALIAS: &str = "agentspace-swimcoach-3f2a9c1e";
 pub const OTHER_ALIAS: &str = "agentspace-swimcoach-99999999";
+/// The live `ready` lease that holds swimcoach's host in [`Fx::ensure_a_host`]'s lease state file.
+pub const HOLDER_ID: &str = "8f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
 
 pub const NO_CA: &str = "agentspace's certificate authority has not been set up, so no certificate can be issued. Nothing was changed; the operator sets it up.";
 pub const CA_UNUSABLE: &str = "agentspace's certificate authority is not usable. Nothing was changed; the operator's ca command says why.";
@@ -279,7 +281,11 @@ impl Fx {
 
     /// Writes the registry of swimcoach's one ordinary host, ready at the default size's type, when
     /// the home has none: a missing `hosts.json` reads as no records (D128), so a lease of
-    /// `PROJECT` is placed only on a host the registry holds.
+    /// `PROJECT` is placed only on a host the registry holds. From v1.05 it also writes a lease
+    /// state file holding one live `ready` lease of swimcoach on `linux/arm64`, `HOLDER_ID`, when
+    /// the home has none: a lease exactly the host's size is placed at once only beside another
+    /// live `ready` lease of the project on the platform, and is otherwise `pending` (D153 F1,
+    /// D156 T4). The driver's release and renew never read that file.
     /// The same `Fx` with swimcoach's one ordinary host in its registry.
     pub fn with_host(self) -> Fx {
         self.ensure_a_host();
@@ -296,6 +302,29 @@ impl Fx {
             path,
             format!(
                 "{{\"version\":0,\"hosts\":[{{\"project\":\"{PROJECT}\",\"stack\":\"agentspace-host-{PROJECT}\",\"state\":\"ready\",\"instance_type\":\"m9g.xlarge\"}}]}}\n"
+            ),
+        )
+        .unwrap();
+        self.ensure_a_holder();
+    }
+
+    /// Writes a lease state file holding `HOLDER_ID`, a live `ready` lease of swimcoach on
+    /// `linux/arm64`, when `ctx.state_dir` has none (D153 F1).
+    pub fn ensure_a_holder(&self) {
+        let path = self.ctx.state_dir.join("leases.json");
+        if path.exists() {
+            return;
+        }
+        fs::create_dir_all(&self.ctx.state_dir).unwrap();
+        let created = now() - 60;
+        let ttl = 86_400;
+        fs::write(
+            path,
+            format!(
+                "{{\"version\":0,\"leases\":[{{\"id\":\"{HOLDER_ID}\",\"project\":\"{PROJECT}\",\"state\":\"ready\",\"platform\":\"linux/arm64\",\"profile\":\"agent-linux\",\"size\":\"m\",\"ttl_seconds\":{ttl},\"created_at\":\"{}\",\"expires_at\":\"{}\",\"ssh\":{{\"host_alias\":\"agentspace-{PROJECT}-{}\",\"user\":\"ubuntu\"}},\"driver\":\"ec2\"}}]}}\n",
+                agentspace_state::format_time(created),
+                agentspace_state::format_time(created + ttl),
+                &HOLDER_ID[..8]
             ),
         )
         .unwrap();

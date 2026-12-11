@@ -10,7 +10,8 @@
 # outside agentspace). See docs/conformance.md. Cases of E0.12-T04-S01 (card #0261), the creates that v0.12 meets,
 # each named by its row in docs/driver.md, "Conformance cases for v0.12" (D91, D93, D94, D95):
 #   M1   For each of linux/amd64 and windows/amd64, with no --profile, a create for a project whose record on that
-#        platform is ready at the platform's m type, with no other lease, answers ready, exit 0, a document that
+#        platform is ready at the platform's m type, with no other lease (from v1.05, the harness's holder lease
+#        alone; D153 F1), answers ready, exit 0, a document that
 #        validates, with the platform asked for, the platform's default profile and its user, an alias file that logs
 #        in as the user and names the host's own host-key name; it starts nothing and leaves the registry as it was.
 #   M15  A windows/amd64 lease made ready as M1 does: renew answers a new expires_at with ssh.user still agent, and
@@ -53,9 +54,12 @@ $where = 'driver.md#where-it-places-a-lease'
 # ---- M1 -----------------------------------------------------------------------------------------------------
 foreach ($plat in 'linux/amd64', 'windows/amd64') {
   $sub = @{ Platform = $plat }
-  Use-PvLab -Name "M1 ($where): For $plat, with no --profile, a create for a project whose record there is ready at the m type answers ready with the platform's default profile and user, an alias file naming the host's own host-key name, starts nothing and leaves the registry as it was" -Body {
+  Use-PvLab -Name "M1 ($where): For $plat, with no --profile, a create for a project whose record there is ready at the m type, beside the harness's holder lease alone, answers ready with the platform's default profile and user, an alias file naming the host's own host-key name, starts nothing and leaves the registry as it was" -Body {
     param($lab)
     [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform $sub.Platform -InstanceType $script:LpPlatform[$sub.Platform].Type['m'])))
+    # From v1.05 a ready record with no live ready lease of the project there answers pending (D153 F1, D156 T4): the
+    # harness's holder lease, on the platform, holds the host, and is in the snapshot before the create.
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', $sub.Platform) -StandIn $standIn
@@ -70,6 +74,8 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
 Use-PvLab -Name "M15 (driver.md#renew-and-release, D95): A windows/amd64 lease made ready as M1 does is renewed with ssh.user still agent, and released, which removes its alias file and folder and appends one release.log line, with a hosts.json that is not valid, since neither reads it" -Body {
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type['m'])))
+  # The harness's holder lease holds the host, as in M1 (D153 F1).
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform 'windows/amd64')
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $made = Invoke-LpCreate -Lab $lab -Project $script:CpProject -Extra @('--platform', 'windows/amd64') -StandIn $standIn
   $p = Get-LpReadyProblems -Lab $lab -Run $made -Project $script:CpProject -Platform 'windows/amd64'
@@ -113,12 +119,14 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95): A windows/amd64 lease m
 }
 
 # ---- LP1 -----------------------------------------------------------------------------------------------------
-# A record ready at exactly the size's type places the lease ready whatever other leases hold the host (row 3), so one
-# home serves the four sizes of a platform, the record being rewritten to each size's type before its create.
+# A record ready at exactly the size's type places the lease ready while another live ready lease holds the host (row 3;
+# from v1.05 the harness's holder lease, D153 F1), so one home serves the four sizes of a platform, the record being
+# rewritten to each size's type before its create.
 foreach ($plat in 'linux/amd64', 'windows/amd64') {
   $sub = @{ Platform = $plat }
   Use-PvLab -Name "LP1 (lease-api.md#size, D93, D94): For $($sub.Platform)," -Body {
     param($lab)
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform $sub.Platform)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
     $sizes = @(if ($sub.Platform -ceq 'linux/amd64') { 'xs' }) + @('s', 'm', 'l', 'xl')
