@@ -574,6 +574,10 @@ P4). These are the order that steps 3 and 4 give them:
   half changed.
 - **`get` and `list` MUST NOT wait for a command that changes leases.** They see the leases as they
   were before that command or as they are after it.
+- **From v1.05, `create --wait` and `get --wait` MUST NOT take the lease state lock while they
+  poll** (D153 F2), and so never hold another command back while they wait. `create --wait` lets
+  the lock go once its lease is recorded and placed, before its first poll; each poll then reads
+  the leases as `get` does.
 - **`create`, `renew` and `release` MUST wait for one another for up to 30 seconds, and MUST NOT
   wait longer. One that cannot start within 30 seconds MUST fail with `internal`, change nothing,
   and say to try again** (architect ruling, 2026-11-18). `release` of a lease that needs no change
@@ -2523,8 +2527,8 @@ passed is printed as `expired`.
   v0.07 release, #0047; D48): it asks the lease's driver to check it
   ([docs/driver.md](driver.md#check_pending)), which can start the work that makes its compute,
   or from v0.09 (#0049) changes its compute's size, and places it. That changes no lease and
-  nothing `get` prints: the lease is printed as stored, `get` never waits for the work, and a
-  check that fails changes neither the output nor the exit code. The
+  nothing `get` prints: the lease is printed as stored, `get` without `--wait` never waits for
+  the work, and a check that fails changes neither the output nor the exit code. The
   lease becomes `ready` later, by agentspace, as [States](#states) says.
 - **With `--wait`, `get` polls a `pending` lease until it is not, from v1.05 (#0434; D153 F2).**
   Each poll is one read of the lease, and its check when it is still `pending`, exactly as one
