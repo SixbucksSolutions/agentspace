@@ -1,17 +1,36 @@
-# agentspace-idle-check.ps1: the idle check of a Windows host (D11, D57, D78, D96), run as SYSTEM
-# every 5 minutes by the scheduled task \agentspace\agentspace-idle, under PowerShell 7.
+# agentspace-idle-check.ps1: the idle check of a Windows host (D11, D57, D78, D96; D153 F14, D156 T8),
+# run as SYSTEM every 5 minutes by the scheduled task \agentspace\agentspace-idle, under PowerShell 7.
+# RFC 2119 keywords; the capitals are load-bearing.
 #
-# Its rules, its lines, its settings and the order of its rules are the Linux check's
-# (docs/operator.md, The idle check and the lease horizon); only what it measures differs
-# (docs/operator.md, Windows hosts, The idle check on a Windows host). Each run decides once,
-# writes one line to its stdout and to C:\ProgramData\agentspace\idle.log with the time in UTC,
-# and either does nothing more or powers the host off with shutdown.exe /s /t 0, which stops the
-# instance.
+# Its rules, its lines and the order of its rules are the Linux check's (docs/operator.md, The idle
+# check and the lease horizon); only what it measures differs (docs/operator.md, Windows hosts, The
+# idle check on a Windows host). Each run decides once, writes one line to its stdout and to
+# C:\ProgramData\agentspace\idle.log with the time in UTC, and either does nothing more or powers
+# the host off with shutdown.exe /s /t 0, which stops the instance.
+#
+# The proof stop (F14, replacing D11's IDLE_MINUTES rule, which an SSH session or CPU work held off):
+# the host powers off when its newest proof of life (F11) is 60 minutes old. The window is a fixed 60
+# minutes, with no setting (T8). The proof is the newest of:
+#   1. The last write time of the proof file, C:\ProgramData\agentspace\alive (F12), when it is a
+#      file: the boot task's stamp and every agentspace-touch.
+#   2. The newest transcript line of any Claude Code session of the login user agent: the latest
+#      "timestamp":"<t>" in any *.jsonl under <agent's profile>\.claude\projects, subagents'
+#      included, of any origin, in a file written in the last 65 minutes. A time more than 5 minutes
+#      after now is not proof, and one up to 5 minutes after now counts as now. A user or a folder
+#      that is not there is no transcript proof. A folder that exists but cannot be read, or a file
+#      that cannot be, counts as proof now and writes "Proof unreadable: <what>" to stderr: the host
+#      MUST NOT stop on a guess (D122).
+#   3. This boot's start: the time of this boot's first check, kept in last-active in the state
+#      folder, which counts only when written this boot, so a host just started is never stopped for
+#      want of proof (F11), even where the boot task's stamp failed.
+# An SSH or Session Manager session and CPU work no longer hold the proof stop off (T8); a patch run
+# under way does. The horizon stop is as it was (D57): a session or a patch run holds it off.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams): AGENTSPACE_IDLE_STATE,
 # AGENTSPACE_IDLE_CONF and AGENTSPACE_IDLE_FACTS, set together or not at all. Set, they name the
-# state folder, the settings file and a JSON file holding every probe; the check then starts no
-# program, writes no log, and in place of shutdown.exe writes poweroff in the state folder. No
+# state folder, the settings file and a JSON file holding every probe, among them the paths of the
+# proof file (alive_file) and of the projects folder (projects); the check then starts no program,
+# writes no log, and in place of shutdown.exe writes poweroff in the state folder. No
 # task, script or file the install puts on a host sets any of them.
 
 $ErrorActionPreference = 'Stop'
@@ -138,16 +157,19 @@ if ($underSeam) {
     }
     if (-not $factsBad) {
         $members = @($facts.PSObject.Properties.Name)
-        foreach ($need in @('boot', 'cpu_busy_ticks', 'ssh_connections', 'workers', 'patch_running')) {
+        foreach ($need in @('boot', 'ssh_connections', 'workers', 'patch_running', 'alive_file', 'projects')) {
             if ($members -notcontains $need) { $factsBad = $true }
         }
     }
     if (-not $factsBad) {
         $factBoot = ConvertTo-AgentspaceLong $facts.boot
-        $factBusy = ConvertTo-AgentspaceLong $facts.cpu_busy_ticks
         $factSsh = ConvertTo-AgentspaceLong $facts.ssh_connections
-        if ($null -eq $factBoot -or $null -eq $factBusy -or $null -eq $factSsh) { $factsBad = $true }
+        if ($null -eq $factBoot -or $null -eq $factSsh) { $factsBad = $true }
         if (-not ($facts.patch_running -is [bool])) { $factsBad = $true }
+        # The two paths: a non-empty string each. A file or folder that is not there is a fact the
+        # test makes by naming a path with nothing at it.
+        if (-not ($facts.alive_file -is [string]) -or [string]::IsNullOrEmpty($facts.alive_file)) { $factsBad = $true }
+        if (-not ($facts.projects -is [string]) -or [string]::IsNullOrEmpty($facts.projects)) { $factsBad = $true }
         $factWorkers = @()
         if ($null -ne $facts.workers) {
             foreach ($w in @($facts.workers)) {
@@ -165,7 +187,8 @@ if ($underSeam) {
         exit 1
     }
     $bootSeconds = $factBoot
-    $busyNow = $factBusy
+    $aliveFile = [string]$facts.alive_file
+    $projectsPath = [string]$facts.projects
     $sshCount = $factSsh
     $workers = $factWorkers
     $patchRunning = [bool]$facts.patch_running
@@ -175,22 +198,6 @@ if ($underSeam) {
 if (-not $underSeam) {
     $bootTime = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
     $bootSeconds = [DateTimeOffset]::new($bootTime.ToUniversalTime()).ToUnixTimeSeconds()
-
-    # Busy time over every processor: kernel plus user less idle, in 100-nanosecond units. The
-    # kernel time GetSystemTimes gives includes the idle time.
-    if (-not ('Agentspace.SystemTimes' -as [type])) {
-        Add-Type -Namespace Agentspace -Name SystemTimes -MemberDefinition @'
-[DllImport("kernel32.dll", SetLastError = true)]
-public static extern bool GetSystemTimes(out long idleTime, out long kernelTime, out long userTime);
-'@
-    }
-    $idleTicks = [long]0
-    $kernelTicks = [long]0
-    $userTicks = [long]0
-    if (-not [Agentspace.SystemTimes]::GetSystemTimes([ref]$idleTicks, [ref]$kernelTicks, [ref]$userTicks)) {
-        throw 'GetSystemTimes failed'
-    }
-    $busyNow = $kernelTicks + $userTicks - $idleTicks
 
     # An SSH session: an established TCP connection whose local port is 22, in either family.
     $sshCount = @(Get-NetTCPConnection -State Established -LocalPort 22 -ErrorAction SilentlyContinue).Count
@@ -208,6 +215,20 @@ public static extern bool GetSystemTimes(out long idleTime, out long kernelTime,
         $workers += , @{ ToSshd = $toSshd; Children = $childNames }
     }
 
+    # The proof file, and the projects folder of the login user agent: its profile folder is read from
+    # the profile list, as install.ps1 does, and never assumed to be C:\Users\agent. No such user, or no
+    # profile, is no transcript proof.
+    $aliveFile = 'C:\ProgramData\agentspace\alive'
+    $projectsPath = $null
+    try {
+        $agentSid = (New-Object System.Security.Principal.NTAccount('agent')).Translate([System.Security.Principal.SecurityIdentifier]).Value
+        $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $agentSid
+        $agentProfile = (Get-ItemProperty -LiteralPath $profileKey -Name 'ProfileImagePath' -ErrorAction Stop).ProfileImagePath
+        if (-not [string]::IsNullOrEmpty($agentProfile)) { $projectsPath = Join-Path $agentProfile '.claude\projects' }
+    } catch {
+        $projectsPath = $null
+    }
+
     $patchRunning = $false
     try {
         $patchTask = Get-ScheduledTask -TaskPath '\agentspace\' -TaskName 'agentspace-patch' -ErrorAction Stop
@@ -217,9 +238,9 @@ public static extern bool GetSystemTimes(out long idleTime, out long kernelTime,
     }
 }
 
-# The settings: read as text, never run. A missing file or setting takes the default (IDLE_MINUTES 480 since D137, 60 before).
-$idleMinutes = '480'
-$busyCpuSeconds = '6'
+# The settings: read as text, never run. Only HORIZON_GRACE_MINUTES is read (D156 T8); a missing file or
+# setting takes the default, 15. IDLE_MINUTES and BUSY_CPU_SECONDS, which a host synced before T8 may
+# still hold, are not read.
 $graceText = '15'
 $confLines = $null
 try {
@@ -238,44 +259,30 @@ if ($null -ne $confLines) {
         if ($eq -lt 1) { continue }
         $name = $line.Substring(0, $eq)
         $value = $line.Substring($eq + 1)
-        if ($name -ceq 'IDLE_MINUTES') { $idleMinutes = $value }
-        elseif ($name -ceq 'BUSY_CPU_SECONDS') { $busyCpuSeconds = $value }
-        elseif ($name -ceq 'HORIZON_GRACE_MINUTES') { $graceText = $value }
+        if ($name -ceq 'HORIZON_GRACE_MINUTES') { $graceText = $value }
     }
 }
-if (-not (Test-AgentspaceDigits $idleMinutes 9)) { $idleMinutes = '480' }
-if (-not (Test-AgentspaceDigits $busyCpuSeconds 9)) { $busyCpuSeconds = '6' }
-$idleLimit = [long]::Parse($idleMinutes, [Globalization.CultureInfo]::InvariantCulture)
-$busyLimit = [long]::Parse($busyCpuSeconds, [Globalization.CultureInfo]::InvariantCulture)
 
 if (-not (Test-Path -LiteralPath $stateDir -PathType Container)) {
     New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
 }
 $lastActivePath = Join-Path $stateDir 'last-active'
-$busyPath = Join-Path $stateDir 'busy'
 $horizonPath = Join-Path $stateDir 'lease-horizon'
 $now = Get-AgentspaceUnixNow
 
-# The last activity starts as the first run's time each boot.
+# This boot's start: the first run's time each boot, recorded once. A record that is not 1 to 15 digits,
+# or was not written this boot, is made again.
 $lastActiveText = Read-AgentspaceStateLine $lastActivePath $bootSeconds
 if (-not (Test-AgentspaceDigits $lastActiveText 15)) {
     [IO.File]::WriteAllText($lastActivePath, ([string]$now + "`n"))
-    $lastActive = $now
+    $bootStart = $now
 } else {
-    $lastActive = [long]::Parse($lastActiveText, [Globalization.CultureInfo]::InvariantCulture)
+    $bootStart = [long]::Parse($lastActiveText, [Globalization.CultureInfo]::InvariantCulture)
 }
+if ($bootStart -gt $now) { $bootStart = $now }
 
-# 1. The CPU work since the last check, from the busy counter the last run recorded.
-$prevText = Read-AgentspaceStateLine $busyPath $bootSeconds
-$busyPrev = $busyNow
-if ($null -ne $prevText -and $prevText -cmatch '^-?[0-9]{1,19}$') {
-    try { $busyPrev = [long]::Parse($prevText, [Globalization.CultureInfo]::InvariantCulture) } catch { $busyPrev = $busyNow }
-}
-[IO.File]::WriteAllText($busyPath, ([string]$busyNow + "`n"))
-$cpuSeconds = [long][Math]::Floor(([decimal]$busyNow - [decimal]$busyPrev) / [decimal]10000000)
-
-# 2. A session: SSH first, then a Session Manager worker that holds sshd or runs a child other than
-# conhost.exe (D78); with none, a patch run under way.
+# 1. A session: SSH first, then a Session Manager worker that holds sshd or runs a child other than
+# conhost.exe (D78). A session holds the horizon stop off, and no longer the proof stop (T8).
 $session = ''
 if ($sshCount -gt 0) {
     $session = 'SSH session open'
@@ -290,10 +297,6 @@ if ($sshCount -gt 0) {
             break
         }
     }
-}
-$patch = ''
-if ($session -eq '' -and $patchRunning) {
-    $patch = 'Patching'
 }
 
 function Invoke-AgentspacePowerOff {
@@ -310,9 +313,15 @@ function Write-AgentspaceDecision([string]$Text) {
     Write-AgentspaceLog $logPath $Text
 }
 
+# 2. A patch run under way holds both stops off (T8).
+if ($patchRunning) {
+    Write-AgentspaceDecision 'Active: Patching'
+    exit 0
+}
+
 # 3. The horizon rule (D57): the first line of the horizon file, 1 to 15 decimal digits and
 # nothing else, written this boot. Anything else is no horizon, ignored without a word.
-if ($session -eq '' -and $patch -eq '') {
+if ($session -eq '') {
     $horizonText = $null
     try {
         if (Test-AgentspaceThisBoot $horizonPath $bootSeconds) {
@@ -351,27 +360,84 @@ if ($session -eq '' -and $patch -eq '') {
     }
 }
 
-# 4. D11's rule, unchanged.
-$reason = $session
-if ($reason -eq '') {
-    if ($patch -ne '') {
-        $reason = $patch
-    } elseif ($cpuSeconds -ge $busyLimit) {
-        $reason = 'CPU work: ' + $cpuSeconds + ' s since last check'
+# 4. The proof stop (D153 F14; T8): the newest of this boot's start, the proof file and the
+# transcripts.
+$proof = $bootStart
+
+function Write-AgentspaceUnreadable([string]$What) {
+    Write-AgentspaceError ('Proof unreadable: ' + $What)
+}
+
+# The proof file's time. A time more than 5 minutes after now is not proof; one up to 5 minutes after
+# counts as now.
+try {
+    $aliveWritten = Get-AgentspaceWriteTime $aliveFile
+} catch {
+    $aliveWritten = $null
+}
+if ($null -ne $aliveWritten -and $aliveWritten -le ($now + 300)) {
+    if ($aliveWritten -gt $now) { $aliveWritten = $now }
+    if ($aliveWritten -gt $proof) { $proof = $aliveWritten }
+}
+
+# The newest transcript line. A projects folder that is not there is no transcript proof; one that
+# is there and cannot be read, or a file in the window that cannot be, is proof now.
+$timestampPattern = [regex]::new('"timestamp":"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]{1,9})?Z"')
+function Get-AgentspaceTranscriptProof([string]$ProjectsPath, [long]$NowSeconds) {
+    if ([string]::IsNullOrEmpty($ProjectsPath)) { return $null }
+    if (-not (Test-Path -LiteralPath $ProjectsPath)) { return $null }
+    if (-not (Test-Path -LiteralPath $ProjectsPath -PathType Container)) {
+        return @{ Unreadable = 'the Claude projects folder cannot be read as a folder' }
+    }
+    $newest = $null
+    try {
+        $files = @(Get-ChildItem -LiteralPath $ProjectsPath -Recurse -File -Force -Filter '*.jsonl' -ErrorAction Stop)
+    } catch {
+        return @{ Unreadable = 'the transcripts under the Claude projects folder could not be listed' }
+    }
+    $earliest = $NowSeconds - 3900
+    foreach ($file in $files) {
+        $written = [DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds()
+        if ($written -lt $earliest) { continue }
+        try {
+            $stream = [IO.FileStream]::new($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            try {
+                $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+                $text = $reader.ReadToEnd()
+            } finally {
+                $stream.Dispose()
+            }
+        } catch {
+            return @{ Unreadable = 'a transcript under the Claude projects folder could not be read' }
+        }
+        foreach ($match in $timestampPattern.Matches($text)) {
+            $parsed = [DateTime]::MinValue
+            if (-not [DateTime]::TryParseExact($match.Groups[1].Value, "yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$parsed)) { continue }
+            $seconds = [DateTimeOffset]::new($parsed).ToUnixTimeSeconds()
+            if ($seconds -gt ($NowSeconds + 300)) { continue }
+            if ($seconds -gt $NowSeconds) { $seconds = $NowSeconds }
+            if ($null -eq $newest -or $seconds -gt $newest) { $newest = $seconds }
+        }
+    }
+    return @{ Newest = $newest }
+}
+$transcriptProof = Get-AgentspaceTranscriptProof $projectsPath $now
+if ($null -ne $transcriptProof) {
+    if ($transcriptProof.ContainsKey('Unreadable')) {
+        Write-AgentspaceUnreadable $transcriptProof.Unreadable
+        $proof = $now
+    } elseif ($null -ne $transcriptProof.Newest -and $transcriptProof.Newest -gt $proof) {
+        $proof = $transcriptProof.Newest
     }
 }
 
-if ($reason -ne '') {
-    [IO.File]::WriteAllText($lastActivePath, ([string]$now + "`n"))
-    Write-AgentspaceDecision ('Active: ' + $reason)
-    exit 0
-}
-
-$idleFor = [long][Math]::Truncate(([double]$now - [double]$lastActive) / 60)
-if ($idleFor -ge $idleLimit) {
-    Write-AgentspaceDecision ('Idle for ' + $idleFor + ' min (limit ' + $idleLimit + '); powering off')
+$age = $now - $proof
+if ($age -lt 0) { $age = 0 }
+$minutes = [long][Math]::Floor($age / 60)
+if ($age -ge 3600) {
+    Write-AgentspaceDecision ('No proof of life for ' + $minutes + ' min (limit 60); powering off')
     Invoke-AgentspacePowerOff
 } else {
-    Write-AgentspaceDecision ('Idle for ' + $idleFor + ' min of ' + $idleLimit + ' (CPU ' + $cpuSeconds + ' s since last check)')
+    Write-AgentspaceDecision ('Proof of life ' + $minutes + ' min ago (limit 60)')
 }
 exit 0
