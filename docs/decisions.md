@@ -8051,6 +8051,19 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
   MUST run a run under `agentspace-touch --` when that program is on `PATH`, and otherwise MUST run
   it as today, writing one line to the run's output that it ran without proof stamps. A gate run
   MUST NOT fail for want of `agentspace-touch`.
+- **T4, F1's start run is a provisioning run, not `up`** (asked by T01 dev lead 1, 7:47am; ruled at
+  7:53am). `up` places nothing, takes no `provision.lock` and writes no `last_success_at`
+  ([operator.md, up](operator.md#up)), and `check_pending` on a `ready` record starts only
+  `provision`, after D77's 5-minute spacing; so an `up` start leaves the first lease `pending` until
+  a later run places it. **When place answers `pending` by F1, it MUST start the provisioning run
+  it starts today, `provision -Host <project> [-Platform <os/arch>]`, when one is due**: a run on
+  a `ready` host already starts a stopped host, waits for it, syncs and places the pending leases
+  (D48, D68), never taking the host out of `ready`. No operator change: an `up` that places would
+  touch the operator `up` that E1.05-T01-S02 changes for its stamp. A run that is too slow for a
+  first lease is measured, and carded, not fixed in T01.
+  - **Which answers F1 changes:** on a `ready` record, when no other live `ready` lease of the
+    project on the platform exists, an answer that would be `ready` becomes `pending` and starts a
+    run as above. A `pending` answer and an `unsatisfiable` one are unchanged.
 - **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
   F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
 
