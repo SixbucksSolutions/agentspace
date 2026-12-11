@@ -49,8 +49,8 @@ together.
 
 - **`ready` means the host takes SSH now** (D153 F1): it is running, and its boot-time patch run
   has finished. Before v1.05 it meant only that a connection was expected to succeed after a start
-  of a few minutes, and a session started the host by hand. **No session MUST start a host by
-  hand**: the lease starts it.
+  of a few minutes, and a session started the host by hand. **A session MUST NOT start a host by
+  hand** (D158 U9): the lease starts it.
 - **A project's first live lease on a platform is `pending` while its host is started**, and
   becomes `ready` when the host takes SSH. A later lease of the project on the same platform, taken
   while a `ready` lease holds the host, is `ready` at once
@@ -147,9 +147,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 ## Releasing
 
-- **A lease MUST be released when the work it is for is done** (D153 F8): `agentspace lease release
-  <id>`. Holding a lease costs a running host, so it SHOULD be released at once, and not left to
-  expire or to be released for want of proof of life.
+- **A lease that is no longer needed SHOULD be released at once** (D153 F8): `agentspace lease
+  release <id>`. Holding a lease costs a running host, so it SHOULD NOT be left to expire or to be
+  released for want of proof of life.
 - **The last release of a project's leases on a platform stops that host.** Agentspace asks the
   stop as the release ends, and does not wait for it, so the release's answer is what it always was
   (D153 F3; D158 U1 to U3; [lease-api.md, `release`](lease-api.md#agentspace-lease-release)). The
@@ -181,7 +181,7 @@ that was directed has landed.
 |---|---|
 | Work by any Claude Code session on the host | The session itself: the newest line of any transcript on the host counts, a subagent's included. **A working session proves life with nothing more** |
 | `agentspace-touch` on the host | A session or a script on the host, as below |
-| `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time for the lease's host, in the lease's record, and changes no certificate, expiry or alias. **It keeps the keeper from releasing the host's leases; it does not stamp the host**, whose own check reads only what is on it |
+| `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases; the host never reads it**, so it does not hold off the host's own proof stop (D158 U8; see the bullet "What `lease touch` reaches" below) |
 | A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used |
 | The host's boot, and each SSH connection to a Linux host | The host itself, at the connection, once |
 
@@ -191,12 +191,21 @@ that was directed has landed.
   `agentspace-touch` stamps once and prints nothing.
 - **An open SSH session is not proof.** A connection stamps once, when it is made, and a session
   that is idle writes no transcript line.
-- **`agentspace lease touch <id>` proves life to agentspace's keeper alone.** The host's own check
-  reads the proof file, the transcripts and its boot, never a lease's record, so a host whose work
-  is quiet for an hour still powers itself off, and `agentspace-touch` is what prevents that. A
-  touch needs a live lease: a `ready` one not past its `expires_at`, or a `pending` one. Any other
-  state is `invalid_state`, exit 4. One touch is proof for every lease of the host
-  ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
+- **What `lease touch` reaches** (D158 U8): the three points below MUST be read together.
+  `agentspace lease touch <id>` records proof in the lease's record on the laptop, and that holds
+  off the keeper's release (D153 F13). The host never reads it: the host's own proof stop (D153
+  F14) reads only proof on the host, which is its proof file, the transcripts under its Claude
+  projects folder and its boot. A touch needs a live lease: a `ready` one not past its
+  `expires_at`, or a `pending` one. Any other state is `invalid_state`, exit 4. One touch is
+  proof for every lease of the host ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
+  1. **`lease touch` holds off the keeper's release, and not the host's own proof stop.** A host
+     whose only proof for an hour is a `lease touch` stops itself, while its lease stays `ready`.
+  2. **A host stopped that way is started again by the next connection through the lease's
+     alias**, since the alias's ProxyCommand runs `up` before each connection (D156 T9; D153 F6).
+     That connection MAY take a few minutes, and a caller SHOULD allow for that in its SSH
+     timeouts.
+  3. **A long quiet job belongs under `agentspace-touch --` on the host**, which is what keeps
+     the host from stopping itself, and a job that goes quiet SHOULD be run that way.
 - **On a Windows host the program is `agentspace-touch.ps1`**, with a Git Bash shim named
   `agentspace-touch` beside it, on the machine's `PATH`. A Windows host's proof file is stamped at its boot
   and by the program, never by an SSH connection ([operator.md, The proof of
@@ -231,8 +240,9 @@ that was directed has landed.
   `agentspace lease get <id>` and `agentspace lease list` are the way to read a lease.
 - **A project's session MUST NOT set an `AGENTSPACE_*` environment variable.** They are the
   conformance checks'.
-- **A project's session SHOULD NOT start or stop its host any other way**, by a power-off on the
-  host or a console or an API call. The lease starts and stops it (D153 F1, F3).
+- **A project's session MUST NOT start or stop a host by any means but the lease commands** (D158
+  U9), a power-off on the host, a console or an API call among them. The lease starts and stops it
+  (D153 F1, F3).
 
 ## What a project asks of agentspace's keeper
 
@@ -262,4 +272,6 @@ need Terry's yes first.
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), driver.md, "The last release's stop", D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |
-| No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155 |
+| What `lease touch` reaches, and `agentspace-touch --` for a long quiet job | D158 U8 |
+| Which rules are SHOULD, and which MUST NOT | D158 U9 |
+| No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |

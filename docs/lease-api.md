@@ -1104,7 +1104,7 @@ on compute that another live `ready` lease of the project on its platform holds,
 has started the compute and it takes SSH. Before v1.05, `ready` meant only that a connection was
 expected to succeed: a project's first lease was answered `ready` at once on stopped compute, and
 the first connection waited a few minutes while agentspace started it. **Compute that stops while
-a lease is `ready`**, such as after its idle stop, is started again by the next connection, as
+a lease is `ready`**, such as after its proof stop, is started again by the next connection, as
 before, and that connection MAY take a few minutes; a caller SHOULD allow for that in its SSH
 timeouts ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
 
@@ -1160,9 +1160,13 @@ created there and no others. The files are [docs/state.md](state.md)'s, and
 
 ### A host's life follows its leases
 
-**From agentspace's v0.08 release (#0048), a project's compute is not stopped for want of a lease
-while the project holds a live lease, and is stopped a short grace after its last live lease ends
-(D56; architect, 2026-11-21, for v0.08-T01, S03 marks).** What a caller sees of it:
+**A lease means a running host, and holding one costs it** (D153 F8; E1.05-T02-S02). **From
+agentspace's v0.08 release (#0048), a project's compute is stopped a short grace after its last
+live lease ends** (D56; architect, 2026-11-21, for v0.08-T01, S03 marks). **From v1.05 (#0434), a
+lease is `ready` only when the host takes SSH, the last release stops the host at once, and a
+lease with no proof of life for an hour is released**, as the bullets below say (D153 F1, F3, F10
+to F15). What a caller sees of it follows, and [docs/using-agentspace.md](using-agentspace.md) is
+the guide a project follows:
 - **From agentspace's v0.12 release (#0051), a project's compute is per platform** (D91): a
   project MAY hold compute on each supported platform, made by its first lease on that platform.
   **Every rule of this section reads "the project's compute" as its compute on the lease's
@@ -1180,21 +1184,51 @@ while the project holds a live lease, and is stopped a short grace after its las
   compute.** A lease that would be `ready` is `pending` instead while no other live `ready` lease
   of the project on its platform holds the compute; agentspace starts the compute, and the lease
   becomes `ready` once it takes SSH ([States](#states)). A lease placed beside another is placed on
-  compute that lease holds, which MAY have stopped idle meanwhile, as below, and which the
-  ProxyCommand's `up` starts again at the next connection (D153 F6). **A live lease still does not keep compute running for ever:** while one is live, the project's compute is not stopped for want of a lease,
-  but it MAY still stop when it is idle, and the next connection starts it again. That is why a
-  connection after a quiet spell MAY take a few minutes.
-- **A quiet live lease MAY cost compute**, with no connection open, until it ends or its compute
-  stops idle. A lease that is no longer needed therefore SHOULD be released (architect,
-  2026-11-21, for v0.08-T01, pin P23).
-- **The grace is 15 minutes, fixed.** While agentspace's guard runs on the caller's machine, a
+  compute that lease holds, which MAY have stopped meanwhile, as the bullets below say, and which
+  the ProxyCommand's `up` starts again at the next connection (D153 F6).
+- **The last release stops the host at once** (D153 F3; D158 U1 to U4, U6). A release that gives
+  back a project's last live lease on a platform asks the host's stop, started in the background
+  and never waited for, when the host's record is `ready`; [`release`](#agentspace-lease-release)
+  says what a caller sees of it, which is nothing. The stop stops the host only when no lease of
+  the project on the platform is live and no provisioning run is making the host, so a lease made
+  meanwhile wins. A project that never took a lease on a platform has no host to stop. **A lease
+  that is no longer needed SHOULD be released at once** (D153 F8), since holding it costs a
+  running host.
+- **A live lease needs proof of life** (D153 F10, F11, F13). **A host whose newest proof of life is
+  an hour old or more has every live lease on it released by agentspace's keeper**, a resident
+  lease among them, with no warning, and the last of those releases stops the host as above. The
+  proof is the newest of any session's work on the host, the host's proof file, which
+  `agentspace-touch` stamps, and the proof recorded in its live leases, which
+  [`touch`](#agentspace-lease-touch), `create` and `renew` write
+  ([docs/keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). A long job that goes
+  quiet SHOULD run under `agentspace-touch --` on the host
+  ([docs/using-agentspace.md, Proof of life](using-agentspace.md#proof-of-life)).
+- **The host stops itself 60 minutes after its newest proof of life** (D153 F14), with the laptop
+  on or off, whatever its leases' `expires_at` is, when no patch run is under way. That proof is
+  only what is on the host: its
+  proof file, its transcripts and its boot ([docs/operator.md, The proof of
+  life](operator.md#the-proof-of-life)). **`touch` records proof in the lease's record on the
+  caller's machine, which the host never reads** (D158 U8), so a host whose only proof is a
+  `touch` stops itself while its lease stays `ready`. **The next connection through the lease's
+  alias starts it again**, since the ProxyCommand runs `up` before each connection (D153 F6, D156
+  T9), and that connection MAY take a few minutes. A caller SHOULD allow for that in its SSH
+  timeouts.
+- **Two stops stay as backstops** (D153 F14, F15): **the horizon stop**, which powers a host off
+  at the first check past its lease horizon and the grace with no session and no patch run, and
+  **CloudWatch's alarm**, which stops a host after 24 hours averaging under 1% CPU, for a host
+  whose own check has died ([docs/operator.md](operator.md)). Neither is a command of this CLI.
+- **A quiet live lease MAY cost compute**, with no connection open, until it is released, ends,
+  or runs out of proof of life. A lease that is no longer needed therefore SHOULD be released
+  (architect, 2026-11-21, for v0.08-T01, pin P23; D153 F8).
+- **The compute of a lease that ends by its expiry, not its release, is stopped by the guard**
+  (D153 F5). The grace is 15 minutes, fixed. While agentspace's guard runs on the caller's machine, a
   project's compute is stopped within 25 minutes of the end of its last live lease: the grace, and
   up to 10 minutes for the stop to be noticed and done (D56). It is stopped whatever is running on
   it, and whether or not a connection is open. How compute is bounded when the guard does not run,
   how the stop is done, and what keeps it from stopping compute that is being made, are the
   operator's ([docs/operator.md](operator.md)), never a command of this CLI.
 - **Nothing renews a lease on its own (D56).** A lease ends at its `expires_at` unless its holder
-  renews it ([`renew`](#agentspace-lease-renew)), and its compute is stopped a grace later. The
+  renews it ([`renew`](#agentspace-lease-renew)), and its compute is stopped a grace later, by the guard. The
   holder of a lease it still uses SHOULD renew it before `expires_at`, and SHOULD choose a TTL
   that covers the work it expects (architect, 2026-11-21, for v0.08-T01, pin P23).
 - **From agentspace's v0.09 release (#0049), the compute's size follows the leases too (D66).** A
@@ -1223,7 +1257,7 @@ while the project holds a live lease, and is stopped a short grace after its las
     it**, answers `unsatisfiable` with `no_capacity` at once ([Fields](#fields)).
 
   How the change is made is [docs/driver.md, On a `ready` host](driver.md#on-a-ready-host)'s and
-  [A resizing run](driver.md#a-resizing-run)'s, and how the guard and the idle stop meet it are
+  [A resizing run](driver.md#a-resizing-run)'s, and how the guard and the host's own stops meet it are
   those pages' and [docs/operator.md](operator.md)'s, never a command of this CLI.
 - **No output, field, state or error changes for this.** It is a promise about when compute runs,
   never a field of a lease, and the lease's documents say nothing of it. The one answer the size
@@ -2729,6 +2763,19 @@ of one lease is proof for every lease of its host
   [Concurrency and atomicity](#concurrency-and-atomicity) says: for up to 30 seconds,
   then `internal`, changing nothing. A failed `touch` MUST leave every lease as it was.
 - **A retry is safe:** each call records its own time and changes nothing else.
+- **What it reaches is the keeper's release, not the host's own stop** (D158 U8). The proof is
+  recorded in the lease's record on the caller's machine, and it holds off the keeper's release of
+  the host's leases (D153 F13). **The host never reads it**: the host's own proof stop (D153 F14)
+  reads only proof on the host, which is its proof file, its transcripts and its boot
+  ([docs/operator.md, The proof of life](operator.md#the-proof-of-life)).
+  - **A host whose only proof for an hour is a `touch` stops itself while its lease stays
+    `ready`.** The next connection through the lease's alias starts it again, since the alias's
+    ProxyCommand runs `up` before each connection (D156 T9), and that connection MAY take a few
+    minutes ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
+  - **A long job on the host that goes quiet SHOULD run under `agentspace-touch --`** on the host,
+    which stamps the host's own proof file until the job ends, and which a `touch` MUST NOT be
+    relied on to replace ([docs/using-agentspace.md, Proof of
+    life](using-agentspace.md#proof-of-life)).
 
 **Only a live lease can be touched: a `ready` lease not past its `expires_at`, or a `pending`
 lease.** Any other state is `invalid_state` (exit 4) and changes nothing:
