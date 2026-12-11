@@ -59,7 +59,8 @@ $entry.plHeld = @(Get-ChildItem -Path (Join-Path $up '.agentspace\hosts\*\provis
     if ($held) { $_.Directory.Name }
   })
 # Whether the lease state lock is held when the call arrives (E1.05-T02-S01: a `down -Unleased` MUST let it go before any call).
-$sd = if ($env:AGENTSPACE_STATE_DIR) { $env:AGENTSPACE_STATE_DIR } else { Join-Path $up '.agentspace\state' }
+# The folder is the operator's: AGENTSPACE_STATE_DIR when it is set, else <profile>\.agentspace (docs/state.md).
+$sd = if ($env:AGENTSPACE_STATE_DIR) { $env:AGENTSPACE_STATE_DIR } else { Join-Path $up '.agentspace' }
 $ll = Join-Path $sd 'leases.lock'
 $entry.llHeld = $false
 if (Test-Path -LiteralPath $ll -PathType Leaf) {

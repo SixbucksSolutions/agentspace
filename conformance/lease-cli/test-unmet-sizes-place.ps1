@@ -605,7 +605,7 @@ Use-PvLab -Name 'L1: With a record ready at the type of m,' -Body {
     elseif ((@($calls[0]['args']) -join '|') -cne "down|-Host|$($script:SpProject)|-Unleased|-Quiet") { $p.Add('The stop''s arguments are not down, -Host, the project, -Unleased and -Quiet') }
     if (@(Get-PvStartedLines $stopIn).Count -ne 1) { $p.Add('The stop was not started exactly once') }
   }
-  $results['the release of the last live lease asks the one stop, down -Host <project> -Unleased -Quiet, and the release of the first asks none (D153 F3; plants sp1-never-asks, sp2-asks-when-held)'] = $p
+  $results['the release of the last live lease asks the one stop, down -Host <project> -Unleased -Quiet, and the release of the first asks none (D153 F3) (plants sp1-never-asks, sp2-asks-when-held)'] = $p
 
   $p = [System.Collections.Generic.List[string]]::new()
   $before = Get-SpSnapshot $lab

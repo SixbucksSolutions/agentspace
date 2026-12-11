@@ -19,7 +19,7 @@
 #        hold it: it asks the one stop, prints `Stopping <id>.`, holds the host's provision.lock and not the
 #        lease state lock at the call, writes no alias and signs no certificate, and changes neither the
 #        registry nor the lease state file. `-Quiet` prints nothing; `-unleased` is read in any case.
-#   J9  With a live `pending` or `ready` lease of the project on the platform it stops nothing: exit 0, one
+#   J9   With a live `pending` or `ready` lease of the project on the platform it stops nothing: exit 0, one
 #        line on stderr, no AWS call, nothing written, the registry and the lease state file as they were.
 #        The line is printed under `-Quiet` too.
 #   J10  A provision.lock held by another program stops nothing, before the lease state file is read: exit
@@ -184,7 +184,9 @@ Invoke-HostFile -FileName 'test-unmet-host-down-unleased.ps1' -Body {
         if ($stL -ceq 'ready') { New-PfLease -Project 'agentspace' -Platform $platL -State ready -Expires (Get-PfAhead 30) }
         else { New-PfLease -Project 'agentspace' -Platform $platL -State pending }
       }
-      Test-HostCase "${x}: With a live $stL lease of the project on $platL, down -Unleased stops nothing: exit 0, the one line, no AWS call, nothing written (plants su1-dispatch-ignored, su3-live-never, su8-platform-arm64)" (Get-JuArgs $platL @('-Unleased')) @{
+      # su8 judges the lease on linux/arm64, which is this lease's own platform on the arm64 host, so only the other two carry it.
+      $tags = if ($platL -ceq 'linux/arm64') { 'plants su1-dispatch-ignored, su3-live-never' } else { 'plants su1-dispatch-ignored, su3-live-never, su8-platform-arm64' }
+      Test-HostCase "${x}: With a live $stL lease of the project on $platL, down -Unleased stops nothing: exit 0, the one line, no AWS call, nothing written ($tags)" (Get-JuArgs $platL @('-Unleased')) @{
         Exit = 0; Stderr = ((Get-JuMsgLive 'agentspace' $platL) + "`n"); Calls = @()
         Check = { param($run, $started) Get-JuLeftProblems $nm } } -Setup { Initialize-JuWorld -Platform $platL -Leases @((& $mk)) }
     }
@@ -221,18 +223,18 @@ Invoke-HostFile -FileName 'test-unmet-host-down-unleased.ps1' -Body {
     Exit = 0; Stderr = ((Get-JuMsgBusy 'agentspace') + "`n"); Calls = @()
     Check = { param($run, $started) Get-JuLeftProblems 'agentspace' } } -Setup {
     Initialize-JuWorld -Leases @((New-PfLease -Project 'agentspace' -State pending)); Hold-ProvisionLock 'agentspace' }
-  Test-HostCase "${x}: The held lock is met before the lease state file is read: with the file missing, it is the lock's line and exit 0, never the guard's message (plants su2-held-stops, su9-exists-other)" (Get-JuArgs 'linux/arm64' @('-Unleased')) @{
+  Test-HostCase "${x}: The held lock is met before the lease state file is read: with the file missing, it is the lock's line and exit 0, never the guard's message (plant su2-held-stops)" (Get-JuArgs 'linux/arm64' @('-Unleased')) @{
     Exit = 0; Stderr = ((Get-JuMsgBusy 'agentspace') + "`n"); Calls = @()
     Check = { param($run, $started)
       if (Test-Path -LiteralPath $fx.H.StateDir) { 'A state folder was made' }
       Get-NothingSignedProblems -ProvisionLockOf 'agentspace' } } -Setup { Initialize-JuWorld -NoLeaseFile; Hold-ProvisionLock 'agentspace' }
-  Test-HostCase "${x}: The line of a stop not made is printed under -Quiet too, for a held lock (plant su7-line-quiet)" (Get-JuArgs 'linux/arm64' @('-Unleased', '-Quiet')) @{
+  Test-HostCase "${x}: The line of a stop not made is printed under -Quiet too, for a held lock (no plant: su7 hides the live lease's line, and the held lock's is a second line no one-edit plant differs on)" (Get-JuArgs 'linux/arm64' @('-Unleased', '-Quiet')) @{
     Exit = 0; Stderr = ((Get-JuMsgBusy 'agentspace') + "`n"); Calls = @()
     Check = { param($run, $started) Get-JuLeftProblems 'agentspace' } } -Setup { Initialize-JuWorld; Hold-ProvisionLock 'agentspace' }
 
   # ============ J11: a lease state file that cannot be read ============
   $x = "${down}: J11 (D158 U4; a guess is never acted on)"
-  Test-HostCase "${x}: A lease state file that is missing is not no leases: down -Unleased fails with the guard's message, exit 1, no AWS call, and makes no state folder and no lease state lock (plants su9-exists-other, su10-unreadable-none)" (Get-JuArgs 'linux/arm64' @('-Unleased')) @{
+  Test-HostCase "${x}: A lease state file that is missing is not no leases: down -Unleased fails with the guard's message, exit 1, no AWS call, and makes no state folder and no lease state lock (plant su9-exists-other)" (Get-JuArgs 'linux/arm64' @('-Unleased')) @{
     Exit = 1; StderrLines = @("re:$script:JuMsgMissing"); Calls = @()
     Check = { param($run, $started)
       if (@($run.Stderr -split "`n" | Where-Object { $_ -ne '' }).Count -ne 1) { 'Stderr is not the one line' }
@@ -253,7 +255,7 @@ Invoke-HostFile -FileName 'test-unmet-host-down-unleased.ps1' -Body {
 
   # ============ J12: a refused stop, and plain down ============
   $x = "${down}: J12 (D158 U4; the stop alone)"
-  Test-HostCase "${x}: A stop that AWS refuses fails the command, exit 1, with the AWS CLI's text and signs nothing (plant su6-signs-after)" (Get-JuArgs 'linux/arm64' @('-Unleased')) @{
+  Test-HostCase "${x}: A stop that AWS refuses fails the command, exit 1, with the AWS CLI's text and signs nothing (no plant: down signs only after a stop that was made, so su6 signs nothing here; J8 fails on it)" (Get-JuArgs 'linux/arm64' @('-Unleased')) @{
     Exit = 1; Stderr = "agentspace: $script:JuStopRefused`n"; Calls = @(Get-CallStop $idA)
     Check = { param($run, $started) Get-JuLeftProblems 'agentspace' } } -Setup {
     Initialize-JuWorld

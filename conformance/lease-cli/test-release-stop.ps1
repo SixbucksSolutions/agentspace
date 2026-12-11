@@ -211,7 +211,10 @@ foreach ($plat in $script:JrArm, $script:JrAmd) {
     $lease = Initialize-JrWorld -Lab $lab -Platform $platL
     $standIn = New-PvStandIn -Lab $lab -Name 'stop'
     $results = [ordered]@{}
-    $results['starts the stand-in once with exactly down -Host <project> [-Platform <platform>] -Unleased -Quiet, answers released as it did, adds the one stop line to release.log after the walks line and leaves hosts.json as it was (plants sp1-never-asks, sp8-platform-always, sp9-platform-never, sp10-no-quiet, sp11-no-unleased, sp13-log-form, sp15-release-no-stop, sp17-provision-args)'] = Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $platL -Asked
+    # sp8 names -Platform on linux/arm64, which only the arm64 lab shows, and sp9 leaves it out off linux/arm64, which
+    # only the amd64 lab shows: each lab carries the one of the two it fails on, so that neither passes tagged.
+    $platPlant = if ($platL -ceq $script:JrArm) { 'sp8-platform-always' } else { 'sp9-platform-never' }
+    $results["starts the stand-in once with exactly down -Host <project> [-Platform <platform>] -Unleased -Quiet, answers released as it did, adds the one stop line to release.log after the walks line and leaves hosts.json as it was (plants sp1-never-asks, $platPlant, sp10-no-quiet, sp11-no-unleased, sp13-log-form, sp15-release-no-stop, sp17-provision-args)"] = Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $platL -Asked
     return $results
   }
 }
@@ -252,17 +255,17 @@ foreach ($arm in @(
 
 # ---- J4 -----------------------------------------------------------------------------------------------------------
 foreach ($arm in @(
-    @{ Label = 'a record that is creating'; Args = @{ HostState = 'creating' } }
-    @{ Label = 'a record that is failed'; Args = @{ HostState = 'failed' } }
-    @{ Label = 'no record of the project'; Args = @{ NoHost = $true } }
-    @{ Label = 'a record on linux/amd64 only'; Args = @{ HostPlatform = $script:JrAmd } })) {
+    @{ Label = 'a record that is creating'; Args = @{ HostState = 'creating' }; Tag = '(plant sp7-registry-ignored)' }
+    @{ Label = 'a record that is failed'; Args = @{ HostState = 'failed' }; Tag = '(plant sp7-registry-ignored)' }
+    @{ Label = 'no record of the project'; Args = @{ NoHost = $true }; Tag = '(no plant: with no record sp7 still finds none, and no one-edit plant of the read differs from sp7)' }
+    @{ Label = 'a record on linux/amd64 only'; Args = @{ HostPlatform = $script:JrAmd }; Tag = '(no plant: the record is looked up by project and platform, so sp7 still finds none for linux/arm64)' })) {
   $sub = $arm
   Use-PvLab -Name "J4 ($stopSec; D158 U1): With $($sub.Label) for the project's linux/arm64 host and no other lease, the release of the project's last lease" -Body {
     param($lab)
     $splat = $sub.Args
     $lease = Initialize-JrWorld -Lab $lab @splat
     $standIn = New-PvStandIn -Lab $lab -Name 'stop'
-    return , @{ 'answers released, starts nothing, logs no stop and leaves hosts.json as it was (plant sp7-registry-ignored)' = (Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $script:JrArm) }
+    return , @{ "answers released, starts nothing, logs no stop and leaves hosts.json as it was $($sub.Tag)" = (Get-JrReleaseProblems -Lab $lab -Lease $lease -StandIn $standIn -Platform $script:JrArm) }
   }
 }
 
@@ -322,7 +325,9 @@ Use-PvLab -Name "J7 ($stopSec, D158 U5 b; driver.md#starting-a-provisioning-run)
     foreach ($x in (Get-PvPendingDocProblems -Run $get -Project $script:JrProject)) { $p.Add("get: $x") }
     foreach ($x in (Get-PvStartedOnceProblems -StandIn $standIn -Project $script:JrProject)) { $p.Add($x) }
   }
-  $results['a get once the lock is let go starts the provisioning run, once, with exactly provision -Host <project> (plant sp16-run-ignores-lock)'] = $p
+  # No plant: under sp16 the create has started the run already, and the 5-minute spacing of driver.md, "Starting a
+  # provisioning run", keeps the get from starting another, so this result would pass on it. The first result fails on sp16.
+  $results['a get once the lock is let go starts the provisioning run, once, with exactly provision -Host <project> (no plant: under sp16 the create started the run, and the spacing keeps the get from another)'] = $p
   return $results
 }
 
