@@ -1427,6 +1427,37 @@ mod tests {
         }
     }
 
+    /// A live `ready` lease of the project on the platform holds the host whatever its driver:
+    /// another driver's, such as the lease-cli lane's `conformance-holder`, and one with no
+    /// driver, hold it as the EC2 driver's own does, for rows 3 to 5 (driver.md, "On a `ready`
+    /// host"; D56's live lease names no driver). The lane's holder lease relies on it. (plant P-h:
+    /// `holds_host` counting the driver `ec2` alone, which answers these `pending`)
+    #[test]
+    fn a_live_ready_lease_of_any_driver_holds_the_host() {
+        for driver in [Some("conformance-holder"), Some("x"), None] {
+            let leases = [lease("ready", "p", driver, "m")];
+            assert!(
+                holds_host(&leases, &HostKey::linux_arm64("p"), NOW),
+                "{driver:?}"
+            );
+            assert_eq!(
+                decide("m", Some("m9g.xlarge"), &leases),
+                OnReady::Ready,
+                "{driver:?}"
+            );
+            assert_eq!(
+                decide("s", Some("m9g.xlarge"), &leases),
+                OnReady::Ready,
+                "{driver:?}"
+            );
+            assert_eq!(
+                decide("l", Some("m9g.xlarge"), &leases),
+                OnReady::Refused,
+                "{driver:?}"
+            );
+        }
+    }
+
     #[test]
     fn rows_4_and_5_a_live_ready_lease_places_on_a_larger_host_and_refuses_a_smaller_one() {
         let leases = [holding("p")];
