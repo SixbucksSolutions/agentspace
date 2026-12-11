@@ -152,7 +152,7 @@ $defs = [ordered]@{
     New = @'
     start_run(ctx, &key, run, detach, STOP_START_BOUND);
 '@
-    Fault = 'The stop's log line is written when the start was not begun'
+    Fault = 'The stop''s log line is written when the start was not begun'
   }
   sp13 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
@@ -162,7 +162,7 @@ $defs = [ordered]@{
     New = @'
             "stop requested project={} platform={}",
 '@
-    Fault = 'The stop's log line is not walk.rs's form'
+    Fault = 'The stop''s log line is not walk.rs''s form'
   }
   sp14 = @{
     File = 'crates/agentspace-driver-ec2/src/lib.rs'
@@ -197,7 +197,7 @@ $defs = [ordered]@{
     New = @'
     matches!(hosts::run_is_running_keyed(home, key), Ok(false) | Ok(true))
 '@
-    Fault = 'A run is started while the host's provision.lock is held'
+    Fault = 'A run is started while the host''s provision.lock is held'
   }
   sp17 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
@@ -211,7 +211,7 @@ $defs = [ordered]@{
         return false;
     };
 '@
-    Fault = 'The stop starts the provisioning run's own arguments, not down's'
+    Fault = 'The stop starts the provisioning run''s own arguments, not down''s'
   }
   su1 = @{
     File = 'crates/agentspace-operator/src/commands.rs'
@@ -267,7 +267,7 @@ $defs = [ordered]@{
     New = @'
     let _ = match
 '@
-    Fault = 'The provision.lock is let go at once, not held for the command's life'
+    Fault = 'The provision.lock is let go at once, not held for the command''s life'
   }
   su6 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
@@ -310,7 +310,7 @@ $defs = [ordered]@{
     New = @'
     let live = view.live(&agentspace_hosts::HostKey::linux_arm64(key.project.clone()));
 '@
-    Fault = 'The live lease is judged on linux/arm64, whatever the host's platform'
+    Fault = 'The live lease is judged on linux/arm64, whatever the host''s platform'
   }
   su9 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
