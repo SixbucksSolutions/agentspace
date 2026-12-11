@@ -169,6 +169,8 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "agentspace-tools.ps1",
         "localswim.ps1",
         "localswim",
+        "agentspace-touch",
+        "agentspace-touch.ps1",
         "sshd_config.agentspace",
         "idle.conf",
         "cloudwatch-agent.json",

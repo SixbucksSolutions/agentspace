@@ -11,6 +11,8 @@ agentspace-idle-check.ps1
 agentspace-patch-check.ps1
 agentspace-patch.ps1
 agentspace-tools.ps1
+agentspace-touch
+agentspace-touch.ps1
 bootstrap.ps1
 cloudwatch-agent.json
 idle.conf
@@ -26,4 +28,5 @@ sshd_config.agentspace
 !tests/test-agentspace-install.ps1
 !tests/test-agentspace-patch-check.ps1
 !tests/test-agentspace-patch.ps1
+!tests/test-agentspace-touch.ps1
 !tests/windows-test-common.ps1

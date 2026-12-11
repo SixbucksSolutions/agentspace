@@ -111,15 +111,19 @@ fn no_embedded_file_is_a_cache_a_tool_left() {
 }
 
 #[test]
-fn the_list_holds_the_seventeen_files_of_box_system_at_d138() {
-    // The embedded set stays byte-identical to the one before D138: these 17 files.
+fn the_list_holds_the_twenty_files_of_box_system_at_v1_05() {
+    // D138's 17 files, and the 3 that E1.05-T01-S02 adds (D153 F11, F12; D156 T9): agentspace-touch,
+    // agentspace-alive.service and sshrc.
     let names: Vec<String> = listed_files().into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 20);
     for name in [
         "install.sh",
         "idle.conf",
         "agentspace-idle-check",
         "localswim",
+        "agentspace-touch",
+        "agentspace-alive.service",
+        "sshrc",
     ] {
         assert!(names.iter().any(|n| n == name), "{name} MUST be listed");
     }

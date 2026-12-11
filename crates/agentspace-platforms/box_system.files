@@ -6,6 +6,7 @@
 51-agentspace-logins.conf
 60-agentspace-swap.conf
 agentspace-agents
+agentspace-alive.service
 agentspace-footprint
 agentspace-idle-check
 agentspace-idle.service
@@ -14,8 +15,10 @@ agentspace-patch
 agentspace-patch.service
 agentspace-sample
 agentspace-tools
+agentspace-touch
 cloudwatch-agent.json
 idle.conf
 install.sh
 localswim
+sshrc
 swapfile.swap

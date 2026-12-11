@@ -17,14 +17,18 @@
 # included, and exits 0 whatever the step did (D121, C-FAIL); AGENTSPACE_INSTALL_ONLY=swap runs the
 # swap step alone in the same way (D127). Each touches nothing else but the warnings file: no CA
 # check, no other step's file. AGENTSPACE_INSTALL_WARNINGS, for box/tests alone too (D63), names
-# the warnings file in place of /var/lib/agentspace/install-warnings (D138 S1). Unset or empty,
+# the warnings file in place of /var/lib/agentspace/install-warnings (D138 S1). AGENTSPACE_ALIVE_ROOT,
+# for box/tests alone too (D63), names a folder the proof-of-life step puts before its four paths,
+# /usr/local/bin/agentspace-touch, /var/lib/agentspace/alive,
+# /etc/systemd/system/agentspace-alive.service and /etc/ssh/sshrc (D153 F11, F12; D156 T9);
+# AGENTSPACE_INSTALL_ONLY=alive runs that step alone in the same way as swap. Unset or empty,
 # the files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap) ;;
+  "" | environment | cloudwatch | swap | alive) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch and swap" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap and alive" >&2
     exit 1
     ;;
 esac
@@ -602,6 +606,121 @@ install_swap() {
 # MUST NOT change install.sh's exit status (P4).
 swap_step() { install_swap || true; }
 
+# The proof-of-life step (D153 F11, F12; D156 T9, T11): agentspace-touch, the proof file, the boot
+# stamp and the per-connection stamp.
+# - agentspace-touch is installed at /usr/local/bin/agentspace-touch, mode 0755.
+# - The proof file, /var/lib/agentspace/alive, is made when missing, empty and mode 0666 in the root-owned
+#   folder /var/lib/agentspace (mode 0755), so any user can set its time to now and none can replace it.
+#   A file already there keeps its time and its content; only its mode is put right.
+# - agentspace-alive.service, a oneshot unit, is installed and enabled, so that every boot stamps the
+#   file (T9). The unit is written, and daemon-reload run, only when it is not as shipped.
+# - /etc/ssh/sshrc is agentspace's own sshrc, which stamps the file for every SSH connection and skips
+#   the stamp when the session carries AGENTSPACE_NO_PROOF=1 (T9, T11). A file already there that holds
+#   the marker line is agentspace's, and is replaced when it differs. A file with no marker is
+#   someone else's and MUST NOT be overwritten: it is left as it is, with one warning, and the
+#   boot stamp and agentspace-touch still work. Nothing here reads or writes ~/.ssh/rc.
+# - As the swap and CloudWatch steps (P4): a failure MUST NOT fail sync or provisioning. The step
+#   stops at its first failure and prints one warning line on stderr, and nothing else of its own.
+alive_root=${AGENTSPACE_ALIVE_ROOT:-}
+alive_bin=$alive_root/usr/local/bin/agentspace-touch
+alive_dir=$alive_root/var/lib/agentspace
+alive_file=$alive_dir/alive
+alive_unit_file=$alive_root/etc/systemd/system/agentspace-alive.service
+alive_sshrc=$alive_root/etc/ssh/sshrc
+# The messages name each path as operator.md gives it, whatever folder the seam names.
+alive_sshrc_name=/etc/ssh/sshrc
+alive_unit=agentspace-alive.service
+alive_marker=agentspace-sshrc-marker
+
+alive_warn() {
+  warn "install.sh: warning: proof of life is not as pinned: $1; the host is usable, and the next sync tries again"
+}
+
+install_alive() {
+  local staged_touch="$script_dir/agentspace-touch" staged_unit="$script_dir/agentspace-alive.service"
+  local staged_sshrc="$script_dir/sshrc" mode rc=0 enabled ssh_state
+  install -D -m 0755 "$staged_touch" "$alive_bin" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    alive_warn "agentspace-touch could not be installed (install exited $rc)"
+    return 1
+  fi
+  install -d -m 0755 "$alive_dir" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    alive_warn "/var/lib/agentspace could not be made (install exited $rc)"
+    return 1
+  fi
+  if [ ! -e "$alive_file" ]; then
+    install -m 0666 /dev/null "$alive_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      alive_warn "/var/lib/agentspace/alive could not be made (install exited $rc)"
+      return 1
+    fi
+  fi
+  mode=$(stat -c '%a' -- "$alive_file" 2>/dev/null) || mode=""
+  if [ "$mode" != 666 ]; then
+    chmod 0666 -- "$alive_file" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      alive_warn "chmod exited $rc on /var/lib/agentspace/alive"
+      return 1
+    fi
+  fi
+  if ! cmp -s "$staged_unit" "$alive_unit_file"; then
+    install -D -m 0644 "$staged_unit" "$alive_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      alive_warn "/etc/systemd/system/agentspace-alive.service could not be written (install exited $rc)"
+      return 1
+    fi
+    systemctl daemon-reload </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      alive_warn "systemctl daemon-reload exited $rc"
+      return 1
+    fi
+  fi
+  if ! systemctl is-enabled --quiet "$alive_unit" </dev/null >/dev/null 2>&1; then
+    systemctl enable --quiet "$alive_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      alive_warn "systemctl enable $alive_unit exited $rc"
+      return 1
+    fi
+  fi
+  enabled=$(systemctl is-enabled "$alive_unit" </dev/null 2>/dev/null) || true
+  if [ "$enabled" != enabled ]; then
+    alive_warn "after the step, $alive_unit is '$enabled' where 'enabled' was expected"
+    return 1
+  fi
+  # The per-connection stamp. A symlink or a non-file at the path is not agentspace's.
+  if [ ! -e "$alive_sshrc" ] && [ ! -L "$alive_sshrc" ]; then
+    ssh_state=installed
+  elif [ -f "$alive_sshrc" ] && [ ! -L "$alive_sshrc" ] && cmp -s "$staged_sshrc" "$alive_sshrc"; then
+    ssh_state="already there"
+  elif [ -f "$alive_sshrc" ] && [ ! -L "$alive_sshrc" ] && grep -q "$alive_marker" "$alive_sshrc" 2>/dev/null; then
+    ssh_state=replaced
+  else
+    ssh_state=foreign
+  fi
+  case $ssh_state in
+    installed | replaced)
+      install -D -m 0644 "$staged_sshrc" "$alive_sshrc" </dev/null >/dev/null 2>&1 || rc=$?
+      if [ "$rc" -ne 0 ]; then
+        alive_warn "$alive_sshrc_name could not be written (install exited $rc)"
+        return 1
+      fi
+      ;;
+    foreign)
+      alive_warn "$alive_sshrc_name is not agentspace's, so it was left as it is and SSH connections do not stamp the proof file; the boot stamp and agentspace-touch still do"
+      ;;
+  esac
+  if [ "$ssh_state" = foreign ]; then
+    echo "Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at boot ($enabled) but not by SSH connections (another sshrc is there)"
+  else
+    echo "Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at boot ($enabled) and by every SSH connection ($ssh_state)"
+  fi
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+alive_step() { install_alive || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -613,6 +732,10 @@ if [ "$install_only" = cloudwatch ]; then
 fi
 if [ "$install_only" = swap ]; then
   swap_step
+  exit 0
+fi
+if [ "$install_only" = alive ]; then
+  alive_step
   exit 0
 fi
 
@@ -639,6 +762,9 @@ systemctl daemon-reload
 systemctl enable --now agentspace-idle.timer
 systemctl enable agentspace-patch.service
 echo "Installed: idle check (timer $(systemctl is-active agentspace-idle.timer)), patch at boot ($(systemctl is-enabled agentspace-patch.service))"
+
+# Proof of life (D153 F11, F12; D156 T9): beside the idle timer, since the idle check reads it.
+alive_step
 
 install_environment
 
@@ -675,9 +801,16 @@ if [ "$effective" != "clientalivecountmax 5 clientaliveinterval 15 logingracetim
   echo "install.sh: sshd reports '$effective'; another setting overrides 51-agentspace-logins.conf" >&2
   exit 1
 fi
+# AcceptEnv accumulates across the files sshd reads, so it is checked on its own: sshd -T lists one
+# acceptenv line for each name, and AGENTSPACE_NO_PROOF MUST be among them (D156 T11).
+if ! sshd -T | grep -Eiq '^acceptenv agentspace_no_proof$'; then
+  echo "install.sh: sshd does not list AcceptEnv AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf" >&2
+  exit 1
+fi
 echo "Installed: SSH trusts the agentspace CA ($(ssh-keygen -l -f "$ca_pub" | cut -d' ' -f2)), root login closed"
 echo "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
 echo "Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)"
+echo "Installed: sshd accepts AGENTSPACE_NO_PROOF from a client, which keeps a session from stamping the proof of life"
 
 # The CloudWatch agent (D120): after the SSH steps, so a failed SSH step never reaches it, and
 # before this sync starts this boot's patch run, so that start never races it for the dpkg lock;

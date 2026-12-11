@@ -1,0 +1,122 @@
+#!/bin/bash
+# agentspace-touch: stamps the host's proof of life (D153 F11, F12; D156 T9). Installed at
+# /usr/local/bin/agentspace-touch, mode 0755, by install.sh. RFC 2119 keywords; the capitals are
+# load-bearing.
+#
+#   agentspace-touch
+#   agentspace-touch -- <command> [args...]
+#
+# - The proof is the modification time of /var/lib/agentspace/alive (F12). Its content is never
+#   read or written. Any user on the host MAY stamp it, since install.sh makes it mode 0666 in a
+#   root-owned folder, so a user can set its time to now but cannot replace it. The host's idle
+#   check stops the host when the newest proof is 60 minutes old (D153 F14).
+# - With no argument it sets the file's modification time to now and exits 0. When the file is
+#   missing, root makes it (empty, mode 0666) and anyone else gets one line on stderr and exit 1;
+#   a file that cannot be written does the same.
+# - With `--` and a command it stamps once, runs the command with this program's stdin, stdout and
+#   stderr, stamps again every 5 minutes until the command exits, and exits with the command's exit
+#   code (128 plus the signal for a command a signal killed; 127 for one that cannot be started). A
+#   failed stamp warns once on stderr and never changes the exit code or stops the command. SIGTERM,
+#   SIGINT and SIGHUP are forwarded to the command. Nothing is left running when this program
+#   exits: the stamping loop is stopped and waited for.
+# - Any other argument shape prints a usage line on stderr and exits 2.
+# - It MUST print nothing on stdout, in either form (T9): /etc/ssh/sshrc runs it for every SSH
+#   connection, and anything it printed would corrupt scp and sftp. Only the command's own output
+#   reaches stdout in the `--` form.
+#
+# AGENTSPACE_ALIVE_FILE and AGENTSPACE_TOUCH_SECONDS are the only test-only variables; they are for
+# box/tests alone (D63), and unset or empty they mean the real values: the proof file above, and
+# 300 seconds between stamps. A value of AGENTSPACE_TOUCH_SECONDS that is not 1 to 6 digits, or is
+# 0, is 300. No unit, script or file that sync installs sets either.
+set -u
+
+alive=${AGENTSPACE_ALIVE_FILE:-/var/lib/agentspace/alive}
+interval=${AGENTSPACE_TOUCH_SECONDS:-}
+if ! [[ $interval =~ ^[0-9]{1,6}$ ]] || [ $((10#$interval)) -eq 0 ]; then
+  interval=300
+fi
+interval=$((10#$interval))
+
+usage() {
+  echo "Usage: agentspace-touch [-- <command> [args...]]" >&2
+  exit 2
+}
+
+# Stamps the proof file. Returns 0 on success; on failure prints one line on stderr and returns 1.
+# Nothing goes to stdout.
+stamp_once() {
+  if [ ! -e "$alive" ]; then
+    if [ "$(id -u)" -eq 0 ]; then
+      if ! { (umask 0 && : >"$alive") && chmod 0666 -- "$alive"; } 2>/dev/null; then
+        echo "agentspace-touch: The proof file is missing and could not be made." >&2
+        return 1
+      fi
+      return 0
+    fi
+    echo "agentspace-touch: The proof file is missing, and only root can make it." >&2
+    return 1
+  fi
+  if ! touch -- "$alive" 2>/dev/null; then
+    echo "agentspace-touch: The proof file could not be stamped; no write access." >&2
+    return 1
+  fi
+  return 0
+}
+
+if [ "$#" -eq 0 ]; then
+  stamp_once >/dev/null || exit 1
+  exit 0
+fi
+
+[ "$1" = -- ] && [ "$#" -ge 2 ] || usage
+shift
+
+# The first stamp warns when it fails; the loop's own failures stay quiet after that (one warning).
+warned=0
+if ! stamp_once >/dev/null; then warned=1; fi
+
+# The command runs as a background child so that the signals this program is sent can be passed on.
+# A background command of a non-interactive shell ignores SIGINT and SIGQUIT, so they are reset in
+# the subshell before the exec, and its stdin is given explicitly, as a background command gets
+# /dev/null otherwise.
+(
+  trap - INT QUIT
+  exec "$@"
+) <&0 &
+child=$!
+
+# The stamping loop: a subshell whose own sleep is killed when it is stopped.
+(
+  sleeper=""
+  trap '[ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null; exit 0' TERM
+  while :; do
+    sleep "$interval" &
+    sleeper=$!
+    wait "$sleeper" || true
+    if ! stamp_once >/dev/null 2>&1; then
+      if [ "$warned" -eq 0 ]; then
+        warned=1
+        echo "agentspace-touch: The proof file could not be stamped; the command goes on." >&2
+      fi
+    fi
+  done
+) &
+stamper=$!
+
+# shellcheck disable=SC2329  # Invoked by the traps below.
+forward() { kill -s "$1" "$child" 2>/dev/null; }
+trap 'forward TERM' TERM
+trap 'forward INT' INT
+trap 'forward HUP' HUP
+
+rc=0
+while :; do
+  wait "$child"
+  rc=$?
+  kill -0 "$child" 2>/dev/null || break
+done
+
+trap - TERM INT HUP
+kill -s TERM "$stamper" 2>/dev/null
+wait "$stamper" 2>/dev/null
+exit "$rc"

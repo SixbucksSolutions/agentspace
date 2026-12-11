@@ -1,0 +1,28 @@
+#!/bin/sh
+# agentspace-sshrc: installed by agentspace as /etc/ssh/sshrc, mode 0644 (D153 F11; D156 T9, T11).
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# sshd runs this file, as the user who logged in, for every SSH session, an scp or sftp one
+# included, after the environment is set and before the session's command or shell starts. It
+# stamps the host's proof of life with agentspace-touch (D153 F12), so that a connection, which
+# `agentspace-operator up` and every ProxyCommand make, counts as activity (T9).
+#
+# - It MUST print nothing on stdout (sshd's rule for this file, and a byte there would corrupt scp
+#   and sftp), so the program's stdout and stderr go to /dev/null, and a failure is ignored: a
+#   session MUST NOT fail or slow for want of a stamp.
+# - It MUST skip the stamp when the session carries AGENTSPACE_NO_PROOF=1 (T11). The keeper's own
+#   proof read sends it, since a read that stamped what it reads would find every host alive. The
+#   box's sshd accepts the variable (AcceptEnv in 51-agentspace-logins.conf). Setting it only
+#   withholds proof, so no misuse of it can keep a host alive.
+# - A session that has X11 forwarding gets no xauth from sshd while this file exists (sshd runs
+#   this file in place of xauth). No agentspace path forwards X11: the certificates an agentspace
+#   host trusts carry no permit-X11-forwarding extension (lease-api.md, D7). This file reads
+#   nothing from stdin, so the cookie sshd would send it is ignored.
+#
+# The line below marks the file as agentspace's: install.sh replaces a file that holds it, and
+# leaves any other /etc/ssh/sshrc as it is, with a warning.
+# agentspace-sshrc-marker
+if [ "${AGENTSPACE_NO_PROOF-}" != 1 ]; then
+  /usr/local/bin/agentspace-touch >/dev/null 2>&1 || true
+fi
+exit 0

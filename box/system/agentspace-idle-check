@@ -1,58 +1,75 @@
 #!/bin/bash
-# Powers the box off after IDLE_MINUTES with no SSH or Session Manager session
-# and no CPU work. The instance's shutdown behavior is "stop" (D11).
+# Powers the box off when it has had no proof of life for 60 minutes (D153 F14; D156 T8), or once the
+# lease horizon plus HORIZON_GRACE_MINUTES has passed with no session. The instance's shutdown
+# behavior is "stop" (D11). RFC 2119 keywords; the capitals are load-bearing.
 #
-# It also powers the box off once the lease horizon plus HORIZON_GRACE_MINUTES
-# has passed, at the first check with no SSH or Session Manager session and no
-# patch run, whatever the CPU is doing (D57; a patch run holds it off as a
-# session does: architect, 2026-11-21, for v0.08-T01). The horizon is in
-# <state>/lease-horizon, which the guard writes; a box without a valid one
-# keeps D11's rule alone.
+# The proof stop (F14, replacing D11's IDLE_MINUTES rule, which an SSH session or CPU work held off):
+# the host powers off when its newest proof of life (F11) is 60 minutes old. The window is a fixed
+# 60 minutes, with no setting (T8), the hour the keeper's own check uses (F13). The proof is the
+# newest of:
+#   1. The modification time of the proof file, /var/lib/agentspace/alive (F12), when it is a
+#      regular file: the host's boot stamp, each SSH connection's stamp and every agentspace-touch.
+#   2. The newest transcript line of any Claude Code session on the host: the latest
+#      "timestamp":"<t>" in any *.jsonl under the host user's Claude projects folder, subagents'
+#      included, of any origin, in a file modified in the last 65 minutes (keeper.md, Terry's
+#      input, gives the form of <t>, truncated to the second). A time more than 5 minutes after now
+#      is not proof, and one up to 5 minutes after now counts as now. A missing folder is no
+#      transcript proof. A folder that exists but cannot be read, or a read that fails, counts as
+#      proof now and prints "Proof unreadable: <what>" on stderr: the host MUST NOT stop on a
+#      guess (D122).
+#   3. This boot's start: the time of this boot's first check, kept in <state>/last-active, which
+#      /run clears at each boot, so a host just started is never stopped for want of proof (F11),
+#      even where the boot unit failed.
+# An SSH or Session Manager session and CPU work no longer hold the proof stop off (T8); a patch run
+# under way does.
+#
+# The horizon stop stays as it was (D57; a patch run holds it off as a session does: architect,
+# 2026-11-21, for v0.08-T01): it powers the box off once the lease horizon plus HORIZON_GRACE_MINUTES
+# has passed, at the first check with no SSH or Session Manager session and no patch run, whatever
+# the proof says. The horizon is in <state>/lease-horizon, which the guard writes; a box without a
+# valid one has the proof stop alone. A session, unlike a patch run, holds only this stop.
 #
 # A Session Manager session counts only while its worker holds an established
 # connection to this host's sshd, or runs a shell of its own (D78): a worker
 # whose sshd end is gone, as sshd drops a dead client, is not a session.
 #
-# AGENTSPACE_IDLE_STATE, AGENTSPACE_IDLE_CONF and AGENTSPACE_PROC_STAT are the
-# only test-only variables; they are for box/tests alone (D63), and unset or
-# empty, they name the box's own files. The tests put stand-ins for the
-# programs this starts (ss, pgrep, systemctl and the rest) first on PATH.
+# Each run prints one line: "Active: Patching", the horizon's line, "No proof of life for <n> min
+# (limit 60); powering off" or "Proof of life <n> min ago (limit 60)".
+#
+# AGENTSPACE_IDLE_STATE, AGENTSPACE_IDLE_CONF, AGENTSPACE_ALIVE_FILE and AGENTSPACE_IDLE_PROJECTS are
+# the only test-only variables; they are for box/tests alone (D63), and unset or empty, they name the
+# box's own files: /run/agentspace, /etc/agentspace/idle.conf, /var/lib/agentspace/alive and
+# /home/ubuntu/.claude/projects. The tests put stand-ins for the programs this starts (ss, pgrep,
+# systemctl and the rest) first on PATH.
 set -euo pipefail
-# The defaults of a missing or malformed conf; IDLE_MINUTES was 60 (D11) until D137.
-IDLE_MINUTES=480
-BUSY_CPU_SECONDS=6
+# The defaults of a missing or malformed conf. idle.conf holds only this since D156 T8; a host not
+# synced since then may still hold IDLE_MINUTES and BUSY_CPU_SECONDS there, and they are not read.
 HORIZON_GRACE_MINUTES=15
+# The proof window, in seconds: fixed, no setting (D156 T8).
+proof_window=3600
+# A transcript file is read only when it was modified within the window and 5 minutes more.
+transcript_window=3900
 conf=${AGENTSPACE_IDLE_CONF:-/etc/agentspace/idle.conf}
 state=${AGENTSPACE_IDLE_STATE:-/run/agentspace}
-proc_stat=${AGENTSPACE_PROC_STAT:-/proc/stat}
+alive_file=${AGENTSPACE_ALIVE_FILE:-/var/lib/agentspace/alive}
+projects=${AGENTSPACE_IDLE_PROJECTS:-/home/ubuntu/.claude/projects}
 # shellcheck source=/dev/null
 [ -r "$conf" ] && . "$conf"
-# A value that is not all digits (empty, signed, text) is taken as missing, so it is the default
-# above, as the Windows check does (D138, B2). A negative IDLE_MINUTES would otherwise power the
-# box off at once. HORIZON_GRACE_MINUTES is checked where it is used, below, and falls back to 15.
-case "${IDLE_MINUTES-}" in '' | *[!0-9]*) IDLE_MINUTES=480 ;; esac
-# More than 9 digits is taken as missing too, so it is the default, 480, as the Windows check does
-# (#0355). A value past 64 bits MUST NOT reach the integer comparison below, where bash fails it as
-# an integer error and the check never powers the host off.
-case "$IDLE_MINUTES" in ??????????*) IDLE_MINUTES=480 ;; esac
-case "${BUSY_CPU_SECONDS-}" in '' | *[!0-9]*) BUSY_CPU_SECONDS=6 ;; esac
-# More than 9 digits is taken as missing too, so it is the default, 6 (#0360, D141 A3), as #0355 did
-# for IDLE_MINUTES. A value past 64 bits MUST NOT reach the integer comparison below, where bash fails
-# it as an integer error.
-case "$BUSY_CPU_SECONDS" in ??????????*) BUSY_CPU_SECONDS=6 ;; esac
 mkdir -p "$state"
 now=$(date +%s)
-# /run is cleared at boot, so every boot starts a fresh idle window.
-[ -f "$state/last-active" ] || echo "$now" > "$state/last-active"
 
-# Busy CPU ticks across the whole box (user+nice+system+irq+softirq+steal).
-busy=$(awk '/^cpu /{print $2+$3+$4+$7+$8+$9}' "$proc_stat")
-prev=$(cat "$state/busy" 2>/dev/null || echo "$busy")
-echo "$busy" > "$state/busy"
-cpu_s=$(( (busy - prev) / $(getconf CLK_TCK) ))
+# This boot's start: the first check's time, recorded once. /run is cleared at boot, so every boot
+# starts a fresh window. A record that is not 1 to 15 digits is made again.
+boot_start=$(head -n 1 "$state/last-active" 2>/dev/null || true)
+if ! [[ "$boot_start" =~ ^[0-9]{1,15}$ ]]; then
+  boot_start=$now
+  echo "$now" > "$state/last-active"
+fi
+boot_start=$((10#$boot_start))
+if [ "$boot_start" -gt "$now" ]; then boot_start=$now; fi
 
-# A session is an SSH or Session Manager session. Only a session or a patch run
-# holds the box past its horizon (architect, 2026-11-21, for v0.08-T01).
+# A session is an SSH or Session Manager session. Only a session or a patch run holds the box past
+# its horizon (architect, 2026-11-21, for v0.08-T01); a session does not hold the proof stop (T8).
 # A Session Manager worker counts (D78) when ss lists it, by its PID, as the
 # owner of an established connection to port 22, or when it has a child: a
 # shell session's worker runs a shell, and a port session's has none.
@@ -72,14 +89,16 @@ else
     done
   fi
 fi
-patch=""
-if [ -z "$session" ] && systemctl is-active --quiet agentspace-patch.service; then
-  patch="Patching"
+
+# A patch run under way holds both stops off (T8).
+if systemctl is-active --quiet agentspace-patch.service; then
+  echo "Active: Patching"
+  exit 0
 fi
 
 # The horizon: one line of Unix seconds. Missing, unreadable, empty or not a
 # non-negative integer (1 to 15 digits), it is ignored without a word.
-if [ -z "$session" ] && [ -z "$patch" ]; then
+if [ -z "$session" ]; then
   horizon=$(head -n 1 "$state/lease-horizon" 2>/dev/null || true)
   if [[ "$horizon" =~ ^[0-9]{1,15}$ ]]; then
     grace=${HORIZON_GRACE_MINUTES-}
@@ -97,25 +116,74 @@ if [ -z "$session" ] && [ -z "$patch" ]; then
   fi
 fi
 
-reason="$session"
-if [ -n "$reason" ]; then
-  :
-elif [ -n "$patch" ]; then
-  reason="$patch"
-elif [ "$cpu_s" -ge "$BUSY_CPU_SECONDS" ]; then
-  reason="CPU work: $cpu_s s since last check"
+# The proof of life (F11): the newest of this boot's start, the proof file and the transcripts.
+proof=$boot_start
+
+# The proof file's time. A time more than 5 minutes after now is not proof; one up to 5 minutes after
+# counts as now.
+if [ -f "$alive_file" ]; then
+  alive_time=$(stat -c %Y -- "$alive_file" 2>/dev/null || true)
+  if [[ "$alive_time" =~ ^[0-9]{1,15}$ ]]; then
+    alive_time=$((10#$alive_time))
+    if [ "$alive_time" -le $((now + 300)) ]; then
+      if [ "$alive_time" -gt "$now" ]; then alive_time=$now; fi
+      if [ "$alive_time" -gt "$proof" ]; then proof=$alive_time; fi
+    fi
+  fi
 fi
 
-if [ -n "$reason" ]; then
-  echo "$now" > "$state/last-active"
-  echo "Active: $reason"
-  exit 0
-fi
+# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted.
+proof_unreadable() {
+  echo "Proof unreadable: $1" >&2
+  proof=$now
+}
 
-idle_min=$(( (now - $(cat "$state/last-active")) / 60 ))
-if [ "$idle_min" -ge "$IDLE_MINUTES" ]; then
-  echo "Idle for $idle_min min (limit $IDLE_MINUTES); powering off"
+# The newest transcript line. Sets proof when it is newer; sets it to now, with the stderr line, when
+# the folder or a file in the window cannot be read.
+read_transcripts() {
+  local list files=() stamps rc=0 candidate secs shown=0
+  [ -e "$projects" ] || [ -L "$projects" ] || return 0
+  if [ ! -d "$projects" ] || [ ! -r "$projects" ] || [ ! -x "$projects" ]; then
+    proof_unreadable "$projects cannot be read as a folder"
+    return 0
+  fi
+  list=$(mktemp "$state/transcripts.XXXXXX") || { proof_unreadable "a list of the transcripts could not be made in the state folder"; return 0; }
+  find "$projects" -type f -name '*.jsonl' -newermt "@$((now - transcript_window))" -print0 >"$list" 2>/dev/null || rc=$?
+  if [ "$rc" -eq 0 ]; then mapfile -d '' -t files <"$list" || rc=$?; fi
+  rm -f -- "$list"
+  if [ "$rc" -ne 0 ]; then
+    proof_unreadable "the transcripts under $projects could not be listed (find exited $rc)"
+    return 0
+  fi
+  [ "${#files[@]}" -gt 0 ] || return 0
+  # Each occurrence of "timestamp":"<t>", <t> being YYYY-MM-DDTHH:MM:SS, optionally "." and 1 to 9
+  # digits, then Z. Its 19 characters after the 13 of "timestamp":" are the time to the second.
+  stamps=$(grep -ohE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z"' -- "${files[@]}" 2>/dev/null) || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    proof_unreadable "a transcript under $projects could not be read (grep exited $rc)"
+    return 0
+  fi
+  [ -n "$stamps" ] || return 0
+  # Newest first; a time that is not a real one, or is more than 5 minutes ahead, is skipped.
+  while IFS= read -r candidate; do
+    shown=$((shown + 1))
+    [ "$shown" -le 50 ] || break
+    secs=$(date -u -d "${candidate:0:10} ${candidate:11:8}" +%s 2>/dev/null) || continue
+    [[ "$secs" =~ ^[0-9]+$ ]] || continue
+    [ "$secs" -le $((now + 300)) ] || continue
+    if [ "$secs" -gt "$now" ]; then secs=$now; fi
+    if [ "$secs" -gt "$proof" ]; then proof=$secs; fi
+    break
+  done < <(printf '%s\n' "$stamps" | cut -c14-32 | sort -ru)
+}
+read_transcripts
+
+age=$((now - proof))
+if [ "$age" -lt 0 ]; then age=0; fi
+minutes=$((age / 60))
+if [ "$age" -ge "$proof_window" ]; then
+  echo "No proof of life for $minutes min (limit 60); powering off"
   systemctl poweroff
 else
-  echo "Idle for $idle_min min of $IDLE_MINUTES (CPU $cpu_s s since last check)"
+  echo "Proof of life $minutes min ago (limit 60)"
 fi
