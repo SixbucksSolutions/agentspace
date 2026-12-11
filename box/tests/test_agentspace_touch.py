@@ -289,15 +289,29 @@ class TouchCommand(TouchBase):
         left = subprocess.run(["pgrep", "-s", str(sid)], stdout=subprocess.PIPE, text=True)
         self.assertEqual((left.returncode, left.stdout), (1, ""), "Processes left in its session")
 
-    def test_a_command_that_ends_at_once_does_not_keep_the_output_pipes_open(self):
+    def test_the_loops_sleep_holds_no_output_pipe(self):
         # A stop that reaches the stamping loop between its sleep's start and the loop noting the
-        # sleep's number leaves that sleep alive; holding the caller's pipes, it kept the caller's
-        # read open for the whole interval (found in the first run of this file, 2026-12-11).
+        # sleep's number leaves that sleep alive, and a sleep that held the caller's pipes kept the
+        # caller's read open for the whole interval (found in the first run of this file, 2026-12-11;
+        # the race is too narrow to hit on demand, so the test reads what the sleep holds).
         self.old_alive()
-        for i in range(60):
-            code, out, err = self.run_touch("--", "true", env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"),
-                                            timeout=15)
-            self.assertEqual((code, out, err), (0, "", ""), i)
+        p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", "sleep 4"],
+                             env=self.env(AGENTSPACE_TOUCH_SECONDS="4321"), cwd=self.work,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True, preexec_fn=sigint_default)
+        self.addCleanup(self.kill_session, p.pid)
+        found = []
+        for _ in range(100):
+            r = subprocess.run(["pgrep", "-s", str(p.pid), "-f", "^sleep 4321$"], stdout=subprocess.PIPE, text=True)
+            found = r.stdout.split()
+            if found:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(found), 1, "The loop's sleep was not found")
+        for fd in ("1", "2"):
+            target = os.readlink("/proc/%s/fd/%s" % (found[0], fd))
+            self.assertEqual(target, "/dev/null", "The loop's sleep holds fd " + fd)
+        p.communicate(timeout=30)
 
     @staticmethod
     def kill_session(sid):
