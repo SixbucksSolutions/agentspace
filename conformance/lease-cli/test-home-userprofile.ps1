@@ -73,7 +73,9 @@ try {
       $p = [System.Collections.Generic.List[string]]::new()
       if ($null -eq $doc) { $p.Add('The default state file cannot be read') }
       else {
-        $have = @($doc['leases'] | ForEach-Object { $_['id'] })
+        # The holder leases the seeds added (Add-ConformanceHolderLease; D153 F1) are left out, and nothing else.
+        $holders = Get-ConformanceHolderIds -ConformanceHome $lab -StateDir (Join-Path $lab.UserProfile '.agentspace')
+        $have = @($doc['leases'] | ForEach-Object { $_['id'] } | Where-Object { $holders -cnotcontains $_ })
         foreach ($i in $ids) { if ($have -cnotcontains $i) { $p.Add('A lease is missing from the default state file') } }
         if ($have.Count -ne 2) { $p.Add("The default state file holds $($have.Count) records, not 2") }
       }

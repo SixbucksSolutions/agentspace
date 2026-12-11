@@ -195,7 +195,9 @@ try {
       }
       if (@($newIds | Sort-Object -Unique).Count -ne $newIds.Count) { $problems.Report.Add("$tag`: two creates printed one ID.") }
       if (-not (Test-CcStateFile $lab)) { $problems.Valid.Add("$tag`: the state file does not validate against its schema."); return }
-      $ids = @((Read-CcState $lab)['leases'] | ForEach-Object { [string]$_['id'] })
+      # The holder leases the seed added (Add-ConformanceHolderLease; D153 F1) are no create's, and are the only records
+      # left out.
+      $ids = @((Read-CcState $lab)['leases'] | ForEach-Object { [string]$_['id'] } | Where-Object { $script:CcHolderIds -cnotcontains $_ })
       foreach ($id in $told) {
         $n = @($ids | Where-Object { $_ -ceq $id }).Count
         if ($n -ne 1) { $problems.Records.Add("$tag`: lease $($id.Substring(0, 8)) is in the state file $n times, and a create reported it made.") }
@@ -209,6 +211,7 @@ try {
     # a ready create below uses gets one, once, before any process runs. The unsatisfiable creates
     # (conc1..6, gatec, locked) are unsupported requests, which never reach the host registry.
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'ready1', 'ready2', 'ready3', 'mixa', 'mixb', 'gatea', 'gateb', 'lockedready')
+    $script:CcHolderIds = @(Get-ConformanceHolderIds -ConformanceHome $lab)
 
     # ---- A. Unsatisfiable creates and a reader ------------------------------------------------------
     $roundsA = 8

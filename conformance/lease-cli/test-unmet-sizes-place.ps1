@@ -136,6 +136,11 @@ function New-SpLeaseRecord {
 }
 
 # Writes the lease state file with the records given, and throws when it does not validate.
+# From v1.05 a record ready at the size asked for answers a first lease pending when no other live ready lease of the
+# project holds the host (D153 F1, D156 T4). A case below whose first create was written to make "the live ready
+# lease" at once seeds the harness's holder lease first (Add-ConformanceHolderLease); one whose later steps need that
+# first lease to be the only one removes the holder (Remove-ConformanceHolderLeases) once the first create has run,
+# so that every step after it sees the records it saw before v1.05.
 function Set-SpLeases {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Records)
   Write-CcState $Lab ([ordered]@{ version = 0; leases = @($Records) })
@@ -298,6 +303,7 @@ foreach ($size in 'xs', 's', 'm', 'l', 'xl') {
   Use-PvLab -Name "Z1: With no other lease of the project and a record ready at the type of size $size, create --size $size answers ready with size $size and no type, starts nothing and leaves the registry as it was$($script:SpZ1Plants[$size])" -Body {
     param($lab)
     [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $sub.Type)))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $before = Get-SpSnapshot $lab
     $run = Invoke-SpCreate -Lab $lab -Extra @('--size', $sub.Size) -StandIn $standIn
@@ -369,6 +375,7 @@ foreach ($arm in @(
   Use-PvLab -Name "Z3: With a live ready lease of the project and $($sub.Label)," -Body {
     param($lab)
     [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType[$sub.Host])))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $results = [ordered]@{}
     $first = Invoke-SpCreate -Lab $lab -Extra @('--size', $sub.First) -StandIn $standIn
@@ -391,6 +398,7 @@ foreach ($arm in @(
 Use-PvLab -Name 'Z4: With a live ready lease of the project and a record ready at the type of m,' -Body {
   param($lab)
   [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['m'])))
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $first = Invoke-SpCreate -Lab $lab -StandIn $standIn
@@ -415,6 +423,7 @@ Use-PvLab -Name 'Z4: With a live ready lease of the project and a record ready a
 Use-PvLab -Name 'Z4x: With a live ready lease of the project at xs and a record ready at the type of xs,' -Body {
   param($lab)
   [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['xs'])))
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $first = Invoke-SpCreate -Lab $lab -Extra @('--size', 'xs') -StandIn $standIn
@@ -457,7 +466,9 @@ Use-PvLab -Name 'Z7: Expiry is decided by the reading''s time: with a lease made
   param($lab)
   [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['m'])))
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
   $first = Invoke-SpCreate -Lab $lab -Extra @('--ttl', '1m') -StandIn $standIn
+  [void](Remove-ConformanceHolderLeases -ConformanceHome $lab)
   $p = Get-SpReadyProblems -Lab $lab -Run $first -Size 'm'
   if ($p.Count -gt 0 -or $first.Json -isnot [hashtable] -or $first.Json['expires_at'] -cnotmatch '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z') { $p.Insert(0, 'The one-minute lease was not made'); return , $p }
   $expires = ConvertFrom-CcTime ([string]$first.Json['expires_at'])
@@ -523,6 +534,8 @@ Use-PvLab -Name 'Z13: A live ready lease recorded under another AGENTSPACE_STATE
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   # The second state folder is under the home's root, as the harness requires of an override.
   $other = @{ AGENTSPACE_STATE_DIR = (Assert-ConformancePath -ConformanceHome $lab -Path (Join-Path $lab.Root 'state-other')) }
+  # The holder lease goes into the second state folder only, beside the lease it lets be made ready there.
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject -StateDir $other['AGENTSPACE_STATE_DIR'])
   $first = Invoke-SpCreate -Lab $lab -StandIn $standIn -EnvVars $other
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($x in (Get-ConformanceSuccessProblems -Run $first)) { $p.Add("Setup, the lease in the second state folder: $x") }
@@ -548,7 +561,9 @@ Use-PvLab -Name 'L1: With a record ready at the type of m,' -Body {
   [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['m'])))
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $results = [ordered]@{}
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
   $a = Invoke-SpCreate -Lab $lab -StandIn $standIn
+  [void](Remove-ConformanceHolderLeases -ConformanceHome $lab)
   $results['a create with the default size makes the live ready lease'] = Get-SpReadyProblems -Lab $lab -Run $a -Size 'm'
   if ($a.Json -isnot [hashtable]) { return $results }
   $refused = Invoke-SpCreate -Lab $lab -Extra @('--size', 'l') -StandIn $standIn
@@ -594,6 +609,7 @@ Use-PvLab -Name 'L1: With a record ready at the type of m,' -Body {
 Use-PvLab -Name 'L2: With a record ready at the type of xl, a size in capitals or with surrounding whitespace is normalized before it is judged,' -Body {
   param($lab)
   [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['xl'])))
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $run = Invoke-SpCreate -Lab $lab -Extra @('--size', 'XL') -StandIn $standIn

@@ -392,6 +392,10 @@ function Test-SqZ9 {
     param($lab)
     $seed = @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $sub.Type))
     Set-SqHosts $lab $seed
+    # From v1.05 a record at the size asked for answers a first lease pending when no other live ready lease of the
+    # project holds the host (D153 F1, D156 T4), so the ready answer is asked with the harness's holder lease; the
+    # pending answer, a record with no instance_type (row 2), is pending whatever holds the host, and gets none.
+    if ($sub.Answer -ceq 'ready') { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SqProject) }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $lock = Open-PvLock -Lab $lab -Path (Get-PvProvisionLockPath $lab $script:SqProject)
     try {
@@ -445,6 +449,8 @@ Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a
 Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding swimcoach's record ready at m9g.xlarge, a create for swimcoach with the default size and no other lease answers ready with its host's alias bytes, starts nothing and leaves the registry as it was" -Body {
   param($lab)
   Set-SqHosts $lab @((New-SqSwimcoach $typeMid))
+  # From v1.05 the harness's holder lease holds the host (D153 F1, D156 T4), so the first create is still ready at once.
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'swimcoach')
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $hash = Get-PvHostsHash $lab
   $run = Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn
@@ -537,6 +543,8 @@ function Test-SqZ14Other {
     Set-SqHosts $lab @((New-SqSwimcoach $typeMid), (New-SqRecord -Project $script:SqProject -InstanceId $script:SqInstanceId -InstanceType $typeMid))
     $pending = New-SqLease -Project $script:SqProject -State 'pending' -Size $sub.Size -Driver $sub.Driver
     Set-SqLeases $lab @($pending)
+    # From v1.05 the harness's holder lease holds the host (D153 F1, D156 T4), so the create is still ready at once.
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SqProject)
     $pendingId = [string]$pending['id']
     $pendingCanon = ConvertTo-CcCanonical (Get-CcRecord $lab $pendingId)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'

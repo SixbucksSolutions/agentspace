@@ -1259,7 +1259,9 @@ Use-BdLab -Name 'the equal leases' -Body {
   $state = Read-CcState $lab
   if ($state) {
     $withSource = @($state['leases'] | Where-Object { $_.ContainsKey('plan_source') }).Count
-    $fileLeases = @($state['leases'] | Where-Object { -not $_.ContainsKey('plan_source') }).Count
+    # The holder lease the seed added (Add-ConformanceHolderLease; D153 F1) is neither, and is the only record left out.
+    $holders = Get-ConformanceHolderIds -ConformanceHome $lab
+    $fileLeases = @($state['leases'] | Where-Object { -not $_.ContainsKey('plan_source') -and $holders -cnotcontains [string]$_['id'] }).Count
     if ($withSource -ne 14) { $p.Add("$withSource lease record(s) hold a plan_source, not the 14 board leases") }
     if ($fileLeases -ne 14) { $p.Add("$fileLeases lease record(s) hold none, not the 14 --plan leases") }
   } else { $p.Add('There is no lease state file') }

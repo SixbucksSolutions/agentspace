@@ -50,3 +50,36 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 | pl14 | `agentspace-alias/src/stable.rs` | The copied tail's ProxyCommand names the stable alias |
 | pl15 | `agentspace-alias/src/stable.rs` | A file where the ssh folder or `agentspace.d` belongs is not refused |
 | p17 | `agentspace-driver-ec2/src/reasons.rs` | On a platform that is not supported, a size is `unsupported_size` unless every supported platform takes it, so `xs`, which `windows/amd64` lacks, gains `unsupported_size` there |
+
+## The v1.05 ready plants
+
+These are the plants of `conformance/lease-cli/test-lease-ready-means-running.ps1`, cases K1 to K8
+(E1.05-T01-S01, #0429; D153 F1 and F2, D156 T4 to T7), named in that file's header comment. Each
+case of that file names the plant it fails on, or says `(no plant: <why>)`. The rules above apply
+to them as written: a plant is a test asset, applied only to a `git archive` extraction outside
+every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read with
+`scripts\plant-verdict.ps1`.
+
+- **`make-ready-plants.ps1` makes them**, in `make-plants.ps1`'s form:
+  `pwsh -NoProfile -File conformance\lease-cli\plants\make-ready-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants rr1,rr6]`.
+  Each is one edit to one file under `crates/`, and no patch of them is kept here: their one
+  definition is their exact edit in the script.
+- **Their exact text is written against the commits that build the behavior**, 633bb26 (the EC2
+  driver) and 57df72c (the lease CLI). A later change to a planted line stops the script on that
+  plant, naming it, since its text is then found no times; the plant is rewritten against the new
+  text, never dropped.
+
+| Plant | Crate | The fault | Its cases |
+|---|---|---|---|
+| rr1 | `agentspace-driver-ec2` | Row 3 of "On a `ready` host" answers `ready` with no other live `ready` lease of the project on the platform: F1 is not applied | K1, K3, K4 |
+| rr2 | `agentspace-driver-ec2` | Row 3 answers `pending`, and starts a run, even with another live `ready` lease: F1 is applied always | K2, K6 |
+| rr3 | `agentspace-driver-ec2` | An expired `ready` lease counts as holding the host for F1 | K3 |
+| rr4 | `agentspace-driver-ec2` | A live `ready` lease of the project on another platform counts as holding the host for F1 | K3 |
+| rr5 | `agentspace-driver-ec2` | F1's `pending` starts a run on every read of the lease, D77's 5 minutes ignored | K4 |
+| rr6 | `agentspace-cli` | `--wait` is read and ignored: `create` and `get` answer at once | K5, K6 |
+| rr7 | `agentspace-cli` | `AGENTSPACE_WAIT_SECONDS` is ignored: the bound is always 1800 seconds | K6 |
+| rr8 | `agentspace-cli` | A second `--wait` is accepted | K7 |
+| rr9 | `agentspace-cli` | `--wait=<x>` is accepted | K7 |
+| rr10 | `agentspace-cli` | `--wait` is accepted, and ignored, by `renew`, `release` and `list` | K7 |
+| rr11 | `agentspace-cli` | Each poll of a wait takes the lease state lock | K8 |
+| rr12 | `agentspace-cli` | A `create --wait` answered `ready` or `unsatisfiable` waits the bound before it prints | K6 |

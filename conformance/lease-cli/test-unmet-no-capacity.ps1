@@ -166,6 +166,9 @@ function Test-ListIgnored {
     param($lab)
     Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text $sub.Text
     if ($sub.Records.Count -gt 0) { Set-PvHosts -Lab $lab -Records $sub.Records -NoSwimcoach:$sub.NoSwimcoach }
+    # From v1.05 a ready record answers a first lease pending unless another live ready lease of the project holds the
+    # host (D153 F1, D156 T4): the ready case is asked with the harness's holder lease.
+    if ($sub.Expect -ceq 'ready') { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $sub.Project) }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $hostsBefore = Get-PvHostsHash $lab
     $run = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $sub.Project) -StandIn $standIn

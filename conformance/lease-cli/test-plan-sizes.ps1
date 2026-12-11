@@ -102,6 +102,9 @@ function Set-PlHost {
   $text = '{"version":0,"hosts":[' + $script:PlSwimcoach + ',' + $record + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
+  # From v1.05 a ready record answers a first lease pending (D153 F1, D156 T4): the harness's holder lease holds the host,
+  # so a plan at the record's type is still placed ready at once.
+  [void](Add-ConformanceHolderLease -ConformanceHome $Lab -Project $script:PlProject)
 }
 
 # A JSON string for a name: the two characters that need an escape, as printable ASCII names can hold them.

@@ -82,6 +82,9 @@ try {
     [void](Add-ConformanceReadyHost -ConformanceHome $h -Project 'alpha', 'beta')
     $r1 = New-Seed 'alpha'; $r2 = New-Seed 'beta'
     Clear-ConformanceHosts -ConformanceHome $h
+    # From v1.05 the seed also wrote a holder lease for each project (Add-ConformanceHolderLease; D153 F1, D156 T4), so
+    # that the two creates answer ready; it is removed with the registry, so every record below is a seed of this file's.
+    [void](Remove-ConformanceHolderLeases -ConformanceHome $h)
   }
   $u1 = New-Seed 'alpha' @('--size', 'xxl')
   $u2 = New-Seed 'beta' @('--size', 'xxl')

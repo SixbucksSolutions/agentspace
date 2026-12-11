@@ -68,6 +68,9 @@ Use-PvLab -Name "M4 ($where): With the project's linux/arm64 record ready at the
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:PlProject -Platform $script:PlArm -InstanceType $script:LpPlatform[$script:PlArm].Type['m'])))
   Set-LpProjects -Lab $lab -Entries @((New-LpProjectEntry -Name $script:PlProject))
+  # From v1.05 a ready record with no live ready lease of the project on its platform answers pending (D153 F1, D156 T4):
+  # the harness's holder lease holds the host, so a create there is still placed ready at once.
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:PlProject -Platform $script:PlArm)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   foreach ($plat in 'linux/amd64', 'windows/amd64') {
@@ -189,6 +192,9 @@ Use-PvLab -Name "M12 ($where, pin P16): With one record of the project on linux/
   [void](Set-LpHosts -Lab $lab -Records @(
       (New-LpHostRecord -Project $script:PlProject -Platform 'linux/amd64' -InstanceType $script:LpPlatform['linux/amd64'].Type['m']),
       (New-LpHostRecord -Project $script:PlProject -Platform $script:PlArm -InstanceType $script:LpPlatform[$script:PlArm].Type['m'])))
+  # From v1.05 a ready record with no live ready lease of the project on its platform answers pending (D153 F1, D156 T4):
+  # the harness's holder lease holds the host, so a create there is still placed ready at once.
+  foreach ($hp in 'linux/amd64', $script:PlArm) { [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:PlProject -Platform $hp) }
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   foreach ($plat in 'linux/amd64', $script:PlArm) {
@@ -207,6 +213,9 @@ Use-PvLab -Name "M13 ($where): With the project's linux/arm64 record ready at th
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:PlProject -Platform $script:PlArm -InstanceType $script:LpPlatform[$script:PlArm].Type['m'])))
   Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text "this is not json`n"
+  # From v1.05 a ready record with no live ready lease of the project on its platform answers pending (D153 F1, D156 T4):
+  # the harness's holder lease holds the host, so a create there is still placed ready at once.
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:PlProject -Platform $script:PlArm)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $before = Get-LpSnapshot $lab

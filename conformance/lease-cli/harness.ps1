@@ -26,7 +26,9 @@
 #   and gives every lease CLI run a default AGENTSPACE_PROVISION_CMD (below). E1.4-T04-S03 (#0411; D147
 #   E3) adds New-ConformanceHomeRoot, which makes a home's root and its owner lock after the run's sweep,
 #   Invoke-ConformanceHomeSweep, and Test-ConformanceHomeLockFile, which a check that reads every file of
-#   a home uses to skip the lock its run holds open.
+#   a home uses to skip the lock its run holds open. E1.05-T01-S01 (#0429; D153 F1, D156 T4) adds
+#   Add-ConformanceHolderLease, the live `ready` lease that Add-ConformanceReadyHost now seeds beside a
+#   `ready` host unless -NoHolder, and Get-ConformanceHolderIds, which finds it.
 #
 # The provisioning-run tripwire (E0.07-T04-S01, D48, D54; docs/driver.md, "Conformance cases for
 # v0.07", pin P12). Under D48 a lease CLI that places a lease for a project whose host is not ready can
@@ -696,9 +698,15 @@ function Assert-ConformancePath {
 # - Each record it adds carries `"instance_type": "m9g.xlarge"` (state.md, "The instance type"), as a v0.09
 #   deploy writes it, between instance_id and last_attempt_at; -NoInstanceType leaves it out, for a case
 #   about a record with no type; a record read back is kept as it is.
+# - From v1.05 (D153 F1; D156 T4) a `ready` record alone no longer answers a project's first lease `ready`:
+#   with no other live `ready` lease of the project on the platform, place answers `pending` and starts a
+#   run. So every project named here, whether its record was added or kept, also gets the holder lease of
+#   Add-ConformanceHolderLease (below), in the lease state file of -StateDir (the home's StateDir when it is
+#   not given), unless -NoHolder: the old cases keep "the host is running, so a lease is ready at once".
+#   A case about F1 itself passes -NoHolder.
 # Returns the names it added, as an array (empty when none).
 function Add-ConformanceReadyHost {
-  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Project, [switch]$NoInstanceType)
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Project, [switch]$NoInstanceType, [switch]$NoHolder, [string]$StateDir)
   $dir = Join-Path $ConformanceHome.UserProfile '.agentspace'
   $path = Join-Path $dir 'hosts.json'
   $records = [System.Collections.Generic.List[object]]::new()
@@ -723,12 +731,120 @@ function Add-ConformanceReadyHost {
     $records.Add($rec)
     $added.Add($p)
   }
-  if ($added.Count -eq 0) { return , @() }
-  $json = ConvertTo-Json -InputObject ([ordered]@{ version = 0; hosts = @($records) }) -Compress -Depth 10
-  if (-not (Test-ConformanceSchema -Json $json -Schema 'state/hosts.state.schema.json')) { throw 'The seeded hosts.json does not validate against its schema.' }
-  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
-  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.UTF8Encoding]::new($false).GetBytes($json + "`n"))
+  if ($added.Count -gt 0) {
+    $json = ConvertTo-Json -InputObject ([ordered]@{ version = 0; hosts = @($records) }) -Compress -Depth 10
+    if (-not (Test-ConformanceSchema -Json $json -Schema 'state/hosts.state.schema.json')) { throw 'The seeded hosts.json does not validate against its schema.' }
+    New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
+    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.UTF8Encoding]::new($false).GetBytes($json + "`n"))
+  }
+  # The holder (D153 F1, D156 T4), for each project named whose record is `ready`, added or kept; a record of another
+  # state is never `ready`'s place, so it gets none.
+  if (-not $NoHolder) {
+    foreach ($name in $Project) {
+      $p = $name.Trim().ToLowerInvariant()
+      if (@($records | Where-Object { $_['project'] -ceq $p -and $_['state'] -ceq 'ready' }).Count -gt 0) {
+        [void](Add-ConformanceHolderLease -ConformanceHome $ConformanceHome -Project $p -StateDir $StateDir)
+      }
+    }
+  }
   return , @($added)
+}
+
+# The holder lease (D153 F1; D156 T4; the architect's ruling for E1.05-T01-S01's lane, option (a)). From v1.05 a
+# project's first lease on a `ready` host answers `pending` and starts a run, because `ready` now means the host
+# takes SSH, and only another live `ready` lease of the project on the platform says it is running. So a case that
+# was written for "a `ready` host answers `ready` at once" needs such a lease beside its host record: this is it.
+# - It is one record, written into the lease state file of -StateDir (the home's StateDir when not given; pass the
+#   AGENTSPACE_STATE_DIR the case's CLI reads, or the home's .agentspace folder for a CLI with it unset or empty):
+#   state `ready`, its own random lowercase UUIDv4 ID, the project and -Platform (linux/arm64 by default) given,
+#   that platform's default profile and user, size m, an `expires_at` 6 hours ahead, and `driver`
+#   `conformance-holder`, a name no driver has.
+# - That driver name is the point: driver.md, "On a `ready` host", counts a live `ready` lease of any driver as
+#   holding the host, so F1 is met; the stable alias chooses only the EC2 driver's leases
+#   (crates/agentspace-driver-ec2/src/stable.rs, is_ec2_lease), so no create, renew or release ever copies its
+#   alias, and it has no files at all (no key, certificate or alias); and no case asks any command to renew or
+#   release it.
+# - It is added only when the file holds no live `ready` record of the project on the platform, of any driver, so a
+#   second seed of the same project adds nothing. The whole file is checked against its schema before it is
+#   written, and the write is checked at the call (Assert-ConformancePath).
+# - A case that counts records, lists leases or sweeps every record finds the holder by Get-ConformanceHolderIds.
+# Returns the holder's ID, or $null when none was added.
+$script:ConformanceHolderDriver = 'conformance-holder'
+function Add-ConformanceHolderLease {
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [string]$StateDir)
+  if (-not $StateDir) { $StateDir = $ConformanceHome.StateDir }
+  $p = $Project.Trim().ToLowerInvariant()
+  if ($p -cnotmatch '\A[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\z') { throw "Refusing a holder lease for a project that is not a normalized project name: '$p'." }
+  $path = Join-Path $StateDir 'leases.json'
+  $now = [DateTime]::UtcNow
+  $leases = [System.Collections.Generic.List[object]]::new()
+  if (Test-Path -LiteralPath $path -PathType Leaf) {
+    $text = [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false))
+    $doc = ConvertFrom-ConformanceJson $text
+    if ($null -eq $doc -or -not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/leases.state.schema.json')) { throw 'Refusing to add a holder lease to a lease state file that is not valid.' }
+    foreach ($r in @($doc['leases'])) { if ($null -ne $r) { $leases.Add($r) } }
+  }
+  foreach ($r in $leases) {
+    $platformOf = $(if ($r.ContainsKey('platform')) { [string]$r['platform'] } else { 'linux/arm64' })
+    if ($r['project'] -ceq $p -and $platformOf -ceq $Platform -and $r['state'] -ceq 'ready') {
+      $live = $true
+      if ($r.ContainsKey('expires_at')) {
+        $at = [DateTime]::MinValue
+        if ([DateTime]::TryParseExact([string]$r['expires_at'], "yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$at)) { $live = $at -gt $now }
+      }
+      if ($live) { return $null }
+    }
+  }
+  $id = [guid]::NewGuid().ToString('D').ToLowerInvariant()
+  $fmt = "yyyy-MM-dd'T'HH:mm:ss'Z'"
+  $holder = [ordered]@{
+    id = $id; project = $p; state = 'ready'; platform = $Platform
+    profile = $(if ($Platform -ceq 'windows/amd64') { 'agent-windows' } else { 'agent-linux' })
+    size = 'm'; ttl_seconds = 21600
+    created_at = $now.ToString($fmt, [Globalization.CultureInfo]::InvariantCulture)
+    expires_at = $now.AddSeconds(21600).ToString($fmt, [Globalization.CultureInfo]::InvariantCulture)
+    ssh = [ordered]@{ host_alias = "agentspace-$p-$($id.Substring(0, 8))"; user = $(if ($Platform -ceq 'windows/amd64') { 'agent' } else { 'ubuntu' }) }
+    driver = $script:ConformanceHolderDriver
+  }
+  $leases.Add($holder)
+  $json = ConvertTo-Json -InputObject ([ordered]@{ version = 0; leases = @($leases) }) -Compress -Depth 50
+  if (-not (Test-ConformanceSchema -Json $json -Schema 'state/leases.state.schema.json')) { throw 'The lease state file with the holder lease does not validate against its schema.' }
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $StateDir) | Out-Null
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.UTF8Encoding]::new($false).GetBytes($json + "`n"))
+  return $id
+}
+
+# The IDs of the holder leases (Add-ConformanceHolderLease) in the lease state file of -StateDir (the home's StateDir
+# when not given), in the file's order; empty when there is no file or no holder. A case that counts records or lists
+# leases leaves these out, and no more.
+function Get-ConformanceHolderIds {
+  param([Parameter(Mandatory)]$ConformanceHome, [string]$StateDir)
+  if (-not $StateDir) { $StateDir = $ConformanceHome.StateDir }
+  $path = Join-Path $StateDir 'leases.json'
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return , @() }
+  $doc = ConvertFrom-ConformanceJson ([IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false)))
+  if ($doc -isnot [hashtable]) { return , @() }
+  return , @(@($doc['leases']) | Where-Object { $null -ne $_ -and $_['driver'] -ceq $script:ConformanceHolderDriver } | ForEach-Object { [string]$_['id'] })
+}
+
+# Removes the holder leases (Add-ConformanceHolderLease) from the lease state file of -StateDir (the home's StateDir
+# when not given), and nothing else, for a case that needs them only while it makes its own `ready` leases and then
+# counts, lists or rewrites every record. The file is checked against its schema before it is written, and the write
+# is checked at the call. Returns the number removed; a missing file, or one with no holder, is not written.
+function Remove-ConformanceHolderLeases {
+  param([Parameter(Mandatory)]$ConformanceHome, [string]$StateDir)
+  if (-not $StateDir) { $StateDir = $ConformanceHome.StateDir }
+  $path = Join-Path $StateDir 'leases.json'
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0 }
+  $doc = ConvertFrom-ConformanceJson ([IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false)))
+  if ($doc -isnot [hashtable]) { throw 'Refusing to remove holder leases from a lease state file that is not a JSON document.' }
+  $all = @(@($doc['leases']) | Where-Object { $null -ne $_ })
+  $keep = @($all | Where-Object { $_['driver'] -cne $script:ConformanceHolderDriver })
+  if ($keep.Count -eq $all.Count) { return 0 }
+  $json = ConvertTo-Json -InputObject ([ordered]@{ version = 0; leases = $keep }) -Compress -Depth 50
+  if (-not (Test-ConformanceSchema -Json $json -Schema 'state/leases.state.schema.json')) { throw 'The lease state file without its holder leases does not validate against its schema.' }
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.UTF8Encoding]::new($false).GetBytes($json + "`n"))
+  return ($all.Count - $keep.Count)
 }
 
 # Removes the home's host registry, so that it reads as a registry with no records again (docs/state.md,

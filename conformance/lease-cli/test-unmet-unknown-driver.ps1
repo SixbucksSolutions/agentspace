@@ -57,9 +57,10 @@ try {
       if ($l.Ok) { $ids[$n] = [string]$l.Doc['id'] } else { Write-ConformanceResult -Name "$sec`: Setup, a ready lease is made by create for the $n" -Status FAIL -Reason "create exited $($l.Run.ExitCode), or did not print a ready lease that validates" }
     }
     if ($ids.Count -eq 2) {
-      # Give both records the made-up driver, and check the file still validates against its schema.
+      # Give both records the made-up driver, and check the file still validates against its schema. The holder leases
+      # the seeds added (Add-ConformanceHolderLease; D153 F1) keep their own.
       $d = Read-CcState $lab
-      foreach ($r in $d['leases']) { $r['driver'] = $driverName }
+      foreach ($r in $d['leases']) { if (@($ids.Values) -ccontains [string]$r['id']) { $r['driver'] = $driverName } }
       Write-CcState $lab $d
       $text = [IO.File]::ReadAllText((Get-CcStatePath $lab), [Text.UTF8Encoding]::new($false))
       Complete-ConformanceCheck -Name "$sec`: Setup, the state file with an unknown driver in both records still validates against its schema" `

@@ -134,6 +134,9 @@ Use-PvLab -Name "M7 ($where, D91): With ready records on both platforms, a store
   param($lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsArm 'm'), (New-HsHost $script:HsAmd 'm')))
   Set-LpLeases -Lab $lab -Records @((New-LpLeaseRecord -State 'pending' -Project $script:HsProject -Platform $script:HsArm -Size 'l'))
+  # From v1.05 a ready record with no live ready lease of the project on its platform answers pending (D153 F1, D156 T4):
+  # the harness's holder lease holds the linux/amd64 host, so the create there is still placed ready at once.
+  [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:HsProject -Platform $script:HsAmd)
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $before = Get-LpSnapshot $lab
   $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd) -StandIn $standIn
