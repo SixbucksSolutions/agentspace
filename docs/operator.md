@@ -169,7 +169,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 ### Command line
 
 ```
-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet]
+operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -2382,7 +2382,7 @@ by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases t
 ### The top level
 
 ```
-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet]
+operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
 operator -h | --help
 ```
 
@@ -4045,7 +4045,7 @@ Exit codes: 0 the CA exists and is sound, 1 failure.
 ### down
 
 ```
-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 ```
 
 **Asks EC2 to stop its host's instance, and prints `Stopping <id>.`** once the request is

@@ -2793,8 +2793,9 @@ document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7).
 **From v1.05 a release that gives back a project's last live lease on a platform also asks its
 host's stop** (D153 F3, D158 U1 to U3 and U6): after the release succeeded, when no `pending` or
 unexpired `ready` lease of the project on the lease's platform is left and the host's record is
-`ready`, the CLI starts the operator's `down -Host <project> -Unleased -Quiet` in the background
-and does not wait for it. **A caller sees nothing of it**: the document, the exit code, the
+`ready`, the CLI starts the operator's `down -Host <project> -Unleased -Quiet`, with `-Platform
+<os/arch>` after the project for a host off `linux/arm64`, in the background and does not wait for
+it. **A caller sees nothing of it**: the document, the exit code, the
 standard output and the standard error are what they were, a stop that cannot be asked fails
 nothing, and a release that failed asks none. The stop itself stops the host only when no lease
 was made in the meantime and no provisioning run is making it

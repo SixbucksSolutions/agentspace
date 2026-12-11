@@ -2739,9 +2739,10 @@ is bounded to 10 seconds, shorter than a run's, since the release holds the leas
 another command waits 30 seconds for.
 
 **What it never does.**
-- **It MUST NOT change the release's answer.** A program that cannot be found, a start that fails
-  or one that is refused asks nothing and fails nothing: the release's document, exit code and
-  output are as before v1.05 ([lease-api.md](lease-api.md#changes-in-v105-within-v3)).
+- **It MUST NOT change the release's answer.** A program that cannot be found asks nothing, a start
+  that is not begun asks nothing, and a start that is begun and then fails or is refused fails
+  nothing: the release's document, exit code and output are as before v1.05
+  ([lease-api.md](lease-api.md#changes-in-v105-within-v3)).
 - **It MUST NOT wait for the stop**, so a release returns as before. The stop's own refusals, a
   held `provision.lock` or a lease made in the meantime, are `down -Unleased`'s
   ([operator.md, down](operator.md#down)), never the driver's.
@@ -2753,7 +2754,9 @@ another command waits 30 seconds for.
 **What it logs** (D158 U6): **a second line in `release.log` after the release step's, in the
 form of [Where the count is logged](#where-the-count-is-logged)**, `<UTC time> lease=<id> stop
 asked project=<project> platform=<os/arch>`, written only when the start was begun. No line is
-written when no stop is asked, or when the start could not be made.
+written when no stop is asked, or when the start is not begun: the host's folder cannot be made, or
+the start's own thread cannot be started. A start that is begun and then fails, or is refused,
+still writes it (the driver crate's stop tests show both).
 
 **Why a hint and a guard.** The release cannot know the host's whole state: a lease made a moment
 after it, or a run that has just begun, would be stopped under. So the release only asks, from a

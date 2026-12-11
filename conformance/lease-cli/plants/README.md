@@ -105,9 +105,13 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
   by a Rust test of its crate, which the build shows on every platform (all 30 were caught on
   linux/arm64); the conformance cases show it on the built programs, which only the Windows runner
   can run.
-- **A few arms have no one-edit plant of their own**, and say so: which leases count as live is
-  decided by the code `status` and the guard share, so a one-edit plant of it fails their cases
-  too, and the crate tests show it.
+- **Some results have no one-edit plant of their own**, and say why in their tag, since
+  `scripts\plant-verdict.ps1` refuses a plant that any case tagged with it passes: which leases
+  count as live is decided by the code `status` and the guard share, so a one-edit plant of it
+  fails their cases too, and the crate tests show it; the others are controls, or results that each
+  plant near them leaves passing.
+- **A plant that shows on one platform only is carried by that platform's result alone**: `sp8` by
+  J1 on linux/arm64, `sp9` by J1 on linux/amd64, and `su8` by J9 off linux/arm64.
 
 | Plant | Crate | The fault | Its cases |
 |---|---|---|---|

@@ -4928,9 +4928,12 @@ starts it.
   `test-unmet-pending-create-long.ps1` and the rest of `test-unmet-pending-get-list-release.ps1`
   leave a second pending lease or fail before the stop. The keeper's cases stand in for the lease
   CLI.
-- **Two cases of the operator's file, and some arms, have no plant of their own** and say so: which
-  leases are live is decided by the code `status` and the guard share, so one edit of it fails
-  their cases too, and the crate tests show it.
+- **Some results of both files have no plant of their own** and say why in their tag, since
+  `scripts\plant-verdict.ps1` refuses a plant that any case tagged with it passes. Which leases are
+  live is decided by the code `status` and the guard share, so one edit of it fails their cases
+  too, and the crate tests show it; the others are controls, or results that each plant near them
+  leaves passing, such as a refused stop under `su6` or the `get` after J7's held lock under
+  `sp16`.
 - **The lane runs only on Windows**, so these files were parse-checked, alias-checked and checked
   for undefined commands on the EC2 host, and not run there. Every plant was caught by a Rust test
   of its crate on `linux/arm64`.
