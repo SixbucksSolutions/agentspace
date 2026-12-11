@@ -306,6 +306,7 @@ mod tests {
             cwd,
             own_exe: Path::new(""),
             now: &now,
+            sleep: &|_: std::time::Duration| {},
             new_id: &new_id,
             drivers: &[],
         };

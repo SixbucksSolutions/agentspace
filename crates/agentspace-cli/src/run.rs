@@ -113,8 +113,12 @@ pub struct World<'a> {
     pub cwd: Option<&'a Path>,
     /// The running program's own file, a full path.
     pub own_exe: &'a Path,
-    /// The time now, in whole seconds since the Unix epoch, UTC. A command reads it once.
+    /// The time now, in whole seconds since the Unix epoch, UTC. A command reads it once, but for
+    /// `--wait`, which reads it again after each sleep to keep its bound (lease-api.md, `get`).
     pub now: &'a dyn Fn() -> i64,
+    /// Sleeps for the time given: `--wait`'s poll interval, and nothing else (D153 F2). A test
+    /// gives a stand-in that moves its own clock, so no test waits in real time.
+    pub sleep: &'a dyn Fn(std::time::Duration),
     /// Draws a new lease ID: a random lowercase hyphenated UUIDv4.
     pub new_id: &'a dyn Fn() -> String,
     /// The drivers this run can use, found by `Driver::name()`.
@@ -192,6 +196,7 @@ pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
         cwd: cwd.as_deref(),
         own_exe,
         now: &agentspace_state::now,
+        sleep: &std::thread::sleep,
         new_id: &random_uuid_v4,
         drivers: &drivers,
     };
@@ -393,6 +398,7 @@ mod tests {
             cwd: None,
             own_exe: Path::new(""),
             now: &now,
+            sleep: &|_: std::time::Duration| {},
             new_id: &new_id,
             drivers: &[],
         };

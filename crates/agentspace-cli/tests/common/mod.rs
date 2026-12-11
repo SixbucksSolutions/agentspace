@@ -187,6 +187,7 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
         cwd: Some(&home),
         own_exe: &own_exe,
         now: &now,
+        sleep: &|_: std::time::Duration| {},
         new_id: &new_id,
         drivers: &drivers,
     };

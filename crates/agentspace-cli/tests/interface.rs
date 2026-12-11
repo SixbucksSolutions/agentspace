@@ -65,6 +65,7 @@ fn with_empty_world<T>(own_exe: &Path, f: impl FnOnce(&agentspace_cli::World) ->
         cwd: Some(&cwd),
         own_exe,
         now: &now,
+        sleep: &|_: std::time::Duration| {},
         new_id: &new_id,
         drivers: &[],
     };

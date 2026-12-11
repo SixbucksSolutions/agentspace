@@ -110,6 +110,7 @@ fn run_in(
         cwd,
         own_exe: &env.own_exe,
         now: &now,
+        sleep: &|_: std::time::Duration| {},
         new_id: &new_id,
         drivers,
     };

@@ -15,10 +15,12 @@ use serde_json::Value;
 
 use super::board::{self, BoardRead, EpicReader, Localswim};
 use super::plan::read_plan;
+use super::show::{show, wait_bound};
 use super::support::{
     Purpose, alias_of, check_value, context, driver_failure, failed, flag, keep_stable,
     lease_document_is_valid, paths, state_dir, store_error, unwritable_why,
 };
+use crate::parse::WAIT;
 use crate::quote::escape_controls;
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
@@ -345,7 +347,43 @@ pub fn create(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
 }
 
 /// `create`, with the board read given: the real one from [`create`], a stand-in in a unit test.
+///
+/// With `--wait` (D153 F2), once the create is done as without it and the lease state lock is let
+/// go, a `pending` answer is polled as `get --wait` polls it, its bound counted from the command's
+/// start, which is read only when `--wait` is given; any other answer, or a failure, returns at
+/// once.
 pub(crate) fn create_with(
+    cmd: &ParsedCommand,
+    world: &World<'_>,
+    reader: &dyn EpicReader,
+) -> Result<Value, LeaseError> {
+    let begun = flag(cmd, WAIT).map(|_| (world.now)());
+    let doc = create_once(cmd, world, reader)?;
+    let Some(begun) = begun else {
+        return Ok(doc);
+    };
+    let pending = doc.get("state").and_then(Value::as_str) == Some("pending");
+    let Some(id) = doc.get("id").and_then(Value::as_str).filter(|_| pending) else {
+        return Ok(doc);
+    };
+    let id = id.to_owned();
+    let bound = wait_bound(world);
+    let paths = paths(world)?;
+    let dir = state_dir(&paths, Sub::Create)?;
+    let now = (world.now)();
+    show(
+        world,
+        &paths,
+        dir,
+        &id,
+        (begun, now),
+        Some(bound),
+        Sub::Create,
+    )
+}
+
+/// One `create`, as it is made without `--wait`.
+fn create_once(
     cmd: &ParsedCommand,
     world: &World<'_>,
     reader: &dyn EpicReader,

@@ -506,6 +506,7 @@ impl Lab {
             cwd: self.cwd_known.then_some(self.cwd.as_path()),
             own_exe: &self.exe,
             now: &now,
+            sleep: &|_: std::time::Duration| {},
             new_id: &new_id,
             drivers: &self.drivers,
         };
