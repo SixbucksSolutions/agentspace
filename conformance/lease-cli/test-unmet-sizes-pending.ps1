@@ -446,7 +446,7 @@ Use-PvLab -Name "Z10 ($starting, steps 2 and 4; driver.md#check_pending): With a
 }
 
 # ---- Z12 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding swimcoach's record ready at m9g.xlarge, a create for swimcoach with the default size and no other lease answers ready with its host's alias bytes, starts nothing and leaves the registry as it was" -Body {
+Use-PvLab -Name "Z12 ($onReady, row 3; driver.md#what-is-true-of-todays-box): With hosts.json holding swimcoach's record ready at m9g.xlarge, a create for swimcoach with the default size beside the harness's holder lease alone answers ready with its host's alias bytes, starts nothing and leaves the registry as it was" -Body {
   param($lab)
   Set-SqHosts $lab @((New-SqSwimcoach $typeMid))
   # From v1.05 the harness's holder lease holds the host (D153 F1, D156 T4), so the first create is still ready at once.

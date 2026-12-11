@@ -4897,9 +4897,13 @@ holder out of a count.
 | `conformance/operator/test-unmet-proxy-not-ready.ps1` and `conformance/operator/test-unmet-host-alias-file.ps1`, changed | A holder beside the `ready` record whose lease the case makes `ready` | As above | #0429 |
 | `conformance/operator/test-unmet-host-retire.ps1` (X8), changed | A holder seeded once `retire` waits for the delete, past its step 4, its only read of the lease state file, so a record that kept its `instance_type` would answer `ready` by row 3a; the case's assertions are as they were, and its first case and X4's check of the registry at the first call carry the plant `rr14-retire-keeps-type` | [operator.md, retire](operator.md#retire), step 5; [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 2 and 3 | #0429 |
 
-- **The holder's driver is `conformance-holder`, a name no driver has.** A live `ready` lease of
-  any driver holds the host ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 3), the
-  stable alias chooses the EC2 driver's leases only, and no case renews, releases or gets it.
+- **The holder's driver is `conformance-holder`, a name no driver has.** It changes no other
+  answer, by the four premises of [driver.md, Conformance cases for
+  v1.05](driver.md#conformance-cases-for-v105): a live `ready` lease of any driver holds the host
+  ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 3); the stable alias chooses the
+  EC2 driver's leases only; nothing renews or releases it; and `list` and `get` of it neither fail
+  nor warn on its unknown driver, since `get` asks a driver only for a `pending` record and `list`
+  asks none.
 - **A case that expects `pending` by row 2, row 6 or a held lock, or `unsatisfiable`, is given no
   holder**: the `test-unmet-pending-*` files, `test-unmet-lease-platform-reasons.ps1`,
   `test-unmet-state-duplicate-id.ps1` and the rest of `test-unmet-host-retire.ps1` are unchanged.

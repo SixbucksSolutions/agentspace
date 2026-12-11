@@ -7,8 +7,9 @@
 #
 # Cases of E0.09-T04-S01 (card #0205), the size classes as place decides them for a project whose host is
 # `ready`, each named by its row in docs/driver.md, "Conformance cases for v0.09" (D66, D67, D70, D71):
-#   Z1   For each of s, m, l and xl, with no other lease of the project: a create for a record ready at that
-#        size's type answers ready, with the size asked for and no type, starts nothing, and leaves the registry.
+#   Z1   For each of s, m, l and xl, with no other lease of the project (from v1.05, the harness's holder lease
+#        alone; D153 F1): a create for a record ready at that size's type answers ready, with the size asked for and no
+#        type, starts nothing, and leaves the registry.
 #   Z2   create --size xxl and --size XXL: unsatisfiable with exactly unsupported_size, its message byte for
 #        byte, with no CA and a registry that does not validate as with a good one; with --platform windows/arm64
 #        the reasons are unsupported_platform then unsupported_size, and with --size l the one is the platform's.
@@ -300,7 +301,7 @@ $script:SpZ1Plants = @{
 }
 foreach ($size in 'xs', 's', 'm', 'l', 'xl') {
   $sub = @{ Size = $size; Type = $script:SpType[$size] }
-  Use-PvLab -Name "Z1: With no other lease of the project and a record ready at the type of size $size, create --size $size answers ready with size $size and no type, starts nothing and leaves the registry as it was$($script:SpZ1Plants[$size])" -Body {
+  Use-PvLab -Name "Z1: Beside the harness's holder lease alone and a record ready at the type of size $size, create --size $size answers ready with size $size and no type, starts nothing and leaves the registry as it was$($script:SpZ1Plants[$size])" -Body {
     param($lab)
     [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $sub.Type)))
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:SpProject)

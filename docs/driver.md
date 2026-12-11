@@ -3226,10 +3226,23 @@ and the capitals are load-bearing.
   `pending`. **Such a case MUST seed the harness's holder lease** beside its record, and changes
   nothing else: `Add-ConformanceHolderLease` (conformance/lease-cli/harness.ps1) writes one live
   `ready` record of the project on the platform, with a random ID, an `expires_at` 6 hours ahead,
-  no files, and the driver `conformance-holder`. A live `ready` lease of any driver holds the host
-  (row 3), the stable alias chooses the EC2 driver's leases only, and no case renews or releases
-  it, so it changes no other answer. `Add-ConformanceReadyHost` seeds it beside every `ready`
-  record it seeds or keeps, unless `-NoHolder`.
+  no files, and the driver `conformance-holder`. **It changes no other answer, by four
+  premises:** a live `ready` lease of any driver holds the host (row 3; the EC2 driver's crate test
+  `a_live_ready_lease_of_any_driver_holds_the_host` shows it); the stable alias chooses the EC2
+  driver's leases only, so it never picks the holder; nothing renews or releases it; and `list`
+  and `get` of it neither fail nor warn on its unknown driver, since `get` asks a driver only for
+  a `pending` record and `list` asks none. `Add-ConformanceReadyHost` seeds it beside every
+  `ready` record it seeds or keeps, unless `-NoHolder`.
+- **The earlier rows that F1 changes, and the files that hold them:** Z1 and Z12, whose text says
+  a `create` with no other lease of the project answers `ready`, and M1, whose text says the same
+  with no other lease; with them C4, Z3, Z4, Z7, Z9's `ready` rows, Z13, Z14's other state
+  folder, M4's first case, M7's second, M12's second, M13 and M15, and the cases of
+  `test-unmet-sizes-place.ps1` (L1, L2), `test-unmet-lease-platform-create.ps1` (LP1) and
+  `test-unmet-no-capacity.ps1` whose first lease is expected `ready`
+  ([conformance.md, v1.05-T01-S01's cases and plants](conformance.md#v105-t01-s01s-cases-and-plants)
+  lists each file). **Their rows' text is kept as it stood, as history:** each such `create` now
+  runs beside a holder, so it is row 3a's `ready`, and K1 and K3 above show row 3b's `pending`
+  for the same `create` with no holder.
 - **A case that counts, lists or sweeps every record leaves the holder out by its ID**
   (`Get-ConformanceHolderIds`), and no more, or removes it (`Remove-ConformanceHolderLeases`) where
   it needs the holder only while it makes its own `ready` leases.
