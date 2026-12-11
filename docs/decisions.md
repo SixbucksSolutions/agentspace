@@ -8163,6 +8163,46 @@ load-bearing.
   bound that could end a second early (D156 T12), and E1.05-T01-S03 rebases on it and needs its own
   Windows check. T01's cap ends at 2:46pm Eastern; T02 keeps 5.5 hours.
 
+### D158. v1.05-T02's rulings: the last release's stop and `down -Unleased`
+
+**Asked by v1.05-T02's dev lead for E1.05-T02-S01 (#0430), read at main eec173c; ruled by the
+architect at 5:40pm Eastern, 2026-12-11.** RFC 2119 keywords; the capitals are load-bearing. They
+apply D153 F3; U1 narrows it.
+- **U1, which releases ask the stop:** a release step that succeeded, and leaves no live lease of
+  the project on the platform, MUST ask F3's stop **when the host registry holds that host's record
+  in state `ready`**, read without the registry lock, as the alias's ProxyCommand reads it. The
+  read is a hint; `-Unleased` is the guard. A project with no host record asks nothing, having
+  nothing to stop, and nor does a `creating` record: its provisioning run holds `provision.lock`,
+  under which `-Unleased` would stop nothing, and a host left running by a failed run is the
+  guard's (D56). This keeps the lease-cli harness's provisioning tripwire to the cases that seed a
+  `ready` host and release its last live lease, and each such case names its own stand-in in the
+  same PR.
+- **U2, the program:** the provisioning run's operator (`AGENTSPACE_PROVISION_CMD`, else
+  `agentspace-operator` beside the CLI), started detached with the provisioning run's variables and
+  bounded start (host.rs's `start_run`), with `down -Host <project> [-Platform <os/arch>] -Unleased
+  -Quiet`, never waited for.
+- **U3, a failed release step asks nothing:** the stop is asked only after a release step that
+  succeeded. A retry of a lease already `released` succeeds, and asks again when no live lease
+  remains, which `-Unleased` makes harmless.
+- **U4, `-Unleased`'s protocol,** as `retire` takes its locks, in the order of the locks (state.md):
+  it needs `-Host`, and with `-All` is a usage error; it tries the host's `provision.lock` without
+  waiting and holds it for its life, and finding it held stops nothing; it then waits for the lease
+  state lock, reads the lease state file, and with a live lease of the project on the platform
+  stops nothing; it releases the lease state lock before any call to AWS, then stops as plain
+  `down`. Stopping nothing exits 0 with one line on stderr saying why, printed whatever `-Quiet`
+  says, since it is the only record. It writes no alias and signs no certificate. A lease state
+  file that cannot be read stops nothing and exits 1.
+- **U5, the race cases:** both are required, each with a plant. A lease made before `-Unleased`'s
+  read wins: nothing is stopped. A lease made after the read, while `-Unleased` holds
+  `provision.lock`, MUST NOT be answered `ready` on the host being stopped: it stays `pending`, and
+  a later `get` or `create` that finds the lock free starts the run that starts the host (D156 T4).
+- **U6, the log line:** a second `release.log` line after the release step, in walk.rs's form,
+  `<time> lease=<id> stop asked project=<project> platform=<os/arch>`, written only when the start
+  was begun; none when no stop is asked.
+- **U7, `IDLE_MINUTES`:** D156 T8's "sync's write of `IDLE_MINUTES=480` stays until T02-S01
+  removes it" is already true at main (`box/system/idle.conf` holds `HORIZON_GRACE_MINUTES` alone),
+  so S01 only corrects operator.md's sentence; the install brings it.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
