@@ -87,7 +87,7 @@ $guarded = [ordered]@{
   # No seam (pin P17): its guard is unconditional.
   'agentspace-tools' = @{ Account = 'SYSTEM'; Seam = @() }
 }
-$allScripts = @('agentspace-boot.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
+$allScripts = @('agentspace-boot.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
 $fullShutdown = 'C:\Windows\System32\shutdown.exe'
 $fullSshd = 'C:\Windows\System32\OpenSSH\sshd.exe'
 

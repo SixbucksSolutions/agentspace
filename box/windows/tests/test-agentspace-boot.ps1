@@ -6,7 +6,9 @@
 # removes exactly the files operator.md lists (lease-horizon, last-active and busy from the idle
 # state folder; patched and patch-failed from the patch state folder), keeps last-patch-reboot, writes
 # boot.log, and in place of growing C: and of starting the patch task writes `partition-grown` and
-# `patch-started` in the patch state folder and exits 0.
+# `patch-started` in the patch state folder and exits 0. It also stamps the proof of life (E1.05-T01-S02,
+# #0431; D153 F11, F12; D156 T9): under the seam, `alive` in the patch state folder, made when missing and
+# its last write time set to now, with a failure logged and no change to the exit code.
 #
 # Seams (operator.md, The tests' seams): AGENTSPACE_IDLE_STATE and AGENTSPACE_PATCH_STATE, set
 # together. Under the seam the script touches nothing outside those two folders. The script's folder is
@@ -152,6 +154,42 @@ try {
     $names = Get-WtNames -Path $c.Patch
     Assert-Wt ($names -contains 'patch-started') 'patch-started MUST be written'
     Assert-Wt (-not ($names -contains 'patched') -and -not ($names -contains 'patch-failed')) 'The old markers MUST be gone'
+  }
+  # --- The proof of life (D153 F11, F12; D156 T9) -----------------------------------------------------------------
+  Test-WtCase 'T9 [B-STAMP]: With no proof file the boot task makes alive in the patch state folder, empty, with a last write time of now' {
+    $c = New-WtBoot -Seed
+    $r = Invoke-WtBoot -Case $c
+    $alive = Join-Path $c.Patch 'alive'
+    Assert-Wt (Test-Path -LiteralPath $alive -PathType Leaf) ("alive MUST be made in the patch state folder. {0}" -f (Format-WtRun $r))
+    Assert-WtEqual ((Get-Item -LiteralPath $alive).Length) 0 'alive size'
+    $written = [DateTimeOffset]::new((Get-Item -LiteralPath $alive).LastWriteTimeUtc).ToUnixTimeSeconds()
+    Assert-Wt ([math]::Abs($written - (Get-WtUnixNow)) -lt 300) 'alive MUST have a last write time of now'
+  }
+  Test-WtCase 'T9 [B-STAMP]: A proof file from before is kept, byte for byte, and its last write time is set to now' {
+    $c = New-WtBoot -Seed
+    $alive = Join-Path $c.Patch 'alive'
+    Write-WtText -TestHome $testHome -Path $alive -Text "from the last boot`n" -WrittenUnix ((Get-WtUnixNow) - 86400)
+    [void](Invoke-WtBoot -Case $c)
+    Assert-WtBytes -Actual (Read-WtBytes -Path $alive) -Expected ($script:WtUtf8.GetBytes("from the last boot`n")) -What 'alive'
+    $written = [DateTimeOffset]::new((Get-Item -LiteralPath $alive).LastWriteTimeUtc).ToUnixTimeSeconds()
+    Assert-Wt ([math]::Abs($written - (Get-WtUnixNow)) -lt 300) 'alive MUST be stamped now, not left a day old'
+  }
+  Test-WtCase 'T9: The stamp is logged, and is not written in the idle state folder' {
+    $c = New-WtBoot -Seed
+    [void](Invoke-WtBoot -Case $c)
+    $log = Read-WtText -Path (Join-Path $c.Patch 'boot.log')
+    Assert-Wt ($log -match '(?m) Stamped the proof of life$') ("boot.log MUST say the proof of life was stamped: {0}" -f $log)
+    Assert-Wt (-not (Test-Path -LiteralPath (Join-Path $c.Idle 'alive'))) 'alive MUST be written in the patch state folder alone'
+  }
+  Test-WtCase 'T9: A stamp that fails is logged, stops nothing, and the boot task exits 0' {
+    $c = New-WtBoot -Seed
+    [void](New-WtFolder -TestHome $testHome -Path (Join-Path $c.Patch 'alive'))
+    $r = Invoke-WtBoot -Case $c
+    Assert-WtEqual $r.ExitCode 0 'Exit code'
+    $log = Read-WtText -Path (Join-Path $c.Patch 'boot.log')
+    Assert-Wt ($log -match '(?m) Could not stamp the proof of life: ') ("boot.log MUST say the stamp failed: {0}" -f $log)
+    Assert-Wt ($log -match '(?m) Boot task finished$') 'The boot task MUST go on to finish'
+    Assert-Wt (Test-Path -LiteralPath (Join-Path $c.Patch 'patch-started') -PathType Leaf) 'patch-started MUST still be written'
   }
   Test-WtCase 'Run: It exits 0' {
     $c = New-WtBoot -Seed

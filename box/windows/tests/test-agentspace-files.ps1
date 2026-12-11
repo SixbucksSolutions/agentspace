@@ -8,7 +8,7 @@
 # - Windows PowerShell 5.1: bootstrap.ps1, localswim.ps1 and install.ps1 (whose first step runs under
 #   it, so the whole file is parsed by it) MUST parse under it and carry no #Requires for PowerShell 7.
 #   The scripts are parsed, never run, under Windows PowerShell 5.1.
-# - idle.conf's three settings; localswim's line endings and its launch of PowerShell 7 by full path.
+# - idle.conf's one setting (D156 T8); agentspace-touch's shim, as localswim's; localswim's line endings and its launch of PowerShell 7 by full path.
 # - localswim.ps1's first refusal, run under PowerShell 7 and under Windows PowerShell 5.1. Its other
 #   four steps need the CLI at its fixed path under C:\ProgramData, and no seam moves it, so they are
 #   not tested here (reported to the architect as a missing seam).
@@ -794,7 +794,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -805,10 +805,10 @@ try {
   }
 
   # --- idle.conf -----------------------------------------------------------------------------------------------------
-  # Fails on the plant W-CONF (BUSY_CPU_SECONDS=2) as well as test-agentspace-idle-check.ps1's two agent cases.
-  Test-WtCase 'Idle.conf [W-CONF]: it sets IDLE_MINUTES=480 (D137; 60 before), BUSY_CPU_SECONDS=6 and HORIZON_GRACE_MINUTES=15, and nothing else' {
+  # Fails on the plant W-CONF (IDLE_MINUTES put back) as well as test-agentspace-idle-check.ps1's repository-conf case.
+  Test-WtCase 'Idle.conf [W-CONF]: it sets HORIZON_GRACE_MINUTES=15 and nothing else (D156 T8: IDLE_MINUTES and BUSY_CPU_SECONDS are gone)' {
     $lines = @((Read-WtScriptText 'idle.conf') -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_.Trim() -ne '' -and -not $_.TrimStart().StartsWith('#') })
-    Assert-WtEqual (($lines | Sort-Object) -join ',') (@('BUSY_CPU_SECONDS=6', 'HORIZON_GRACE_MINUTES=15', 'IDLE_MINUTES=480') -join ',') 'idle.conf settings'
+    Assert-WtEqual (($lines | Sort-Object) -join ',') 'HORIZON_GRACE_MINUTES=15' 'idle.conf settings'
   }
 
   # --- localswim, the Git Bash shim ------------------------------------------------------------------------------------
@@ -834,11 +834,31 @@ try {
     Assert-Wt ($t -match '(?m)^\s*exec\s+.*localswim\.ps1' -or $t -match '(?m)exit\s+\$\?' -or $t -match '(?m)exit\s+\$rc') 'The shim MUST exit with the wrapper''s status'
   }
 
+  # --- agentspace-touch, the Git Bash shim of the proof of life (D153 F11; D156 T9) -------------------------------------------
+  Test-WtCase 'Touch: The shim holds LF line endings alone' {
+    $bytes = Read-WtBytes -Path (Join-Path $resolvedDir 'agentspace-touch')
+    Assert-Wt ($bytes.Length -gt 0) 'agentspace-touch MUST NOT be empty'
+    Assert-Wt (-not ($bytes -contains [byte]13)) 'agentspace-touch MUST hold no CR (bash needs LF alone)'
+  }
+  Test-WtCase 'Touch: The shim sets MSYS2_ARG_CONV_EXCL to * so Git Bash converts no argument, and passes its arguments as given' {
+    $t = Read-WtScriptText 'agentspace-touch'
+    Assert-Wt ($t -match "(?m)^\s*(export\s+)?MSYS2_ARG_CONV_EXCL=(['""]?)\*\2\s*$") 'The shim MUST set MSYS2_ARG_CONV_EXCL to *'
+    Assert-Wt ($t -match '"\$@"') 'The shim MUST pass its own arguments as given ("$@")'
+  }
+  Test-WtCase 'Touch: The shim runs PowerShell 7 by its full path with -NoProfile -NonInteractive -File and agentspace-touch.ps1, never pwsh by name, and exits with its status' {
+    $t = Read-WtScriptText 'agentspace-touch'
+    Assert-Wt ($t -match '(?i)C:[\\/]+Program Files[\\/]+PowerShell[\\/]+7[\\/]+pwsh\.exe') 'The shim MUST name C:\Program Files\PowerShell\7\pwsh.exe'
+    Assert-Wt ($t -match '-NoProfile\s+-NonInteractive\s+-File\s+C:/ProgramData/agentspace/bin/agentspace-touch\.ps1') 'The shim MUST pass -NoProfile -NonInteractive -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1'
+    $bare = @(($t -split "`n") | Where-Object { $_ -match '^\s*(exec\s+)?pwsh(\.exe)?\s' })
+    Assert-Wt ($bare.Count -eq 0) 'The shim MUST NOT run pwsh by name'
+    Assert-Wt ($t -match '(?m)^\s*exec\s+.*agentspace-touch\.ps1' -or $t -match '(?m)exit\s+\$\?' -or $t -match '(?m)exit\s+\$rc') 'The shim MUST exit with the program''s status'
+  }
+
   # --- Windows PowerShell 5.1 -------------------------------------------------------------------------------------------
   Assert-Wt (Test-Path -LiteralPath $winPowerShell -PathType Leaf) 'Windows PowerShell 5.1 is not on this laptop'
   # install.ps1's two cases below fail on the plant W-51 (a PowerShell 7 operator in the CloudWatch step), and so
   # does the dedicated case among the CloudWatch ones; the other two scripts' pass it.
-  foreach ($name in @('bootstrap.ps1', 'localswim.ps1', 'install.ps1')) {
+  foreach ($name in @('bootstrap.ps1', 'localswim.ps1', 'install.ps1', 'agentspace-touch.ps1')) {
     $nameCopy = $name
     Test-WtCase "Windows PowerShell 5.1: $nameCopy parses under it with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -859,7 +879,7 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
@@ -946,6 +966,20 @@ try {
   Test-WtCase 'Idle (text): The idle check powers off with shutdown.exe /s /t 0' {
     $t = Read-WtScriptCode 'agentspace-idle-check.ps1'
     Assert-Wt ($t -match '(?i)\bshutdown(\.exe)?[''"]?\s+/s\s+/t\s+0') 'shutdown.exe /s /t 0'
+  }
+
+  Test-WtCase 'Touch (text): install.ps1 puts agentspace-touch.ps1 and its shim in the bin folder, makes the proof file, lets BUILTIN\Users write it, and prints its line' {
+    $t = Read-WtScriptCode 'install.ps1'
+    Assert-Wt ($t -match "@\('agentspace-touch\.ps1', \(Join-Path \$agentspaceDir 'bin'\)\)") 'install.ps1 MUST install agentspace-touch.ps1 into the bin folder'
+    Assert-Wt ($t -match "@\('agentspace-touch', \(Join-Path \$agentspaceDir 'bin'\)\)") 'install.ps1 MUST install the agentspace-touch shim into the bin folder'
+    Assert-Wt ($t -match "Join-Path \$agentspaceDir 'alive'") 'install.ps1 MUST make C:\ProgramData\agentspace\alive'
+    Assert-Wt ($t.Contains('S-1-5-32-545')) 'install.ps1 MUST name BUILTIN\Users by its SID'
+    Assert-Wt ($t.Contains("'Installed: proof of life, agentspace-touch and the proof file (users may write it), stamped at boot by the boot task'")) 'install.ps1 MUST print its proof-of-life Installed: line'
+  }
+  Test-WtCase 'Touch (text): agentspace-touch.ps1 names the proof file by its fixed path and prints nothing of its own on stdout' {
+    $t = Read-WtScriptCode 'agentspace-touch.ps1'
+    Assert-Wt ($t.Contains("'C:\ProgramData\agentspace\alive'")) 'agentspace-touch.ps1 MUST name C:\ProgramData\agentspace\alive'
+    Assert-Wt ($t -notmatch '(?m)^\s*Write-Host\b|\bWrite-Output\b|\[Console\]::Out\b') 'agentspace-touch.ps1 MUST NOT write to stdout itself'
   }
 
   # --- PowerShell 7's pinned release ------------------------------------------------------------------------------------
