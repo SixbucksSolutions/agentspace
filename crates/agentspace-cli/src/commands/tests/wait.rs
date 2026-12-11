@@ -394,7 +394,7 @@ fn create_wait_of_a_lease_still_pending_at_the_bound_prints_it_pending() {
 
 /// `create --wait`'s bound is counted from the command's start, not from the end of its create: a
 /// place that takes 600 seconds of the stand-in clock leaves 1200 of the 1800, so a lease still
-/// `pending` is polled 240 times, not 360, and checked 241 times. (plant rr13's Rust twin: the
+/// `pending` is polled 240 times, not 360, and checked 241 times. (plant P-i, rr13's edit: the
 /// start read after the create, which polls 360 times)
 #[test]
 fn create_wait_counts_its_bound_from_the_commands_start() {
