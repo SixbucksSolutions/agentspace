@@ -146,6 +146,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   is [docs/plans/v1.05.json](docs/plans/v1.05.json). Each turn starts only when he says so. The
   releases after it moved down one (D154): v1.06 (#0334) to v1.10 (#0338), and none MAY be laid
   out until he says so. Q29, whether a project's sessions may run any operator command, is open.
+  **The architect who runs v1.05 reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md) first**; it
+  stands alone, and its "Start here" and "How to run T01" say what comes next.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
