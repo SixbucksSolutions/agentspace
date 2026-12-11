@@ -8052,7 +8052,7 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
   it as today, writing one line to the run's output that it ran without proof stamps. A gate run
   MUST NOT fail for want of `agentspace-touch`.
 - **T4, F1's start run is a provisioning run, not `up`** (asked by T01 dev lead 1, 7:47am; ruled at
-  7:53am). `up` places nothing, takes no `provision.lock` and writes no `last_success_at`
+  7:47am). `up` places nothing, takes no `provision.lock` and writes no `last_success_at`
   ([operator.md, up](operator.md#up)), and `check_pending` on a `ready` record starts only
   `provision`, after D77's 5-minute spacing; so an `up` start leaves the first lease `pending` until
   a later run places it. **When place answers `pending` by F1, it MUST start the provisioning run
@@ -8064,6 +8064,31 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
   - **Which answers F1 changes:** on a `ready` record, when no other live `ready` lease of the
     project on the platform exists, an answer that would be `ready` becomes `pending` and starts a
     run as above. A `pending` answer and an `unsatisfiable` one are unchanged.
+- **T5, `--wait`'s usage errors are any flag's** (T01 dev lead 1's Q2, 7:47am; ruled at 7:48am): `--wait`
+  given twice, or given a value, is `usage` with `field` `wait`, a value added to the error schema's
+  `field` enum in v3 in place and listed in "Changes in v1.05, within v3". Only a caller that sends
+  `--wait`, which is a caller written for v1.05, can receive it, so no v3 caller of before breaks.
+- **T6, `--wait`'s bound in a check** (dev lead 1's Q4; ruled at 7:48am): `AGENTSPACE_WAIT_SECONDS`,
+  whole seconds from 1 to 1800, unset or empty being 1800, documented in lease-api.md's Environment
+  beside `AGENTSPACE_PROVISION_CMD` as a check's variable that a caller in normal use MUST NOT set.
+  The poll interval is the CLI's own, not a contract value.
+- **T7, plants** (dev lead 1's Q3; ruled at 7:48am): each behavior gets a Rust test with a plant proven
+  on `linux/arm64`, and each new conformance case a plant in the lane's `plants` form, which the
+  story's Windows runner runs with `plant-verdict.ps1` as part of its check. Both are required.
+- **T8, F14 read as written** (T01 dev lead 2's Q1, 7:47am; ruled at 7:48am): only proof by F11 and a
+  patch run hold a host off the proof stop; an SSH or Session Manager session and CPU work no longer
+  do, and still hold off the horizon stop as before. **The window is a fixed 60 minutes**, F10's
+  hour, which the keeper (F13) also uses, so the two cannot disagree: no setting. The idle checks
+  stop reading `IDLE_MINUTES` and `BUSY_CPU_SECONDS`; `sync`'s writes of them stay until
+  E1.05-T02-S01, which changes the operator and removes them.
+- **T9, `up`'s stamp is made on the host, at the connection** (dev lead 2's Q2; ruled at 7:48am):
+  `up` connects to the host for its token push, and the ProxyCommand runs `up` before each
+  connection, so on Linux hosts the box installs `/etc/ssh/sshrc`, which runs `agentspace-touch` on
+  every SSH connection and ignores its failure. No operator change and no AWS call per connection:
+  an `ssm send-command` from `up` would add one to every connection and bring the operator into the
+  story. On Windows hosts the boot stamp alone stands in T01; F14 bounds them, and a per-connection
+  stamp there is carded if it is needed. The boot stamp: a oneshot unit on Linux, a step in the
+  Windows boot task.
 - **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
   F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
 
