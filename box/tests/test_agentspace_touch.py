@@ -158,7 +158,8 @@ class TouchUsage(TouchBase):
 
 class TouchCommand(TouchBase):
     """The `--` form: stamps, runs the command, stamps every interval, returns its exit code. Plants:
-    C-EXIT (the exit code dropped), C-STDOUT (an echo to stdout added), C-NOLOOP (the loop removed)."""
+    C-EXIT (the exit code dropped), C-STDOUT (an echo to stdout added), C-NOLOOP (the loop removed),
+    C-INTERVAL (a default other than 300 seconds)."""
 
     def test_the_exit_code_of_the_command_is_returned(self):
         for code_wanted in (0, 3, 17, 255):
@@ -312,6 +313,32 @@ class TouchCommand(TouchBase):
             target = os.readlink("/proc/%s/fd/%s" % (found[0], fd))
             self.assertEqual(target, "/dev/null", "The loop's sleep holds fd " + fd)
         p.communicate(timeout=30)
+
+    def test_the_default_interval_is_300_seconds(self):
+        # The cases above can tell 300 seconds from 1, not from 60: the loop's own sleep is read
+        # instead, with the variable unset, empty and malformed (reviewer of #0431, 2026-12-11; a plant
+        # of a 60-second default passed every case before this one). Plant: C-INTERVAL.
+        for value in (None, "", "abc", "0"):
+            self.old_alive()
+            p = subprocess.Popen(argv_for(TOUCH) + ["--", "sh", "-c", "exec sleep 2.5"],
+                                 env=self.env(AGENTSPACE_TOUCH_SECONDS=value), cwd=self.work,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True, preexec_fn=sigint_default)
+            self.addCleanup(self.kill_session, p.pid)
+            found = []
+            for _ in range(100):
+                r = subprocess.run(["pgrep", "-s", str(p.pid), "-f", "^sleep [0-9]+$"],
+                                   stdout=subprocess.PIPE, text=True)
+                found = r.stdout.split()
+                if found:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(len(found), 1, "The loop's sleep was not found, AGENTSPACE_TOUCH_SECONDS=%r" % value)
+            with open("/proc/%s/cmdline" % found[0], "rb") as fh:
+                argv = fh.read().split(b"\0")
+            self.assertEqual(argv[:2], [b"sleep", b"300"], "AGENTSPACE_TOUCH_SECONDS=%r" % value)
+            p.communicate(timeout=30)
+            self.assertEqual(p.returncode, 0, value)
 
     @staticmethod
     def kill_session(sid):
