@@ -970,9 +970,9 @@ try {
 
   Test-WtCase 'Touch (text): install.ps1 puts agentspace-touch.ps1 and its shim in the bin folder, makes the proof file, lets BUILTIN\Users write it, and prints its line' {
     $t = Read-WtScriptCode 'install.ps1'
-    Assert-Wt ($t -match "@\('agentspace-touch\.ps1', \(Join-Path \$agentspaceDir 'bin'\)\)") 'install.ps1 MUST install agentspace-touch.ps1 into the bin folder'
-    Assert-Wt ($t -match "@\('agentspace-touch', \(Join-Path \$agentspaceDir 'bin'\)\)") 'install.ps1 MUST install the agentspace-touch shim into the bin folder'
-    Assert-Wt ($t -match "Join-Path \$agentspaceDir 'alive'") 'install.ps1 MUST make C:\ProgramData\agentspace\alive'
+    Assert-Wt ($t -match '@\(''agentspace-touch\.ps1'', \(Join-Path \$agentspaceDir ''bin''\)\)') 'install.ps1 MUST install agentspace-touch.ps1 into the bin folder'
+    Assert-Wt ($t -match '@\(''agentspace-touch'', \(Join-Path \$agentspaceDir ''bin''\)\)') 'install.ps1 MUST install the agentspace-touch shim into the bin folder'
+    Assert-Wt ($t -match 'Join-Path \$agentspaceDir ''alive''') 'install.ps1 MUST make C:\ProgramData\agentspace\alive'
     Assert-Wt ($t.Contains('S-1-5-32-545')) 'install.ps1 MUST name BUILTIN\Users by its SID'
     Assert-Wt ($t.Contains("'Installed: proof of life, agentspace-touch and the proof file (users may write it), stamped at boot by the boot task'")) 'install.ps1 MUST print its proof-of-life Installed: line'
   }

@@ -97,7 +97,7 @@ try {
   }
   Test-WtCase 'Command [T-STDOUT]: Stdout holds only the command''s output, and stderr only its errors' {
     $c = New-WtTouch -WithFile
-    $r = Invoke-WtTouch -Case $c -Arguments @('--', $cmdExe, '/c', 'echo to-out& echo to-err 1>&2& exit 4')
+    $r = Invoke-WtTouch -Case $c -Arguments @('--', $cmdExe, '/c', 'echo to-out& 1>&2 echo to-err& exit 4')
     Assert-WtEqual $r.ExitCode 4 'Exit code'
     Assert-WtEqual (($r.Stdout -split "`r?`n" | Where-Object { $_ -ne '' }) -join '|') 'to-out' 'stdout'
     Assert-WtEqual (($r.Stderr -split "`r?`n" | Where-Object { $_ -ne '' }) -join '|') 'to-err' 'stderr'
