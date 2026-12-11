@@ -1006,6 +1006,17 @@ impl Bin {
         for (name, path) in guard_vars(&b.standin_dir()) {
             b.set(name, path);
         }
+        // The idle check's three seams name a program that does not exist, so a keeper whose
+        // check finds a stale live lease starts no program for it (keeper.md, Checking the
+        // keeper; D156 T10): it writes its `step=status` line instead.
+        let nothing = b.standin_dir().join("no-idle-program.exe");
+        for name in [
+            "AGENTSPACE_IDLE_OPERATOR_CMD",
+            "AGENTSPACE_IDLE_LEASE_CMD",
+            "AGENTSPACE_IDLE_SSH_CMD",
+        ] {
+            b.set(name, &nothing);
+        }
         b
     }
 
