@@ -658,9 +658,9 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
     schemas::validate(name, doc) == Some(true)
 }
 
-/// Validates a document against one of the fifteen embedded schemas, named by its file name
+/// Validates a document against one of the sixteen embedded schemas, named by its file name
 /// without `.schema.json`, such as `lease-create.input`, `plan.input` or `leases.state`: contract
-/// v1's nine (lease-api.md, Schemas) and six state schemas. `None` for a name that is not one of
+/// v3's ten (lease-api.md, Schemas), `lease-touch.input` from v1.05, and six state schemas. `None` for a name that is not one of
 /// them, v0's kept schemas under `schemas/v0/` included, which are not embedded.
 pub fn validate_schema(name: &str, doc: &Value) -> Option<bool> {
     schemas::validate(name, doc)

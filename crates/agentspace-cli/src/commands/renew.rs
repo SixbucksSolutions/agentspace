@@ -85,6 +85,7 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
     let mut next = file.clone();
     next.leases[index].expires_at = Some(format_time(renewal.expires_at()));
     next.leases[index].ttl_seconds = i64::from(ttl_seconds);
+    next.leases[index].touched_at = Some(format_time(now));
     let doc = lease_document(&next.leases[index], now);
     // The records' own check first, then the document's, then the write (as `create` does).
     let written = match serialize(&next) {

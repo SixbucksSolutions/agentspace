@@ -22,6 +22,7 @@ fn name(sub: &Sub) -> &'static str {
         Sub::Renew => "renew",
         Sub::Release => "release",
         Sub::List => "list",
+        Sub::Touch => "touch",
     }
 }
 
@@ -39,7 +40,7 @@ fn code_name(code: &ErrorCode) -> &'static str {
 fn command_for(sub: Sub) -> ParsedCommand {
     let (flags, id): (Vec<(String, OsString)>, Option<OsString>) = match sub {
         Sub::Create => (vec![("project".to_string(), os("x"))], None),
-        Sub::Get | Sub::Release => (vec![], Some(os(ID))),
+        Sub::Get | Sub::Release | Sub::Touch => (vec![], Some(os(ID))),
         Sub::Renew => (vec![("ttl".to_string(), os("8h"))], Some(os(ID))),
         Sub::List => (
             vec![
@@ -76,7 +77,14 @@ fn with_empty_world<T>(own_exe: &Path, f: impl FnOnce(&agentspace_cli::World) ->
 fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
     // The own executable is a made-up path that holds a folder name no message may carry.
     let own_exe = Path::new("/nonexistent-folder-secret/agentspace");
-    for sub in [Sub::Create, Sub::Get, Sub::Renew, Sub::Release, Sub::List] {
+    for sub in [
+        Sub::Create,
+        Sub::Get,
+        Sub::Renew,
+        Sub::Release,
+        Sub::List,
+        Sub::Touch,
+    ] {
         let expected = format!(
             "agentspace lease {} failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.",
             name(&sub)

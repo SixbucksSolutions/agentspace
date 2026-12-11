@@ -1,4 +1,4 @@
-//! The seven help blocks, byte for byte, and where help is asked for (lease-api.md, Commands and
+//! The eight help blocks, byte for byte, and where help is asked for (lease-api.md, Commands and
 //! Command lines, "Which error is reported", rule 1).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. The blocks are read from
@@ -9,7 +9,7 @@ mod common;
 use common::*;
 
 #[test]
-fn the_doc_holds_seven_help_blocks_and_they_are_read_whole() {
+fn the_doc_holds_eight_help_blocks_and_they_are_read_whole() {
     let blocks = help_blocks();
     let names: Vec<&str> = blocks.keys().map(String::as_str).collect();
     let mut want: Vec<&str> = LEVELS.iter().map(|(name, _)| *name).collect();
@@ -84,6 +84,7 @@ fn help_is_found_whatever_case_the_command_and_subcommand_are_in() {
         check_help(&["Lease", "Get", "-h"], "agentspace lease get"),
         check_help(&["lease", "reNew", "--help"], "agentspace lease renew"),
         check_help(&["lease", "RELEASE", "--help"], "agentspace lease release"),
+        check_help(&["lease", "Touch", "-h"], "agentspace lease touch"),
         check_help(&["lease", "List", "--help"], "agentspace lease list"),
     ]);
 }

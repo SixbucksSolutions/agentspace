@@ -1,4 +1,4 @@
-//! The seven help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
+//! The eight help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
 //! A change to either MUST change both; the tests read the doc and compare.
 
 pub const TOP: &str = r##"Usage: agentspace <command> [<subcommand>] [<args>] [--help]
@@ -25,6 +25,7 @@ Subcommands:
   create   Request a lease for a project
   get      Show one lease
   renew    Issue a ready lease a new certificate with a new expiry
+  touch    Record proof of life for a lease's host
   release  Give a lease back and delete its local credential and alias
   list     Show leases, optionally filtered by project and state
 
@@ -125,6 +126,24 @@ Options:
 
 Exit 3 means no lease has that ID.
 Exit 4 means the lease is not ready; the error names its state.
+"##;
+
+pub const TOUCH: &str = r##"Usage: agentspace lease touch <id>
+
+Records proof of life for a lease's host, and prints the lease.
+Every live lease of a host with no proof of life for an hour is released.
+Work on the host is proof of life too.
+Only a ready or pending lease can be touched. Nothing else changes:
+no certificate is issued, no host is contacted, and the expiry stays the same.
+
+Arguments:
+  <id>        The lease ID, a UUIDv4 in any case
+
+Options:
+  -h, --help  Print this help and exit
+
+Exit 3 means no lease has that ID.
+Exit 4 means the lease is not ready or pending; the error names its state.
 "##;
 
 pub const RELEASE: &str = r##"Usage: agentspace lease release <id>

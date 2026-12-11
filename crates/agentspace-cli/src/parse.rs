@@ -79,6 +79,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
         Sub::Release => &[],
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state"],
+        Sub::Touch => &[],
     }
 }
 
@@ -310,7 +311,7 @@ fn missing_partner(flags: &[(String, OsString)]) -> Option<LeaseError> {
 }
 
 fn sub_from(arg: &Arg<'_>) -> Option<Sub> {
-    [Sub::Create, Sub::Get, Sub::Renew, Sub::Release, Sub::List]
+    [Sub::Create, Sub::Get, Sub::Renew, Sub::Release, Sub::List, Sub::Touch]
         .into_iter()
         .find(|s| arg.eq_ignore_case(s.name()))
 }
@@ -464,7 +465,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 }
             },
             Level::Sub(sub) => {
-                let takes_id = matches!(sub, Sub::Get | Sub::Renew | Sub::Release);
+                let takes_id = matches!(sub, Sub::Get | Sub::Renew | Sub::Release | Sub::Touch);
                 if takes_id && id.is_none() {
                     id = Some(arg.os.clone());
                 } else {
@@ -486,6 +487,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     Sub::Renew => help::RENEW,
                     Sub::Release => help::RELEASE,
                     Sub::List => help::LIST,
+                    Sub::Touch => help::TOUCH,
                 },
                 Some(sub),
             ),
@@ -514,7 +516,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
             None,
         )),
         Level::Sub(sub) => {
-            let takes_id = matches!(sub, Sub::Get | Sub::Renew | Sub::Release);
+            let takes_id = matches!(sub, Sub::Get | Sub::Renew | Sub::Release | Sub::Touch);
             if takes_id && id.is_none() {
                 return Parsed::Error(usage(
                     format!(

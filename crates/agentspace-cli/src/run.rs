@@ -331,6 +331,7 @@ fn recorded_change(outcome: &Outcome) -> Option<&'static str> {
         Sub::Create => "recorded",
         Sub::Renew => "renewed",
         Sub::Release => "released",
+        Sub::Touch => "touched",
         Sub::Get | Sub::List => return None,
     };
     let doc: Value = serde_json::from_slice(&outcome.stdout).ok()?;

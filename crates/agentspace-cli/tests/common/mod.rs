@@ -286,13 +286,15 @@ pub fn help_blocks() -> BTreeMap<String, String> {
     blocks
 }
 
-/// The seven levels, as the help blocks name them, and the words that reach each.
-pub const LEVELS: [(&str, &[&str]); 7] = [
+/// The eight levels, as the help blocks name them, and the words that reach each; `touch` is from
+/// v1.05 (E1.05-T01-S03, #0432).
+pub const LEVELS: [(&str, &[&str]); 8] = [
     ("agentspace", &[]),
     ("agentspace lease", &["lease"]),
     ("agentspace lease create", &["lease", "create"]),
     ("agentspace lease get", &["lease", "get"]),
     ("agentspace lease renew", &["lease", "renew"]),
+    ("agentspace lease touch", &["lease", "touch"]),
     ("agentspace lease release", &["lease", "release"]),
     ("agentspace lease list", &["lease", "list"]),
 ];

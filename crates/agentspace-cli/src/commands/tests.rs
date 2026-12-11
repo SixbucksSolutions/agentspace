@@ -1174,6 +1174,9 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
     );
 }
 
+/// The lease CLI's `touch`, and `touched_at` (E1.05-T01-S03, #0432).
+mod touch;
+
 mod board;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
