@@ -4534,7 +4534,10 @@ lease CLI crate's `commands/tests/touch.rs`, on every target, the lease-cli lane
 which now expects `touched_at` as the renew's time, and the keeper's A14 above. **Each plant is one
 edit to a file of `crates/agentspace-cli/src`**, made in a `git archive` of the head, never in a
 worktree, each old text found once in its file, and proved there by `cargo test -p
-agentspace-cli`, which MUST fail on it in the tests its row names. A result line of a lane file,
+agentspace-cli`, which MUST fail on it in the tests its row names: the crate's tests are the ones
+that failed in E1.05-T01-S03's runs 292 to 298 at eb11a54, each with exit 101 and no build error.
+Those runs stop at the library's tests, so `tests/lease_create.rs` and `tests/lease_renew.rs`, which
+expect `touched_at` too, are not counted. A result line of a lane file,
 or a crate test's comment, carries the ids it MUST fail on.
 
 | Rule | Plant | Edit | Results |
@@ -4543,8 +4546,8 @@ or a crate test's comment, carries the ids it MUST fail on.
 | Only a live lease is touched; an expired one is not (lease-api.md, `touch`) | `kt2-touch-takes-expired` | `touch.rs`: `expired` passes the state check | `touch_of_an_expired_lease_is_invalid_state_and_changes_nothing`; `test-lease-touch.ps1`'s expired case |
 | `create` writes `touched_at` as its `created_at` (D156 T10) | `kt3-create-no-touch` | `create.rs`: `touched_at: None` again | `create_writes_touched_at_as_created_at`, `no_command_prints_touched_at_though_the_record_holds_one`; `test-lease-touch.ps1`'s create case |
 | `renew` writes `touched_at` as its time (D156 T10) | `kt4-renew-keeps-touch` | `renew.rs`: the write of `touched_at` is deleted | `renew_writes_touched_at_as_its_time`; `test-lease-touch.ps1`'s renew case, `test-lease-cmd-renew-release.ps1`'s record case |
-| No output holds `touched_at` (D153 F7) | `kt5-touch-prints-touch` | `touch.rs`: the printed document gains `touched_at` after its check | `the_touch_document_has_no_touched_at`, `no_command_prints_touched_at_though_the_record_holds_one`; `test-lease-touch.ps1`'s document case |
-| `release` keeps `touched_at` (docs/state.md) | `kt6-release-drops-touch` | `release.rs`: the release clears `touched_at` | `release_keeps_touched_at_and_adds_none`; `test-lease-touch.ps1`'s release cases |
+| No output holds `touched_at` (D153 F7) | `kt5-touch-prints-touch` | `touch.rs`: the printed document gains `touched_at` after its check | `the_touch_document_has_no_touched_at`, `no_command_prints_touched_at_though_the_record_holds_one`, `touch_of_a_ready_lease_writes_touched_at_alone_and_leaves_the_other_lease_of_its_host`, `touch_of_a_pending_lease_writes_touched_at`; `test-lease-touch.ps1`'s document case |
+| `release` keeps `touched_at` (docs/state.md) | `kt6-release-drops-touch` | `release.rs`: the release clears `touched_at` | `release_keeps_touched_at_and_adds_none`, `no_command_prints_touched_at_though_the_record_holds_one`; `test-lease-touch.ps1`'s release cases |
 | A pending lease is live, and is touched (lease-api.md, `touch`) | `kt7-pending-refused` | `touch.rs`: only `ready` passes the state check | `touch_of_a_pending_lease_writes_touched_at`; `test-lease-touch.ps1`'s pending case |
 
 **The edits of kt1 to kt7, exactly**, in the form of ka1 to ka17's above, pinned against the
