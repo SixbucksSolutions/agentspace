@@ -93,7 +93,7 @@ keep their `$id`s.
 | A project's first live lease on an existing host, at exactly the host's size, is answered `pending`, not `ready`, while no other live `ready` lease of the project on its platform holds the host, and becomes `ready` once the host is started (D153 F1, D156 T4) | [States](#states), [A host's life follows its leases](#a-hosts-life-follows-its-leases), [docs/driver.md](driver.md#on-a-ready-host) | No: `pending` is a state v3 has |
 | `create --wait` and `get --wait`, a switch that takes no value, poll a `pending` lease as `get` does, outside the lease state lock, until it is no longer `pending` or 30 minutes pass, then print it as it stands (D153 F2) | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get), [Command lines](#command-lines) | No: an input v3 refused, and documents v3 printed |
 | `wait`, a new value of the error document's `field`, of `usage` alone: `--wait` given a value, or given twice; one new case in which `usage` carries `field`, seventeen in all (D156 T5) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `field` was an enum of twelve until v1.05, and the error schema gains `wait` in place. Only a caller that gives `--wait`, written for v1.05, can receive it |
-| `AGENTSPACE_WAIT_SECONDS`, a check's variable that bounds `--wait` in place of 30 minutes; a caller in normal use MUST NOT set it (D156 T6) | [Environment](#environment) | No |
+| `AGENTSPACE_WAIT_SECONDS`, a check's variable that bounds `--wait` in place of 30 minutes; a caller in normal use MUST NOT set it, and a value outside 1 to 1800, or not whole seconds, is read as unset (D156 T6; the architect's ruling of 2026-12-11 for #0429) | [Environment](#environment) | No |
 | The help of `create` and `get`: a `--wait` row, the usage line, and `create`'s line that begins `A pending lease` | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: help is text, not a document |
 
 - **Nothing else changes.** A command line without `--wait` prints what v1.2 printed for the same
@@ -3142,14 +3142,15 @@ starts, and one that is unset or empty means the default.
 | `AGENTSPACE_SSH_DIR` | `create` makes the lease's alias usable from the OpenSSH client folder named here, instead of the calling user's own, and `release` removes it from there ([docs/state.md](state.md)). From v1.0-T00, `create`, `renew` and `release` keep the project's stable alias there too ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)). |
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
-| `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`. Unset or empty, it is 1800. It changes no output but for when the wait ends. |
+| `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`. Unset or empty, it is 1800; set but outside 1 to 1800, or not whole seconds in ASCII digits alone, it is read as unset, 1800 (D156 T6 and the architect's ruling of 2026-12-11 for #0429). It changes no output but for when the wait ends. |
 
 - **They exist so that a check, or a worktree, can run the CLI without touching the caller's real
   leases or OpenSSH configuration.** A caller in normal use MUST NOT set them.
 - **`AGENTSPACE_WAIT_SECONDS` is a check's variable, as `AGENTSPACE_PROVISION_CMD` is** (D156 T6): a
   caller in normal use MUST NOT set it, and a caller that wants a shorter wait than 30 minutes
-  polls with `get` itself. A value that is set and is not whole seconds from 1 to 1800, in ASCII
-  digits alone, is read as 1800 by v1.05's CLI; a check MUST NOT depend on that.
+  polls with `get` itself. A value that is set but outside 1 to 1800, or is not whole seconds in
+  ASCII digits alone, is read as unset, so the bound is 1800 (the architect's ruling of 2026-12-11
+  for #0429); it is no error.
 - **A check whose `create` or `get` could reach `pending` MUST set `AGENTSPACE_PROVISION_CMD` to a
   stand-in**, so that it never starts the real work ([docs/driver.md](driver.md#conformance-cases-for-v007)).
   From v0.09 (#0049), a `create` for a project whose compute exists can reach `pending` too: while
