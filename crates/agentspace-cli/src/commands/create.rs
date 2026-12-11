@@ -299,6 +299,7 @@ fn record_of(req: &Request, id: &str, now: i64, placed: Placed, driver: &str) ->
         size: req.size.clone(),
         ttl_seconds: i64::from(req.ttl_seconds),
         created_at: format_time(now),
+        touched_at: None,
         expires_at: None,
         released_at: None,
         ssh: None,
