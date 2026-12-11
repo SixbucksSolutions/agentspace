@@ -4901,6 +4901,40 @@ holder out of a count.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the
   EC2 host, and not run there.
 
+### v1.05-T02-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.05-T02-S01 (#0430; D153 F3, D158 U1 to U7) adds two files, the lease
+CLI's `test-release-stop.ps1`, cases J1 to J7, and the operator's `test-unmet-host-down-unleased.ps1`,
+cases J8 to J13, with the plants `sp1` to `sp17` and `su1` to `su13`
+([driver.md, Conformance cases for v1.05's stop](driver.md#conformance-cases-for-v105s-stop)).
+**The installed v1.4 programs fail both**, since a release asks no stop and `down` knows no
+`-Unleased`; **a v1.05 build MUST pass every result line.** From v1.05 a release of a project's last
+live lease on a `ready` record asks the one stop, so **every earlier case that releases it MUST name
+a stand-in for the stop or leave a holder lease beside**: the harness's tripwire fails a case that
+starts it.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/lease-cli/test-release-stop.ps1` | J1 to J7, each naming its plant | [driver.md, Conformance cases for v1.05's stop](driver.md#conformance-cases-for-v105s-stop) | #0430 |
+| `conformance/operator/test-unmet-host-down-unleased.ps1` | J8 to J13, each naming its plant | [operator.md, down](operator.md#down) | #0430 |
+| `conformance/lease-cli/plants/make-stop-plants.ps1` and the plants README, changed | No case: the plants `sp1` to `sp17` (the EC2 driver) and `su1` to `su13` (the operator), one edit under `crates/` each, written against E1.05-T02-S01's own commit | As above | #0430 |
+| `conformance/operator/host-commands-common.ps1`, changed | No case of its own: the stand-in `aws` logs, with each call, whether the lease state lock was held (`llHeld`), beside the `provision.lock`'s `plHeld`, so J8 shows that `down -Unleased` holds the first and not the second at its call | [state.md, The order of the locks](state.md#the-order-of-the-locks) | #0430 |
+| `conformance/lease-cli/test-unmet-sizes-place.ps1` (L1), changed | L1 removes the holder after its first create, so its two releases give back the project's last live lease on a `ready` record; they now name a stand-in of their own, and a new result shows the one stop. The later create's count of the first stand-in's starts is as it was | [driver.md, The last release's stop](driver.md#the-last-releases-stop) | #0430 |
+| `conformance/lease-cli/test-unmet-pending-get-list-release.ps1` (C15), changed | The arm whose host record is `ready` with no `last_attempt_at` asks the one stop, with the first four arguments `down -Host agentspace -Unleased`; its other three arms, a `creating` record, no `hosts.json` and a `hosts.json` that is not valid, start nothing, as before. Its other releases leave a second pending lease or fail with `internal` | As above | #0430 |
+| `crates/agentspace-cli/tests/pending_binary.rs` (the release of a pending lease; Windows) | Expects the one stop, `down -Host agentspace -Unleased -Quiet`, in place of nothing started; `hosts.json` and the lease record are as before | As above | #0430 |
+
+- **No other case changes.** The cases that release a lease on a `ready` record seed the holder
+  (`Add-ConformanceReadyHost` and `New-CcReadyLease`), so a live lease is left and no stop is asked;
+  `test-unmet-pending-create-long.ps1` and the rest of `test-unmet-pending-get-list-release.ps1`
+  leave a second pending lease or fail before the stop. The keeper's cases stand in for the lease
+  CLI.
+- **Two cases of the operator's file, and some arms, have no plant of their own** and say so: which
+  leases are live is decided by the code `status` and the guard share, so one edit of it fails
+  their cases too, and the crate tests show it.
+- **The lane runs only on Windows**, so these files were parse-checked, alias-checked and checked
+  for undefined commands on the EC2 host, and not run there. Every plant was caught by a Rust test
+  of its crate on `linux/arm64`.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

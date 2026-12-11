@@ -87,3 +87,57 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
 | rr12 | `agentspace-cli` | A `create --wait` answered `ready` or `unsatisfiable` waits the bound before it prints | K6 |
 | rr13 | `agentspace-cli` | `create --wait` counts its bound from the end of its create, not from the command's start: the start is read after the create | K8 |
 | rr14 | `agentspace-operator` | `retire`'s step 5 leaves the record's `instance_type` in place, so a `create` made while the stack is deleted answers row 3a, `ready`, beside a holder; run with the operator lane's `test-unmet-host-retire.ps1` against the planted operator and lease CLI | X8 of `test-unmet-host-retire.ps1`, and X4's check of the registry at the first call |
+
+## The v1.05 stop plants
+
+These are the plants of `conformance/lease-cli/test-release-stop.ps1`, cases J1 to J7, and of
+`conformance/operator/test-unmet-host-down-unleased.ps1`, cases J8 to J13 (E1.05-T02-S01, #0430;
+D153 F3, D158 U1 to U7), named in those files' header comments. Each case names the plant it fails
+on, or says `(no plant: <why>)`. The rules above apply to them as written: a plant is a test asset,
+applied only to a `git archive` extraction outside every worktree, with a `CARGO_TARGET_DIR` of
+its own, and its verdict is read with `scripts\plant-verdict.ps1`.
+
+- **`make-stop-plants.ps1` makes them**, in `make-plants.ps1`'s form:
+  `pwsh -NoProfile -File conformance\lease-cli\plants\make-stop-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants sp1,su3]`.
+  Each is one edit to one file under `crates/`, and no patch of them is kept here: their one
+  definition is their exact edit in the script.
+- **The `sp` plants are in the EC2 driver and the `su` plants in the operator.** Each is also caught
+  by a Rust test of its crate, which the build shows on every platform (all 30 were caught on
+  linux/arm64); the conformance cases show it on the built programs, which only the Windows runner
+  can run.
+- **A few arms have no one-edit plant of their own**, and say so: which leases count as live is
+  decided by the code `status` and the guard share, so a one-edit plant of it fails their cases
+  too, and the crate tests show it.
+
+| Plant | Crate | The fault | Its cases |
+|---|---|---|---|
+| sp1 | `agentspace-driver-ec2` | The last release never asks the stop | J1, J5, J7; C15 of test-unmet-pending-get-list-release.ps1; L1 of test-unmet-sizes-place.ps1 |
+| sp2 | `agentspace-driver-ec2` | The stop is asked with another live lease of the project on the platform left | J2, J7 |
+| sp3 | `agentspace-driver-ec2` | The stop is asked when the lease state file cannot be read | None (Rust test only: the CLI reads the lease state file before it asks the driver, so no case reaches an unreadable file here) |
+| sp4 | `agentspace-driver-ec2` | A live lease of the project on another platform holds the stop back | J3 |
+| sp5 | `agentspace-driver-ec2` | A live lease of another project on the platform holds the stop back | J3 |
+| sp6 | `agentspace-driver-ec2` | An expired ready lease holds the stop back | J3 |
+| sp7 | `agentspace-driver-ec2` | The stop is asked for a host whose record is creating or failed | J4 |
+| sp8 | `agentspace-driver-ec2` | The stop names -Platform on linux/arm64 too | J1 |
+| sp9 | `agentspace-driver-ec2` | The stop never names -Platform | J1 |
+| sp10 | `agentspace-driver-ec2` | The stop leaves out -Quiet | J1 |
+| sp11 | `agentspace-driver-ec2` | The stop leaves out -Unleased | J1 |
+| sp12 | `agentspace-driver-ec2` | The stop's log line is written when the start was not begun | J6 |
+| sp13 | `agentspace-driver-ec2` | The stop's log line is not walk.rs's form | J1 |
+| sp14 | `agentspace-driver-ec2` | A release step that failed still asks the stop | J5 |
+| sp15 | `agentspace-driver-ec2` | The release asks no stop | J1, J5 |
+| sp16 | `agentspace-driver-ec2` | A run is started while the host's provision.lock is held | J7 |
+| sp17 | `agentspace-driver-ec2` | The stop starts the provisioning run's own arguments, not down's | J1 |
+| su1 | `agentspace-operator` | -Unleased is read and ignored: down stops as plain down does | J8, J9 |
+| su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10 |
+| su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9 |
+| su4 | `agentspace-operator` | The lease state lock is held across the call to AWS | J8 |
+| su5 | `agentspace-operator` | The provision.lock is let go at once, not held for the command's life | J8 |
+| su6 | `agentspace-operator` | The stop writes an alias and signs a certificate after it | J12 |
+| su7 | `agentspace-operator` | The line of a stop not made is hidden by -Quiet | J9, J10 |
+| su8 | `agentspace-operator` | The live lease is judged on linux/arm64, whatever the host's platform | J8 |
+| su9 | `agentspace-operator` | A missing lease state file is not checked before the lock, so its lock and folder are made | J10, J11 |
+| su10 | `agentspace-operator` | A lease state file that cannot be read is read as no leases | J11 |
+| su11 | `agentspace-operator` | -Unleased is accepted with -All | J13 |
+| su12 | `agentspace-operator` | -Unleased is accepted by every command | J13 |
+| su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13 |

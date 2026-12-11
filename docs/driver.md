@@ -532,7 +532,10 @@ second gives a later expiry, and nothing else differs. A retry is safe
 certificate and alias away, so that no new connection can be made with them.** A driver MAY tear
 down compute it made for the lease (D6). Release MUST still end the connections it can, remove the
 local key, certificate and alias, and succeed, when the host cannot be reached. Today's driver
-tells the host nothing (D59).
+tells the host nothing (D59). **From v1.05 the last release of a project's leases on a platform
+also asks that host's stop, and still tells the host nothing itself**: it starts the operator's
+`down -Unleased` detached and never waits for it ([The last release's stop](#the-last-releases-stop);
+D153 F3, D158 U1 to U3 and U6). The stop is not a third step and no part of the release's answer.
 
 **From v0.08, release is one operation in two steps**, which the CLI asks for in turn, in one hold
 of the lease state lock (D59; architect, 2026-11-21, for v0.08-T01, pin P23):
@@ -2194,17 +2197,22 @@ then removes the lease's whole folder
 ([Ending a lease's connections](#ending-a-leases-connections)). If the alias file belongs to
 another lease or to none, either step fails, ends nothing, logs nothing and deletes nothing. If it
 is absent, release goes on, and still walks for the alias's clients at least twice.
-It runs no CA check and starts no program. It does not touch the OpenSSH client configuration, and
-it tells the lease's host nothing (D59).
+It runs no CA check. **It starts no program of its own, and from v1.05 asks one stop after the release
+step that succeeded, when no live lease of the project on the platform is left and the host's
+record is `ready`** ([The last release's stop](#the-last-releases-stop)). It does not touch the
+OpenSSH client configuration, and it tells the lease's host nothing (D59): the stop is the
+operator's `down -Unleased`, started on the laptop.
 
 **Both are the same for a lease on any host** (D48), **and from v0.12 on any platform**: neither
-reads the host registry or the project list, neither starts a run, and a lease that
+reads the project list, neither starts a provisioning run, and a lease that
 [`place_pending`](#place_pending) placed is renewed and released as one place made `ready`.
 Release needs no platform: the alias is built from the project and the lease ID alone, on every
 platform (architect, 2026-11-26, for v0.12-T01, pin P7). Renew signs the new certificate for the
 platform's login user, from the platform stored in the lease's record, which its request carries
 ([Renew a lease](#renew-a-lease); D95; architect, 2026-11-26, for v0.12-T01, pins P19 and P25),
-so a Windows lease's renewed certificate names `agent`, as its first did.
+so a Windows lease's renewed certificate names `agent`, as its first did. **Release reads the host
+registry once, from v1.05, for the stop's hint alone** ([The last release's stop](#the-last-releases-stop),
+D158 U1), and renew reads it never.
 
 ### Ending a lease's connections
 
@@ -2694,6 +2702,63 @@ text of the row its own outcome matches.
   released, then no `ssh.exe` or `agentspace-ssh-proxy.exe` client of that alias left on the laptop,
   by the rules above, reported as a count and never as command lines; `release.log`'s line for the
   lease; and no session of that lease on the host 2 minutes later.
+
+### The last release's stop
+
+**From v1.05 a release that leaves a project with no live lease on its platform asks that host's
+stop, so a host nobody wants is not left running** (D153 F3, D158 U1 to U3 and U6; E1.05-T02-S01,
+#0430). RFC 2119 keywords, and the capitals are load-bearing.
+
+**When it is asked.** The EC2 driver's release asks it as its last act, after the release step of
+[The order of a release](#the-order-of-a-release) succeeded, and only when all of these hold:
+1. **The release step succeeded** (D158 U3). A release whose check step or release step failed asks
+   nothing, since the lease may still be wanted. A retry of a lease already `released` succeeds,
+   and MUST ask again when nothing live remains, which `down -Unleased` makes harmless.
+2. **No live lease of the project on the lease's platform is left in the lease state file**, which
+   the release reads under the lease state lock the CLI already holds, with no lock of its own. A
+   live lease is a `pending` one, or a `ready` one whose `expires_at` has not passed. A lease of
+   another project, or of the same project on another platform, a `released` one and an expired
+   one hold nothing back. **A lease state file that cannot be read asks nothing**: the driver MUST
+   NOT act on a guess.
+3. **The host registry holds the host's record, keyed by project and platform, in state `ready`**
+   (D158 U1), read without `hosts.lock`, as the alias's ProxyCommand reads it. **The read is a
+   hint, and `down -Unleased` is the guard.** A project with no record asks nothing, having nothing
+   to stop. A `creating` record asks nothing: its provisioning run holds `provision.lock`, under
+   which `-Unleased` would stop nothing. A `failed` record, and a host a failed run left running,
+   ask nothing, and are the guard's ([D56](decisions.md)). A registry that cannot be read asks
+   nothing.
+
+**What it starts** (D158 U2): the provisioning run's operator, which is `AGENTSPACE_PROVISION_CMD`
+when it names one and else `agentspace-operator` beside the CLI ([Starting a provisioning
+run](#starting-a-provisioning-run), the operator program), with the run's variables and its bounded start
+([Starting a provisioning run](#starting-a-provisioning-run)), detached and never waited for. **The
+arguments are `down -Host <project>`, then `-Platform <os/arch>` for a host off `linux/arm64`
+only, then `-Unleased` and `-Quiet`**: `down -Host agentspace -Unleased -Quiet` for the arm64 host
+and `down -Host agentspace -Platform windows/amd64 -Unleased -Quiet` for a Windows one. The start
+is bounded to 10 seconds, shorter than a run's, since the release holds the lease state lock that
+another command waits 30 seconds for.
+
+**What it never does.**
+- **It MUST NOT change the release's answer.** A program that cannot be found, a start that fails
+  or one that is refused asks nothing and fails nothing: the release's document, exit code and
+  output are as before v1.05 ([lease-api.md](lease-api.md#changes-in-v105-within-v3)).
+- **It MUST NOT wait for the stop**, so a release returns as before. The stop's own refusals, a
+  held `provision.lock` or a lease made in the meantime, are `down -Unleased`'s
+  ([operator.md, down](operator.md#down)), never the driver's.
+- **It MUST NOT make a provisioning run's start while the host's `provision.lock` is held.** This
+  is `place`'s rule for a first lease and is unchanged: a lease made while `-Unleased` holds the
+  lock stays `pending`, and a later `get` or `create` that finds the lock free starts the run that
+  starts the host (D156 T4, D158 U5).
+
+**What it logs** (D158 U6): **a second line in `release.log` after the release step's, in the
+form of [Where the count is logged](#where-the-count-is-logged)**, `<UTC time> lease=<id> stop
+asked project=<project> platform=<os/arch>`, written only when the start was begun. No line is
+written when no stop is asked, or when the start could not be made.
+
+**Why a hint and a guard.** The release cannot know the host's whole state: a lease made a moment
+after it, or a run that has just begun, would be stopped under. So the release only asks, from a
+read that may be a moment old, and `down -Unleased` decides with the locks in hand ([The order of
+the locks](state.md#the-order-of-the-locks)).
 
 ### What it records
 
@@ -3260,6 +3325,51 @@ and the capitals are load-bearing.
   for the delete, past its step 4, its only read of the lease state file, so it changes nothing
   `retire` does, and a kept type then answers row 3a, `ready`. Its plant is `rr14`, `retire`'s
   step 5 leaving the type in place.
+
+### Conformance cases for v1.05's stop
+
+**Each behavior of [The last release's stop](#the-last-releases-stop) can be shown through the lease
+CLI with stand-ins, and MUST be a conformance case of E1.05-T02-S01** (#0430; D153 F3, D158 U1 to
+U7). The lease CLI's cases are `J1` to `J7` in `conformance/lease-cli/test-release-stop.ps1`, and
+the operator's are `J8` to `J13` in `conformance/operator/test-unmet-host-down-unleased.ps1`
+([operator.md, down](operator.md#down)). `J` is a letter no other section of this page or of
+conformance.md uses for a case; D138's "ruling J1" and "J2" are rulings, not cases. RFC 2119 keywords,
+and the capitals are load-bearing.
+- **Each case runs in the harness's throwaway home** with the stand-in the harness's other lease
+  CLI cases use, set as `AGENTSPACE_PROVISION_CMD`, and **names the plant it fails on** in the form
+  `scripts\plant-verdict.ps1` reads, or says `(no plant: <why>)`. The plants are `sp1` to `sp17` for
+  J1 to J7 and `su1` to `su13` for J8 to J13, made by
+  `conformance/lease-cli/plants/make-stop-plants.ps1`; their table is the plants README's "The v1.05
+  stop plants".
+- **"The one stop"** means the stand-in was started exactly once, with the arguments of the
+  section above as the stand-in recorded them, a fifth and a sixth when `-Platform` is named.
+
+| Case | What it shows | Where the rule is |
+|---|---|---|
+| J1 | The release of a project's last live lease, on a `ready` host record, asks the one stop: `down -Host <project> -Unleased -Quiet` on `linux/arm64`, and `down -Host <project> -Platform linux/amd64 -Unleased -Quiet` on `linux/amd64`, exit 0, the release's document unchanged, a second `release.log` line `stop asked project=<project> platform=<os/arch>` last | [When it is asked](#the-last-releases-stop) |
+| J2 | With another live lease of the project on the platform beside it, `ready` or `pending`, the release asks no stop and writes no second line | D158 U1 |
+| J3 | A lease that holds nothing back leaves the stop asked: a `released` one, an expired `ready` one, one of another project and one on another platform; a live lease on another platform holds nothing back either | D158 U1 |
+| J4 | A host record that is `creating`, `failed` or absent, or a project whose only record is on another platform, asks no stop | D158 U1 |
+| J5 | A release step that failed, with a foreign file at the alias's place, asks no stop and writes no second line; the retry, once the file is gone, asks the one stop | D158 U3 |
+| J6 | A stop whose start could not be made, a file where the host's folder has to be, changes nothing of the release's answer and writes no second line | D158 U6 |
+| J7 | A `create` made while a `down -Unleased` holds the host's `provision.lock` is answered `pending` and starts nothing; the next `get`, with the lock free, starts the run once | D158 U5 |
+
+**Cases of earlier releases that change with the stop** (each case's text is kept as it stood, as
+history): a case whose release is a project's last on a `ready` host record meets the stop, and MUST
+name a stand-in of its own for it or leave a holder lease beside. The harness's tripwire fails a
+case that starts it. They are `test-unmet-sizes-place.ps1`'s L1 (a stand-in of its own for the two
+releases, and a case that shows the stop), `test-unmet-pending-get-list-release.ps1`'s C15 (its
+`ready` arm now asks the one stop; its other arms start nothing), and, on the Windows runner,
+`crates/agentspace-cli/tests/pending_binary.rs`'s release test. **Every other case that releases
+on a `ready` record seeds the holder lease** ([Conformance cases for v1.05](#conformance-cases-for-v105)),
+which keeps a live lease beside it.
+
+**What no stand-in shows,** and where each is shown instead:
+- **A lease made after `down -Unleased` read the lease state file, while it holds `provision.lock`**:
+  the operator's AWS call is a stand-in that answers at once, so the operator crate's test of it
+  (`ProbeAws`) shows it, and J7 shows the CLI's half.
+- **A stop for a host with no registry record** and **an unreadable lease state file at the
+  release**: the driver crate's tests show them, since the CLI reads the lease state file first.
 
 **What no stand-in for the lease CLI shows,** and where each is shown instead:
 - **The start run placing the first lease once the host takes SSH**: the run is the operator's
