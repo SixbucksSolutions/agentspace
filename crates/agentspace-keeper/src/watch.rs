@@ -15,12 +15,13 @@
 //! time of the last attempt lives in the keeper's process alone. The attempt is never inside a
 //! pass, and changes no host's state.
 //!
-//! **A keeper makes the idle check** (D130; #0297's pin P8): at its first iteration and then once
-//! `-IdleIntervalSeconds` have passed since the end of its last, at the same kinds of point as the
-//! guard's start: just before a pass, after the guard's start, or once in a wait, which then runs
-//! on to the end it had. The time of the last check and its warning live in the keeper's process
-//! alone. The check is never inside a pass, and changes no host's state, hold-off or exit code; a
-//! panic in it is logged to `idle.log` as step `check`.
+//! **A keeper makes the proof-of-life check** (D130; #0297's pin P8; D153 F13, D156 T10): at its
+//! first iteration and then once `-IdleIntervalSeconds` have passed since the end of its last, at
+//! the same kinds of point as the guard's start: just before a pass, after the guard's start, or
+//! once in a wait, which then runs on to the end it had. The time of the last check lives in the
+//! keeper's process alone; a check keeps nothing else between checks. The check is never inside a
+//! pass, and changes no host's state, hold-off or exit code; a panic in it is logged to `idle.log`
+//! as step `check`.
 //!
 //! **No error ends the loop** (keeper.md, Watching): the look, the guard's start, the pass and the
 //! wait each run on their own, and a panic that escapes one is caught, logged as a keeper's
@@ -34,7 +35,7 @@
 use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
-use crate::idle::{self, IdleOptions, IdleSetup, IdleState, Step};
+use crate::idle::{self, IdleSetup, Step};
 use crate::log::{Logger, pass_line};
 use crate::pass::{Action, PassContext, Tracking, run_pass_hosts};
 use agentspace_hosts::HostKey;
@@ -98,10 +99,6 @@ struct State {
     /// The monotonic time at the end of the keeper's last idle check, `None` before its first, so
     /// a new keeper's first iteration makes one (#0297's pin P8).
     idle_last: Option<Duration>,
-    /// The idle check's warning, between checks (pin P6, step 9): kept once its line is written,
-    /// and standing while no newer input is found and the deadline moves no later (R4 and R5 of
-    /// v1.0-T03).
-    idle: IdleState,
 }
 
 impl State {
@@ -380,7 +377,6 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         keeper_hosts: Vec::new(),
         guard_last: None,
         idle_last: None,
-        idle: IdleState::default(),
     };
     let mut passes: u32 = 0;
     loop {
@@ -646,18 +642,12 @@ fn idle_failed_panic(keeping: &Keeping, deps: &Deps, message: &str) {
     });
 }
 
-/// One idle check (D130; #0297's pins P6 and P8). A panic in it is caught and logged as step
-/// `check`. The next check is due `-IdleIntervalSeconds` after its end; `began` stands in for the
-/// end when the clock cannot be read after it. It changes no host's state, hold-off or exit code.
+/// One proof-of-life check (D130; #0297's pin P8; D156 T10). A panic in it is caught and logged as
+/// step `check`. The next check is due `-IdleIntervalSeconds` after its end; `began` stands in for
+/// the end when the clock cannot be read after it. It changes no host's state, hold-off or exit
+/// code.
 fn idle_attempt(keeping: &Keeping, deps: &Deps, state: &mut State, began: Duration) {
-    let options = IdleOptions {
-        threshold_secs: keeping.options.idle_seconds,
-        warn_secs: keeping.options.idle_warn_seconds,
-        interval_secs: keeping.options.idle_interval_seconds,
-        resident_secs: keeping.options.resident_seconds,
-    };
-    let idle_state = &mut state.idle;
-    if let Err(message) = guarded(|| idle::check(&keeping.idle, deps, options, idle_state)) {
+    if let Err(message) = guarded(|| idle::check(&keeping.idle, deps)) {
         idle_failed_panic(keeping, deps, &message);
     }
     state.idle_last = Some(guarded(|| deps.clock.monotonic()).unwrap_or(began));
