@@ -121,6 +121,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   the PRs cite (`C:\Projects\as-runs\t06s01\out`, `t06s03-900` to `-959`, `t06b-notes`) MUST stay
   until those records are written. The laptop worktrees `t06-s03` and `t04-s03`, every branch in
   them merged, wait on Terry's word to the keeper before they are removed.
+- **v1.4's epic is in Ready For Review** (2026-12-11, D152). Terry left the choice to the
+  architect ("whatever you prefer, one more 1.4 or add to 1.5, it'll be done regardless", 6:40am
+  Eastern), and the ten folded cards moved to v1.5 (#0334). So no folded card was left in v1.4, and
+  all 20 of its stories were in Ready For Review. Its `v1.4` milestone is ended, and
+  `milestones.json` holds none. v1.5 waits on v1.4's Completed and on Terry's word to lay it out.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -738,6 +743,11 @@ Docs cite its cards as `#0001`.
   - **A card found during a turn is created in Backlog as found**, and the architect MUST fold it
     into the release epic it fits, and archive it, when that turn closes, so Backlog holds no loose
     card past a turn. One that fits none goes to Terry first.
+  - **To fold a card is to copy its whole text, comments included, into a release epic's
+    description, under a heading with its number and title, and then archive the card.** A folded
+    card has no stories until Terry says to lay out its release; then a story carries it and cites
+    its number. An epic is not done while a folded card in it is not, so a folded card keeps its
+    epic open until it is laid out and merged, or moved to another epic.
 - **Every turn of an epic is laid out up front**, each with its execution and staffing plans, and
   re-planned when a turn hits unknowns (Terry, 2026-11-18; D29). A one-turn-at-a-time layout was
   tried and walked back the same day.

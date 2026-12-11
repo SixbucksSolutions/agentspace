@@ -7825,6 +7825,25 @@ release epic it fits when that turn closes.** RFC 2119 keywords; the capitals ar
 - **#0428 MAY end with a ruling instead of a story:** its done-when lets Terry rule that the gap
   stays named and not checked.
 
+### D152. v1.4's ten folded cards move to v1.5, and v1.4's epic goes to Ready For Review
+
+**Terry, 6:40am Eastern, 2026-12-11, asked whether the ten cards D150 and D151 folded into v1.4
+should be laid out as one more v1.4 turn or moved to v1.5: "whatever you prefer, one more 1.4 or
+add to 1.5, it'll be done regardless". The architect's choice, made the same morning.** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **Which:** D150's six (#0417, #0419, #0420, #0422, #0423, #0424) and D151's four (#0425 to
+  #0428).
+- **Where:** v1.5 (#0334). Each card's text, as it stood in #0333's description, is carried whole
+  into #0334's description, and #0333's description says where they went. This changes D150's and
+  D151's "Where": none fits v1.5's measurement theme, but none is pressing, and moving them lets
+  v1.4 close, which v1.5 waits on (#0333 `blocks` #0334).
+- **v1.4's epic:** every one of its 20 stories was then merged and in Ready For Review, and no
+  folded card was left in it, so the architect moved #0333 to Ready For Review (swimcoach rule 1)
+  and its `v1.4` milestone ended. Only Terry moves it and its stories to Completed.
+- **Not laid out:** the ten wait for v1.5's layout on Terry's word, as every folded card does.
+  D150's ruling on #0423 and D151's on #0428 still stand.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
