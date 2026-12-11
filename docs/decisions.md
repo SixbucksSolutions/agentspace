@@ -8089,6 +8089,33 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
   story. On Windows hosts the boot stamp alone stands in T01; F14 bounds them, and a per-connection
   stamp there is carded if it is needed. The boot stamp: a oneshot unit on Linux, a step in the
   Windows boot task.
+- **T10, the keeper's proof-of-life check** (T01 dev lead 3's S1 to S8, 7:48am; ruled at 7:49am; its
+  proposals taken, but S8's order):
+  - **Proof per host** is the newest of: the latest `timestamp` of any transcript line under the
+    host user's Claude projects folder, any origin; the proof file's modification time; and the
+    newest recorded touch of the host's live leases. A touch of one lease proves life for every
+    lease on its host (F11).
+  - **Records first:** a host whose newest recorded touch is under 60 minutes old is kept without a
+    read. Only hosts stale by their records get one `status -All` and an ssh read each. A host
+    reported `stopped` has no proof beyond its records and its leases are released when those are
+    stale (F14's catch-up); a host in any other state, or not reported, gets one `idle failed` line
+    and is left.
+  - **Per host:** an unreadable host gets its one `idle failed step=host` line and is left, and the
+    other hosts are still checked. A failed `status -All` leaves every host that needed a read; an
+    unreadable lease state file does nothing at all.
+  - **What ends:** the laptop's transcripts, the milestones copies, the warning, and the keeper's
+    own `down`; the keeper only releases, and a release stops the host by F3 once E1.05-T02-S01 is
+    installed (until then the guard does, D56). `-IdleSeconds`, `-IdleWarnSeconds` and
+    `-ResidentSeconds` are removed; the hour is a fixed 3600 seconds.
+  - **Lines:** `alive acted project=<project> platform=<os/arch> last=<time> released=<n> of=<m>`,
+    one per host acted on; a failed release is `idle failed step=release`, and that host's later
+    releases are skipped.
+  - **The recorded touch is a record member, `touched_at`, in the lease state file only**, never in
+    the lease document, since a new output field would be v4. `create` writes it as `created_at`,
+    `renew` and `touch` write the time, and a record without one reads as its `created_at`. **It
+    lands now, in its own commit on E1.05-T01-S03's branch**, and the keeper reads it from the
+    start, so its cases and plants test the real member once; the struct literals it touches in the
+    EC2 driver and the CLI are fixed at the rebase on E1.05-T01-S01.
 - **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
   F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
 
