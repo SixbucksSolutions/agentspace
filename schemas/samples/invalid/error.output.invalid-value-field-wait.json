@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Option --wait takes no value.",
+  "field": "wait"
+}

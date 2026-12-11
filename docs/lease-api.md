@@ -7,8 +7,10 @@ of agentspace's code (decision D20).** It names every command, flag, output fiel
 exit code, and gives the `--help` text at every level word for word. The JSON schemas under
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
-Where this page and a schema disagree, both are wrong and MUST be fixed together. What contract v3,
-agentspace's v1.2 release, changes from v2 is in [Changes from v2](#changes-from-v2), what the
+Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
+v1.05 release changes within contract v3 is in
+[Changes in v1.05, within v3](#changes-in-v105-within-v3), what contract v3, agentspace's v1.2
+release, changes from v2 is in [Changes from v2](#changes-from-v2), what the
 v1.0 release changed within v2 in [Changes in v1.0, within v2](#changes-in-v10-within-v2), what the
 v0.12 release changed within v2 in [Changes in v0.12, within v2](#changes-in-v012-within-v2), what
 contract v2 changed from v1 in [Changes from v1](#changes-from-v1), and what v1 changed from v0 in
@@ -46,6 +48,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.05, within v3](#changes-in-v105-within-v3)
 - [Changes from v2](#changes-from-v2)
 - [Changes in v1.0, within v2](#changes-in-v10-within-v2)
 - [Changes in v0.12, within v2](#changes-in-v012-within-v2)
@@ -71,6 +74,34 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.05, within v3
+
+**agentspace's v1.05 release (#0434) changes what `ready` promises, and adds `--wait`, within
+contract v3** (D153 F1, F2 and F7, D156 T1, T4 to T6). **A lease is `ready` only when its host
+takes SSH now**: running, its boot-time patch run finished. So a project's first live lease on an
+existing host, which `create` answered `ready` at once before v1.05 whether or not the host was
+running, is now answered `pending` while the host is started, and becomes `ready` when it takes
+SSH. **A caller that handles `pending`, as v3 already requires ([States](#states)), needs no
+change.** No state, error code, reason code or exit code is added or removed, and no member of a
+lease document is added or changes its meaning; the contract's version stays v3, and its schemas
+keep their `$id`s.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| `ready` means the host takes SSH now, not that a connection is expected to succeed after a start of a few minutes (D153 F1) | [States](#states), [A host's life follows its leases](#a-hosts-life-follows-its-leases) | No: no document changes |
+| A project's first live lease on an existing host, at exactly the host's size, is answered `pending`, not `ready`, while no other live `ready` lease of the project on its platform holds the host, and becomes `ready` once the host is started (D153 F1, D156 T4) | [States](#states), [A host's life follows its leases](#a-hosts-life-follows-its-leases), [docs/driver.md](driver.md#on-a-ready-host) | No: `pending` is a state v3 has |
+| `create --wait` and `get --wait`, a switch that takes no value, poll a `pending` lease as `get` does, outside the lease state lock, until it is no longer `pending` or 30 minutes pass, then print it as it stands (D153 F2) | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get), [Command lines](#command-lines) | No: an input v3 refused, and documents v3 printed |
+| `wait`, a new value of the error document's `field`, of `usage` alone: `--wait` given a value, or given twice; one new case in which `usage` carries `field`, seventeen in all (D156 T5) | [Command lines](#command-lines), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `field` was an enum of twelve until v1.05, and the error schema gains `wait` in place. Only a caller that gives `--wait`, written for v1.05, can receive it |
+| `AGENTSPACE_WAIT_SECONDS`, a check's variable that bounds `--wait` in place of 30 minutes; a caller in normal use MUST NOT set it (D156 T6) | [Environment](#environment) | No |
+| The help of `create` and `get`: a `--wait` row, the usage line, and `create`'s line that begins `A pending lease` | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: help is text, not a document |
+
+- **Nothing else changes.** A command line without `--wait` prints what v1.2 printed for the same
+  leases, but for the help of `create` and `get`; what changes is when a lease is answered `ready`.
+- **The create request schema is unchanged.** `--wait` asks how the command waits, not what the
+  lease is, so the request document has no `wait` member, and the schema still refuses one.
+- **The error schema keeps v3's `$id`.** D156 T5 adds `wait` to its `field` enum in place, with the
+  rule that only `usage` names it, as only `usage` names `resident`.
 
 ## Changes from v2
 
@@ -421,6 +452,17 @@ that takes no value, matched as any flag is, `--` and its name in any case:
 - **Given twice, in any case, it is "given twice"** with `field` `resident`, as any flag is.
 - **On any other subcommand it is an unknown option.**
 
+**A switch, from v1.05: `--wait`, on `create` and `get`** (D153 F2, D156 T5). It is read exactly
+as `--resident` is, with `wait` in place of `resident`:
+- **The argument after it is never its value.** `get --wait <id>` reads `<id>` as the lease ID, and
+  `create --wait yes` makes `yes` an unexpected positional argument.
+- **`--wait=<x>` is a usage error, "takes no value", with `field` `wait`**, whatever `<x>` is, an
+  empty value after the `=` included.
+- **Given twice, in any case, it is "given twice"** with `field` `wait`, as any flag is.
+- **On `renew`, `release` and `list` it is an unknown option**, with no `field`.
+- **It pairs with no other flag**: no other flag on the line makes it a usage error, or is made one
+  by it.
+
 **Usage errors** (`usage`, exit 2):
 - **An unknown command or subcommand.** Reading stops there, so nothing after it is checked, a
   `--help` included: `agentspace lease frob --help` is a usage error, because there is no level
@@ -454,6 +496,8 @@ that takes no value, matched as any flag is, `--` and its name in any case:
   that instead. **Its `field` is `resident`, whichever order the pair is in and whatever else is
   on the line.**
 - **From v1.2, `--resident` with a value** (`--resident=<x>`), with `field` `resident` (pin P1).
+- **From v1.05, `--wait` with a value** (`--wait=<x>`), to `create` or `get`, with `field` `wait`
+  (D156 T5).
 - **An unexpected positional argument:** a second ID, or any positional argument to `create` or
   `list`.
 - **`agentspace` with no command, and `agentspace lease` with no subcommand**, so that a script
@@ -482,7 +526,8 @@ that takes no value, matched as any flag is, `--` and its name in any case:
    together, or an unexpected argument. The pairs are `--plan` with `--size`, from v2 `--board`
    or `--epic` with `--plan` or `--size`, and from v1.2 `--resident` with `--plan`, `--board`,
    `--epic` or a `--size` it does not take; each is placed in line order where its later flag
-   stands, as the list below says. From v1.2, `--resident` with a value is one of them too.
+   stands, as the list below says. From v1.2, `--resident` with a value is one of them too, and
+   from v1.05, `--wait` with a value.
 4. **Otherwise, a missing command, subcommand, lease ID or `--project` is reported, and then, for
    `create` from v2, a missing partner of `--board`, `--epic` or `--turn`**, in the order of the
    list below.
@@ -1013,7 +1058,7 @@ to renew and release the lease.
 | State | Means | Terminal |
 |---|---|---|
 | `pending` | Accepted, and not yet ready to connect to. No credential has been issued. | No |
-| `ready` | A connection through `ssh.host_alias` is expected to succeed until `expires_at`. | No |
+| `ready` | The lease's host takes SSH now, and a connection through `ssh.host_alias` is expected to succeed until `expires_at`. | No |
 | `expired` | Was ready, and `expires_at` has passed. New connections are refused. | No; it can still be released |
 | `released` | Given back by `release`. Its local credential and alias are gone. | Yes |
 | `unsatisfiable` | Can never be met as asked; `reasons` says why. Nothing was issued. | Yes |
@@ -1033,18 +1078,30 @@ to renew and release the lease.
 No other transition exists. In particular, nothing leaves `released` or `unsatisfiable`, and an
 expired lease cannot be renewed.
 
-**`ready` means a connection is expected to succeed, not that compute is running.** The first
-connection after a quiet spell MAY take a few minutes while agentspace brings the compute up, and a
-caller SHOULD allow for that in its SSH timeouts.
+**From agentspace's v1.05 release (#0434), `ready` means the lease's compute takes SSH now**
+(D153 F1): it is running, and its boot-time patch run has finished. A lease is placed `ready` only
+on compute that another live `ready` lease of the project on its platform holds, or once agentspace
+has started the compute and it takes SSH. Before v1.05, `ready` meant only that a connection was
+expected to succeed: a project's first lease was answered `ready` at once on stopped compute, and
+the first connection waited a few minutes while agentspace started it. **Compute that stops while
+a lease is `ready`**, such as after its idle stop, is started again by the next connection, as
+before, and that connection MAY take a few minutes; a caller SHOULD allow for that in its SSH
+timeouts ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
 
-**A caller MUST handle `pending`**, by calling `get` until the state changes. Until agentspace's
+**A caller MUST handle `pending`**, by calling `get` until the state changes, or from agentspace's
+v1.05 release (#0434) by giving `create` or `get` the switch `--wait`, which does that polling for
+it, up to 30 minutes ([`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get); D153
+F2). Until agentspace's
 v0.07 release (#0047), `create` answered `ready` or `unsatisfiable` straight away. **From v0.07,
 `create` MAY answer `pending`**: a lease for a project whose compute is still being made stays
 `pending` until it is, which can take minutes, and is then made `ready` by agentspace, never by a
 command of the caller's. **From agentspace's v0.09 release (#0049), so does a lease whose
 project's compute is being changed to meet its [size](#size), or is having its size recorded, and
 a lease of a project that already has a `pending` lease** (D66, D67, D68;
-[A host's life follows its leases](#a-hosts-life-follows-its-leases)). Such a lease MAY instead
+[A host's life follows its leases](#a-hosts-life-follows-its-leases)). **From v1.05 (#0434), so
+does a project's first live lease on compute that exists**, while no other live `ready` lease of
+the project on its platform holds that compute: it stays `pending` while agentspace starts the
+compute, and becomes `ready` when the compute takes SSH (D153 F1, D156 T4). Such a lease MAY instead
 become `unsatisfiable`, with `no_capacity`, when the compute, once changed or recorded, does not
 meet it and another of the project's leases is `ready` on it ([Fields](#fields)). The caller's
 `get`s let that work carry on, among them after a failed attempt (D48;
@@ -1097,11 +1154,13 @@ while the project holds a live lease, and is stopped a short grace after its las
   in [docs/state.md](state.md#live-leases-and-the-lease-horizon) (architect, 2026-11-21, for
   v0.08-T01, S03 marks).
 - **A lease's end is its release or its expiry**, whichever comes first.
-- **A live lease does not promise running compute.** While one is live, the project's compute is
-  not stopped for want of a lease, but it MAY still stop when it is idle, and the next connection
-  starts it again: `ready` means a connection is expected to succeed, not that compute is running
-  ([States](#states)). That is why the first connection after a quiet spell MAY take a few
-  minutes.
+- **A lease is placed `ready` only on running compute, from agentspace's v1.05 release (#0434;
+  D153 F1).** A lease that would be `ready` is `pending` instead while no other live `ready` lease
+  of the project on its platform holds the compute; agentspace starts the compute, and the lease
+  becomes `ready` once it takes SSH ([States](#states)). **A live lease still does not keep compute
+  running for ever:** while one is live, the project's compute is not stopped for want of a lease,
+  but it MAY still stop when it is idle, and the next connection starts it again. That is why a
+  connection after a quiet spell MAY take a few minutes.
 - **A quiet live lease MAY cost compute**, with no connection open, until it ends or its compute
   stops idle. A lease that is no longer needed therefore SHOULD be released (architect,
   2026-11-21, for v0.08-T01, pin P23).
@@ -1128,7 +1187,10 @@ while the project holds a live lease, and is stopped a short grace after its las
     leases of the project are `ready` on it, and never `no_capacity` (D67; pin P2). Its size is
     recorded meanwhile, and changed to the size asked for only when no other lease of the project
     is `ready` on it. Each project's first lease after v0.09's install can find this.
-  - **Compute at exactly the size asked for** meets the lease at once, as before v0.09.
+  - **Compute at exactly the size asked for, while another live lease of the project is `ready`
+    on it**, meets the lease at once, as before v0.09. **With none, from v1.05, the lease is
+    `pending`** while agentspace starts the compute, and is placed `ready` once it takes SSH
+    (D153 F1, D156 T4). Before v1.05 it was `ready` at once with or without one.
   - **Compute larger than the size asked for** meets the lease at once while another lease of the
     project is `ready` on it. With none, it is changed down to the size asked for, as below, so
     that compute left large by one lease does not cost its rate for every lease after it.
@@ -2127,17 +2189,18 @@ Exit codes:
 ```
 agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                        [--turn <name>] [--ttl <duration>] [--resident]
+                        [--turn <name>] [--ttl <duration>] [--resident] [--wait]
 ```
 
 **Requests a lease for one agent of a project, and prints it.** The lease's state is `ready`,
 `pending` or `unsatisfiable`, and a caller MUST check it before connecting:
 - **`ready`:** `ssh.host_alias` is usable from the caller's OpenSSH configuration, and
   `expires_at` is the issue time plus the TTL ([The credential](#the-credential)).
-- **`pending`:** call `get` until it is `ready` or `unsatisfiable`. From agentspace's v0.07 release
-  (#0047), a `create` MAY answer it for a project whose compute is still being made, and from
-  v0.09 (#0049) for one whose compute is being changed to the lease's size ([States](#states),
-  [Size](#size)).
+- **`pending`:** call `get` until it is `ready` or `unsatisfiable`, or give `--wait`. From
+  agentspace's v0.07 release (#0047), a `create` MAY answer it for a project whose compute is still
+  being made, from v0.09 (#0049) for one whose compute is being changed to the lease's size, and
+  from v1.05 (#0434) for a project's first live lease on compute that exists, while the compute is
+  started ([States](#states), [Size](#size); D153 F1).
 - **`unsatisfiable`:** `reasons` says which values cannot be met. Nothing was issued, and the lease
   needs no `release`.
 
@@ -2164,6 +2227,7 @@ names or else the busiest, no size holds is never given the largest size instead
 | `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident` | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, and a TTL of 24 hours by default. Not with `--plan`, `--board` or `--epic`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
+| `--wait` | A switch; takes no value | No wait | While the lease is `pending`, poll it as `get` does, up to 30 minutes, then print it as it stands. From v1.05 (#0434; D153 F2, D156 T5). |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
 **The flags stand in this table in the order their values are checked**: project, platform,
@@ -2173,7 +2237,24 @@ place, as in v1, and the board is read, and `--turn` is matched against the plan
 has passed its own checks ([Exit codes and errors](#exit-codes-and-errors)). `--size` is never
 given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the other two
 ([Command lines](#command-lines)). `--resident` has no value to check; whether it goes with the
-line's other flags is a `usage` question, settled before any value is checked.
+line's other flags is a `usage` question, settled before any value is checked. `--wait` has no value
+to check either, and goes with every other flag.
+
+**`--wait` waits for a `pending` answer** (D153 F2; from v1.05, #0434):
+- **It is a switch, and takes no value** ([Command lines](#command-lines)). It changes nothing
+  `create` does before it prints: the same checks, errors, record and placing, with the same exit
+  codes.
+- **When the answer is `pending`, `create` then polls the new lease exactly as
+  [`get --wait`](#agentspace-lease-get) does**, and prints the lease as the last poll read it.
+  When the answer is `ready` or `unsatisfiable`, or `create` fails, it prints that at once, as it
+  would without `--wait`.
+- **The bound counts from the command's start**: 30 minutes, or the seconds that
+  [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check.
+- **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
+  recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
+- **A lease still `pending` at the bound is printed `pending`, with exit 0**, as any `pending`
+  answer is. It is not an error, and the lease goes on being placed; the caller MAY poll it again
+  with `get`, or release it.
 
 **`--resident` makes a resident lease** (D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P7):
 a long-lived lease, such as the architect's own between turns, that agentspace's idle backstop
@@ -2332,12 +2413,12 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 ```
 Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                               [--turn <name>] [--ttl <duration>] [--resident]
+                               [--turn <name>] [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
 A ready lease's host alias is in your OpenSSH configuration: ssh <host alias>.
-A pending lease becomes ready or unsatisfiable; poll it with get.
+A pending lease becomes ready or unsatisfiable; poll it with get, or give --wait.
 An unsatisfiable lease lists its reasons. Nothing was issued, and the exit code is still 0.
 
 Options:
@@ -2364,6 +2445,8 @@ Options:
   --resident            A long-lived lease, such as an architect's between turns.
                         Size xs by default, or m. TTL 24h by default.
                         Not with --plan, --board or --epic.
+  --wait                While the lease is pending, poll as get does, up to 30 minutes,
+                        then print it as it stands. Still pending then is not an error.
   -h, --help            Print this help and exit
 
 In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
@@ -2421,10 +2504,17 @@ which began `In v2 only` and is otherwise as in v1.0. **The `--size` and `--ttl`
 unchanged**, so their `Default m.` and `Default 8h` say what happens without `--resident`; with it,
 the `--resident` row gives its own defaults. Every other byte of this help is as in v1.0.
 
+**Three parts of this help changed in v1.05** (#0434; D153 F2, D156 T5), within contract v3: the
+usage line's third line, which ended ` [--resident]` and now ends ` [--resident] [--wait]`; the line
+that begins `A pending lease`, which read
+`A pending lease becomes ready or unsatisfiable; poll it with get.`; and the `--wait` row, of two
+lines, which is new and stands after the `--resident` row. Every other byte of this help is as in
+v1.2.
+
 ### agentspace lease get
 
 ```
-agentspace lease get <id>
+agentspace lease get <id> [--wait]
 ```
 
 **Prints one lease as it stands now.** It changes no lease. A `ready` lease whose `expires_at` has
@@ -2436,10 +2526,27 @@ passed is printed as `expired`.
   nothing `get` prints: the lease is printed as stored, `get` never waits for the work, and a
   check that fails changes neither the output nor the exit code. The
   lease becomes `ready` later, by agentspace, as [States](#states) says.
+- **With `--wait`, `get` polls a `pending` lease until it is not, from v1.05 (#0434; D153 F2).**
+  Each poll is one read of the lease, and its check when it is still `pending`, exactly as one
+  `get` without `--wait` makes; a poll reads the lease again about every 5 seconds, a spacing that
+  is the CLI's own and not part of the contract (D156 T6). It stops at the first read of a lease
+  that is not `pending`, or at the first read once 30 minutes have passed since the command
+  started, or the seconds that [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check, and
+  prints the lease as that read found it.
+  - **It MUST NOT take the lease state lock**, as `get` never does
+    ([Concurrency and atomicity](#concurrency-and-atomicity)), so a wait never holds up another
+    command.
+  - **A lease still `pending` at the bound is printed `pending`, with exit 0.** It is not an error.
+  - **A lease that is not `pending` when first read is printed at once**, with no poll, as without
+    `--wait`.
+  - **Each read can fail as a `get` without `--wait` can**, with the same error and exit code: a
+    lease removed from the records during the wait is `not_found`, and records that cannot be read
+    are `internal`.
 
 | Argument or flag | Type | Notes |
 |---|---|---|
 | `<id>` | [Lease ID](#lease-id) | Required. |
+| `--wait` | A switch; takes no value | While the lease is `pending`, poll until it is not, up to 30 minutes. From v1.05 (#0434; D153 F2, D156 T5). |
 | `-h`, `--help` | | Print the help below and exit 0. |
 
 **Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
@@ -2452,7 +2559,8 @@ passed is printed as `expired`.
 | Code | Field or member | When |
 |---|---|---|
 | `usage` | `id` | No lease ID. |
-| `usage` | None | A second positional argument, or any option other than help. |
+| `usage` | `wait` | `--wait` given a value, or given twice (from v1.05). |
+| `usage` | None | A second positional argument, or any option other than `--wait` and help. |
 | `invalid_value` | `id` | The ID is not a [lease ID](#lease-id). |
 | `not_found` | `lease_id` | No kept lease has that ID. |
 | `internal` | None | The lease records could not be read. |
@@ -2460,7 +2568,7 @@ passed is printed as `expired`.
 **Help:**
 
 ```
-Usage: agentspace lease get <id>
+Usage: agentspace lease get <id> [--wait]
 
 Prints one lease as JSON, as it stands now. Changes nothing.
 A ready lease whose expiry has passed is shown as expired.
@@ -2469,10 +2577,16 @@ Arguments:
   <id>        The lease ID, a UUIDv4 in any case
 
 Options:
+  --wait      While the lease is pending, poll until it is not, up to 30 minutes,
+              then print it as it stands. Still pending then is not an error.
   -h, --help  Print this help and exit
 
 Exit 3 means no lease has that ID.
 ```
+
+**Two parts of this help changed in v1.05** (#0434; D153 F2, D156 T5), within contract v3: the
+usage line, which read `Usage: agentspace lease get <id>`, and the `--wait` row, of two lines, which
+is new and stands before the `-h, --help` row. Every other byte of this help is as in v1.2.
 
 ### agentspace lease renew
 
@@ -2799,7 +2913,7 @@ Options:
 |---|---|---|
 | 0 | None | The command did what was asked, or printed help. Stdout holds its document or help. |
 | 1 | `internal` | Anything that is not the caller's fault, such as a credential that could not be issued, lease records that could not be read, or a board that did not answer. |
-| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m` ([Command lines](#command-lines)). |
+| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, or from v1.05 `--wait` with a value ([Command lines](#command-lines)). |
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)). |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
@@ -2858,13 +2972,14 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value` and `out_of_range`; `usage` in the sixteen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state` or `resident`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), and `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and named by `usage` alone. `out_of_range` names `ttl` alone. |
+| `field` | String | `invalid_value` and `out_of_range`; `usage` in the seventeen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident` or `wait`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)); `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
-**A `usage` error MUST carry `field` in exactly these sixteen cases, and MUST NOT otherwise**
+**A `usage` error MUST carry `field` in exactly these seventeen cases, and MUST NOT otherwise**
 (the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
-last three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3):
+next three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3; the last from v1.05, D156
+T5):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag.
@@ -2887,9 +3002,12 @@ last three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3):
     not `--board` is on the line.
 16. **`--resident` with a `--size` whose normalized value is neither `xs` nor `m`**, in either
     order: `resident`.
+17. **`--wait` with a value** (`--wait=<x>`), to `create` or `get`: `wait`. `--wait` given twice is
+    case 3, naming `wait`.
 
-The error schema checks none of the sixteen, so conformance does, each by its own case
-([Schemas](#schemas)). It does check that only `usage` names `resident`.
+The error schema checks none of the seventeen, so conformance does, each by its own case
+([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
+`usage` names `wait`.
 
 **A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1).** A
 message SHOULD quote the value that was refused, and SHOULD say how to fix it, as in `TTL '8' has
@@ -2960,6 +3078,7 @@ them differently where this page does not say MUST.
 | `usage` | `--epic` with `--plan` (`create`), in either order | `Options --epic and --plan cannot be given together; the epic carries the plan. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--epic` with `--size` (`create`), in either order | `Options --epic and --size cannot be given together; the epic's plan picks the size. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--resident` with a value (`create`) | `Option --resident takes no value. Run 'agentspace lease create --help'.` (architect, 2026-12-05, for v1.2-T04, pin P1) |
+| `usage` | `--wait` with a value (`create` or `get`) | `Option --wait takes no value. Run 'agentspace lease <sub> --help'.` (D156 T5) |
 | `usage` | `--resident` with `--plan`, `--board` or `--epic` (`create`), in either order | `Options --resident and --<flag> cannot be given together; a resident lease has no plan. Run 'agentspace lease create --help'.`, where `<flag>` is `plan`, `board` or `epic` (architect, 2026-12-05, for v1.2-T04, pin P2) |
 | `usage` | `--resident` with a `--size` other than `xs` or `m` (`create`), in either order | `Option --resident takes size xs or m, not '<value>'. Run 'agentspace lease create --help'.`, where `'<value>'` is the `--size` value as given (architect, 2026-12-05, for v1.2-T04, pin P3) |
 | `usage` | Unexpected argument | `Unexpected argument '<value>' for agentspace lease <sub>. Run 'agentspace lease <sub> --help'.` |
@@ -3019,9 +3138,14 @@ starts, and one that is unset or empty means the default.
 | `AGENTSPACE_SSH_DIR` | `create` makes the lease's alias usable from the OpenSSH client folder named here, instead of the calling user's own, and `release` removes it from there ([docs/state.md](state.md)). From v1.0-T00, `create`, `renew` and `release` keep the project's stable alias there too ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)). |
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
+| `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`. Unset or empty, it is 1800. It changes no output but for when the wait ends. |
 
 - **They exist so that a check, or a worktree, can run the CLI without touching the caller's real
   leases or OpenSSH configuration.** A caller in normal use MUST NOT set them.
+- **`AGENTSPACE_WAIT_SECONDS` is a check's variable, as `AGENTSPACE_PROVISION_CMD` is** (D156 T6): a
+  caller in normal use MUST NOT set it, and a caller that wants a shorter wait than 30 minutes
+  polls with `get` itself. A value that is set and is not whole seconds from 1 to 1800, in ASCII
+  digits alone, is read as 1800 by v1.05's CLI; a check MUST NOT depend on that.
 - **A check whose `create` or `get` could reach `pending` MUST set `AGENTSPACE_PROVISION_CMD` to a
   stand-in**, so that it never starts the real work ([docs/driver.md](driver.md#conformance-cases-for-v007)).
   From v0.09 (#0049), a `create` for a project whose compute exists can reach `pending` too: while
@@ -3090,7 +3214,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     refuse a resident lease with `sized_for` or with a `size` other than `xs` or `m` (D138 R2, D139
     E2; architect, 2026-12-05, for v1.2-T04, pin P6). A lease without the member validates as before.
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
-    any `usage` error and requires it on none, because the sixteen cases that MUST carry it
+    any `usage` error and requires it on none, because the seventeen cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
     wrong, which the document does not say in any member a schema can test. A conformance check
     MUST test that rule itself, case by case.

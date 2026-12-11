@@ -373,9 +373,9 @@ driver's release step also appends one line to `release.log` in it
 
 | State | Other members | Meaning |
 |---|---|---|
-| `ready` | Host alias, user, expires at | The lease's credential and alias are in place, and a connection through the alias is expected to succeed until the expiry |
+| `ready` | Host alias, user, expires at | The lease's credential and alias are in place, and a connection through the alias is expected to succeed until the expiry. From v1.05, the host takes SSH now (D153 F1) |
 | `unsatisfiable` | Reasons, 1 to 4 | The request cannot be met as asked ([Unsatisfiable requests](#unsatisfiable-requests)). Nothing was issued |
-| `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already ([Where it places a lease](#where-it-places-a-lease)) |
+| `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)) |
 
 - **A result's members that do not belong to its state MUST be left out.** A driver MUST NOT
   answer any other state.
@@ -416,10 +416,15 @@ A driver MUST NOT depend on that check.
 [state.md](state.md#a-leases-credential)'s): the lease has its own new key pair, a certificate for
 it signed by agentspace's CA, and an alias that `ssh` finds through the caller's OpenSSH client
 configuration. Their exact contents are state.md's and lease-api.md's. The driver MUST NOT make
-any other change to that configuration. **A `ready` result never promises that the host is up,**
-only that a connection is expected to succeed ([lease-api.md](lease-api.md#states)). Today's
-driver makes no connection to the host and starts nothing there; that is a property of today's
-driver, and a driver that creates compute for a lease MAY do either (D6).
+any other change to that configuration. **From v1.05 (#0434), a `ready` result MUST mean the host
+takes SSH now** (D153 F1; [lease-api.md](lease-api.md#states)): running, its boot-time patch run
+finished. Before v1.05 it promised only that a connection was expected to succeed, and the first
+connection started the host. **A driver keeps that promise without connecting to the host**: the
+EC2 driver answers `ready` only on a host that another live `ready` lease of the project on the
+platform holds, which is running, and otherwise answers `pending` and starts a run that brings the
+host up and places the lease ([On a `ready` host](#on-a-ready-host); D156 T4). Today's driver makes
+no connection to the host from place and starts nothing there itself; that is a property of
+today's driver, and a driver that creates compute for a lease MAY do either (D6).
 
 **Who writes the alias, and the `Include` line.** The contract requires that, when place answers
 `ready`, the alias exists and is usable ([lease-api.md](lease-api.md#the-credential)). It does not
@@ -756,14 +761,20 @@ succeeded without it succeeds with it.
   prompt** ([The boundary](#the-boundary)), and what it starts MUST NOT write to them either.
 - **It MAY start work that outlives `get`**, which is how the EC2 driver carries on making a host,
   or placing a lease on a host that is already `ready`
-  ([Starting a provisioning run](#starting-a-provisioning-run)).
+  ([Starting a provisioning run](#starting-a-provisioning-run)). **From v1.05 a `ready` host's
+  first live lease is one such lease** (D153 F1, D156 T4): its run starts the host when it is
+  stopped, so a `get` of it can start the run that brings the host up, as a `get` on a host being
+  made does.
 - **Idempotence:** any number of calls is safe. A driver bounds how often a call starts work; the
   EC2 driver starts a run at most once every 5 minutes for a host, unless the last run succeeded
   (D77; [Starting a provisioning run](#starting-a-provisioning-run), step 2).
 
 **When the CLI asks:** once per `get` of a lease whose stored state is `pending`, after it has read
-the records and before it prints. `list` never asks, and neither do `create`, `renew` and
-`release`. **A `pending` record with no `driver`, or one whose `driver` names a driver the CLI does
+the records and before it prints. **From v1.05, `get --wait` and `create --wait` ask once per poll**
+whose read finds the lease still `pending`, each poll being one such `get`, outside the lease state
+lock ([lease-api.md, `get`](lease-api.md#agentspace-lease-get); D153 F2); the 5-minute rule of
+step 2 still bounds how often a run starts. `list` never asks, and neither do `create` without
+`--wait`, `renew` and `release`. **A `pending` record with no `driver`, or one whose `driver` names a driver the CLI does
 not have, is asked of no driver**, and `get` prints it as always (architect, 2026-11-20, for v0.07-T01). Every
 record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-state-file)). So
 `get` of such a record starts nothing.
@@ -1227,7 +1238,7 @@ sections that follow, means that the list approves the lease's platform for the 
 
 | The project's host on the lease's platform | Place answers | Issues | Starts |
 |---|---|---|---|
-| A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a resizing run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)); otherwise nothing |
+| A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)): a resizing run for a lease the host is to be resized for, and from v1.05 the provisioning run that starts the host for a lease exactly its size that no other live `ready` lease holds (D153 F1, D156 T4); otherwise nothing |
 | A record in state `creating` or `failed` | `pending` | Nothing | A provisioning run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | No record, and the project list approves the lease's platform for the project | `pending` | Nothing | It adds the host's record, state `creating`, and starts a provisioning run when one is due |
 | No record, and the project list does not approve the lease's platform for the project | `unsatisfiable`, with one reason, `no_capacity` (D54, D91), and one of the two messages below | Nothing | Nothing, and writes nothing to the host registry |
@@ -1353,7 +1364,8 @@ applies, and by nothing else:**
 |---|---|---|---|---|
 | 1 | The project has a `pending` lease that a run would place | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | 2 | The record has no `instance_type`, or one the map does not hold | `pending`, whatever other leases hold the host | `last_attempt_at`, only when a run is due, and never `state` | A run, when one is due |
-| 3 | Exactly, whatever other leases hold the host, and whether or not a run holds the host's `provision.lock` | `ready`, as before v0.09 | Nothing | Nothing |
+| 3a | Exactly, and another live `ready` lease of the project exists, whether or not a run holds the host's `provision.lock` | `ready`, as before v0.09 | Nothing | Nothing |
+| 3b | Exactly, and no other live `ready` lease of the project exists (from v1.05) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
 | 4 | Larger, and another live `ready` lease of the project exists | `ready`, on the larger host | Nothing | Nothing |
 | 5 | Smaller, and another live `ready` lease of the project exists | `unsatisfiable`, with one reason, `no_capacity`, and the message below | Nothing | Nothing |
 | 6 | Larger or smaller, and no other live `ready` lease | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A resizing run, when one is due |
@@ -1382,7 +1394,29 @@ applies, and by nothing else:**
   refusal text of [`place_pending`](#place_pending), "at a smaller size", is not exact, but its
   bytes stay as D71 pins them. **Row 2 starts a run when one is due**, by the same steps and the
   same 5-minute rule as row 1 (pin P27).
-- **Row 3 places a lease at exactly the host's type at once, even while a run holds the
+- **Row 3 splits in two from v1.05 (#0434), by whether another live `ready` lease of the project
+  exists** (D153 F1, D156 T4), read as rows 4 to 6 read it. **Only row 3 changes:** every other
+  row, and every `pending` and `unsatisfiable` answer, is as before v1.05.
+  - **Row 3b: with none, the host MAY be stopped** (its idle stop, D11, or the guard's, D56), so a
+    `ready` answer would not promise that it takes SSH. **Place answers `pending` and starts a
+    provisioning run when one is due**, `provision -Host <project>`, with `-Platform <platform>`
+    off `linux/arm64`, by [Starting a provisioning run](#starting-a-provisioning-run)'s steps 2
+    to 5, as rows 1, 2 and 6 do: it writes only `last_attempt_at`, removing `last_success_at` in
+    the same write (D77), and the record's `state` stays `ready` (D48). The run starts the host
+    when it is stopped, waits for it, finds its type already the size asked for and so resizes
+    nothing, and places the project's `pending` leases with [`place_pending`](#place_pending)
+    (D48, D68). **It is not `agentspace-operator up`** (D156 T4): `up` places nothing and takes no
+    `provision.lock`. A run that is not due, because one holds `provision.lock` or one was
+    started less than 5 minutes ago and has not succeeded, starts nothing and leaves the lease
+    `pending`, and that run, or the one a later `get` starts ([`check_pending`](#check_pending)),
+    places it. A start that fails fails nothing: the lease stays `pending`, and is retried as a
+    run's failure is. Place still reads no `instance_id` and makes no AWS call (D21, D48).
+  - **Row 3a: with one, the host is running**, held by that lease's session, so place answers
+    `ready` at once. A live `ready` lease is read as the bullets above define it: stored `ready`
+    and not expired, of the project on the request's platform, of any driver; a `pending`, an
+    expired, a `released` and an `unsatisfiable` lease do not hold the host, nor does a lease of
+    another project or on another platform.
+- **Row 3a places a lease at exactly the host's type at once, even while a run holds the
   host's `provision.lock`**, and place never tries that lock for it (architect, 2026-11-23, for
   v0.09-T01, pin P26). A run's deploy step removes the record's `instance_type` and reads the
   lease state file while it holds the lease state lock ([A resizing run](#a-resizing-run)), which
@@ -1390,12 +1424,13 @@ applies, and by nothing else:**
   wholly after it. **Wholly before**, its `ready` lease is in the file the step reads, so the run
   passes no type and the host is not resized under it. **Wholly after**, the record has no type
   until the run's read-back writes the type the host has, so the `create` answers `pending` by
-  row 2, or, once the type is written, is placed on a host already at it.
+  row 2, or, once the type is written, is placed on a host already at it, by row 3a, or from
+  v1.05 by row 3b when no other live `ready` lease holds the host.
 - **A record with no `instance_type` answers row 2, and from v0.12-T06 `agentspace-operator
   retire` relies on it** (D104; [operator.md, retire](operator.md#retire), step 5; architect,
   2026-11-28, for v0.12-T06, pin P16): it removes the record's type under the lease state lock
   before it deletes the host's stack, so a `create` made during the delete answers `pending` by
-  row 2, never `ready` by row 3, and the run it would start finds `provision.lock` held.
+  row 2, never `ready` by row 3a, and the run it would start finds `provision.lock` held.
 - **Row 6 resizes a host, in either direction, only while nothing holds it** (D66): a larger
   host is resized down when no live `ready` lease holds it, so a host left at `xl` by one turn does
   not cost four times `m`'s rate for every lease after it. **A host in its grace after its last
@@ -1403,7 +1438,7 @@ applies, and by nothing else:**
   is due, and what is written, are [Starting a provisioning run](#starting-a-provisioning-run)'s
   steps 2 to 5, for a `ready` record: it writes only `last_attempt_at`, removing `last_success_at`
   in the same write (D77), and its `state` stays `ready` (D48). A run that is not due leaves the lease `pending`, and a later `get` starts one
-  ([`check_pending`](#check_pending)). Rows 1 and 2 start a run the same way.
+  ([`check_pending`](#check_pending)). Rows 1, 2 and, from v1.05, 3b start a run the same way.
 - **Row 5: a smaller host, with another live `ready` lease, is refused at once** (D66). Resizing a
   running host stops it (D39, D40), which ends every session on it, and waiting could last the
   other lease's whole TTL, up to 24 hours (D24).
@@ -1430,7 +1465,8 @@ applies, and by nothing else:**
   caller holds it, and MUST NOT write the file; it MAY read it as the CLI did, in the same hold, so
   it reads what the CLI read. It takes one reading's time for the whole decision, and applies
   expiry by it, as state.md's functions do. **It reads the file for every supported request on a
-  `ready` record**, since rows 1 and 4 to 6 depend on it, and for no other request.
+  `ready` record**, since every row but 2 depends on it, row 3 from v1.05 (D153 F1), and for no
+  other request.
   - **A missing lease state file means no leases**, as it does to every reader but the guard and
     `status -All` ([state.md, The lease state file](state.md#the-lease-state-file)).
   - **A lease state file that cannot be read or does not validate fails the place with
@@ -1529,11 +1565,16 @@ own host, its project's on its platform:**
   [On a `ready` host](#on-a-ready-host)'s rows 1, 2 or 6 answer `pending`**: the project has a
   `pending` lease a run would place, or the record has no type the map holds, or the host is not
   at exactly the size asked for and no other live `ready` lease of the project holds it (D66, D67).
-  Place for a `ready` record answers by that table, and starts nothing in any other row
-  ([Where it places a lease](#where-it-places-a-lease)).
+  **From v1.05, also when its row 3b answers `pending`**: the host is at exactly the size asked
+  for and no other live `ready` lease of the project holds it, so the run starts the host and
+  places the lease (D153 F1, D156 T4). Place for a `ready` record answers by that table, and
+  starts nothing in any other row ([Where it places a lease](#where-it-places-a-lease)).
 - **From `check_pending`,** for the same projects, and also for a project whose record is `ready`
-  (pin P3, architect, 2026-11-20, for v0.07-T01; D48): a lease left `pending` on a `ready` host,
-  because a run's `place_pending` could not place it, is placed by the next run, never by `get`.
+  (pin P3, architect, 2026-11-20, for v0.07-T01; D48): a lease left `pending` on a `ready` host is
+  placed by the next run, never by `get`. Before v1.05 such a lease was one a run's
+  `place_pending` could not place, or one [On a `ready` host](#on-a-ready-host)'s rows 1, 2 or 6
+  answered; **from v1.05 it is also a project's first live lease on its `ready` host**, answered
+  `pending` by row 3b (D153 F1, D156 T4), whose run was not due at place or whose start failed.
 
 A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a host off
 `linux/arm64`, by hand as well.
@@ -1550,7 +1591,7 @@ write leaves the registry as it was.
    here, after this read ([Where it places a lease](#where-it-places-a-lease)), and reads only.
    **From place, for a `ready` record, [On a `ready` host](#on-a-ready-host)'s decision comes here
    too**, with its read of the lease state file; steps 2 to 5 follow only for its rows 1, 2 and 6,
-   and every other row writes nothing and starts nothing.
+   and from v1.05 3b, and every other row writes nothing and starts nothing.
 2. **It decides whether a run is due, by reads alone.** A run is due only when no program holds the
    host's `provision.lock`, and either the record's `last_attempt_at` is absent or at least 5
    minutes before now, or the run that started at `last_attempt_at` succeeded (D77; architect,
@@ -2084,8 +2125,9 @@ later lock MUST NOT wait for an earlier one, so no two programs ever wait on eac
   state lock and `hosts.lock`, MAY try a host's `provision.lock` without waiting, and releases it
   at once if it took it ([Starting a provisioning run](#starting-a-provisioning-run), step 2), only
   to decide whether a run is due: from v0.09 its choice of row on a `ready` host tries no lock
-  ([On a `ready` host](#on-a-ready-host), row 3; architect, 2026-11-23, for v0.09-T01, pin P26),
-  and a row that starts a run tries it only as step 2 does for any `pending` answer.
+  ([On a `ready` host](#on-a-ready-host), row 3; architect, 2026-11-23, for v0.09-T01, pin P26;
+  from v1.05 rows 3a and 3b, D153 F1), and a row that starts a run, 3b among them, tries it only
+  as step 2 does for any `pending` answer.
   `check_pending`, holding `hosts.lock` alone, MAY try it the same way.
 - **From v0.09, place reads the lease state file while it holds the lease state lock and
   `hosts.lock`**, the first held by the CLI, its caller, and takes no lock for that read
@@ -3145,6 +3187,63 @@ lease record it needs, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording 
   walk ended a client, as for R15.
 - **A real host on each new platform**: D100's live checks, after the install, one for
   `linux/amd64` and one for `windows/amd64`.
+
+### Conformance cases for v1.05
+
+**Each behavior below can be shown through the lease CLI with stand-ins, and MUST be a conformance
+case of E1.05-T01-S01** (#0429; D153 F1 and F2, D156 T4 to T7), in
+`conformance/lease-cli/test-lease-ready-means-running.ps1`. Their IDs are `K1` and on, a letter
+no other section of this page or of conformance.md uses for a case. **They are the cases of the
+v0.09, v0.10 and v0.12 sections' kind**, with their seeding rules: each runs in the harness's
+throwaway home, writes there the `hosts.json` and the lease records it needs, a held lock where it
+needs one, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording stand-in. RFC 2119 keywords,
+and the capitals are load-bearing.
+- **`<project>` is a project of the case's own**, other than `swimcoach`, and `<t:m>` is
+  `m9g.xlarge`, as in the v0.09 section. **"Starts nothing", "the registry as it was", "three
+  arguments" and "five arguments"** mean what the v0.09 and v0.12 sections say.
+- **A case that waits to the bound sets `AGENTSPACE_WAIT_SECONDS` to 6**, and one whose wait MUST
+  end before the bound sets it to 60 (D156 T6). The poll interval is the CLI's own, so a case
+  asserts no time between a change and the answer beyond its bound.
+- **Each case names the plant it fails on** in the form `scripts\plant-verdict.ps1` reads, or says
+  `(no plant: <why>)`. The plants are `rr1` to `rr12`, one edit under `crates/` each, made by
+  `conformance/lease-cli/plants/make-ready-plants.ps1`; their table is the plants README's "The
+  v1.05 ready plants".
+
+| Case | What it shows | Where the rule is |
+|---|---|---|
+| K1 | On `linux/arm64` and on `linux/amd64`, a `create` with the default size for a project whose record there is `ready` at the m type, with no `last_attempt_at`, a `last_success_at` and no other lease of the project, answers `pending`, exit 0, with no `expires_at`, `ssh` or `reasons`; records one `pending` lease and makes no lease folder or alias file; starts the stand-in once, with three arguments on `linux/arm64` and five on `linux/amd64`; and leaves the record `ready` with its `instance_type`, its `last_attempt_at` set within the command's run and its `last_success_at` removed, and every other byte of `hosts.json` as it was (D153 F1, D156 T4) | [On a `ready` host](#on-a-ready-host), row 3; [Starting a provisioning run](#starting-a-provisioning-run) |
+| K2 | With a live `ready` lease of the project on the platform, the same `create` answers `ready` at once, starts nothing and leaves the registry as it was | [On a `ready` host](#on-a-ready-host), row 3 |
+| K3 | A lease that does not hold the host leaves a first lease `pending`, the stand-in started once with three arguments and the record changed as in K1: a stored `ready` lease of the project whose `expires_at` is past, a `released` one whose `expires_at` is still to come, an `unsatisfiable` one, a live `ready` one of the project on `linux/amd64`, and a live `ready` one of another project, each alone, in a home of its own | [On a `ready` host](#on-a-ready-host), row 3 |
+| K4 | A start whose run places nothing (the stand-in makes no host) leaves the lease `pending`, and a `get` of it within 5 minutes prints it `pending`, starts nothing more and leaves the registry as it was (D77) | [Starting a provisioning run](#starting-a-provisioning-run), step 2 |
+| K5 | `get --wait` of a stored `pending` lease on a `ready` host with no run due, which the case rewrites as `ready` under the lease state lock 3 seconds after the `get` starts, prints the lease `ready`, exit 0, after the rewrite and well before the bound, and starts nothing (D153 F2) | lease-api.md, [`get`](lease-api.md#agentspace-lease-get) |
+| K6 | At the bound, `get --wait` of that lease, left `pending`, prints the `pending` document, exit 0, after at least the bound and well under 1800 seconds, and starts nothing; `create --wait` of a first lease as in K1 prints the `pending` document the same way, its polls starting no second run. A `create --wait` answered `ready` (a live `ready` lease holding the host) or `unsatisfiable` (`--size xxl`) returns at once, under 20 seconds with a bound of 60 | lease-api.md, [`create`](lease-api.md#agentspace-lease-create), [`get`](lease-api.md#agentspace-lease-get), [Environment](lease-api.md#environment) |
+| K7 | `--wait` given twice (also as `--wait --Wait`), or given a value (`--wait=x`, `--wait=`), is `usage` with `field` `wait`, exit 2, on `create` and on `get` (D156 T5); `--wait` on `renew`, `release` and `list` is an unknown option, `usage` with no `field`, exit 2. Each error on `field` `wait` validates against contract v3's `schemas/error.output.schema.json` and not against v2's `schemas/v2/error.output.schema.json`; no line starts the stand-in | lease-api.md, [Command lines](lease-api.md#command-lines); lease-api.md's "Changes in v1.05, within v3" |
+| K8 | A wait never takes the lease state lock: with the case holding `leases.lock` throughout, `get --wait` of a stored `pending` lease still prints the `pending` document at the bound, exit 0, in under 25 seconds. With the case holding it for 8 seconds, `create --wait` of a first lease as in K1 waits for the lock for its own create, then waits the bound, and prints the `pending` document, exit 0, after at least 14 seconds | lease-api.md, [Concurrency and atomicity](lease-api.md#concurrency-and-atomicity); [state.md, The lease state lock](state.md#the-lease-state-lock) |
+
+**Cases of earlier releases that change with v1.05:**
+- **Every case whose first lease on a `ready` record expects `ready` at once** (row 3, among them
+  row 4's larger host when it makes the lease that holds it) now meets F1, which answers it
+  `pending`. **Such a case MUST seed the harness's holder lease** beside its record, and changes
+  nothing else: `Add-ConformanceHolderLease` (conformance/lease-cli/harness.ps1) writes one live
+  `ready` record of the project on the platform, with a random ID, an `expires_at` 6 hours ahead,
+  no files, and the driver `conformance-holder`. A live `ready` lease of any driver holds the host
+  (row 3), the stable alias chooses the EC2 driver's leases only, and no case renews or releases
+  it, so it changes no other answer. `Add-ConformanceReadyHost` seeds it beside every `ready`
+  record it seeds or keeps, unless `-NoHolder`.
+- **A case that counts, lists or sweeps every record leaves the holder out by its ID**
+  (`Get-ConformanceHolderIds`), and no more, or removes it (`Remove-ConformanceHolderLeases`) where
+  it needs the holder only while it makes its own `ready` leases.
+- **A case that expects `pending` by row 2, row 6 or a held lock, or an `unsatisfiable` answer, is
+  given no holder**, since a live `ready` lease would turn row 6 into row 4 or 5. A case whose
+  later steps need the lease it made to be the only one holding the host (Z7, L1) removes the
+  holder once that lease is made.
+
+**What no stand-in for the lease CLI shows,** and where each is shown instead:
+- **The start run placing the first lease once the host takes SSH**: the run is the operator's
+  `provision`, which a stand-in does not run; K5 stands in for its write of the lease, and the
+  operator's cases of `provision` show the placing.
+- **The poll interval of a wait**: it is the CLI's own, not a contract value (D156 T6), and the
+  lease CLI's own tests show it.
 
 ## Writing another driver
 
