@@ -3,7 +3,7 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # THE PROOF-OF-LIFE CHECK (v1.05-T01, docs/keeper.md, "The idle backstop": "A host's proof of life", "A running host's read", "When it runs",
-# "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A13, written by
+# "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A14, written by
 # E1.05-T01-S03, card #0432; D153 F10, F11, F13; D156 T10, T11). It replaces the cases I1 to I39 of the idle backstop that read Terry's input,
 # which D153 F13 retired. A keeper's check reads <state>\leases.json and groups its live leases by host. A host whose newest recorded proof
 # (each live lease's touched_at, or its created_at where it has none) is under an hour old is kept with no program started. For the others it
@@ -54,6 +54,10 @@
 #   A13 (T17) Host p running, kept by a fresh transcript time: status -Host p -Quiet before ssh, and ssh receives exactly its ten arguments,
 #       -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1, the alias agentspace-host.p and the
 #       remote command.
+#   A14 (the architect's addition to #0432's touch, D156 T10) Two leases of host p, both stale by their records, and a stale host read; the
+#       build's real lease CLI, the program AGENTSPACE_CMD names as the lease-cli lane names it, runs `lease touch` on the first lease alone in
+#       the case's home: that record gains touched_at and the other is unchanged, member by member; then the keeper's check, with the
+#       stand-ins, releases neither lease and writes no alive acted line; the control, both records stale again, releases both.
 #
 # Controls: a case that shows that nothing happened (A4, A11) is followed by a control, a second keeper over the same fixture changed so that
 # an act is due, which shows the keeper was checking. A control is named (no plant: control) and proves nothing about a plant.
@@ -97,6 +101,9 @@
 #   ka17-no-reread             release: the host's first read stands in for the second. No case here: a stand-in cannot write leases.json
 #                              while a check runs, so the crate's own test shows it.
 #
+# A14 carries a plant of the lease CLI, not of idle.rs: kt1-touch-writes-nothing, one edit to crates/agentspace-cli/src/commands/touch.rs
+# (docs/conformance.md, "The edits of kt1 to kt7, exactly"), under which the touch exits 0 and writes nothing, so the keeper releases both.
+#
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each stopped by a checked PID. The real
 # %USERPROFILE%\.agentspace, ~/.ssh, ssh.exe, the keeper task, the real Claude transcripts and the box are never read, written, listed or
@@ -120,6 +127,10 @@ if (-not $IsWindows) {
 
 # Resolved before the first case, which strips AGENTSPACE_* from the environment.
 $keeperCmd = Resolve-KeeperProgram
+# The build's real lease CLI, for A14 alone: the program AGENTSPACE_CMD names, or its default, as the lease-cli lane names its program
+# under test (docs/conformance.md, "Naming the program under test"). It is resolved here too, before the first case strips AGENTSPACE_*.
+$cliProgram = Get-ConformanceProgram -Variable 'AGENTSPACE_CMD'
+if (-not [string]::IsNullOrWhiteSpace($cliProgram)) { $cliProgram = [IO.Path]::GetFullPath($cliProgram) }
 if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf)) {
   Write-ConformanceResult -Name 'keeper.md#command-line: The program that AGENTSPACE_KEEPER_CMD names exists' -Status FAIL -Reason $(if ($keeperCmd) { 'The variable names a path that is not a file.' } else { 'Neither the variable nor its default names a program.' })
   Exit-ConformanceRun
@@ -396,6 +407,52 @@ function Test-ReadTriples($Calls) {
   $ok
 }
 
+# ---- A14's real lease CLI ----
+
+# <state>\leases.json, parsed, as the case's records stand.
+function Read-IdleLeases {
+  $path = Join-Path $script:caseHome.StateDir 'leases.json'
+  [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -AsHashtable -DateKind String
+}
+
+# The record of the lease whose ID is the test ID of $Letter, or $null.
+function Get-IdleLease($Doc, [string]$Letter) {
+  if (-not $Doc) { return $null }
+  $id = Get-TestId $Letter
+  foreach ($r in @($Doc['leases'])) { if ($r['id'] -ceq $id) { return $r } }
+  $null
+}
+
+# A canonical text of a parsed JSON value, its keys sorted, so two records compare by content and never by member order or by the
+# writer's form: the lease CLI rewrites the whole file in its own.
+function ConvertTo-IdleCanonical($Value) {
+  if ($null -eq $Value) { return 'null' }
+  if ($Value -is [System.Collections.IDictionary]) {
+    $keys = @($Value.Keys | ForEach-Object { [string]$_ })
+    [array]::Sort($keys, [StringComparer]::Ordinal)
+    $parts = foreach ($k in $keys) { (ConvertTo-Json -InputObject $k -Compress) + ':' + (ConvertTo-IdleCanonical $Value[$k]) }
+    return '{' + ($parts -join ',') + '}'
+  }
+  if ($Value -is [System.Collections.IEnumerable] -and $Value -isnot [string]) {
+    $items = foreach ($i in $Value) { ConvertTo-IdleCanonical $i }
+    return '[' + (@($items) -join ',') + ']'
+  }
+  ConvertTo-Json -InputObject $Value -Compress
+}
+
+# Runs the build's real lease CLI, `lease touch <id>`, in the case's home: the process's environment is the case's (New-CaseHome), so
+# its records are the case's <state>\leases.json. Its output goes to files in <state>, never to this run's output. Returns its exit code,
+# or -999 when it did not end within 60 seconds.
+function Invoke-RealTouch([string]$Id) {
+  $out = Join-Path $script:caseHome.StateDir 'touch.out'
+  $err = Join-Path $script:caseHome.StateDir 'touch.err'
+  $proc = Start-Process -FilePath $cliProgram -ArgumentList (ConvertTo-ArgString @('lease', 'touch', $Id)) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
+  $null = $proc.Handle
+  Register-OwnRoot $proc
+  if (-not $proc.WaitForExit(60000)) { Stop-OwnTree -Roots $proc; return -999 }
+  $proc.ExitCode
+}
+
 # A1 to A3: host p running, a ready, a released and a pending lease recorded 2026-11-17, and the host's read as each case scripts it.
 function Write-StaleThree {
   Write-Leases @((New-IdleRecord 'a'), (New-IdleRecord 'b' -State 'released'), (New-IdleRecord 'c' -State 'pending'))
@@ -651,6 +708,51 @@ function Write-StaleThree {
     $same = $sshCalls.Count -ge 1
     foreach ($c in $sshCalls) { if ($c.Args.Count -ne $want.Count) { $same = $false } else { for ($i = 0; $i -lt $want.Count; $i++) { if ($c.Args[$i] -cne $want[$i]) { $same = $false } } } }
     Add-IdleCheck $same 'ssh receives exactly ten arguments: -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1, the alias agentspace-host.p and the remote command' -Plants 'ka8-no-setenv' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
+    Add-IdleTripwires
+  } }
+  # A14 (the architect's addition, D156 T10). Two leases of host p, both stale by their records; the build's real lease CLI touches the first
+  # alone in the case's home; then the keeper's check, with the stand-ins scripted to release, releases neither and writes no line.
+  if (Test-Selected 'A14') { Invoke-IdleCase 'A14' {
+    $base = Get-WholeNow
+    Write-Leases @((New-IdleRecord 'a'), (New-IdleRecord 'b'))
+    Set-HostRead 'p' -Time $base.AddHours(-2) -Alive $base.AddMinutes(-90)
+    $haveCli = -not [string]::IsNullOrWhiteSpace($cliProgram) -and (Test-Path -LiteralPath $cliProgram -PathType Leaf)
+    Add-IdleCheck $haveCli 'The program that AGENTSPACE_CMD names, the build''s lease CLI, exists' -NoPlant 'the case''s setup' -Why 'Neither AGENTSPACE_CMD nor its default names a file.'
+    if (-not $haveCli) { return }
+    $before = Read-IdleLeases
+    $t0 = Get-WholeNow
+    $code = Invoke-RealTouch (Get-TestId 'a')
+    $t1 = (Get-WholeNow).AddSeconds(1)
+    $after = Read-IdleLeases
+    Add-IdleCheck ($code -eq 0) 'The build''s lease CLI runs lease touch on the first lease in the case''s home, with exit 0' -NoPlant 'kt1 still exits 0' -Why "The exit code was $code (-999 means it did not end in time)."
+    $ra = Get-IdleLease $after 'a'
+    $touched = $null
+    if ($ra -and $ra.ContainsKey('touched_at') -and [string]$ra['touched_at'] -cmatch ('\A' + $timeRx + '\z')) {
+      $touched = [DateTime]::ParseExact([string]$ra['touched_at'], "yyyy-MM-dd'T'HH:mm:ss'Z'", $ci, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+    }
+    Add-IdleCheck ($null -ne $touched -and $touched -ge $t0 -and $touched -le $t1) 'The first lease''s record gains touched_at, the time of the touch' -Plants 'kt1-touch-writes-nothing' -Why 'The record has no touched_at of the touch''s time.'
+    $ra0 = Get-IdleLease $before 'a'
+    $copy = if ($ra) { ConvertFrom-Json (ConvertTo-IdleCanonical $ra) -AsHashtable -DateKind String } else { $null }
+    if ($copy) { $copy.Remove('touched_at') }
+    Add-IdleCheck ($null -ne $copy -and (ConvertTo-IdleCanonical $copy) -ceq (ConvertTo-IdleCanonical $ra0)) 'The first lease''s record changes in touched_at alone' -NoPlant 'no plant of kt1 to kt7 changes another member' -Why 'A member other than touched_at changed.'
+    $rb0 = Get-IdleLease $before 'b'; $rb = Get-IdleLease $after 'b'
+    Add-IdleCheck ($null -ne $rb -and (ConvertTo-IdleCanonical $rb) -ceq (ConvertTo-IdleCanonical $rb0)) 'The second lease''s record is unchanged, member by member, touched_at absent' -NoPlant 'a touch of one lease writes that lease alone' -Why 'The second record changed.'
+    $p = Start-IdleKeeper 6
+    $exit = Wait-Watch $p 120
+    Add-IdleExit $exit
+    $acted = @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' })
+    Add-IdleCheck ($acted.Count -eq 0 -and @(Read-IdleLog).Count -eq 0) 'No line is written: the touch of one lease keeps the host and both its leases' -Plants 'kt1-touch-writes-nothing' -Why (Get-IdleLogReason)
+    $calls = @(Read-IdleCalls)
+    Add-IdleCheck ((Get-Releases $calls).Count -eq 0) 'Neither lease is released' -Plants 'kt1-touch-writes-nothing' -Why "Releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck (Test-NoCalls) 'No stand-in is started: the touch is a fresh record, read first' -Plants 'kt1-touch-writes-nothing' -Why "Calls recorded: $(Get-CallCount)."
+    # The control: both records stale again, so the same fixture releases both, and the keeper was checking.
+    Write-Leases @((New-IdleRecord 'a'), (New-IdleRecord 'b'))
+    $p2 = Start-IdleKeeper 40 -Tag 'watch2'
+    $seen = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 40 $p2
+    $snap = Get-ActSnapshot
+    Stop-Watch $p2
+    $first = @($snap.Entries | Where-Object { $_.Kind -ceq 'acted' } | Select-Object -First 1)
+    Add-IdleCheck ($seen -and $first.Count -eq 1 -and $first[0].Released -eq 2 -and $first[0].Of -eq 2) 'Control: with both records stale again the same fixture releases both, released=2 of=2, so the keeper was checking' -NoPlant 'control' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
 } finally {

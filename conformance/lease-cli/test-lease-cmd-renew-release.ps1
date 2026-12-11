@@ -121,17 +121,23 @@ try {
       if ($after.Names -cne $threeNames) { return "The folder holds '$($after.Names)'." }
       $true
     }
-    Test-Cc "$renew`: The state file records the new expires_at and ttl_seconds and changes nothing else, the driver included" {
+    Test-Cc "$renew`: The state file records the new expires_at and ttl_seconds, from v1.05 touched_at as the renew's time, and changes nothing else, the driver included" {
       $rec = Get-CcRecord $lab $f1.Id
       if (-not $rec) { return 'There is no record.' }
       if ($rec['expires_at'] -cne $d['expires_at'] -or $rec['ttl_seconds'] -ne $d['ttl_seconds']) { return 'The record does not carry the new expiry.' }
       if (-not $rec['driver']) { return 'The record lost its driver.' }
       if (-not $recBefore1) { return 'Setup: there was no record to compare.' }
-      # The whole record, every member, as it was before the renew but for the two it MUST change
+      # From v1.05 renew records proof of life, touched_at, as its own time, within the call (state.md, "What a
+      # recorded touch adds"; #0432).
+      if (-not $rec.ContainsKey('touched_at')) { return 'The record has no touched_at.' }
+      $touchedAt = ConvertFrom-CcTime ([string]$rec['touched_at'])
+      if ($touchedAt -lt $t0 -or $touchedAt -gt $t1) { return 'touched_at is not the renew''s time.' }
+      # The whole record, every member, as it was before the renew but for the three it MUST change
       # (state.md, "The lease state file", renew): the driver and the times of creation included.
       $copy = ConvertFrom-CcJson (ConvertTo-CcCanonical $rec)
       $copy['expires_at'] = $recBefore1['expires_at']; $copy['ttl_seconds'] = $recBefore1['ttl_seconds']
-      if ((ConvertTo-CcCanonical $copy) -cne (ConvertTo-CcCanonical $recBefore1)) { return 'The record differs from the one before the renew in more than expires_at and ttl_seconds.' }
+      if ($recBefore1.ContainsKey('touched_at')) { $copy['touched_at'] = $recBefore1['touched_at'] } else { $copy.Remove('touched_at') }
+      if ((ConvertTo-CcCanonical $copy) -cne (ConvertTo-CcCanonical $recBefore1)) { return 'The record differs from the one before the renew in more than expires_at, ttl_seconds and touched_at.' }
       if (-not (Test-CcStateFile $lab)) { return 'The state file does not validate against its schema.' }
       $true
     }

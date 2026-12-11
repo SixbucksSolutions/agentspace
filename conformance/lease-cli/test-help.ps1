@@ -22,13 +22,14 @@ try {
   $blocks = Get-ConformanceHelpBlocks
   $id = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'
 
-  # The seven levels, each asked in both spellings (lease-api.md#command-lines: -h and --help).
+  # The eight levels, each asked in both spellings (lease-api.md#command-lines: -h and --help); touch is from v1.05 (#0432).
   $levels = [ordered]@{
     'agentspace'               = @()
     'agentspace lease'         = @('lease')
     'agentspace lease create'  = @('lease', 'create')
     'agentspace lease get'     = @('lease', 'get')
     'agentspace lease renew'   = @('lease', 'renew')
+    'agentspace lease touch'   = @('lease', 'touch')
     'agentspace lease release' = @('lease', 'release')
     'agentspace lease list'    = @('lease', 'list')
   }

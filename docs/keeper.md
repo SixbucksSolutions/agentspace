@@ -2406,6 +2406,7 @@ retired. How every case runs:
 | A11 | A lease created 50 minutes ago, no touch, host `p` running with no host proof | No line and no stand-in started: a host just started is kept (D153 F10); the control, a lease created 2 hours ago, is released |
 | A12 | `-Watch -IdleSeconds 60`, `-Watch -IdleWarnSeconds 60`, `-Watch -ResidentSeconds 60` | `Unknown argument '<name>'.` on stderr with the usage lines, exit 2 and nothing logged |
 | A13 | Host `p` running, kept by a transcript time 10 minutes ago | `status -Host p -Quiet` before ssh, and ssh's exactly ten arguments, `SetEnv=AGENTSPACE_NO_PROOF=1` among them (D156 T11) |
+| A14 | Two leases of host `p`, both stale by their records, and a stale host read; the build's real lease CLI, the program `AGENTSPACE_CMD` names, runs `lease touch` on the first alone in the case's home | That record gains `touched_at` and the other is unchanged; then no line, no release and no stand-in started: a touch of one lease is proof for every lease of its host (D153 F11); the control, both records stale again, releases both |
 
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
 exactly 60 minutes old is released, one a second younger kept), a ready lease past its
@@ -2415,6 +2416,14 @@ read form, the exact remote command and that every argument of the read can be g
 while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a check
 runs), and the panic's catch. The crate's tests T1 to T17 are E1.05-T01-S03's, and the `reread_`
 tests and the read's cmd quoting test are from its review.
+
+**A14 runs only on Windows, as every case here does; on Linux the same chain is shown by two crate
+tests together**: the lease CLI's
+`touch_of_a_ready_lease_writes_touched_at_alone_and_leaves_the_other_lease_of_its_host`, which
+shows a touch writes `touched_at` on that lease alone and leaves the other record of its host byte
+for byte, and the keeper's `t4_a_touch_of_one_lease_keeps_every_lease_on_its_host`, which shows such
+a record keeps every lease of the host. A14's plant is the lease CLI's `kt1-touch-writes-nothing`
+([conformance.md](conformance.md)).
 
 **What no stand-in can show is live, and is named for the live close**: the installed keeper's
 first `alive acted` line for a host left unused for an hour, and a host kept by a session's work on
