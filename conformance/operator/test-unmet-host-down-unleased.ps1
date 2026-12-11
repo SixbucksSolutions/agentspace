@@ -50,6 +50,8 @@
 #   su11-all-accepted         `-Unleased` is accepted with `-All`.
 #   su12-any-command          `-Unleased` is accepted by every command.
 #   su13-no-host-ok           `-Unleased` is accepted without `-Host`.
+#   su14-no-record-ok         `-Unleased` of a host with no record succeeds and says nothing (no case: the crate's
+#                             test `unleased_for_a_host_with_no_record_fails_as_down_does` fails it).
 #
 # NOT SHOWN HERE: a lease made while the stop's AWS call is in flight (U5 b) cannot be made by a stand-in that
 # answers at once, so the operator crate's test of it (`ProbeAws`), and J7 of the lease CLI's file, which holds

@@ -145,3 +145,4 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | su11 | `agentspace-operator` | -Unleased is accepted with -All | J13 |
 | su12 | `agentspace-operator` | -Unleased is accepted by every command | J13 |
 | su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13 |
+| su14 | `agentspace-operator` | -Unleased of a host with no record succeeds and says nothing | None: Rust only, `unleased_for_a_host_with_no_record_fails_as_down_does` |

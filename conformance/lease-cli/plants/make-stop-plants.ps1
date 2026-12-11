@@ -1,5 +1,5 @@
 #Requires -Version 7
-# Makes the stop plants sp1 to sp17 and su1 to su13 (conformance/lease-cli/plants/README.md, "The v1.05 stop plants"):
+# Makes the stop plants sp1 to sp17 and su1 to su14 (conformance/lease-cli/plants/README.md, "The v1.05 stop plants"):
 # the plants of the last release's stop and of `down -Unleased` (E1.05-T02-S01, #0430; D153 F3, D158 U1 to U7). The
 # sp plants are in the EC2 driver, and the su plants in the operator. Process tool, not product (D28). A plant is a test
 # asset and MUST NOT be applied to a build that ships.
@@ -22,7 +22,7 @@
 param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Ref = 'HEAD',
-  [string[]]$Plants = @('sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'sp6', 'sp7', 'sp8', 'sp9', 'sp10', 'sp11', 'sp12', 'sp13', 'sp14', 'sp15', 'sp16', 'sp17', 'su1', 'su2', 'su3', 'su4', 'su5', 'su6', 'su7', 'su8', 'su9', 'su10', 'su11', 'su12', 'su13')
+  [string[]]$Plants = @('sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'sp6', 'sp7', 'sp8', 'sp9', 'sp10', 'sp11', 'sp12', 'sp13', 'sp14', 'sp15', 'sp16', 'sp17', 'su1', 'su2', 'su3', 'su4', 'su5', 'su6', 'su7', 'su8', 'su9', 'su10', 'su11', 'su12', 'su13', 'su14')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..')).Path
@@ -365,6 +365,20 @@ $defs = [ordered]@{
     if unleased && host.is_none() && false {
 '@
     Fault = '-Unleased is accepted without -Host'
+  }
+  su14 = @{
+    File = 'crates/agentspace-operator/src/commands.rs'
+    Old = @'
+    let host = resolve(&registry, &named_key(request)?)?;
+'@
+    New = @'
+    let host = match resolve(&registry, &named_key(request)?) {
+        Ok(host) => host,
+        Err(_) if request.unleased => return Ok(()),
+        Err(failure) => return Err(failure),
+    };
+'@
+    Fault = '-Unleased of a host with no record succeeds and says nothing'
   }
 }
 

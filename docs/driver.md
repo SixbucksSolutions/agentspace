@@ -3341,7 +3341,7 @@ and the capitals are load-bearing.
 - **Each case runs in the harness's throwaway home** with the stand-in the harness's other lease
   CLI cases use, set as `AGENTSPACE_PROVISION_CMD`, and **names the plant it fails on** in the form
   `scripts\plant-verdict.ps1` reads, or says `(no plant: <why>)`. The plants are `sp1` to `sp17` for
-  J1 to J7 and `su1` to `su13` for J8 to J13, made by
+  J1 to J7 and `su1` to `su14` for J8 to J13, made by
   `conformance/lease-cli/plants/make-stop-plants.ps1`; their table is the plants README's "The v1.05
   stop plants".
 - **"The one stop"** means the stand-in was started exactly once, with the arguments of the
