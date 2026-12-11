@@ -13,7 +13,9 @@
 #      "timestamp":"<t>" in any *.jsonl under the host user's Claude projects folder, subagents'
 #      included, of any origin, in a file modified in the last 65 minutes (keeper.md, Terry's
 #      input, gives the form of <t>, truncated to the second). A time more than 5 minutes after now
-#      is not proof, and one up to 5 minutes after now counts as now. A missing folder is no
+#      is not proof, and one up to 5 minutes after now counts as now. A symlink under the folder is
+#      not followed, since this check runs as root and the folder is the user's, so a transcript
+#      reached only through one is no proof. A missing folder is no
 #      transcript proof. A folder that exists but cannot be read, or a read that fails, counts as
 #      proof now and, on every check that counts it, prints "Proof unreadable: <what>" on stderr,
 #      which agentspace-idle.service sends to the unit's journal, the check's log (the unit sets no

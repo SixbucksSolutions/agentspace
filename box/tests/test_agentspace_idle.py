@@ -831,7 +831,8 @@ class ProofHeldByATranscript(IdleCheckBase):
     """F11: the newest transcript line of any session, any origin, a subagent's included, is proof.
     The proof file is 2 hours old and this boot started 3 hours ago in each case (self.stale()).
     Plants: T-DROPPED (the transcript read removed), T-ORIGIN (only a line with a human origin mark
-    counted), T-SUBAGENT (a subagent's file skipped), T-FUTURE (a time in the future taken as proof)."""
+    counted), T-SUBAGENT (a subagent's file skipped), T-FUTURE (a time in the future taken as proof),
+    L-FOLLOW (a symlink under the folder followed)."""
 
     def setUp(self):
         super().setUp()
@@ -947,6 +948,43 @@ class ProofHeldByATranscript(IdleCheckBase):
         os.mkdir(self.projects)
         out, err = self.run_split()
         self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+
+    def outside_transcript(self):
+        """A transcript outside the projects folder, its line 5 minutes old and its file written now:
+        proof, were it under the folder. Returns its folder and its path."""
+        folder = os.path.join(self.root, "elsewhere")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "s.jsonl")
+        with open(path, "w") as fh:
+            fh.write('{"type":"assistant","timestamp":"%s","uuid":"u1"}\n' % iso(self.now - 5 * MINUTE))
+        os.utime(path, (self.now, self.now))
+        return folder, path
+
+    def test_a_symlink_to_a_transcript_outside_the_folder_is_not_followed(self):
+        # The check runs as root, and the folder is the host user's: a symlink under it MUST NOT lead
+        # root to read a file elsewhere (reviewer of #0431, 2026-12-11). Plant: L-FOLLOW (find -L).
+        folder, path = self.outside_transcript()
+        os.makedirs(os.path.join(self.projects, "p"))
+        os.symlink(path, os.path.join(self.projects, "p", "link.jsonl"))
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+        self.assertEqual(len(self.poweroffs()), 1)
+
+    def test_a_symlinked_folder_under_the_projects_folder_is_not_followed(self):
+        # Plant: L-FOLLOW (find -L).
+        folder, path = self.outside_transcript()
+        os.mkdir(self.projects)
+        os.symlink(folder, os.path.join(self.projects, "linked"))
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+        self.assertEqual(len(self.poweroffs()), 1)
+
+    def test_the_same_transcript_under_the_folder_holds_the_host(self):
+        # The control for the two cases above: the file they link to is proof when it is in the folder.
+        folder, path = self.outside_transcript()
+        os.makedirs(os.path.join(self.projects, "p"))
+        shutil.copy2(path, os.path.join(self.projects, "p", "s.jsonl"))
+        self.held(5)
 
 
 class ProofHeldByAStamp(IdleCheckBase):
