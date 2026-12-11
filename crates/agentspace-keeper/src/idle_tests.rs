@@ -184,6 +184,8 @@ struct Script {
     releases: RefCell<Vec<Answer>>,
     /// `status -All` panics.
     panics: Cell<bool>,
+    /// Run while `status -All` runs, as a `renew`, a `lease touch` or a release by hand would be.
+    during_status_all: RefCell<Option<Box<dyn Fn()>>>,
     calls: RefCell<Vec<Call>>,
 }
 
@@ -196,6 +198,7 @@ impl Script {
             sshs: RefCell::new(Vec::new()),
             releases: RefCell::new(Vec::new()),
             panics: Cell::new(false),
+            during_status_all: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
         }
     }
@@ -242,6 +245,9 @@ impl IdleRunner for World {
             "status-all" => {
                 if s.panics.get() {
                     panic!("Boom in status -All.");
+                }
+                if let Some(during) = s.during_status_all.borrow().as_ref() {
+                    during();
                 }
                 s.status_all.borrow().clone()
             }
@@ -506,12 +512,7 @@ impl Place {
 
     /// `leases.json` holding these records, in order.
     fn leases(&self, leases: &[Lease]) {
-        let list: Vec<serde_json::Value> = leases.iter().map(Lease::record).collect();
-        let doc = serde_json::json!({"version": 0, "leases": list});
-        let text = doc.to_string();
-        // Every fixture MUST be a file the real reader takes.
-        agentspace_state::parse(text.as_bytes()).expect("The fixture is a valid state file");
-        std::fs::write(self.state.join("leases.json"), text).unwrap();
+        write_leases(&self.state, leases);
     }
 
     /// `idle.log`'s lines, each without its time.
@@ -525,6 +526,16 @@ impl Place {
     fn log(&self) -> String {
         std::fs::read_to_string(self.state.join("idle.log")).unwrap_or_default()
     }
+}
+
+/// `leases.json` in the state folder `state`, holding these records, in order.
+fn write_leases(state: &Path, leases: &[Lease]) {
+    let list: Vec<serde_json::Value> = leases.iter().map(Lease::record).collect();
+    let doc = serde_json::json!({"version": 0, "leases": list});
+    let text = doc.to_string();
+    // Every fixture MUST be a file the real reader takes.
+    agentspace_state::parse(text.as_bytes()).expect("The fixture is a valid state file");
+    std::fs::write(state.join("leases.json"), text).unwrap();
 }
 
 /// One check.
@@ -1273,6 +1284,127 @@ fn no_lease_cli_beside_the_keeper_fails_step_release() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The records again, just before a host's first release (#0432's review): `status -All` and the
+// read can take minutes, and what the lease CLI recorded meanwhile MUST NOT be lost.
+
+/// While `status -All` runs, `leases.json` becomes these records.
+fn during_status_all(p: &Place, w: &World, leases: Vec<Lease>) {
+    let state = p.state.clone();
+    *w.script.during_status_all.borrow_mut() = Some(Box::new(move || {
+        write_leases(&state, &leases);
+    }));
+}
+
+/// A `lease touch` (or a `renew`) recorded while `status -All` runs keeps the host: no release
+/// and no line. The plant ka17 MUST fail this.
+#[test]
+fn reread_a_touch_written_while_status_all_runs_keeps_the_host() {
+    let p = stale_place();
+    let w = demo_running();
+    during_status_all(
+        &p,
+        &w,
+        vec![
+            lease(1).touched(5 * MINUTE),
+            lease(2).state("pending"),
+            lease(3).state("released"),
+        ],
+    );
+    check(&p, &w);
+    assert_eq!(
+        (w.script.kinds(), p.lines()),
+        (
+            vec!["status-all", "status-host", "ssh"],
+            Vec::<String>::new()
+        )
+    );
+}
+
+/// A lease released by hand while `status -All` runs is not released again, and `of=` counts only
+/// the lease still live.
+#[test]
+fn reread_a_lease_released_by_hand_meanwhile_is_not_released_again() {
+    let p = stale_place();
+    let w = demo_running();
+    during_status_all(
+        &p,
+        &w,
+        vec![
+            lease(1).state("released"),
+            lease(2).state("pending"),
+            lease(3).state("released"),
+        ],
+    );
+    check(&p, &w);
+    assert_eq!(
+        (w.script.released(), p.lines()),
+        (
+            vec![id(2)],
+            vec![
+                "alive acted project=demo platform=linux/arm64 last=2026-12-01T09:00:00Z released=1 of=1"
+                    .to_string()
+            ]
+        )
+    );
+}
+
+/// Every lease of the host released by hand meanwhile: nothing is released, and no line.
+#[test]
+fn reread_a_host_with_no_live_lease_left_is_passed_by_with_no_line() {
+    let p = stale_place();
+    let w = demo_running();
+    during_status_all(
+        &p,
+        &w,
+        vec![
+            lease(1).state("released"),
+            lease(2).state("released"),
+            lease(3).state("released"),
+        ],
+    );
+    check(&p, &w);
+    assert_eq!(
+        (w.script.released(), p.lines()),
+        (Vec::<String>::new(), Vec::<String>::new())
+    );
+}
+
+/// A touch of the first host alone keeps it, and the second, still stale, is released.
+#[test]
+fn reread_a_touch_keeps_its_own_host_alone() {
+    let (p, w) = two_hosts();
+    during_status_all(
+        &p,
+        &w,
+        vec![lease(1).on("alpha").touched(5 * MINUTE), lease(2).on("beta")],
+    );
+    check(&p, &w);
+    assert_eq!(w.script.released(), vec![id(2)]);
+}
+
+/// A state file that cannot be read at the second read: one `step=leases` line, and nothing more
+/// is released in the check, the next host included (D153 F13: no act on a guess).
+#[test]
+fn reread_an_unreadable_state_file_releases_nothing_more() {
+    let (p, w) = two_hosts();
+    let state = p.state.clone();
+    *w.script.during_status_all.borrow_mut() = Some(Box::new(move || {
+        std::fs::write(state.join("leases.json"), b"{ not json").unwrap();
+    }));
+    check(&p, &w);
+    assert_eq!(
+        (w.script.kinds(), p.lines()),
+        (
+            vec!["status-all", "status-host", "ssh"],
+            vec![
+                "idle failed step=leases reason=Lease state could not be read: the state file is not valid"
+                    .to_string()
+            ]
+        )
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
 // T12 and T13: the read.
 
 /// T12: a time line alone.
@@ -1384,8 +1516,24 @@ fn t13_the_remote_command_is_exact() {
         concat!(
             "find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | ",
             r#"xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; "#,
-            "stat -c 'alive %Y' /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
+            r#"stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive 2>/dev/null; "#,
+            "echo read-ok"
         )
+    );
+}
+
+/// The ssh read can be given to a batch stand-in (#0432's review): every argument of it, the remote
+/// included, passes `cmd_line`, which refuses a `%`. This runs on every target, so a `%` put back in
+/// the remote fails here on Linux, before a Windows case would find it.
+#[test]
+fn the_ssh_reads_arguments_pass_cmd_quoting() {
+    let mut args = vec![r"C:\stand-ins\idle-ssh-stub.cmd".to_string()];
+    args.extend(idle::SSH_OPTIONS.iter().map(|o| (*o).to_string()));
+    args.push("agentspace-host.demo".to_string());
+    args.push(idle::remote_command());
+    assert!(
+        idle::cmd_line(&args).is_some(),
+        "An argument of the ssh read holds a percent sign or a control character."
     );
 }
 

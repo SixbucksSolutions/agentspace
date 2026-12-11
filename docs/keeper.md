@@ -2028,9 +2028,11 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
   [A host's proof of life](#a-hosts-proof-of-life)): any session's newest transcript line on the
   host, the host's proof file, and the recorded proof of its live leases.
 - **A stale host's live leases are released, each with `lease release <id>`, and nothing else is
-  done** (D156 T10, S6): no host is stopped by the check, since the lease CLI's last release stops
-  the host (D153). **A resident lease is a lease like any other** (D153 F10): it is released when
-  its host is stale, and kept when its host is alive.
+  done** (D156 T10, S6): no host is stopped by the check. The lease CLI's last release stops the
+  host by D153 F3 once E1.05-T02-S01 (#0430) is installed; until then the guard stops a host no
+  live lease explains, within 25 minutes of its last lease's end (D56). **A resident lease is a
+  lease like any other** (D153 F10): it is released when its host is stale, and kept when its host
+  is alive.
 - **It MUST NOT act on a guess** (D122, kept by D156 T10, S4). A host whose proof cannot be read is
   left with one `idle failed` line, and the other hosts are still checked; a lease state file that
   cannot be read, or a `status -All` that fails, leaves everything it would have judged.
@@ -2081,12 +2083,17 @@ ssh** (D156 T10, S4 and S5; D156 T11):
    its stdout read and its stderr discarded, where `<remote>` is one argument, exactly this text:
 
    ```
-   find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; stat -c 'alive %Y' /var/lib/agentspace/alive 2>/dev/null; echo read-ok
+   find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive 2>/dev/null; echo read-ok
    ```
 
    These are the program's arguments, not its command line's bytes: **what ssh MUST receive is
    exactly these ten arguments** (four `-o` pairs, the alias and the remote), the last one this
-   text whole, however the start quotes it. **`SetEnv=AGENTSPACE_NO_PROOF=1` MUST be sent** (D156
+   text whole, however the start quotes it. **The remote MUST hold no `%`** (#0432's review): a
+   `.cmd` or `.bat` ssh, such as the conformance stand-in, is given its arguments through cmd.exe,
+   which expands a `%` even in quotes, so the start refuses one and the read cannot start. `stat`'s
+   `%Y` is written `$(printf '\045')Y`, which the host's shell turns into `%Y` before `stat` runs;
+   the crate's own test checks every argument of the read against that rule on every target.
+   **`SetEnv=AGENTSPACE_NO_PROOF=1` MUST be sent** (D156
    T11): the host's own proof MUST NOT count the keeper's read as a session's work, or every read
    would keep its host alive.
 3. **Its stdout, split into lines at each line feed**, a carriage return before the line feed
@@ -2167,7 +2174,15 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    - **Not in the report**: `reason=The host is not in the status report.`
 6. **The host's proof is the newest of its recorded proof and what its read found.** Under an hour
    old, the host is kept with no line.
-7. **Otherwise release each of its live leases, in the file's order**, one at a time, with
+7. **Otherwise, just before the host's first release, read the lease state file again** (#0432's
+   review), as step 1 does, and work out the host's live leases and recorded proof again against
+   the same `now`, so a `renew` or `lease touch` made while steps 4 to 6 ran, which can take
+   minutes, is not lost. **Its recorded proof now under an hour old, or no live lease of it left:
+   the host is kept, with no line.** A file that cannot be read or is not valid at that point: one
+   `idle failed step=leases` line, and **nothing more is released in that check** (D153 F13: no
+   act on a guess); releases already made stand. `last=` is the newest of step 6's proof and the
+   recorded proof read here.
+8. **Then release each lease of the host still live, in the file's order**, one at a time, with
    `"<cli>" lease release <id>`. An exit of 0, or of 3 (`not_found`: the lease is gone,
    [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors)), counts as released.
    **Any other exit, a release that cannot be found or started, or one that passes its bound**:
@@ -2176,7 +2191,8 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    next check finds what is still live and tries again. Releases already made stand. **When every
    release succeeded, one `alive acted` line** for the host ([Its log](#its-log)).
 
-**A lease made after step 1 is not judged by that check**; the next check finds it. **An error
+**A lease made after step 1 is not judged by that check**; the next check finds it. A lease that
+step 7 no longer finds live is not released, and `of=` does not count it. **An error
 that escapes the check, a panic included, is caught** and written as `idle failed step=check
 reason=The check stopped on an error: <error>` (pin P8), and the check counts as one for the next
 due time.
@@ -2184,8 +2200,9 @@ due time.
 ### What a check changes
 
 **Only what its steps say: its lines in `idle.log` and the leases it releases through the lease
-CLI** (D156 T10, S6). It stops no host and runs no `down`; the lease CLI's last release of a host
-stops it (D153).
+CLI** (D156 T10, S6). It stops no host and runs no `down`. The lease CLI's last release of a host
+stops it by D153 F3 once E1.05-T02-S01 (#0430) is installed; until then the guard stops a host no
+live lease explains, within 25 minutes of its last lease's end (D56).
 - **No host's state in the keeper changes for it**: no tracked holder, proof, count of fast
   failures, hold-off or record, on any host. A release that ends a holder is a release like any
   other, and the keeper's next look finds the holder gone and waits the grace
@@ -2285,7 +2302,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
   name ([A host's key and name](#a-hosts-key-and-name)).
 - **`last=`** is the host's proof, the newest of its three times as the check found them
   ([A host's proof of life](#a-hosts-proof-of-life)), an hour old or more.
-- **`released=<n> of=<m>`**: `<m>` is the number of the host's live leases, and `<n>` the number
+- **`released=<n> of=<m>`**: `<m>` is the number of the host's leases still live at step 7's
+  second read ([A check](#a-check)), and `<n>` the number
   released (exit 0 or 3). An `alive acted` line is written only when every one was, so they are
   equal.
 - **No warning line is written** (D156 T10, S6); the `idle warning` and `idle acted` lines of the
@@ -2365,8 +2383,11 @@ retired. How every case runs:
   `touched_at` relative to the real clock, or the fixed `2026-11-17T08:00:00Z`, long stale.
 - **The keeper runs with `-Watch -IntervalSeconds 1 -IdleIntervalSeconds 2 -MaxPasses <n>`**, and
   the case reads `<state>\idle.log`, sharing read, write and delete.
-- **Every existing keeper case stays inert**: none writes a live lease, so a check ends at step 2
-  and starts no program.
+- **Every other keeper case's check starts no program, though it runs**: their fixtures hold a
+  ready lease with the fixed, long-stale `created_at`, so a check finds a stale host and goes on to
+  step 4, and `keeper-common.ps1` names, for each of the three seams, a path that does not exist,
+  so that check writes `idle failed step=status` and starts nothing
+  ([Checking the keeper](#checking-the-keeper)).
 
 | # | The case | It shows |
 |---|---|---|
@@ -2387,8 +2408,11 @@ retired. How every case runs:
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
 exactly 60 minutes old is released, one a second younger kept), a ready lease past its
 `expires_at`, an unreadable `leases.json`, each unreadable read but ssh's exit, the parse of every
-read form, the exact remote command, and the panic's catch. The crate's tests T1 to T17 are
-E1.05-T01-S03's.
+read form, the exact remote command and that every argument of the read can be given to a batch
+(no `%`), the second read of step 7 (a touch, a release by hand and an unreadable file written
+while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a check
+runs), and the panic's catch. The crate's tests T1 to T17 are E1.05-T01-S03's, and the `reread_`
+tests and the read's cmd quoting test are from its review.
 
 **What no stand-in can show is live, and is named for the live close**: the installed keeper's
 first `alive acted` line for a host left unused for an hour, and a host kept by a session's work on

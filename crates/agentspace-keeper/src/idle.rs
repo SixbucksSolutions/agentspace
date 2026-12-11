@@ -23,12 +23,18 @@
 //!    it proves no life (D156 T11), give the newest transcript time and the proof file's time; any
 //!    other state, a host not reported, a host off `linux/arm64` or a read that fails: one
 //!    `step=host` line, and the host is left. The other hosts are still checked.
-//! 6. A host whose newest proof is an hour old or more has every live lease released, in the
-//!    file's order, through `lease release <id>`, then one `alive acted` line. A failed release:
+//! 6. A host whose newest proof is an hour old or more has `leases.json` read again, just before
+//!    its first release, and its live leases and recorded proof worked out again against the
+//!    check's time, so a `renew` or `lease touch` made while steps 4 and 5 ran is not lost (#0432's
+//!    review). Its recorded proof now fresh, or no live lease left: the host is kept, with no line.
+//!    Not readable or not valid: one `step=leases` line, and nothing more is released in the check.
+//!    Otherwise every lease still live is released, in the file's order, through
+//!    `lease release <id>`, then one `alive acted` line, `of=` counting them. A failed release:
 //!    one `step=release` line, and that host's later leases are not tried.
 //!
-//! **The keeper only releases.** The last release stops the host by D153 F3, or the guard does
-//! (D56) until that is installed; the check never runs `down`.
+//! **The keeper only releases.** The last release stops the host by D153 F3 once E1.05-T02-S01
+//! (#0430) is installed; until then the guard stops a host no live lease explains, within 25
+//! minutes of its last lease's end (D56). The check never runs `down`.
 //!
 //! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
 //! a process unless it means to. The real one is [`ProcessIdleRunner`]: it runs each child in a
@@ -661,11 +667,16 @@ pub(crate) fn panic_reason(message: &str) -> String {
 /// of any transcript under the host user's `~/.claude/projects` written in the last
 /// [`TRANSCRIPT_WINDOW_MINUTES`], any origin, a subagent's included; then the proof file's
 /// modification time as `alive <seconds>`, when the file exists; then `read-ok`.
+///
+/// **It MUST hold no `%`** (#0432's review): a batch stand-in for ssh is given its arguments
+/// through cmd.exe, which expands a `%` even in quotes, so [`cmd_line`] refuses one and the read
+/// could not start. `stat`'s `%Y` is written `$(printf '\045')Y`, which the host's shell makes
+/// `%Y` before `stat` sees it.
 pub(crate) fn remote_command() -> String {
     format!(
         "find ~/.claude/projects -name '*.jsonl' -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 \
          2>/dev/null | xargs -0 -r grep -h -o '\"timestamp\":\"[^\"]*Z\"' | sort | tail -1; \
-         stat -c 'alive %Y' /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
+         stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
     )
 }
 
@@ -931,53 +942,10 @@ impl Check<'_> {
         }
     }
 
-    /// Releases every live lease of `host`, in the file's order, then writes its `alive acted`
-    /// line with `last_ms`. A release that fails writes one `step=release` line, and the host's
-    /// later leases are not tried, and no `alive acted` line is written for it.
-    fn release(&self, host: &HostLeases, last_ms: i64) {
-        let cli = match self.setup.program(&self.setup.lease) {
-            Ok(p) => p,
-            Err(why) => {
-                self.failed(Step::Release, Some(&host.name), &why);
-                return;
-            }
-        };
-        let mut released = 0;
-        for id in &host.ids {
-            let failure = match self.run(&cli, &["lease", "release", id], RELEASE_BOUND) {
-                // 3 is `not_found`: nothing left to release (lease-api.md, release).
-                Ok(r) if r.exit == 0 || r.exit == 3 => None,
-                Ok(r) => Some(format!("lease release exited {}.", r.exit)),
-                Err(e) => Some(call_reason("lease release", RELEASE_BOUND, &e)),
-            };
-            if let Some(why) = failure {
-                self.failed(Step::Release, Some(&host.name), &why);
-                return;
-            }
-            released += 1;
-        }
-        let _ = write_line(
-            &self.setup.state_dir,
-            self.deps.clock,
-            &alive_acted_text(
-                &host.project,
-                &host.platform,
-                last_ms,
-                released,
-                host.ids.len(),
-            ),
-        );
-    }
-
-    /// The whole check (D156 T10, S2 to S7).
-    fn check(&self) {
-        // The check's time: the current UTC second when it begins, read once; every host is
-        // judged against it.
-        let now = whole_second(self.deps.clock.utc_now_ms());
-
-        // 1. The lease state, read without a lock.
-        let leases = match agentspace_state::read(&self.setup.state_dir) {
-            Ok(file) => file.leases,
+    /// The lease state file, read without a lock, or `None` with its `step=leases` line written.
+    fn read_leases(&self) -> Option<Vec<agentspace_state::Record>> {
+        match agentspace_state::read(&self.setup.state_dir) {
+            Ok(file) => Some(file.leases),
             Err(e) => {
                 use agentspace_state::StoreError;
                 let why = match e {
@@ -993,8 +961,89 @@ impl Check<'_> {
                     None,
                     &format!("Lease state could not be read: {why}"),
                 );
-                return;
+                None
             }
+        }
+    }
+
+    /// `host` as the lease state file holds it now, judged against the check's `now`: `Ok(None)`
+    /// when no live lease of it is left, `Err(())` when the file cannot be read, its line written.
+    fn host_again(&self, host: &HostLeases, now: i64) -> Result<Option<HostLeases>, ()> {
+        let leases = self.read_leases().ok_or(())?;
+        Ok(live_hosts(&leases, now)
+            .into_iter()
+            .find(|h| h.name == host.name))
+    }
+
+    /// Releases a stale host's live leases (step 6), `proof` the newest proof the check found for
+    /// it. **The records are read again first** (#0432's review), since `status -All` and the read
+    /// can take minutes, and a `renew` or `lease touch` made meanwhile MUST NOT be lost: a host whose
+    /// recorded proof is now fresh is kept with no line, and only the leases still live are
+    /// released, in the file's order, `of=` counting them. A host with none left is passed by with
+    /// no line. Each release that fails writes one `step=release` line, and the host's later leases
+    /// are not tried, and no `alive acted` line is written for it.
+    ///
+    /// Says whether the check goes on: a state file that cannot be read at that point writes one
+    /// `step=leases` line, and the check releases nothing more (D153 F13: no act on a guess).
+    fn release(&self, host: &HostLeases, proof: i64, now: i64) -> bool {
+        let current = match self.host_again(host, now) {
+            Ok(Some(current)) => current,
+            Ok(None) => return true,
+            Err(()) => return false,
+        };
+        let Some(recorded) = current.recorded_ms else {
+            self.failed(Step::Host, Some(&host.name), RECORD_TIME);
+            return true;
+        };
+        let last_ms = proof.max(recorded);
+        if fresh(now, last_ms) {
+            return true;
+        }
+        let host = &current;
+        let cli = match self.setup.program(&self.setup.lease) {
+            Ok(p) => p,
+            Err(why) => {
+                self.failed(Step::Release, Some(&host.name), &why);
+                return true;
+            }
+        };
+        let mut released = 0;
+        for id in &host.ids {
+            let failure = match self.run(&cli, &["lease", "release", id], RELEASE_BOUND) {
+                // 3 is `not_found`: nothing left to release (lease-api.md, release).
+                Ok(r) if r.exit == 0 || r.exit == 3 => None,
+                Ok(r) => Some(format!("lease release exited {}.", r.exit)),
+                Err(e) => Some(call_reason("lease release", RELEASE_BOUND, &e)),
+            };
+            if let Some(why) = failure {
+                self.failed(Step::Release, Some(&host.name), &why);
+                return true;
+            }
+            released += 1;
+        }
+        let _ = write_line(
+            &self.setup.state_dir,
+            self.deps.clock,
+            &alive_acted_text(
+                &host.project,
+                &host.platform,
+                last_ms,
+                released,
+                host.ids.len(),
+            ),
+        );
+        true
+    }
+
+    /// The whole check (D156 T10, S2 to S7).
+    fn check(&self) {
+        // The check's time: the current UTC second when it begins, read once; every host is
+        // judged against it.
+        let now = whole_second(self.deps.clock.utc_now_ms());
+
+        // 1. The lease state, read without a lock.
+        let Some(leases) = self.read_leases() else {
+            return;
         };
 
         // 2 and 3. The live leases by host. A host whose records prove life within the hour is
@@ -1076,7 +1125,10 @@ impl Check<'_> {
             if fresh(now, proof) {
                 continue;
             }
-            self.release(host, proof);
+            // 6. Its records again, then its releases; a state file unreadable there ends the check.
+            if !self.release(host, proof, now) {
+                return;
+            }
         }
     }
 }

@@ -73,10 +73,10 @@
 #
 # THE PLANT TABLE. Each plant is one edit to crates/agentspace-keeper/src/idle.rs, made in a copy of the tree (a `git archive` of the head),
 # never in a worktree. Each plant's old text MUST be found once in the file. A result line carries the ids of the plants it MUST fail on;
-# a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka15, exactly", gives each edit.
+# a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka17, exactly", gives each edit.
 #
 #   id                         The edit, and the results that carry it
-#   ka1-stale-kept             check: `self.release(host, proof);` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a and A10.
+#   ka1-stale-kept             check: `if !self.release(host, proof, now) { return; }` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a and A10.
 #   ka2-transcript-ignored     check: `[Some(recorded), read.time, read.alive]` drops `read.time` for `None`. A2 and A13.
 #   ka3-alive-ignored          check: the same array drops `read.alive` for `None`. A1 (the line's last=) and A3.
 #   ka4-touch-ignored          recorded_proof: `r.touched_at.as_deref().unwrap_or(&r.created_at)` becomes `r.created_at.as_str()`. A4.
@@ -92,6 +92,10 @@
 #   ka13-hour-inclusive        fresh: `< PROOF_HOUR_MS` becomes `<= PROOF_HOUR_MS`. No case here: the hour's edge is the crate's own test.
 #   ka14-windows-host-read     check: `if host.platform != READABLE_PLATFORM || report.platform.is_some() {` becomes `if false {`. A7.
 #   ka15-act-on-status-fail    check: `Ok(r) if r.exit == 0 => parse_status_all(&r.stderr),` becomes `Ok(r) => parse_status_all(&r.stderr),`. A9.
+#   ka16-remote-percent        remote_command: stat's format is `'alive %Y'` again. No result line: the crate's own tests show it on every
+#                              target; here every read through the batch stand-in then cannot start.
+#   ka17-no-reread             release: the host's first read stands in for the second. No case here: a stand-in cannot write leases.json
+#                              while a check runs, so the crate's own test shows it.
 #
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each stopped by a checked PID. The real
@@ -376,7 +380,7 @@ function Test-NoCalls { (Get-CallCount) -eq 0 }
 
 # What the remote command of the ssh read is (keeper.md, A running host's read), exactly: a window of 120 minutes.
 $remoteText = @'
-find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; stat -c 'alive %Y' /var/lib/agentspace/alive 2>/dev/null; echo read-ok
+find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive 2>/dev/null; echo read-ok
 '@.TrimEnd()
 
 # The usage lines of keeper.md, Usage errors.

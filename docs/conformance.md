@@ -4372,9 +4372,12 @@ which MUST fail on it. A result line of the file carries the ids it MUST fail on
 | A proof an hour old is stale (D153 F10) | `ka13-hour-inclusive` | `<` becomes `<=` in `fresh` | None: the crate's own test of the edge |
 | A running host off `linux/arm64` is not read (D156 T10, S4) | `ka14-windows-host-read` | The platform test becomes `if false {` | A7 |
 | A failed `status -All` leaves every stale host (D156 T10, S4) | `ka15-act-on-status-fail` | `status -All`'s exit is not read | A9 |
+| The ssh read's remote holds no `%`, so a batch stand-in can be given it (#0432's review) | `ka16-remote-percent` | `stat`'s format is written `'alive %Y'` again | None here: the crate's own tests, `t13_the_remote_command_is_exact` and `the_ssh_reads_arguments_pass_cmd_quoting`, on every target. On Windows every read through the stand-in then cannot start, so A1 to A3, A5, A6 and A13 fail too, though no result line names it |
+| A host's records are read again just before its first release (#0432's review) | `ka17-no-reread` | The host's first read stands in for the second | None: the stand-ins cannot write `leases.json` while a check runs; the crate's own test `reread_a_touch_written_while_status_all_runs_keeps_the_host` |
 
-**The edits of ka1 to ka15, exactly** (pinned against `idle.rs` as E1.05-T01-S03 commits it, each
-applied alone to a `git archive` of that head). Each block names its plant and file, then gives its old text, each line after a `-`, and
+**The edits of ka1 to ka17, exactly** (pinned against `idle.rs` as E1.05-T01-S03 commits it, each
+applied alone to a `git archive` of that head; ka16 and ka17, and ka1's and ka9's old texts as they
+are now, are from #0432's review). Each block names its plant and file, then gives its old text, each line after a `-`, and
 its new text, each line after a `+`, with the file's own indentation kept after the marker; a
 plant with no `+` line deletes its old text. **Each edit's old text MUST be found once in the file
 it names**, and each was, by the script that applied it. **A change of `idle.rs` that moves one of
@@ -4383,7 +4386,9 @@ these texts MUST change this block with it.**
 `ka1-stale-kept`, crates/agentspace-keeper/src/idle.rs: check: a stale host is not released. Results: A1, A5, A6 (beta), A8a, A10.
 
 ```
--            self.release(host, proof);
+-            if !self.release(host, proof, now) {
+-                return;
+-            }
 +            let _ = proof;
 ```
 
@@ -4443,7 +4448,7 @@ these texts MUST change this block with it.**
 
 ```
 -                self.failed(Step::Release, Some(&host.name), &why);
--                return;
+-                return true;
 -            }
 -            released += 1;
 +                self.failed(Step::Release, Some(&host.name), &why);
@@ -4498,6 +4503,20 @@ these texts MUST change this block with it.**
 ```
 -            Ok(r) if r.exit == 0 => parse_status_all(&r.stderr),
 +            Ok(r) => parse_status_all(&r.stderr),
+```
+
+`ka16-remote-percent`, crates/agentspace-keeper/src/idle.rs: remote_command: stat's format holds a percent sign again. Results: none here: the crate's tests t13_the_remote_command_is_exact and the_ssh_reads_arguments_pass_cmd_quoting.
+
+```
+-         stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
++         stat -c 'alive %Y' /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
+```
+
+`ka17-no-reread`, crates/agentspace-keeper/src/idle.rs: release: the host's records are not read again before its first release. Results: none: the crate's test reread_a_touch_written_while_status_all_runs_keeps_the_host.
+
+```
+-        let current = match self.host_again(host, now) {
++        let current = match Ok::<_, ()>(Some(host.clone())) {
 ```
 
 ### v1.0-T03-S02's cases and plants
