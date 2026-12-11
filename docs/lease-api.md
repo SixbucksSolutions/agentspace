@@ -78,14 +78,14 @@ of the change.
 ## Changes in v1.05, within v3
 
 **agentspace's v1.05 release (#0434) changes what `ready` promises, and adds `--wait` and `lease
-touch`, within contract v3** (D153 F1, F2, F7 and F11, D156 T1, T4 to T6 and T10). **A lease is `ready` only when its host
-takes SSH now**: running, its boot-time patch run finished. So a project's first live lease on an
-existing host, which `create` answered `ready` at once before v1.05 whether or not the host was
-running, is now answered `pending` while the host is started, and becomes `ready` when it takes
-SSH. **A caller that handles `pending`, as v3 already requires ([States](#states)), needs no
-change.** No state, error code, reason code or exit code is added or removed, and no member of a
-lease document is added or changes its meaning; the contract's version stays v3, and its schemas
-keep their `$id`s.
+touch`, within contract v3** (D153 F1, F2, F7 and F11, D156 T1, T4 to T6 and T10). **A lease is
+`ready` only when its host takes SSH now**: running, its boot-time patch run finished. So a
+project's first live lease on an existing host, which `create` answered `ready` at once before
+v1.05 whether or not the host was running, is now answered `pending` while the host is started,
+and becomes `ready` when it takes SSH. **A caller that handles `pending`, as v3 already requires
+([States](#states)), needs no change.** No state, error code, reason code or exit code is added
+or removed, and no member of a lease document is added or changes its meaning; the contract's
+version stays v3, and its schemas keep their `$id`s.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -466,7 +466,7 @@ as `--resident` is, with `wait` in place of `resident`:
 - **`--wait=<x>` is a usage error, "takes no value", with `field` `wait`**, whatever `<x>` is, an
   empty value after the `=` included.
 - **Given twice, in any case, it is "given twice"** with `field` `wait`, as any flag is.
-- **On `renew`, `release` and `list` it is an unknown option**, with no `field`.
+- **On `renew`, `release`, `touch` and `list` it is an unknown option**, with no `field`.
 - **It pairs with no other flag**: no other flag on the line makes it a usage error, or is made one
   by it.
 
@@ -509,7 +509,8 @@ as `--resident` is, with `wait` in place of `resident`:
   `list`.
 - **`agentspace` with no command, and `agentspace lease` with no subcommand**, so that a script
   never mistakes help text for JSON.
-- **A missing lease ID** for `get`, `renew`, `release` or `touch`, and a missing `--project` for `create`.
+- **A missing lease ID** for `get`, `renew`, `release` or `touch`, and a missing `--project` for
+  `create`.
 - **From v2, a missing partner, to `create`** (D84, D86; architect, 2026-11-25, for v0.11-T01, pin
   P4): `--board` without `--epic` and `--epic` without `--board`, because one names the board and
   the other the card on it, and `--turn` without `--plan` or `--epic`, because there is no plan to
@@ -587,8 +588,8 @@ P4). These are the order that steps 3 and 4 give them:
   the leases as `get` does.
 - **`create`, `renew`, `release` and `touch` MUST wait for one another for up to 30 seconds, and
   MUST NOT wait longer. One that cannot start within 30 seconds MUST fail with `internal`, change
-  nothing, and say to try again** (architect ruling, 2026-11-18). `release` of a lease that needs no change
-  MAY wait too.
+  nothing, and say to try again** (architect ruling, 2026-11-18). `release` of a lease that needs
+  no change MAY wait too.
 - **`create` reads and parses the plan of `--plan` before it starts to wait**, as it checks every
   value before then, so a plan that is not well formed, or is large, never lengthens how long
   `create` holds the others back, and is refused with `invalid_value` without waiting for them
@@ -2630,7 +2631,8 @@ agentspace lease renew <id> [--ttl <duration>]
   the alias need nothing new. **Nor does `resident`, from v1.2:** a resident lease stays one, and
   its TTL's default is its own `ttl_seconds`, as for any lease, never the 24 hours of its
   `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
-- **A retry is safe:** each call sets a new expiry from its own time, and changes nothing else.
+- **A retry is safe:** each call sets a new expiry from its own time, and from v1.05 records its
+  time as the lease's proof of life ([`touch`](#agentspace-lease-touch)), and changes nothing else.
 - **There is no limit on how many times a lease is renewed.** Each certificate is limited by the
   maximum TTL, and that is what bounds a leaked one (D24).
 
@@ -2717,7 +2719,7 @@ of one lease is proof for every lease of its host
   command's output MAY hold it: a new output member would be a new contract version
   ([Versioning](#versioning); D153 F7).
 - **It waits for `create`, `renew` and `release`, and they wait for it**, as
-  [Concurrency and atomicity](#concurrency-and-atomicity) says of those three: for up to 30 seconds,
+  [Concurrency and atomicity](#concurrency-and-atomicity) says: for up to 30 seconds,
   then `internal`, changing nothing. A failed `touch` MUST leave every lease as it was.
 - **A retry is safe:** each call records its own time and changes nothing else.
 

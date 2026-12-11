@@ -687,8 +687,9 @@ point (2026-11-18):
   next lease. So no hold spans several placements. It keeps every other member as it was: `id`,
   `project`, `platform`, `profile`, `size`, `ttl_seconds`, `created_at` and `driver`, and, from
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
-  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident`
-  (architect, 2026-12-05, for v1.2-T04, pin P7). **A record
+  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
+  (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.05 `touched_at` (D156 T10).
+  **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
   [driver.md](driver.md#place_pending)'s.
@@ -708,10 +709,13 @@ point (2026-11-18):
   truncated to the whole second, and either MAY come first
   ([lease-api.md](lease-api.md#fields)). The prototype reads `created_at` after signing.
 - **`renew`** sets `expires_at` to the new certificate's valid-before time and `ttl_seconds` to the
-  TTL used, and changes nothing else, `sized_for` and `plan` included (pin P17), from v0.11
-  `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04,
-  pin P7). Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's
-  included.
+  TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
+  `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
+  v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7).
+  Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
+- **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
+  has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
+  record it writes nothing ([lease-api.md](lease-api.md#agentspace-lease-touch)).
 - **`release` of a stored `ready` or `pending` record** sets `state` to `released`, adds
   `released_at`, and removes `ssh`, keeping `expires_at`. **`release` of a `released` record**
   changes nothing in it, keeping its first `released_at`, though it removes the files a failed
@@ -719,7 +723,8 @@ point (2026-11-18):
   ([Release, and what it leaves](#release-and-what-it-leaves)). **`release` of an
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
-  P7), **and from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7).
+  P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **and from v1.05
+`touched_at`** (D156 T10).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -999,9 +1004,6 @@ byte for byte.
   the whole second, and change nothing else for it.
 - **`release` and a provisioning run's `place_pending` MUST keep it exactly as they read it**, as
   they keep `resident`, and MUST NOT add it to a record that lacks it.
-- **Until E1.05-T01-S03's CLI part is installed, no program writes it**: the lease CLI keeps a
-  record's `touched_at` through every rewrite, since every record passes through `Record`, and every
-  record it writes has none, so every lease's proof is its `created_at`.
 
 **Who reads it:** the keeper's proof-of-life check, which takes the newest `touched_at` (or
 `created_at` where it is absent) of a host's live leases as that host's recorded proof
