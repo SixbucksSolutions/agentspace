@@ -7007,8 +7007,12 @@ T2, T8, T9, T11). The proof is the newest of three things, which the idle check 
    `agent`'s profile folder, read from the profile list), in a file modified in the last 65
    minutes. A time more than 5 minutes after now is not proof, and one up to 5 minutes after now
    counts as now. **A missing folder is no transcript proof; a folder that exists and cannot be
-   read, or a file that cannot, is proof now**, with `Proof unreadable: <what>` on stderr: a host
-   MUST NOT stop on a guess (D122).
+   read, or a file that cannot, is proof now**, with `Proof unreadable: <what>` written on every
+   check that counts it: to stderr, which `agentspace-idle.service` sends to the unit's journal (the
+   Linux check's log; the unit sets no `StandardError`), and on Windows also to `idle.log`, since
+   stderr does not reach it. A folder that stays unreadable MUST NOT hold a host up unseen until the
+   horizon stop or CloudWatch's 24 hours (architect, D156 T-rulings, 7:51am Eastern, 2026-12-11). A
+   host MUST NOT stop on a guess (D122). Under the Windows check's test seam no log is written.
 3. **This boot's start**: the time of this boot's first check, kept in `last-active`, so a host
    just started is never stopped for want of proof (F11).
 
@@ -7171,7 +7175,8 @@ use and no session or patch run holds the host (as built).
    ```
 
    and powers the host off; below that, `Proof of life <n> min ago (limit 60)`. A transcript
-   folder that cannot be read counts as proof now, with `Proof unreadable: <what>` on stderr.
+   folder that cannot be read counts as proof now, with `Proof unreadable: <what>` on stderr
+   and, on Windows, in `idle.log`, at every check that counts it.
 
 **So a host left with work running on it, with the laptop away, stops no later than its horizon,
 the grace and one 5-minute check after its last session and patch run end** (D57); a host with no

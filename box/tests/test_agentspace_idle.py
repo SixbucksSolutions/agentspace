@@ -1151,7 +1151,7 @@ class UnreadableProof(IdleCheckBase):
     """D122: the host MUST NOT stop on a guess. A projects folder that exists but cannot be read, or a
     read that fails, counts as proof now and prints `Proof unreadable: <what>` on stderr, naming no
     path but the folder's own. Plants: U-STOP (an unreadable folder read as no proof), U-PATH (a
-    transcript's path in the line)."""
+    transcript's path in the line), U-ONCE (the line printed on the first check only)."""
 
     def setUp(self):
         super().setUp()
@@ -1164,6 +1164,18 @@ class UnreadableProof(IdleCheckBase):
         self.assertEqual(self.poweroffs(), [])
         self.assertEqual(out.splitlines(), [PROOF_OF % 0])
         self.assertEqual(err.splitlines(), ["Proof unreadable: %s cannot be read as a folder" % self.projects])
+
+    def test_the_line_is_printed_on_every_check_that_counts_it(self):
+        """The architect, D156 T-rulings, 2026-12-11: each check prints it, so a folder that stays
+        unreadable cannot hold the host up unseen. Plant: U-ONCE (the line printed on the first check only)."""
+        with open(self.projects, "w") as fh:
+            fh.write("not a folder\n")
+        want = ["Proof unreadable: %s cannot be read as a folder" % self.projects]
+        for check in (1, 2, 3):
+            out, err = self.run_split()
+            self.assertEqual(self.poweroffs(), [], "Check %d" % check)
+            self.assertEqual(out.splitlines(), [PROOF_OF % 0], "Check %d" % check)
+            self.assertEqual(err.splitlines(), want, "Check %d" % check)
 
     def test_a_projects_folder_with_no_read_access_counts_as_proof_now(self):
         if os.geteuid() == 0:

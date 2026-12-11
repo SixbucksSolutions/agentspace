@@ -246,6 +246,13 @@ try {
     $lines = @(Get-WtLines -Text $r.Stderr)
     Assert-WtEqual $lines.Count 1 'stderr lines'
     Assert-Wt ($lines[0] -match '^Proof unreadable: ') ("The line MUST start 'Proof unreadable: ': {0}" -f $r.Stderr)
+    # Each check that counts it writes the line (the architect, D156 T-rulings, 2026-12-11), so a second one in a row does too.
+    # On a host the line also goes to idle.log; under the seam no log is written (the Output case below).
+    $r2 = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+    Assert-WtNotPoweredOff -Case $c -Result $r2
+    $lines2 = @(Get-WtLines -Text $r2.Stderr)
+    Assert-WtEqual $lines2.Count 1 'The second check: stderr lines'
+    Assert-Wt ($lines2[0] -match '^Proof unreadable: ') ("The second check's line MUST start 'Proof unreadable: ': {0}" -f $r2.Stderr)
   }
 
   # --- This boot's start (F11) --------------------------------------------------------------------------------------

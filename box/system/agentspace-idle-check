@@ -15,8 +15,10 @@
 #      input, gives the form of <t>, truncated to the second). A time more than 5 minutes after now
 #      is not proof, and one up to 5 minutes after now counts as now. A missing folder is no
 #      transcript proof. A folder that exists but cannot be read, or a read that fails, counts as
-#      proof now and prints "Proof unreadable: <what>" on stderr: the host MUST NOT stop on a
-#      guess (D122).
+#      proof now and, on every check that counts it, prints "Proof unreadable: <what>" on stderr,
+#      which agentspace-idle.service sends to the unit's journal, the check's log (the unit sets no
+#      StandardError), so a folder that stays unreadable cannot hold the host up unseen until the
+#      horizon stop or CloudWatch's 24 hours: the host MUST NOT stop on a guess (D122).
 #   3. This boot's start: the time of this boot's first check, kept in <state>/last-active, which
 #      /run clears at each boot, so a host just started is never stopped for want of proof (F11),
 #      even where the boot unit failed.

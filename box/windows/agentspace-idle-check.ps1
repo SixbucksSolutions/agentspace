@@ -18,8 +18,10 @@
 #      included, of any origin, in a file written in the last 65 minutes. A time more than 5 minutes
 #      after now is not proof, and one up to 5 minutes after now counts as now. A user or a folder
 #      that is not there is no transcript proof. A folder that exists but cannot be read, or a file
-#      that cannot be, counts as proof now and writes "Proof unreadable: <what>" to stderr: the host
-#      MUST NOT stop on a guess (D122).
+#      that cannot be, counts as proof now and, on every check that counts it, writes "Proof unreadable:
+#      <what>" to stderr and to idle.log (stderr alone does not reach idle.log, and a folder that
+#      stays unreadable would hold the host up unseen until the horizon stop or CloudWatch's 24
+#      hours): the host MUST NOT stop on a guess (D122). Under the test seam it writes no log.
 #   3. This boot's start: the time of this boot's first check, kept in last-active in the state
 #      folder, which counts only when written this boot, so a host just started is never stopped for
 #      want of proof (F11), even where the boot task's stamp failed.
@@ -364,8 +366,13 @@ if ($session -eq '') {
 # transcripts.
 $proof = $bootStart
 
+# Each check that counts an unreadable folder or file as proof writes the line to stderr and to
+# idle.log, so a folder that stays unreadable cannot hold the host up unseen: stderr does not reach
+# idle.log. Under the test seam $logPath is empty and the log is not written.
 function Write-AgentspaceUnreadable([string]$What) {
-    Write-AgentspaceError ('Proof unreadable: ' + $What)
+    $line = 'Proof unreadable: ' + $What
+    Write-AgentspaceError $line
+    Write-AgentspaceLog $logPath $line
 }
 
 # The proof file's time. A time more than 5 minutes after now is not proof; one up to 5 minutes after
