@@ -148,7 +148,7 @@ fn sync_carries_the_listed_box_windows_files_byte_for_byte() {
         .map(|(name, bytes)| (name.to_string(), bytes.to_vec()))
         .collect();
     assert_eq!(carried, on_disk);
-    assert_eq!(carried.len(), 12);
+    assert_eq!(carried.len(), 14);
     assert!(carried.iter().any(|(name, _)| name == "install.ps1"));
     assert!(carried.iter().all(|(name, _)| !name.starts_with("tests/")));
     assert!(carried.iter().all(

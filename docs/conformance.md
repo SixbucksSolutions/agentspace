@@ -2466,7 +2466,25 @@ them. E0.06-T06-S01 removed the file, so each case now has one home.
 host, never a program of the laptop that the harness starts, so the harness, the
 `AGENTSPACE_*_CMD` variables and the `test-unmet-` rule do not apply to it. It is a Python
 `unittest` file that runs the script as a subprocess and MUST NOT import it.
-- **What it covers.** D11's rule, in 7 cases of its `D11Rule` class: power-off after 60 or more
+- **From E1.05-T01-S02 (#0431; D153 F10 to F15, D156 T8, T9, T11) D11's rule is retired**, and its
+  `D11Rule` class, its CPU cases and its `IDLE_MINUTES` and `BUSY_CPU_SECONDS` cases are gone with
+  it; the paragraph after this one is the file as it stood before, kept for the cases that remain
+  in `HorizonRule` and its siblings. **The file now holds**, through four seams
+  (`AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_ALIVE_FILE` and
+  `AGENTSPACE_IDLE_PROJECTS`) and a fixed clock (a `date +%s` stand-in), the proof stop's classes:
+  `ProofStopBoundary` (59 and 60 minutes, exact), `ProofHeldByATranscript` (a line of any origin, a
+  subagent's, the newest of several, a file older than 65 minutes, a line more than 5 minutes
+  ahead), `ProofHeldByAStamp` (the proof file's time and never its content), `JustStarted` (this
+  boot's start), `NoLongerHeldBySessionsOrCpu`, `SettingsNoLongerRead`, `UnreadableProof` and
+  `SessionsStillHoldTheHorizon`. **`test_agentspace_touch.py`** holds `agentspace-touch`'s two forms
+  (exit codes, stdout holding only the command's, the 1-second loop, no process left, signals
+  forwarded), `/etc/ssh/sshrc` (the stamp, `AGENTSPACE_NO_PROOF=1`, a quiet failure, under `sh` and
+  `bash`) and the D63 scan of the three new seams. **`test_agentspace_install.py`** holds the
+  proof-of-life step through `AGENTSPACE_INSTALL_ONLY=alive` and `AGENTSPACE_ALIVE_ROOT`: a fresh
+  install, a second run that writes nothing, a foreign, symlinked or older sshrc, each failure as
+  one warning, and the `AcceptEnv` line read by a real `sshd -T`. **`scripts/test-heavy-gate.sh`**
+  holds cases 8 and 9, the gate's run under `agentspace-touch --` and its fallback line.
+- **What it covers (before E1.05-T01-S02).** D11's rule, in 7 cases of its `D11Rule` class: power-off after 60 or more
   minutes with no session and no CPU work, none under 60, and each of an SSH session, a Session
   Manager session, a patch run and CPU work keeping the host up. D57's horizon rule, in 15 cases
   of its `HorizonRule` class:
@@ -3465,6 +3483,19 @@ The Linux twin's cases are `box/tests/test_agentspace_idle.py`'s ([The idle chec
 test](#the-idle-checks-test)), plus the four parts of #0192 and D78's rule, which are built and
 tested in v0.12 on both platforms.
 
+**From E1.05-T01-S02 (#0431) D11's rule is retired on Windows too** (D153 F14; D156 T8): **WB1 and
+WB2 are replaced** by the proof stop's cases in `test-agentspace-idle-check.ps1` (60 and 59
+minutes, 20 seconds either side of the boundary; the proof file's time; a transcript line of any
+origin, in a subagent's folder, and not in a file older than 65 minutes; this boot's start; a
+projects path that is not a folder; and a session, an SSH connection and a worker no longer
+holding the proof stop), **WB5, WB7 to WB10 and WB13 keep their meaning with the proof stop in
+place of D11's rule**, "busy with CPU work" read as "a proof file stamped just now", and the
+facts file holds `boot`, `ssh_connections`, `workers`, `patch_running`, `alive_file` and
+`projects`, with no `cpu_busy_ticks`. **These cases run on a Windows laptop only**: their
+harness uses Windows folders and programs (`where.exe`, `$env:SystemRoot`), and the Linux host's
+runs of E1.05-T01-S02 parse and lint them and run the scripts under their seams, while the
+Windows runner (D139 E1) runs the files and posts their counts.
+
 | ID | What it shows | Spec section |
 |---|---|---|
 | WB1 | **D11's rule, with the configured limit.** With no session, no patch run, no horizon and CPU work under the threshold, and a settings file of the case's own that says `IDLE_MINUTES=60`, the check powers the host off when `last-active` is 60 minutes before the run's start, and not when it is 59: two runs of the case, one outcome each, each with its times set relative to its own start. **The power-off is the `poweroff` file in the state folder**, with the `Idle for` line, and no `shutdown` is started. The settings' defaults, with the settings file absent, are `IDLE_MINUTES=480` (D137; 60 until then) and `BUSY_CPU_SECONDS=6`, and the absent-file run MUST show their boundary: the check powers the host off when `last-active` is 480 minutes before the run's start and not when it is 479, and the same for a file with no `IDLE_MINUTES` and for one whose `IDLE_MINUTES` is empty, not digits or negative | [operator.md, Windows hosts](operator.md#windows-hosts); D11, D96, D137 |
@@ -3612,6 +3643,7 @@ W19's counts, taken from `main`'s files, stay what each file had.
 | `conformance/operator/test-unmet-windows-proxy.ps1` | W30 to W32 | [operator.md, The ProxyCommand](operator.md#the-proxycommand), [The token push](operator.md#the-token-push) | #0253 |
 | `conformance/operator/windows-common.ps1` | **No case: the common file of the four above, prefix `Wn`, in place of the planned `host-windows-common.ps1`** (the architect, 2026-11-26, for v0.12-T04, pin P11): the seeding of a `windows/amd64` record, a lease and the project list, the stand-in `aws`'s Windows answers (the image parameter, a PowerShell document's output), stand-in `ssh`, `scp` and `go` that see more, and the checks of the encoded remote command and of the `--parameters` JSON. It is loaded after `host-commands-common.ps1`, which is not changed ([The shared mask](#the-shared-mask)) | [operator.md, The test seam](operator.md#the-test-seam) | #0262 |
 | `box/windows/tests/test-agentspace-idle-check.ps1` | **WB1 to WB13 are split between this file and the next, by the files' own headers, and neither labels its results with a `WB` ID**: this one holds D11's rule, the sessions (D78's worker rules, `conhost.exe` passed over), the settings file, the state files and the seam's refusals | [operator.md, Windows hosts](operator.md#windows-hosts) | #0253, written by #0260 (E0.12-T03-S07) |
+| `box/windows/tests/test-agentspace-touch.ps1` | **`agentspace-touch.ps1`'s two forms** (E1.05-T01-S02): the stamp, the exit codes 0, 3, 17, 255 and 127, stdout holding only the command's, the 1-second loop and its control, an interval that is not 1 to 6 digits or is 0 taken as 300, a proof file that cannot be stamped warning once, and the usage errors | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0431 |
 | `box/windows/tests/test-agentspace-idle-horizon.ps1` | **The horizon's rules and #0192's four cases with their Windows twins** (WB7 to WB10 among the cases of WB1 to WB13): the CR, the 16 digits, the boundary and the grace unset | [operator.md, Windows hosts](operator.md#windows-hosts) | #0253, written by #0260; credits #0192 |
 | `box/windows/tests/test-agentspace-patch.ps1` | WB14 to WB19, the restart rule and a failed run's marker | [operator.md, Windows hosts](operator.md#windows-hosts) | #0253, written by #0260 |
 | `box/windows/tests/test-agentspace-install.ps1` | WB20 to WB27, the `sshd_config` edit with `sshd -t` before a restart, #0193's Windows twin | [operator.md, Windows hosts](operator.md#windows-hosts) | #0253, written by #0260; credits #0193 |

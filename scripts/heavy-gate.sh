@@ -37,6 +37,12 @@
 #   host, where one debug build of the workspace's tests took 9.3 GB) or on any tmpfs, after
 #   resolving symlinks and "..". It sets CARGO_PROFILE_DEV_DEBUG=0 and CARGO_PROFILE_TEST_DEBUG=0
 #   for the command unless the caller has set them (an empty value counts as set).
+# - A run MUST be proof of life for its host's lease (D156 T2; D153 F11): when `agentspace-touch` is
+#   on PATH, the command runs as `agentspace-touch -- <command...>`, which stamps the proof file now
+#   and every 5 minutes until the command ends, and exits with the command's exit code. When it is
+#   not on PATH, the run goes on without it, and the gate writes one line, `Heavy-gate:
+#   agentspace-touch is not on PATH; this run ran without proof stamps.`, as the first line of the
+#   run's .err. A run MUST NOT fail for want of the program. A hold is not wrapped.
 # - Prints one line when the slots are taken and one when they are freed, each with the local time
 #   (h:mm:ssam, the system's zone, read when printed), and exits with the run's exit code, or 0 after
 #   a hold. A usage error exits 2 with a message on stderr. A failure of the gate itself, such as a
@@ -135,11 +141,18 @@ on_signal() {
 
 # Runs one command as a child with the lock descriptors closed; its exit code is left in RC.
 RC=0
+WRAP=0
 run_child() {
   local out=$1 err=$2
   shift 2
   (
     close_held_fds
+    if [ "$WRAP" = 1 ]; then
+      if command -v agentspace-touch >/dev/null 2>&1; then
+        exec agentspace-touch -- "$@"
+      fi
+      echo 'Heavy-gate: agentspace-touch is not on PATH; this run ran without proof stamps.' >&2
+    fi
     exec "$@"
   ) </dev/null >"$out" 2>"$err" &
   CHILD=$!
@@ -223,7 +236,9 @@ else
     echo 'Heavy-gate: the .start file cannot be written.' >&2
     exit 125
   fi
+  WRAP=1
   run_child "$BASE.out" "$BASE.err" "$@"
+  WRAP=0
   printf 'exit=%s\nend_utc=%s\nend_local=%s\n' "$RC" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$(gate_time)" >"$BASE.exit.tmp"
   mv -f -- "$BASE.exit.tmp" "$BASE.exit"
 fi

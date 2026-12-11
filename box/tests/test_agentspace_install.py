@@ -63,6 +63,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1291,7 +1292,7 @@ class CloudWatchSeam(CloudWatchBase):
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch and swap"], []))
+                     "ones it takes are environment, cloudwatch, swap and alive"], []))
 
 
 def script_text():
@@ -1551,7 +1552,7 @@ class CloudWatchScript(unittest.TestCase):
         # Plants: L-D63, S-D63 (a file that sync installs naming AGENTSPACE_SWAP_ROOT). D63: no
         # unit, script or file that sync installs or runs sets a seam.
         names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT",
-                 "AGENTSPACE_INSTALL_WARNINGS")
+                 "AGENTSPACE_INSTALL_WARNINGS", "AGENTSPACE_ALIVE_ROOT")
         found = []
         for path in seam_scan_files():
             with open(path, encoding="utf-8", errors="replace") as fh:
@@ -3240,6 +3241,424 @@ class BootstrapMarker(unittest.TestCase):
              marker_path_problem(bootstrap_text(), script_text())),
             ("install.sh reads %s and the bootstrap writes /var/lib/agentspace/done"
              % SW_MARKER_NAME, None))
+
+
+# The proof-of-life step (E1.05-T01-S02, #0431; D153 F11, F12; D156 T9, T11). Every expectation below is
+# written from the story's contract (operator.md, "What sync installs", "The proof of life"), never from
+# the script's code. The step is driven as a subprocess under AGENTSPACE_INSTALL_ONLY=alive, which runs
+# it alone and exits 0 whatever it did, and AGENTSPACE_ALIVE_ROOT, a folder put before its four paths.
+# Its one program, systemctl, is a stand-in first on PATH that records each call to `calls`, its
+# arguments joined by a tab, and keeps whether the unit is enabled in a file. install, cmp, stat, chmod
+# and grep are the real ones on the throwaway tree. The cases run under umask 077, so a mode the step
+# does not set explicitly shows. They skip as root: a step that left the seam would reach the real /etc.
+
+AL_UNIT = "agentspace-alive.service"
+AL_LINE_FRESH = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+                 "boot (enabled) and by every SSH connection (installed)")
+AL_LINE_THERE = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+                 "boot (enabled) and by every SSH connection (already there)")
+AL_LINE_REPLACED = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+                    "boot (enabled) and by every SSH connection (replaced)")
+AL_LINE_FOREIGN = ("Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamped at "
+                   "boot (enabled) but not by SSH connections (another sshrc is there)")
+AL_WARN_FOREIGN = ("install.sh: warning: proof of life is not as pinned: /etc/ssh/sshrc is not agentspace's, "
+                   "so it was left as it is and SSH connections do not stamp the proof file; the boot stamp "
+                   "and agentspace-touch still do; the host is usable, and the next sync tries again")
+AL_SYSTEM = os.path.join(REPO, "box", "system")
+
+AL_SYSTEMCTL = r"""#!/bin/bash
+d="$(cd "$(dirname "$0")" && pwd)"
+record() { { printf '%s' "$1"; shift; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/calls"; }
+record "$@"
+case "$1" in
+  daemon-reload)
+    [ -e "$d/daemon-reload-fails" ] && exit 1
+    exit 0 ;;
+  enable)
+    [ -e "$d/enable-fails" ] && exit 1
+    : > "$d/enabled"
+    exit 0 ;;
+  is-enabled)
+    quiet=0
+    for a in "$@"; do case "$a" in --quiet | -q) quiet=1 ;; esac; done
+    if [ -e "$d/enabled" ]; then
+      [ "$quiet" = 1 ] || echo enabled
+      exit 0
+    fi
+    [ "$quiet" = 1 ] || echo disabled
+    exit 1 ;;
+esac
+exit 0
+"""
+
+
+class AliveBase(unittest.TestCase):
+    """A throwaway tree: the script and the four files it stages, the stand-in, the alive root, a working
+    directory, a home and a temp folder."""
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real /etc")
+        self.root = tempfile.mkdtemp(prefix="install-alive-test-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.warnings = throwaway_warnings(self)
+        self.system = os.path.join(self.root, "system")
+        self.stubs = os.path.join(self.root, "stubs")
+        self.aroot = os.path.join(self.root, "aroot")
+        self.cwd = os.path.join(self.root, "cwd")
+        self.home = os.path.join(self.root, "home")
+        self.tmp = os.path.join(self.root, "tmp")
+        for d in (self.system, self.stubs, self.aroot, self.cwd, self.home, self.tmp):
+            os.mkdir(d)
+        self.addCleanup(os.chmod, self.aroot, 0o755)
+        self.script = os.path.join(self.system, "install.sh")
+        shutil.copyfile(SCRIPT, self.script)
+        for name in ("agentspace-touch", "agentspace-alive.service", "sshrc"):
+            shutil.copyfile(os.path.join(AL_SYSTEM, name), os.path.join(self.system, name))
+        with open(os.path.join(self.stubs, "systemctl"), "w") as fh:
+            fh.write(AL_SYSTEMCTL)
+        os.chmod(os.path.join(self.stubs, "systemctl"), 0o755)
+        self.bin = os.path.join(self.aroot, "usr", "local", "bin", "agentspace-touch")
+        self.dir = os.path.join(self.aroot, "var", "lib", "agentspace")
+        self.alive = os.path.join(self.dir, "alive")
+        self.unit = os.path.join(self.aroot, "etc", "systemd", "system", AL_UNIT)
+        self.sshrc = os.path.join(self.aroot, "etc", "ssh", "sshrc")
+
+    def staged(self, name):
+        with open(os.path.join(AL_SYSTEM, name), "rb") as fh:
+            return fh.read()
+
+    def read_bytes(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def mode(self, path):
+        return stat.S_IMODE(os.stat(path).st_mode)
+
+    def put(self, path, data, mode=0o644):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        os.chmod(path, mode)
+
+    def run_step(self, only="alive"):
+        env = {
+            "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": only,
+            "AGENTSPACE_ALIVE_ROOT": self.aroot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
+        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=60)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+    def step(self):
+        """Runs the step under the seam, which MUST exit 0 whatever the step did (P4)."""
+        code, out, err = self.run_step()
+        self.assertEqual(code, 0, "The seam's run MUST exit 0 whatever the step did")
+        return out, err
+
+    def calls(self):
+        p = os.path.join(self.stubs, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return [tuple(ln.rstrip("\n").split("\t")) for ln in fh if ln.strip()]
+
+    def forget_calls(self):
+        p = os.path.join(self.stubs, "calls")
+        if os.path.exists(p):
+            os.remove(p)
+
+    def snapshot(self):
+        rows = []
+        for d, _, files in os.walk(self.aroot):
+            for f in files:
+                p = os.path.join(d, f)
+                st = os.lstat(p)
+                rows.append((os.path.relpath(p, self.aroot), st.st_ino, st.st_mtime_ns, st.st_size,
+                             stat.S_IMODE(st.st_mode)))
+        return sorted(rows)
+
+    def age_files(self):
+        for d, _, files in os.walk(self.aroot):
+            for f in files:
+                os.utime(os.path.join(d, f), (1000000000, 1000000000), follow_symlinks=False)
+
+    def read_warnings(self):
+        with open(self.warnings, "rb") as fh:
+            return fh.read().decode("utf-8", "replace")
+
+
+AL_CALLS_FRESH = [("daemon-reload",), ("is-enabled", "--quiet", AL_UNIT), ("enable", "--quiet", AL_UNIT),
+                  ("is-enabled", AL_UNIT)]
+AL_CALLS_THERE = [("is-enabled", "--quiet", AL_UNIT), ("is-enabled", AL_UNIT)]
+
+
+class AliveFresh(AliveBase):
+    """A host with none of it: every file is put in place, as pinned, whatever the umask."""
+
+    def test_the_files_are_put_in_place_with_their_modes_and_bytes(self):
+        # Plants: A-BIN-MODE (the program 0644), A-FILE-MODE (the proof file 0644), A-DIR-MODE (the
+        # folder 0700), A-UNIT-BYTES, A-SSHRC-MODE.
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([AL_LINE_FRESH], ""))
+        self.assertEqual((self.read_bytes(self.bin), self.mode(self.bin)),
+                         (self.staged("agentspace-touch"), 0o755))
+        self.assertEqual((self.read_bytes(self.unit), self.mode(self.unit)),
+                         (self.staged(AL_UNIT), 0o644))
+        self.assertEqual((self.read_bytes(self.sshrc), self.mode(self.sshrc)),
+                         (self.staged("sshrc"), 0o644))
+        self.assertEqual((self.read_bytes(self.alive), self.mode(self.alive)), (b"", 0o666))
+        self.assertEqual(self.mode(self.dir), 0o755)
+
+    def test_the_calls_are_the_reload_the_enable_and_the_check(self):
+        # Plants: A-NO-RELOAD, A-NO-ENABLE.
+        self.step()
+        self.assertEqual(self.calls(), AL_CALLS_FRESH)
+
+    def test_the_seam_writes_nothing_in_the_working_directory_or_home(self):
+        self.step()
+        self.assertEqual((os.listdir(self.cwd), os.listdir(self.home)), ([], []))
+
+    def test_the_proof_file_is_made_with_a_time_of_now(self):
+        t0 = time.time()
+        self.step()
+        self.assertLess(abs(os.stat(self.alive).st_mtime - t0), 60)
+
+    def test_the_boot_unit_is_a_oneshot_that_runs_the_program_at_multi_user_target(self):
+        # Plant: A-UNIT-TYPE.
+        text = self.staged(AL_UNIT).decode()
+        lines = [ln.strip() for ln in text.splitlines()]
+        for want in ("Type=oneshot", "ExecStart=/usr/local/bin/agentspace-touch", "WantedBy=multi-user.target"):
+            self.assertIn(want, lines)
+
+    def test_the_header_names_the_alive_seam_as_box_tests_alone(self):
+        # Plant: A-D63-HEADER.
+        header = script_text().split("\nset -euo pipefail\n")[0]
+        flat = " ".join(header.replace("#", " ").split())
+        for want in ("AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_INSTALL_ONLY=alive", "for box/tests alone too (D63)"):
+            self.assertIn(want, flat)
+
+
+class AliveAlreadyThere(AliveBase):
+    """A second run changes nothing and starts nothing."""
+
+    def test_a_second_run_writes_nothing_and_only_reads(self):
+        # Plants: A-REWRITE (the files put again), A-RELOAD-ALWAYS.
+        self.step()
+        self.age_files()
+        self.forget_calls()
+        before = self.snapshot()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([AL_LINE_THERE], ""))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.calls(), AL_CALLS_THERE)
+
+    def test_a_proof_file_already_there_keeps_its_time_and_content(self):
+        # Plant: A-STAMP-ON-INSTALL (the install stamping the file).
+        self.put(self.alive, b"kept\n", 0o666)
+        os.utime(self.alive, (1000000000, 1000000000))
+        self.step()
+        st = os.stat(self.alive)
+        self.assertEqual((st.st_mtime, self.read_bytes(self.alive)), (1000000000, b"kept\n"))
+
+    def test_a_proof_file_with_another_mode_is_put_right_and_keeps_its_time(self):
+        # Plant: A-MODE-KEPT.
+        self.put(self.alive, b"", 0o644)
+        os.utime(self.alive, (1000000000, 1000000000))
+        self.step()
+        self.assertEqual((self.mode(self.alive), os.stat(self.alive).st_mtime), (0o666, 1000000000))
+
+    def test_a_changed_unit_is_written_again_and_reloaded(self):
+        self.step()
+        self.put(self.unit, b"[Unit]\nDescription=old\n")
+        self.forget_calls()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([AL_LINE_THERE], ""))
+        self.assertEqual(self.read_bytes(self.unit), self.staged(AL_UNIT))
+        self.assertEqual(self.calls(), [("daemon-reload",)] + AL_CALLS_THERE)
+
+    def test_a_disabled_unit_is_enabled_again(self):
+        self.step()
+        os.remove(os.path.join(self.stubs, "enabled"))
+        self.forget_calls()
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([AL_LINE_THERE], ""))
+        self.assertEqual(self.calls(), [("is-enabled", "--quiet", AL_UNIT), ("enable", "--quiet", AL_UNIT),
+                                        ("is-enabled", AL_UNIT)])
+
+
+class AliveSshrc(AliveBase):
+    """/etc/ssh/sshrc: agentspace's own is put in place and kept current; any other MUST NOT be
+    overwritten (D156 T9)."""
+
+    FOREIGN = b"#!/bin/sh\n# The host's own: set up the AFS token.\ntokens 2>/dev/null\n"
+
+    def test_a_file_that_is_not_agentspaces_is_left_as_it_is_with_one_warning(self):
+        # Plants: A-OVERWRITE (a foreign file replaced), A-WARN-LOST.
+        self.put(self.sshrc, self.FOREIGN, 0o755)
+        os.utime(self.sshrc, (1000000000, 1000000000))
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err.splitlines()), ([AL_LINE_FOREIGN], [AL_WARN_FOREIGN]))
+        self.assertEqual((self.read_bytes(self.sshrc), self.mode(self.sshrc), os.stat(self.sshrc).st_mtime),
+                         (self.FOREIGN, 0o755, 1000000000))
+        self.assertEqual(self.read_warnings(), AL_WARN_FOREIGN + "\n")
+
+    def test_the_rest_of_the_step_is_done_beside_a_foreign_sshrc(self):
+        self.put(self.sshrc, self.FOREIGN)
+        self.step()
+        self.assertEqual((self.read_bytes(self.bin), self.mode(self.alive), self.read_bytes(self.unit)),
+                         (self.staged("agentspace-touch"), 0o666, self.staged(AL_UNIT)))
+        self.assertEqual(self.calls(), AL_CALLS_FRESH)
+
+    def test_a_symlink_at_the_path_is_left_as_it_is(self):
+        target = os.path.join(self.root, "target-sshrc")
+        self.put(target, self.FOREIGN)
+        os.makedirs(os.path.dirname(self.sshrc))
+        os.symlink(target, self.sshrc)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err.splitlines()), ([AL_LINE_FOREIGN], [AL_WARN_FOREIGN]))
+        self.assertTrue(os.path.islink(self.sshrc))
+        self.assertEqual(self.read_bytes(target), self.FOREIGN)
+
+    def test_a_folder_at_the_path_is_left_as_it_is(self):
+        os.makedirs(self.sshrc)
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err.splitlines()), ([AL_LINE_FOREIGN], [AL_WARN_FOREIGN]))
+        self.assertTrue(os.path.isdir(self.sshrc))
+
+    def test_an_older_agentspace_sshrc_is_replaced(self):
+        # Plant: A-NO-REPLACE (an agentspace file left as it was).
+        self.put(self.sshrc, b"#!/bin/sh\n# agentspace-sshrc-marker\n/usr/local/bin/agentspace-touch\n")
+        out, err = self.step()
+        self.assertEqual((out.splitlines(), err), ([AL_LINE_REPLACED], ""))
+        self.assertEqual((self.read_bytes(self.sshrc), self.mode(self.sshrc)), (self.staged("sshrc"), 0o644))
+
+    def test_the_shipped_sshrc_holds_the_marker_the_step_looks_for(self):
+        # Plant: A-MARKER (the marker removed from the file, so a later run would call it foreign).
+        self.assertIn(b"agentspace-sshrc-marker", self.staged("sshrc"))
+        self.assertIn("alive_marker=agentspace-sshrc-marker", script_text())
+
+
+class AliveFailures(AliveBase):
+    """P4: a failure is one warning on stderr and nothing else; the exit status stays 0."""
+
+    def warned(self, reason):
+        return "install.sh: warning: proof of life is not as pinned: %s; the host is usable, and the next sync tries again" % reason
+
+    def test_a_program_that_cannot_be_installed_is_one_warning_and_nothing_more(self):
+        # Plant: A-FAIL-FATAL (the failure exiting 1).
+        os.makedirs(os.path.join(self.aroot, "usr", "local"))
+        with open(os.path.join(self.aroot, "usr", "local", "bin"), "w") as fh:
+            fh.write("a file where the folder belongs\n")
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(err.splitlines(), [self.warned("agentspace-touch could not be installed (install exited 1)")])
+        self.assertFalse(os.path.exists(self.unit))
+        self.assertEqual(self.calls(), [])
+
+    def test_an_unreloadable_unit_is_one_warning(self):
+        open(os.path.join(self.stubs, "daemon-reload-fails"), "w").close()
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(err.splitlines(), [self.warned("systemctl daemon-reload exited 1")])
+
+    def test_a_unit_that_cannot_be_enabled_is_one_warning_and_no_installed_line(self):
+        open(os.path.join(self.stubs, "enable-fails"), "w").close()
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(err.splitlines(), [self.warned("systemctl enable agentspace-alive.service exited 1")])
+        self.assertFalse(os.path.exists(self.sshrc), "The step stops at its first failure")
+
+    def test_a_warning_is_also_in_the_warnings_file(self):
+        open(os.path.join(self.stubs, "enable-fails"), "w").close()
+        code, out, err = self.run_step()
+        self.assertEqual(self.read_warnings(), err)
+
+    def test_a_warning_of_a_run_is_not_kept_by_the_next_run(self):
+        open(os.path.join(self.stubs, "enable-fails"), "w").close()
+        self.run_step()
+        os.remove(os.path.join(self.stubs, "enable-fails"))
+        code, out, err = self.run_step()
+        self.assertEqual((code, err, self.read_warnings()), (0, "", ""))
+
+
+class AliveScript(unittest.TestCase):
+    """install.sh's text and the drop-in it ships, against D156 T11."""
+
+    def test_the_drop_in_accepts_agentspace_no_proof_once(self):
+        # Plant: E-ACCEPTENV (the keyword removed from 51-agentspace-logins.conf).
+        with open(os.path.join(AL_SYSTEM, "51-agentspace-logins.conf")) as fh:
+            lines = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertEqual(lines.count("AcceptEnv AGENTSPACE_NO_PROOF"), 1)
+
+    def test_sshd_lists_the_variable_beside_the_hosts_own_acceptenv(self):
+        # Plant: E-ACCEPTENV. The shipped drop-in, read by a real sshd -T on a throwaway config with a
+        # throwaway host key, lists the new name and keeps the host's own (AcceptEnv accumulates).
+        sshd = shutil.which("sshd", path="/usr/sbin:/usr/local/sbin:/usr/bin:/bin")
+        keygen = shutil.which("ssh-keygen", path="/usr/bin:/bin")
+        if not sshd or not keygen:
+            self.skipTest("No sshd or ssh-keygen to read the config with")
+        root = tempfile.mkdtemp(prefix="install-sshd-test-")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        confd = os.path.join(root, "conf.d")
+        os.mkdir(confd)
+        key = os.path.join(root, "hostkey")
+        r = subprocess.run([keygen, "-q", "-t", "ed25519", "-N", "", "-f", key], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(r.returncode, 0)
+        shutil.copyfile(os.path.join(AL_SYSTEM, "51-agentspace-logins.conf"), os.path.join(confd, "51-agentspace-logins.conf"))
+        with open(os.path.join(confd, "60-host.conf"), "w") as fh:
+            fh.write("AcceptEnv LANG LC_*\n")
+        cfg = os.path.join(root, "sshd_config")
+        with open(cfg, "w") as fh:
+            fh.write("HostKey %s\nInclude %s/*.conf\n" % (key, confd))
+        r = subprocess.run([sshd, "-T", "-f", cfg], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        if r.returncode != 0:
+            self.skipTest("This sshd cannot read a throwaway config as this user")
+        accept = [ln for ln in r.stdout.decode().splitlines() if ln.lower().startswith("acceptenv ")]
+        self.assertEqual(sorted(accept), ["acceptenv AGENTSPACE_NO_PROOF", "acceptenv LANG", "acceptenv LC_*"])
+
+    def test_the_effective_check_reads_the_variable_and_exits_1_without_it(self):
+        # Plant: E-CHECK (the check removed).
+        text = script_text()
+        self.assertIn("sshd -T | grep -Eiq '^acceptenv agentspace_no_proof$'", text)
+        i = text.index("sshd -T | grep -Eiq '^acceptenv agentspace_no_proof$'")
+        after = text[i:i + 400]
+        self.assertIn("exit 1", after)
+
+    def test_the_drop_ins_are_still_one_transaction_with_the_new_keyword_in_the_same_file(self):
+        # The keyword is in 51-agentspace-logins.conf, which the transaction backs up, installs and puts
+        # back on a rejected sshd -t, so the rollback covers it.
+        text = script_text()
+        self.assertIn('for f in "$ca_pub" "$ca_dropin" "$logins_dropin"; do', text)
+        self.assertIn('install -m 0644 51-agentspace-logins.conf  "$logins_dropin"', text)
+
+    def test_the_proof_step_is_called_under_the_seam_and_once_in_the_main_flow_after_the_idle_timer(self):
+        # Plant: A-ORDER.
+        text = script_text()
+        lines = [ln.strip() for ln in text.split("\n")]
+        self.assertEqual(lines.count("alive_step"), 2)
+        self.assertEqual(text.count("\nalive_step\n"), 1)
+        self.assertEqual(text.count("if [ \"$install_only\" = alive ]; then\n  alive_step\n  exit 0\nfi"), 1)
+        idle = text.index("systemctl enable --now agentspace-idle.timer")
+        main_call = text.index("\nalive_step\n")
+        env_step = text.index("\ninstall_environment\n")
+        self.assertTrue(idle < main_call < env_step)
+
+    def test_the_main_flow_installs_no_proof_file_by_hand(self):
+        # Every file of the step goes through the step, so the seam's cases cover the host's.
+        text = script_text()
+        for word in ("/usr/local/bin/agentspace-touch", "/etc/ssh/sshrc", "/var/lib/agentspace/alive"):
+            outside = [ln for ln in text.split("\n") if word in ln and not ln.lstrip().startswith("#")
+                       and "alive_" not in ln and "_name=" not in ln and "warn" not in ln]
+            self.assertEqual(outside, [], word)
 
 
 if __name__ == "__main__":

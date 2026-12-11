@@ -277,16 +277,16 @@ function Assert-WtSeamRefusal {
 
 # --- The idle check's case builder (shared by the two idle test files) ------------------------------
 
-# The cases' own settings file, and its limit of 60 minutes is the configured limit (D11), not the shipped one: box/windows/idle.conf
-# says 480 since D137, and a case that needs the shipped or the missing file's limit says so (-NoConf, or the repository's idle.conf).
-$script:WtIdleConf = "IDLE_MINUTES=60`nBUSY_CPU_SECONDS=6`nHORIZON_GRACE_MINUTES=15`n"
-$script:WtBaseTicks = [long]50000000000
+# The cases' own settings file: HORIZON_GRACE_MINUTES alone (D156 T8: the proof stop's 60 minutes is fixed
+# and no setting moves it, so IDLE_MINUTES and BUSY_CPU_SECONDS are gone from idle.conf).
+$script:WtIdleConf = "HORIZON_GRACE_MINUTES=15`n"
 
-# A case folder with a state folder holding a `busy` of the base counter, a settings file, and a facts
-# file for an idle host with no session, no patch run and no CPU work since the last check, booted 3
-# hours ago. $Facts members replace the defaults.
+# A case folder with a state folder, a settings file, and a facts file for a host with no session, no patch
+# run and no proof but its boot, booted 3 hours ago, whose proof file (alive) and projects folder do not
+# exist yet: each case that needs them makes them (Set-WtAlive, Add-WtTranscript). $Facts members replace
+# the defaults.
 function New-WtIdle {
-  param([Parameter(Mandatory)]$TestHome, [AllowEmptyString()][string]$Conf = $script:WtIdleConf, [switch]$NoConf, [switch]$NoBusy)
+  param([Parameter(Mandatory)]$TestHome, [AllowEmptyString()][string]$Conf = $script:WtIdleConf, [switch]$NoConf)
   $dir = New-WtCase -TestHome $TestHome
   $now = Get-WtUnixNow
   $c = [pscustomobject]@{
@@ -294,14 +294,52 @@ function New-WtIdle {
     State = New-WtFolder -TestHome $TestHome -Path (Join-Path $dir 'state')
     ConfPath = Join-Path $dir 'idle.conf'
     FactsPath = Join-Path $dir 'facts.json'
+    Alive = Join-Path $dir 'alive'
+    Projects = Join-Path $dir 'projects'
     Now = $now
     Boot = $now - 10800
-    Facts = [ordered]@{ boot = $now - 10800; cpu_busy_ticks = $script:WtBaseTicks; ssh_connections = 0; workers = @(); patch_running = $false }
+    Facts = [ordered]@{ boot = $now - 10800; ssh_connections = 0; workers = @(); patch_running = $false; alive_file = (Join-Path $dir 'alive'); projects = (Join-Path $dir 'projects') }
   }
   if (-not $NoConf) { Write-WtText -TestHome $TestHome -Path $c.ConfPath -Text $Conf }
-  if (-not $NoBusy) { Write-WtText -TestHome $TestHome -Path (Join-Path $c.State 'busy') -Text ("{0}`n" -f $script:WtBaseTicks) }
   Write-WtJson -TestHome $TestHome -Path $c.FactsPath -Object $c.Facts
   return $c
+}
+
+# A host that booted $Seconds ago, whose first check was then: nothing is proof but this boot's start.
+function Set-WtBootedAgo {
+  param([Parameter(Mandatory)]$TestHome, [Parameter(Mandatory)]$Case, [Parameter(Mandatory)][long]$Seconds)
+  Set-WtIdleFacts -TestHome $TestHome -Case $Case -Change @{ boot = $Case.Now - $Seconds - 600 }
+  Set-WtLastActive -TestHome $TestHome -Case $Case -SecondsAgo $Seconds
+}
+
+# Writes the proof file with some content and a last write time $SecondsAgo seconds before the case's now
+# (D153 F12: only its time is proof).
+function Set-WtAlive {
+  param([Parameter(Mandatory)]$TestHome, [Parameter(Mandatory)]$Case, [Parameter(Mandatory)][long]$SecondsAgo)
+  Write-WtText -TestHome $TestHome -Path $Case.Alive -Text "proof`n" -WrittenUnix ($Case.Now - $SecondsAgo)
+}
+
+# A time as a transcript writes it: UTC, to the millisecond, a Z at the end.
+function Format-WtIso {
+  param([Parameter(Mandatory)][long]$Unix, [string]$Fraction = '.123')
+  return [DateTimeOffset]::FromUnixTimeSeconds($Unix).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture) + $Fraction + 'Z'
+}
+
+# Writes one transcript line, {"type":...,"timestamp":"<t>"}, to <projects>/<Folder>/<Name>.jsonl, the file
+# last written $FileAgoSeconds before now (default: now). A second call to the same file appends nothing:
+# it replaces the file, so a case that needs two lines passes -Lines.
+function Add-WtTranscript {
+  param(
+    [Parameter(Mandatory)]$TestHome, [Parameter(Mandatory)]$Case,
+    [string]$Relative = 'proj\s1.jsonl',
+    [long[]]$LineUnix = @(),
+    [string[]]$RawLines = @(),
+    [long]$FileAgoSeconds = 0
+  )
+  $text = ''
+  foreach ($u in $LineUnix) { $text += ('{{"type":"assistant","timestamp":"{0}","message":"x"}}' -f (Format-WtIso -Unix $u)) + "`n" }
+  foreach ($l in $RawLines) { $text += $l + "`n" }
+  Write-WtText -TestHome $TestHome -Path (Join-Path $Case.Projects $Relative) -Text $text -WrittenUnix ($Case.Now - $FileAgoSeconds)
 }
 
 function Set-WtIdleFacts {

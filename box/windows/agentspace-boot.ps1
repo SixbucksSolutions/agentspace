@@ -6,15 +6,18 @@
 #      last-patch-reboot is kept across boots.
 #   2. Grows the C: partition, and its filesystem with it, to the largest size it supports. A
 #      partition with nothing to grow is no error, and a failure is logged and does not stop step 3.
-#   3. Starts the patch task, and exits 0.
+#   3. Starts the patch task.
+#   4. Stamps the proof of life (D153 F11, F12; D156 T9): makes C:\ProgramData\agentspace\alive when it
+#      is missing and sets its last write time to now, so a host just started is never stopped for want
+#      of proof. A failure is logged and does not stop anything, and the task exits 0.
 # Its lines go to C:\ProgramData\agentspace\boot.log, with the time in UTC.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams; pin P17): AGENTSPACE_IDLE_STATE
 # and AGENTSPACE_PATCH_STATE, set together or not at all. Set, lease-horizon, last-active and busy
 # are removed from the first, patched and patch-failed from the second, where boot.log is written;
 # in place of growing C: and starting the patch task, it writes partition-grown and patch-started
-# in the second, and it touches nothing outside the two folders. No task, script or file the
-# install puts on a host sets either.
+# in the second, and it touches nothing outside the two folders. In place of the proof file it stamps
+# alive in the second folder too. No task, script or file the install puts on a host sets either.
 
 $ErrorActionPreference = 'Stop'
 $scriptName = 'agentspace-boot'
@@ -130,6 +133,19 @@ if ($underSeam) {
     } catch {
         Write-AgentspaceLog $logPath ('Could not start the patch task: ' + $_.Exception.Message)
     }
+}
+
+# 4. Stamp the proof of life: the file made when it is missing, then its last write time set to now.
+# Under the seam the file is alive in the second folder.
+try {
+    $aliveFile = Join-Path $patchDir 'alive'
+    if (-not (Test-Path -LiteralPath $aliveFile -PathType Leaf)) {
+        [IO.File]::WriteAllBytes($aliveFile, [byte[]]@())
+    }
+    [IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)
+    Write-AgentspaceLog $logPath 'Stamped the proof of life'
+} catch {
+    Write-AgentspaceLog $logPath ('Could not stamp the proof of life: ' + $_.Exception.Message)
 }
 Write-AgentspaceLog $logPath 'Boot task finished'
 exit 0

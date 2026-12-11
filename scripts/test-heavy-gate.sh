@@ -13,6 +13,10 @@
 # - HEAVY_GATE_TEST_ROOT is the folder the throwaway folder is made in (default
 #   $HOME/.agentspace-gate-tests). It MUST NOT be under /tmp, a 1.9 GB tmpfs on the host.
 # - Each case prints PASS or FAIL with a one-line reason; the exit code is nonzero when any fails.
+# - The gate runs each command under `agentspace-touch --` when that is on PATH (D156 T2). Every case
+#   puts a stand-in first on PATH, a script that records its arguments in $TOUCH_RECORD and runs the
+#   command, and never uses the real program or its proof file. Case 8 shows the stand-in is used
+#   and its exit code kept; case 9 runs with no agentspace-touch on PATH.
 # - Timing cases wait on marker files, with sleeps of about a second, never on tight timing.
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -23,6 +27,18 @@ case "$(realpath -m -- "$TEST_ROOT")" in
 esac
 mkdir -p -- "$TEST_ROOT" || exit 2
 ROOT=$(mktemp -d -p "$TEST_ROOT" gate-test.XXXXXX) || exit 2
+STANDIN_DIR=$ROOT/standin-bin
+mkdir -p -- "$STANDIN_DIR"
+cat >"$STANDIN_DIR/agentspace-touch" <<'STANDIN'
+#!/usr/bin/env bash
+# The test's stand-in: records its arguments, one per line, then runs the command it was given.
+[ -n "${TOUCH_RECORD:-}" ] && printf '%s\n' "$@" >"$TOUCH_RECORD"
+[ "$1" = -- ] || exit 2
+shift
+exec "$@"
+STANDIN
+chmod 755 "$STANDIN_DIR/agentspace-touch"
+PATH="$STANDIN_DIR:$PATH"
 unset HEAVY_GATE_DIR CARGO_TARGET_DIR CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG HEAVY_GATE_HOLD_UNIT_SECONDS
 
 PIDS=()
@@ -321,6 +337,64 @@ case7() {
   fi
 }
 
+case8() {
+  local c='Case 8' o why='' rc code
+  new_case case8
+  o=$CASE_DIR/out
+  for code in 0 7; do
+    export TOUCH_RECORD=$CASE_DIR/record-$code
+    "$GATE" --out "$o" --name "80$code-wrapped" -- bash -c "echo to-out; echo to-err >&2; exit $code" >"$CASE_DIR/gate-$code.out" 2>&1
+    rc=$?
+    [ "$rc" -eq "$code" ] || why="$why exit code $rc, not $code;"
+    [ "$(sed -n 1p "$TOUCH_RECORD" 2>/dev/null)" = -- ] || why="$why the run did not go through agentspace-touch -- (code $code);"
+    [ "$(sed -n 2p "$TOUCH_RECORD" 2>/dev/null)" = bash ] || why="$why the command did not follow the -- (code $code);"
+    [ "$(cat "$o/80$code-wrapped.out" 2>/dev/null)" = to-out ] || why="$why .out is not the command's stdout (code $code);"
+    [ "$(cat "$o/80$code-wrapped.err" 2>/dev/null)" = to-err ] || why="$why .err is not the command's stderr alone (code $code);"
+    [ "$(sed -n 1p "$o/80$code-wrapped.exit" 2>/dev/null)" = "exit=$code" ] || why="$why .exit does not say exit=$code;"
+  done
+  unset TOUCH_RECORD
+  # A hold is not wrapped: nothing is recorded.
+  export TOUCH_RECORD=$CASE_DIR/record-hold
+  HEAVY_GATE_HOLD_UNIT_SECONDS=1 "$GATE" --hold-minutes 1 >/dev/null 2>&1
+  [ ! -e "$TOUCH_RECORD" ] || why="$why a hold went through agentspace-touch;"
+  unset TOUCH_RECORD
+  if [ -z "$why" ]; then
+    pass "$c" 'A run went through agentspace-touch --, its exit code (0 and 7) and streams were kept, and a hold was not wrapped.'
+  else
+    why=${why# }
+    fail "$c" "${why^}"
+  fi
+}
+
+case9() {
+  local c='Case 9' o why='' rc
+  new_case case9
+  o=$CASE_DIR/out
+  local want='Heavy-gate: agentspace-touch is not on PATH; this run ran without proof stamps.'
+  local bare=/usr/bin:/bin
+  if PATH=$bare command -v agentspace-touch >/dev/null 2>&1; then
+    fail "$c" 'agentspace-touch is on /usr/bin:/bin, so a run without it cannot be shown here.'
+    return
+  fi
+  PATH=$bare "$GATE" --out "$o" --name 901-bare -- bash -c 'echo to-out; echo to-err >&2; exit 5' >"$CASE_DIR/gate.out" 2>&1
+  rc=$?
+  [ "$rc" -eq 5 ] || why="$why exit code $rc, not 5 (a run MUST NOT fail for want of the program);"
+  [ "$(sed -n 1p "$o/901-bare.err" 2>/dev/null)" = "$want" ] || why="$why the first line of .err is not the fallback line;"
+  [ "$(sed -n 2p "$o/901-bare.err" 2>/dev/null)" = to-err ] || why="$why the command's stderr does not follow it;"
+  [ "$(wc -l <"$o/901-bare.err" 2>/dev/null)" = 2 ] || why="$why .err does not hold exactly 2 lines;"
+  [ "$(cat "$o/901-bare.out" 2>/dev/null)" = to-out ] || why="$why .out is not the command's stdout;"
+  [ "$(sed -n 1p "$o/901-bare.exit" 2>/dev/null)" = exit=5 ] || why="$why .exit does not say exit=5;"
+  # With the program on PATH the line is not written.
+  "$GATE" --out "$o" --name 902-wrapped -- bash -c 'echo to-err >&2' >/dev/null 2>&1
+  [ "$(cat "$o/902-wrapped.err" 2>/dev/null)" = to-err ] || why="$why the line was written though the program was on PATH;"
+  if [ -z "$why" ]; then
+    pass "$c" 'With no agentspace-touch on PATH the run passed with its own exit code and .err began with the one fallback line.'
+  else
+    why=${why# }
+    fail "$c" "${why^}"
+  fi
+}
+
 printf 'Testing %s\n' "$GATE"
 case1
 case2
@@ -329,5 +403,7 @@ case4
 case5
 case6
 case7
+case8
+case9
 printf '%s passed, %s failed.\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

@@ -11,7 +11,9 @@
 #      path, with the same arguments, and exits with that run's status.
 #   2. Fails at once if agentspace_ca.pub is missing or empty beside itself.
 #   3. Makes C:\ProgramData\agentspace with its own access rules.
-#   4. Installs the host agent's files from beside itself into that folder.
+#   4. Installs the host agent's files from beside itself into that folder, and makes the proof of life's
+#      file, C:\ProgramData\agentspace\alive, when it is missing, with an access rule that lets
+#      BUILTIN\Users write it (D153 F12; D156 T9).
 #   5. Turns off Windows Update's own installs and restarts.
 #   6. Puts the tool folders on the machine PATH.
 #   7. Applies DefaultShell's rule.
@@ -271,6 +273,20 @@ function Set-AgentspaceFolderRules([string]$FolderPath) {
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rights, $inherit, $propagate, $allow)))
     }
     Set-Acl -LiteralPath $FolderPath -AclObject $acl
+}
+
+# The proof file's own rule on top of the folder's inherited ones (read and execute for Users): Users
+# MAY write it, which lets any account set its time (D153 F12), and no account but SYSTEM and
+# Administrators may delete or replace it.
+function Set-AgentspaceProofFileRules([string]$FilePath) {
+    $acl = Get-Acl -LiteralPath $FilePath
+    $none = [System.Security.AccessControl.InheritanceFlags]::None
+    $propagate = [System.Security.AccessControl.PropagationFlags]::None
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-545')
+    $rights = [System.Security.AccessControl.FileSystemRights]'Write, ReadAndExecute'
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rights, $none, $propagate, $allow)))
+    Set-Acl -LiteralPath $FilePath -AclObject $acl
 }
 
 # Gives a file the access rules another file has: its DACL alone, never its owner.
@@ -665,6 +681,8 @@ $installs = @(
     @('agentspace-tools.ps1', $agentspaceDir),
     @('localswim.ps1', (Join-Path $agentspaceDir 'bin')),
     @('localswim', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace-touch.ps1', (Join-Path $agentspaceDir 'bin')),
+    @('agentspace-touch', (Join-Path $agentspaceDir 'bin')),
     @('idle.conf', $agentspaceDir)
 )
 foreach ($entry in $installs) {
@@ -679,6 +697,13 @@ foreach ($entry in $installs) {
     }
     Copy-AgentspaceFile $source $destination
 }
+
+# The proof file (D153 F12): made when it is missing, empty, so that its time is the install's; a file
+# already there keeps its time and its content. Its rule is put right at every run.
+$aliveFile = Join-Path $agentspaceDir 'alive'
+if (-not (Test-Path -LiteralPath $aliveFile -PathType Leaf)) { [IO.File]::WriteAllBytes($aliveFile, [byte[]]@()) }
+Set-AgentspaceProofFileRules $aliveFile
+Write-AgentspaceOut 'Installed: proof of life, agentspace-touch and the proof file (users may write it), stamped at boot by the boot task'
 
 # 5. Windows Update's own installs and restarts off again, for a policy changed by hand.
 Set-AgentspaceUpdatePolicy

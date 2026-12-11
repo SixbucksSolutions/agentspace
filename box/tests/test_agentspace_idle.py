@@ -1,4 +1,4 @@
-"""Tests for box/system/agentspace-idle-check (E0.08-T01-S05, card #0172, D11 and D57; D137).
+"""Tests for box/system/agentspace-idle-check (E0.08-T01-S05, card #0172, D11 and D57; D137; E1.05-T01-S02, card #0431, D153 F11, F12, F14 and D156 T8, T9).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -7,18 +7,26 @@ python3 -I -m unittest discover -v -s box/tests -p test_agentspace_idle.py
 
 The script is driven as a subprocess and MUST NOT be imported. Its path comes from the
 AGENTSPACE_IDLE_CHECK environment variable, defaulting to ../system/agentspace-idle-check
-relative to this file. The limit of most cases is the 60 of their own idle.conf (IDLE_CONF below), the
-configured limit of D11. D137 moved the limit of the repository's own idle.conf, and of a missing or
-silent one, to 480 minutes: DefaultLimit and ShippedLimit show each at 480 and 479. D138's B2 and
-#0355 take an IDLE_MINUTES that is not all digits, or has more than 9, as missing: MalformedIdleMinutes
-and LongIdleMinutes show each at 480 and 479, and a 9-digit one as given. #0360 and D141's A3 do the
-same for BUSY_CPU_SECONDS, which a malformed value, or one of more than 9 digits, takes to 6:
-MalformedBusyCpuSeconds and LongBusyCpuSeconds show each at 7 and 5 CPU-seconds, and a 9-digit one as
-given. Each test builds a
-throwaway tree: a state folder, an idle.conf, a fake
-/proc/stat and a folder of stub commands (ss, pgrep, systemctl) put first on PATH. The
-real /run, /etc and /proc are never read, and `systemctl poweroff` is only ever a stub that
+relative to this file.
+
+**The proof stop replaced D11's rule (D153 F14; D156 T8).** The host powers off when its newest
+proof of life is 60 minutes old: the newest of the proof file's modification time, the newest
+transcript line of any Claude Code session (any origin, subagents included), and this boot's start,
+the time of the first check. The window is fixed; the check no longer reads IDLE_MINUTES or
+BUSY_CPU_SECONDS, nor the CPU. An SSH or Session Manager session and CPU work no longer hold it off;
+a patch run does. The classes of D11's rule, retired with it, are gone: D11Rule, CloudWatchAgentOnly,
+ShippedLimit, DefaultLimit, MalformedIdleMinutes, LongIdleMinutes, MalformedBusyCpuSeconds and
+LongBusyCpuSeconds (D137's 480 minutes, D138 B2's and #0355's and #0360's caps on the two settings).
+The horizon's classes stay, with the proof stop where D11's rule was: a session still holds the
+horizon stop off, and a patch run holds both.
+
+Each test builds a throwaway tree: a state folder, an idle.conf, a proof file path, a projects
+folder path and a folder of stub commands (ss, pgrep, systemctl, date) put first on PATH. The
+real /run, /etc, /var/lib and /home are never read, and `systemctl poweroff` is only ever a stub that
 records its arguments. A test MUST NOT print the values of the environment it builds.
+
+The clock is fixed: setUp makes `date +%s` answer self.now, so every file time a case sets is exact
+to the second and the 60-minute boundary can be shown at 3599 and 3600 seconds.
 
 Every run of the script MUST exit 0, and every case MUST assert the line it expects, so a script that
 crashes early cannot pass a case that only looks for the absence of a power-off.
@@ -38,10 +46,6 @@ The stubs:
 - systemctl records its arguments to `calls`, answers `is-active` from `procs` and does nothing else.
 - date (only in the cases that need it) fails for `date -d @<secs>`, or answers `date +%s` with the
   number in the stub folder's `now` file, and passes everything else to the real date.
-
-The script's CPU reading is driven by two runs: the first, with no state, takes the baseline;
-the second sees a /proc/stat with more (or the same) CPU time. That keeps the tests clear of the
-state file's own format.
 """
 
 import os
@@ -62,9 +66,8 @@ SCRIPT = os.environ.get(
 SSM_PROC = "ssm-session-worker"
 PATCH_PROC = "/usr/local/sbin/agentspace-patch"
 
-IDLE_CONF = """IDLE_MINUTES=60
-BUSY_CPU_SECONDS=6
-HORIZON_GRACE_MINUTES=15
+# What an idle.conf holds since D156 T8: the horizon's grace alone.
+IDLE_CONF = """HORIZON_GRACE_MINUTES=15
 """
 
 SS_STUB = r"""#!/bin/bash
@@ -142,11 +145,14 @@ exit 0
 
 SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 
+MINUTE = 60
+HOUR = 3600
 
-def stat_text(user_jiffies):
-    return ("cpu  %d 0 0 1000000 0 0 0 0 0 0\n"
-            "cpu0 %d 0 0 1000000 0 0 0 0 0 0\n"
-            "intr 1\nctxt 1\nbtime 1\nprocesses 1\n" % (user_jiffies, user_jiffies))
+
+def iso(unix_seconds, fraction=".123"):
+    """A transcript's time stamp, UTC, in the form the check reads: YYYY-MM-DDTHH:MM:SS, an optional
+    fraction, then Z."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(unix_seconds)) + fraction + "Z"
 
 
 class IdleCheckBase(unittest.TestCase):
@@ -158,7 +164,8 @@ class IdleCheckBase(unittest.TestCase):
         self.state = os.path.join(self.root, "state")
         self.stubs = os.path.join(self.root, "stubs")
         self.conf = os.path.join(self.root, "idle.conf")
-        self.proc_stat = os.path.join(self.root, "stat")
+        self.alive = os.path.join(self.root, "alive")
+        self.projects = os.path.join(self.root, "projects")
         os.mkdir(self.state)
         os.mkdir(self.stubs)
         for name, body in (("ss", SS_STUB), ("pgrep", PGREP_STUB),
@@ -171,14 +178,12 @@ class IdleCheckBase(unittest.TestCase):
             pass
         with open(self.conf, "w") as fh:
             fh.write(IDLE_CONF)
-        self.set_cpu(1000)
         self.base_ran = False
+        # The clock is fixed for the whole case; every helper below counts from it.
+        self.now = int(time.time())
+        self.set_clock(self.now)
 
     # Scenario helpers.
-    def set_cpu(self, user_jiffies):
-        with open(self.proc_stat, "w") as fh:
-            fh.write(stat_text(user_jiffies))
-
     def set_procs(self, *names):
         with open(os.path.join(self.stubs, "procs"), "w") as fh:
             fh.write("\n".join(names) + ("\n" if names else ""))
@@ -224,18 +229,50 @@ class IdleCheckBase(unittest.TestCase):
                      'case "$*" in *-d*) ;; *"+%%s") cat "$d/now"; exit 0 ;; esac\n'
                      'exec "%s" "$@"\n' % real_date)
         os.chmod(p, 0o755)
+        self.now = secs
 
     def set_last_active(self, minutes_ago):
-        """Age the last-active record, by its content and its mtime, so either reading holds."""
-        t = int(time.time()) - int(minutes_ago * 60)
+        """Make this boot's start `minutes_ago` minutes before now, by its content and its mtime."""
+        t = self.now - int(minutes_ago * 60)
         p = os.path.join(self.state, "last-active")
         with open(p, "w") as fh:
             fh.write("%d\n" % t)
         os.utime(p, (t, t))
 
+    def set_boot_seconds_ago(self, seconds):
+        t = self.now - seconds
+        p = os.path.join(self.state, "last-active")
+        with open(p, "w") as fh:
+            fh.write("%d\n" % t)
+
+    def set_alive(self, seconds_ago):
+        """The proof file, empty, last modified `seconds_ago` seconds before now (negative: after)."""
+        t = self.now - seconds_ago
+        with open(self.alive, "w"):
+            pass
+        os.utime(self.alive, (t, t))
+
+    def add_transcript(self, relative, line_seconds_ago=None, file_seconds_ago=0, text=None):
+        """A *.jsonl under the projects folder: a few lines, the last holding a time stamp
+        `line_seconds_ago` seconds before now (none when it is None), or `text` as given, whose file
+        was last modified `file_seconds_ago` seconds before now."""
+        path = os.path.join(self.projects, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if text is None:
+            body = '{"type":"user","message":"hello"}\n'
+            if line_seconds_ago is not None:
+                body += ('{"type":"assistant","timestamp":"%s","uuid":"u1"}\n'
+                         % iso(self.now - line_seconds_ago))
+            text = body
+        with open(path, "w") as fh:
+            fh.write(text)
+        t = self.now - file_seconds_ago
+        os.utime(path, (t, t))
+        return path
+
     def set_horizon(self, minutes_from_now):
         """Write lease-horizon, in Unix seconds and a line feed; return the seconds."""
-        h = int(time.time()) + int(minutes_from_now * 60)
+        h = self.now + int(minutes_from_now * 60)
         with open(os.path.join(self.state, "lease-horizon"), "w") as fh:
             fh.write("%d\n" % h)
         return h
@@ -259,7 +296,7 @@ class IdleCheckBase(unittest.TestCase):
         if os.path.exists(p):
             os.remove(p)
 
-    def run_check(self):
+    def run_check(self, extra_env=None):
         env = {
             "PATH": self.stubs + ":" + SAFE_PATH,
             "HOME": self.root,
@@ -267,8 +304,10 @@ class IdleCheckBase(unittest.TestCase):
             "TZ": self.tz,
             "AGENTSPACE_IDLE_STATE": self.state,
             "AGENTSPACE_IDLE_CONF": self.conf,
-            "AGENTSPACE_PROC_STAT": self.proc_stat,
+            "AGENTSPACE_ALIVE_FILE": self.alive,
+            "AGENTSPACE_IDLE_PROJECTS": self.projects,
         }
+        env.update(extra_env or {})
         argv = [SCRIPT]
         if not os.access(SCRIPT, os.X_OK):
             argv = ["bash", SCRIPT]
@@ -278,13 +317,34 @@ class IdleCheckBase(unittest.TestCase):
         self.assertEqual(r.returncode, 0, "The script MUST exit 0: " + r.stdout)
         return r.returncode, r.stdout
 
+    def run_split(self):
+        """One run, stdout and stderr apart, for the cases that count lines."""
+        env = {
+            "PATH": self.stubs + ":" + SAFE_PATH,
+            "HOME": self.root,
+            "LC_ALL": "C",
+            "TZ": self.tz,
+            "AGENTSPACE_IDLE_STATE": self.state,
+            "AGENTSPACE_IDLE_CONF": self.conf,
+            "AGENTSPACE_ALIVE_FILE": self.alive,
+            "AGENTSPACE_IDLE_PROJECTS": self.projects,
+        }
+        argv = [SCRIPT]
+        if not os.access(SCRIPT, os.X_OK):
+            argv = ["bash", SCRIPT]
+        r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, timeout=60, cwd=self.root)
+        self.assertEqual(r.returncode, 0, "The script MUST exit 0: " + r.stdout + r.stderr)
+        return r.stdout, r.stderr
+
     def assertLine(self, out, prefix):
         """Assert that one line of the script's output starts with prefix."""
         self.assertTrue(any(ln.startswith(prefix) for ln in out.splitlines()),
                         "Expected a line starting %r in: %s" % (prefix, out))
 
     def baseline(self):
-        """The first run, with no state: it takes the CPU baseline and starts a fresh window."""
+        """The first run, with no state: it starts this boot's window (the first check's time)."""
         self.clear_calls()
         code, out = self.run_check()
         self.assertEqual(code, 0, out)
@@ -298,93 +358,22 @@ class IdleCheckBase(unittest.TestCase):
                            stdout=subprocess.PIPE, text=True, check=True)
         return r.stdout.strip()
 
-
-class D11Rule(IdleCheckBase):
-    """D11's rule, unchanged: no horizon file in any of these. The limit is the configured one, the
-    60 of this test's own idle.conf (D137 moved the shipped one to 480)."""
-
-    def test_idle_past_the_configured_limit_powers_off(self):
+    def stale(self):
+        """The state of a host with no proof at all but an old boot: this boot started 3 hours ago."""
         self.baseline()
-        self.set_last_active(70)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 70 min (limit 60); powering off")
-
-    def test_the_configured_limit_itself_powers_off_and_one_minute_under_does_not(self):
-        self.baseline()
-        self.set_last_active(60.5)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 60 min (limit 60); powering off")
-        self.clear_calls()
-        self.set_last_active(59.5)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 59 min of 60")
-
-    def test_idle_under_the_configured_limit_does_not(self):
-        self.baseline()
-        self.set_last_active(30)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 30 min of 60")
-
-    def test_ssh_session_present_does_not(self):
-        self.baseline()
-        self.set_last_active(70)
-        self.set_ssh(True)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: SSH session open")
-
-    def test_session_manager_session_present_does_not(self):
-        self.baseline()
-        self.set_last_active(70)
-        # A Session Manager session (D78): a worker that holds a connection to sshd.
-        self.set_workers(4242)
-        self.add_ss_dport(4242)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: Session Manager session open")
-
-    def test_patch_running_does_not(self):
-        self.baseline()
-        self.set_last_active(70)
-        self.set_procs(PATCH_PROC)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: Patching")
-
-    def test_cpu_busy_does_not(self):
-        self.baseline()
-        self.set_last_active(70)
-        self.set_cpu(1000 + 100000)  # About 1000 CPU-seconds since the baseline.
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
-
-    def test_cpu_idle_same_reading_powers_off(self):
-        # The control for the busy case: the same two-run shape, the same stat, powers off.
-        self.baseline()
-        self.set_last_active(70)
-        self.set_cpu(1000)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 70 min (limit 60); powering off")
+        self.set_boot_seconds_ago(3 * HOUR)
 
 
 class HorizonRule(IdleCheckBase):
-    """D57: past horizon plus grace, with no session, power off whatever the CPU is doing."""
+    """D57: past horizon plus grace, with no session, power off whatever the proof of life says."""
 
-    def busy_run(self):
+    def fresh_run(self):
         self.baseline()
-        self.set_cpu(1000 + 100000)
         return self.run_check()
 
-    def test_past_horizon_plus_grace_cpu_busy_no_session_powers_off(self):
+    def test_past_horizon_plus_grace_no_session_powers_off(self):
         self.baseline()
         h = self.set_horizon(-25)  # Horizon 25 minutes ago; grace 15.
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         want = ("Past lease horizon %s plus 15 min with no session; powering off"
@@ -396,7 +385,6 @@ class HorizonRule(IdleCheckBase):
             fh.write(IDLE_CONF.replace("HORIZON_GRACE_MINUTES=15", "HORIZON_GRACE_MINUTES=7"))
         self.baseline()
         h = self.set_horizon(-12)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         want = ("Past lease horizon %s plus 7 min with no session; powering off"
@@ -408,7 +396,6 @@ class HorizonRule(IdleCheckBase):
             fh.write(IDLE_CONF.replace("HORIZON_GRACE_MINUTES=15", "HORIZON_GRACE_MINUTES=abc"))
         self.baseline()
         h = self.set_horizon(-1000)  # Long past, so the fallback grace is not the question.
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         self.assertIn("Invalid HORIZON_GRACE_MINUTES in %s; using 15" % self.conf, out)
@@ -427,7 +414,6 @@ class HorizonRule(IdleCheckBase):
         os.chmod(p, 0o755)
         self.baseline()
         h = self.set_horizon(-25)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         want = "Past lease horizon @%d plus 15 min with no session; powering off" % h
@@ -437,10 +423,9 @@ class HorizonRule(IdleCheckBase):
         self.baseline()
         self.set_horizon(-25)
         self.set_ssh(True)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: SSH session open")
+        self.assertLine(out, "Proof of life")
 
     def test_past_horizon_with_session_manager_session_does_not(self):
         self.baseline()
@@ -448,17 +433,15 @@ class HorizonRule(IdleCheckBase):
         # A Session Manager session (D78): a worker that holds a connection to sshd.
         self.set_workers(4242)
         self.add_ss_dport(4242)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: Session Manager session open")
+        self.assertLine(out, "Proof of life")
 
     def test_past_horizon_with_patch_running_does_not(self):
-        # P9 (architect): a running patch run holds off the horizon power-off, as D11's rule does.
+        # P9 (architect): a running patch run holds off the horizon power-off, as the proof stop's rule does (T8).
         self.baseline()
         self.set_horizon(-25)
         self.set_procs(PATCH_PROC)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
         self.assertLine(out, "Active: Patching")
@@ -466,66 +449,61 @@ class HorizonRule(IdleCheckBase):
     def test_inside_the_grace_does_not(self):
         self.baseline()
         self.set_horizon(-5)  # Past the horizon, not past horizon plus 15.
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
     def test_horizon_in_the_future_does_not(self):
         self.baseline()
         self.set_horizon(30)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
-    def test_no_horizon_file_keeps_d11_rule_cpu_busy(self):
-        code, out = self.busy_run()
+    def test_no_horizon_file_leaves_the_proof_stop_alone(self):
+        code, out = self.fresh_run()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
-    def test_garbage_horizon_keeps_d11_rule_cpu_busy(self):
+    def test_garbage_horizon_is_ignored(self):
         self.baseline()
         self.set_horizon_raw("not a number\n")
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
-    def test_garbage_horizon_keeps_d11_rule_idle_powers_off(self):
+    def test_garbage_horizon_leaves_the_proof_stop_to_power_off(self):
         self.baseline()
         self.set_horizon_raw("not a number\n")
         self.set_last_active(70)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 70 min (limit 60); powering off")
+        self.assertLine(out, "No proof of life for 70 min (limit 60); powering off")
         self.assertNotIn("Past lease horizon", out)
 
-    def test_empty_horizon_keeps_d11_rule_cpu_busy(self):
+    def test_empty_horizon_is_ignored(self):
         self.baseline()
         self.set_horizon_raw("")
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
-    def test_unreadable_horizon_keeps_d11_rule_cpu_busy(self):
+    def test_unreadable_horizon_is_ignored(self):
         # A directory where the file belongs cannot be read as one, even by root.
         self.baseline()
         os.mkdir(os.path.join(self.state, "lease-horizon"))
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
-    def test_horizon_does_not_stop_d11_idle_power_off(self):
-        # A live horizon in the future leaves D11's idle rule alone.
+    def test_a_horizon_in_the_future_does_not_stop_the_proof_stop(self):
+        # A live horizon in the future leaves the proof stop alone.
         self.baseline()
         self.set_horizon(30)
         self.set_last_active(70)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 70 min (limit 60); powering off")
+        self.assertLine(out, "No proof of life for 70 min (limit 60); powering off")
         self.assertNotIn("Past lease horizon", out)
 
 
@@ -533,39 +511,38 @@ class HorizonParsing(IdleCheckBase):
     """#0192: what counts as a horizon (operator.md: 1 to 15 decimal digits and nothing else).
 
     Each case lists a horizon that, were it used, is long past (so the horizon rule would power
-    off, CPU busy, no session). An ignored one leaves D11's rule, which the CPU keeps awake.
+    off, no session). An ignored one leaves the proof stop, which a fresh boot's proof keeps awake.
     """
 
     def horizon_run(self, text):
         self.baseline()
         self.set_horizon_raw(text)
-        self.set_cpu(1000 + 100000)
         return self.run_check()
 
     def assertHorizonIgnored(self, out):
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
         self.assertNotIn("Past lease horizon", out)
 
     def test_horizon_ending_in_cr_and_lf_is_not_a_usable_horizon(self):
         # Operator.md: a CR makes the first line no horizon, ignored without a word.
-        h = int(time.time()) - 25 * 60
+        h = self.now - 25 * 60
         code, out = self.horizon_run("%d\r\n" % h)
         self.assertHorizonIgnored(out)
 
     def test_horizon_ending_in_a_bare_cr_is_not_a_usable_horizon(self):
-        h = int(time.time()) - 25 * 60
+        h = self.now - 25 * 60
         code, out = self.horizon_run("%d\r" % h)
         self.assertHorizonIgnored(out)
 
-    def test_horizon_ending_in_cr_keeps_d11_idle_power_off(self):
-        # With a CR horizon ignored, D11's idle rule still stops an idle host, with its own line.
+    def test_horizon_ending_in_cr_leaves_the_proof_stop_to_power_off(self):
+        # With a CR horizon ignored, the proof stop still stops a host with no proof, with its own line.
         self.baseline()
-        self.set_horizon_raw("%d\r\n" % (int(time.time()) - 25 * 60))
+        self.set_horizon_raw("%d\r\n" % (self.now - 25 * 60))
         self.set_last_active(70)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 70 min (limit 60); powering off")
+        self.assertLine(out, "No proof of life for 70 min (limit 60); powering off")
         self.assertNotIn("Past lease horizon", out)
 
     def test_sixteen_digit_horizon_is_not_a_usable_horizon(self):
@@ -583,7 +560,7 @@ class HorizonParsing(IdleCheckBase):
 
     def test_horizon_with_no_line_feed_is_a_usable_horizon(self):
         # The control for the CR cases: only the CR makes the line unusable, not a missing LF.
-        h = int(time.time()) - 25 * 60
+        h = self.now - 25 * 60
         code, out = self.horizon_run("%d" % h)
         self.assertEqual(len(self.poweroffs()), 1, out)
         want = ("Past lease horizon %s plus 15 min with no session; powering off"
@@ -592,7 +569,7 @@ class HorizonParsing(IdleCheckBase):
 
 
 class HorizonBoundary(IdleCheckBase):
-    """#0192: one second before the horizon plus the grace D11's rule applies; at it, D57's does.
+    """#0192: one second before the horizon plus the grace the proof stop applies; at it, D57's does.
 
     The clock is fixed through a `date +%s` stand-in, so the boundary second is exact.
     """
@@ -600,18 +577,15 @@ class HorizonBoundary(IdleCheckBase):
     def boundary_run(self, seconds_to_bound):
         """Run with the horizon plus the 15 minutes' grace `seconds_to_bound` seconds ahead."""
         self.baseline()
-        now = int(time.time())
-        h = now + seconds_to_bound - 15 * 60
-        self.set_clock(now)
+        h = self.now + seconds_to_bound - 15 * 60
         self.set_horizon_raw("%d\n" % h)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         return h, out
 
-    def test_one_second_before_horizon_plus_grace_d11_rule_applies(self):
+    def test_one_second_before_horizon_plus_grace_the_proof_stop_applies(self):
         h, out = self.boundary_run(1)
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
         self.assertNotIn("Past lease horizon", out)
 
     def test_at_horizon_plus_grace_the_horizon_rule_applies(self):
@@ -634,22 +608,20 @@ class DefaultGrace(IdleCheckBase):
 
     def unset_grace(self):
         with open(self.conf, "w") as fh:
-            fh.write("IDLE_MINUTES=60\nBUSY_CPU_SECONDS=6\n")
+            fh.write("# Nothing set.\n")
 
     def test_unset_grace_14_minutes_past_horizon_does_not_power_off(self):
         self.unset_grace()
         self.baseline()
         self.set_horizon(-14)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
     def test_unset_grace_16_minutes_past_horizon_powers_off_with_15(self):
         self.unset_grace()
         self.baseline()
         h = self.set_horizon(-16)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         want = ("Past lease horizon %s plus 15 min with no session; powering off"
@@ -661,7 +633,6 @@ class DefaultGrace(IdleCheckBase):
         os.remove(self.conf)
         self.baseline()
         h = self.set_horizon(-16)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         want = ("Past lease horizon %s plus 15 min with no session; powering off"
@@ -672,28 +643,26 @@ class DefaultGrace(IdleCheckBase):
         os.remove(self.conf)
         self.baseline()
         self.set_horizon(-14)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work:")
+        self.assertLine(out, "Proof of life")
 
 
 class SessionManagerWorker(IdleCheckBase):
     """D78: a worker counts only while it holds an established connection to sshd or has a child.
 
-    Every case is 25 minutes past the horizon (grace 15) with the CPU busy, so a session is the only
+    Every case is 25 minutes past the horizon (grace 15) so a session is the only
     thing between the host and the horizon power-off.
     """
 
     def past_horizon(self):
         self.baseline()
         self.set_horizon(-25)
-        self.set_cpu(1000 + 100000)
         return self.run_check()
 
     def assertHeldBySessionManager(self, out):
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: Session Manager session open")
+        self.assertLine(out, "Proof of life")
 
     def assertPoweredOffByHorizon(self, out):
         self.assertEqual(len(self.poweroffs()), 1, out)
@@ -718,21 +687,22 @@ class SessionManagerWorker(IdleCheckBase):
         self.assertPoweredOffByHorizon(out)
         self.assertIn("Past lease horizon", out)
 
-    def test_worker_with_neither_does_not_hold_off_d11_idle_power_off(self):
+    def test_worker_with_neither_does_not_hold_off_the_proof_stop(self):
         self.set_workers(5105)
         self.baseline()
         self.set_last_active(70)
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 70 min (limit 60); powering off")
+        self.assertLine(out, "No proof of life for 70 min (limit 60); powering off")
 
-    def test_worker_with_a_connection_holds_off_d11_idle_power_off(self):
+    def test_worker_with_a_connection_no_longer_holds_off_the_proof_stop(self):
         self.set_workers(5106)
         self.add_ss_dport(5106)
         self.baseline()
         self.set_last_active(70)
         code, out = self.run_check()
-        self.assertHeldBySessionManager(out)
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertLine(out, "No proof of life for 70 min (limit 60); powering off")
 
     def test_connection_held_by_another_process_does_not_count_the_worker(self):
         self.set_workers(5107)
@@ -775,13 +745,13 @@ class SessionManagerWorker(IdleCheckBase):
         self.set_ssh(True)
         code, out = self.past_horizon()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: SSH session open")
+        self.assertLine(out, "Proof of life")
 
     def test_ssh_session_alone_still_counts_with_no_worker(self):
         self.set_ssh(True)
         code, out = self.past_horizon()
         self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: SSH session open")
+        self.assertLine(out, "Proof of life")
 
     def test_patch_run_still_holds_off_beside_a_bare_worker(self):
         self.set_workers(5120)
@@ -791,127 +761,539 @@ class SessionManagerWorker(IdleCheckBase):
         self.assertLine(out, "Active: Patching")
 
 
+POWERED_OFF = "No proof of life for %d min (limit 60); powering off"
+PROOF_OF = "Proof of life %d min ago (limit 60)"
+
+
+class ProofStopBoundary(IdleCheckBase):
+    """D153 F14, D156 T8: the host powers off when its newest proof is 60 minutes old, at 3600 seconds
+    and not at 3599, whichever of the three kinds of proof is the newest. Each case ages this boot's
+    start to 3 hours first, so it is not the proof, and fixes the clock, so each second is exact.
+    Plants: P-59 (the window 59 minutes), P-61 (61), P-OFF-BY-ONE (the comparison made strict)."""
+
+    def expect_off(self, minutes):
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % minutes])
+
+    def expect_held(self, minutes):
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), [PROOF_OF % minutes])
+
+    def test_a_proof_file_3600_seconds_old_powers_off(self):
+        self.stale()
+        self.set_alive(3600)
+        self.expect_off(60)
+
+    def test_a_proof_file_3599_seconds_old_does_not(self):
+        self.stale()
+        self.set_alive(3599)
+        self.expect_held(59)
+
+    def test_a_proof_file_59_minutes_old_does_not(self):
+        self.stale()
+        self.set_alive(59 * MINUTE)
+        self.expect_held(59)
+
+    def test_a_proof_file_61_minutes_old_powers_off_and_says_61(self):
+        self.stale()
+        self.set_alive(61 * MINUTE)
+        self.expect_off(61)
+
+    def test_a_transcript_line_3600_seconds_old_powers_off(self):
+        self.stale()
+        self.add_transcript("proj/s1.jsonl", line_seconds_ago=3600)
+        self.expect_off(60)
+
+    def test_a_transcript_line_3599_seconds_old_does_not(self):
+        self.stale()
+        self.add_transcript("proj/s1.jsonl", line_seconds_ago=3599)
+        self.expect_held(59)
+
+    def test_this_boots_start_3600_seconds_ago_powers_off(self):
+        self.baseline()
+        self.set_boot_seconds_ago(3600)
+        self.expect_off(60)
+
+    def test_this_boots_start_3599_seconds_ago_does_not(self):
+        self.baseline()
+        self.set_boot_seconds_ago(3599)
+        self.expect_held(59)
+
+    def test_a_proof_stop_prints_exactly_one_line_on_stdout_and_nothing_on_stderr(self):
+        self.stale()
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 180], ""))
+
+
+class ProofHeldByATranscript(IdleCheckBase):
+    """F11: the newest transcript line of any session, any origin, a subagent's included, is proof.
+    The proof file is 2 hours old and this boot started 3 hours ago in each case (self.stale()).
+    Plants: T-DROPPED (the transcript read removed), T-ORIGIN (only a line with a human origin mark
+    counted), T-SUBAGENT (a subagent's file skipped), T-FUTURE (a time in the future taken as proof),
+    L-FOLLOW (a symlink under the folder followed)."""
+
+    def setUp(self):
+        super().setUp()
+        self.stale()
+        self.set_alive(2 * HOUR)
+
+    def held(self, minutes):
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), [PROOF_OF % minutes])
+
+    def off(self, minutes=120):
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % minutes])
+
+    def test_a_line_10_minutes_old_holds_the_host(self):
+        self.add_transcript("p/s.jsonl", line_seconds_ago=10 * MINUTE)
+        self.held(10)
+
+    def test_a_subagents_transcript_alone_holds_the_host(self):
+        self.add_transcript("p/session-1/subagents/agent-a1.jsonl", line_seconds_ago=7 * MINUTE)
+        self.held(7)
+
+    def test_the_session_files_own_line_is_not_needed_when_a_subagents_is_newer(self):
+        self.add_transcript("p/s.jsonl", line_seconds_ago=40 * MINUTE)
+        self.add_transcript("p/s/subagents/agent-b.jsonl", line_seconds_ago=3 * MINUTE)
+        self.held(3)
+
+    def test_no_origin_mark_is_needed(self):
+        # A line of any origin counts (F11); here none holds the human mark.
+        text = ('{"type":"assistant","origin":{"kind":"peer"},"timestamp":"%s"}\n'
+                % iso(self.now - 9 * MINUTE))
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(9)
+
+    def test_the_latest_time_in_the_file_counts_whatever_its_place(self):
+        text = ('{"timestamp":"%s"}\n{"timestamp":"%s"}\n{"timestamp":"%s"}\n'
+                % (iso(self.now - 30 * MINUTE), iso(self.now - 4 * MINUTE), iso(self.now - 50 * MINUTE)))
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(4)
+
+    def test_a_time_with_no_fraction_counts(self):
+        text = '{"timestamp":"%s"}\n' % iso(self.now - 11 * MINUTE, fraction="")
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(11)
+
+    def test_a_time_with_nine_fraction_digits_counts(self):
+        text = '{"timestamp":"%s"}\n' % iso(self.now - 12 * MINUTE, fraction=".123456789")
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(12)
+
+    def test_a_time_is_truncated_to_the_second(self):
+        text = '{"timestamp":"%s"}\n' % iso(self.now - 3599, fraction=".999")
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(59)
+
+    def test_a_last_line_with_no_line_feed_counts(self):
+        text = '{"timestamp":"%s"}' % iso(self.now - 13 * MINUTE)
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(13)
+
+    def test_a_file_with_no_timestamp_does_not_hold(self):
+        self.add_transcript("p/s.jsonl", line_seconds_ago=None)
+        self.off()
+
+    def test_a_file_with_only_malformed_times_does_not_hold(self):
+        text = ('{"timestamp":"yesterday"}\n'
+                '{"timestamp":"%s"}\n'
+                '{"timestamp":"2026-12-11 07:00:00Z"}\n'
+                '{"timestamp":"2026-12-11T07:00:00+00:00"}\n'
+                '{"timestamp": "%s"}\n'
+                '{"timestamp":"2026-13-45T25:61:61Z"}\n'
+                % (iso(self.now - 5 * MINUTE).replace("T", "t"), iso(self.now - 5 * MINUTE)))
+        self.add_transcript("p/s.jsonl", text=text)
+        self.off()
+
+    def test_a_time_more_than_5_minutes_in_the_future_does_not_hold(self):
+        self.add_transcript("p/s.jsonl", line_seconds_ago=-(5 * MINUTE + 5))
+        self.off()
+
+    def test_a_time_2_minutes_in_the_future_counts_as_now(self):
+        self.add_transcript("p/s.jsonl", line_seconds_ago=-(2 * MINUTE))
+        self.held(0)
+
+    def test_a_future_time_does_not_hide_an_older_valid_one(self):
+        text = ('{"timestamp":"%s"}\n{"timestamp":"%s"}\n'
+                % (iso(self.now + 2 * HOUR), iso(self.now - 8 * MINUTE)))
+        self.add_transcript("p/s.jsonl", text=text)
+        self.held(8)
+
+    def test_a_file_not_modified_within_65_minutes_is_not_read(self):
+        # The file is 66 minutes old, though a line in it is 30 minutes old: it is not read.
+        self.add_transcript("p/s.jsonl", line_seconds_ago=30 * MINUTE, file_seconds_ago=66 * MINUTE)
+        self.off()
+
+    def test_a_file_modified_64_minutes_ago_is_read(self):
+        # The control for the case above: the same line, in a file 64 minutes old.
+        self.add_transcript("p/s.jsonl", line_seconds_ago=30 * MINUTE, file_seconds_ago=64 * MINUTE)
+        self.held(30)
+
+    def test_a_file_that_is_not_jsonl_is_not_read(self):
+        self.add_transcript("p/s.txt", line_seconds_ago=5 * MINUTE)
+        self.add_transcript("p/s.jsonl.bak", line_seconds_ago=5 * MINUTE)
+        self.off()
+
+    def test_a_missing_projects_folder_is_no_proof_and_no_error(self):
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+        self.assertEqual(len(self.poweroffs()), 1)
+
+    def test_an_empty_projects_folder_is_no_proof_and_no_error(self):
+        os.mkdir(self.projects)
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+
+    def outside_transcript(self):
+        """A transcript outside the projects folder, its line 5 minutes old and its file written now:
+        proof, were it under the folder. Returns its folder and its path."""
+        folder = os.path.join(self.root, "elsewhere")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "s.jsonl")
+        with open(path, "w") as fh:
+            fh.write('{"type":"assistant","timestamp":"%s","uuid":"u1"}\n' % iso(self.now - 5 * MINUTE))
+        os.utime(path, (self.now, self.now))
+        return folder, path
+
+    def test_a_symlink_to_a_transcript_outside_the_folder_is_not_followed(self):
+        # The check runs as root, and the folder is the host user's: a symlink under it MUST NOT lead
+        # root to read a file elsewhere (reviewer of #0431, 2026-12-11). Plant: L-FOLLOW (find -L).
+        folder, path = self.outside_transcript()
+        os.makedirs(os.path.join(self.projects, "p"))
+        os.symlink(path, os.path.join(self.projects, "p", "link.jsonl"))
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+        self.assertEqual(len(self.poweroffs()), 1)
+
+    def test_a_symlinked_folder_under_the_projects_folder_is_not_followed(self):
+        # Plant: L-FOLLOW (find -L).
+        folder, path = self.outside_transcript()
+        os.mkdir(self.projects)
+        os.symlink(folder, os.path.join(self.projects, "linked"))
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 120], ""))
+        self.assertEqual(len(self.poweroffs()), 1)
+
+    def test_the_same_transcript_under_the_folder_holds_the_host(self):
+        # The control for the two cases above: the file they link to is proof when it is in the folder.
+        folder, path = self.outside_transcript()
+        os.makedirs(os.path.join(self.projects, "p"))
+        shutil.copy2(path, os.path.join(self.projects, "p", "s.jsonl"))
+        self.held(5)
+
+
+class ProofHeldByAStamp(IdleCheckBase):
+    """F12: the proof file's modification time is proof. Plants: S-DROPPED (the proof file not read),
+    S-FUTURE (a time in the future taken as proof)."""
+
+    def setUp(self):
+        super().setUp()
+        self.stale()
+
+    def test_a_stamp_10_minutes_old_holds_the_host(self):
+        self.set_alive(10 * MINUTE)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), [PROOF_OF % 10])
+
+    def test_a_stamp_61_minutes_old_with_no_other_proof_powers_off(self):
+        self.set_alive(61 * MINUTE)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 61])
+
+    def test_no_proof_file_is_no_proof_and_no_error(self):
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([POWERED_OFF % 180], ""))
+
+    def test_a_stamp_more_than_5_minutes_in_the_future_is_not_proof(self):
+        self.set_alive(-(5 * MINUTE + 5))
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 180])
+
+    def test_a_stamp_2_minutes_in_the_future_counts_as_now(self):
+        self.set_alive(-(2 * MINUTE))
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), [PROOF_OF % 0])
+
+    def test_a_folder_at_the_proof_files_path_is_no_proof(self):
+        os.mkdir(self.alive)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 180])
+
+    def test_the_content_of_the_proof_file_is_never_read(self):
+        # A file full of the words of a transcript line is still only its time that counts.
+        self.set_alive(2 * HOUR)
+        with open(self.alive, "w") as fh:
+            fh.write('{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
+        t = self.now - 2 * HOUR
+        os.utime(self.alive, (t, t))
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
+
+
+class JustStarted(IdleCheckBase):
+    """F11: a host just started is never stopped for want of proof, even with the boot unit failed
+    (no proof file) and every other proof days old. The first check of a boot starts its window; the
+    checks 5, 30 and 55 minutes after it do not power off, and the one at 60 does. This case is
+    required (reviewers watch for it). Plants: B-DROPPED (this boot's start left out of the proof),
+    B-EACH-RUN (the start made again at every check)."""
+
+    def old_proofs(self):
+        self.set_alive(3 * 24 * HOUR)
+        self.add_transcript("p/s.jsonl", line_seconds_ago=3 * 24 * HOUR, file_seconds_ago=60 * MINUTE)
+        # The transcript's own file is 60 minutes old, inside the read window, though its line is old.
+
+    def at(self, minutes_after_first):
+        self.set_clock(self.first + minutes_after_first * MINUTE)
+        self.clear_calls()
+        return self.run_check()
+
+    def test_a_fresh_boot_is_not_stopped_before_60_minutes(self):
+        self.old_proofs()
+        self.first = self.now
+        code, out = self.at(0)
+        self.assertEqual((self.poweroffs(), out.splitlines()), ([], [PROOF_OF % 0]))
+        for minutes in (5, 30, 55):
+            code, out = self.at(minutes)
+            self.assertEqual((self.poweroffs(), out.splitlines()), ([], [PROOF_OF % minutes]),
+                             "%d minutes after this boot's first check" % minutes)
+        code, out = self.at(60)
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 60])
+
+    def test_a_fresh_boot_with_no_proof_file_and_no_projects_folder_is_not_stopped_before_60(self):
+        # The boot unit failed and no session has run: the boot's start alone holds the host.
+        self.first = self.now
+        for minutes in (0, 5, 30, 55):
+            code, out = self.at(minutes)
+            self.assertEqual((self.poweroffs(), out.splitlines()), ([], [PROOF_OF % minutes]))
+        code, out = self.at(60)
+        self.assertEqual(len(self.poweroffs()), 1, out)
+
+    def test_the_boots_start_is_the_first_check_and_is_not_made_again(self):
+        self.first = self.now
+        self.at(0)
+        with open(os.path.join(self.state, "last-active")) as fh:
+            self.assertEqual(fh.read().strip(), str(self.first))
+        self.at(20)
+        with open(os.path.join(self.state, "last-active")) as fh:
+            self.assertEqual(fh.read().strip(), str(self.first))
+
+    def test_a_malformed_record_is_made_again(self):
+        with open(os.path.join(self.state, "last-active"), "w") as fh:
+            fh.write("soon\n")
+        self.first = self.now
+        code, out = self.at(0)
+        self.assertEqual((self.poweroffs(), out.splitlines()), ([], [PROOF_OF % 0]))
+        with open(os.path.join(self.state, "last-active")) as fh:
+            self.assertEqual(fh.read().strip(), str(self.first))
+
+
+class NoLongerHeldBySessionsOrCpu(IdleCheckBase):
+    """T8: an SSH session, a Session Manager session and CPU work no longer hold a host off. A patch
+    run still does. The proof is 2 hours old and this boot started 3 hours ago. Plants: N-SSH, N-SSM
+    (a session restored as a hold), N-PATCH (the patch hold removed)."""
+
+    def setUp(self):
+        super().setUp()
+        self.stale()
+        self.set_alive(2 * HOUR)
+
+    def test_an_ssh_session_does_not_hold_the_host(self):
+        self.set_ssh(True)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
+
+    def test_a_session_manager_session_does_not_hold_the_host(self):
+        self.set_workers(6101)
+        self.add_ss_dport(6101)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
+
+    def test_a_session_manager_shell_does_not_hold_the_host(self):
+        self.set_workers(6102)
+        self.add_child(6102, 6103)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
+
+    def test_a_patch_run_holds_the_host(self):
+        self.set_procs(PATCH_PROC)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), ["Active: Patching"])
+
+    def test_a_patch_run_holds_the_host_beside_a_session(self):
+        self.set_procs(PATCH_PROC)
+        self.set_ssh(True)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), ["Active: Patching"])
+
+    def test_a_patch_run_holds_a_host_past_its_horizon_too(self):
+        self.set_procs(PATCH_PROC)
+        self.set_horizon(-120)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), ["Active: Patching"])
+
+    def test_the_check_reads_no_cpu_counters(self):
+        # The CPU reading is gone with D11's rule: the script names neither /proc/stat nor the
+        # settings that went with it, and nothing but its horizon grace comes from idle.conf.
+        with open(SCRIPT, encoding="utf-8") as fh:
+            text = fh.read()
+        code_lines = [ln for ln in text.split("\n") if not ln.lstrip().startswith("#")]
+        code = "\n".join(code_lines)
+        for word in ("/proc/stat", "PROC_STAT", "BUSY_CPU_SECONDS", "getconf", "IDLE_MINUTES"):
+            self.assertNotIn(word, code)
+
+
+class SettingsNoLongerRead(IdleCheckBase):
+    """T8: the window is a fixed 60 minutes. IDLE_MINUTES and BUSY_CPU_SECONDS, which a host synced
+    before this change still holds in idle.conf, are not read. Plant: W-READ (IDLE_MINUTES read)."""
+
+    def test_an_old_idle_minutes_does_not_move_the_window_either_way(self):
+        self.stale()
+        for value in ("1", "480", "999999999999"):
+            with open(self.conf, "w") as fh:
+                fh.write("IDLE_MINUTES=%s\nBUSY_CPU_SECONDS=1\nHORIZON_GRACE_MINUTES=15\n" % value)
+            self.set_alive(3599)
+            code, out = self.run_check()
+            self.assertEqual(out.splitlines(), [PROOF_OF % 59], value)
+            self.assertEqual(self.poweroffs(), [], value)
+            self.set_alive(3600)
+            code, out = self.run_check()
+            self.assertEqual(out.splitlines(), [POWERED_OFF % 60], value)
+            self.assertEqual(len(self.poweroffs()), 1, value)
+            self.clear_calls()
+
+    def test_the_shipped_idle_conf_holds_the_grace_alone(self):
+        with open(REPO_IDLE_CONF) as fh:
+            lines = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+        self.assertEqual(lines, ["HORIZON_GRACE_MINUTES=15"])
+
+
+class UnreadableProof(IdleCheckBase):
+    """D122: the host MUST NOT stop on a guess. A projects folder that exists but cannot be read, or a
+    read that fails, counts as proof now and prints `Proof unreadable: <what>` on stderr, naming no
+    path but the folder's own. Plants: U-STOP (an unreadable folder read as no proof), U-PATH (a
+    transcript's path in the line), U-ONCE (the line printed on the first check only)."""
+
+    def setUp(self):
+        super().setUp()
+        self.stale()
+
+    def test_a_file_where_the_projects_folder_belongs_counts_as_proof_now(self):
+        with open(self.projects, "w") as fh:
+            fh.write("not a folder\n")
+        out, err = self.run_split()
+        self.assertEqual(self.poweroffs(), [])
+        self.assertEqual(out.splitlines(), [PROOF_OF % 0])
+        self.assertEqual(err.splitlines(), ["Proof unreadable: %s cannot be read as a folder" % self.projects])
+
+    def test_the_line_is_printed_on_every_check_that_counts_it(self):
+        """The architect, D156 T-rulings, 2026-12-11: each check prints it, so a folder that stays
+        unreadable cannot hold the host up unseen. Plant: U-ONCE (the line printed on the first check only)."""
+        with open(self.projects, "w") as fh:
+            fh.write("not a folder\n")
+        want = ["Proof unreadable: %s cannot be read as a folder" % self.projects]
+        for check in (1, 2, 3):
+            out, err = self.run_split()
+            self.assertEqual(self.poweroffs(), [], "Check %d" % check)
+            self.assertEqual(out.splitlines(), [PROOF_OF % 0], "Check %d" % check)
+            self.assertEqual(err.splitlines(), want, "Check %d" % check)
+
+    def test_a_projects_folder_with_no_read_access_counts_as_proof_now(self):
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any folder")
+        os.mkdir(self.projects)
+        os.chmod(self.projects, 0)
+        self.addCleanup(os.chmod, self.projects, 0o755)
+        out, err = self.run_split()
+        self.assertEqual(self.poweroffs(), [])
+        self.assertEqual(out.splitlines(), [PROOF_OF % 0])
+        self.assertEqual(err.splitlines(), ["Proof unreadable: %s cannot be read as a folder" % self.projects])
+
+    def test_a_folder_under_the_projects_folder_that_cannot_be_listed_counts_as_proof_now(self):
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any folder")
+        self.add_transcript("p/s.jsonl", line_seconds_ago=None)
+        locked = os.path.join(self.projects, "locked")
+        os.mkdir(locked)
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o755)
+        out, err = self.run_split()
+        self.assertEqual(self.poweroffs(), [])
+        self.assertEqual(out.splitlines(), [PROOF_OF % 0])
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertTrue(err.startswith("Proof unreadable: "), err)
+        self.assertNotIn("s.jsonl", err)
+
+    def test_a_transcript_that_cannot_be_read_counts_as_proof_now(self):
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any file")
+        path = self.add_transcript("p/secret-session.jsonl", line_seconds_ago=None)
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o644)
+        out, err = self.run_split()
+        self.assertEqual(self.poweroffs(), [])
+        self.assertEqual(out.splitlines(), [PROOF_OF % 0])
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertTrue(err.startswith("Proof unreadable: "), err)
+        self.assertNotIn("secret-session", err)
+
+    def test_a_readable_folder_prints_nothing_on_stderr(self):
+        self.add_transcript("p/s.jsonl", line_seconds_ago=3 * MINUTE)
+        out, err = self.run_split()
+        self.assertEqual((out.splitlines(), err), ([PROOF_OF % 3], ""))
+
+
+class SessionsStillHoldTheHorizon(IdleCheckBase):
+    """T8 leaves the horizon stop as it was: a session holds it off, whatever the proof says; the
+    host then falls to the proof stop. 25 minutes past the horizon (grace 15)."""
+
+    def test_a_session_holds_the_horizon_and_the_proof_stop_then_reads_the_proof(self):
+        self.stale()
+        self.set_alive(10 * MINUTE)
+        self.set_horizon(-25)
+        self.set_ssh(True)
+        code, out = self.run_check()
+        self.assertEqual(self.poweroffs(), [], out)
+        self.assertEqual(out.splitlines(), [PROOF_OF % 10])
+
+    def test_no_session_and_fresh_proof_is_still_stopped_by_the_horizon(self):
+        self.stale()
+        self.set_alive(10 * MINUTE)
+        h = self.set_horizon(-25)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(),
+                         ["Past lease horizon %s plus 15 min with no session; powering off"
+                          % self.expected_clock(h)])
+
+    def test_a_session_past_the_horizon_with_old_proof_stops_at_the_proof_stop(self):
+        self.stale()
+        self.set_alive(2 * HOUR)
+        self.set_horizon(-25)
+        self.set_ssh(True)
+        code, out = self.run_check()
+        self.assertEqual(len(self.poweroffs()), 1, out)
+        self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
+
+
 REPO_IDLE_CONF = os.path.join(HERE, os.pardir, "system", "idle.conf")
-CLOUDWATCH_PROC = "/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent"
-# The CloudWatch agent's CPU per 5-minute check, as D121 plants it (C-IDLE-CPU): an estimate of
-# about 1.5 CPU-seconds, doubled. The architect's live check stops the story at 4 or more.
-AGENT_CPU_SECONDS = 3
-
-
-class CloudWatchAgentOnly(IdleCheckBase):
-    """D120, P3 and D121 (E1.0-T00-S03, #0287): a host running nothing but the CloudWatch agent,
-    3 CPU-seconds a check, with no session and no patch run, reads idle. The settings file is the
-    repository's own box/system/idle.conf, not the test's copy, so a change to the shipped
-    threshold is caught (480 minutes since D137). The CPU is the agent's figure in jiffies, from getconf CLK_TCK."""
-
-    def setUp(self):
-        super().setUp()
-        self.conf = os.path.normpath(REPO_IDLE_CONF)
-        self.assertTrue(os.path.isfile(self.conf), "The repository's idle.conf MUST be there")
-        r = subprocess.run(["getconf", "CLK_TCK"], env={"PATH": SAFE_PATH, "LC_ALL": "C"},
-                           stdout=subprocess.PIPE, text=True, check=True)
-        self.tck = int(r.stdout.strip())
-        self.set_procs(CLOUDWATCH_PROC)
-
-    def agent_check(self, cpu_seconds, minutes_idle):
-        """The baseline, then a check that sees cpu_seconds of busy ticks since it."""
-        self.baseline()
-        self.set_last_active(minutes_idle)
-        self.set_cpu(1000 + cpu_seconds * self.tck)
-        code, out = self.run_check()
-        return out
-
-    @staticmethod
-    def check_lines(out):
-        """The check's lines, every one: the stub systemctl prints nothing under --quiet, as the
-        real one does, so nothing is filtered."""
-        return out.splitlines()
-
-    def test_agent_alone_past_the_limit_powers_off(self):
-        # Plants: I-CONF (BUSY_CPU_SECONDS lowered to 3), I-AGENT (the agent counted as a session).
-        out = self.agent_check(AGENT_CPU_SECONDS, 490)
-        self.assertEqual((self.check_lines(out), len(self.poweroffs())),
-                         (["Idle for 490 min (limit 480); powering off"], 1))
-
-    def test_agent_alone_inside_the_limit_reads_idle_with_its_cpu(self):
-        # Plants: I-CONF, I-AGENT.
-        out = self.agent_check(AGENT_CPU_SECONDS, 30)
-        self.assertEqual((self.check_lines(out), self.poweroffs()),
-                         (["Idle for 30 min of 480 (CPU 3 s since last check)"], []))
-
-    def test_control_the_shipped_threshold_reads_cpu_work_as_active(self):
-        # The control, tagged with no plant: the same shape at the shipped threshold, 6 seconds,
-        # reads as CPU work, so the cases above read the threshold and are not idle by default.
-        out = self.agent_check(6, 490)
-        self.assertEqual((self.check_lines(out), self.poweroffs()),
-                         (["Active: CPU work: 6 s since last check"], []))
-
-
-class ShippedLimit(IdleCheckBase):
-    """D137: the repository's own box/system/idle.conf says IDLE_MINUTES=480. Idle for 480 minutes
-    powers off and 479 does not (plant: the shipped file reverted to 60)."""
-
-    def setUp(self):
-        super().setUp()
-        self.conf = os.path.normpath(REPO_IDLE_CONF)
-        self.assertTrue(os.path.isfile(self.conf), "The repository's idle.conf MUST be there")
-
-    def test_480_minutes_idle_powers_off(self):
-        self.baseline()
-        self.set_last_active(480.5)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
-
-    def test_479_minutes_idle_does_not(self):
-        self.baseline()
-        self.set_last_active(479.5)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 479 min of 480")
-
-
-class DefaultLimit(IdleCheckBase):
-    """D137: with no settings file, or one with no IDLE_MINUTES, the script's own limit is 480
-    minutes, so a missing file is never a shutoff of less than 8 hours (plant: the script's
-    fallback reverted to 60). Each case is shown at 480 minutes and at 479."""
-
-    def no_file(self):
-        os.remove(self.conf)
-
-    def no_setting(self):
-        with open(self.conf, "w") as fh:
-            fh.write("BUSY_CPU_SECONDS=6\nHORIZON_GRACE_MINUTES=15\n")
-
-    def powered_off_at_480(self):
-        self.baseline()
-        self.set_last_active(480.5)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
-
-    def not_at_479(self):
-        self.baseline()
-        self.set_last_active(479.5)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 479 min of 480")
-
-    def test_missing_file_480_minutes_powers_off(self):
-        self.no_file()
-        self.powered_off_at_480()
-
-    def test_missing_file_479_minutes_does_not(self):
-        self.no_file()
-        self.not_at_479()
-
-    def test_file_without_idle_minutes_480_minutes_powers_off(self):
-        self.no_setting()
-        self.powered_off_at_480()
-
-    def test_file_without_idle_minutes_479_minutes_does_not(self):
-        self.no_setting()
-        self.not_at_479()
 
 
 # D138, B2 (#0344): a value that is not all digits, for any of the three settings, is taken as
@@ -936,191 +1318,6 @@ def with_setting(name, value):
     return "\n".join(lines) + "\n"
 
 
-class MalformedIdleMinutes(IdleCheckBase):
-    """D138, B2: a malformed IDLE_MINUTES gives 480, so the host powers off at 480 minutes and not
-    at 479, and a negative one MUST NOT power it off at once (plant: the script's fallback removed).
-    Each value is shown at 480 minutes and at 479."""
-
-    def conf_with(self, value):
-        with open(self.conf, "w") as fh:
-            fh.write(with_setting("IDLE_MINUTES", value))
-
-    def powered_off_at_480(self):
-        self.baseline()
-        self.set_last_active(480.5)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
-
-    def not_at_479(self):
-        self.baseline()
-        self.set_last_active(479.5)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 479 min of 480")
-
-
-def add_idle_minutes_cases():
-    for label, value in MALFORMED.items():
-        def at_480(self, value=value):
-            self.conf_with(value)
-            self.powered_off_at_480()
-
-        def at_479(self, value=value):
-            self.conf_with(value)
-            self.not_at_479()
-
-        setattr(MalformedIdleMinutes, "test_%s_480_minutes_powers_off" % label, at_480)
-        setattr(MalformedIdleMinutes, "test_%s_479_minutes_does_not" % label, at_479)
-
-
-add_idle_minutes_cases()
-
-
-class LongIdleMinutes(IdleCheckBase):
-    """#0355: an IDLE_MINUTES of more than 9 digits is taken as missing, so it gives 480, as the
-    Windows check does, and the host powers off at 480 minutes and not at 479 (plant: the script's
-    9-digit cap removed, or loosened past 10 digits). A 9-digit value MUST still be taken as given,
-    which the 9-digit case alone shows (plant: the cap tightened below 9 digits)."""
-
-    def conf_with(self, value):
-        with open(self.conf, "w") as fh:
-            fh.write(with_setting("IDLE_MINUTES", value))
-
-    def powered_off_at_480(self):
-        self.baseline()
-        self.set_last_active(480.5)
-        code, out = self.run_check()
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 480 min (limit 480); powering off")
-
-    def not_at_479(self):
-        self.baseline()
-        self.set_last_active(479.5)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 479 min of 480")
-
-    def test_10_digits_480_minutes_powers_off(self):
-        self.conf_with("9999999999")
-        self.powered_off_at_480()
-
-    def test_10_digits_479_minutes_does_not(self):
-        self.conf_with("9999999999")
-        self.not_at_479()
-
-    def test_20_digits_480_minutes_powers_off(self):
-        self.conf_with("99999999999999999999")
-        self.powered_off_at_480()
-
-    def test_20_digits_479_minutes_does_not(self):
-        self.conf_with("99999999999999999999")
-        self.not_at_479()
-
-    def test_9_digits_is_taken_as_given(self):
-        self.conf_with("999999999")
-        self.baseline()
-        self.set_last_active(480.5)
-        code, out = self.run_check()
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Idle for 480 min of 999999999")
-
-
-class MalformedBusyCpuSeconds(IdleCheckBase):
-    """D138, B2: a malformed BUSY_CPU_SECONDS gives 6, so 7 CPU-seconds a check is activity and 5
-    is not (plant: the script's fallback removed). The test's idle.conf limit is 60 minutes, and the
-    host has been idle for 90."""
-
-    def setUp(self):
-        super().setUp()
-        r = subprocess.run(["getconf", "CLK_TCK"], env={"PATH": SAFE_PATH, "LC_ALL": "C"},
-                           stdout=subprocess.PIPE, text=True, check=True)
-        self.tck = int(r.stdout.strip())
-
-    def check_with(self, value, cpu_seconds):
-        with open(self.conf, "w") as fh:
-            fh.write(with_setting("BUSY_CPU_SECONDS", value))
-        self.baseline()
-        self.set_last_active(90)
-        self.set_cpu(1000 + cpu_seconds * self.tck)
-        code, out = self.run_check()
-        return out
-
-
-def add_busy_cpu_cases():
-    for label, value in MALFORMED.items():
-        def seven_is_activity(self, value=value):
-            out = self.check_with(value, 7)
-            self.assertEqual(self.poweroffs(), [], out)
-            self.assertLine(out, "Active: CPU work: 7 s since last check")
-
-        def five_is_not(self, value=value):
-            out = self.check_with(value, 5)
-            self.assertEqual(len(self.poweroffs()), 1, out)
-            self.assertLine(out, "Idle for 90 min (limit 60); powering off")
-
-        setattr(MalformedBusyCpuSeconds, "test_%s_7_cpu_seconds_is_activity" % label,
-                seven_is_activity)
-        setattr(MalformedBusyCpuSeconds, "test_%s_5_cpu_seconds_is_not" % label, five_is_not)
-
-
-add_busy_cpu_cases()
-
-
-class LongBusyCpuSeconds(IdleCheckBase):
-    """#0360, D141 A3: a BUSY_CPU_SECONDS of more than 9 digits is taken as missing, so it gives 6,
-    and 7 CPU-seconds a check is activity and 5 is not. Without the cap a long value is a threshold
-    no check reaches, or one bash cannot compare, so the host reads idle at 7 and at 5 alike: the
-    7-CPU-second cases fail the plant that removes the script's 9-digit cap, or loosens it past 10
-    digits (plant: B-NOCAP), and the 5-CPU-second cases pass it. The 5-CPU-second cases fail a cap
-    whose default is 5 or less (plant: B-CAP-DEFAULT-5). A 9-digit value MUST still be taken as
-    given, which the 9-digit case alone shows: at 7 CPU-seconds, under 999999999, the host is idle
-    (plant: B-CAP-8, the cap tightened below 9 digits). The test's idle.conf limit is 60 minutes,
-    and the host has been idle for 90."""
-
-    def setUp(self):
-        super().setUp()
-        r = subprocess.run(["getconf", "CLK_TCK"], env={"PATH": SAFE_PATH, "LC_ALL": "C"},
-                           stdout=subprocess.PIPE, text=True, check=True)
-        self.tck = int(r.stdout.strip())
-
-    def check_with(self, value, cpu_seconds):
-        with open(self.conf, "w") as fh:
-            fh.write(with_setting("BUSY_CPU_SECONDS", value))
-        self.baseline()
-        self.set_last_active(90)
-        self.set_cpu(1000 + cpu_seconds * self.tck)
-        code, out = self.run_check()
-        return out
-
-    def seven_is_activity(self, value):
-        out = self.check_with(value, 7)
-        self.assertEqual(self.poweroffs(), [], out)
-        self.assertLine(out, "Active: CPU work: 7 s since last check")
-
-    def five_is_not(self, value):
-        out = self.check_with(value, 5)
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 90 min (limit 60); powering off")
-
-    def test_10_digits_7_cpu_seconds_is_activity(self):
-        self.seven_is_activity("9999999999")
-
-    def test_10_digits_5_cpu_seconds_is_not(self):
-        self.five_is_not("9999999999")
-
-    def test_20_digits_7_cpu_seconds_is_activity(self):
-        self.seven_is_activity("99999999999999999999")
-
-    def test_20_digits_5_cpu_seconds_is_not(self):
-        self.five_is_not("99999999999999999999")
-
-    def test_9_digits_is_taken_as_given(self):
-        out = self.check_with("999999999", 7)
-        self.assertEqual(len(self.poweroffs()), 1, out)
-        self.assertLine(out, "Idle for 90 min (limit 60); powering off")
-
-
 class MalformedHorizonGrace(IdleCheckBase):
     """D138, B2: a malformed HORIZON_GRACE_MINUTES gives 15, with the existing warning, so 14
     minutes past the horizon does not power off and 16 does (plant: the check's fallback grace
@@ -1131,7 +1328,6 @@ class MalformedHorizonGrace(IdleCheckBase):
             fh.write(with_setting("HORIZON_GRACE_MINUTES", value))
         self.baseline()
         h = self.set_horizon(-minutes_past)
-        self.set_cpu(1000 + 100000)
         code, out = self.run_check()
         return h, out
 
@@ -1141,7 +1337,7 @@ def add_grace_cases():
         def at_14(self, value=value):
             h, out = self.check_with(value, 14)
             self.assertEqual(self.poweroffs(), [], out)
-            self.assertLine(out, "Active: CPU work:")
+            self.assertLine(out, "Proof of life")
 
         def at_16(self, value=value):
             h, out = self.check_with(value, 16)
@@ -1158,7 +1354,6 @@ def add_grace_cases():
 
 
 add_grace_cases()
-
 
 
 # E1.0-T01-S03 (#0302; D127, part 3; pin 9 and R3's A1): the idle check reads nothing about memory

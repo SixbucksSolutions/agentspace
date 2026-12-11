@@ -1,0 +1,9 @@
+[Unit]
+Description=agentspace proof of life at boot (D153 F11, D156 T9)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/agentspace-touch
+
+[Install]
+WantedBy=multi-user.target
