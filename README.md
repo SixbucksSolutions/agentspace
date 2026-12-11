@@ -527,10 +527,12 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      MUST report it. A record with no end line is still summarized, and `agentspace-footprint`
      says so.
    - **Exit 2** means no record has that `<run>`.
-   - **The sampler also ends by itself at its deadline**, with its end line. A forgotten one keeps
-     the box awake until then, or until the guard or the lease horizon stops the host, because
-     its run is a heavy run under `scripts/heavy-gate.sh`, which stamps the host's proof of life while
-     it runs (D156 T2), so a `--for` much longer than the turn SHOULD NOT be given.
+   - **The sampler also ends by itself at its deadline**, with its end line. A forgotten one runs
+     until then, or until the host stops. It is no proof of life: `start` runs it detached, not
+     under `scripts/heavy-gate.sh` or `agentspace-touch`, and its CPU work is no longer read (D156
+     T8), so it does not keep the host up, and a host with no other proof stops 60 minutes after
+     its last one, ending the record early. A `--for` much longer than the turn SHOULD NOT be
+     given.
 5. **Fetch the record to the laptop**, after `stop` and before the lease is released. The agent
    MUST `cd` to the folder that is to hold the record first, and give `.` as the destination:
 

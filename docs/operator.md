@@ -7006,7 +7006,9 @@ T2, T8, T9, T11). The proof is the newest of three things, which the idle check 
    `.claude/projects` folder (`/home/ubuntu/.claude/projects`; on Windows the login user
    `agent`'s profile folder, read from the profile list), in a file modified in the last 65
    minutes. A time more than 5 minutes after now is not proof, and one up to 5 minutes after now
-   counts as now. **A missing folder is no transcript proof; a folder that exists and cannot be
+   counts as now. **A symlink under the folder MUST NOT be followed** on Linux, since the check
+   runs as root and the folder is the user's, so a transcript reached only through one is no
+   proof. **A missing folder is no transcript proof; a folder that exists and cannot be
    read, or a file that cannot, is proof now**, with `Proof unreadable: <what>` written on every
    check that counts it: to stderr, which `agentspace-idle.service` sends to the unit's journal (the
    Linux check's log; the unit sets no `StandardError`), and on Windows also to `idle.log`, since
@@ -7043,9 +7045,9 @@ mode put right when it differs, its time never changed by the install), the unit
 `multi-user.target`, enabled), and `/etc/ssh/sshrc`.
 
 - **`/etc/ssh/sshrc` stamps the proof file on every SSH connection** (D156 T9). It runs for every
-  session, interactive or not, before the user's shell or command, and its stdout is read by sshd
-  as X11 authentication data when forwarding is on, so it MUST print nothing and MUST NOT fail the
-  session; it exits 0 whatever the stamp did.
+  session, interactive or not, before the user's shell or command, and its stdout goes to the
+  session's own stream, ahead of the command's output, where a byte would corrupt scp and sftp, so
+  it MUST print nothing and MUST NOT fail the session; it exits 0 whatever the stamp did.
 - **A session that carries `AGENTSPACE_NO_PROOF=1` is not stamped** (D156 T11), so the keeper's
   own proof read (E1.05-T01-S03) is not itself proof. The variable reaches sshd's session only
   because `51-agentspace-logins.conf` holds `AcceptEnv AGENTSPACE_NO_PROOF`; **`AcceptEnv`
@@ -7856,8 +7858,12 @@ UTC and to its stdout, and either does nothing more or powers the host off with 
 0`, which stops the instance, since its shutdown behavior is stop (D96). **Its lines, its one
 setting and the order of its rules are [The idle check and the lease
 horizon](#the-idle-check-and-the-lease-horizon)'s, byte for byte**, `Active: Patching`, `No proof
-of life`, `Proof of life`, `Past lease horizon`, `Proof unreadable` and `Invalid
-HORIZON_GRACE_MINUTES` lines included, and only what it measures differs. Each run, in this order:
+of life`, `Proof of life`, `Past lease horizon` and `Invalid HORIZON_GRACE_MINUTES` lines included,
+and only what it measures differs. **The `Proof unreadable: <what>` line is the one exception**: its
+`Proof unreadable: ` is Linux's, and its `<what>` names no path on Windows (`the Claude projects
+folder cannot be read as a folder`, `the transcripts under the Claude projects folder could not be
+listed` or `a transcript under the Claude projects folder could not be read`). Each run, in this
+order:
 1. **Takes this boot's start**: the first line of `last-active`, written this boot, when it is 1 to
    15 decimal digits, else now, written there.
 2. **Looks for a session** (D78 on Windows, N8; architect, 2026-11-26, for v0.12-T02, pin P16):
