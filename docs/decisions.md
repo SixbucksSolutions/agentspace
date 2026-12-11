@@ -7844,6 +7844,86 @@ keywords; the capitals are load-bearing.
 - **Not laid out:** the ten wait for v1.5's layout on Terry's word, as every folded card does.
   D150's ruling on #0423 and D151's on #0428 still stand.
 
+## v1.5-T00: a lease means a running host
+
+### D153. A lease is `ready` only when its host takes SSH, and the last release stops the host
+
+**Terry, 2026-12-11, after a mileagedollartracker session said "Grabbing lease and starting EC2
+host" (7:14am Eastern): "the big thing for me is by the time the first lease is handed out, the
+host associated with it is ready for SSH, and when the last lease is released, the host is
+automatically stopped" (7:21am). On the architect's two questions, at 7:23am: "Stop at once, and
+drop the idle stop".** The design below is the architect's. RFC 2119 keywords; the capitals are
+load-bearing.
+
+**What was found.** That session, mileagedollartracker's keeper, ran `agentspace lease create
+--resident`, then `agentspace-operator up -Host mileagedollartracker`, then `ssh`, and no AWS call
+that starts or stops an instance (the keeper's read of its transcript). The lease came back `ready`
+while the host was stopped, since `ready` meant only that a connection was expected to succeed
+([lease-api.md, A host's life follows its leases](lease-api.md#a-hosts-life-follows-its-leases)),
+and the session started the host with agentspace's own operator, which it had learned from
+agentspace: a keeper message of 2026-12-08 named `agentspace-operator status`, and it read
+[operator.md, up](operator.md#up) on 2026-12-09. agentspace's own keeper did the same for
+agentspace's host at 6:35am that morning. The ProxyCommand would have started the host at the first
+`ssh`, so the `up` was not needed, but a `ready` lease on a stopped host invites it.
+
+- **F1, `ready` means the host takes SSH now:** the host is running and its boot-time patch run
+  has finished, as [operator.md, up](operator.md#up) waits for. **When no other live `ready` lease
+  of the project on the request's platform exists, place MUST answer `pending` and start a start
+  run, detached**: `agentspace-operator up -Host <project> [-Platform <os/arch>] -Quiet`, started
+  and recorded as [driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run)
+  starts one, and never waited for. Its success places the project's `pending` leases by today's
+  rules, through `check_pending` and `place_pending`; its failure leaves them `pending`, retried as
+  a provisioning run is. **When one exists, the host is running by F3 and F4, and place answers as
+  before.** A project with no host, or a resize, keeps its provisioning run, which already ends
+  with the host up. Place still reads no instance ID and makes no AWS call (D21): the start run
+  does.
+- **F2, `--wait`:** `lease create` and `lease get` MAY take `--wait`, which polls as `get` does,
+  outside the lease state lock, until the lease is no longer `pending` or 30 minutes pass, then
+  prints the lease as it stands, with the exit code that answer has. A lease still `pending` at
+  the bound is not an error. So a project takes a lease with one command and then connects.
+- **F3, the last release stops the host at once:** after release's release step, under the lease
+  state lock, **when no live lease (`pending` or `ready`) of the project on the lease's platform
+  remains, the driver MUST start, detached, a stop**: `agentspace-operator down -Host <project>
+  [-Platform <os/arch>] -Unleased -Quiet`, and not wait for it. Release's output does not change;
+  its log line says the stop was asked. **`-Unleased` is new and MUST stop nothing when, read under
+  the lease state lock, a live lease of the project on the platform exists, or when the host's
+  `provision.lock` is held**, so a lease made between the release and the stop wins. Plain `down`
+  stays a person's way to stop a host whatever its leases. Release still tells the host nothing
+  and still works on a stopped host (D59).
+- **F4, no idle stop under a live lease:** the host's idle check MUST NOT stop a host for having
+  no session and no CPU work (`IDLE_MINUTES`, D11 and D137) while the lease horizon it was last sent
+  is in the future. Past the horizon plus the grace it stops as today. **A host that has never been
+  sent a horizon keeps the 480-minute stop**, since nothing else bounds it before the backstop. On
+  `linux/arm64`, `linux/amd64` and `windows/amd64` alike. **CloudWatch's 24-hour backstop (D58)
+  stays, the one stop a live lease does not prevent**, for a host whose idle check has died.
+- **F5, an expiry is unchanged:** a lease that ends by expiry, not release, is stopped by the guard
+  within 25 minutes of the project's last lease end (D56), and the keeper's idle backstop (D137,
+  D138) releases leases as before, whose release now stops the host by F3.
+- **F6, the ProxyCommand's `up` stays**, for a host stopped under a live lease by CloudWatch, a
+  crash or a person's `down`.
+- **F7, the contract stays v3**, with a section "Changes in v1.5, within v3": `ready`'s meaning,
+  `pending` for a project's first lease on an existing host, `--wait`, and release's stop. A caller
+  that handles `pending`, as v3 already requires, needs no change. No field, state or error is
+  added.
+- **F8, holding a lease costs a running host.** A lease that is no longer needed SHOULD be released
+  at once, and the guide (F9) says so.
+- **F9, a guide for a project that uses agentspace:** `docs/using-agentspace.md`, RFC 2119: take a
+  lease with `agentspace lease create --project <project> [--size <size> | --plan <file>] --wait`,
+  connect with `ssh agentspace-project.<project>` or the lease's alias, renew before `expires_at`,
+  release when done. **A project's session MUST NOT run `agentspace-operator` or `aws`, and MUST
+  NOT read agentspace's state files**; what it may ask of agentspace's keeper is Q29's.
+  [handoff-v1.0-keeper.md](handoff-v1.0-keeper.md)'s messages to a project MUST cite the guide and
+  name no operator command.
+- **Proposed layout, not laid out:** as v1.5-T00, ahead of v1.5's own layout, as v1.0-T00 ran
+  ahead of v1.0's (D111). It is laid out, carded and started only on Terry's word.
+  - S01, F1, F2 and F7: the EC2 driver's place and `check_pending`, and the CLI's `--wait`; EC2,
+    with a Windows check of the lease CLI and the lease-cli lane.
+  - S02, F3: release's stop and the operator's `-Unleased`; EC2, after S01 in the same dev lead,
+    since both change the driver; a Windows check of the operator lane.
+  - S03, F4: the idle checks under `box/`; EC2; its install rebuilds every program that embeds
+    `box/` (AGENTS.md, "Eight hours without Terry").
+  - S04, F9: the guide, README's "A host's life", and the keeper handoff; EC2, docs only.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -7939,3 +8019,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q26** | **Closed (Terry, 2026-12-03, 4:48pm Eastern: "Yes to both").** ~~Does Terry accept T01-S04 (#0343, #0344) on the laptop, though it needs no Windows? An EC2 turn for it would need an `s` plan lease, which resizes agentspace's `xs` host, releasing the architect's resident lease and stopping its session, for a 1-hour story, and would add a third turn in series. The architect recommends the laptop, this once.~~ The laptop, this once. | D138 |
 | **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
 | **Q28** | **Closed (Terry, 2026-12-06, by 8:10pm Eastern: "Yes, together then T03", the architect's recommendation).** ~~Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03, or one after another?~~ T01 and T02 together, then T03. | D145 |
+| **Q29** | **Open (architect, 2026-12-11, for D153).** May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do. | D153 |
