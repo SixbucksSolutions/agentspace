@@ -8116,6 +8116,14 @@ closing Q29.** RFC 2119 keywords; the capitals are load-bearing.
     lands now, in its own commit on E1.05-T01-S03's branch**, and the keeper reads it from the
     start, so its cases and plants test the real member once; the struct literals it touches in the
     EC2 driver and the CLI are fixed at the rebase on E1.05-T01-S01.
+- **T11, the keeper's read MUST NOT prove life** (found by T01 dev lead 2, 7:49am; ruled at 7:50am;
+  amends T9). sshd runs `/etc/ssh/sshrc` before the keeper's own ssh read of a host's proof (T10), so
+  every pass would stamp the proof file and read its own stamp, and no host's proof would go stale.
+  **`sshrc` MUST skip the stamp when the session carries `AGENTSPACE_NO_PROOF=1`**, which the box's
+  sshd accepts (`AcceptEnv AGENTSPACE_NO_PROOF`), and **the keeper's proof read MUST send it**
+  (`-o SetEnv=AGENTSPACE_NO_PROOF=1`), each shown by a case: E1.05-T01-S02's that a connection with
+  it leaves the proof file's time unchanged, and E1.05-T01-S03's that its read sends it. Setting it
+  only withholds proof, so misuse can do no harm.
 - **T3, AGENTS.md stays as it is in T01's PRs:** "Eight hours without Terry" is rewritten to F10 to
   F15 at E1.05-T01-S03's install (D153 L4), by the architect, not in a story's PR.
 
