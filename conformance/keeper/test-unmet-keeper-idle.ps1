@@ -152,16 +152,16 @@ $timeRx = '\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ'
 function Test-Selected([string]$Id) { $Id -like $Case -or $Id -like "$Case[a-z]" }
 
 # A message without the real profile's path or this run's folder: an error's text is masked like output.
-function Format-Masked([string]$Text) {
-  $t = $Text.Replace($script:temp, '<run>')
+function Format-Masked([string]$Message) {
+  $t = $Message.Replace($script:temp, '<run>')
   ConvertTo-ConformanceMasked $t
 }
 
 # One result, named for the spec section and the case it enforces: keeper.md#the-idle-backstop (A<n>): <text> (plant <id>-<name>), or
 # (plants <id>-<name>, <id>-<name>), or (no plant: <why>) for a check that no plant of the table can fail.
-function Add-IdleCheck([bool]$Ok, [string]$Text, [string[]]$Plants = @(), [string]$NoPlant = '', [string]$Why = '') {
+function Add-IdleCheck([bool]$Ok, [string]$CheckText, [string[]]$Plants = @(), [string]$NoPlant = '', [string]$Why = '') {
   $tag = if ($Plants.Count -eq 1) { "(plant $($Plants[0]))" } elseif ($Plants.Count -gt 1) { "(plants $($Plants -join ', '))" } else { "(no plant: $NoPlant)" }
-  $name = "$($script:spec) ($($script:caseId)): $Text $tag"
+  $name = "$($script:spec) ($($script:caseId)): $CheckText $tag"
   if ($Ok) { Write-ConformanceResult -Name $name -Status PASS; return }
   if (-not $Why) { $Why = 'The check did not hold.' }
   Write-ConformanceResult -Name $name -Status FAIL -Reason (Format-Masked $Why)
@@ -194,8 +194,8 @@ function New-IdleStandIns {
   Set-StandFile 'status-all.txt' (Get-HostReport 'p')
 }
 
-function Set-StandFile([string]$Name, [string]$Text) {
-  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:stand.Dir $Name)), $Text, [Text.UTF8Encoding]::new($false))
+function Set-StandFile([string]$Name, [string]$Content) {
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $script:stand.Dir $Name)), $Content, [Text.UTF8Encoding]::new($false))
 }
 
 # What status -All prints to stderr for one host (operator.md, status -All): the Host line, the five lines and the Leases line. A host off
@@ -211,29 +211,31 @@ function Get-HostReport([string]$Project, [string]$State = 'running', [string]$P
 # What the ssh stand-in prints for host <name>: a transcript time line when -Time is given, a proof file's line when -Alive is given, then
 # read-ok. The time line carries milliseconds, as a transcript's does.
 function Set-HostRead([string]$HostName, $Time = $null, $Alive = $null) {
-  $text = ''
-  if ($null -ne $Time) { $text += '"timestamp":"' + (Format-IdleStamp $Time) + '"' + "`n" }
-  if ($null -ne $Alive) { $text += "alive $(Get-EpochSeconds $Alive)`n" }
-  $text += "read-ok`n"
-  Set-StandFile "ssh-agentspace-host.$HostName.out" $text
+  $answer = ''
+  if ($null -ne $Time) { $answer += '"timestamp":"' + (Format-IdleStamp $Time) + '"' + "`n" }
+  if ($null -ne $Alive) { $answer += "alive $(Get-EpochSeconds $Alive)`n" }
+  $answer += "read-ok`n"
+  Set-StandFile "ssh-agentspace-host.$HostName.out" $answer
 }
 
 function Set-ReleaseExit([string]$Letter, [int]$Code) { Set-StandFile "release-$(Get-TestId $Letter).exit" "$Code`n" }
 
 # ---- Fixtures ----
 
-# A lease record: ready (live until 8 hours after now), pending or released. -Created and -Touched are its recorded proof (docs/state.md,
-# What a recorded touch adds), touched_at right after created_at; -Created defaults to keeper-common.ps1's fixed 2026-11-17, long stale.
+# A lease record: ready (live until 8 hours after now), pending or released. -CreatedAt and -TouchedAt are its recorded proof (docs/state.md,
+# What a recorded touch adds), touched_at right after created_at; -CreatedAt defaults to keeper-common.ps1's fixed 2026-11-17, long stale,
+# read as $script:created. A parameter or local of this file MUST NOT share a name with a script variable of this file or of the files it
+# dot-sources, case aside: PowerShell's names are case-blind, so a parameter -Created hid keeper-common.ps1's $created.
 # -Resident adds exactly `"resident": true` after `size`, and a resident lease is size xs with a 24-hour ttl.
-function New-IdleRecord([string]$Letter, [string]$Project = 'p', [string]$Platform = 'linux/arm64', [ValidateSet('ready', 'pending', 'released')][string]$State = 'ready', $Created = $null, $Touched = $null, [switch]$Resident) {
+function New-IdleRecord([string]$Letter, [string]$Project = 'p', [string]$Platform = 'linux/arm64', [ValidateSet('ready', 'pending', 'released')][string]$State = 'ready', $CreatedAt = $null, $TouchedAt = $null, [switch]$Resident) {
   $r = [ordered]@{
     id = Get-TestId $Letter; project = $Project; state = $State; platform = $Platform; profile = 'agent-linux'
     size = $(if ($Resident) { 'xs' } else { 'm' })
   }
   if ($Resident) { $r['resident'] = $true }
   $r['ttl_seconds'] = $(if ($Resident) { 86400 } else { 28800 })
-  $r['created_at'] = $(if ($null -ne $Created) { Format-IdleTime $Created } else { $created })
-  if ($null -ne $Touched) { $r['touched_at'] = Format-IdleTime $Touched }
+  $r['created_at'] = $(if ($null -ne $CreatedAt) { Format-IdleTime $CreatedAt } else { $script:created })
+  if ($null -ne $TouchedAt) { $r['touched_at'] = Format-IdleTime $TouchedAt }
   if ($State -ne 'pending') { $r['expires_at'] = Format-IdleTime ([DateTime]::UtcNow.AddHours(8)) }
   if ($State -eq 'released') { $r['released_at'] = '2026-11-17T09:00:00Z' }
   if ($State -eq 'ready') { $r['ssh'] = [ordered]@{ host_alias = "agentspace-$Project-0000000$Letter"; user = 'ubuntu' } }
@@ -269,8 +271,8 @@ function Add-IdleExit($Code) {
 
 # No aws, ssh or scp tripwire was started (keeper-common.ps1): the check starts its own three stand-ins and nothing real.
 function Add-IdleTripwires {
-  $a = Get-KeeperTripwireStarts 'aws'; $s = Get-KeeperTripwireStarts 'ssh'; $c = Get-KeeperTripwireStarts 'scp'
-  Add-IdleCheck ($a -eq 0 -and $s -eq 0 -and $c -eq 0) 'No aws, ssh or scp stand-in was started' -NoPlant 'the three seams name stand-ins, and no plant changes that' -Why "Starts: aws $a, ssh $s, scp $c."
+  $a = Get-KeeperTripwireStarts 'aws'; $s = Get-KeeperTripwireStarts 'ssh'; $scp = Get-KeeperTripwireStarts 'scp'
+  Add-IdleCheck ($a -eq 0 -and $s -eq 0 -and $scp -eq 0) 'No aws, ssh or scp stand-in was started' -NoPlant 'the three seams name stand-ins, and no plant changes that' -Why "Starts: aws $a, ssh $s, scp $scp."
 }
 
 # One case: a fresh state folder and home with the harness's child environment, the stand-ins, the leases file with no lease, the body,
@@ -296,9 +298,9 @@ function Read-IdleLog {
   if (-not (Test-Path -LiteralPath $p)) { return }
   try {
     $fs = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
-    try { $text = [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() } finally { $fs.Dispose() }
+    try { $content = [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() } finally { $fs.Dispose() }
   } catch { return }
-  $text -split "`r?`n" | Where-Object { $_ -ne '' }
+  $content -split "`r?`n" | Where-Object { $_ -ne '' }
 }
 
 # A line of idle.log by keeper.md's two pinned forms (Its log): Kind acted or failed, with its fields; other for any other.
@@ -332,8 +334,8 @@ function Split-CmdLine([string]$Raw) {
   $sb = [Text.StringBuilder]::new()
   $inQ = $false; $has = $false; $i = 0; $n = $Raw.Length
   while ($i -lt $n) {
-    $c = $Raw[$i]
-    if ($c -eq '\') {
+    $ch = $Raw[$i]
+    if ($ch -eq '\') {
       $j = $i
       while ($j -lt $n -and $Raw[$j] -eq '\') { $j++ }
       $k = $j - $i
@@ -345,17 +347,17 @@ function Split-CmdLine([string]$Raw) {
       $i = $j
       continue
     }
-    if ($c -eq '"') {
+    if ($ch -eq '"') {
       if ($inQ -and ($i + 1) -lt $n -and $Raw[$i + 1] -eq '"') { [void]$sb.Append('"'); $has = $true; $i += 2; continue }
       $inQ = -not $inQ; $has = $true; $i++
       continue
     }
-    if (($c -eq ' ' -or $c -eq "`t") -and -not $inQ) {
+    if (($ch -eq ' ' -or $ch -eq "`t") -and -not $inQ) {
       if ($has) { $out.Add($sb.ToString()); [void]$sb.Clear(); $has = $false }
       $i++
       continue
     }
-    [void]$sb.Append($c); $has = $true; $i++
+    [void]$sb.Append($ch); $has = $true; $i++
   }
   if ($has) { $out.Add($sb.ToString()) }
   $out.ToArray()
@@ -369,9 +371,9 @@ function Read-IdleCalls([string]$File = 'order.txt', [string]$Prog = '') {
   if (-not (Test-Path -LiteralPath $p)) { return }
   try {
     $fs = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
-    try { $text = [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() } finally { $fs.Dispose() }
+    try { $content = [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() } finally { $fs.Dispose() }
   } catch { return }
-  foreach ($l in ($text -split "`r?`n" | Where-Object { $_ -ne '' })) {
+  foreach ($l in ($content -split "`r?`n" | Where-Object { $_ -ne '' })) {
     if ($l -cmatch '\A(?:(op|cli|ssh)\s+)?\s*(\d{1,2}):(\d\d):(\d\d)[.,](\d\d)\s(.*)\z') {
       $who = if ($Matches[1]) { $Matches[1] } else { $Prog }
       [pscustomobject]@{ Prog = $who; At = ([int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] + [int]$Matches[5] / 100.0); Args = @(Split-CmdLine $Matches[6]) }
@@ -380,8 +382,10 @@ function Read-IdleCalls([string]$File = 'order.txt', [string]$Prog = '') {
 }
 
 # A call as one text, for a check of the program and every argument in order: "op status -Host p -Quiet".
-function Format-Call($C) { "$($C.Prog) " + ($C.Args -join ' ') }
+function Format-Call($Call) { "$($Call.Prog) " + ($Call.Args -join ' ') }
 function Get-CallTexts($Calls) { @($Calls | ForEach-Object { Format-Call $_ }) }
+# The calls as one text, joined by |, for a check of several calls in order.
+function Get-CallJoin($Calls) { (Get-CallTexts $Calls) -join '|' }
 function Get-Releases($Calls) { @($Calls | Where-Object { $_.Prog -ceq 'cli' }) }
 function Get-Downs($Calls) { @($Calls | Where-Object { $_.Prog -ceq 'op' -and $_.Args.Count -ge 1 -and $_.Args[0] -ceq 'down' }) }
 
@@ -510,14 +514,15 @@ function Write-StaleThree {
   # A4 (T4). A lease touched 10 minutes ago: kept by its record, with no program started.
   if (Test-Selected 'A4') { Invoke-IdleCase 'A4' {
     $base = Get-WholeNow
-    Write-Leases @(New-IdleRecord 'a' -Touched $base.AddMinutes(-10))
+    Write-Leases @(New-IdleRecord 'a' -TouchedAt $base.AddMinutes(-10))
     $p = Start-IdleKeeper 6
     $code = Wait-Watch $p 120
     Add-IdleExit $code
     Add-IdleCheck (@(Read-IdleLog).Count -eq 0) 'No line is written: the recorded touch keeps the host' -Plants 'ka4-touch-ignored' -Why (Get-IdleLogReason)
     Add-IdleCheck (Test-NoCalls) 'No stand-in is started: the records are read first' -Plants 'ka4-touch-ignored', 'ka5-records-not-first' -Why "Calls recorded: $(Get-CallCount)."
     # The control: the same lease touched 2 hours ago is released, so the keeper was checking.
-    Write-Leases @(New-IdleRecord 'a' -Touched ([DateTime]::UtcNow.AddHours(-2)))
+    Write-Leases @(New-IdleRecord 'a' -TouchedAt ([DateTime]::UtcNow.AddHours(-2)))
+    Set-HostRead 'p'
     $p2 = Start-IdleKeeper 40 -Tag 'watch2'
     $seen = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 40 $p2
     Stop-Watch $p2
@@ -528,6 +533,7 @@ function Write-StaleThree {
   # A5 (T5). A resident and a plain lease on host p, stale: a resident lease is a lease like any other (D153 F10).
   if (Test-Selected 'A5') { Invoke-IdleCase 'A5' {
     Write-Leases @((New-IdleRecord 'a' -Resident), (New-IdleRecord 'b'))
+    Set-HostRead 'p'
     $p = Start-IdleKeeper 60
     $null = Wait-ForLines 1 $p
     $snap = Get-ActSnapshot
@@ -546,6 +552,7 @@ function Write-StaleThree {
     Set-StandFile 'ssh-agentspace-host.alpha.out' "read-ok`n"
     Set-StandFile 'ssh-agentspace-host.alpha.err' "ssh: Could not resolve the host.`n"
     Set-StandFile 'ssh-agentspace-host.alpha.exit' "255`n"
+    Set-HostRead 'beta'
     $p = Start-IdleKeeper 60
     $null = Wait-ForLines 2 $p
     $snap = Get-ActSnapshot
@@ -653,14 +660,15 @@ function Write-StaleThree {
 
   # A11 (T11). A lease created 50 minutes ago, with no touch, on host p running with no host proof: a host just started is kept.
   if (Test-Selected 'A11') { Invoke-IdleCase 'A11' {
-    Write-Leases @(New-IdleRecord 'a' -Created ([DateTime]::UtcNow.AddMinutes(-50)))
+    Write-Leases @(New-IdleRecord 'a' -CreatedAt ([DateTime]::UtcNow.AddMinutes(-50)))
     $p = Start-IdleKeeper 6
     $code = Wait-Watch $p 120
     Add-IdleExit $code
     Add-IdleCheck (@(Read-IdleLog).Count -eq 0) 'No line is written: the lease''s creation keeps the host' -NoPlant 'the record keeps the host even when it is read, as ka5 makes it' -Why (Get-IdleLogReason)
     Add-IdleCheck (Test-NoCalls) 'No stand-in is started: the records are read first' -Plants 'ka5-records-not-first' -Why "Calls recorded: $(Get-CallCount)."
     # The control: a lease created 2 hours ago is released, so the keeper was checking.
-    Write-Leases @(New-IdleRecord 'a' -Created ([DateTime]::UtcNow.AddHours(-2)))
+    Write-Leases @(New-IdleRecord 'a' -CreatedAt ([DateTime]::UtcNow.AddHours(-2)))
+    Set-HostRead 'p'
     $p2 = Start-IdleKeeper 40 -Tag 'watch2'
     $seen = Wait-Until { @(Get-IdleEntries | Where-Object { $_.Kind -ceq 'acted' }).Count -ge 1 } 40 $p2
     Stop-Watch $p2
@@ -706,7 +714,7 @@ function Write-StaleThree {
     $sshCalls = @(Read-IdleCalls 'ssh-calls.txt' 'ssh')
     $want = @('-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=30', '-o', 'SetEnv=AGENTSPACE_NO_PROOF=1', 'agentspace-host.p', $remoteText)
     $same = $sshCalls.Count -ge 1
-    foreach ($c in $sshCalls) { if ($c.Args.Count -ne $want.Count) { $same = $false } else { for ($i = 0; $i -lt $want.Count; $i++) { if ($c.Args[$i] -cne $want[$i]) { $same = $false } } } }
+    foreach ($sshCall in $sshCalls) { if ($sshCall.Args.Count -ne $want.Count) { $same = $false } else { for ($i = 0; $i -lt $want.Count; $i++) { if ($sshCall.Args[$i] -cne $want[$i]) { $same = $false } } } }
     Add-IdleCheck $same 'ssh receives exactly ten arguments: -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1, the alias agentspace-host.p and the remote command' -Plants 'ka8-no-setenv' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
     Add-IdleTripwires
   } }
@@ -726,11 +734,11 @@ function Write-StaleThree {
     $after = Read-IdleLeases
     Add-IdleCheck ($code -eq 0) 'The build''s lease CLI runs lease touch on the first lease in the case''s home, with exit 0' -NoPlant 'kt1 still exits 0' -Why "The exit code was $code (-999 means it did not end in time)."
     $ra = Get-IdleLease $after 'a'
-    $touched = $null
+    $touchTime = $null
     if ($ra -and $ra.ContainsKey('touched_at') -and [string]$ra['touched_at'] -cmatch ('\A' + $timeRx + '\z')) {
-      $touched = [DateTime]::ParseExact([string]$ra['touched_at'], "yyyy-MM-dd'T'HH:mm:ss'Z'", $ci, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+      $touchTime = [DateTime]::ParseExact([string]$ra['touched_at'], "yyyy-MM-dd'T'HH:mm:ss'Z'", $ci, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
     }
-    Add-IdleCheck ($null -ne $touched -and $touched -ge $t0 -and $touched -le $t1) 'The first lease''s record gains touched_at, the time of the touch' -Plants 'kt1-touch-writes-nothing' -Why 'The record has no touched_at of the touch''s time.'
+    Add-IdleCheck ($null -ne $touchTime -and $touchTime -ge $t0 -and $touchTime -le $t1) 'The first lease''s record gains touched_at, the time of the touch' -Plants 'kt1-touch-writes-nothing' -Why 'The record has no touched_at of the touch''s time.'
     $ra0 = Get-IdleLease $before 'a'
     $copy = if ($ra) { ConvertFrom-Json (ConvertTo-IdleCanonical $ra) -AsHashtable -DateKind String } else { $null }
     if ($copy) { $copy.Remove('touched_at') }
