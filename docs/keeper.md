@@ -2063,7 +2063,12 @@ whole second:
 3. **Its recorded proof**: the newest, over the host's live leases, of each lease's `touched_at`,
    or its `created_at` where it has none ([state.md, What a recorded touch adds](state.md#what-a-recorded-touch-adds)).
    `agentspace lease touch` and a renew write `touched_at`; a lease's creation is its first proof,
-   so a host just started is not released before it has been used (D153 F10).
+   so a host just started is not released before it has been used (D153 F10). **It holds off this
+   check's releases alone: the host never reads it** (D158 U8), since the host's own proof stop
+   reads only the proof file, its transcripts and its boot ([operator.md, The proof of
+   life](operator.md#the-proof-of-life)). So a host whose only proof for an hour is recorded stops
+   itself while its leases stay `ready`, and the next connection through a lease's alias starts it
+   again.
 
 **A host here is a host key's host** ([A host's key and name](#a-hosts-key-and-name)): the live
 leases whose project and platform name it, whatever the registry says of it. **The live leases**
