@@ -10,6 +10,11 @@ v1.4 actually ran, and how to start and run v1.05's two turns.
 still holds where this file does not replace it; [handoff-v1.3.md](handoff-v1.3.md) is now history,
 and this file carries what of it is still in use.
 
+**Final since 2026-12-12: Terry approved v1.05 into Completed at 7:59am Eastern.** The architect who
+lays out v1.06 (#0334) reads this file first, from [At v1.05's close](#at-v105s-close) at its end,
+which says how v1.05 ran, what became of each open row below, and the scope ahead. The sections
+between are kept as the plan v1.05 ran under.
+
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md) whole, then this file**, then D153 and D154 in
@@ -196,3 +201,55 @@ rulings; read them before any brief.
 - **mileagedollartracker's keeper uses `agentspace-operator up` and `status`** today, as agentspace
   taught it. Once T02-S02's guide is merged, ask the keeper to send that project's keeper the
   guide.
+
+## At v1.05's close
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+- **How it ran:** T01 merged #0429, #0431 and #0432 on 2026-12-11; T02 merged #0430 at 12:28am and
+  #0433 at 12:50am on 2026-12-12. The run records are [v1.05-t01.md](runs/v1.05-t01.md) and
+  [v1.05-t02.md](runs/v1.05-t02.md), and their "Slips and findings" are what a v1.06 brief MUST
+  name. The one that cost most: new `.ps1` conformance files reached the Windows runner never
+  having run, in both turns, since the operator lane's harness cannot run on `linux/arm64`; a
+  brief MUST say that a new conformance file's first run is the runner's, and that a file MUST end
+  with `Exit-ConformanceRun`.
+- **Installed:** T01's programs at 6:03pm Eastern, 2026-12-11, with the keeper restarted; #0430's
+  at 7:48am, 2026-12-12 (the operator, the lease CLI and `agentspace-ssh-proxy`; the keeper
+  program did not change). `down -Host agentspace -Unleased` stopped nothing beside a live lease.
+- **The live check still to come:** the first real last release on agentspace's host, at the end
+  of one of Terry's work sessions, is #0430's stop seen live; the keeper reports its `stop asked`
+  line and the host's stop, and a miss is a defect card in v1.06.
+
+### What became of the open rows
+
+- **Q29:** closed by D155 on Terry's word (7:44am, 2026-12-11): a project's sessions run no
+  operator command, and ask agentspace's keeper for anything below the lease.
+- **The laptop's v1.4 run logs and the worktrees `t06-s03` and `t04-s03`:** carried, still on
+  Terry's word to the keeper, unless the keeper's record says they went. T04's `t04s01-*-gate`
+  folders MUST stay until #0423, in v1.06, is laid out.
+- **Project keepers not yet told of the hour without proof of life:** carried. mileagedollartracker's
+  was told on 2026-12-11; ItineraryWatch's, swimcoach's, MobileFlow's and Personal Assistant's
+  MUST each be told, with [using-agentspace.md](using-agentspace.md), before they next take a lease.
+- **mileagedollartracker's keeper and the guide:** the guide merged as 16d49fc; the keeper sends
+  it to that project's keeper, which then stops using `agentspace-operator`.
+
+### New open rows
+
+- **`status -All` timed out twice in the keeper's proof-of-life check** (`idle failed
+  step=status`, "did not end within 120 seconds", 7:39am and 7:46am Eastern, 2026-12-12), and
+  took 15 seconds by hand; the guard's reads did not fail. The keeper reports it if it repeats; it
+  sits beside #0436.
+- **A host started with no live lease** (#0439, personal-assistant's at 7:45am, 2026-12-12), by an
+  AWS CLI call no log names; the guard stopped it.
+
+### The scope ahead: v1.06
+
+v1.06 (#0334) is **Measurement to size from**, and it MUST NOT be laid out until Terry says so. Its
+description holds 22 folded cards ([roadmap.md](roadmap.md) lists them): the sampler's work
+(#0298, #0304, #0300, #0299) and its box tests that fail under load (#0381, #0384, #0385); v1.4's
+ten moved by D152 (#0417, #0419, #0420, #0422 to #0428); and the five v1.05 found (#0435 to
+#0439). Five of them are about v1.05's own work, and SHOULD be weighed first when it is laid out:
+#0435 (a conformance file that prints FAIL and exits 0), #0436 (the proof check unbounded on the
+watch thread), #0437 (a keeper case's pass budget under load), #0438 (`lease touch` and the
+host's own stop) and #0439 (a start no log names).
+

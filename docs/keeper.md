@@ -2029,8 +2029,8 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
   host, the host's proof file, and the recorded proof of its live leases.
 - **A stale host's live leases are released, each with `lease release <id>`, and nothing else is
   done** (D156 T10, S6): no host is stopped by the check. The lease CLI's last release stops the
-  host by D153 F3 once E1.05-T02-S01 (#0430) is installed; until then the guard stops a host no
-  live lease explains, within 25 minutes of its last lease's end (D56). **A resident lease is a
+  host by D153 F3, from E1.05-T02-S01's install (#0430, 2026-12-12), and the guard still stops a
+  host no live lease explains, within 25 minutes of its last lease's end (D56). **A resident lease is a
   lease like any other** (D153 F10): it is released when its host is stale, and kept when its host
   is alive.
 - **It MUST NOT act on a guess** (D122, kept by D156 T10, S4). A host whose proof cannot be read is
@@ -2208,8 +2208,8 @@ due time.
 
 **Only what its steps say: its lines in `idle.log` and the leases it releases through the lease
 CLI** (D156 T10, S6). It stops no host and runs no `down`. The lease CLI's last release of a host
-stops it by D153 F3 once E1.05-T02-S01 (#0430) is installed; until then the guard stops a host no
-live lease explains, within 25 minutes of its last lease's end (D56).
+stops it by D153 F3, from E1.05-T02-S01's install (#0430, 2026-12-12), and the guard still stops a
+host no live lease explains, within 25 minutes of its last lease's end (D56).
 - **No host's state in the keeper changes for it**: no tracked holder, proof, count of fast
   failures, hold-off or record, on any host. A release that ends a holder is a release like any
   other, and the keeper's next look finds the holder gone and waits the grace

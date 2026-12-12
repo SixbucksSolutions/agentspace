@@ -175,6 +175,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   agentspace's host, at the end of a work session, is the live check of #0430's stop: the keeper
   reports its `stop asked` line in `release.log` and the host's stop, and a miss is a defect card in
   v1.06. v1.06 (#0334) is next in order, and MUST NOT be laid out until Terry says so.
+  **The architect who lays out v1.06 reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md) first**,
+  final since v1.05's approval; its "At v1.05's close" says what became of each open row and the
+  scope ahead.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
