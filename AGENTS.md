@@ -170,6 +170,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   changed, the keeper program did not, so no restart), and `down -Host agentspace -Unleased`
   stopped nothing beside the resident lease, as D158 U4 says. A live release-stop check was
   skipped, since no host could be spared; the Windows lane's stand-ins cover it.
+- **v1.05 is in Completed** (Terry, "Reviewed & approved" on the board, 7:59am Eastern,
+  2026-12-12): #0434 and its five stories, with no demo. The first real last release of a lease on
+  agentspace's host, at the end of a work session, is the live check of #0430's stop: the keeper
+  reports its `stop asked` line in `release.log` and the host's stop, and a miss is a defect card in
+  v1.06. v1.06 (#0334) is next in order, and MUST NOT be laid out until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
