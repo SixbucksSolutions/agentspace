@@ -242,7 +242,9 @@ RFC 2119 keywords; the capitals are load-bearing.
   took 15 seconds by hand; the guard's reads did not fail. The keeper reports it if it repeats; it
   sits beside #0436.
 - **A host started with no live lease** (#0439, personal-assistant's at 7:45am, 2026-12-12), by an
-  AWS CLI call no log names; the guard stopped it.
+  AWS CLI call no log names. The guard did not stop it: it powered itself off between 7:57am and
+  8:02am (`Client.InstanceInitiatedShutdown`), by a program on the host not yet known, about 17
+  minutes after it started; its journal needs the host started, on Terry's word.
 
 ### The scope ahead: v1.06
 
