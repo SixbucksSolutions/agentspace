@@ -224,14 +224,16 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 - **Q29:** closed by D155 on Terry's word (7:44am, 2026-12-11): a project's sessions run no
   operator command, and ask agentspace's keeper for anything below the lease.
-- **The laptop's v1.4 run logs and the worktrees `t06-s03` and `t04-s03`:** carried, still on
-  Terry's word to the keeper, unless the keeper's record says they went. T04's `t04s01-*-gate`
-  folders MUST stay until #0423, in v1.06, is laid out.
+- **The laptop's v1.4 run logs and the worktrees `t06-s03` and `t04-s03`:** gone, read by the
+  keeper at 8:02am Eastern, 2026-12-12, but for an empty `t06s01` folder. T04's `t04s01-*-gate`
+  folders, with 12 `t03s01-*` entries, remain, and the `t04s01` ones MUST stay until #0423, in
+  v1.06, is laid out.
 - **Project keepers not yet told of the hour without proof of life:** carried. mileagedollartracker's
   was told on 2026-12-11; ItineraryWatch's, swimcoach's, MobileFlow's and Personal Assistant's
   MUST each be told, with [using-agentspace.md](using-agentspace.md), before they next take a lease.
-- **mileagedollartracker's keeper and the guide:** the guide merged as 16d49fc; the keeper sends
-  it to that project's keeper, which then stops using `agentspace-operator`.
+- **mileagedollartracker's keeper and the guide:** done; the guide merged as 16d49fc, and the
+  keeper sent it to that project's keeper at 8:02am Eastern, 2026-12-12. The other four keepers
+  were offline then.
 
 ### New open rows
 
