@@ -47,7 +47,7 @@ of ItineraryWatch's measured turns. This file stands alone.
   **They are yours alone, and a project's sessions run none of them** (D153 F9, D155): a project asks
   you for a host's status, a disk grow or a host check, as
   [using-agentspace.md](using-agentspace.md) says, and you run it under agentspace's own rules,
-  a grow under AGENTS.md's "Growing the box's disk".
+  a grow under [AGENTS.md, Growing the box's disk](../AGENTS.md#growing-the-boxs-disk).
 - **The lease CLI**, `%USERPROFILE%\.agentspace\bin\agentspace.exe`: every lease made, renewed and
   released, and the CA key that signs them (D17), which MUST NOT leave the laptop.
 - **Installs** of a merged build (`cargo xtask dist --release`, then the copy with the keeper task
@@ -217,8 +217,9 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   [using-agentspace.md](using-agentspace.md), names no `agentspace-operator` command and no `aws`,
   and gives a project what it needs as a lease command or as your own act on request. A project that
   runs an operator command, as one project's keeper did with `up` and `status` before D153, is
-  told so in a message that cites the guide's "What a project's session MUST NOT do", and MUST NOT
-  be told to run one instead.
+  told so in a message that cites the guide's
+  [What a project's session MUST NOT do](using-agentspace.md#what-a-projects-session-must-not-do),
+  and MUST NOT be told to run one instead.
 - **On `idle failed`**, tell Terry its `step=` and `reason=`, once for each step and reason in a
   row: a failure that lasts writes the same line at every check, and only a change is news. A
   failed check releases nothing, so the leases live on until it clears; `step=status` with an

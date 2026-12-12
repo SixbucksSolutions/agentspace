@@ -931,8 +931,11 @@ pins P6 and P7).
   a resident lease with `sized_for` or another size.
 - **It changes nothing about the lease itself:** its states, credential, host and reasons are a
   lease's like any other, and its driver is asked to place it as for a `--size` lease of its size.
-  What reads it is agentspace's idle backstop ([docs/keeper.md](keeper.md); D138 R4 to R8), which
-  reads it from `list`'s document.
+  Until agentspace's v1.05 release (#0434), agentspace's idle backstop read it from `list`'s
+  document and kept a resident lease longer (D138 R4 to R8). **From v1.05 nothing decides by it**:
+  that backstop is the proof-of-life check, which releases a resident lease like any other once its
+  host has had no proof of life for an hour (D153 F10, F13;
+  [docs/keeper.md, The idle backstop](keeper.md#the-idle-backstop)).
 
 **Reason codes:**
 
@@ -2318,8 +2321,9 @@ to check either, and goes with every other flag.
   with `get`, or release it.
 
 **`--resident` makes a resident lease** (D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P7):
-a long-lived lease, such as the architect's own between turns, that agentspace's idle backstop
-can tell apart from a turn's.
+a long-lived lease, such as the architect's own between turns. **From v1.05 it is no exception to
+proof of life** (D153 F10): it is released like any other live lease of a host that has had no
+proof of life for an hour ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
 - **It is a switch, and takes no value** ([Command lines](#command-lines)).
 - **Its size is `xs` by default, and MAY be `m`**, given with `--size` in any of a size's accepted
   spellings. **`--resident` with any other `--size`**, a value that is no size included, **or with
@@ -2773,9 +2777,8 @@ of one lease is proof for every lease of its host
     ProxyCommand runs `up` before each connection (D156 T9), and that connection MAY take a few
     minutes ([A host's life follows its leases](#a-hosts-life-follows-its-leases)).
   - **A long job on the host that goes quiet SHOULD run under `agentspace-touch --`** on the host,
-    which stamps the host's own proof file until the job ends, and which a `touch` MUST NOT be
-    relied on to replace ([docs/using-agentspace.md, Proof of
-    life](using-agentspace.md#proof-of-life)).
+    which stamps the host's own proof file until the job ends, as a `touch` does not
+    ([docs/using-agentspace.md, Proof of life](using-agentspace.md#proof-of-life)).
 
 **Only a live lease can be touched: a `ready` lease not past its `expires_at`, or a `pending`
 lease.** Any other state is `invalid_state` (exit 4) and changes nothing:

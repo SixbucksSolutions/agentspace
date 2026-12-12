@@ -434,7 +434,9 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    it MUST be cleared as D12's E3.03 finding says.
 
 **Between the steps, a lease is renewed and kept alive** (D153 F10, F11; both are
-[docs/using-agentspace.md](docs/using-agentspace.md)'s, under "Renewing" and "Proof of life"):
+[docs/using-agentspace.md](docs/using-agentspace.md)'s, under
+[Renewing](docs/using-agentspace.md#renewing) and
+[Proof of life](docs/using-agentspace.md#proof-of-life)):
 - **A lease MUST be renewed before its `expires_at`** when the work will outlast it:
   `agentspace lease renew <id>`. Nothing renews a lease on its own, and an expired lease cannot be
   renewed.
@@ -442,7 +444,10 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   released by the keeper, and powers itself off ([A host's life](#a-hosts-life)). The host's own
   proof is any session's work on it, a stamp of `agentspace-touch` (`agentspace-touch -- <command>`
   for a long quiet job), a Linux host's SSH connection, and its boot; the keeper also counts a
-  `lease touch`, a `create` or a `renew` of the host's leases.
+  `lease touch`, a `create` or a `renew` of the host's leases. **The host never reads those three**
+  (D158 U8): a host whose only proof for an hour is one of them stops itself while its lease stays
+  `ready`, and the next connection through the lease's alias starts it again, so a long quiet job
+  SHOULD run under `agentspace-touch --` on the host.
 - **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
   agentspace state file** (D153 F9, D155): it asks agentspace's keeper for a host's status, a disk
   grow or a host check.
@@ -656,9 +661,10 @@ asks of it:
   (F2). A lease placed beside another `ready` lease of its project on the platform is `ready` at
   once, since that lease holds the host.
 - **The release of a project's last live lease on a platform stops its host** (F3; D158 U1): the
-  lease CLI asks the stop as the release ends and never waits for it, and the stop is made only
-  when no live lease of the project on the platform exists and no provisioning run holds the host.
-  A release of a project that still holds another live lease stops nothing.
+  lease CLI asks the stop as the release ends and never waits for it, only when the host's record
+  is `ready`, and the stop is made only when no live lease of the project on the platform exists
+  and no provisioning run holds the host. A release of a project that still holds another live
+  lease stops nothing.
 - **Holding a lease costs a running host** (F8), so a lease that is no longer needed SHOULD be
   released at once.
 - **A host with no proof of life for 60 minutes has every live lease on it released, and powers
@@ -668,7 +674,9 @@ asks of it:
   ([operator.md, The proof of life](docs/operator.md#the-proof-of-life); [keeper.md, The idle
   backstop](docs/keeper.md#the-idle-backstop)). **The keeper releases; it stops no host.** A
   resident lease is no exception, and an open session and CPU work are not proof: a connection
-  stamps once, when it is made.
+  stamps once, when it is made. **The host never reads a recorded `lease touch`, `create` or
+  `renew`** (D158 U8), so a host whose only proof for an hour is one stops itself while its lease
+  stays `ready`, and the next connection through the lease's alias starts it again (D153 F6).
 
 Four things stop a host:
 

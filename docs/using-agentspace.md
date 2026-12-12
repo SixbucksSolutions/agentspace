@@ -43,7 +43,7 @@ together.
 |---|---|
 | `pending` | The lease is accepted and its host is being started or made. It has no credential yet. Its TTL has not begun |
 | `ready` | The host takes SSH now, and a connection through the lease's alias is expected to succeed until `expires_at` |
-| `expired` | `expires_at` has passed. New connections are refused, and the lease MUST NOT be renewed: a new lease is needed |
+| `expired` | `expires_at` has passed. New connections are refused, and the lease cannot be renewed: a new lease is needed. It can still be released |
 | `released` | Given back. Its credential and alias are gone |
 | `unsatisfiable` | It can never be met as asked, and `reasons` says why. Nothing was issued, and it needs no release |
 
@@ -53,9 +53,10 @@ together.
   hand** (D158 U9): the lease starts it.
 - **A project's first live lease on a platform is `pending` while its host is started**, and
   becomes `ready` when the host takes SSH. A later lease of the project on the same platform, taken
-  while a `ready` lease holds the host, is `ready` at once
+  while a `ready` lease holds the host, is `ready` at once when the host already meets its size
+  and no other lease of the project is `pending`
   ([lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3);
-  [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 3a and 3b).
+  [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 1, 3a, 3b and 4).
 - **A lease's TTL starts when it becomes `ready`**, so time spent `pending` costs none of it
   ([lease-api.md, States](lease-api.md#states)).
 
@@ -153,7 +154,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **The last release of a project's leases on a platform stops that host.** Agentspace asks the
   stop as the release ends, and does not wait for it, so the release's answer is what it always was
   (D153 F3; D158 U1 to U3; [lease-api.md, `release`](lease-api.md#agentspace-lease-release)). The
-  stop is made only when no live lease of the project on the platform is left. A lease made
+  stop is asked only when no live lease of the project on the platform is left and the host has
+  been made (its record is `ready`, D158 U1), and is made only when that still holds. A lease made
   meanwhile, or a provisioning run under way, stops nothing, and agentspace's guard stops a host no
   live lease explains within 25 minutes (D56).
 - **Open sessions on the host end when it stops.** A session MUST have pushed or saved what it
@@ -182,8 +184,8 @@ that was directed has landed.
 | Work by any Claude Code session on the host | The session itself: the newest line of any transcript on the host counts, a subagent's included. **A working session proves life with nothing more** |
 | `agentspace-touch` on the host | A session or a script on the host, as below |
 | `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases; the host never reads it**, so it does not hold off the host's own proof stop (D158 U8; see the bullet "What `lease touch` reaches" below) |
-| A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used |
-| The host's boot, and each SSH connection to a Linux host | The host itself, at the connection, once |
+| A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **Like a `lease touch`, it holds off the keeper's release, and the host never reads it** (D158 U8) |
+| The host's boot, and each SSH connection to a Linux host | The host itself: once at each boot, and once at each connection, when it is made |
 
 - **`agentspace-touch -- <command> [args...]` SHOULD wrap a long job that goes quiet**, such as a
   build or a test run whose session writes nothing while it waits. It stamps the host's proof file
@@ -191,7 +193,7 @@ that was directed has landed.
   `agentspace-touch` stamps once and prints nothing.
 - **An open SSH session is not proof.** A connection stamps once, when it is made, and a session
   that is idle writes no transcript line.
-- **What `lease touch` reaches** (D158 U8): the three points below MUST be read together.
+- **What `lease touch` reaches** (D158 U8), in three points.
   `agentspace lease touch <id>` records proof in the lease's record on the laptop, and that holds
   off the keeper's release (D153 F13). The host never reads it: the host's own proof stop (D153
   F14) reads only proof on the host, which is its proof file, the transcripts under its Claude
@@ -202,7 +204,7 @@ that was directed has landed.
      whose only proof for an hour is a `lease touch` stops itself, while its lease stays `ready`.
   2. **A host stopped that way is started again by the next connection through the lease's
      alias**, since the alias's ProxyCommand runs `up` before each connection (D156 T9; D153 F6).
-     That connection MAY take a few minutes, and a caller SHOULD allow for that in its SSH
+     That connection can take a few minutes, and a caller SHOULD allow for that in its SSH
      timeouts.
   3. **A long quiet job belongs under `agentspace-touch --` on the host**, which is what keeps
      the host from stopping itself, and a job that goes quiet SHOULD be run that way.
@@ -214,14 +216,15 @@ that was directed has landed.
   agentspace's own reads of a host.
 - **If `agentspace-touch` is not found on the host, the host has not been brought up to date**
   since v1.05. The session SHOULD ask agentspace's keeper to bring it up to date, and until then a
-  job that is quiet for an hour MAY lose its host.
-- **Two things act when proof runs out**, and a session that finds its lease gone MUST take a new
-  lease before it works on:
+  job that is quiet for an hour can lose its host.
+- **Two things act when proof runs out**, and a session that finds its lease gone MUST have its
+  project's keeper take a new lease before it works on:
   - **Agentspace's keeper, on the laptop**, checks about every 5 minutes and releases every live
     lease of a host whose newest proof is an hour old or more ([keeper.md, The idle
     backstop](keeper.md#the-idle-backstop)).
-  - **The host itself**, which powers off 60 minutes after its newest proof with the laptop off or
-    on ([operator.md, The proof of life](operator.md#the-proof-of-life)). The keeper then finds the host
+  - **The host itself**, which powers off 60 minutes after its newest proof on the host, when no
+    patch run is under way, with the laptop off or on
+    ([operator.md, The proof of life](operator.md#the-proof-of-life)). The keeper then finds the host
     stopped and releases its leases whose recorded proof is an hour old or more (D153 F14), and
     until it does, a connection through a lease's alias starts the host again (D153 F6).
 
@@ -238,8 +241,9 @@ that was directed has landed.
   and their folders, the host registry, agentspace's logs and the CA, all under
   `%USERPROFILE%\.agentspace` on the laptop, and the alias files under `~/.ssh/agentspace.d`.
   `agentspace lease get <id>` and `agentspace lease list` are the way to read a lease.
-- **A project's session MUST NOT set an `AGENTSPACE_*` environment variable.** They are the
-  conformance checks'.
+- **A project's session MUST NOT set an `AGENTSPACE_*` environment variable.** They are for
+  agentspace's own checks and reads, and a caller in normal use sets none
+  ([lease-api.md, Environment](lease-api.md#environment)).
 - **A project's session MUST NOT start or stop a host by any means but the lease commands** (D158
   U9), a power-off on the host, a console or an API call among them. The lease starts and stops it
   (D153 F1, F3).
@@ -248,8 +252,9 @@ that was directed has landed.
 
 **Everything below the lease is agentspace's keeper's** (D155): a host's status, a disk grow, a
 host check, a host that will not take SSH, a host that has not been brought up to date. The keeper
-runs it under agentspace's own rules, a grow under AGENTS.md's "Growing the box's disk", which can
-need Terry's yes first.
+runs it under agentspace's own rules, a grow under
+[AGENTS.md, Growing the box's disk](../AGENTS.md#growing-the-boxs-disk), which can need Terry's yes
+first.
 
 - **A project's keeper asks it by cross-session messaging**, with `SendMessage` to the name
   `ListAgents` prints, `Agentspace Inception keeper (laptop)`, and reads the reply as a peer's
