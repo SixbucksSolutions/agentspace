@@ -162,8 +162,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   It merged #0430 as 1d33961 at 12:28am, 2026-12-12, after a second Windows check (the first found
   three defects in its new conformance files), and #0433 as 16d49fc at 12:50am; its milestone is
   removed (8d14dca), and its run record is [docs/runs/v1.05-t02.md](docs/runs/v1.05-t02.md).
-  #0430's install, the move of #0433 to Ready For Review and the fold of #0438 wait on the laptop,
-  which was out of reach from about 12:30am.
+  The laptop was out of reach from about 12:30am; once it was back, by 7:46am, #0433 moved to Ready
+  For Review and #0438 was folded into v1.06 (#0334). **v1.05's epic, #0434, is in Ready For
+  Review** (2026-12-12), all five of its stories merged, and the `v1.05` milestone is ended, so
+  `milestones.json` holds none. #0430's install, with its live checks, is the keeper's.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
