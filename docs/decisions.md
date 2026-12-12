@@ -8168,6 +8168,9 @@ load-bearing.
   minutes in which both of T02's stories waited on him, E1.05-T02-S02 being done but for #271's
   merge. The raise is that wait, rounded up to the half hour. T02's cap ends at 1:37am Eastern,
   2026-12-12.
+- **Two more hours on every cap and lease** (Terry, 9:00pm Eastern, typed to the architect: "Add two
+  more hours to all caps and leases"): T02 to 10 hours, ending at 3:37am Eastern, 2026-12-12; the
+  release to 17; T02's plan lease renewed to 4:30am and the architect's resident lease by two hours.
 
 ### D158. v1.05-T02's rulings: the last release's stop and `down -Unleased`
 
