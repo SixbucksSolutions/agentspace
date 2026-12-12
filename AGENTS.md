@@ -165,7 +165,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   The laptop was out of reach from about 12:30am; once it was back, by 7:46am, #0433 moved to Ready
   For Review and #0438 was folded into v1.06 (#0334). **v1.05's epic, #0434, is in Ready For
   Review** (2026-12-12), all five of its stories merged, and the `v1.05` milestone is ended, so
-  `milestones.json` holds none. #0430's install, with its live checks, is the keeper's.
+  `milestones.json` holds none. **#0430 was installed on the laptop at 7:48am Eastern,
+  2026-12-12** (8 files, 0 mismatched; the operator, the lease CLI and `agentspace-ssh-proxy`
+  changed, the keeper program did not, so no restart), and `down -Host agentspace -Unleased`
+  stopped nothing beside the resident lease, as D158 U4 says. A live release-stop check was
+  skipped, since no host could be spared; the Windows lane's stand-ins cover it.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -608,8 +612,9 @@ resident rules, which end at that install. RFC 2119 keywords; the capitals are l
   releases each live lease of a host whose newest proof is an hour old or more, with one
   `alive acted` line in `idle.log` (docs/keeper.md, "The idle backstop"). It reads a running
   `linux/arm64` host over ssh with `AGENTSPACE_NO_PROOF=1`, so its own read proves nothing (D156
-  T11). It stops no host: the last release does once E1.05-T02-S01 (#0430) is installed, and until
-  then the guard stops a host no live lease explains (D56).
+  T11). It stops no host: the lease CLI's last release of a project's leases on a platform does,
+  from E1.05-T02-S01's install (#0430, 7:48am Eastern, 2026-12-12; D153 F3, D158), and the guard
+  still stops a host no live lease explains (D56).
 - **A host also stops itself** after an hour without proof, with no patch run under way (D153
   F14, the idle check on the host), whatever the keeper does.
 - **A resident lease is a lease like any other** (D153 F10). The architect's resident lease lives

@@ -211,7 +211,8 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   of proof of life for an hour, that a new lease is `agentspace lease create --project <project>
   --wait`, that `agentspace-touch -- <command>` keeps a long quiet job's host alive, and that
   anything below the lease is asked of you. The check stops no host: the lease CLI's last release
-  does from #0430's install (D153 F3), and until then the guard, within 25 minutes (D56). Confirm
+  does from #0430's install (7:48am Eastern, 2026-12-12; D153 F3), and the guard still stops a
+  host no live lease explains, within 25 minutes (D56). Confirm
   with `status -All` and `lease list`; those are your steps, and no part of the message.
 - **Every message you send a project's keeper MUST follow the same rule**: it cites
   [using-agentspace.md](using-agentspace.md), names no `agentspace-operator` command and no `aws`,
