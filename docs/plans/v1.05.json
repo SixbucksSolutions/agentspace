@@ -63,7 +63,7 @@
   },
   {
    "name": "T02",
-   "budget_minutes": 330,
+   "budget_minutes": 480,
    "stories": [
     {
      "name": "E1.05-T02-S01",

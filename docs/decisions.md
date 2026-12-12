@@ -8162,6 +8162,12 @@ load-bearing.
   check found four Windows-only driver tests and a lease-cli case not fitted to F1, then a `--wait`
   bound that could end a second early (D156 T12), and E1.05-T01-S03 rebases on it and needs its own
   Windows check. T01's cap ends at 2:46pm Eastern; T02 keeps 5.5 hours.
+- **T02 raised to 8 hours, and the release by the same 2.5 hours, to 15** (Terry, 8:59pm Eastern,
+  typed to the architect: "go ahead and adjust all caps, work was waiting on me"). T02's PR #271
+  opened at 6:47pm and its Windows runner started at 8:59pm, on his word to the keeper: 2 hours 12
+  minutes in which both of T02's stories waited on him, E1.05-T02-S02 being done but for #271's
+  merge. The raise is that wait, rounded up to the half hour. T02's cap ends at 1:37am Eastern,
+  2026-12-12.
 
 ### D158. v1.05-T02's rulings: the last release's stop and `down -Unleased`
 
