@@ -1192,7 +1192,8 @@ the guide a project follows:
 - **The last release stops the host at once** (D153 F3; D158 U1 to U4, U6). A release that gives
   back a project's last live lease on a platform asks the host's stop, started in the background
   and never waited for, when the host's record is `ready`; [`release`](#agentspace-lease-release)
-  says what a caller sees of it, which is nothing. The stop stops the host only when no lease of
+  says what a caller sees of it, which is nothing, and
+  [driver.md, The last release's stop](driver.md#the-last-releases-stop) how it is asked. The stop stops the host only when no lease of
   the project on the platform is live and no provisioning run is making the host, so a lease made
   meanwhile wins. A project that never took a lease on a platform has no host to stop. **A lease
   that is no longer needed SHOULD be released at once** (D153 F8), since holding it costs a

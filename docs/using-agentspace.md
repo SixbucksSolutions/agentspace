@@ -153,7 +153,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   released for want of proof of life.
 - **The last release of a project's leases on a platform stops that host.** Agentspace asks the
   stop as the release ends, and does not wait for it, so the release's answer is what it always was
-  (D153 F3; D158 U1 to U3; [lease-api.md, `release`](lease-api.md#agentspace-lease-release)). The
+  (D153 F3; D158 U1 to U3; [lease-api.md, `release`](lease-api.md#agentspace-lease-release);
+  [driver.md, The last release's stop](driver.md#the-last-releases-stop)). The
   stop is asked only when no live lease of the project on the platform is left and the host has
   been made (its record is `ready`, D158 U1), and is made only when that still holds. A lease made
   meanwhile, or a provisioning run under way, stops nothing, and agentspace's guard stops a host no
@@ -277,7 +278,7 @@ first.
 | `--wait`, its bound and its error | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) and [`get`](lease-api.md#agentspace-lease-get), D153 F2, D156 T5, T6, T12 |
 | Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118 |
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
-| The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), driver.md, "The last release's stop", D153 F3, D158 |
+| The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |
 | What `lease touch` reaches, and `agentspace-touch --` for a long quiet job | D158 U8 |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |

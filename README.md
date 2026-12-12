@@ -3,7 +3,8 @@
 A Graviton EC2 instance in us-east-2 for running coding agents off the laptop. It is stopped
 most of the time: connecting starts it, and it stops itself when it has had no proof of life for an
 hour. Once v0.08 is installed, it is also stopped once its project holds no live lease, and from
-v1.05 the last release of a project's leases stops it at once ([A host's life](#a-hosts-life)). Lead
+v1.05 the last release of a project's leases on its platform stops it at once, when its host is
+ready ([A host's life](#a-hosts-life)). Lead
 agents are told to "run this in agentspace".
 
 **A project that uses agentspace reads [docs/using-agentspace.md](docs/using-agentspace.md)**, the
