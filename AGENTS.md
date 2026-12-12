@@ -158,7 +158,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   build on Terry's typed "Yes, restart it", and agentspace's host synced with every read-back
   passing; the section "Eight hours without Terry" became "A lease needs proof of life", below.
 - **v1.05-T02 started on Terry's word** ("Start T02", 5:35pm Eastern, 2026-12-11): one dev lead,
-  #0430 then #0433, under D158's rulings and a 5.5-hour cap (D157).
+  #0430 then #0433, under D158's rulings and a 5.5-hour cap (D157), raised on his word to 10 hours.
+  It merged #0430 as 1d33961 at 12:28am, 2026-12-12, after a second Windows check (the first found
+  three defects in its new conformance files), and #0433 as 16d49fc at 12:50am; its milestone is
+  removed (8d14dca), and its run record is [docs/runs/v1.05-t02.md](docs/runs/v1.05-t02.md).
+  #0430's install, the move of #0433 to Ready For Review and the fold of #0438 wait on the laptop,
+  which was out of reach from about 12:30am.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
