@@ -158,7 +158,7 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   been made (its record is `ready`, D158 U1), and is made only when that still holds. A lease made
   meanwhile, or a provisioning run under way, stops nothing, and agentspace's guard stops a host no
   live lease explains within 25 minutes (D56).
-- **Open sessions on the host end when it stops.** A session MUST have pushed or saved what it
+- **Open sessions on the host end when it stops.** A session SHOULD have pushed or saved what it
   needs before the project's last lease is released. The project's checkout stays on the host's
   disk, and the next lease starts the host again.
 - **A release ends the ssh clients on the laptop that use the lease's alias**, and the host drops
@@ -212,8 +212,9 @@ that was directed has landed.
   `agentspace-touch` beside it, on the machine's `PATH`. A Windows host's proof file is stamped at its boot
   and by the program, never by an SSH connection ([operator.md, The proof of
   life](operator.md#the-proof-of-life)).
-- **A session MUST NOT set `AGENTSPACE_NO_PROOF=1`.** It only withholds proof, and is for
-  agentspace's own reads of a host.
+- **A session SHOULD NOT set `AGENTSPACE_NO_PROOF=1`.** It is for agentspace's own reads of a
+  host. It only withholds proof, and so can cost the project its lease: an hour without proof
+  releases every live lease of the host.
 - **If `agentspace-touch` is not found on the host, the host has not been brought up to date**
   since v1.05. The session SHOULD ask agentspace's keeper to bring it up to date, and until then a
   job that is quiet for an hour can lose its host.
@@ -241,8 +242,9 @@ that was directed has landed.
   and their folders, the host registry, agentspace's logs and the CA, all under
   `%USERPROFILE%\.agentspace` on the laptop, and the alias files under `~/.ssh/agentspace.d`.
   `agentspace lease get <id>` and `agentspace lease list` are the way to read a lease.
-- **A project's session MUST NOT set an `AGENTSPACE_*` environment variable.** They are for
-  agentspace's own checks and reads, and a caller in normal use sets none
+- **A project's session MUST NOT set an `AGENTSPACE_*` environment variable, but for
+  `AGENTSPACE_NO_PROOF`, which it SHOULD NOT set** (above). They are for agentspace's own checks
+  and reads, and a caller in normal use sets none
   ([lease-api.md, Environment](lease-api.md#environment)).
 - **A project's session MUST NOT start or stop a host by any means but the lease commands** (D158
   U9), a power-off on the host, a console or an API call among them. The lease starts and stops it

@@ -64,8 +64,9 @@ connections can use the same host name. The operator reaches a host over its ope
 
 **Every connection is made under a live lease of the host's project** (D56; Terry, 2026-11-21), or
 the guard stops the host within 25 minutes of the later of its launch and its project's last lease
-end, sessions and all; and from v1.05 the release of a project's last lease stops its host at once
-([A host's life](#a-hosts-life)). `agentspace-ssh-proxy.exe` given no
+end, sessions and all; and from v1.05 the last release of a project's lease on its platform stops
+its host at once, when its host is ready (D158 U1; [A host's life](#a-hosts-life)).
+`agentspace-ssh-proxy.exe` given no
 argument refuses the connection (D128).
 
 **The programs are the installed Rust programs** (D28, D37), kept in `%USERPROFILE%\.agentspace\bin`.
