@@ -172,6 +172,7 @@ fn request(command: Command) -> Request {
         quiet: false,
         platform: agentspace_hosts::LINUX_ARM64.to_string(),
         confirm: None,
+        unleased: false,
     }
 }
 
@@ -3034,4 +3035,300 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
             last_success_at: None,
         }],
     }
+}
+
+// ---- down -Unleased (D153 F3; D158 U4 and U5) ----
+
+/// `down -Host <project> -Unleased` on `platform`.
+fn unleased(project: &str, platform: &str) -> Request {
+    Request {
+        unleased: true,
+        ..on(Command::Down, project, platform)
+    }
+}
+
+/// A lease record of `swimcoach` on `platform`, `state`, live or not by `expires`.
+fn lease_on_platform(
+    id: u32,
+    project: &str,
+    platform: &str,
+    state: &str,
+    expires: Option<i64>,
+    released: Option<i64>,
+) -> Value {
+    let mut r = lease(id, project, state, expires, released);
+    r["platform"] = json!(platform);
+    r
+}
+
+fn stop_line() -> String {
+    format!("ec2 stop-instances --instance-ids {ID}")
+}
+
+const NOTHING_LIVE: &str =
+    "agentspace: down -Unleased stopped nothing: project 'swimcoach' has a live lease on linux/arm64.";
+
+#[test]
+fn unleased_with_no_live_lease_stops_the_host_as_down_does_and_signs_nothing() {
+    for leases in [
+        // The last lease just released.
+        vec![lease(1, "swimcoach", "released", Some(now_unix() + 600), Some(now_unix() - 5))],
+        // An expired `ready` one, and an `unsatisfiable` one.
+        vec![lease(2, "swimcoach", "ready", Some(now_unix() - 60), None)],
+        vec![lease(3, "swimcoach", "unsatisfiable", None, None)],
+        // Another project's live lease, and the project's on another platform.
+        vec![lease(4, "other", "ready", Some(now_unix() + 600), None)],
+        vec![lease_on_platform(
+            5,
+            "swimcoach",
+            "linux/amd64",
+            "ready",
+            Some(now_unix() + 600),
+            None,
+        )],
+        vec![],
+    ] {
+        let home = home_with_cache("unleased-stops");
+        write_leases(&home, leases);
+        let rig = Rig::new(&home, false, false, vec![ok(json!({}))]);
+        rig.run(&unleased("swimcoach", "linux/arm64")).unwrap();
+        assert_eq!(rig.aws.calls(), vec![stop_line()]);
+        assert_eq!(rig.say.lines(), vec![format!("Stopping {ID}.")]);
+        assert!(rig.reach.calls().is_empty(), "No alias, no certificate");
+    }
+}
+
+#[test]
+fn unleased_under_a_live_lease_stops_nothing_and_says_why_whatever_quiet_says() {
+    for (state, expires) in [
+        ("ready", Some(now_unix() + 600)),
+        ("pending", None),
+    ] {
+        for quiet in [false, true] {
+            let home = home_with_cache("unleased-live");
+            write_leases(&home, vec![lease(1, "swimcoach", state, expires, None)]);
+            let rig = Rig::new(&home, quiet, false, vec![]);
+            rig.run(&unleased("swimcoach", "linux/arm64")).unwrap();
+            assert!(rig.aws.calls().is_empty(), "{state} quiet={quiet}");
+            assert_eq!(rig.say.lines(), vec![NOTHING_LIVE], "{state} quiet={quiet}");
+            assert!(rig.reach.calls().is_empty());
+        }
+    }
+}
+
+#[test]
+fn unleased_judges_a_live_lease_on_the_hosts_own_platform() {
+    // The project's live lease on linux/amd64 holds the amd64 host and not the arm64 one.
+    let live_amd = lease_on_platform(
+        1,
+        "agentspace",
+        "linux/amd64",
+        "ready",
+        Some(now_unix() + 600),
+        None,
+    );
+    let home = home_with_two_platforms("unleased-platforms");
+    write_leases(&home, vec![live_amd.clone()]);
+    let rig = Rig::new(&home, false, false, vec![]);
+    rig.run(&unleased("agentspace", "linux/amd64")).unwrap();
+    assert!(rig.aws.calls().is_empty());
+    assert_eq!(
+        rig.say.lines(),
+        vec!["agentspace: down -Unleased stopped nothing: project 'agentspace' has a live lease on linux/amd64."]
+    );
+    let home = home_with_two_platforms("unleased-platforms-arm");
+    write_leases(&home, vec![live_amd]);
+    let rig = Rig::new(&home, false, false, vec![ok(json!({}))]);
+    rig.run(&unleased("agentspace", "linux/arm64")).unwrap();
+    assert_eq!(
+        rig.aws.calls(),
+        vec![format!("ec2 stop-instances --instance-ids {OTHER_ID}")]
+    );
+    // And the amd64 host with only an arm64 lease is stopped, by its own instance.
+    let home = home_with_two_platforms("unleased-platforms-amd");
+    write_leases(
+        &home,
+        vec![lease(2, "agentspace", "ready", Some(now_unix() + 600), None)],
+    );
+    let rig = Rig::new(&home, false, false, vec![ok(json!({}))]);
+    rig.run(&unleased("agentspace", "linux/amd64")).unwrap();
+    assert_eq!(
+        rig.aws.calls(),
+        vec![format!("ec2 stop-instances --instance-ids {AMD_ID}")]
+    );
+    assert!(rig.reach.calls().is_empty());
+}
+
+#[test]
+fn u5a_a_lease_made_after_the_release_and_before_the_read_wins() {
+    // The released lease and, made after it, a `pending` one: the read sees both, and the stop is
+    // not made.
+    let home = home_with_cache("unleased-u5a");
+    write_leases(
+        &home,
+        vec![
+            lease(1, "swimcoach", "released", Some(now_unix() + 600), Some(now_unix() - 5)),
+            lease(2, "swimcoach", "pending", None, None),
+        ],
+    );
+    let rig = Rig::new(&home, false, false, vec![]);
+    rig.run(&unleased("swimcoach", "linux/arm64")).unwrap();
+    assert!(rig.aws.calls().is_empty());
+    assert_eq!(rig.say.lines(), vec![NOTHING_LIVE]);
+}
+
+#[test]
+fn unleased_under_a_held_provision_lock_stops_nothing_before_it_reads_any_lease() {
+    let home = home_with_cache("unleased-lock");
+    // A lease state file that does not read: a held lock ends the command before it is read.
+    let path = leases_file(&home);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"not json").unwrap();
+    let key = HostKey::new("swimcoach", "linux/arm64");
+    let held = agentspace_hosts::try_run_lock_keyed(&home.ctx().home, &key)
+        .unwrap()
+        .unwrap();
+    let rig = Rig::new(&home, true, false, vec![]);
+    rig.run(&unleased("swimcoach", "linux/arm64")).unwrap();
+    assert!(rig.aws.calls().is_empty());
+    assert_eq!(
+        rig.say.lines(),
+        vec!["agentspace: down -Unleased stopped nothing: a provisioning run or deploy for 'swimcoach' is running."],
+        "Printed whatever -Quiet says"
+    );
+    assert!(rig.reach.calls().is_empty());
+    // Once the lock is free and the file reads, the stop is made.
+    drop(held);
+    write_leases(&home, vec![]);
+    let rig = Rig::new(&home, false, false, vec![ok(json!({}))]);
+    rig.run(&unleased("swimcoach", "linux/arm64")).unwrap();
+    assert_eq!(rig.aws.calls(), vec![stop_line()]);
+}
+
+/// An AWS CLI that, at the stop, records whether the host's `provision.lock` is still held and
+/// whether the lease state lock is free, which is what a lease made after the read depends on
+/// (D158 U5 b, U4).
+struct ProbeAws {
+    home: std::path::PathBuf,
+    state_dir: std::path::PathBuf,
+    key: HostKey,
+    seen: std::cell::RefCell<Vec<(bool, bool)>>,
+}
+
+impl Aws for ProbeAws {
+    fn call(&self, _call: &Call) -> Result<Value, AwsError> {
+        let run_lock_held = agentspace_hosts::try_run_lock_keyed(&self.home, &self.key)
+            .unwrap()
+            .is_none();
+        let lease_lock_free = agentspace_state::lock(&self.state_dir).is_ok();
+        self.seen.borrow_mut().push((run_lock_held, lease_lock_free));
+        Ok(json!({}))
+    }
+}
+
+#[test]
+fn u5b_the_stop_holds_provision_lock_and_has_released_the_lease_state_lock_before_it_calls_aws() {
+    let home = home_with_cache("unleased-u5b");
+    write_leases(&home, vec![]);
+    let rig = Rig::new(&home, false, false, vec![]);
+    let aws = ProbeAws {
+        home: rig.ctx.home.clone(),
+        state_dir: rig.ctx.home.join(".agentspace"),
+        key: HostKey::new("swimcoach", "linux/arm64"),
+        seen: Default::default(),
+    };
+    done(dispatch(
+        &unleased("swimcoach", "linux/arm64"),
+        &Parts {
+            ctx: &rig.ctx,
+            ca_env: &rig.ca_env,
+            say: &rig.say,
+            report: &rig.say,
+            aws: &aws,
+            remote: &rig.remote,
+            clock: &rig.clock,
+            reach: &rig.reach,
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        *aws.seen.borrow(),
+        vec![(true, true)],
+        "One call, the run lock held, the lease state lock free"
+    );
+    // And the command's own life ends the hold: the lock is free afterwards.
+    assert!(
+        agentspace_hosts::try_run_lock_keyed(&rig.ctx.home, &aws.key)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn unleased_with_a_lease_state_file_that_cannot_be_read_stops_nothing_and_fails() {
+    for body in [Some("not json"), None] {
+        let home = home_with_cache("unleased-unreadable");
+        let path = leases_file(&home);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if let Some(body) = body {
+            std::fs::write(&path, body).unwrap();
+        }
+        let rig = Rig::new(&home, true, false, vec![]);
+        let failure = rig.run(&unleased("swimcoach", "linux/arm64")).unwrap_err();
+        assert!(
+            failure
+                .message
+                .starts_with("agentspace: The lease state file "),
+            "{}",
+            failure.message
+        );
+        assert!(failure.message.contains("cannot be read"), "{}", failure.message);
+        assert!(rig.aws.calls().is_empty());
+        assert!(rig.reach.calls().is_empty());
+        // A missing file is read as missing, and leaves no lease state lock behind.
+        assert!(!rig.ctx.home.join(".agentspace").join("leases.lock").exists() || body.is_some());
+        if body.is_none() {
+            assert!(!path.exists(), "Nothing is made");
+        }
+    }
+}
+
+#[test]
+fn a_stop_that_ec2_refuses_fails_unleased_as_it_fails_down_and_signs_nothing() {
+    let home = home_with_cache("unleased-refused");
+    write_leases(&home, vec![]);
+    let rig = Rig::new(
+        &home,
+        false,
+        false,
+        vec![Err(AwsError::Failed("Refused.".to_string()))],
+    );
+    let failure = rig.run(&unleased("swimcoach", "linux/arm64")).unwrap_err();
+    assert_eq!(failure.message, "agentspace: Refused.");
+    assert!(rig.reach.calls().is_empty());
+}
+
+#[test]
+fn unleased_for_a_host_with_no_record_fails_as_down_does() {
+    let home = home_with_cache("unleased-no-record");
+    write_leases(&home, vec![]);
+    let rig = Rig::new(&home, false, false, vec![]);
+    let plain = rig.run(&host_request(Command::Down, "nobody")).unwrap_err();
+    let rig = Rig::new(&home, false, false, vec![]);
+    let flagged = rig.run(&unleased("nobody", "linux/arm64")).unwrap_err();
+    assert_eq!(plain.message, flagged.message);
+    assert!(rig.aws.calls().is_empty());
+}
+
+#[test]
+fn plain_down_is_unchanged_by_a_live_lease_and_still_signs() {
+    let home = home_with_cache("down-under-live");
+    write_leases(
+        &home,
+        vec![lease(1, "swimcoach", "ready", Some(now_unix() + 600), None)],
+    );
+    let rig = Rig::new(&home, false, false, vec![ok(json!({}))]);
+    rig.run(&request(Command::Down)).unwrap();
+    assert_eq!(rig.aws.calls(), vec![stop_line()]);
+    assert_eq!(rig.reach.calls(), vec!["access swimcoach".to_string()]);
 }

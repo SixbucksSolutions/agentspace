@@ -592,8 +592,11 @@ fn list_never_starts_the_run() {
 }
 
 #[test]
-fn release_of_a_pending_lease_records_it_released_and_starts_nothing() {
-    // Conformance C15: the driver is asked, finds nothing to remove, and the host is kept. The
+fn release_of_a_pending_lease_records_it_released_and_asks_only_the_last_release_stop() {
+    // Conformance C15: the driver is asked, finds nothing to remove, and the host is kept. From
+    // v1.05 (E1.05-T02-S01; D153 F3, D158 U1) this lease is the project's last live one on a
+    // `ready` host, so its release asks the one stop, `down -Host <project> -Unleased -Quiet`
+    // (no `-Platform` for linux/arm64), and starts no provisioning run. The
     // built program's release walks the laptop's whole process list, and no seam scopes it, so the
     // lease ID is a UUIDv4 drawn at random for this run, never a fixed one (driver.md, "How it is
     // checked"), and no process of Terry's can match its alias.
@@ -611,7 +614,10 @@ fn release_of_a_pending_lease_records_it_released_and_starts_nothing() {
         "A lease released from pending has no expires_at"
     );
     assert!(doc.get("released_at").is_some());
-    t.assert_not_started();
+    let started = t
+        .started(Duration::from_secs(20))
+        .expect("The last release asks the stop");
+    assert_eq!(started.get("args"), "down -Host agentspace -Unleased -Quiet");
     assert_eq!(
         t.read("hosts.json"),
         hosts,

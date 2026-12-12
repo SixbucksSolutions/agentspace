@@ -98,6 +98,7 @@ version stays v3, and its schemas keep their `$id`s.
 | `agentspace lease touch <id>`, a new subcommand, records proof of life for a live lease's host as the time `touched_at` in the lease's record, which only the lease state file holds and no output carries; `create` writes it as its `created_at`, and `renew` as the renew's time (D153 F11, D156 T10) | [`touch`](#agentspace-lease-touch), [docs/state.md](state.md#what-a-recorded-touch-adds) | No: an input v3 refused, and the lease document v3 printed |
 | `invalid_state` from `touch`, for a lease that is `expired`, `released` or `unsatisfiable`, and `not_found` for no such lease (D156 T10) | [`touch`](#agentspace-lease-touch), [Exit codes and errors](#exit-codes-and-errors) | No: codes v3 has |
 | The help of `agentspace lease` gains a `touch` row, and `touch` has its own help | [`agentspace lease`](#agentspace-lease), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
+| A `release` that leaves a project with no live lease on its platform, on a host whose record is `ready`, also asks the host's stop, started in the background and never waited for, so a host nobody wants is not left running; the release's document, exit code and output are unchanged (D153 F3, D158 U1 to U3 and U6) | [`release`](#agentspace-lease-release) | No: no document changes |
 
 - **Nothing else changes.** A command line without `--wait`, `touch` excepted, prints what v1.2
   printed for the same leases, but for the help of `agentspace lease`, `create` and `get`; what
@@ -2788,6 +2789,18 @@ agentspace lease release <id>
 
 **From v1.2, a resident lease's `resident` is kept in every row above**, in the record and the
 document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7).
+
+**From v1.05 a release that gives back a project's last live lease on a platform also asks its
+host's stop** (D153 F3, D158 U1 to U3 and U6): after the release succeeded, when no `pending` or
+unexpired `ready` lease of the project on the lease's platform is left and the host's record is
+`ready`, the CLI starts the operator's `down -Host <project> -Unleased -Quiet`, with `-Platform
+<os/arch>` after the project for a host off `linux/arm64`, in the background and does not wait for
+it. **A caller sees nothing of it**: the document, the exit code, the
+standard output and the standard error are what they were, a stop that cannot be asked fails
+nothing, and a release that failed asks none. The stop itself stops the host only when no lease
+was made in the meantime and no provisioning run is making it
+([docs/operator.md, down](operator.md#down)), and writes a second line to the CLI's `release.log`
+([docs/driver.md, The last release's stop](driver.md#the-last-releases-stop)).
 
 **`release` ends the lease's connections on the caller's machine, before it removes the lease's
 credential (D59; architect, 2026-11-21, for v0.08-T01).** The mechanism is

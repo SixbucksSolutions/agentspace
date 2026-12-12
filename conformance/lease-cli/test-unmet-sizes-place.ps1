@@ -584,15 +584,28 @@ Use-PvLab -Name 'L1: With a record ready at the type of m,' -Body {
   $results['a later create --size m, a size the host meets, is judged afresh and answers ready'] = $p
 
   $p = [System.Collections.Generic.List[string]]::new()
+  # From v1.05 the release of the project's last live lease asks the one stop, which a stand-in of its own takes, so that the
+  # later create's count of the stand-in's starts stays that create's alone (E1.05-T02-S01; D153 F3, D158 U2).
+  $stopIn = New-PvStandIn -Lab $lab -Name 'stop'
   foreach ($r in @($a, $fits)) {
     if ($r.Json -is [hashtable]) {
-      $rel = Invoke-PvLease -Lab $lab -Arguments @('release', [string]$r.Json['id']) -StandIn $standIn
+      $rel = Invoke-PvLease -Lab $lab -Arguments @('release', [string]$r.Json['id']) -StandIn $stopIn
       if ($rel.ExitCode -ne 0 -or $rel.Json -isnot [hashtable] -or $rel.Json['state'] -cne 'released') { $p.Add('A release of one of the live leases did not succeed') }
     }
   }
   $get2 = Invoke-PvLease -Lab $lab -Arguments @('get', $refusedId) -StandIn $standIn
   foreach ($x in (Get-PvUnsatisfiableDocProblems -Run $get2 -Project $script:SpProject -Codes @('no_capacity'))) { $p.Add("After the release: $x") }
   $results['once the other leases are released, a get of the refused lease still prints it unsatisfiable'] = $p
+
+  $p = [System.Collections.Generic.List[string]]::new()
+  if ((Wait-PvStarted -StandIn $stopIn -Count 1) -lt 1) { $p.Add('The release of the last live lease started no stop') }
+  else {
+    $calls = @(Wait-PvCalls -StandIn $stopIn -Count 1)
+    if ($calls.Count -lt 1) { $p.Add('The stop was started but wrote no record') }
+    elseif ((@($calls[0]['args']) -join '|') -cne "down|-Host|$($script:SpProject)|-Unleased|-Quiet") { $p.Add('The stop''s arguments are not down, -Host, the project, -Unleased and -Quiet') }
+    if (@(Get-PvStartedLines $stopIn).Count -ne 1) { $p.Add('The stop was not started exactly once') }
+  }
+  $results['the release of the last live lease asks the one stop, down -Host <project> -Unleased -Quiet, and the release of the first asks none (D153 F3) (plants sp1-never-asks, sp2-asks-when-held)'] = $p
 
   $p = [System.Collections.Generic.List[string]]::new()
   $before = Get-SpSnapshot $lab

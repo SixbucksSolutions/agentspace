@@ -92,7 +92,7 @@ enum Record {
 
 /// A run to start: the program and its arguments, the command line driver.md gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Run {
+pub(crate) struct Run {
     program: PathBuf,
     args: Vec<String>,
 }
@@ -511,6 +511,14 @@ fn provision_args(key: &HostKey) -> Vec<String> {
 /// Step 3 and the operator program (driver.md, The operator program): the run's command line for
 /// the host `key`, or the failure of a program that cannot be found.
 fn operator_run(ctx: &Context, key: &HostKey) -> Result<Run, Failure> {
+    operator_command(ctx, provision_args(key))
+}
+
+/// The command line of the operator program with `tail` after it, by the program of the context:
+/// the provisioning run's own (`AGENTSPACE_PROVISION_CMD`, else `agentspace-operator` beside the
+/// CLI), a `.cmd` or `.bat` one through `cmd.exe`. A release's stop (D158 U2) starts the same
+/// program, with `down`'s arguments.
+pub(crate) fn operator_command(ctx: &Context, tail: Vec<String>) -> Result<Run, Failure> {
     let missing = |message: &str| failure(message.to_string(), Vec::new());
     // Architect's to confirm: a context with no operator program (the CLI could not make the path
     // full) is read as agentspace's own operator not being installed beside the CLI.
@@ -526,7 +534,6 @@ fn operator_run(ctx: &Context, key: &HostKey) -> Result<Run, Failure> {
             OPERATOR_NAMED_MISSING
         }));
     }
-    let tail = provision_args(key);
     if !needs_interpreter(program) {
         return Ok(Run {
             program: program.to_path_buf(),
@@ -587,19 +594,27 @@ fn run_environment(ctx: &Context, home: &Path) -> Vec<(&'static str, OsString)> 
 
 /// Step 5: makes the host's folder when it is missing, then starts the run detached, in the home
 /// folder, and waits for the start, never for the run, at most `bound`. A start that fails, or
-/// does not return within `bound`, changes nothing more and fails nothing.
+/// does not return within `bound`, changes nothing more and fails nothing. **It answers whether the
+/// start was begun**: `false` only when the host's folder could not be made or the start's thread
+/// could not be spawned (D158 U6 writes its log line only for a start begun).
 ///
 /// The start MUST always be begun once step 4 has written `last_attempt_at`, or the record would
 /// say a run was started when none was, and none would start for 5 minutes (driver.md, a start
 /// counts as made because it was begun). So a `bound` already used up waits a floor of one second
 /// rather than skipping the start; check_pending's whole call still ends within its 20 seconds.
-fn start_run(ctx: &Context, key: &HostKey, run: Run, detach: &SharedDetach, bound: Duration) {
+pub(crate) fn start_run(
+    ctx: &Context,
+    key: &HostKey,
+    run: Run,
+    detach: &SharedDetach,
+    bound: Duration,
+) -> bool {
     let bound = bound.max(Duration::from_secs(1));
     let home = full(&ctx.home);
     // The host's own folder, `hosts\<host name>\` (D91; pin P12). A failure to make it is a start
     // that fails.
     if fs::create_dir_all(hosts::host_dir_keyed(&home, key)).is_err() {
-        return;
+        return false;
     }
     let env = run_environment(ctx, &home);
     let detach = Arc::clone(detach);
@@ -616,6 +631,7 @@ fn start_run(ctx: &Context, key: &HostKey, run: Run, detach: &SharedDetach, boun
         // The lease is `pending` whatever the start answers.
         let _ = receive.recv_timeout(bound);
     }
+    spawned.is_ok()
 }
 
 #[cfg(test)]
@@ -2398,6 +2414,51 @@ mod tests {
                 OnReady::Ready,
                 "{platform}"
             );
+        }
+    }
+
+    /// D158 U5 (b): a lease made after `down -Unleased` read the lease state file, while it holds
+    /// the host's `provision.lock`, MUST NOT be answered `ready` on the host being stopped: with the
+    /// project's last lease released it is `pending`, starts no run while the lock is held and
+    /// writes nothing to the registry, and a later `check_pending` (a `get`) that finds the lock
+    /// free starts the run that starts the host (D156 T4). (plants st11, st12)
+    #[test]
+    fn u5b_a_lease_made_while_the_stop_holds_the_run_lock_stays_pending_until_the_lock_is_free() {
+        for platform in ["linux/arm64", AMD, WIN] {
+            let f = fx();
+            f.hosts_with(&[&ready_m_host(platform)]);
+            // The project's last lease was just released: the file holds it `released` and nothing
+            // live.
+            let mut gone = lease_on(platform, live(holding("other")));
+            gone.id = ID6.to_string();
+            gone.state = "released".to_string();
+            gone.released_at = Some(ago(5));
+            gone.expires_at = None;
+            gone.ssh = None;
+            f.leases(&[gone]);
+            let held = hosts::try_run_lock_keyed(&f.ctx.home, &HostKey::new("other", platform))
+                .unwrap()
+                .unwrap();
+            let before = f.registry();
+            assert_eq!(
+                f.place_past_ca(ID2, platform, "m").unwrap(),
+                Placed::Pending,
+                "{platform}: never ready on the host being stopped"
+            );
+            assert!(f.starts().is_empty(), "{platform}: no run while the lock is held");
+            assert_eq!(f.registry(), before, "{platform}: nothing written");
+            f.nothing_issued();
+            // The lease is recorded `pending` by the CLI; a later `get` finds the lock free.
+            drop(held);
+            let lease = LeaseRef {
+                id: ID2,
+                project: "other",
+                platform,
+            };
+            check_pending(&f.ctx, &lease, &f.detach).unwrap();
+            let starts = f.starts();
+            assert_eq!(starts.len(), 1, "{platform}: the run starts once the lock is free");
+            assert_eq!(starts[0].args, args_for(platform), "{platform}");
         }
     }
 

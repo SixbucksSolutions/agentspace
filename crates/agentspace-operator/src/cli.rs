@@ -125,6 +125,10 @@ pub struct Request {
     /// `-Confirm`, as given: `retire`'s alone, which compares it byte for byte with the host's name
     /// (D104; pins P1 and P2 of v0.12-T06). Every other command given it is refused by check 6.
     pub confirm: Option<String>,
+    /// `-Unleased`, from v1.05 (D153 F3, D158 U4): `down`'s alone, with `-Host`. The stop stops
+    /// nothing when a live lease of the project on the platform exists, or the host's
+    /// `provision.lock` is held, and writes no alias and signs no certificate.
+    pub unleased: bool,
 }
 
 impl Request {
@@ -168,6 +172,9 @@ const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>."
 const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
 const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire alone.";
 const RETIRE_NEEDS_CONFIRM: &str = "agentspace: retire needs -Confirm <host name>.";
+const UNLEASED_APPLIES: &str = "agentspace: -Unleased applies to down alone.";
+const UNLEASED_AND_ALL: &str = "agentspace: -Unleased and -All cannot be given together.";
+const UNLEASED_NEEDS_HOST: &str = "agentspace: down -Unleased needs -Host <project>.";
 const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
 
 /// Which parameter an argument names, matched without regard to case.
@@ -181,6 +188,7 @@ enum Param {
     Confirm,
     Quiet,
     All,
+    Unleased,
 }
 
 impl Param {
@@ -201,6 +209,8 @@ impl Param {
             Some(Param::Quiet)
         } else if arg.eq_ignore_ascii_case("-All") {
             Some(Param::All)
+        } else if arg.eq_ignore_ascii_case("-Unleased") {
+            Some(Param::Unleased)
         } else {
             None
         }
@@ -217,11 +227,12 @@ impl Param {
             Param::Confirm => "-Confirm",
             Param::Quiet => "-Quiet",
             Param::All => "-All",
+            Param::Unleased => "-Unleased",
         }
     }
 
     fn takes_value(self) -> bool {
-        !matches!(self, Param::Quiet | Param::All)
+        !matches!(self, Param::Quiet | Param::All | Param::Unleased)
     }
 }
 
@@ -354,6 +365,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut confirm: Option<String> = None;
     let mut quiet = false;
     let mut all = false;
+    let mut unleased = false;
     let mut seen_gib = false;
     let mut seen_alias = false;
     let mut seen_host = false;
@@ -375,6 +387,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Confirm => &mut seen_confirm,
                 Param::Quiet => &mut quiet,
                 Param::All => &mut all,
+                Param::Unleased => &mut unleased,
             };
             // At each argument a repeated name is found before a missing value, so
             // `-GiB 1 -GiB` reports the repeat.
@@ -487,6 +500,18 @@ pub fn parse(args: &[String]) -> Parsed {
     if platform.is_some() && all {
         return Parsed::Failure(PLATFORM_AND_ALL.to_string());
     }
+    // The checks of `-Unleased`, from v1.05 (D158 U4): `down`'s alone, never with `-All`, and with
+    // `-Host`. They come after the checks of every flag before it, so no line refused before v1.05
+    // changes its message.
+    if unleased && command != Command::Down {
+        return Parsed::Failure(UNLEASED_APPLIES.to_string());
+    }
+    if unleased && all {
+        return Parsed::Failure(UNLEASED_AND_ALL.to_string());
+    }
+    if unleased && host.is_none() {
+        return Parsed::Failure(UNLEASED_NEEDS_HOST.to_string());
+    }
     if command == Command::Provision && host.is_none() {
         return Parsed::Failure(PROVISION_NEEDS_HOST.to_string());
     }
@@ -573,6 +598,7 @@ pub fn parse(args: &[String]) -> Parsed {
         quiet,
         platform,
         confirm,
+        unleased,
     })
 }
 
@@ -1617,6 +1643,50 @@ mod tests {
                 "0"
             ]),
             "agentspace: -GiB MUST be 1 or more for grow, not '0'."
+        );
+    }
+
+    #[test]
+    fn unleased_is_downs_alone_with_a_host_and_never_with_all() {
+        let r = run(&["down", "-Host", "Swim", "-unleased", "-Quiet"]);
+        assert!(r.unleased && r.quiet && r.host.as_deref() == Some("swim") && !r.all);
+        assert_eq!(r.platform, LINUX_ARM64);
+        let r = run(&["down", "-Host", "swim", "-Platform", "linux/amd64", "-Unleased"]);
+        assert!(r.unleased && r.platform == "linux/amd64");
+        // Without it, the flag is off.
+        assert!(!run(&["down", "-Host", "swim"]).unleased);
+        assert_eq!(
+            fails(&["down", "-Unleased"]),
+            "agentspace: down -Unleased needs -Host <project>."
+        );
+        assert_eq!(
+            fails(&["down", "-All", "-Unleased"]),
+            "agentspace: -Unleased and -All cannot be given together."
+        );
+        for command in ["up", "status", "sync", "grow", "provision", "deploy", "bootstrap"] {
+            assert_eq!(
+                fails(&[command, "-Host", "swim", "-Unleased"]),
+                "agentspace: -Unleased applies to down alone.",
+                "{command}"
+            );
+        }
+        assert_eq!(
+            fails(&["down", "-Host", "swim", "-Unleased", "-unleased"]),
+            "agentspace: -Unleased is given more than once."
+        );
+        // The checks before it keep their messages.
+        assert_eq!(
+            fails(&["down", "-Host", "swim", "-All", "-Unleased"]),
+            "agentspace: -Host and -All cannot be given together."
+        );
+        assert_eq!(
+            fails(&["up", "-All", "-Unleased"]),
+            "agentspace: -All applies to status, down and sync alone."
+        );
+        // Help names down's, and the flag takes no value.
+        assert_eq!(
+            p(&["-Unleased", "down", "-h"]),
+            Parsed::Help(HelpLevel::Command(Command::Down))
         );
     }
 

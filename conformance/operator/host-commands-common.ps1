@@ -58,6 +58,14 @@ $entry.plHeld = @(Get-ChildItem -Path (Join-Path $up '.agentspace\hosts\*\provis
     try { [IO.FileStream]::new($_.FullName, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None).Dispose() } catch [IO.IOException] { $held = $true } catch { }
     if ($held) { $_.Directory.Name }
   })
+# Whether the lease state lock is held when the call arrives (E1.05-T02-S01: a `down -Unleased` MUST let it go before any call).
+# The folder is the operator's: AGENTSPACE_STATE_DIR when it is set, else <profile>\.agentspace (docs/state.md).
+$sd = if ($env:AGENTSPACE_STATE_DIR) { $env:AGENTSPACE_STATE_DIR } else { Join-Path $up '.agentspace' }
+$ll = Join-Path $sd 'leases.lock'
+$entry.llHeld = $false
+if (Test-Path -LiteralPath $ll -PathType Leaf) {
+  try { [IO.FileStream]::new($ll, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None).Dispose() } catch [IO.IOException] { $entry.llHeld = $true } catch { }
+}
 $hf = Join-Path $up '.agentspace\hosts.json'
 $entry.hosts = if (Test-Path -LiteralPath $hf -PathType Leaf) { [IO.File]::ReadAllText($hf) } else { $null }
 $opd = Join-Path $up '.agentspace\operator'

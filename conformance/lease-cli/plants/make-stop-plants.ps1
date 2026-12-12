@@ -1,0 +1,429 @@
+#Requires -Version 7
+# Makes the stop plants sp1 to sp17 and su1 to su14 (conformance/lease-cli/plants/README.md, "The v1.05 stop plants"):
+# the plants of the last release's stop and of `down -Unleased` (E1.05-T02-S01, #0430; D153 F3, D158 U1 to U7). The
+# sp plants are in the EC2 driver, and the su plants in the operator. Process tool, not product (D28). A plant is a test
+# asset and MUST NOT be applied to a build that ships.
+#
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# Usage: pwsh -NoProfile -File conformance\lease-cli\plants\make-stop-plants.ps1 -Out <folder>
+#          [-Ref <commit>] [-Plants sp1,su3,...]
+#   -Out     A folder outside every worktree and outside %TEMP% and /tmp. Each plant's tree is extracted to
+#            <Out>\planted-<id>, the plant's one edit is made in it, and its patch is written to
+#            <Out>\patches\<id>.patch.
+#   -Ref     The commit whose tree is planted; HEAD by default.
+#   -Plants  The plants to make; every one by default.
+#
+# Each plant is one exact edit under crates\: its text MUST be found exactly once in its file, and the file's hash
+# MUST change, or the script stops (a plant that changes nothing would read as a pass). A plant whose exact text is
+# empty stops the script before any tree is extracted, naming the plant. It prints one line per plant, naming the
+# plant and its file relative to the tree, and no other path. It runs under pwsh 7 on Windows or Linux, with git and
+# tar on PATH.
+param(
+  [Parameter(Mandatory)][string]$Out,
+  [string]$Ref = 'HEAD',
+  [string[]]$Plants = @('sp1', 'sp2', 'sp3', 'sp4', 'sp5', 'sp6', 'sp7', 'sp8', 'sp9', 'sp10', 'sp11', 'sp12', 'sp13', 'sp14', 'sp15', 'sp16', 'sp17', 'su1', 'su2', 'su3', 'su4', 'su5', 'su6', 'su7', 'su8', 'su9', 'su10', 'su11', 'su12', 'su13', 'su14')
+)
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..')).Path
+$utf8 = [Text.UTF8Encoding]::new($false)
+
+# Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
+# dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against the
+# commit that builds the behavior, E1.05-T02-S01's own.
+$defs = [ordered]@{
+  sp1 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if live_lease_remains(ctx, lease, now()) != Some(false) {
+'@
+    New = @'
+    if live_lease_remains(ctx, lease, now()) != Some(false) || true {
+'@
+    Fault = 'The last release never asks the stop'
+  }
+  sp2 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if live_lease_remains(ctx, lease, now()) != Some(false) {
+'@
+    New = @'
+    if live_lease_remains(ctx, lease, now()).is_none() {
+'@
+    Fault = 'The stop is asked with another live lease of the project on the platform left'
+  }
+  sp3 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if live_lease_remains(ctx, lease, now()) != Some(false) {
+'@
+    New = @'
+    if live_lease_remains(ctx, lease, now()) == Some(true) {
+'@
+    Fault = 'The stop is asked when the lease state file cannot be read'
+  }
+  sp4 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+'@
+    New = @'
+            .any(|l| l.project == lease.project && is_live(l, at)),
+'@
+    Fault = 'A live lease of the project on another platform holds the stop back'
+  }
+  sp5 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+'@
+    New = @'
+            .any(|l| l.platform == lease.platform && is_live(l, at)),
+'@
+    Fault = 'A live lease of another project on the platform holds the stop back'
+  }
+  sp6 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+            .any(|l| l.project == lease.project && l.platform == lease.platform && is_live(l, at)),
+'@
+    New = @'
+            .any(|l| l.project == lease.project && l.platform == lease.platform && (is_live(l, at) || l.state == "ready")),
+'@
+    Fault = 'An expired ready lease holds the stop back'
+  }
+  sp7 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+        == Some(HostState::Ready);
+'@
+    New = @'
+        != None;
+'@
+    Fault = 'The stop is asked for a host whose record is creating or failed'
+  }
+  sp8 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if !key.is_linux_arm64() {
+'@
+    New = @'
+    if true {
+'@
+    Fault = 'The stop names -Platform on linux/arm64 too'
+  }
+  sp9 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if !key.is_linux_arm64() {
+'@
+    New = @'
+    if false {
+'@
+    Fault = 'The stop never names -Platform'
+  }
+  sp10 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    args.extend(["-Unleased".to_string(), "-Quiet".to_string()]);
+'@
+    New = @'
+    args.extend(["-Unleased".to_string()]);
+'@
+    Fault = 'The stop leaves out -Quiet'
+  }
+  sp11 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    args.extend(["-Unleased".to_string(), "-Quiet".to_string()]);
+'@
+    New = @'
+    args.extend(["-Quiet".to_string()]);
+'@
+    Fault = 'The stop leaves out -Unleased'
+  }
+  sp12 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    if !start_run(ctx, &key, run, detach, STOP_START_BOUND) {
+        return false;
+    }
+'@
+    New = @'
+    start_run(ctx, &key, run, detach, STOP_START_BOUND);
+'@
+    Fault = 'The stop''s log line is written when the start was not begun'
+  }
+  sp13 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+            "stop asked project={} platform={}",
+'@
+    New = @'
+            "stop requested project={} platform={}",
+'@
+    Fault = 'The stop''s log line is not walk.rs''s form'
+  }
+  sp14 = @{
+    File = 'crates/agentspace-driver-ec2/src/lib.rs'
+    Old = @'
+        ops::release(ctx, lease, &self.walk)?;
+        stop::ask_after_release(ctx, lease, &self.detach);
+        Ok(())
+'@
+    New = @'
+        let released = ops::release(ctx, lease, &self.walk);
+        stop::ask_after_release(ctx, lease, &self.detach);
+        released
+'@
+    Fault = 'A release step that failed still asks the stop'
+  }
+  sp15 = @{
+    File = 'crates/agentspace-driver-ec2/src/lib.rs'
+    Old = @'
+        stop::ask_after_release(ctx, lease, &self.detach);
+        Ok(())
+'@
+    New = @'
+        Ok(())
+'@
+    Fault = 'The release asks no stop'
+  }
+  sp16 = @{
+    File = 'crates/agentspace-driver-ec2/src/host.rs'
+    Old = @'
+    matches!(hosts::run_is_running_keyed(home, key), Ok(false))
+'@
+    New = @'
+    matches!(hosts::run_is_running_keyed(home, key), Ok(false) | Ok(true))
+'@
+    Fault = 'A run is started while the host''s provision.lock is held'
+  }
+  sp17 = @{
+    File = 'crates/agentspace-driver-ec2/src/stop.rs'
+    Old = @'
+    let Ok(run) = operator_command(ctx, stop_args(&key)) else {
+        return false;
+    };
+'@
+    New = @'
+    let Ok(run) = crate::host::operator_command(ctx, vec!["provision".to_string(), "-Host".to_string(), key.project.clone()]) else {
+        return false;
+    };
+'@
+    Fault = 'The stop starts the provisioning run''s own arguments, not down''s'
+  }
+  su1 = @{
+    File = 'crates/agentspace-operator/src/commands.rs'
+    Old = @'
+        Command::Down if request.unleased => crate::unleased::down_unleased(parts, &host),
+'@
+    New = @'
+        Command::Down if request.unleased && false => crate::unleased::down_unleased(parts, &host),
+'@
+    Fault = '-Unleased is read and ignored: down stops as plain down does'
+  }
+  su2 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+            return Ok(());
+        }
+        Err(e) => {
+'@
+    New = @'
+            return stop(parts, host);
+        }
+        Err(e) => {
+'@
+    Fault = 'A held provision.lock stops the host all the same'
+  }
+  su3 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+    if live > 0 {
+'@
+    New = @'
+    if live > 1000 {
+'@
+    Fault = 'A live lease of the project on the platform stops nothing no more'
+  }
+  su4 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+    drop(lease_lock);
+
+'@
+    New = @'
+    let _held_across_aws = &lease_lock;
+
+'@
+    Fault = 'The lease state lock is held across the call to AWS'
+  }
+  su5 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+    let _run_lock = match
+'@
+    New = @'
+    let _ = match
+'@
+    Fault = 'The provision.lock is let go at once, not held for the command''s life'
+  }
+  su6 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+    // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
+    stop(parts, host)
+}
+'@
+    New = @'
+    // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
+    crate::commands::down(parts, host)
+}
+'@
+    Fault = 'The stop writes an alias and signs a certificate after it'
+  }
+  su7 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+        parts.report.report(&nothing(&format!(
+            "project '{}' has a live lease on {}",
+            key.project, key.platform
+        )));
+'@
+    New = @'
+        parts.say.progress(
+            &nothing(&format!(
+                "project '{}' has a live lease on {}",
+                key.project, key.platform
+            )),
+            None,
+        );
+'@
+    Fault = 'The line of a stop not made is hidden by -Quiet'
+  }
+  su8 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+    let live = view.live(key);
+'@
+    New = @'
+    let live = view.live(&agentspace_hosts::HostKey::linux_arm64(key.project.clone()));
+'@
+    Fault = 'The live lease is judged on linux/arm64, whatever the host''s platform'
+  }
+  su9 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+        Err(e) if e.kind() == ErrorKind::NotFound
+
+'@
+    New = @'
+        Err(e) if e.kind() == ErrorKind::Other
+
+'@
+    Fault = 'A missing lease state file is not checked before the lock, so its lock and folder are made'
+  }
+  su10 = @{
+    File = 'crates/agentspace-operator/src/unleased.rs'
+    Old = @'
+    let view = status::read_leases(&state_dir, now)
+        .map_err(|reason| fail(status::unreadable_message(&state_dir, &reason)))?;
+    let live = view.live(key);
+'@
+    New = @'
+    let live = status::read_leases(&state_dir, now).map_or(0, |view| view.live(key));
+'@
+    Fault = 'A lease state file that cannot be read is read as no leases'
+  }
+  su11 = @{
+    File = 'crates/agentspace-operator/src/cli.rs'
+    Old = @'
+    if unleased && all {
+'@
+    New = @'
+    if unleased && all && command == Command::Up {
+'@
+    Fault = '-Unleased is accepted with -All'
+  }
+  su12 = @{
+    File = 'crates/agentspace-operator/src/cli.rs'
+    Old = @'
+    if unleased && command != Command::Down {
+'@
+    New = @'
+    if unleased && command != Command::Down && false {
+'@
+    Fault = '-Unleased is accepted by every command'
+  }
+  su13 = @{
+    File = 'crates/agentspace-operator/src/cli.rs'
+    Old = @'
+    if unleased && host.is_none() {
+'@
+    New = @'
+    if unleased && host.is_none() && false {
+'@
+    Fault = '-Unleased is accepted without -Host'
+  }
+  su14 = @{
+    File = 'crates/agentspace-operator/src/commands.rs'
+    Old = @'
+    let host = resolve(&registry, &named_key(request)?)?;
+'@
+    New = @'
+    let host = match resolve(&registry, &named_key(request)?) {
+        Ok(host) => host,
+        Err(_) if request.unleased => return Ok(()),
+        Err(failure) => return Err(failure),
+    };
+'@
+    Fault = '-Unleased of a host with no record succeeds and says nothing'
+  }
+}
+
+$asked = @($Plants | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+foreach ($pl in $asked) {
+  if (-not $defs.Contains($pl)) { throw "No plant is named $pl." }
+  $d = $defs[$pl]
+  if ([string]::IsNullOrEmpty($d.Old) -or [string]::IsNullOrEmpty($d.File)) { throw "$pl`: its exact text is empty ($($d.Fault))." }
+  if (-not $d.File.StartsWith('crates/', [StringComparison]::Ordinal)) { throw "$pl`: its file is not under crates/." }
+}
+
+New-Item -ItemType Directory -Force (Join-Path $Out 'patches') | Out-Null
+foreach ($pl in $asked) {
+  $d = $defs[$pl]
+  $tree = Join-Path $Out "planted-$pl"
+  if (Test-Path $tree) { Remove-Item $tree -Recurse -Force }
+  New-Item -ItemType Directory -Force $tree | Out-Null
+  $tarFile = Join-Path $Out "tree-$pl.tar"
+  git -C $repo archive --format=tar --output=$tarFile $Ref
+  if ($LASTEXITCODE -ne 0) { throw "$pl`: the tree of $Ref could not be archived." }
+  tar -x -f $tarFile -C $tree
+  if ($LASTEXITCODE -ne 0) { throw "$pl`: the tree of $Ref could not be extracted." }
+  Remove-Item -LiteralPath $tarFile
+  $path = Join-Path $tree $d.File
+  $before = [IO.File]::ReadAllText($path, $utf8) -replace "`r`n", "`n"
+  $hashBefore = (Get-FileHash $path).Hash
+  $old = $d.Old -replace "`r`n", "`n"
+  $new = $d.New -replace "`r`n", "`n"
+  $count = ([regex]::Matches($before, [regex]::Escape($old))).Count
+  if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
+  $after = $before.Replace($old, $new)
+  [IO.File]::WriteAllText($path, $after, $utf8)
+  if ((Get-FileHash $path).Hash -eq $hashBefore) { throw "$pl`: the file did not change." }
+  # The patch, relative to the tree root, from the unplanted text and the planted file.
+  $orig = Join-Path $Out "original-$pl"
+  [IO.File]::WriteAllText($orig, $before, $utf8)
+  $raw = git diff --no-index --no-color $orig $path
+  Remove-Item $orig
+  $rel = $d.File
+  $patch = ($raw | ForEach-Object {
+      if ($_ -match '^diff --git ') { "diff --git a/$rel b/$rel" }
+      elseif ($_ -match '^--- ') { "--- a/$rel" }
+      elseif ($_ -match '^\+\+\+ ') { "+++ b/$rel" }
+      else { $_ } }) -join "`n"
+  [IO.File]::WriteAllText((Join-Path (Join-Path $Out 'patches') "$pl.patch"), $patch + "`n", $utf8)
+  "$pl`: planted, $rel"
+}
+exit 0

@@ -169,7 +169,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 ### Command line
 
 ```
-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet]
+operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -376,6 +376,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
 | `-Confirm <host name>` (from v0.12-T06) | A host's name | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
+| `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
@@ -405,6 +406,13 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
      `agentspace: -Platform and -All cannot be given together.`, in the form of check 3's message
      (architect, 2026-11-26, for v0.12-T01, pin P55): `-All` acts on every host
      of every platform ([Every host at once](#every-host-at-once--all)).
+   - **Check 3b, from v1.05: `-Unleased`** is `down`'s alone, never with `-All`, and needs `-Host`
+     (D158 U4). Given with any other command it fails with `agentspace: -Unleased applies to down
+     alone.`; with `-All`, `agentspace: -Unleased and -All cannot be given together.`; and without
+     `-Host`, `agentspace: down -Unleased needs -Host <project>.`, with `<project>` written as those
+     nine characters, in the form of check 4's message. They are checked in that order, after check
+     3a and before check 4, so no line refused before v1.05 changes its message: a line holding
+     `-Unleased` was an unknown parameter before.
 4. **`provision` without `-Host`** fails with `agentspace: provision needs -Host <project>.`, with
    `<project>` written as those nine characters. **From v0.12-T06, `retire` without `-Host` fails
    the same way**, with `agentspace: retire needs -Host <project>.` (D104; architect, 2026-11-28,
@@ -2374,14 +2382,14 @@ by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases t
 ### The top level
 
 ```
-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet]
+operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
 operator -h | --help
 ```
 
 **Help** (v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
@@ -2419,6 +2427,8 @@ Parameters:
                    For deploy: the instance type to give the host
   -Confirm <host name>
                    For retire: the host's name, typed out
+  -Unleased        For down: stop the host only if no live lease of the
+                   project on its platform exists and no run is making it
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
@@ -4035,7 +4045,7 @@ Exit codes: 0 the CA exists and is sound, 1 failure.
 ### down
 
 ```
-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 ```
 
 **Asks EC2 to stop its host's instance, and prints `Stopping <id>.`** once the request is
@@ -4055,20 +4065,56 @@ host](#how-the-operator-reaches-a-host) says; a failure there fails `down`, and 
 requested stands. **`down -All` MUST NOT sign or write an alias for any host**, so a turn's close
 (D51) never fails on the CA ([Every host at once](#every-host-at-once--all)).
 
+**`down -Host <project> -Unleased` stops the host only when nothing wants it** (from v1.05; D153 F3,
+D158 U4 and U5; E1.05-T02-S01). It is what the lease CLI's last release asks for
+([driver.md, The last release's stop](driver.md#the-last-releases-stop)), and a person MAY run it.
+RFC 2119 keywords, and the capitals are load-bearing. **It takes its locks as `retire` does, in
+[the order of the locks](state.md#the-order-of-the-locks)**:
+1. **It tries the host's `provision.lock` once and never waits for it, and holds it for its
+   life.** A lock held by a provisioning run or a deploy stops nothing: exit 0 with one line,
+   `agentspace: down -Unleased stopped nothing: a provisioning run or deploy for '<host name>' is
+   running.` A lease made after the release is then placed by that run, never stopped under it.
+2. **It checks, with no lock, that the lease state file exists.** A missing one stops nothing and
+   fails the command, exit 1, with the message `status` and the guard give for an unreadable lease
+   state file, `agentspace: The lease state file <path> cannot be read: the file does not exist.`
+   It makes no state folder and no `leases.lock`: it MUST NOT act on a guess.
+3. **It waits for the lease state lock, up to its 30 seconds, reads the lease state file whole, and
+   releases the lock before any call to AWS.** A file that is not valid, or of a version it does
+   not know, stops nothing and fails the command, exit 1, with the same message and its reason. A
+   live lease of the project on the host's platform, `pending`, or `ready` and unexpired, stops
+   nothing: exit 0 with one line, `agentspace: down -Unleased stopped nothing: project '<project>'
+   has a live lease on <platform>.` **A lease made before this read wins.**
+4. **It stops the host as plain `down` does**, one request to EC2, with the `provision.lock` still
+   held. **A lease made after the read, while the lock is held, MUST NOT be answered `ready` on the
+   host being stopped**: it stays `pending`, and a later `get` or `create` that finds the lock free
+   starts the run that starts the host (D156 T4).
+5. **It writes no alias and signs no certificate**, as `down -All` does not, and prints `Stopping
+   <id>.` as `down` does, unless `-Quiet` says otherwise.
+
+**A stop not made prints its one line whatever `-Quiet` says**, since it is the only record of
+it, and exits 0. `-Unleased` with `-All`, without `-Host`, or on any other command is a usage
+error, exit 1 as every check of the command line ([Command line](#command-line), check 3b).
+
 **Stdout:** nothing. **Stderr:** that line, and with `-All` each host's `Host` line. **Exit
 codes:** 0 and 1.
 
 **Help:**
 
 ```
-Usage: agentspace-operator down (-Host <project> | -All) [-Platform <os/arch>] [-Quiet]
+Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
 sessions on it end. The next connection to it, a lease's or the operator's,
 starts it again. It needs -Host or -All; -Platform picks the host's platform
 (default: linux/arm64).
 
-Exit codes: 0 the stop was requested, 1 failure.
+With -Unleased, which needs -Host and never -All, it stops the host only when
+no live lease of the project on that platform exists and no provisioning run
+holds the host; otherwise it stops nothing, exits 0 and says why on stderr,
+-Quiet or not. It writes no alias and signs no certificate. A lease's last
+release asks for this stop.
+
+Exit codes: 0 the stop was requested, or none was needed; 1 failure.
 ```
 
 ### status
@@ -7127,8 +7173,10 @@ readable. It has a default in the check itself, used when the file is missing or
 
 **`IDLE_MINUTES` and `BUSY_CPU_SECONDS` are gone** (D156 T8): the proof stop's window is a fixed 60
 minutes and the CPU is not read. **A host synced before E1.05-T01-S02 may still hold both in its
-`idle.conf`, and neither is read**: `sync`'s own write of `IDLE_MINUTES=480` into the file stays
-until E1.05-T02-S01 removes it from the operator, and the check ignores whatever it finds. **A `HORIZON_GRACE_MINUTES` that is not all decimal digits MUST be taken
+`idle.conf`, and neither is read**: `sync` wrote `IDLE_MINUTES=480` into the file until E1.05-T02-S01
+(D158 U7), and no longer does, since the file `sync` installs, `box/system/idle.conf`, holds
+`HORIZON_GRACE_MINUTES` alone (D156 T8); the check ignores whatever it finds, and a host not
+synced since keeps the line it has until its next `sync` replaces the file. **A `HORIZON_GRACE_MINUTES` that is not all decimal digits MUST be taken
 as missing** (D138, B2; #0344): an empty one, a signed one such as `-5` or `+60`, a decimal such as
 `1.5`, one with a space or text in it, so it is 15, as follows. The Windows check does the same
 ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)).

@@ -28,6 +28,7 @@ mod reasons;
 mod release_tests;
 mod sizes;
 mod stable;
+mod stop;
 mod text;
 mod walk;
 
@@ -133,8 +134,16 @@ impl Driver for Ec2Driver {
     /// the alias's clients ended, the alias file deleted, the clients ended again, one line logged
     /// to `release.log`, then the lease's folder deleted, a missing one being no failure, so a
     /// placement that was killed part way leaves nothing once its lease is released.
+    ///
+    /// **From v1.05, after a release step that succeeded** it asks the host's stop when no live
+    /// lease of the project on the platform remains and the host's record is `ready` (D153 F3,
+    /// D158 U1 to U3): `agentspace-operator down -Host <project> [-Platform <os/arch>] -Unleased
+    /// -Quiet`, started detached and never waited for, and one more line in `release.log` (U6).
+    /// The answer of the release does not change, and a release that failed asks nothing.
     fn release(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
-        ops::release(ctx, lease, &self.walk)
+        ops::release(ctx, lease, &self.walk)?;
+        stop::ask_after_release(ctx, lease, &self.detach);
+        Ok(())
     }
 
     fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
