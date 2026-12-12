@@ -17,14 +17,17 @@
 #        `lease=<id> stop asked project=<project> platform=<os/arch>`, and leaves hosts.json as it was. On
 #        linux/arm64 and on linux/amd64.
 #   J2   With another live lease of the project on the platform, `ready` or `pending`, the release starts nothing and
-#        logs no stop.
+#        logs no stop. Every `ready` lease a case seeds beside the one released has its lease alias file, as a ready
+#        lease has, so the release's move of the stable alias to it writes nothing to stderr.
 #   J3   A lease that is not live holds nothing back: an expired `ready` one of the project, a released one, an
 #        unsatisfiable one, a live `ready` one of the project on the other platform and one of another project, each
 #        alone: the release starts the one stop.
 #   J4   (D158 U1) A host record that is `creating` or `failed`, no record of the project, or a record on another
 #        platform only, asks nothing: the release answers `released`, starts nothing and logs no stop.
-#   J5   (D158 U3) A release step that fails (the alias file is another's) asks nothing and logs no stop; once the
-#        step succeeds on a retry of the `released` lease, the stop is asked, once.
+#   J5   (D158 U3) A release that fails asks nothing and logs no stop, in two arms: the alias file is another's, which
+#        fails the driver's check_release before the record is written `released`; and a file in the lease's folder
+#        is held open, which fails the release step itself after the record is written `released` (sp14's arm).
+#        Once the cause is gone, the retry of the `released` lease asks the stop, once.
 #   J6   (D158 U6) A stop whose start is not begun (a file stands where the host's folder belongs) fails nothing and
 #        logs no stop.
 #   J7   (D158 U5 b) A `create` made while the host's provision.lock is held, as `down -Unleased` holds it, answers
@@ -108,8 +111,23 @@ function New-JrLease {
   return $r
 }
 
+# Writes a `ready` record's lease alias file, as a ready lease has one, in the form test-stable-alias-lease-commands.ps1
+# seeds it (Get-SaLeaseAliasText): the lease's owner mark, the Host line and the rest. Without it, a release that moves
+# the project's stable alias to this lease cannot copy its file and warns on stderr (state.md, "Release, and what it
+# leaves", step 2), which no case here is about. The path is built from an alias that matches its pattern
+# (Get-CcAliasPath), and the write is checked at the call.
+function Write-JrLeaseAlias {
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Record)
+  $alias = [string]$Record['ssh']['host_alias']
+  $path = Get-CcAliasPath $Lab $alias
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $Lab -Path (Split-Path -Parent $path)) | Out-Null
+  $text = "# agentspace lease $($Record['id']); seeded by a conformance check`nHost $alias`n  User $($Record['ssh']['user'])`n  ProxyCommand seeded-proxy $alias`n"
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $Lab -Path $path), [Text.UTF8Encoding]::new($false).GetBytes($text))
+}
+
 # Seeds a case: the host registry (the project's record on the platform in the state given, or none), the lease to be
-# released, `ready` and live, and the other leases given. Returns the lease to release.
+# released, `ready` and live, and the other leases given, each `ready` one with its lease alias file (Write-JrLeaseAlias).
+# Returns the lease to release.
 function Initialize-JrWorld {
   param([Parameter(Mandatory)]$Lab, [string]$Platform = $script:JrArm, [string]$HostState = 'ready', [switch]$NoHost, [object[]]$Others = @(), [string]$HostPlatform = '')
   if (-not $HostPlatform) { $HostPlatform = $Platform }
@@ -118,6 +136,7 @@ function Initialize-JrWorld {
   [void](Set-LpHosts -Lab $Lab -Records $records)
   $lease = New-JrLease -State 'ready' -Platform $Platform -ExpiresAt (Get-LpTime 3000)
   Set-LpLeases -Lab $Lab -Records (@($lease) + @($Others))
+  foreach ($o in $Others) { if ($o['state'] -ceq 'ready') { Write-JrLeaseAlias -Lab $Lab -Record $o } }
   return $lease
 }
 
@@ -284,7 +303,9 @@ Use-PvLab -Name "J5 ($releaseSec; D158 U3): With the lease's alias file another'
   foreach ($x in (Get-ConformanceErrorProblems -Run $failed -Code 'internal')) { $p.Add($x) }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   foreach ($x in (Get-JrLogProblems -Lab $lab -Id ([string]$lease['id']) -Platform $script:JrArm)) { $p.Add($x) }
-  $results['the release exits 1 with internal, starts nothing and logs no stop (plant sp14-asks-after-fail)'] = $p
+  # No plant: the owner mark is the driver's check_release, which the CLI asks before it writes the record released
+  # and before the driver's release step, so sp14's edit, in that step, is never reached; the arm below reaches it.
+  $results['the release exits 1 with internal, starts nothing and logs no stop (no plant: the owner mark fails check_release, before the release step that sp14 edits)'] = $p
   # The alias file is the lease's again: the retry finishes the release and asks the stop.
   [IO.File]::Delete($aliasPath)
   $retry = Invoke-PvLease -Lab $lab -Arguments @('release', [string]$lease['id']) -StandIn $standIn
@@ -293,6 +314,37 @@ Use-PvLab -Name "J5 ($releaseSec; D158 U3): With the lease's alias file another'
   foreach ($x in (Get-JrStopStartedProblems -StandIn $standIn -Platform $script:JrArm)) { $p.Add($x) }
   foreach ($x in (Get-JrLogProblems -Lab $lab -Id ([string]$lease['id']) -Platform $script:JrArm -Asked)) { $p.Add($x) }
   $results['the retry answers released, starts the stand-in once with exactly down -Host <project> -Unleased -Quiet and logs the stop once (plants sp1-never-asks, sp15-release-no-stop)'] = $p
+  return $results
+}
+
+# The release step itself fails, after the record is written released: a file in the lease's folder is held open with
+# no sharing, so the folder cannot be deleted (state.md, "Release, and what it leaves"; the technique of
+# test-unmet-release-partial.ps1). With the record released no live lease is left, so only D158 U3 keeps the stop from
+# being asked, which is what sp14 breaks. The hold is on a file in the throwaway home, made by Open-PvLock after
+# Assert-ConformancePath, and is let go before the retry and again by Use-PvLab's cleanup.
+Use-PvLab -Name "J5 ($releaseSec; D158 U3): With a file in the lease's folder held open, so that the release step fails after the record is written released, the release and, once the file is let go, its retry" -Body {
+  param($lab)
+  $lease = Initialize-JrWorld -Lab $lab
+  $standIn = New-PvStandIn -Lab $lab -Name 'stop'
+  $results = [ordered]@{}
+  $id = [string]$lease['id']
+  $held = Open-PvLock -Lab $lab -Path (Join-Path (Get-CcLeaseDir $lab $id) 'id_ed25519')
+  $failed = Invoke-PvLease -Lab $lab -Arguments @('release', $id) -StandIn $standIn
+  $rec = Get-CcRecord $lab $id
+  $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($x in (Get-ConformanceErrorProblems -Run $failed -Code 'internal')) { $p.Add($x) }
+  if ($null -eq $rec -or $rec['state'] -cne 'released') { $p.Add('The record is not released after the failed release step, so the case does not reach the step it is about') }
+  foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
+  foreach ($x in (Get-JrLogProblems -Lab $lab -Id $id -Platform $script:JrArm)) { $p.Add($x) }
+  $results['the release exits 1 with internal, leaves the record released, starts nothing and logs no stop (plant sp14-asks-after-fail)'] = $p
+  $held.Dispose()
+  $retry = Invoke-PvLease -Lab $lab -Arguments @('release', $id) -StandIn $standIn
+  $p = [System.Collections.Generic.List[string]]::new()
+  foreach ($x in (Get-JrReleasedProblems -Run $retry -Id $id)) { $p.Add($x) }
+  foreach ($x in (Get-JrStopStartedProblems -StandIn $standIn -Platform $script:JrArm)) { $p.Add($x) }
+  foreach ($x in (Get-JrLogProblems -Lab $lab -Id $id -Platform $script:JrArm -Asked)) { $p.Add($x) }
+  if (Test-Path -LiteralPath (Get-CcLeaseDir $lab $id)) { $p.Add('The lease folder is still there after the retry') }
+  $results['the retry answers released, removes the lease folder, starts the stand-in once and logs the stop once (plants sp1-never-asks, sp15-release-no-stop)'] = $p
   return $results
 }
 

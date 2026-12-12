@@ -4934,6 +4934,13 @@ starts it.
   too, and the crate tests show it; the others are controls, or results that each plant near them
   leaves passing, such as a refused stop under `su6` or the `get` after J7's held lock under
   `sp16`.
+- **J5 has two arms, and only the second carries `sp14`** (the Windows runner's finding at
+  2615231). A foreign alias file fails the driver's `check_release`, which the CLI asks before it
+  writes the record `released` and before the driver's release step, so `sp14`, an edit of that
+  step, never runs there, and that result says `(no plant: ...)`. A file in the lease's folder
+  held open with no sharing fails the release step itself after the record is written `released`,
+  as `test-unmet-release-partial.ps1` makes a release fail part way, so no live lease is left and
+  only D158 U3 keeps the stop from being asked: that result MUST fail under `sp14`.
 - **Two plants have no case at all and are caught by a Rust test alone**: `sp3`, the stop asked
   when the lease state file cannot be read (the CLI reads the file before it asks the driver), and
   `su14`, `-Unleased` of a host with no record succeeding and saying nothing, which the operator

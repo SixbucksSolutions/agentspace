@@ -128,7 +128,7 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | sp11 | `agentspace-driver-ec2` | The stop leaves out -Unleased | J1 |
 | sp12 | `agentspace-driver-ec2` | The stop's log line is written when the start was not begun | J6 |
 | sp13 | `agentspace-driver-ec2` | The stop's log line is not walk.rs's form | J1 |
-| sp14 | `agentspace-driver-ec2` | A release step that failed still asks the stop | J5 |
+| sp14 | `agentspace-driver-ec2` | A release step that failed still asks the stop | J5's arm with a file in the lease's folder held open, whose release step fails after the record is written `released`. Not J5's arm with a foreign alias file, which fails at `check_release`, before the record is written and before the release step this plant edits |
 | sp15 | `agentspace-driver-ec2` | The release asks no stop | J1, J5 |
 | sp16 | `agentspace-driver-ec2` | A run is started while the host's provision.lock is held | J7's first result |
 | sp17 | `agentspace-driver-ec2` | The stop starts the provisioning run's own arguments, not down's | J1 |

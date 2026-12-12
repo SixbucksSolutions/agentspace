@@ -69,6 +69,8 @@
 # conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
 #
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-down-unleased.ps1
+# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (Exit-ConformanceRun,
+# the file's last line, so that a failure reaches the lane).
 . (Join-Path $PSScriptRoot 'host-commands-common.ps1')
 . (Join-Path $PSScriptRoot 'platform-common.ps1')
 
@@ -89,14 +91,17 @@ $script:JuStopRefused = 'An error occurred (UnauthorizedOperation) when calling 
 
 # The host's registry, its AWS answers and its lease state file. The target is the project's host on $Platform; with
 # it are swimcoach's host and another project's. $Leases are lease records as text; with no -NoLeaseFile the file is
-# written even when it holds none.
+# written even when it holds none. -LeasesText, when it is given, is the file's whole text, the empty text included.
+# Whether it was given MUST be read from $PSBoundParameters: a [string] parameter turns $null into '', so a test of
+# $null against it is always true, and every case would write an empty file (the Windows runner's 24 failures at
+# 2615231).
 function Initialize-JuWorld {
-  param([string]$Platform = 'linux/arm64', [string[]]$Leases = @(), [switch]$NoLeaseFile, [string]$LeasesText = $null)
+  param([string]$Platform = 'linux/arm64', [string[]]$Leases = @(), [switch]$NoLeaseFile, [string]$LeasesText)
   $fx = $script:Fx
   Set-HostsRecords @((New-BoxRecord), (New-PfRecord -Project 'agentspace' -Platform $Platform -InstanceId $script:IdA), (New-PfRecord -Project 'bravo' -InstanceId $script:IdC))
   Set-AwsScenario ((Get-HealthyAnswers -Id $script:IdA) + (Get-HealthyAnswers -Id $script:IdBox))
   Remove-HomePath $fx.H.StateDir
-  if ($null -ne $LeasesText) {
+  if ($PSBoundParameters.ContainsKey('LeasesText')) {
     New-HomeFolder $fx.H.StateDir
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.H.StateDir 'leases.json')), [Text.UTF8Encoding]::new($false).GetBytes($LeasesText))
   } elseif (-not $NoLeaseFile) { Set-PfLeases $Leases }
@@ -288,3 +293,4 @@ Invoke-HostFile -FileName 'test-unmet-host-down-unleased.ps1' -Body {
         Get-NothingSignedProblems } } -Setup { Initialize-JuWorld }
   }
 }
+Exit-ConformanceRun

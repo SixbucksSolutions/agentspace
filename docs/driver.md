@@ -3353,7 +3353,7 @@ and the capitals are load-bearing.
 | J2 | With another live lease of the project on the platform beside it, `ready` or `pending`, the release asks no stop and writes no second line | D158 U1 |
 | J3 | A lease that holds nothing back leaves the stop asked: a `released` one, an expired `ready` one, one of another project and one on another platform; a live lease on another platform holds nothing back either | D158 U1 |
 | J4 | A host record that is `creating`, `failed` or absent, or a project whose only record is on another platform, asks no stop | D158 U1 |
-| J5 | A release step that failed, with a foreign file at the alias's place, asks no stop and writes no second line; the retry, once the file is gone, asks the one stop | D158 U3 |
+| J5 | A release that failed asks no stop and writes no second line, and the retry, once the cause is gone, asks the one stop, in two arms: a foreign file at the alias's place, which fails the driver's `check_release` before the record is written `released`; and a file in the lease's folder held open with no sharing, which fails the release step itself after the record is written `released`, so no live lease is left and only D158 U3 keeps the stop from being asked | D158 U3 |
 | J6 | A stop whose start could not be made, a file where the host's folder has to be, changes nothing of the release's answer and writes no second line | D158 U6 |
 | J7 | A `create` made while a `down -Unleased` holds the host's `provision.lock` is answered `pending` and starts nothing; the next `get`, with the lock free, starts the run once | D158 U5 |
 
