@@ -8394,7 +8394,10 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
     checkout's `git rev-parse HEAD` and the output of `go version`, as one string. When either
     program or the checkout is missing (when sync skips its step 7), it is `absent`. A checkout
     with any uncommitted change (`git status --porcelain` not empty), or a read that fails, gives
-    no fingerprint, so the run is full and its log says why.
+    no fingerprint, so the run is full and its log says why. **Git missing while Go and the
+    checkout are present is a read that fails** (architect, 6:02pm, on the dev lead's question),
+    since sync still installs the CLI. The git read is bounded to the checkout, with
+    `GIT_CEILING_DIRECTORIES` set to its parent.
   - **`operator` is the SHA-256 of the running operator's own executable**, read through
     `current_exe` at run time. That is product behavior, not a check reading an installed program,
     so AGENTS.md's rule on cases does not reach it. Every test gives the value through a seam, and
