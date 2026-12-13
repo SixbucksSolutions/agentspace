@@ -20,6 +20,15 @@
 //!   program makes itself outside this crate and `agentspace-launch` (the push's ssh, the tunnel,
 //!   `go build`, the task launcher's keeper) are covered by their program's process error mode,
 //!   which each program's `main` sets first (#0226); a start that WMI makes gets WMI's own mode.
+//! - [`unthrottle_current_process`]: turns Windows' execution-speed power throttling off for this
+//!   process (D161 P1). The operator's and the ProxyCommand's `main` MUST call it first thing,
+//!   beside the error mode they set.
+//! - [`unthrottle_child`]: the same for a started [`std::process::Child`], through its handle.
+//!   **Every start the operator or the ProxyCommand makes outside this crate (the push's ssh, the
+//!   tunnel, `go build`) MUST call it right after its spawn**, before it waits (D161 P1); every
+//!   start of this crate, [`start_guarded`] included, already does.
+//! - [`throttling_of`] and [`Throttling`]: a running child's execution-speed throttling state, read
+//!   through its handle, for the checks of the two above (D161 P2).
 //!
 //! # What this crate guarantees
 //!
@@ -36,6 +45,9 @@
 //!   and is answered as one that cannot be run, with the seam's line or "Could not run", where
 //!   it would otherwise put a modal "Unsupported 16-Bit Application" dialog on the desktop and
 //!   wait for OK, whatever error mode the process inherited.
+//! - **No program runs throttled** (D161 P1): on Windows every program started here has
+//!   execution-speed power throttling turned off right after its spawn, before its caller waits for
+//!   it. A failure to turn it off is ignored silently, and the program runs as it would have.
 //! - **The environment at start** (operator.md, Environment variables): every program gets its
 //!   environment with every variable whose name ends `_POSIX_FD_STATE` removed (#0026) and
 //!   `AGENTSPACE_NESTED` set to `1`.
@@ -56,7 +68,8 @@
 
 #![deny(unsafe_code)]
 
-/// The only module with `unsafe` code: the error mode every start runs under (#0191).
+/// The only module with `unsafe` code: the error mode every start runs under (#0191), and
+/// execution-speed throttling turned off (D161 P1).
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod win;
@@ -392,10 +405,84 @@ fn command(program: &Path) -> Command {
 /// Starts `cmd`: the one place this crate starts a program, so that every start runs with
 /// Windows' error message boxes off for the starting thread (#0191, [`win::NoErrorBoxes`]). A
 /// caller waits for the child itself, after the thread's error mode is back as it was.
+///
+/// The child has execution-speed throttling turned off right after its start, before this
+/// returns (D161 P1, [`unthrottle_child`]).
 fn start(cmd: &mut Command) -> std::io::Result<Child> {
     #[cfg(windows)]
     let _quiet = win::NoErrorBoxes::new();
-    cmd.spawn()
+    let child = cmd.spawn()?;
+    unthrottle_child(&child);
+    Ok(child)
+}
+
+/// Turns Windows' execution-speed power throttling off for this process (D161 P1): the operator's
+/// and the ProxyCommand's `main` MUST call it first thing, beside the error mode they set. A
+/// process tree that no foreground app owns, such as the detached provisioning run, otherwise runs
+/// throttled; `aws --version` took 1.71 to 2.02 s there against 0.38 to 0.43 s by hand.
+///
+/// A failure to set it is ignored silently: the program runs as it would have, and nothing is
+/// written. It does nothing on other systems.
+pub fn unthrottle_current_process() {
+    #[cfg(windows)]
+    win::unthrottle_current();
+}
+
+/// Turns Windows' execution-speed power throttling off for `child`, through its handle (D161 P1).
+/// The state is not inherited, so every program the operator and the ProxyCommand start MUST have
+/// this called on it right after its spawn, before the caller waits for it; [`start_guarded`] and
+/// every start of this crate already do.
+///
+/// A failure to set it is ignored silently: the child runs as it would have, and nothing is
+/// written. It does nothing on other systems.
+pub fn unthrottle_child(child: &Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        win::unthrottle(child.as_raw_handle());
+    }
+    #[cfg(not(windows))]
+    let _ = child;
+}
+
+/// A process's execution-speed throttling state, as Windows reports it (D161 P2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Throttling {
+    /// The bits the process controls itself (`ControlMask`).
+    pub control_mask: u32,
+    /// The bits set among them (`StateMask`): a bit set is throttling on.
+    pub state_mask: u32,
+}
+
+impl Throttling {
+    /// `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`.
+    pub const EXECUTION_SPEED: u32 = 1;
+
+    /// Whether execution-speed throttling is off under the process's own control:
+    /// [`Throttling::EXECUTION_SPEED`] set in the control mask and clear in the state mask.
+    pub fn execution_speed_off(&self) -> bool {
+        self.control_mask & Self::EXECUTION_SPEED != 0
+            && self.state_mask & Self::EXECUTION_SPEED == 0
+    }
+}
+
+/// `child`'s execution-speed throttling state, read through its handle while it runs (a process
+/// that has exited reads as all clear), or `None` when it cannot be read and on other systems. For
+/// checks of [`unthrottle_child`] and [`unthrottle_current_process`].
+pub fn throttling_of(child: &Child) -> Option<Throttling> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        win::throttling(child.as_raw_handle()).map(|(control_mask, state_mask)| Throttling {
+            control_mask,
+            state_mask,
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        None
+    }
 }
 
 /// Starts `cmd`, a command its caller has prepared (its arguments, its streams, and the
@@ -403,7 +490,8 @@ fn start(cmd: &mut Command) -> std::io::Result<Child> {
 /// the starting thread's error mode holding `SEM_FAILCRITICALERRORS` and `SEM_NOOPENFILEERRORBOX`
 /// for the start, and the thread's earlier mode put back after, however the start ended (#0191,
 /// #0225). A file Windows takes for a 16-bit program then fails to start at once, with error 216,
-/// and never waits at a modal dialog, whatever error mode the thread had.
+/// and never waits at a modal dialog, whatever error mode the thread had. The child has
+/// execution-speed throttling turned off before this returns (D161 P1).
 ///
 /// The caller waits for the child itself, after the thread's error mode is back as it was, and
 /// answers a failed start with its own line ([`Program::cannot_start`] for a program the finder
@@ -595,6 +683,135 @@ impl Remote for Runner {
         let program = program_or_default(&self.ctx, &*self.lookup, SCP_VAR, "scp.exe")?;
         let args: Vec<&OsStr> = args.iter().copied().map(OsStr::new).collect();
         self.run_remote(&program, &args)
+    }
+}
+
+/// D161 P2: a program this crate starts runs with execution-speed throttling off, read through the
+/// child's handle while it waits. The stand-in is Windows' own `PING.EXE` by full path, which waits
+/// about a second a ping; each test ends it by its handle. A process that has exited reads as all
+/// clear, so the state is read while it runs.
+///
+/// Each stand-in runs with `USERPROFILE`, `HOME`, `LOCALAPPDATA` and `APPDATA` moved into a
+/// throwaway home under the temp folder, and `TMP` and `TEMP` kept (AGENTS.md, Terry's real files
+/// in a review). The home is removed once its child has ended.
+#[cfg(all(test, windows))]
+mod throttling_tests {
+    use super::*;
+
+    /// Ends the child by its own handle when the test leaves, whatever the outcome, and then
+    /// removes its throwaway home.
+    struct EndOnDrop {
+        child: Child,
+        /// Held only to be removed, after `drop` below has ended the child.
+        _home: tempfile::TempDir,
+    }
+
+    impl EndOnDrop {
+        fn new(child: Child, home: tempfile::TempDir) -> Self {
+            Self { child, _home: home }
+        }
+    }
+
+    impl Drop for EndOnDrop {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// A stand-in that waits: 30 pings of the loopback address, with its streams closed, and the
+    /// throwaway home its environment points at.
+    fn waiting_stand_in() -> (Command, tempfile::TempDir) {
+        let home = tempfile::Builder::new()
+            .prefix("agentspace-run-throttling-")
+            .tempdir()
+            .expect("The throwaway home is made");
+        let local = home.path().join("local");
+        let roaming = home.path().join("roaming");
+        for folder in [&local, &roaming] {
+            std::fs::create_dir_all(folder).expect("A folder of the throwaway home is made");
+        }
+        let root = std::env::var_os("SystemRoot").expect("SystemRoot is set");
+        let mut cmd = Command::new(Path::new(&root).join("System32").join("PING.EXE"));
+        cmd.args(["-n", "30", "127.0.0.1"])
+            .env("USERPROFILE", home.path())
+            .env("HOME", home.path())
+            .env("LOCALAPPDATA", &local)
+            .env("APPDATA", &roaming)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        prepare_child_env(&mut cmd);
+        (cmd, home)
+    }
+
+    /// The child's state, read while it still runs.
+    fn state_while_running(child: &mut Child) -> Throttling {
+        let state = throttling_of(child).expect("The child's throttling state reads");
+        assert_eq!(
+            child.try_wait().expect("The child can be waited for"),
+            None,
+            "The stand-in ended before its state was read"
+        );
+        state
+    }
+
+    fn assert_off(state: Throttling) {
+        assert_ne!(
+            state.control_mask & Throttling::EXECUTION_SPEED,
+            0,
+            "EXECUTION_SPEED is not in the child's ControlMask: {state:?}"
+        );
+        assert_eq!(
+            state.state_mask & Throttling::EXECUTION_SPEED,
+            0,
+            "EXECUTION_SPEED is set in the child's StateMask: {state:?}"
+        );
+        assert!(state.execution_speed_off());
+    }
+
+    #[test]
+    fn a_start_turns_execution_speed_throttling_off_for_its_child() {
+        let (mut cmd, home) = waiting_stand_in();
+        let mut child = EndOnDrop::new(start(&mut cmd).expect("The stand-in starts"), home);
+        assert_off(state_while_running(&mut child.child));
+    }
+
+    #[test]
+    fn a_guarded_start_turns_execution_speed_throttling_off_for_its_child() {
+        let (mut cmd, home) = waiting_stand_in();
+        let mut child = EndOnDrop::new(start_guarded(&mut cmd).expect("The stand-in starts"), home);
+        assert_off(state_while_running(&mut child.child));
+    }
+
+    /// The probe tells the two apart: a child started plainly reads with nothing under its control.
+    #[test]
+    fn a_plain_spawn_reads_throttling_under_the_system_s_control() {
+        let (mut cmd, home) = waiting_stand_in();
+        let mut child = EndOnDrop::new(cmd.spawn().expect("The stand-in starts"), home);
+        let state = state_while_running(&mut child.child);
+        assert_eq!(state.control_mask & Throttling::EXECUTION_SPEED, 0);
+        assert!(!state.execution_speed_off());
+    }
+
+    #[test]
+    fn the_judge_rejects_planted_states() {
+        let off = Throttling {
+            control_mask: 1,
+            state_mask: 0,
+        };
+        assert!(off.execution_speed_off());
+        for bad in [(0, 0), (1, 1), (0, 1), (4, 0)] {
+            let planted = Throttling {
+                control_mask: bad.0,
+                state_mask: bad.1,
+            };
+            assert!(!planted.execution_speed_off(), "{planted:?}");
+        }
+        assert_eq!(
+            Throttling::EXECUTION_SPEED,
+            windows_sys::Win32::System::Threading::PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        );
     }
 }
 

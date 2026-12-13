@@ -9,10 +9,76 @@
 //! Windows then puts a modal "Unsupported 16-Bit Application" dialog on the desktop and the start
 //! waits for a person to press OK. With the bit set, the start fails at once with error 216
 //! (`ERROR_EXE_MACHINE_TYPE_MISMATCH`), which the caller answers as a program that cannot be run.
+//!
+//! **Every program this crate starts MUST have Windows' execution-speed power throttling turned
+//! off right after its start, before the caller waits for it** (D161 P1; [`unthrottle`]). A
+//! process tree that no foreground app owns, such as the detached provisioning run that WMI's
+//! `Win32_Process.Create` makes, runs throttled: `aws --version` took 1.71 to 2.02 s there against
+//! 0.38 to 0.43 s by hand, and 0.36 to 0.51 s with throttling turned off on the child. The state is
+//! not inherited, so each process is set on its own. A failure to set it MUST be ignored silently.
 
+use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::Diagnostics::Debug::{
     GetThreadErrorMode, SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetThreadErrorMode,
 };
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+    ProcessPowerThrottling, SetProcessInformation,
+};
+
+/// The size of the throttling state, as the calls take it.
+const STATE_SIZE: u32 = std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32;
+
+/// Turns execution-speed throttling off for the process `process` names: the bit is taken under
+/// the process's own control (`ControlMask`) and set clear (`StateMask` 0), so Windows never runs
+/// it throttled for want of a foreground owner. A call that fails changes nothing and says
+/// nothing: the process runs as it would have.
+pub(crate) fn unthrottle(process: HANDLE) {
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    // SAFETY: `state` is the struct the class names, its size is given, and it outlives the call;
+    // `process` is a handle its caller holds open, or this process's pseudo handle. The result is
+    // ignored on purpose (D161 P1).
+    let _ = unsafe {
+        SetProcessInformation(
+            process,
+            ProcessPowerThrottling,
+            (&raw const state).cast(),
+            STATE_SIZE,
+        )
+    };
+}
+
+/// [`unthrottle`] for this process.
+pub(crate) fn unthrottle_current() {
+    // SAFETY: `GetCurrentProcess` takes nothing and returns a pseudo handle that needs no close.
+    unthrottle(unsafe { GetCurrentProcess() });
+}
+
+/// The execution-speed throttling state of the process `process` names, as its `ControlMask` and
+/// `StateMask`, or `None` when it cannot be read.
+pub(crate) fn throttling(process: HANDLE) -> Option<(u32, u32)> {
+    let mut state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: 0,
+        StateMask: 0,
+    };
+    // SAFETY: `state` is the struct the class names, its size is given, and it outlives the call;
+    // `process` is a handle its caller holds open.
+    let ok = unsafe {
+        GetProcessInformation(
+            process,
+            ProcessPowerThrottling,
+            (&raw mut state).cast(),
+            STATE_SIZE,
+        )
+    };
+    (ok != 0).then_some((state.ControlMask, state.StateMask))
+}
 
 /// The bits a start runs under: no critical-error message box, and no message box when a file
 /// cannot be found or opened.
@@ -62,6 +128,15 @@ pub(crate) fn set_thread_error_mode(mode: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn this_process_reads_unthrottled_once_it_is_set() {
+        unthrottle_current();
+        // SAFETY: `GetCurrentProcess` takes nothing and returns a pseudo handle that needs no close.
+        let (control, state) = throttling(unsafe { GetCurrentProcess() }).expect("The state reads");
+        assert_ne!(control & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0);
+        assert_eq!(state & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0);
+    }
 
     #[test]
     fn the_quiet_bits_hold_while_it_lives_and_the_old_mode_comes_back_after() {

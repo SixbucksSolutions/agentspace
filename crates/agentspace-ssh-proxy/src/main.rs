@@ -15,6 +15,10 @@ fn main() {
     // that is not a program waits for a person at a modal dialog (#0225, D81); its children inherit
     // this mode.
     agentspace_launch::quiet_hard_errors();
+    // Beside it, execution-speed throttling off for this process (D161 P1): a ProxyCommand that
+    // a detached run's ssh starts has no foreground owner, and Windows would otherwise throttle
+    // it. A failure is ignored silently.
+    agentspace_run::unthrottle_current_process();
     // A panic prints nothing: its text is a runtime's, and may carry a path or backend detail.
     std::panic::set_hook(Box::new(|_| {}));
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();

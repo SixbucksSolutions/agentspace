@@ -5,6 +5,10 @@
 //!
 //! The Windows calls are in `win.rs`. What is here is portable: the pipes, the threads, the clock
 //! and the outcomes of the push's ssh, which never touch the token anywhere but its stdin.
+//!
+//! **The push's ssh MUST have execution-speed throttling turned off right after its spawn**, before
+//! anything waits on it, with `agentspace_run::unthrottle_child` (D161 P1): it is started here, not
+//! through `agentspace-run`'s own start.
 
 use crate::relay::{Relay, SshStderr};
 use crate::{
@@ -222,6 +226,8 @@ impl SshRun for SystemSsh {
         let Ok(mut child) = self.command(&program, args).spawn() else {
             return SshResult::CouldNotStart;
         };
+        // Right after the spawn, before anything waits on it (D161 P1).
+        agentspace_run::unthrottle_child(&child);
         let (Some(mut to_ssh), Some(mut from_ssh)) = (child.stdin.take(), child.stdout.take())
         else {
             abandon(&mut child);
@@ -586,5 +592,109 @@ mod tests {
         let got = out.bytes();
         assert_eq!(got.len(), want.len(), "Not every line was passed on");
         assert_eq!(String::from_utf8_lossy(&got), want);
+    }
+}
+
+/// D161 P2 for the push's ssh: it is started here, not through `agentspace-run`, so its own start
+/// MUST turn execution-speed throttling off right after the spawn (D161 P1). A runtime check would
+/// need a stand-in ssh that reads its own throttling state and takes the push's arguments, and no
+/// such program can be started here cheaply; `agentspace-run`'s tests show the call itself working
+/// on a running child, so this checks that the call follows the spawn.
+#[cfg(test)]
+mod start_shape {
+    /// The markers that start test code. The first of them in a source ends the code the check
+    /// reads.
+    const TEST_MARKERS: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test"];
+
+    /// `source`'s code: everything before the first of [`TEST_MARKERS`], or the whole source. The
+    /// count of spawns and the scan for throttled starts MUST both read this, so that a spawn a
+    /// marker hides is hidden from both, and the count then fails.
+    fn code(source: &str) -> &str {
+        let end = TEST_MARKERS
+            .iter()
+            .filter_map(|marker| source.find(marker))
+            .min()
+            .unwrap_or(source.len());
+        &source[..end]
+    }
+
+    /// What the check finds wrong in `source`, empty when it passes: a count of `.spawn()` in its
+    /// [`code`] other than exactly 1, which is how a spawn hidden behind a test marker above it
+    /// shows (the scan alone would pass over it), and each start [`throttled_starts`] finds.
+    fn start_shape_faults(source: &str) -> Vec<String> {
+        let mut faults = Vec::new();
+        let spawns = code(source).matches(".spawn()").count();
+        if spawns != 1 {
+            faults.push(format!(
+                "{spawns} spawns before the first test marker, where 1 is expected: a start was \
+                 added, or a test marker above the one start hides it; check each start"
+            ));
+        }
+        faults.extend(
+            throttled_starts(source)
+                .into_iter()
+                .map(|line| format!("A start left throttled: {}", line.trim())),
+        );
+        faults
+    }
+
+    /// The lines of `source`'s [`code`] that start a program without turning throttling off right
+    /// after: a `.status()` or `.output()`, which waits before anything can be set, or a
+    /// `.spawn()` with no `agentspace_run::unthrottle_child(` within the 4 lines after it. Pure, so
+    /// that planted sources can show that it finds one.
+    fn throttled_starts(source: &str) -> Vec<&str> {
+        let lines: Vec<&str> = code(source).lines().collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| !line.trim_start().starts_with("//"))
+            .filter(|(i, line)| {
+                if line.contains(".status()") || line.contains(".output()") {
+                    return true;
+                }
+                line.contains(".spawn()")
+                    && !lines[i + 1..(i + 5).min(lines.len())]
+                        .iter()
+                        .any(|after| after.contains("agentspace_run::unthrottle_child("))
+            })
+            .map(|(_, line)| *line)
+            .collect()
+    }
+
+    #[test]
+    fn the_push_s_ssh_has_throttling_turned_off_right_after_its_spawn() {
+        assert_eq!(
+            start_shape_faults(include_str!("system.rs")),
+            Vec::<String>::new(),
+            "The push's ssh is no longer the one start here, or is left throttled"
+        );
+    }
+
+    #[test]
+    fn a_test_marker_above_the_spawn_fails_the_check() {
+        let spawn = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nagentspace_run::unthrottle_child(&child);\n";
+        assert_eq!(start_shape_faults(spawn), Vec::<String>::new());
+        for marker in ["#[cfg(test)]", "#[cfg(all(test, windows))]"] {
+            let hidden = format!("{marker}\nfn helper() {{}}\n{spawn}");
+            assert_eq!(
+                throttled_starts(&hidden),
+                Vec::<&str>::new(),
+                "The scan alone passes over the hidden spawn: {hidden:?}"
+            );
+            assert_eq!(start_shape_faults(&hidden).len(), 1, "{hidden:?}");
+        }
+        let two = format!("{spawn}{spawn}");
+        assert_eq!(start_shape_faults(&two).len(), 1, "{two:?}");
+    }
+
+    #[test]
+    fn the_start_check_finds_planted_starts_left_throttled() {
+        let missing = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nlet a = 1;\nlet b = 2;\nagentspace_run::unthrottle_child(&child);\n";
+        assert_eq!(throttled_starts(missing).len(), 1);
+        for planted in ["let s = cmd.status();\n", "let o = cmd.output();\n"] {
+            assert_eq!(throttled_starts(planted).len(), 1, "{planted:?}");
+        }
+        let fine = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nagentspace_run::unthrottle_child(&child);\n// cmd.status()\nstd::thread::spawn(|| {});\n#[cfg(test)]\nmod tests { fn t() { c.status(); } }\n";
+        assert_eq!(throttled_starts(fine), Vec::<&str>::new());
     }
 }
