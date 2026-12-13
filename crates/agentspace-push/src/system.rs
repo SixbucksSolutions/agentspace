@@ -5,6 +5,10 @@
 //!
 //! The Windows calls are in `win.rs`. What is here is portable: the pipes, the threads, the clock
 //! and the outcomes of the push's ssh, which never touch the token anywhere but its stdin.
+//!
+//! **The push's ssh MUST have execution-speed throttling turned off right after its spawn**, before
+//! anything waits on it, with `agentspace_run::unthrottle_child` (D161 P1): it is started here, not
+//! through `agentspace-run`'s own start.
 
 use crate::relay::{Relay, SshStderr};
 use crate::{
@@ -222,6 +226,8 @@ impl SshRun for SystemSsh {
         let Ok(mut child) = self.command(&program, args).spawn() else {
             return SshResult::CouldNotStart;
         };
+        // Right after the spawn, before anything waits on it (D161 P1).
+        agentspace_run::unthrottle_child(&child);
         let (Some(mut to_ssh), Some(mut from_ssh)) = (child.stdin.take(), child.stdout.take())
         else {
             abandon(&mut child);
@@ -586,5 +592,64 @@ mod tests {
         let got = out.bytes();
         assert_eq!(got.len(), want.len(), "Not every line was passed on");
         assert_eq!(String::from_utf8_lossy(&got), want);
+    }
+}
+
+/// D161 P2 for the push's ssh: it is started here, not through `agentspace-run`, so its own start
+/// MUST turn execution-speed throttling off right after the spawn (D161 P1). A runtime check would
+/// need a stand-in ssh that reads its own throttling state and takes the push's arguments, and no
+/// such program can be started here cheaply; `agentspace-run`'s tests show the call itself working
+/// on a running child, so this checks that the call follows the spawn.
+#[cfg(test)]
+mod start_shape {
+    /// The lines of `source`'s code, before its first test module, that start a program without
+    /// turning throttling off right after: a `.status()` or `.output()`, which waits before
+    /// anything can be set, or a `.spawn()` with no `agentspace_run::unthrottle_child(` within the
+    /// 4 lines after it. Pure, so that planted sources can show that it finds one.
+    fn throttled_starts(source: &str) -> Vec<&str> {
+        let end = ["#[cfg(test)]", "#[cfg(all(test"]
+            .iter()
+            .filter_map(|marker| source.find(marker))
+            .min()
+            .unwrap_or(source.len());
+        let lines: Vec<&str> = source[..end].lines().collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| !line.trim_start().starts_with("//"))
+            .filter(|(i, line)| {
+                if line.contains(".status()") || line.contains(".output()") {
+                    return true;
+                }
+                line.contains(".spawn()")
+                    && !lines[i + 1..(i + 5).min(lines.len())]
+                        .iter()
+                        .any(|after| after.contains("agentspace_run::unthrottle_child("))
+            })
+            .map(|(_, line)| *line)
+            .collect()
+    }
+
+    #[test]
+    fn the_push_s_ssh_has_throttling_turned_off_right_after_its_spawn() {
+        let source = include_str!("system.rs");
+        let end = source.find("#[cfg(all(test").unwrap();
+        assert_eq!(
+            source[..end].matches(".spawn()").count(),
+            1,
+            "The push's ssh is no longer the one start here; check each start"
+        );
+        assert_eq!(throttled_starts(source), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn the_start_check_finds_planted_starts_left_throttled() {
+        let missing = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nlet a = 1;\nlet b = 2;\nagentspace_run::unthrottle_child(&child);\n";
+        assert_eq!(throttled_starts(missing).len(), 1);
+        for planted in ["let s = cmd.status();\n", "let o = cmd.output();\n"] {
+            assert_eq!(throttled_starts(planted).len(), 1, "{planted:?}");
+        }
+        let fine = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nagentspace_run::unthrottle_child(&child);\n// cmd.status()\nstd::thread::spawn(|| {});\n#[cfg(test)]\nmod tests { fn t() { c.status(); } }\n";
+        assert_eq!(throttled_starts(fine), Vec::<&str>::new());
     }
 }

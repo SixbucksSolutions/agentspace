@@ -6,6 +6,9 @@
 //! input and output. It is the AWS CLI at its fixed path alone, with no fallback to `aws` on
 //! `PATH` (B-33), or the one program `AGENTSPACE_AWS_CMD` names, taken whole. Its standard error
 //! is withheld from the caller unless `AGENTSPACE_DIAGNOSTIC` is set.
+//!
+//! **The tunnel MUST have execution-speed throttling turned off right after its spawn**, before the
+//! ProxyCommand waits for it, with `agentspace_run::unthrottle_child` (D161 P1).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -184,7 +187,12 @@ pub fn run(
 ) -> Result<i32, Failure> {
     let mut cmd = Command::new(&tunnel.program);
     prepare(&mut cmd, instance_id, path, diagnostic);
-    match cmd.status() {
+    let ended = cmd.spawn().and_then(|mut child| {
+        // Right after the spawn, before the wait (D161 P1).
+        agentspace_run::unthrottle_child(&child);
+        child.wait()
+    });
+    match ended {
         Ok(status) => Ok(exit_code(status)),
         Err(_) => Err(could_not_reach(tunnel.cannot_start.clone())),
     }
@@ -339,5 +347,65 @@ mod tests {
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
         assert_eq!(failure.message, "agentspace: Could not run the tunnel.");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// D161 P2 for the tunnel: it is started here, not through `agentspace-run`, so its own start
+/// MUST turn execution-speed throttling off right after the spawn (D161 P1). A runtime check
+/// would need a stand-in AWS CLI that reads its own throttling state and takes the tunnel's
+/// arguments, and no such program can be started here cheaply;
+/// `agentspace-run`'s tests show the call itself working on a running child, so this checks
+/// that the call follows the spawn.
+#[cfg(test)]
+mod start_shape {
+    /// The lines of `source`'s code, before its first test module, that start a program without
+    /// turning throttling off right after: a `.status()` or `.output()`, which waits before
+    /// anything can be set, or a `.spawn()` with no `agentspace_run::unthrottle_child(` within the
+    /// 4 lines after it. Pure, so that planted sources can show that it finds one.
+    fn throttled_starts(source: &str) -> Vec<&str> {
+        let end = ["#[cfg(test)]", "#[cfg(all(test"]
+            .iter()
+            .filter_map(|marker| source.find(marker))
+            .min()
+            .unwrap_or(source.len());
+        let lines: Vec<&str> = source[..end].lines().collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| !line.trim_start().starts_with("//"))
+            .filter(|(i, line)| {
+                if line.contains(".status()") || line.contains(".output()") {
+                    return true;
+                }
+                line.contains(".spawn()")
+                    && !lines[i + 1..(i + 5).min(lines.len())]
+                        .iter()
+                        .any(|after| after.contains("agentspace_run::unthrottle_child("))
+            })
+            .map(|(_, line)| *line)
+            .collect()
+    }
+
+    #[test]
+    fn the_tunnel_has_throttling_turned_off_right_after_its_spawn() {
+        let source = include_str!("tunnel.rs");
+        let end = source.find("#[cfg(test)]").unwrap();
+        assert_eq!(
+            source[..end].matches(".spawn()").count(),
+            1,
+            "The tunnel is no longer the one start here; check each start"
+        );
+        assert_eq!(throttled_starts(source), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn the_start_check_finds_planted_starts_left_throttled() {
+        let missing = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nlet a = 1;\nlet b = 2;\nagentspace_run::unthrottle_child(&child);\n";
+        assert_eq!(throttled_starts(missing).len(), 1);
+        for planted in ["let s = cmd.status();\n", "let o = cmd.output();\n"] {
+            assert_eq!(throttled_starts(planted).len(), 1, "{planted:?}");
+        }
+        let fine = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nagentspace_run::unthrottle_child(&child);\n// cmd.status()\nstd::thread::spawn(|| {});\n#[cfg(test)]\nmod tests { fn t() { c.status(); } }\n";
+        assert_eq!(throttled_starts(fine), Vec::<&str>::new());
     }
 }

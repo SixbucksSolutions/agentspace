@@ -601,6 +601,21 @@ some cases
 - **Source:** in the prototype only the token push's ssh and the CA key's scp are by full path;
   every other ssh and scp is by bare name.
 
+**Every program the operator and the ProxyCommand start, and their own process, MUST run with
+Windows' execution-speed power throttling turned off** (D161 P1).
+- **Each `main` MUST turn it off for its own process first thing**, beside the error mode it sets
+  (#0225).
+- **Each start MUST turn it off for its child right after the spawn, before anything waits for
+  it**: `agentspace-run`'s own starts and `start_guarded` do, and every other start (the push's
+  ssh, the tunnel, `go build`) calls `agentspace_run::unthrottle_child` itself.
+- **A failure to turn it off MUST be ignored silently**: the program runs as it would have, and no
+  output changes. It applies to every run, not only a detached one.
+- **Why:** a process tree that no foreground app owns, such as the detached provisioning run
+  ([driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run)), runs
+  throttled: `aws --version` took 1.71 to 2.02 s there against 0.38 to 0.43 s by hand, and 0.36 to
+  0.51 s with throttling turned off on the child. The state is not inherited, so each process is
+  set on its own.
+
 **The other programs, and how each is found:**
 
 | Program | Found as | Used by |

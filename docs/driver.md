@@ -1730,6 +1730,12 @@ of life. What the start MUST achieve, from outside:
   would otherwise each open a console window of their own; a new process group keeps a Ctrl+C
   in the CLI's console from reaching it (architect, 2026-11-20, for v0.07-T02, correcting "no
   window" after #0147's review observed it).
+- **The run has no foreground owner, so Windows runs it, and every program it starts, under
+  execution-speed power throttling unless each turns that off** (D161): `aws --version` took 1.71
+  to 2.02 s in such a tree against 0.38 to 0.43 s by hand. The state is not inherited, so the
+  operator MUST turn it off for its own process and for each program it starts
+  ([operator.md, Programs it starts](operator.md#programs-it-starts)); the driver sets nothing on
+  the run.
 - **The driver gives the run none of the CLI's standard handles**, and so never the CLI's streams
   ([The boundary](#the-boundary); pin P14.2, architect, 2026-11-20, for v0.07-T01). The run's
   standard input, standard output and standard error are its hidden console's, and the run MUST
