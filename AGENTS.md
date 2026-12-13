@@ -174,7 +174,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   2026-12-12): #0434 and its five stories, with no demo. The first real last release of a lease on
   agentspace's host, at the end of a work session, is the live check of #0430's stop: the keeper
   reports its `stop asked` line in `release.log` and the host's stop, and a miss is a defect card in
-  v1.06. v1.06 (#0334) is next in order, and MUST NOT be laid out until Terry says so.
+  v1.06. **It passed at 8:11am Eastern, 2026-12-12**: the release of the resident lease on Terry's
+  word logged `stop asked project=agentspace platform=linux/arm64`, and the host read stopped 32
+  seconds later; ItineraryWatch's host stopped the same way at 9:43pm. v1.06 (#0334) is next in
+  order, and MUST NOT be laid out until Terry says so.
   **The architect who lays out v1.06 reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md) first**,
   final since v1.05's approval; its "At v1.05's close" says what became of each open row and the
   scope ahead.

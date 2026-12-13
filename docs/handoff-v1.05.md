@@ -216,9 +216,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **Installed:** T01's programs at 6:03pm Eastern, 2026-12-11, with the keeper restarted; #0430's
   at 7:48am, 2026-12-12 (the operator, the lease CLI and `agentspace-ssh-proxy`; the keeper
   program did not change). `down -Host agentspace -Unleased` stopped nothing beside a live lease.
-- **The live check still to come:** the first real last release on agentspace's host, at the end
-  of one of Terry's work sessions, is #0430's stop seen live; the keeper reports its `stop asked`
-  line and the host's stop, and a miss is a defect card in v1.06.
+- **#0430's stop, seen live:** the first real last release on agentspace's host, on Terry's word
+  at 8:11:16am Eastern, 2026-12-12, logged `stop asked project=agentspace platform=linux/arm64`,
+  and the host read stopped at 8:11:48am; ItineraryWatch's host stopped the same way at 9:43pm.
 
 ### What became of the open rows
 
