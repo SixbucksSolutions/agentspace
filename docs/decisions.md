@@ -8294,7 +8294,9 @@ approval putting #0441 In Progress.
   fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's own
   version), recorded on the host's record at the end of each full run, and that a full run be made
   whenever any of them differs, when the record has none, or when the last full run is 7 days old
-  or more. `sync -Host` by hand stays the way to bring a host in step at once.
+  or more. `sync -Host` by hand stays the way to bring a host in step at once. **Closed by Terry,
+  2026-12-13, 5:52pm Eastern ("Accept Q30"): the recommendation stands as the rule for
+  E1.06-T02-S01.**
 
 ### D161. v1.06-T01's rulings: programs the operator starts run unthrottled
 
@@ -8459,4 +8461,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
 | **Q28** | **Closed (Terry, 2026-12-06, by 8:10pm Eastern: "Yes, together then T03", the architect's recommendation).** ~~Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03, or one after another?~~ T01 and T02 together, then T03. | D145 |
 | **Q29** | **Closed (Terry, 2026-12-11, 7:44am Eastern: "Q29: I accept you rrecommendation"; D155).** ~~May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do.~~ Everything below the lease goes to agentspace's keeper. | D153, D155 |
-| **Q30** | **Open (D160), before v1.06-T02.** Does the quick start skip `sync`, `bootstrap` and `resync` on a provisioned host only while a fingerprint of what they send (the hash of `box/system`, the CA's fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's version) matches the one recorded at its last full run, making a full run when any differs, when none is recorded, or when the last full run is 7 days old or more? The architect recommends yes. | #0441 |
+| **Q30** | **Closed (Terry, 2026-12-13, 5:52pm Eastern: "Accept Q30", the architect's recommendation).** ~~Does the quick start skip `sync`, `bootstrap` and `resync` on a provisioned host only while a fingerprint of what they send (the hash of `box/system`, the CA's fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's version) matches the one recorded at its last full run, making a full run when any differs, when none is recorded, or when the last full run is 7 days old or more? The architect recommends yes.~~ Yes: the fingerprint of those five, recorded at each full run, and a full run when any differs, when none is recorded, or when the last is 7 days old or more (D160 L2). | Closed, D160 |
