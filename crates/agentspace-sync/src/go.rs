@@ -285,17 +285,48 @@ mod tests {
 /// that the call follows the spawn.
 #[cfg(test)]
 mod start_shape {
-    /// The lines of `source`'s code, before its first test module, that start a program without
-    /// turning throttling off right after: a `.status()` or `.output()`, which waits before
-    /// anything can be set, or a `.spawn()` with no `agentspace_run::unthrottle_child(` within the
-    /// 4 lines after it. Pure, so that planted sources can show that it finds one.
-    fn throttled_starts(source: &str) -> Vec<&str> {
-        let end = ["#[cfg(test)]", "#[cfg(all(test"]
+    /// The markers that start test code. The first of them in a source ends the code the check
+    /// reads.
+    const TEST_MARKERS: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test"];
+
+    /// `source`'s code: everything before the first of [`TEST_MARKERS`], or the whole source. The
+    /// count of spawns and the scan for throttled starts MUST both read this, so that a spawn a
+    /// marker hides is hidden from both, and the count then fails.
+    fn code(source: &str) -> &str {
+        let end = TEST_MARKERS
             .iter()
             .filter_map(|marker| source.find(marker))
             .min()
             .unwrap_or(source.len());
-        let lines: Vec<&str> = source[..end].lines().collect();
+        &source[..end]
+    }
+
+    /// What the check finds wrong in `source`, empty when it passes: a count of `.spawn()` in its
+    /// [`code`] other than exactly 1, which is how a spawn hidden behind a test marker above it
+    /// shows (the scan alone would pass over it), and each start [`throttled_starts`] finds.
+    fn start_shape_faults(source: &str) -> Vec<String> {
+        let mut faults = Vec::new();
+        let spawns = code(source).matches(".spawn()").count();
+        if spawns != 1 {
+            faults.push(format!(
+                "{spawns} spawns before the first test marker, where 1 is expected: a start was \
+                 added, or a test marker above the one start hides it; check each start"
+            ));
+        }
+        faults.extend(
+            throttled_starts(source)
+                .into_iter()
+                .map(|line| format!("A start left throttled: {}", line.trim())),
+        );
+        faults
+    }
+
+    /// The lines of `source`'s [`code`] that start a program without turning throttling off right
+    /// after: a `.status()` or `.output()`, which waits before anything can be set, or a
+    /// `.spawn()` with no `agentspace_run::unthrottle_child(` within the 4 lines after it. Pure, so
+    /// that planted sources can show that it finds one.
+    fn throttled_starts(source: &str) -> Vec<&str> {
+        let lines: Vec<&str> = code(source).lines().collect();
         lines
             .iter()
             .enumerate()
@@ -315,14 +346,28 @@ mod start_shape {
 
     #[test]
     fn the_build_has_throttling_turned_off_right_after_its_spawn() {
-        let source = include_str!("go.rs");
-        let end = source.find("#[cfg(test)]").unwrap();
         assert_eq!(
-            source[..end].matches(".spawn()").count(),
-            1,
-            "The build is no longer the one start here; check each start"
+            start_shape_faults(include_str!("go.rs")),
+            Vec::<String>::new(),
+            "The build is no longer the one start here, or is left throttled"
         );
-        assert_eq!(throttled_starts(source), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_test_marker_above_the_spawn_fails_the_check() {
+        let spawn = "let Ok(mut child) = cmd.spawn() else {\n    return x;\n};\nagentspace_run::unthrottle_child(&child);\n";
+        assert_eq!(start_shape_faults(spawn), Vec::<String>::new());
+        for marker in ["#[cfg(test)]", "#[cfg(all(test, windows))]"] {
+            let hidden = format!("{marker}\nfn helper() {{}}\n{spawn}");
+            assert_eq!(
+                throttled_starts(&hidden),
+                Vec::<&str>::new(),
+                "The scan alone passes over the hidden spawn: {hidden:?}"
+            );
+            assert_eq!(start_shape_faults(&hidden).len(), 1, "{hidden:?}");
+        }
+        let two = format!("{spawn}{spawn}");
+        assert_eq!(start_shape_faults(&two).len(), 1, "{two:?}");
     }
 
     #[test]

@@ -690,30 +690,59 @@ impl Remote for Runner {
 /// child's handle while it waits. The stand-in is Windows' own `PING.EXE` by full path, which waits
 /// about a second a ping; each test ends it by its handle. A process that has exited reads as all
 /// clear, so the state is read while it runs.
+///
+/// Each stand-in runs with `USERPROFILE`, `HOME`, `LOCALAPPDATA` and `APPDATA` moved into a
+/// throwaway home under the temp folder, and `TMP` and `TEMP` kept (AGENTS.md, Terry's real files
+/// in a review). The home is removed once its child has ended.
 #[cfg(all(test, windows))]
 mod throttling_tests {
     use super::*;
 
-    /// Ends the child by its own handle when the test leaves, whatever the outcome.
-    struct EndOnDrop(Child);
+    /// Ends the child by its own handle when the test leaves, whatever the outcome, and then
+    /// removes its throwaway home.
+    struct EndOnDrop {
+        child: Child,
+        /// Held only to be removed, after `drop` below has ended the child.
+        _home: tempfile::TempDir,
+    }
 
-    impl Drop for EndOnDrop {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+    impl EndOnDrop {
+        fn new(child: Child, home: tempfile::TempDir) -> Self {
+            Self { child, _home: home }
         }
     }
 
-    /// A stand-in that waits: 30 pings of the loopback address, with its streams closed.
-    fn waiting_stand_in() -> Command {
+    impl Drop for EndOnDrop {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// A stand-in that waits: 30 pings of the loopback address, with its streams closed, and the
+    /// throwaway home its environment points at.
+    fn waiting_stand_in() -> (Command, tempfile::TempDir) {
+        let home = tempfile::Builder::new()
+            .prefix("agentspace-run-throttling-")
+            .tempdir()
+            .expect("The throwaway home is made");
+        let local = home.path().join("local");
+        let roaming = home.path().join("roaming");
+        for folder in [&local, &roaming] {
+            std::fs::create_dir_all(folder).expect("A folder of the throwaway home is made");
+        }
         let root = std::env::var_os("SystemRoot").expect("SystemRoot is set");
         let mut cmd = Command::new(Path::new(&root).join("System32").join("PING.EXE"));
         cmd.args(["-n", "30", "127.0.0.1"])
+            .env("USERPROFILE", home.path())
+            .env("HOME", home.path())
+            .env("LOCALAPPDATA", &local)
+            .env("APPDATA", &roaming)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         prepare_child_env(&mut cmd);
-        cmd
+        (cmd, home)
     }
 
     /// The child's state, read while it still runs.
@@ -743,22 +772,24 @@ mod throttling_tests {
 
     #[test]
     fn a_start_turns_execution_speed_throttling_off_for_its_child() {
-        let mut child = EndOnDrop(start(&mut waiting_stand_in()).expect("The stand-in starts"));
-        assert_off(state_while_running(&mut child.0));
+        let (mut cmd, home) = waiting_stand_in();
+        let mut child = EndOnDrop::new(start(&mut cmd).expect("The stand-in starts"), home);
+        assert_off(state_while_running(&mut child.child));
     }
 
     #[test]
     fn a_guarded_start_turns_execution_speed_throttling_off_for_its_child() {
-        let mut child =
-            EndOnDrop(start_guarded(&mut waiting_stand_in()).expect("The stand-in starts"));
-        assert_off(state_while_running(&mut child.0));
+        let (mut cmd, home) = waiting_stand_in();
+        let mut child = EndOnDrop::new(start_guarded(&mut cmd).expect("The stand-in starts"), home);
+        assert_off(state_while_running(&mut child.child));
     }
 
     /// The probe tells the two apart: a child started plainly reads with nothing under its control.
     #[test]
     fn a_plain_spawn_reads_throttling_under_the_system_s_control() {
-        let mut child = EndOnDrop(waiting_stand_in().spawn().expect("The stand-in starts"));
-        let state = state_while_running(&mut child.0);
+        let (mut cmd, home) = waiting_stand_in();
+        let mut child = EndOnDrop::new(cmd.spawn().expect("The stand-in starts"), home);
+        let state = state_while_running(&mut child.child);
         assert_eq!(state.control_mask & Throttling::EXECUTION_SPEED, 0);
         assert!(!state.execution_speed_off());
     }
