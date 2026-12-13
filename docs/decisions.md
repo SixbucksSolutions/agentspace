@@ -8343,6 +8343,13 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   uses, never another project's: agentspace's `linux/amd64` host if it is kept (D91), each run a
   lease `create --wait` and its release. If any step is 10 s or more, P4 is added on the branch
   and the runs are made again. If the head is not merged, the keeper installs `main` again.
+- **P6, the host for those runs (Terry, 5:23pm Eastern, choosing among four the architect put to
+  him):** agentspace has no `linux/amd64` host (the keeper, 4:28pm: no record, stack or instance),
+  and its `linux/arm64` host runs the architect's session. Terry chose a new `linux/amd64` host
+  over borrowing another project's stopped host, which the architect had recommended against P5's
+  word. So the keeper's first lease on `linux/amd64` makes the host, a full make that is not one of
+  the three runs, and its release stops it. The three runs follow on that stopped host. The host is
+  kept afterwards as D25 keeps a host, its disk billed while it exists.
 
 ## Keys
 
