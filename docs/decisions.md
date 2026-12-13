@@ -8296,6 +8296,45 @@ approval putting #0441 In Progress.
   whenever any of them differs, when the record has none, or when the last full run is 7 days old
   or more. `sync -Host` by hand stays the way to bring a host in step at once.
 
+### D161. v1.06-T01's rulings: programs the operator starts run unthrottled
+
+**The architect, 2026-12-13, 4:17pm Eastern, for E1.06-T01-S01 (#0442), on its dev lead's
+measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
+
+- **What was shown:** a program started in a tree rooted at WMI's `Win32_Process.Create`, the
+  detached start (driver.md, "The detached start"), runs under Windows' execution-speed power
+  throttling, since no foreground app owns it. `aws --version` took 1.71 to 2.02 s there, against
+  0.38 to 0.43 s by hand; with throttling turned off on the child right after its start it took
+  0.36 to 0.51 s. The environment made no difference either way. Turning it off in the parent
+  alone does not reach its children: the state is not inherited.
+- **What the keeper measured by hand** (installed programs, agentspace's host, at 3:19pm and
+  4:11pm): a connection took 5.5 and 6.5 s at a launch age of about 10.5 minutes, and 3.1 to 3.2 s
+  at 62.5 minutes. So `up`'s wait on a host launched under 20 minutes ago (wait.rs) costs about 2.5
+  to 3.5 s a connection by hand. That is a second, smaller cost.
+- **P1, the fix, approved as the dev lead proposed:** on Windows, the operator's and the
+  ProxyCommand's `main` turn execution-speed throttling off for their own process
+  (`SetProcessInformation`, `ProcessPowerThrottling`, `ControlMask` `EXECUTION_SPEED`, `StateMask`
+  0). agentspace-run's starts turn it off for each child right after the spawn, before the caller
+  waits: `start`, `start_guarded`, and every start reached through `prepare_child_env`'s callers.
+  It applies always, not only in a detached run. A failure to set it MUST be ignored silently:
+  the program runs as today, and no output changes.
+- **P2, the test:** a Windows test in agentspace-run starts a stand-in that waits, and reads the
+  child's `ProcessPowerThrottling` through its handle, asserting `EXECUTION_SPEED` set in
+  `ControlMask` and clear in `StateMask`. Each `main` gets one for its own process. Each test has a
+  plant that removes the call, and the plant MUST fail it.
+- **P3, the scope:** the keeper's holder and the programs the keeper starts (its guard, its
+  idle-check reads) are also WMI-started, and may be throttled the same way. They are not this
+  story's, and are carded as found. That card cites the backstop's `status -All did not end within
+  120 seconds` lines of 2026-12-12.
+- **P4, the launch-age cost (the dev lead's question B):** in this story, if the measurement after
+  P1 shows a connection in a run still over the done-when's 10 s. The operator tells its nested
+  `up`, through an environment variable beside `AGENTSPACE_NESTED`, the instance its own `up` or
+  start-and-wait has already found ready in this command. The nested `up` then skips the
+  launch-time read and the wait for that instance alone. The skip MUST NOT apply before the
+  operator's own wait for the instance has succeeded in this command, nor to any other instance.
+  operator.md's environment table gains the variable's row. If the connection is under 10 s
+  without it, P4 goes to T02 with #0443.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
