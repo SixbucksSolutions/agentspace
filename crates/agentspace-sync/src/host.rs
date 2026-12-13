@@ -237,6 +237,9 @@ mod tests {
         let find_go = || None;
         let ca_check = |_: &Context, _: &CaEnv| Ok(String::new());
         let push = |_: &Context, _: &dyn Say, _: &str, _: &str, _: &str| {};
+        let find_git = || None;
+        let read_output = |_: &crate::ProgramRun| None;
+        let operator_hash = || Err("agentspace: No operator in this test.".to_string());
         run(&Seams {
             clock: &clock,
             ca_check: &ca_check,
@@ -246,6 +249,9 @@ mod tests {
             folder: crate::folder::CommandFolder::new(),
             ssh_dir: Some(dir.path().join("ssh")),
             operator_dir: Some(operator_dir),
+            find_git: &find_git,
+            read_output: &read_output,
+            operator_hash: &operator_hash,
         })
     }
 

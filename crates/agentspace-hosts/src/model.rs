@@ -69,6 +69,91 @@ pub struct Host {
     /// The time the host's last provisioning run that succeeded ended, UTC, kept as the string it
     /// is stored as (docs/state.md, The last success; D77, D81). Written after `last_attempt_at`.
     pub last_success_at: Option<String>,
+    /// From v1.06 (D162 Q2): the end of the host's last full provisioning run that succeeded and
+    /// recorded its fingerprint, UTC, the same string that run gave `last_success_at`. Kept as the
+    /// string it is stored as, written after `last_success_at`, and present exactly when
+    /// `fingerprint` is in every record a writer makes. Every writer keeps it exactly as it read
+    /// it, but for the run's end, step 4.2 of a run and a person's `deploy` (docs/state.md, "Who
+    /// writes it").
+    pub full_run_at: Option<String>,
+    /// From v1.06 (D162 Q2, Q3): what that full run sent the host, its five parts, written after
+    /// `full_run_at`. Every writer keeps it exactly as it read it, as `full_run_at`.
+    pub fingerprint: Option<Fingerprint>,
+}
+
+/// A host's fingerprint (D162 Q3; docs/state.md, The host registry): what a full provisioning run
+/// sends a host, in five strings, each of its schema's form. A quick start is made only while all
+/// five equal what a full run would send now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fingerprint {
+    /// The SHA-256, 64 lowercase hex digits, of the platform's host files, sorted by name.
+    pub system: String,
+    /// The CA's fingerprint, `SHA256:` and 43 base64 characters, as `sync`'s CA check gives it.
+    pub ca: String,
+    /// The SHA-256 of the laptop's `CLAUDE.md`, or `absent` when it has none.
+    pub claude_md: String,
+    /// The localswim checkout's commit, one space and `go version`'s output, or `absent` when
+    /// `sync` skips the localswim CLI.
+    pub localswim: String,
+    /// The SHA-256 of the running operator's own executable.
+    pub operator: String,
+}
+
+/// The word a fingerprint's part holds for something the laptop does not have.
+pub const ABSENT: &str = "absent";
+
+/// Whether `s` is `n` lowercase hex digits and nothing else.
+fn is_hex(s: &str, n: usize) -> bool {
+    s.len() == n
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+impl Fingerprint {
+    /// The fingerprint's parts by name, in the order of the schema and of the record's bytes.
+    pub fn parts(&self) -> [(&'static str, &str); 5] {
+        [
+            ("system", &self.system),
+            ("ca", &self.ca),
+            ("claude_md", &self.claude_md),
+            ("localswim", &self.localswim),
+            ("operator", &self.operator),
+        ]
+    }
+
+    /// The name of the first part, in [`Fingerprint::parts`]' order, that is not of its schema's
+    /// form, or `None` when every part is (schemas/state/hosts.state.schema.json, `fingerprint`):
+    /// `system` and `operator` 64 lowercase hex digits; `ca` `SHA256:` and 43 base64 characters
+    /// with no padding; `claude_md` 64 lowercase hex digits or `absent`; `localswim` `absent`, or
+    /// 40 lowercase hex digits, one space, then `go` and at least one more character, with no
+    /// carriage return or line feed anywhere.
+    pub fn bad_part(&self) -> Option<&'static str> {
+        let ca_ok = self.ca.strip_prefix("SHA256:").is_some_and(|b64| {
+            b64.len() == 43
+                && b64
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+        });
+        let b = self.localswim.as_bytes();
+        let localswim_ok = self.localswim == ABSENT
+            || (b.len() > 43
+                && b[..40]
+                    .iter()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+                && b[40..].starts_with(b" go")
+                && !b.iter().any(|c| *c == b'\r' || *c == b'\n'));
+        let checks = [
+            ("system", is_hex(&self.system, 64)),
+            ("ca", ca_ok),
+            (
+                "claude_md",
+                self.claude_md == ABSENT || is_hex(&self.claude_md, 64),
+            ),
+            ("localswim", localswim_ok),
+            ("operator", is_hex(&self.operator, 64)),
+        ];
+        checks.iter().find(|(_, ok)| !ok).map(|(name, _)| *name)
+    }
 }
 
 impl Host {
@@ -86,6 +171,8 @@ impl Host {
             instance_type: None,
             last_attempt_at: None,
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
         }
     }
 
@@ -180,6 +267,23 @@ fn text(o: &Map<String, Value>, key: &str) -> Result<Option<String>, Invalid> {
     }
 }
 
+/// A record's `fingerprint`, which the schema has already checked: an object of exactly five
+/// strings.
+fn fingerprint_from(o: &Map<String, Value>) -> Result<Option<Fingerprint>, Invalid> {
+    let Some(v) = o.get("fingerprint") else {
+        return Ok(None);
+    };
+    let f = v.as_object().ok_or(Invalid::Schema)?;
+    let part = |name: &str| text(f, name)?.ok_or(Invalid::Schema);
+    Ok(Some(Fingerprint {
+        system: part("system")?,
+        ca: part("ca")?,
+        claude_md: part("claude_md")?,
+        localswim: part("localswim")?,
+        operator: part("operator")?,
+    }))
+}
+
 fn record_from(v: &Value) -> Result<Host, Invalid> {
     let o = v.as_object().ok_or(Invalid::Schema)?;
     Ok(Host {
@@ -194,6 +298,8 @@ fn record_from(v: &Value) -> Result<Host, Invalid> {
         instance_type: text(o, "instance_type")?,
         last_attempt_at: text(o, "last_attempt_at")?,
         last_success_at: text(o, "last_success_at")?,
+        full_run_at: text(o, "full_run_at")?,
+        fingerprint: fingerprint_from(o)?,
     })
 }
 
@@ -217,7 +323,7 @@ fn check_rules(hosts: &[Host]) -> Result<(), Invalid> {
         return Err(Invalid::StackOfAnotherProject);
     }
     if hosts.iter().any(|h| {
-        [&h.last_attempt_at, &h.last_success_at]
+        [&h.last_attempt_at, &h.last_success_at, &h.full_run_at]
             .into_iter()
             .any(|t| t.as_deref().is_some_and(|t| parse_time(t).is_none()))
     }) {
@@ -284,6 +390,23 @@ pub fn serialize(hosts: &Hosts) -> Result<Vec<u8>, Invalid> {
             out.push_str(",\"last_success_at\":");
             out.push_str(&json::quote(t));
         }
+        // From v1.06 (D162 Q2): each member as read, written exactly when the record holds it.
+        if let Some(t) = &h.full_run_at {
+            out.push_str(",\"full_run_at\":");
+            out.push_str(&json::quote(t));
+        }
+        if let Some(f) = &h.fingerprint {
+            out.push_str(",\"fingerprint\":{");
+            for (i, (name, value)) in f.parts().iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&json::quote(name));
+                out.push(':');
+                out.push_str(&json::quote(value));
+            }
+            out.push('}');
+        }
         out.push('}');
     }
     out.push_str("]}\n");
@@ -298,6 +421,8 @@ mod tests {
     fn host(project: &str, stack: &str, state: HostState) -> Host {
         Host {
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
             platform: None,
             project: project.to_string(),
             stack: stack.to_string(),
@@ -585,8 +710,8 @@ mod tests {
         patterns(&schema, &mut found);
         // project, platform and its `not`, the stack's three (the member's, and the `then` and
         // `else` of a record's platform) and the `then`'s `not`, instance_id, instance_type and the
-        // time (v0.12-T01, D91).
-        assert_eq!(found.len(), 10, "{found:?}");
+        // time (v0.12-T01, D91), and from v1.06 the fingerprint's five (D162).
+        assert_eq!(found.len(), 15, "{found:?}");
         for p in found {
             assert!(p.ends_with("$(?!\\n)"), "{p}");
         }
@@ -826,6 +951,189 @@ mod tests {
         }
     }
 
+    // The full run's record, `full_run_at` and `fingerprint` (D162 Q2, Q3).
+
+    const HEX64: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const CA: &str = "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJ+/01234";
+    const COMMIT: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
+    fn print() -> Fingerprint {
+        Fingerprint {
+            system: HEX64.to_string(),
+            ca: CA.to_string(),
+            claude_md: ABSENT.to_string(),
+            localswim: format!("{COMMIT} go version go1.23.4 windows/amd64"),
+            operator: HEX64.replace('0', "f"),
+        }
+    }
+
+    /// A record with both members, the fingerprint's parts written in its own text as given.
+    fn printed(full_run_at: &str, parts: &str) -> String {
+        format!(
+            r#"{{"project":"agentspace","stack":"agentspace-host-agentspace","state":"ready","last_success_at":"2026-12-13T18:00:00Z","full_run_at":{full_run_at},"fingerprint":{parts}}}"#
+        )
+    }
+
+    fn parts_text(f: &Fingerprint) -> String {
+        format!(
+            r#"{{"system":"{}","ca":"{}","claude_md":"{}","localswim":"{}","operator":"{}"}}"#,
+            f.system, f.ca, f.claude_md, f.localswim, f.operator
+        )
+    }
+
+    #[test]
+    fn the_full_run_members_are_written_last_in_their_order_and_read_back() {
+        let mut hosts = two();
+        hosts.hosts[1].last_success_at = Some("2026-12-13T18:00:00Z".to_string());
+        hosts.hosts[1].full_run_at = Some("2026-12-13T18:00:00Z".to_string());
+        hosts.hosts[1].fingerprint = Some(print());
+        assert_eq!(print().bad_part(), None);
+        let text = String::from_utf8(serialize(&hosts).unwrap()).unwrap();
+        assert!(text.contains(&format!(
+            "\"last_success_at\":\"2026-12-13T18:00:00Z\",\"full_run_at\":\"2026-12-13T18:00:00Z\",\"fingerprint\":{}}}",
+            parts_text(&print())
+        )));
+        assert_eq!(text.matches("full_run_at").count(), 1);
+        assert_eq!(parse(text.as_bytes()).unwrap(), hosts);
+        // A record without them is written as before v1.06.
+        assert_eq!(
+            String::from_utf8(serialize(&two()).unwrap())
+                .unwrap()
+                .matches("fingerprint")
+                .count(),
+            0
+        );
+        // Each part's other forms: a CLAUDE.md's hash, and a localswim CLI that is absent.
+        let mut other = print();
+        other.claude_md = HEX64.to_string();
+        other.localswim = ABSENT.to_string();
+        assert_eq!(other.bad_part(), None);
+        let ok =
+            parse(doc(&[&printed("\"2026-12-13T18:00:00Z\"", &parts_text(&other))]).as_bytes())
+                .unwrap();
+        assert_eq!(ok.hosts[0].fingerprint.as_ref(), Some(&other));
+    }
+
+    #[test]
+    fn a_fingerprint_with_a_sixth_member_or_without_one_of_its_five_is_refused() {
+        let at = "\"2026-12-13T18:00:00Z\"";
+        let five = parts_text(&print());
+        let six = five.replacen('{', r#"{"extra":"x","#, 1);
+        assert_eq!(refused(&doc(&[&printed(at, &six)])), Invalid::Schema);
+        for name in ["system", "ca", "claude_md", "localswim", "operator"] {
+            let value = print()
+                .parts()
+                .iter()
+                .find(|(n, _)| *n == name)
+                .unwrap()
+                .1
+                .to_string();
+            let without = five
+                .replace(&format!("\"{name}\":\"{value}\","), "")
+                .replace(&format!(",\"{name}\":\"{value}\""), "");
+            assert_ne!(without, five, "{name}");
+            assert_eq!(
+                refused(&doc(&[&printed(at, &without)])),
+                Invalid::Schema,
+                "{name}"
+            );
+        }
+        for bad in ["null", "[]", r#""x""#, "{}"] {
+            assert_eq!(
+                refused(&doc(&[&printed(at, bad)])),
+                Invalid::Schema,
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_fingerprint_pattern_refuses_a_value_not_of_its_form() {
+        let at = "\"2026-12-13T18:00:00Z\"";
+        let upper = HEX64.to_uppercase();
+        let short = &HEX64[..63];
+        let lf = format!("{HEX64}\n");
+        let cases: Vec<(&str, String)> = vec![
+            ("system", upper.clone()),
+            ("system", short.to_string()),
+            ("system", lf.clone()),
+            ("system", ABSENT.to_string()),
+            ("ca", "SHA256:abc".to_string()),
+            ("ca", format!("{CA}=")),
+            ("ca", CA.replace("SHA256:", "MD5:")),
+            ("ca", format!("{CA}\n")),
+            ("claude_md", upper.clone()),
+            ("claude_md", "Absent".to_string()),
+            ("claude_md", lf.clone()),
+            ("localswim", COMMIT.to_string()),
+            ("localswim", format!("{COMMIT} go")),
+            ("localswim", format!("{COMMIT}go version go1.23.4")),
+            ("localswim", format!("{} go version go1", &COMMIT[..39])),
+            ("localswim", format!("{COMMIT} go version\ngo1")),
+            ("localswim", format!("{COMMIT} go version\rgo1")),
+            ("localswim", format!("{COMMIT} go version go1\n")),
+            ("localswim", "ABSENT".to_string()),
+            ("operator", upper),
+            ("operator", ABSENT.to_string()),
+            ("operator", lf),
+        ];
+        for (name, value) in cases {
+            let mut f = print();
+            match name {
+                "system" => f.system = value.clone(),
+                "ca" => f.ca = value.clone(),
+                "claude_md" => f.claude_md = value.clone(),
+                "localswim" => f.localswim = value.clone(),
+                _ => f.operator = value.clone(),
+            }
+            assert_eq!(f.bad_part(), Some(name), "{name} {value:?}");
+            let quoted = serde_json::to_string(&value).unwrap();
+            let parts = parts_text(&print()).replace(
+                &format!(
+                    "\"{name}\":\"{}\"",
+                    print().parts().iter().find(|(n, _)| *n == name).unwrap().1
+                ),
+                &format!("\"{name}\":{quoted}"),
+            );
+            assert_eq!(
+                refused(&doc(&[&printed(at, &parts)])),
+                Invalid::Schema,
+                "{name} {value:?}"
+            );
+            // A change to such a value is not serialized.
+            let mut hosts = two();
+            hosts.hosts[1].fingerprint = Some(f);
+            hosts.hosts[1].full_run_at = Some("2026-12-13T18:00:00Z".to_string());
+            assert_eq!(
+                serialize(&hosts).unwrap_err(),
+                Invalid::Schema,
+                "{name} {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_full_run_time_not_of_its_form_or_naming_no_instant_makes_the_file_not_valid() {
+        let five = parts_text(&print());
+        for bad in [
+            "null",
+            "4",
+            r#""2026-12-13T18:00:00+00:00""#,
+            r#""2026-12-13T18:00:00Z\n""#,
+            r#""""#,
+        ] {
+            assert_eq!(
+                refused(&doc(&[&printed(bad, &five)])),
+                Invalid::Schema,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            refused(&doc(&[&printed(r#""2026-02-30T00:00:00Z""#, &five)])),
+            Invalid::TimeNamesNoInstant
+        );
+    }
+
     // Every sample of schemas/state/samples is embedded at compile time, so the test binary runs
     // on a machine that has no repository (a cross-built one under another system). The lists are
     // explicit, and `the_embedded_samples_cover_every_hosts_state_file` fails when a new file is
@@ -839,8 +1147,9 @@ mod tests {
         };
     }
 
-    const VALID_SAMPLES: [(&str, &str); 7] = [
+    const VALID_SAMPLES: [(&str, &str); 8] = [
         sample!("hosts.state.creating-and-failed.json"),
+        sample!("hosts.state.fingerprint.json"),
         sample!("hosts.state.full.json"),
         sample!("hosts.state.instance-type-on-one.json"),
         sample!("hosts.state.instance-type.json"),
@@ -849,11 +1158,15 @@ mod tests {
         sample!("hosts.state.platforms.json"),
     ];
 
-    const INVALID_SAMPLES: [(&str, &str); 25] = [
+    const INVALID_SAMPLES: [(&str, &str); 29] = [
         sample!("invalid/hosts.state.bad-instance-id.json"),
         sample!("invalid/hosts.state.bare-array.json"),
         sample!("invalid/hosts.state.extra-member.json"),
         sample!("invalid/hosts.state.extra-top-level-member.json"),
+        sample!("invalid/hosts.state.fingerprint-bad-localswim.json"),
+        sample!("invalid/hosts.state.fingerprint-missing-part.json"),
+        sample!("invalid/hosts.state.fingerprint-sixth-member.json"),
+        sample!("invalid/hosts.state.full-run-with-offset.json"),
         sample!("invalid/hosts.state.instance-type-bad-form.json"),
         sample!("invalid/hosts.state.instance-type-not-string.json"),
         sample!("invalid/hosts.state.instance-type-too-long.json"),

@@ -1221,6 +1221,8 @@ mod tests {
                 instance_type: None,
                 last_attempt_at: None,
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
             }],
         }
     }

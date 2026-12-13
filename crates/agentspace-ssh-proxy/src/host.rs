@@ -564,6 +564,8 @@ mod tests {
     fn host(project: &str, state: HostState) -> Host {
         Host {
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
             platform: None,
             project: project.to_string(),
             stack: agentspace_hosts::stack_name(project),
@@ -1767,6 +1769,8 @@ mod tests {
                 instance_type: None,
                 last_attempt_at: None,
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
             }],
         }
     }

@@ -147,6 +147,8 @@ mod tests {
                 .iter()
                 .map(|(project, platform, stack, state)| Host {
                     last_success_at: None,
+                    full_run_at: None,
+                    fingerprint: None,
                     platform: platform.map(str::to_string),
                     project: (*project).to_string(),
                     stack: (*stack).to_string(),
@@ -445,6 +447,8 @@ mod tests {
                 instance_type: None,
                 last_attempt_at: None,
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
             }],
         }
     }

@@ -67,12 +67,14 @@ mod bootstrap;
 mod deploy;
 mod embedded;
 mod files;
+mod fingerprint;
 mod folder;
 mod go;
 mod host;
 mod params;
 mod patch_wait;
 mod provision;
+mod quick;
 mod registry;
 mod steps;
 mod syncing;
@@ -90,6 +92,14 @@ use files::Places;
 use folder::CommandFolder;
 
 use agentspace_hosts::HostKey;
+
+#[doc(hidden)]
+pub use fingerprint::ProgramRun;
+
+/// Starts a program and gives its standard output: the bytes it wrote when it started and exited 0,
+/// and `None` otherwise (D162 Q3; `fingerprint.rs`).
+#[doc(hidden)]
+pub type ReadOutputFn<'a> = dyn Fn(&ProgramRun) -> Option<Vec<u8>> + 'a;
 
 /// A forced push: the context, where to speak, the instance ID, the alias to push over and the
 /// host's folder name, under which its stamp is kept (D50, D91, D128).
@@ -121,10 +131,43 @@ pub struct Seams<'a> {
     /// The folder of the running operator, where `agentspace-ssh-proxy.exe` is looked for
     /// (operator.md, How each program finds the others).
     pub operator_dir: Option<PathBuf>,
+    /// From v1.06 (D162 Q3): `git` on `PATH`, or `None`, which the fingerprint's `localswim` part
+    /// reads the checkout with. The seams for tests give none, so no test reaches a real `git`.
+    pub find_git: &'a dyn Fn() -> Option<PathBuf>,
+    /// From v1.06 (D162 Q3): how the fingerprint starts `git` and `go` and reads their output.
+    /// The operator's starts them as it starts its other programs (`fingerprint.rs`).
+    pub read_output: &'a ReadOutputFn<'a>,
+    /// From v1.06 (D162 Q3): the SHA-256, in lowercase hex, of the running operator's own
+    /// executable, or the failure's message. The operator's reads `current_exe`; a test gives it.
+    pub operator_hash: &'a dyn Fn() -> Result<String, String>,
+}
+
+/// The process's `PATH`, which `go` and `git` are found on: the one read of it.
+fn real_path() -> Option<std::ffi::OsString> {
+    std::env::var_os("PATH")
 }
 
 fn real_find_go() -> Option<PathBuf> {
-    go::find_on_path(std::env::var_os("PATH"))
+    go::find_on_path(real_path())
+}
+
+fn real_find_git() -> Option<PathBuf> {
+    go::find_git_on_path(real_path())
+}
+
+/// No `git`: what the seams for tests give, so that a test never reaches a real one.
+fn no_git() -> Option<PathBuf> {
+    None
+}
+
+/// The operator's own hash the seams for tests give (D162 Q3): no test hashes a program, the
+/// running test's own included.
+#[doc(hidden)]
+pub const TEST_OPERATOR_HASH: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
+fn test_operator_hash() -> Result<String, String> {
+    Ok(TEST_OPERATOR_HASH.to_string())
 }
 
 fn real_push(ctx: &Context, say: &dyn Say, instance_id: &str, alias: &str, host: &str) {
@@ -147,14 +190,26 @@ fn real_operator_dir() -> Option<PathBuf> {
 /// Runs `run` with what the operator uses: a system clock whose origin is now, the real CA check,
 /// `go` on the process's `PATH`, `C:\Projects\localswim`, and `agentspace-push`'s push.
 fn with_real_seams<T>(run: impl FnOnce(&Seams) -> T) -> T {
-    Seams::real_except_go(&real_find_go, PathBuf::from(go::LOCALSWIM_CHECKOUT), run)
+    let clock = SystemClock::new();
+    Seams::build(
+        &real_find_go,
+        &real_find_git,
+        &fingerprint::operator_hash,
+        PathBuf::from(go::LOCALSWIM_CHECKOUT),
+        &clock,
+        run,
+    )
 }
 
 impl Seams<'_> {
     /// Runs `run` with the operator's own clock, CA check and forced push, and with the `go`
     /// finder and the localswim folder it is given. For tests alone: a test MUST NOT reach the
     /// real `go` or `C:\Projects\localswim` (operator.md, The test seam, "Not covered"), and this
-    /// leaves a test everything of the pinned [`sync`] and [`deploy`] but those two.
+    /// leaves a test everything of the pinned [`sync`] and [`deploy`] but those two. **It finds no
+    /// `git`** (D162 Q3), so a run whose `go` finder gives a program and whose localswim folder is
+    /// there can make no fingerprint, and no test reaches a real `git`. Its operator's own hash is
+    /// [`TEST_OPERATOR_HASH`], so no test hashes a program; the operator's own `read_output` is
+    /// kept.
     #[doc(hidden)]
     pub fn real_except_go<T>(
         find_go: &dyn Fn() -> Option<PathBuf>,
@@ -175,6 +230,27 @@ impl Seams<'_> {
         clock: &dyn Clock,
         run: impl FnOnce(&Seams) -> T,
     ) -> T {
+        Seams::build(
+            find_go,
+            &no_git,
+            &test_operator_hash,
+            localswim_checkout,
+            clock,
+            run,
+        )
+    }
+
+    /// The seams over the operator's own CA check, push, ssh folder, operator folder and program
+    /// reader, with the `go` and `git` finders, the operator's hash, the localswim folder and the
+    /// clock it is given.
+    fn build<T>(
+        find_go: &dyn Fn() -> Option<PathBuf>,
+        find_git: &dyn Fn() -> Option<PathBuf>,
+        operator_hash: &dyn Fn() -> Result<String, String>,
+        localswim_checkout: PathBuf,
+        clock: &dyn Clock,
+        run: impl FnOnce(&Seams) -> T,
+    ) -> T {
         let seams = Seams {
             clock,
             ca_check: &agentspace_ca::check_for_sync,
@@ -184,6 +260,9 @@ impl Seams<'_> {
             folder: CommandFolder::new(),
             ssh_dir: real_ssh_dir(),
             operator_dir: real_operator_dir(),
+            find_git,
+            read_output: &fingerprint::read_output,
+            operator_hash,
         };
         let result = run(&seams);
         // The command's folder goes as the command ends, whether it succeeded or failed.

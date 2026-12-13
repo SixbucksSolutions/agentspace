@@ -124,8 +124,10 @@ fn check_no_success_recorded(rig: &Rig, why: &str) {
 }
 
 /// The final record holds the success of a run that ended now: in state.md's form, at or after the
-/// run's own `last_attempt_at`, not after now, written last in the record, and the rest of the
-/// record as step 8 left it.
+/// run's own `last_attempt_at`, not after now, and the rest of the record as step 8 left it. From
+/// v1.06 (D162 Q2) a full run that succeeded and resynced writes `full_run_at`, the same string,
+/// and the fingerprint its start computed in the same write, after `last_success_at`: here the
+/// rig's own CA's, no localswim CLI (the rig's `go` is not found), and the test seams' operator.
 #[track_caller]
 fn check_success_recorded(rig: &Rig) -> String {
     let record = rig.record(PROJECT);
@@ -158,14 +160,31 @@ fn check_success_recorded(rig: &Rig) -> String {
         record.state.as_str() == "ready",
         "A run that succeeded leaves its host ready",
     );
-    // The member is the record's last, after last_attempt_at, and the record is as step 8 left it.
+    // The member comes after last_attempt_at, then the full run and its fingerprint, and the
+    // record is as step 8 left it.
     let text = String::from_utf8_lossy(&rig.hosts_bytes().unwrap_or_default()).into_owned();
     let record_text = record_in(&text, PROJECT);
     rig.check(
-        record_text.ends_with(&format!(
-            "\"last_attempt_at\":\"{attempt}\",\"last_success_at\":\"{success}\"}}"
-        )),
-        &format!("The record MUST end with last_attempt_at, then last_success_at: {record_text}"),
+        record_text.contains(&format!(
+            "\"last_attempt_at\":\"{attempt}\",\"last_success_at\":\"{success}\",\"full_run_at\":\"{success}\",\"fingerprint\":{{\"system\":\""
+        )) && record_text.ends_with("\"}}"),
+        &format!(
+            "The record MUST end with last_attempt_at, last_success_at, then full_run_at and the fingerprint: {record_text}"
+        ),
+    );
+    rig.check(
+        record.full_run_at.as_deref() == Some(success.as_str()),
+        "full_run_at MUST be the same string as last_success_at",
+    );
+    let print = record.fingerprint.clone();
+    rig.check(
+        print.as_ref().is_some_and(|f| {
+            f.bad_part().is_none()
+                && f.ca == common::expect::fingerprint(rig)
+                && f.localswim == "absent"
+                && f.operator == agentspace_sync::TEST_OPERATOR_HASH
+        }),
+        "The fingerprint MUST be the run's: its parts of their forms, the rig's CA, no localswim CLI and the test seams' operator",
     );
     rig.check(
         record.instance_id.as_deref() == Some(ID2),

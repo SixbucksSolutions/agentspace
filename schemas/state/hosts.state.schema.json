@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/hosts.state.schema.json",
   "title": "Host registry (laptop, internal)",
-  "description": "%USERPROFILE%\\.agentspace\\hosts.json (D45, D55, D67, D77, D91): the host registry, one record per host, saying which host serves which project on which platform, and from v0.09 the instance type its stack was last deployed with, and from v0.10 when its last provisioning run that succeeded ended. From v0.12 a host is keyed by its project and its platform (D91): a record's platform member names the platform, and a record without it is linux/arm64's. Internal: it is laptop state, never output, and no lease command prints anything from it. A missing file reads as a registry with no records, {\"version\":0,\"hosts\":[]} (D128, which ends D45's seed). Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two records share a project and a platform, a record without platform counting as linux/arm64, is not valid, though this schema cannot refuse it, since JSON Schema cannot compare two items' members; docs/state.md says how a reader treats one. Every record's stack is D91's name for its own project and platform (docs/state.md, \"The host registry\", rule 2); this schema checks its form, and D128 ended the one other stack a record could have. A program before v0.12 refuses a record holding platform, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. See docs/state.md, \"The host registry\".",
+  "description": "%USERPROFILE%\\.agentspace\\hosts.json (D45, D55, D67, D77, D91): the host registry, one record per host, saying which host serves which project on which platform, and from v0.09 the instance type its stack was last deployed with, and from v0.10 when its last provisioning run that succeeded ended, and from v1.06 when its last full run ended and what that run sent the host (D162). From v0.12 a host is keyed by its project and its platform (D91): a record's platform member names the platform, and a record without it is linux/arm64's. Internal: it is laptop state, never output, and no lease command prints anything from it. A missing file reads as a registry with no records, {\"version\":0,\"hosts\":[]} (D128, which ends D45's seed). Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two records share a project and a platform, a record without platform counting as linux/arm64, is not valid, though this schema cannot refuse it, since JSON Schema cannot compare two items' members; docs/state.md says how a reader treats one. Every record's stack is D91's name for its own project and platform (docs/state.md, \"The host registry\", rule 2); this schema checks its form, and D128 ended the one other stack a record could have. A program before v0.12 refuses a record holding platform, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. See docs/state.md, \"The host registry\".",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "hosts"],
@@ -58,6 +58,14 @@
         "last_success_at": {
           "description": "From v0.10 (D77): the time the last provisioning run that succeeded ended, UTC, written by that run alone. Every write that sets last_attempt_at removes it, so the run that started at last_attempt_at succeeded when it is present and at or after last_attempt_at, compared as instants. Absent while no run has succeeded since the last start. Written after last_attempt_at. See docs/state.md, \"The last success\".",
           "$ref": "#/$defs/time"
+        },
+        "full_run_at": {
+          "description": "From v1.06 (D162 Q2): the end of the host's last full provisioning run that succeeded by D77 and whose resync logged resync done, UTC, the same string that run wrote as last_success_at. Written with fingerprint, in one write, by that run alone; removed with fingerprint by a run's step 4.2 and by every person's deploy. A quick start, sync, the driver and the ProxyCommand keep it as read. Written after last_success_at. See docs/state.md, \"The host registry\".",
+          "$ref": "#/$defs/time"
+        },
+        "fingerprint": {
+          "description": "From v1.06 (D162 Q2, Q3): what that full run sent the host, five strings. A provisioning run on a ready record makes a quick start only while all five equal what a full run would send now and full_run_at is under 7 days old. Written after full_run_at, by the same writers.",
+          "$ref": "#/$defs/fingerprint"
         }
       },
       "if": { "required": ["platform"], "properties": { "platform": { "not": { "const": "linux/arm64" } } } },
@@ -88,6 +96,19 @@
       "type": "string",
       "pattern": "^[a-z0-9]+/[a-z0-9]+$(?!\\n)",
       "not": { "pattern": "^[a-z0-9]+/aarch64$(?!\\n)" }
+    },
+    "fingerprint": {
+      "description": "A host's fingerprint (D162 Q3): system, the SHA-256 of the platform's host files sorted by name; ca, the CA's fingerprint as sync's CA check gives it; claude_md, the SHA-256 of the laptop's CLAUDE.md, or absent; localswim, the localswim checkout's commit, one space and go version's output, or absent when sync skips the localswim CLI; operator, the SHA-256 of the running operator's own executable. Exactly these five members.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "ca", "claude_md", "localswim", "operator"],
+      "properties": {
+        "system": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)" },
+        "ca": { "type": "string", "pattern": "^SHA256:[A-Za-z0-9+/]{43}$(?!\\n)" },
+        "claude_md": { "type": "string", "pattern": "^([0-9a-f]{64}|absent)$(?!\\n)" },
+        "localswim": { "type": "string", "pattern": "^(absent|[0-9a-f]{40} go[^\\r\\n]+)$(?!\\n)" },
+        "operator": { "type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)" }
+      }
     },
     "time": {
       "type": "string",

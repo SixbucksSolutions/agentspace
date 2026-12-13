@@ -120,13 +120,28 @@ pub fn prov_rig(kind: Kind) -> Rig {
 }
 
 /// The record of `project` in a watched registry's content: from its `{"project":"<project>"` to
-/// the first `}` after it, or an empty string when there is none.
+/// the `}` that closes it, past the one that closes a `fingerprint` inside it (D162 Q2), or an
+/// empty string when there is none. No value the registry holds has a brace or a quote in it.
 pub fn record_in(content: &str, project: &str) -> String {
     let start = format!("{{\"project\":\"{project}\"");
     match content.find(&start) {
         Some(at) => {
             let rest = &content[at..];
-            let end = rest.find('}').map_or(rest.len(), |e| e + 1);
+            let mut depth = 0usize;
+            let mut end = rest.len();
+            for (i, c) in rest.char_indices() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = i + 1;
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
             rest[..end].to_string()
         }
         None => String::new(),

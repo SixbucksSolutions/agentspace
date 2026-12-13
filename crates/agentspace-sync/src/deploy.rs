@@ -79,22 +79,21 @@ pub(crate) fn change_record(
     Ok(())
 }
 
-/// Step 4's first act: with an `InstanceType` to pass, the record's `instance_type` is removed
-/// under `hosts.lock`, whatever it held, before `cloudformation deploy` and before any AWS call
-/// that changes anything (D67's change note; pin P11). A record that holds none is left as it is,
-/// and a host with no record fails (D128). **Without a type nothing is written**,
-/// so a person's `deploy` that asks for no change keeps the type until its own read-back (pin
-/// P30). A lock not taken, or a write that fails, fails the step with the registry's message,
-/// before `cloudformation deploy`.
+/// Step 4's first act, the deploy's first record write, under `hosts.lock`, before `cloudformation
+/// deploy` and before any AWS call that changes anything: the record's `full_run_at` and
+/// `fingerprint` are removed whether a type is passed or none (D162 Q2), so a host a person
+/// deployed is never taken for one its last full run left, and with an `InstanceType` to pass its
+/// `instance_type` too, in the same write, whatever it held (D67's change note; pin P11). A record
+/// that holds none of them is left as it is, and a host with no record fails (D128). **Without a
+/// type the type is kept**, so a person's `deploy` that asks for no change keeps it until its own
+/// read-back (pin P30). A lock not taken, or a write that fails, fails the step with the
+/// registry's message, before `cloudformation deploy`.
 fn remove_type_before_deploy(
     home: &Path,
     key: &HostKey,
     instance_type: Option<&str>,
 ) -> Result<(), Failure> {
-    if instance_type.is_some() {
-        registry::set_instance_type_keyed(home, key, None)?;
-    }
-    Ok(())
+    registry::remove_full_run_keyed(home, key, instance_type.is_some())
 }
 
 /// [`host_stack_keyed`] for `project`'s `linux/arm64` host, which passes `linux/arm64`'s image when

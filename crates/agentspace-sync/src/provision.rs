@@ -31,6 +31,12 @@
 //!   file; a line that cannot be written after 5 tries 50 ms apart is dropped and changes nothing.
 //!   A reason MUST NOT hold a secret, which no failure message holds.
 //! - **A run MUST NOT read its stdin**, and nothing it writes to its stdout or stderr can fail it.
+//! - **From v1.06 a run computes its fingerprint once, after its lock and before step 4, and on a
+//!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
+//!   wait, record `ready`, place, with no deploy and no ssh, keeping `full_run_at` and the
+//!   fingerprint as read. A quick start that fails is logged `quick failed` and the same run goes on
+//!   in full from step 4. **A full run removes both in step 4.2's write, and writes both at its end
+//!   only when it succeeded and its resync logged `resync done`**, in the write of `last_success_at`.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
@@ -40,11 +46,13 @@ use std::time::Duration;
 
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
-use agentspace_hosts::{Host, HostKey, HostState, RunLock};
+use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock};
 use agentspace_operator_api::{Aws, CallerLine, Context, Failure, Mode, Remote, Say};
 
 use crate::deploy::{self, full_home, read_hosts};
+use crate::fingerprint::NoFingerprint;
 use crate::patch_wait::PatchOutcome;
+use crate::quick::{Choice, Inputs};
 use crate::{Seams, step_failed};
 
 /// The resync's [`Say`] (D132; Q1's ruling; D138 S1): the run's own, with every progress line
@@ -372,11 +380,12 @@ pub(crate) fn find_type(
 
 /// Step 4's first three steps, in the order of the locks (docs/state.md, The order of the locks;
 /// operator.md, provision, step 4; pin P26), for the host `key`: takes the lease state lock, then
-/// `hosts.lock` for the removal of the record's `instance_type`, releases `hosts.lock`, reads the
-/// lease state file under the lease state lock still held, decides the type, and releases that
-/// lock before any call to AWS. **The type is removed whether a type is then passed or none**, so
-/// a run whose deploy step fails or is killed leaves none (pin P30). Each failure comes before any
-/// call to AWS; the type found, or none, is `Ok`'s.
+/// `hosts.lock` for the removal of the record's `instance_type`, `full_run_at` and `fingerprint`
+/// in one write (D162 Q2), releases `hosts.lock`, reads the lease state file under the lease
+/// state lock still held, decides the type, and releases that lock before any call to AWS. **All
+/// three are removed whether a type is then passed or none**, so a run whose deploy step fails or
+/// is killed leaves none of them (pin P30). Each failure comes before any call to AWS; the type
+/// found, or none, is `Ok`'s.
 pub(crate) fn find_type_for(
     ctx: &Context,
     env: Env<'_>,
@@ -386,14 +395,36 @@ pub(crate) fn find_type_for(
     let state_dir = state_dir_for(ctx, env)?;
     // 4.1: the lease state lock, then (inside the removal) hosts.lock.
     let lease_lock = take_lease_lock(&state_dir)?;
-    // 4.2: removes the type and writes the registry, then releases hosts.lock.
-    crate::registry::set_instance_type_keyed(home, key, None)?;
+    // 4.2: removes the type, the full run's time and the fingerprint in one write, then releases
+    // hosts.lock (D162 Q2).
+    crate::registry::remove_full_run_keyed(home, key, true)?;
     // 4.3: the leases, one reading's time.
     let leases = read_leases(&state_dir)?;
     let found = decide_type_for(&leases, key, agentspace_state::now());
     // 4.4: released before any call to AWS.
     drop(lease_lock);
     Ok(found)
+}
+
+/// The quick start's reading (D162 Q4), for the host `key`, made as step 4.1 takes its lock: the
+/// lease state lock, then the registry and the lease state file read under it, the type the deploy
+/// step would decide, and the lock released before any call to AWS. It writes nothing, and takes
+/// `hosts.lock` only for the registry's read. The record, or `None` when the key has none, and the
+/// type decided, or none.
+fn read_choice_for(
+    ctx: &Context,
+    env: Env<'_>,
+    home: &Path,
+    key: &HostKey,
+) -> Result<(Option<Host>, Option<&'static str>), Failure> {
+    let state_dir = state_dir_for(ctx, env)?;
+    let lease_lock = take_lease_lock(&state_dir)?;
+    let hosts = read_hosts(home)?;
+    let record = agentspace_hosts::host_for_keyed(&hosts, key).cloned();
+    let leases = read_leases(&state_dir)?;
+    let decided = decide_type_for(&leases, key, agentspace_state::now());
+    drop(lease_lock);
+    Ok((record, decided))
 }
 
 /// Step 3 for `project`'s `linux/arm64` host: [`record_start_for`] of its key.
@@ -584,15 +615,25 @@ fn place_and_record(
     project: &str,
     say: &dyn Say,
     log: &Log,
+    full: Option<&Fingerprint>,
 ) {
-    place_and_record_for(ctx, env, home, &HostKey::linux_arm64(project), say, log);
+    place_and_record_for(
+        ctx,
+        env,
+        home,
+        &HostKey::linux_arm64(project),
+        say,
+        log,
+        full,
+    );
 }
 
 /// Step 9 and its end, called by the run with `provision.lock` held: places the host `key`'s
 /// project's pending leases on its platform and logs the result; a failure of the call as a whole
 /// leaves the host ready and the leases pending, warns, and the run still exits 0. Then, when the
 /// run succeeded, it records the success (D77; pins P22, P23 and P24), and otherwise writes
-/// nothing.
+/// nothing. `full` is the fingerprint of a full run whose resync logged `resync done`, which the
+/// success records with it (D162 Q2), and `None` for a quick start or any other run.
 fn place_and_record_for(
     ctx: &Context,
     env: Env<'_>,
@@ -600,6 +641,7 @@ fn place_and_record_for(
     key: &HostKey,
     say: &dyn Say,
     log: &Log,
+    full: Option<&Fingerprint>,
 ) {
     let placed = driver_context(ctx, env).and_then(|d| place_pending(&d, key));
     match &placed {
@@ -614,8 +656,27 @@ fn place_and_record_for(
         }
     }
     if succeeded(&placed) {
-        record_success_for(home, key, log);
+        record_success_for(home, key, log, full);
     }
+}
+
+/// Step 9 of a full run and its end (D162 Q2): [`place_and_record_for`], whose success records
+/// `full_run_at` and the fingerprint computed at the run's start, `now_print`, with
+/// `last_success_at` in one write, only when there is one and the run's resync logged `resync
+/// done` (`resynced`). Otherwise a success records `last_success_at` alone.
+#[allow(clippy::too_many_arguments)]
+fn finish_full_run(
+    ctx: &Context,
+    env: Env<'_>,
+    home: &Path,
+    key: &HostKey,
+    say: &dyn Say,
+    log: &Log,
+    now_print: &Result<Fingerprint, NoFingerprint>,
+    resynced: bool,
+) {
+    let full = now_print.as_ref().ok().filter(|_| resynced);
+    place_and_record_for(ctx, env, home, key, say, log, full);
 }
 
 /// Whether the run succeeded, by step 9's result (D77's change note, pin P22): the call returned
@@ -632,16 +693,22 @@ fn succeeded(placed: &Result<PendingPlaced, Failure>) -> bool {
 /// [`record_success_for`] for `project`'s `linux/arm64` host.
 #[cfg(test)]
 fn record_success(home: &Path, project: &str, log: &Log) {
-    record_success_for(home, &HostKey::linux_arm64(project), log);
+    record_success_for(home, &HostKey::linux_arm64(project), log, None);
 }
 
 /// Step 9's end for a run that succeeded (D77; pins P23 and P24): `last_success_at` set to the
 /// time the run ended, in UTC in state.md's timestamp form, under `hosts.lock` alone, and nothing
-/// else. A write that fails is logged as `success failed` with the registry's message, and changes
-/// nothing else: no warning, no change to the run's exit.
-fn record_success_for(home: &Path, key: &HostKey, log: &Log) {
+/// else. With `full`, a full run's fingerprint (D162 Q2), the same write sets `full_run_at` to that
+/// same string and `fingerprint` to `full`; without it both are kept as read. A write that fails
+/// is logged as `success failed` with the registry's message, and changes nothing else: no
+/// warning, no change to the run's exit.
+fn record_success_for(home: &Path, key: &HostKey, log: &Log, full: Option<&Fingerprint>) {
     let ended = agentspace_state::format_time(agentspace_state::now());
-    if let Err(f) = crate::registry::set_last_success_at_keyed(home, key, &ended) {
+    let written = match full {
+        Some(print) => crate::registry::set_full_run_keyed(home, key, &ended, print),
+        None => crate::registry::set_last_success_at_keyed(home, key, &ended),
+    };
+    if let Err(f) = written {
         log.failed("success", &f);
     }
 }
@@ -758,6 +825,16 @@ pub(crate) fn run_keyed(
         f
     };
 
+    // The fingerprint, computed once, after step 2's lock and before step 4 (D162 Q3), and the
+    // quick start's choice (D162 Q4, Q5). A quick start that succeeds ends the run here; one that
+    // fails is logged and the run goes on in full from step 4, under the same lock (D162 Q6).
+    let now_print = crate::fingerprint::compute(ctx, ca_env, platform, seams);
+    if quick_start(
+        ctx, env, &home, key, was_ready, &now_print, say, aws, seams, platform, &log,
+    )? {
+        return Ok(());
+    }
+
     // Step 4: its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5
     // (never its `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71;
     // pin P26). A step 4 that failed before it found a type logs no `type` field (pin P24).
@@ -805,7 +882,7 @@ pub(crate) fn run_keyed(
         line: &line,
         unread: &unread,
     };
-    log_resync_end(
+    let resynced = log_resync_end(
         &log,
         crate::syncing::sync_key_watching(
             ctx,
@@ -827,8 +904,8 @@ pub(crate) fn run_keyed(
         None,
     );
 
-    // Step 9, and the run's success when it succeeded.
-    place_and_record_for(ctx, env, &home, key, say, &log);
+    // Step 9, and the run's success when it succeeded, with its fingerprint (D162 Q2).
+    finish_full_run(ctx, env, &home, key, say, &log, &now_print, resynced);
 
     // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
     // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
@@ -838,6 +915,87 @@ pub(crate) fn run_keyed(
     }
     log.line("run", "done", None);
     Ok(())
+}
+
+/// The quick start (D162 Q4 to Q6), between step 3 and step 4 of the run on the host `key`: the
+/// choice, read under the lease state lock, and its `quick` line. **`Ok(true)` when the quick start
+/// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
+/// `run done`, with no deploy, no ssh, no sign-in line, and the fingerprint and its time kept as
+/// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
+/// reason, or `quick failed` with the start-and-wait's message. A failure of the choice's own
+/// reading writes no `quick` line, and the run goes on in full, whose step 4 reads the same files.
+/// A record that cannot be made `ready` ends the run as step 8 does.
+#[allow(clippy::too_many_arguments)]
+fn quick_start(
+    ctx: &Context,
+    env: Env<'_>,
+    home: &Path,
+    key: &HostKey,
+    was_ready: bool,
+    now_print: &Result<Fingerprint, NoFingerprint>,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+    platform: &dyn agentspace_operator_api::HostPlatform,
+    log: &Log,
+) -> Result<bool, Failure> {
+    // No choice to make, and no lock taken for one, on a record that was not `ready` or holds no
+    // fingerprint: such a run is logged as every run before v1.06 was.
+    let holds_print = read_hosts(home).is_ok_and(|hosts| {
+        agentspace_hosts::host_for_keyed(&hosts, key).is_some_and(|h| h.fingerprint.is_some())
+    });
+    if !was_ready || !holds_print {
+        return Ok(false);
+    }
+    let Ok((record, decided)) = read_choice_for(ctx, env, home, key) else {
+        return Ok(false);
+    };
+    let choice = crate::quick::choose(&Inputs {
+        was_ready,
+        record: record.as_ref(),
+        decided,
+        now_print,
+        now: agentspace_state::now(),
+    });
+    let record = match (choice, record) {
+        (Choice::Quick, Some(record)) => record,
+        (Choice::Full(Some(reason)), _) => {
+            log.line("quick", "skipped", Some(&reason));
+            return Ok(false);
+        }
+        _ => return Ok(false),
+    };
+    log.line("quick", "begun", None);
+    // Start and wait with no push, as `sync`'s start step does, through the record's instance ID
+    // cache (D153 F1's ready: running, with its boot patch run finished).
+    let cache = crate::registry::RegistryCache::new(home, &record);
+    let alias = key.operator_alias();
+    let started = agentspace_box::start_and_wait_on(
+        aws,
+        say,
+        seams.clock,
+        &cache,
+        &record.stack,
+        &alias,
+        platform,
+    );
+    let instance_id = match started {
+        Ok(id) => id,
+        Err(f) => {
+            log.line("quick", "failed", Some(&f.message));
+            return Ok(false);
+        }
+    };
+    log.line("start", "done", None);
+    record_ready_for(home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;
+    log.line("record", "done", None);
+    say.progress(
+        &format!("Recorded the host of '{}' as ready.", shown_host(key)),
+        None,
+    );
+    place_and_record_for(ctx, env, home, key, say, log, None);
+    log.line("run", "done", None);
+    Ok(true)
 }
 
 /// What `install.sh` starts a warning's line with, on its stderr and in its warnings file (D138 S1,
@@ -871,11 +1029,18 @@ fn log_unread_warnings(log: &Log) {
 }
 
 /// The resync's closing line, after any `resync warning` lines its sync gave (D138 S1): `resync
-/// done`, or `resync failed` with the failure's message as its reason.
-fn log_resync_end<T>(log: &Log, outcome: Result<T, Failure>) {
+/// done`, or `resync failed` with the failure's message as its reason. Whether it logged `resync
+/// done`, which a full run's fingerprint is recorded only after (D162 Q2).
+fn log_resync_end<T>(log: &Log, outcome: Result<T, Failure>) -> bool {
     match outcome {
-        Ok(_) => log.line("resync", "done", None),
-        Err(f) => log.failed("resync", &f),
+        Ok(_) => {
+            log.line("resync", "done", None);
+            true
+        }
+        Err(f) => {
+            log.failed("resync", &f);
+            false
+        }
     }
 }
 
@@ -916,6 +1081,8 @@ mod tests {
                 instance_type: None,
                 last_attempt_at: None,
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
             }],
         };
         agentspace_hosts::write(home, &hosts, &held).unwrap();
@@ -1937,7 +2104,7 @@ mod tests {
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
         let say = Warnings::default();
-        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &log);
+        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &log, None);
         drop(log);
         let hosts = read_hosts(&home).unwrap();
         let record = agentspace_hosts::host_for(&hosts, BOX_PROJECT)
@@ -1996,6 +2163,149 @@ mod tests {
         assert_eq!(success, None, "{lines:?}");
     }
 
+    /// A fingerprint of every part's form, as a full run computes at its start.
+    fn full_print() -> Fingerprint {
+        Fingerprint {
+            system: "1".repeat(64),
+            ca: format!("SHA256:{}", "B".repeat(43)),
+            claude_md: "absent".to_string(),
+            localswim: "absent".to_string(),
+            operator: "2".repeat(64),
+        }
+    }
+
+    /// A full run's step 9 and its end over swimcoach's record, after a run's start that found it
+    /// holding an older full run, with `leases` in its lease state file, the fingerprint
+    /// `now_print` computed at the run's start and `resynced` its resync's outcome. Returns the
+    /// record and step 9's log lines without their times.
+    fn full_end(
+        name: &str,
+        leases: Vec<agentspace_state::Record>,
+        now_print: Result<Fingerprint, NoFingerprint>,
+        resynced: bool,
+    ) -> (Host, Vec<String>) {
+        let dir = Scratch::new(name);
+        let ctx = crate::tests::ctx_in(dir.path());
+        let home = full_home(&ctx);
+        legacy(&home);
+        let mut older = full_print();
+        older.system = "3".repeat(64);
+        agentspace_hosts::set_full_run_keyed(
+            &home,
+            &HostKey::linux_arm64(BOX_PROJECT),
+            "2026-01-01T00:00:00Z",
+            &older,
+        )
+        .unwrap();
+        assert!(
+            record_start(
+                &home,
+                BOX_PROJECT,
+                &agentspace_state::format_time(agentspace_state::now())
+            )
+            .unwrap()
+        );
+        // Step 4.2 removed both, as a full run's does.
+        crate::registry::remove_full_run_keyed(&home, &HostKey::linux_arm64(BOX_PROJECT), true)
+            .unwrap();
+        agentspace_hosts::set_instance_type(&home, BOX_PROJECT, Some("m9g.xlarge")).unwrap();
+        let state = home.join(".agentspace");
+        let bytes = agentspace_state::serialize(&agentspace_state::StateFile { leases }).unwrap();
+        std::fs::write(state.join("leases.json"), bytes).unwrap();
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        finish_full_run(
+            &ctx,
+            &no_env,
+            &home,
+            &HostKey::linux_arm64(BOX_PROJECT),
+            &Warnings::default(),
+            &log,
+            &now_print,
+            resynced,
+        );
+        drop(log);
+        let hosts = read_hosts(&home).unwrap();
+        let record = agentspace_hosts::host_for(&hosts, BOX_PROJECT)
+            .unwrap()
+            .clone();
+        let lines = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect();
+        (record, lines)
+    }
+
+    /// Step 3 removes the success alone: a run's start keeps the full run and its fingerprint,
+    /// which only step 4.2 removes (D162 Q2). A failure and step 8 keep them too.
+    #[test]
+    fn a_runs_start_its_failure_and_step_8_keep_the_full_run_as_read() {
+        let dir = Scratch::new("provision-start-keeps-full-run");
+        let home = dir.path().to_path_buf();
+        legacy(&home);
+        let key = HostKey::linux_arm64(BOX_PROJECT);
+        agentspace_hosts::set_full_run_keyed(&home, &key, "2026-11-24T09:30:00Z", &full_print())
+            .unwrap();
+        assert!(record_start(&home, BOX_PROJECT, "2026-11-24T10:00:00Z").unwrap());
+        let log = open_log(&home.join("log")).unwrap();
+        record_failure(&home, BOX_PROJECT, true, &log);
+        record_ready(&home, BOX_PROJECT, "i-1234567890abcdef0").unwrap();
+        let hosts = read_hosts(&home).unwrap();
+        let r = agentspace_hosts::host_for(&hosts, BOX_PROJECT).unwrap();
+        assert_eq!(r.last_success_at, None);
+        assert_eq!(r.full_run_at.as_deref(), Some("2026-11-24T09:30:00Z"));
+        assert_eq!(r.fingerprint, Some(full_print()));
+    }
+
+    #[test]
+    fn a_full_run_that_succeeded_and_resynced_records_its_fingerprint_with_its_success() {
+        let (r, lines) = full_end("full-recorded", vec![], Ok(full_print()), true);
+        assert_eq!(lines, ["place done placed=0"], "No line of its own");
+        assert!(r.last_success_at.is_some());
+        assert_eq!(
+            r.full_run_at, r.last_success_at,
+            "One time, the same string"
+        );
+        assert_eq!(
+            r.fingerprint,
+            Some(full_print()),
+            "The run's start's, not the older one"
+        );
+    }
+
+    #[test]
+    fn a_full_run_records_no_fingerprint_without_a_resync_done_a_fingerprint_or_a_success() {
+        // The resync failed: the success alone.
+        let (r, _) = full_end("full-no-resync", vec![], Ok(full_print()), false);
+        assert!(r.last_success_at.is_some());
+        assert_eq!((r.full_run_at, r.fingerprint), (None, None));
+        // No fingerprint could be made at the run's start.
+        for why in [
+            NoFingerprint::Uncommitted,
+            NoFingerprint::Failed("agentspace: No git is on PATH.".to_string()),
+        ] {
+            let (r, _) = full_end("full-no-print", vec![], Err(why), true);
+            assert!(r.last_success_at.is_some());
+            assert_eq!((r.full_run_at, r.fingerprint), (None, None));
+        }
+        // The run did not succeed by D77: a lease failed.
+        let (r, lines) = full_end(
+            "full-not-succeeded",
+            vec![box_lease(1, "pending", "m")],
+            Ok(full_print()),
+            true,
+        );
+        assert!(
+            lines.iter().any(|l| l.starts_with("place failed lease=")),
+            "{lines:?}"
+        );
+        assert_eq!(
+            (r.last_success_at, r.full_run_at, r.fingerprint),
+            (None, None, None)
+        );
+    }
+
     #[test]
     fn step_9_records_no_success_when_the_call_failed_as_a_whole() {
         // A lease state file that is not valid fails the call itself: `place failed reason=...`,
@@ -2009,7 +2319,7 @@ mod tests {
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
         let say = Warnings::default();
-        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &log);
+        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &log, None);
         drop(log);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(" place failed reason="), "{text}");

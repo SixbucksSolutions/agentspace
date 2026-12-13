@@ -164,6 +164,7 @@ pub(crate) fn set_instance_type(
 /// Removes the host `key`'s record's `instance_type`, or sets it, under `hosts.lock`, changing
 /// nothing else in the record (docs/state.md, The instance type; pins P11, P26 and P30). A missing
 /// file holds no record, so the host has none and nothing is written (D128).
+#[cfg(test)]
 pub(crate) fn set_instance_type_keyed(
     home: &Path,
     key: &HostKey,
@@ -217,6 +218,33 @@ pub(crate) fn set_last_success_at_keyed(
     at: &str,
 ) -> Result<(), Failure> {
     agentspace_hosts::set_last_success_at_keyed(home, key, at)
+        .map_err(|e| record_failure(home, key, &e))
+}
+
+/// Sets the host `key`'s record's `last_success_at` and `full_run_at` to `at` and its
+/// `fingerprint` to `fingerprint`, in one write under `hosts.lock` alone, changing nothing else of
+/// any record (D162 Q2): the end of a full run that succeeded and whose resync logged `resync
+/// done`. A failure is the registry's message, as every other change's is.
+pub(crate) fn set_full_run_keyed(
+    home: &Path,
+    key: &HostKey,
+    at: &str,
+    fingerprint: &agentspace_hosts::Fingerprint,
+) -> Result<(), Failure> {
+    agentspace_hosts::set_full_run_keyed(home, key, at, fingerprint)
+        .map_err(|e| record_failure(home, key, &e))
+}
+
+/// Removes the host `key`'s record's `full_run_at` and `fingerprint`, and with
+/// `and_instance_type` its `instance_type`, in one write under `hosts.lock` (D162 Q2): step 4.2 of
+/// a run, and the first record write of every `deploy`. A record that holds none of them is not
+/// written. A failure is the registry's message.
+pub(crate) fn remove_full_run_keyed(
+    home: &Path,
+    key: &HostKey,
+    and_instance_type: bool,
+) -> Result<(), Failure> {
+    agentspace_hosts::remove_full_run_keyed(home, key, and_instance_type)
         .map_err(|e| record_failure(home, key, &e))
 }
 
@@ -281,6 +309,8 @@ mod tests {
         let mut hosts = swimcoach_hosts();
         hosts.hosts.push(Host {
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
             platform: None,
             project: "agentspace".into(),
             stack: "agentspace-host-agentspace".into(),
@@ -394,6 +424,8 @@ mod tests {
                 instance_type: None,
                 last_attempt_at: None,
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
             }],
         }
     }

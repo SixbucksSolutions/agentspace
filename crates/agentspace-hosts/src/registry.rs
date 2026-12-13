@@ -4,7 +4,7 @@
 use crate::error::{Failure, HostsError};
 use crate::folder;
 use crate::key::HostKey;
-use crate::model::{Host, Hosts, is_normalized_project, parse, serialize};
+use crate::model::{Fingerprint, Host, Hosts, is_normalized_project, parse, serialize};
 use crate::paths::{agentspace_dir, hosts_lock_path, hosts_path};
 use crate::sys::{self, OpenFailure};
 use std::fs::File;
@@ -245,8 +245,9 @@ pub fn set_instance_keyed(
 /// when that runs out), re-reads the file under it, sets that record's member and writes the whole
 /// document as `write` does, releasing the lock after the rename, as `set_instance_type` does.
 ///
-/// It is the only call that writes the member: the writes that set `last_attempt_at` remove it in
-/// their own write (pin P24), and no other writer adds, changes or removes it. With a file whose
+/// It and [`set_full_run_keyed`] are the only calls that write the member: the writes that set
+/// `last_attempt_at` remove it in their own write (pin P24), and no other writer adds, changes or
+/// removes it. With a file whose
 /// record already holds `at`, nothing is written. A project with no record, which every project is
 /// when there is no file (D128), fails with
 /// `Unwritable(NoSuchRecord)` and nothing is written; a `project` that is not normalized is
@@ -264,6 +265,46 @@ pub fn set_last_success_at(home: &Path, project: &str, at: &str) -> Result<(), H
 pub fn set_last_success_at_keyed(home: &Path, key: &HostKey, at: &str) -> Result<(), HostsError> {
     change_record(home, key, LOCK_WAIT, |h| {
         h.last_success_at = Some(at.to_string());
+    })
+}
+
+/// Sets a host's `last_success_at`, `full_run_at` and `fingerprint` together, in one write, and
+/// nothing else of any record (docs/state.md, The host registry, "Who writes it"; D162 Q2): the end
+/// of a full provisioning run that succeeded by D77 and whose resync logged `resync done`. `at` is
+/// both times, the same string, and `fingerprint` the one the run computed at its start. It takes
+/// the host registry lock as [`set_last_success_at_keyed`] does, and its rules for a missing file,
+/// a key with no record and an invalid value are that function's: a fingerprint whose part is not
+/// of its form is refused as every invalid change is, with nothing written.
+pub fn set_full_run_keyed(
+    home: &Path,
+    key: &HostKey,
+    at: &str,
+    fingerprint: &Fingerprint,
+) -> Result<(), HostsError> {
+    change_record(home, key, LOCK_WAIT, |h| {
+        h.last_success_at = Some(at.to_string());
+        h.full_run_at = Some(at.to_string());
+        h.fingerprint = Some(fingerprint.clone());
+    })
+}
+
+/// Removes a host's `full_run_at` and `fingerprint`, and with `and_instance_type` its
+/// `instance_type` too, in one write, and nothing else of any record (docs/state.md, The host
+/// registry, "Who writes it"; D162 Q2): step 4.2 of a provisioning run, which removes all three,
+/// and the first record write of a person's `deploy`, which removes the type only when it passes
+/// one. It takes the host registry lock as [`set_instance_type_keyed`] does, under the same rules;
+/// a record that holds none of them is left as it is, and nothing is written.
+pub fn remove_full_run_keyed(
+    home: &Path,
+    key: &HostKey,
+    and_instance_type: bool,
+) -> Result<(), HostsError> {
+    change_record(home, key, LOCK_WAIT, |h| {
+        h.full_run_at = None;
+        h.fingerprint = None;
+        if and_instance_type {
+            h.instance_type = None;
+        }
     })
 }
 
@@ -317,6 +358,8 @@ mod tests {
         Hosts {
             hosts: vec![Host {
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
                 platform: None,
                 project: "swimcoach".to_string(),
                 stack: "agentspace-host-swimcoach".to_string(),
@@ -374,6 +417,8 @@ mod tests {
             "pub fn set_instance_type_keyed(",
             "pub fn set_instance_keyed(",
             "pub fn set_last_success_at_keyed(",
+            "pub fn set_full_run_keyed(",
+            "pub fn remove_full_run_keyed(",
         ] {
             let body = source
                 .split(setter)
@@ -443,6 +488,8 @@ mod tests {
         let mut h = one();
         h.hosts.push(Host {
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
             platform: None,
             project: "agentspace".to_string(),
             stack: "agentspace-host-agentspace".to_string(),
