@@ -189,6 +189,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   plan is [docs/plans/v1.06.json](docs/plans/v1.06.json). T02's rule waits on Q30. Each turn
   starts only when Terry says so. The releases after it moved down one (D159): v1.07 (#0334) to
   v1.11 (#0338), and none MAY be laid out until he says so.
+- **v1.06-T01 ran 4:08pm to 5:52pm Eastern, 2026-12-13,** on Terry's word ("Start T01"), on the
+  laptop. It found the stall: Windows power throttling of every program in the detached run's
+  tree, and merged #0442 (9bff5b9), whose programs turn it off. Its proof runs, on a new
+  `linux/amd64` host on Terry's choice, took a lease from about 11 minutes to about 4 (D161), and
+  9bff5b9 is installed. Its run record is [docs/runs/v1.06-t01.md](docs/runs/v1.06-t01.md), and its
+  found card is #0445. **T02 started at 5:55pm** on his word, on EC2: #0443's quick start under
+  Q30's rule, then #0444's docs.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
