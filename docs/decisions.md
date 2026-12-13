@@ -8298,7 +8298,7 @@ approval putting #0441 In Progress.
 
 ### D161. v1.06-T01's rulings: programs the operator starts run unthrottled
 
-**The architect, 2026-12-13, 4:17pm Eastern, for E1.06-T01-S01 (#0442), on its dev lead's
+**The architect, 2026-12-13, 4:15pm Eastern, for E1.06-T01-S01 (#0442), on its dev lead's
 measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
 
 - **What was shown:** a program started in a tree rooted at WMI's `Win32_Process.Create`, the
@@ -8334,7 +8334,7 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   operator's own wait for the instance has succeeded in this command, nor to any other instance.
   operator.md's environment table gains the variable's row. If the connection is under 10 s
   without it, P4 goes to T02 with #0443.
-- **P5, the done-when runs (the architect, 4:29pm, on the dev lead's question):** every host and
+- **P5, the done-when runs (the architect, 4:26pm, on the dev lead's question):** every host and
   lease alias names the installed ProxyCommand, so a run through a built operator alone still goes
   through the installed, throttled proxy. So the three runs MUST be made with the whole build
   installed. The keeper installs the PR's head once the architect has reviewed it, before the
@@ -8350,8 +8350,8 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   word. So the keeper's first lease on `linux/amd64` makes the host, a full make that is not one of
   the three runs, and its release stops it. The three runs follow on that stopped host. The host is
   kept afterwards as D25 keeps a host, its disk billed while it exists.
-- **P7, reading the done-when (the architect, 5:41pm, on the dev lead's question; applied at
-  5:53pm):** D160 L1's "every ssh and scp step in under 10 seconds" means a connection's fixed
+- **P7, reading the done-when (the architect, 5:40pm, on the dev lead's question; applied at
+  5:51pm):** D160 L1's "every ssh and scp step in under 10 seconds" means a connection's fixed
   cost. A step that also moves data or does work passes when its time beyond that cost matches the
   same work by hand. The keeper's three runs from e2d78d4 (5:37pm to 5:50pm) met it:
   - A lease took 236 to 241 s, against about 11 minutes.
