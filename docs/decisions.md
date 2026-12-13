@@ -8365,6 +8365,66 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
     100 s it takes by hand. So no throttling is left on the data path, and a step-by-step sync by
     hand was not needed. P4 goes to T02, as P4 says.
 
+### D162. v1.06-T02's rulings: the quick start's record, fingerprint and log
+
+**The architect, 2026-12-13, 6:01pm Eastern, for E1.06-T02-S01 (#0443), on its dev lead's design at
+5:59pm.** RFC 2119 keywords; the capitals are load-bearing. Q30 and D160 L2 stand; these pin how.
+
+- **Q1, the driver:** unchanged. driver.md's "On a `ready` host" still starts a run, and the run
+  alone chooses a quick start or a full run. No CLI or contract change.
+- **Q2, the record:** two optional members on a host's record in `hosts.json`. `full_run_at` is a
+  UTC time in `last_attempt_at`'s form, the same instant the full run's `last_success_at` gets.
+  `fingerprint` is an object of exactly five strings, `system`, `ca`, `claude_md`, `localswim`
+  and `operator`. The writers are as the dev lead proposed:
+  - A full run removes both in step 4.2's write.
+  - A full run writes both at its end, in the write that records `last_success_at`, only when it
+    succeeded by D77 and its resync logged `resync done`. The values are the ones computed at the
+    run's start.
+  - Every `deploy` removes both in its first record write.
+  - `retire` removes the record.
+  - Nothing else writes them: not the driver, the quick start, `sync` or the ProxyCommand.
+  state.md's member table, its writers table and the schema gain them.
+- **Q2's install:** the schema is strict, so a program built before this story cannot read a
+  registry that holds them. **At its install the keeper program MUST be restarted on the new
+  build**, on Terry's word typed to the keeper. The PR body says so.
+- **Q3, the five parts:** `system`, `ca` and `claude_md` are as proposed.
+  - **`localswim` is NOT the built binary's hash.** Go's compiler and linker are grandchildren the
+    operator does not unthrottle (D161), so a build in every quick start would cost an unmeasured
+    and likely large part of the minute the quick start exists to save. It is the localswim
+    checkout's `git rev-parse HEAD` and the output of `go version`, as one string. When either
+    program or the checkout is missing (when sync skips its step 7), it is `absent`. A checkout
+    with any uncommitted change (`git status --porcelain` not empty), or a read that fails, gives
+    no fingerprint, so the run is full and its log says why.
+  - **`operator` is the SHA-256 of the running operator's own executable**, read through
+    `current_exe` at run time. That is product behavior, not a check reading an installed program,
+    so AGENTS.md's rule on cases does not reach it. Every test gives the value through a seam, and
+    no test hashes an installed program. A read that fails gives no fingerprint, so the run is
+    full.
+  - **The patterns are as proposed**, `localswim` aside: `localswim` is `absent` or
+    `^[0-9a-f]{40} go[^\r\n]+$`, the exact form being the implementer's.
+- **Q4, the choice:** as proposed. The record was `ready` at the run's start. Under the lease state
+  lock, the record's `instance_type` is in the map, and `decide_type_for` is none or equal to it. A
+  fingerprint and a `full_run_at` are recorded, all five parts are equal, and now minus
+  `full_run_at` is under 604800 whole seconds (strict, D156 T12). A `full_run_at` after now reads
+  as none recorded.
+  - **Ready is D153 F1's:** running, with its boot patch run finished, as `up` waits for. So the
+    quick start makes no ssh connection.
+  - It keeps both members as it read them.
+- **Q5, `provision.log`:** a new step, `quick`, with the lines and the eight `skipped` reasons
+  proposed, and a ninth: `The localswim checkout has uncommitted changes.`.
+  - `reason` is written for the `quick` step's `skipped` and `failed` too.
+  - There is no `quick` line on a record that was not `ready` or holds no fingerprint, so every
+    existing case's log sequence stays as it is.
+  - Every case that compares a record exactly is listed in the PR body.
+- **Q6, a quick start that fails:** as proposed. `quick failed reason=<message>`, then the same
+  run goes on as a full run from step 4, under the same lock, and only that full run places.
+- **Q7, the token:** confirmed at main as the dev lead read it. The first lease connection's outer
+  `up` pushes when the stamp is due, so a quick start loses nothing.
+- **Q8, `sync` by hand:** it neither records nor removes the fingerprint. operator.md's `sync`
+  says so in one sentence.
+- **Q9, D161 P4:** not built in T02. A quick start makes no connection, and P4 saves only in a full
+  run, about 50 to 70 s of one. It is carded in Backlog for full runs.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
