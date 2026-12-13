@@ -8334,6 +8334,15 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   operator's own wait for the instance has succeeded in this command, nor to any other instance.
   operator.md's environment table gains the variable's row. If the connection is under 10 s
   without it, P4 goes to T02 with #0443.
+- **P5, the done-when runs (the architect, 4:29pm, on the dev lead's question):** every host and
+  lease alias names the installed ProxyCommand, so a run through a built operator alone still goes
+  through the installed, throttled proxy. So the three runs MUST be made with the whole build
+  installed. The keeper installs the PR's head once the architect has reviewed it, before the
+  merge, and records each ssh and scp step's seconds from `provision.log` and any `resync
+  warning`. The runs are made on a stopped, provisioned host of agentspace's own that no session
+  uses, never another project's: agentspace's `linux/amd64` host if it is kept (D91), each run a
+  lease `create --wait` and its release. If any step is 10 s or more, P4 is added on the branch
+  and the runs are made again. If the head is not merged, the keeper installs `main` again.
 
 ## Keys
 
