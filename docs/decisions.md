@@ -8227,6 +8227,75 @@ apply D153 F3; U1 narrows it.
   files (F9, D155). lease-api.md's "A host's life follows its leases" is brought up to D153 in
   E1.05-T02-S02, as the card's "docs for D153".
 
+## v1.06: a lease ready in a minute
+
+### D159. #0440 becomes v1.06, a release of its own, and the releases after it move down one
+
+**Terry, 2026-12-13, 3:41pm Eastern: "Let's bump v1.06+ up to 1.07+ and create a 1.06 multi-turn
+epic for this"**, on #0440, which the keeper found and carded that day on his word. RFC 2119
+keywords; the capitals are load-bearing.
+
+- **What was found (#0440, the keeper's measurements, 2026-12-12 and 2026-12-13):** a new lease on
+  a stopped, already-provisioned host takes about 11 minutes to be `ready`. The EC2 start is under
+  a minute; the rest is a full provisioning run, deploy, start, `sync`, `bootstrap`, `resync` and
+  place (D46, D132). Since v1.05 the last release stops the host (D153 F3) and a first lease waits
+  for the run (F1), so every work session pays it. Inside the detached run each ssh or scp step
+  takes 19 to 26 seconds whatever it does, against 5.5 to 6.5 seconds for the same `ssh ... true`
+  by hand; `aws ec2 describe-instances` and `aws ssm` processes lived 92 to 382 seconds with about
+  1 CPU second and no TCP connection; `sync` took 250 to 294 seconds against 64 to 130 before
+  2026-12-12; and the board token's 20-second push timed out in every run on 2026-12-12 and
+  2026-12-13 but one. The cause is not established.
+- **N1, the epics:** a new epic, #0441, is v1.06, holding #0440, folded into it and archived. The
+  five epics after it are renamed one release down, each keeping its card and folded cards: #0334
+  v1.06 to v1.07, #0335 v1.07 to v1.08, #0336 v1.08 to v1.09, #0337 v1.09 to v1.10, #0338 v1.10 to
+  v1.11. #0434 `blocks` #0441, which `blocks` #0334; #0434's `blocks` of #0334 is removed. Earlier
+  text that names "v1.06 (#0334)" means v1.07, and the same holds down to v1.10 (#0338), now v1.11.
+- **N2, the names** are D154 N1's: stories `E1.06-Tnn-Smm`, branches `v1.06/e1.06-tnn-smm`,
+  milestones `v1.06` and `v1.06-Tnn`, plan `docs/plans/v1.06.json`.
+
+### D160. v1.06's layout: find the stall first, then a quick start for a provisioned host
+
+**Laid out on Terry's word in D159 ("a 1.06 multi-turn epic").** RFC 2119 keywords; the capitals
+are load-bearing. Each turn starts only when Terry says so, and the `v1.06` milestone waits on his
+approval putting #0441 In Progress.
+
+| Story | Turn | Where | Dev lead | Estimate |
+|---|---|---|---|---|
+| E1.06-T01-S01 | T01 | Laptop | T01 dev lead | 2.75 h |
+| E1.06-T02-S01 | T02 | EC2, with a Windows check | T02 dev lead | 2.75 h |
+| E1.06-T02-S02 | T02 | EC2, with a Windows check | T02 dev lead, after S01 | 1.5 h |
+
+- **L1, T01, cap 3.5 hours, on the laptop** (D134: the stall is seen only in a provisioning run the
+  Windows lease CLI starts detached, so it needs Windows): **E1.06-T01-S01, why commands stall in
+  a detached provisioning run, and the fix.** Done when the cause is shown, not guessed, from a
+  measurement that tells a detached run's connection from the same connection started by hand; the
+  fix is merged with a test that fails without it; and three detached runs on a stopped,
+  provisioned host each take every ssh and scp step in under 10 seconds and log no token warning.
+  The board token's 20-second limit (operator.md, the push) is raised only if the cause, once fixed,
+  leaves a measured reason to. Any run against the real state or a real host is the keeper's, at
+  the dev lead's request through the architect (D126, D155); the dev lead's own runs use a
+  throwaway home.
+- **L2, T02, cap 4.5 hours, on agentspace's EC2 host under an `m` plan lease, once every T01 PR is
+  merged** (D139 E1: the operator's provisioning steps are Linux-testable with stand-ins; each PR
+  gets the Windows runner's check before its merge):
+  - **E1.06-T02-S01, a quick start for a provisioned host.** A provisioning run on a `ready` host
+    record whose host is at the size asked for, and whose last full run's fingerprint matches what
+    a full run would send now, starts the host, waits for SSH (D153 F1), records and places, and
+    skips deploy, `sync`, `bootstrap` and `resync`. Any other run is the full run, as today. Its
+    rule waits on Q30.
+  - **E1.06-T02-S02, the docs and the live check, after S01.** operator.md, driver.md, the project
+    guide and keeper.md describe the quick start; the done-when is a lease on agentspace's stopped,
+    provisioned host `ready` in under 2 minutes, which the keeper checks at the install.
+- **L3, why in series:** T01's fix and T02's quick start both change the operator's provisioning
+  run, and T02's timings are measured only once T01's stall is gone.
+- **Q30, for Terry before T02:** the quick start skips the steps that keep a host in step with the
+  laptop: the system files, the CA's key, `CLAUDE.md`, the localswim CLI and the token. The
+  architect recommends the fingerprint cover each of those (the hash of `box/system`, the CA's
+  fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's own
+  version), recorded on the host's record at the end of each full run, and that a full run be made
+  whenever any of them differs, when the record has none, or when the last full run is 7 days old
+  or more. `sync -Host` by hand stays the way to bring a host in step at once.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -8323,3 +8392,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q27** | **Closed (Terry, 2026-12-06, by 12:42pm Eastern: "T01 and T02 together, then T03", the architect's recommendation).** ~~Do v1.3's three turns, T01 on the laptop, T02 and T03 on EC2, which share no files, run T01 and T02 together and then T03, all three at once, or one after another?~~ T01 and T02 together, then T03. | D142 |
 | **Q28** | **Closed (Terry, 2026-12-06, by 8:10pm Eastern: "Yes, together then T03", the architect's recommendation).** ~~Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03, or one after another?~~ T01 and T02 together, then T03. | D145 |
 | **Q29** | **Closed (Terry, 2026-12-11, 7:44am Eastern: "Q29: I accept you rrecommendation"; D155).** ~~May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do.~~ Everything below the lease goes to agentspace's keeper. | D153, D155 |
+| **Q30** | **Open (D160), before v1.06-T02.** Does the quick start skip `sync`, `bootstrap` and `resync` on a provisioned host only while a fingerprint of what they send (the hash of `box/system`, the CA's fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's version) matches the one recorded at its last full run, making a full run when any differs, when none is recorded, or when the last full run is 7 days old or more? The architect recommends yes. | #0441 |

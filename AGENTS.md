@@ -176,11 +176,19 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   reports its `stop asked` line in `release.log` and the host's stop, and a miss is a defect card in
   v1.06. **It passed at 8:11am Eastern, 2026-12-12**: the release of the resident lease on Terry's
   word logged `stop asked project=agentspace platform=linux/arm64`, and the host read stopped 32
-  seconds later; ItineraryWatch's host stopped the same way at 9:43pm. v1.06 (#0334) is next in
-  order, and MUST NOT be laid out until Terry says so.
-  **The architect who lays out v1.06 reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md) first**,
-  final since v1.05's approval; its "At v1.05's close" says what became of each open row and the
-  scope ahead.
+  seconds later; ItineraryWatch's host stopped the same way at 9:43pm.
+  **The architect who lays out v1.07 (#0334) reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md)
+  first**, final since v1.05's approval; its "At v1.05's close" says what became of each open row
+  and the scope ahead, which it calls v1.06.
+- **v1.06 (#0441) is a new release, laid out on Terry's word** (3:41pm Eastern, 2026-12-13: "Let's
+  bump v1.06+ up to 1.07+ and create a 1.06 multi-turn epic for this"; D159, D160): a lease ready
+  in a minute. It carries #0440, which the keeper measured: a new lease on a stopped, provisioned
+  host takes about 11 minutes, since each ssh and scp step inside the detached provisioning run
+  stalls. Three stories, #0442 to #0444, in two turns in series: T01 on the laptop finds the stall
+  and fixes it, then T02 on agentspace's EC2 host adds a quick start for a provisioned host; its
+  plan is [docs/plans/v1.06.json](docs/plans/v1.06.json). T02's rule waits on Q30. Each turn
+  starts only when Terry says so. The releases after it moved down one (D159): v1.07 (#0334) to
+  v1.11 (#0338), and none MAY be laid out until he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

@@ -11,7 +11,7 @@ still holds where this file does not replace it; [handoff-v1.3.md](handoff-v1.3.
 and this file carries what of it is still in use.
 
 **Final since 2026-12-12: Terry approved v1.05 into Completed at 7:59am Eastern.** The architect who
-lays out v1.06 (#0334) reads this file first, from [At v1.05's close](#at-v105s-close) at its end,
+lays out v1.06 (#0334, v1.07 since D159) reads this file first, from [At v1.05's close](#at-v105s-close) at its end,
 which says how v1.05 ran, what became of each open row below, and the scope ahead. The sections
 between are kept as the plan v1.05 ran under.
 
@@ -248,7 +248,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 ### The scope ahead: v1.06
 
-v1.06 (#0334) is **Measurement to size from**, and it MUST NOT be laid out until Terry says so. Its
+**Since D159 (2026-12-13) this release is v1.07**: #0440 became a new v1.06 (#0441), and every
+release from #0334 on moved down one. v1.06 (#0334) is **Measurement to size from**, and it MUST NOT be laid out until Terry says so. Its
 description holds 22 folded cards ([roadmap.md](roadmap.md) lists them): the sampler's work
 (#0298, #0304, #0300, #0299) and its box tests that fail under load (#0381, #0384, #0385); v1.4's
 ten moved by D152 (#0417, #0419, #0420, #0422 to #0428); and the five v1.05 found (#0435 to
