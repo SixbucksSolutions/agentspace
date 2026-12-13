@@ -8350,8 +8350,13 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   and its `linux/arm64` host runs the architect's session. Terry chose a new `linux/amd64` host
   over borrowing another project's stopped host, which the architect had recommended against P5's
   word. So the keeper's first lease on `linux/amd64` makes the host, a full make that is not one of
-  the three runs, and its release stops it. The three runs follow on that stopped host. The host is
-  kept afterwards as D25 keeps a host, its disk billed while it exists.
+  the three runs, and its release stops it. The three runs follow on that stopped host. ~~The host is
+  kept afterwards as D25 keeps a host, its disk billed while it exists.~~ **Changed by Terry,
+  typed to the keeper and relayed to the architect at 6:46pm: "Terminate when not needed, 8 mins is a
+  small price to pay vs a recurring cost that isn't used".** The host is kept only for #0444's live
+  check (a lease on a stopped, provisioned host `ready` in under 2 minutes). Once that passes, the
+  keeper retires it (`retire -Host agentspace -Platform linux/amd64`), which deletes its stack and
+  disk. A later need for a `linux/amd64` host makes one again.
 - **P7, reading the done-when (the architect, 5:40pm, on the dev lead's question; applied at
   5:51pm):** D160 L1's "every ssh and scp step in under 10 seconds" means a connection's fixed
   cost. A step that also moves data or does work passes when its time beyond that cost matches the
