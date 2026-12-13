@@ -8350,6 +8350,18 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   word. So the keeper's first lease on `linux/amd64` makes the host, a full make that is not one of
   the three runs, and its release stops it. The three runs follow on that stopped host. The host is
   kept afterwards as D25 keeps a host, its disk billed while it exists.
+- **P7, reading the done-when (the architect, 5:41pm, on the dev lead's question; applied at
+  5:53pm):** D160 L1's "every ssh and scp step in under 10 seconds" means a connection's fixed
+  cost. A step that also moves data or does work passes when its time beyond that cost matches the
+  same work by hand. The keeper's three runs from e2d78d4 (5:37pm to 5:50pm) met it:
+  - A lease took 236 to 241 s, against about 11 minutes.
+  - 16 of each run's 20 connections took 6.5 to 9.6 s, against 19 to 26 s.
+  - No run logged a `resync warning`.
+  - The four longer steps fall at the same places in every run: two localswim copies of about
+    33 s, the bootstrap's `bash -s` of 10.4 to 11.6 s, and a system-folder copy of 9.7 to 10.5 s.
+    The whole `sync` step, which holds most of them, took 94 to 96 s detached, within the 82 to
+    100 s it takes by hand. So no throttling is left on the data path, and a step-by-step sync by
+    hand was not needed. P4 goes to T02, as P4 says.
 
 ## Keys
 
