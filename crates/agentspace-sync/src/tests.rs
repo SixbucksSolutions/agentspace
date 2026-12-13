@@ -2820,6 +2820,33 @@ mod host_deploy_and_provision {
             );
         }
 
+        /// Step 4.2 removes both before the lease state file is read, so a run that fails at 4.3,
+        /// before any `deploy` of its own, leaves neither (pin P30's rule, D162 Q2).
+        #[test]
+        fn step_4_2_removes_both_before_the_leases_are_read() {
+            let w = World::new("quick-step-4-2").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let dir = home(&w).join(".agentspace");
+            std::fs::write(dir.join("leases.json"), "not json").unwrap();
+            let aws = ScriptedAws::new(vec![]);
+            let f = run(&w, &aws, &FakeSay::default(), &FakeRemote::default()).unwrap_err();
+            assert!(
+                f.message.starts_with("agentspace: The lease state file "),
+                "{}",
+                f.message
+            );
+            assert!(aws.calls().is_empty());
+            // The choice could not read the leases either: no `quick` line.
+            assert_eq!(log_lines(&w).len(), 2, "{:?}", log_lines(&w));
+            assert_eq!(log_lines(&w)[0], "run begun");
+            let r = record(&w, PROJECT);
+            assert_eq!(
+                (r.full_run_at, r.fingerprint, r.instance_type),
+                (None, None, None)
+            );
+            assert_eq!(r.state, HostState::Ready);
+        }
+
         #[test]
         fn a_failed_deploy_after_step_4_2_leaves_neither_member() {
             let w = World::new("quick-deploy-failed").printable();
