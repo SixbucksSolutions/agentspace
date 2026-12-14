@@ -4,9 +4,9 @@
 //!
 //! The run takes `guard.lock`, reads the host registry and the lease state file without their
 //! locks, finds each host's instance ID, asks EC2 about every host in one call, has
-//! [`decide`] decide each host, carries out what it returns, and sends every running host its
-//! horizon. It writes neither file it reads. The streams are `say`'s alone, and the log is
-//! [`crate::log`]'s.
+//! [`decide`](crate::decide::decide) decide each host, carries out what it returns, and sends
+//! every running host its horizon. It writes neither file it reads. The streams are `say`'s
+//! alone, and the log is [`crate::log`]'s.
 //!
 //! **Where each line goes.** A progress line, the three of step 6 and the closing line of step 8,
 //! goes through [`Say::progress`], which `-Quiet` suppresses. **A host's part that fails goes
@@ -189,7 +189,7 @@ impl Run<'_> {
     }
 }
 
-/// One run of the guard (operator.md, guard, steps 1 to 8). See [`crate::run`].
+/// One run of the guard (operator.md, guard, steps 1 to 8). See [`fn@crate::run`].
 pub(crate) fn execute(input: &Input, say: &dyn Say, aws: &dyn Aws) -> Result<Report, Failure> {
     execute_with(input, say, aws, &agentspace_platforms::for_platform)
 }

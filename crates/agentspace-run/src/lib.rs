@@ -403,7 +403,7 @@ fn command(program: &Path) -> Command {
 }
 
 /// Starts `cmd`: the one place this crate starts a program, so that every start runs with
-/// Windows' error message boxes off for the starting thread (#0191, [`win::NoErrorBoxes`]). A
+/// Windows' error message boxes off for the starting thread (#0191, `win::NoErrorBoxes`). A
 /// caller waits for the child itself, after the thread's error mode is back as it was.
 ///
 /// The child has execution-speed throttling turned off right after its start, before this

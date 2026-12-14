@@ -55,7 +55,7 @@ fn failure(message: String) -> Failure {
     }
 }
 
-/// [`crate::bootstrap`] over [`Seams`]: [`run_key`] of the project's `linux/arm64` key.
+/// [`fn@crate::bootstrap`] over [`Seams`]: [`run_key`] of the project's `linux/arm64` key.
 pub(crate) fn run(
     ctx: &Context,
     ca_env: &CaEnv,

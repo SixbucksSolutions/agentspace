@@ -12,7 +12,7 @@
 //! The Windows half (v0.06-T02) implements them: [`DpapiUnprotect`] (`CryptUnprotectData`),
 //! [`SystemSsh`] (the push's one ssh, its pipes, its 20-second limit and the tree kill through the
 //! Windows API) and [`SystemFiles`] (the stamp's atomic replace), and wires them to
-//! [`push_with`] in [`push`], the entry point `up` and `sync` call.
+//! `push_with` in `push`, the entry point `up` and `sync` call.
 //!
 //! # The public API
 //!
@@ -42,7 +42,7 @@
 //!   board read; architect, 2026-11-25, for v0.11-T02, pin P1).
 //! - The steps, for a caller that needs one alone: [`receipt_path`], [`parse_receipt`] and
 //!   [`Receipt`]; [`credential_path`], [`parse_credential_blob`] and [`read_token`];
-//!   [`check_zone`], the zone's guard; [`content`]; [`stamp`], [`stamp_path_for`],
+//!   [`check_zone`], the zone's guard; [`content`]; [`fn@stamp`], [`stamp_path_for`],
 //!   [`parse_stamp_file`] and [`stamp_file_bytes`]; [`alias_is_valid`] and [`ssh_args`]. The
 //!   remote half is the host's platform's row of the seam, `remote_command(push_script(zone))`,
 //!   on every platform, both Linux ones included (D101's change at T03's start): this crate keeps

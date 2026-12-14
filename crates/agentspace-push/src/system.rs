@@ -1,5 +1,5 @@
 //! The push as the operator runs it: the system's own [`Files`], [`Unprotect`] and [`SshRun`], and
-//! the one entry point that wires them to [`push_with`] (operator.md, The token push).
+//! the one entry point that wires them to `push_with` (operator.md, The token push).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!

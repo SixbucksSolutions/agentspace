@@ -24,7 +24,7 @@
 //!   and [`Say`], a [`Clock`], a [`Report`] for `status`'s lines and a [`Reach`] for the token
 //!   push, `ca`, a host's key, certificate and alias, `sync`, `deploy`, `bootstrap` and
 //!   `provision`. The instance ID is the host registry's ([`HostCache`]). [`up`],
-//!   [`down`], [`status`] and [`grow`] are the commands themselves.
+//!   [`down`], [`fn@status`] and [`grow`] are the commands themselves.
 //! - [`Env`] is the program's environment as it started, copied once from a lookup; [`run`]
 //!   builds the [`Context`], the [`CaEnv`] and every program's seam variables from it.
 //! - From v0.12 a host is its project's on one platform (D91): [`Request::platform`] is

@@ -3,7 +3,7 @@
 //! and for the dry run's `Trigger 2:` line alike (architect, 2026-11-19, for E0.06-T02-S06: the
 //! dry run prints the boundary exactly as the definition holds it).
 //!
-//! The formatting is plain code. Where the time comes from is [`crate::sys`].
+//! The formatting is plain code. Where the time comes from is `crate::sys`.
 
 /// A date and a time of day, to the whole second.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

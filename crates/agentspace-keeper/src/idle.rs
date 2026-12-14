@@ -305,7 +305,7 @@ fn read_whole(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<
     rx
 }
 
-/// Whether a run is `cmd.exe /d /c <batch> ...`, the form [`Programs`] gives a `.cmd` or `.bat`.
+/// Whether a run is `cmd.exe /d /c <batch> ...`, the form `Programs` gives a `.cmd` or `.bat`.
 fn is_cmd_form(program: &Path, args: &[String]) -> bool {
     program
         .file_name()
