@@ -647,15 +647,16 @@ $farFuture = '2099-01-01T00:00:00Z'
   #   unproven). The look before pass 3 finds it dead: backoff 4. Pass 3 starts the second, pass 4 keeps
   #   it, the look before pass 5 finds it dead: backoff 8. Pass 5 starts the third. So 5 passes give 3
   #   starts, with no pass to spare.
-  # - On a loaded laptop a death MAY be seen by the pass instead of the look before it (keeper.md,
-  #   Release grace, card #0068: `lost`, with the same backoff). Such a pass starts nothing, so each of the
-  #   two deaths before the third start can cost one pass more: 7 passes give 3 starts in every order. The
-  #   budget is 7. With no `lost`, passes 6 and 7 keep the third holder and start a fourth after 16
-  #   seconds, which no check reads against.
-  # - The time: 4 + 4 + 4 + 4 + 8 + 4 + 16 = 44 seconds of waits and seven passes, against Wait-Watch's
-  #   240.
+  # - On a loaded laptop a death can be seen by the pass instead of the look before it (keeper.md,
+  #   Release grace, card #0068: `lost`, with the same backoff). A `lost` can land only in a pass that
+  #   would keep the holder, since a pass that starts one tracks none, and the backoff then follows that
+  #   pass, so the next pass starts the next holder: a `lost` costs no extra pass. The budget is 7
+  #   passes, 2 to spare, the margin D165 R7 asks for. Pass 6 keeps the third holder, the look before
+  #   pass 7 sets the 16-second backoff, and pass 7 starts a fourth, which no check reads against.
+  # - The time: 4 (after pass 1) + 4 (after pass 2) + 4 (the look before pass 3) + 4 + 4 + 8 + 4 + 4
+  #   + 16 = 52 seconds of waits and seven passes, against Wait-Watch's 240.
   # The start count is the stand-in's own (starts.txt), which a start writes only once cmd.exe has run
-  # its first lines. The keeper logs `started` and MAY exit at its last pass before then, so the case
+  # its first lines. The keeper logs `started` and can exit at its last pass before then, so the case
   # MUST wait for the count, with a deadline, and never read it once at the keeper's exit (#0450: runs
   # 754, 757 and 758 read 2 while the log held a third `started` line).
   Invoke-Case 'Watch: a holder that dies unproven backs off' 'keeper.md#fast-failures-and-backoff' {
@@ -665,8 +666,9 @@ $farFuture = '2099-01-01T00:00:00Z'
     $p = Start-Watch @('-IntervalSeconds', '4', '-MaxPasses', '7', '-BackoffBaseSeconds', '4', '-BackoffMaxSeconds', '16', '-FastFailureSeconds', $threshold) $fail
     $code = Wait-Watch $p 240
     Write-Result ($code -eq 0) 'Watch unproven: The loop ends on its own with exit 0' "The exit code was $code."
-    $null = Wait-Until { (Get-StartCount) -ge 3 } 30
-    $n = Get-StartCount
+    $seen = [ref]0
+    $null = Wait-Until { $seen.Value = [math]::Max($seen.Value, (Get-StartCount)); $seen.Value -ge 3 } 30
+    $n = $seen.Value
     $logged = @(Get-ActionTimes (Read-LogLines) 'started').Count
     Write-Result ($n -ge 3) "Watch unproven: The holder was started at least three times (plant ku2-holdoff-endless) (started $n, $logged started lines)"
     $b = Get-BackoffSeconds (Read-LogLines)
@@ -956,9 +958,10 @@ $farFuture = '2099-01-01T00:00:00Z'
   # released; lease b becomes ready after the stop. The grace is 10 seconds.
   #
   # The keeper runs until the case stops it (#0437, D165 R7). A keeper that ends its own passes ends
-  # every wait below at once (Wait-Until returns when the process has exited), which read as a missing
-  # start (gap -1) on a loaded laptop under -MaxPasses 40. The case needs about 3 passes (kept, stopped,
-  # then started after the grace), and every pass it waits through costs one more. The budget is a
+  # every wait below at once (Wait-Until returns when the process has exited), the likely cause, reasoned
+  # and not confirmed by a failing run, of the missing start (gap -1) seen on a loaded laptop under
+  # -MaxPasses 40. The case needs about 3 passes (kept, stopped, then started after the grace), and
+  # every pass it waits through costs one more. The budget is a
   # backstop only, so a keeper never outlives a case that died: every iteration waits at least
   # -IntervalSeconds, 1 second, so 300 passes take at least 300 seconds, more than the case's four waits
   # of at most 60 seconds each (240) and its other steps. A keeper that has exited by the case's last
