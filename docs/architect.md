@@ -854,6 +854,13 @@ reads before it prints it").
        same with `--target x86_64-pc-windows-msvc` exit 0. The Windows-target run is needed: 23
        crates hold `#[cfg(windows)]` items whose links the native run never reads (#0454's runs
        808 and 809).
+   - **From #0459's merge (76a7841, 2026-12-14; D165 R10, R10a), every pull request's head MUST
+     also pass `pwsh -NoProfile -File scripts/check-plants-apply.ps1`**, in an extraction of the
+     head: exit 0 with `Plants: <n> checked, <n> apply, 0 stale.` It answers the same in a
+     checkout and an extraction. A plant MUST be called stale only on this check's word, never
+     on a plain `git apply --check` in an extraction, which refuses every plant on a `.ps1` file
+     for its line endings alone (#0449 was that misreading). To run a plant in an extraction,
+     apply it with `git apply --ignore-whitespace`.
 4. **Prove a harness before calling a defect.** In v0.05 a no-stdout run first "showed" exit 0,
    because the harness gave the child a hidden console; with no console the build was right.
    **Before a conformance run against a build, check that every `AGENTSPACE_*_CMD` names a file
