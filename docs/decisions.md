@@ -8464,6 +8464,147 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **v1.06 gets no T03.** Its epic, #0441, follows its last story to Ready For Review once #0444
   merges and its live check passes.
 
+## v1.07: checks that hold
+
+### D164. v1.07's 28 cards become three releases, and the releases after them move down two
+
+**Terry, 2026-12-14, 9:22am Eastern: "Yeah, split into 2+ multi turn epics, pushing existing 1.08+
+up as needed to make room"**, on handoff-v1.06.md's view that 28 folded cards were too many for one
+release. RFC 2119 keywords; the capitals are load-bearing. The split's shape is the architect's.
+
+- **S1, three releases by theme:**
+
+  | Release | Epic | What | Cards |
+  |---|---|---|---|
+  | v1.07 | #0452, new | **Checks that hold**: the test and review machinery every later turn leans on | #0448, #0417, #0427, #0435, #0426, #0428, #0437, #0450, #0422, #0424, #0449, #0419, #0425 |
+  | v1.08 | #0453, new | **Leases and hosts you can trace**: what Terry meets when he uses a lease | #0451, #0446, #0445, #0436, #0438, #0439, #0420, #0423 |
+  | v1.09 | #0334, retitled | **Measurement you can size from**: the sampler, its theme since D136 | #0298, #0304, #0300, #0299, #0381, #0384, #0385 |
+
+  Each card moved whole, its text and the fold note it stood under, into its new epic's
+  description, and #0334 keeps only its seven.
+- **S2, the order:** the checks first, since a check that passes quietly or flakes costs every
+  later turn a review round (handoff-v1.06.md, "The scope ahead"); the leases second, as
+  the costs Terry meets in a work session; the sampler last, a release of its own measured with one
+  real turn as its done-when says, #0299's cgroups last within it.
+- **S3, the renames:** #0335 v1.08 to v1.10, #0336 v1.09 to v1.11, #0337 v1.10 to v1.12, and #0338
+  v1.11 to v1.13, each keeping its card and folded cards, with a line saying so in its description.
+  Earlier text that names "v1.07 (#0334)" means v1.09, and "v1.08 (#0335)" to "v1.11 (#0338)"
+  mean v1.10 to v1.13.
+- **S4, the board:** #0441 `blocks` #0452, which `blocks` #0453, which `blocks` #0334, which still
+  `blocks` #0335; #0441's `blocks` of #0334 is removed. Both new epics are in Ready For Work.
+- **S5, the layout:** Terry's "multi turn epics" is read as D159's "a 1.06 multi-turn epic" was
+  read in D160, as the word to lay out. Only v1.07 is laid out (D165): v1.08 waits on v1.07 and
+  v1.09 on v1.08 (AGENTS.md, "The board": an epic another `blocks` is not broken into stories
+  until the blocking one is in Completed). Each is laid out only when Terry says so then.
+- **S6, the names** are D154 N1's: stories `E1.07-Tnn-Smm`, branches `v1.07/e1.07-tnn-smm`,
+  milestones `v1.07` and `v1.07-Tnn`, plan `docs/plans/v1.07.json`.
+
+### D165. v1.07's layout: three turns, T01 on EC2 beside T02 on the laptop, then T03 on EC2
+
+**Laid out on Terry's word in D164.** RFC 2119 keywords; the capitals are load-bearing. Each turn
+starts only when Terry says so, and the `v1.07` milestone waits on his approval putting #0452 In
+Progress.
+
+| Story | Card | Carries | Turn | Where | Estimate |
+|---|---|---|---|---|---|
+| E1.07-T01-S01 | #0454 | #0448, #0417, #0427 | T01 | EC2, no Windows runner (R1) | 2.5 h |
+| E1.07-T01-S02 | #0455 | #0435 | T01 | EC2, with a Windows check | 2.5 h |
+| E1.07-T01-S03 | #0456 | #0426, #0428 | T01 | EC2, with a Windows check | 2.25 h |
+| E1.07-T02-S01 | #0457 | #0437, #0450 | T02 | Laptop | 2.75 h |
+| E1.07-T02-S02 | #0458 | #0422, #0424 | T02 | Laptop | 2.25 h |
+| E1.07-T03-S01 | #0459 | #0449 | T03 | EC2, with a Windows check | 2.75 h |
+| E1.07-T03-S02 | #0460 | #0419, #0425 | T03 | EC2, with a Windows check | 2.5 h |
+
+- **L1, T01, cap 4 hours, on agentspace's EC2 host under an `m` plan lease** (D134, D139 E1): its
+  three stories side by side, one dev lead, peak 4 agents. Its cap carries a Windows check of about
+  1 hour 40 minutes (handoff-v1.06.md).
+- **L2, T02, cap 3.5 hours, on the laptop beside T01** (D134: the keeper and lease-cli lanes are
+  Windows-only, and both stories are found and shown only by runs there), one dev lead, started by
+  the keeper. No T02 story touches a file a T01 story owns, but for the one shared file R4 and R9
+  name, with who owns which part of it.
+- **L3, T03, cap 4 hours, on agentspace's EC2 host once every T01 and T02 PR is merged:** #0449's
+  plants are regenerated at a `main` that holds T01-S01's formatting, which moves the code under
+  them; #0425's rows quote test names at `main`; and #0419's comments sit in files T01 and T02
+  change. One dev lead, peak 3 agents.
+- **L4, the release's cap is 11.5 hours**, the sum of its turns.
+
+**The rulings each story carries:**
+
+- **R1, #0448 (T01-S01):** one formatting-only commit, `cargo fmt --all` run on this host, where a
+  deep folder's os error 206 does not arise. It MUST change only whitespace and line breaks, shown
+  by every changed file being equal before and after once all whitespace is removed, and by the
+  workspace's tests passing in the same counts at `main` and at the head. The story is the one
+  exception to the rule that an implementer runs `cargo fmt` on its own story's files only. From
+  its merge, the architect's review runs `cargo fmt --all --check` on this host at every PR's head,
+  and adds that step to architect.md; the story MUST NOT edit architect.md. No Windows runner:
+  the architect checks that the diff under `crates/` is whitespace, doc links and comment lines
+  alone, and runs `cargo check --tests` with `--target x86_64-pc-windows-msvc` on the touched
+  crates, as architect.md's review step 3 says.
+- **R2, #0417 (T01-S01):** each of the seven links gets a path or a disambiguator (`fn@`, `mod@`).
+  A rustdoc check joins the review, gating by review as `cargo xtask anchors` does (D141 A7):
+  `cargo doc --workspace --no-deps --document-private-items` with `RUSTDOCFLAGS` set to
+  `-D rustdoc::broken_intra_doc_links`, natively and, for a crate built only on Windows, with
+  `--target x86_64-pc-windows-msvc`. The story shows it exits 0 at its head and non-zero with one
+  planted broken link, and names the exact commands in its PR body; the architect adds them to
+  architect.md.
+- **R3, #0427 (T01-S01):** comments only, as the card says.
+- **R4, #0435 (T01-S02):** confirm at file and line first. Every case file in every lane that
+  prints a FAIL line MUST exit non-zero, and a harness that cannot run MUST print one line saying
+  what it could not do and exit non-zero, on every platform. A lane keeps the exit codes it already
+  documents; where it documents none, a FAIL exits 1. Shown by the `linux/arm64` run that found it
+  now exiting non-zero, and by a plant that restores exit 0 failing a case. The sweep reads every
+  lane; it fixes `conformance/lease-cli`, `conformance/operator` and `conformance/new-host`, and
+  reports a finding in `conformance/keeper` to the architect, which cards it, since T02 owns that
+  lane during T01. It MUST NOT change `harness.ps1`'s `Remove-ConformanceHome` beyond an exit path:
+  that function is T02-S02's (R9). The second of the two to merge rebases. The Windows check runs
+  every lane it touched, whole, so no sound case newly exits non-zero.
+- **R5, #0426 (T01-S03):** the pattern names what MUST NOT follow `agentspace` for it to be a bare
+  host: a host-name character (`[A-Za-z0-9_-]`), or a `.` followed by one, which makes a domain.
+  So every form the card lists is a hit, and `format!("ssh agentspace{}", ...)` stays a hit,
+  written in pieces under D144 C1. Each form is planted in a new test file beside
+  `scripts/test-check-alias-names.ps1`, and every form `main`'s check misses fails there against
+  `main`'s script. The check is clean on `main`; a hit it finds there goes to the architect first.
+- **R6, #0428 (T01-S03):** the check reports a `function:` drive definition whose name matches an
+  alias (`Set-Item` and `New-Item` with `function:`, by name or `-Path`, and `${function:name} =`),
+  each with a planted case in `scripts/test-check-alias-names.ps1`. The script's header says so;
+  AGENTS.md's sentence on the gap is the architect's to change at the merge. The Windows check runs
+  both scripts' tests and both checks over the repository on Windows pwsh 7.
+- **R7, #0437 and #0450 (T02-S01):** each cause is confirmed first, by a run that keeps its home on
+  a loaded laptop. #0437: the case's keeper runs until the case stops it, or with a pass budget
+  sized to the case's steps with margin, and the case fails by name when the keeper exited before
+  the case's last wait, never as a missing start. #0450: the case's deadline is set from the
+  backoff keeper.md gives, with margin; if the holder restarts slower than keeper.md says, that is
+  a product finding brought to the architect, not a case change. Each case MUST pass 20 runs alone,
+  narrowed to the case where the file allows it, and 5 beside a load, with a plant that breaks what
+  it checks still failing it. C: MUST have 200 GB free before any build.
+- **R8, #0422 (T02-S02):** every function a closing `finally` calls is defined before the `try`, as
+  D147 E2 did for `Stop-Tracked`, in `test-unmet-keeper-guard.ps1` and every other keeper
+  conformance file with the same fault. A plant that throws before the function's old definition
+  shows the first error printed and no not-recognized error.
+- **R9, #0424 (T02-S02):** the architect's hypothesis on #0424 (the removal meets the held lock
+  before the marker) is tested first, under p9 on Windows. Then 9a and 9d fail under p9, by a
+  marker the removal is sure to reach first or one checked in several places, or the record says
+  why the removal stops. The error MUST stay one-sided: no case passes a run that removed a live
+  sibling's files. The story owns `conformance/lease-cli/test-home-sweep.ps1` and `harness.ps1`'s
+  `Remove-ConformanceHome`.
+- **R10, #0449 (T03-S01):** S1 to S9 are regenerated through `make-plants.ps1` at `main` after
+  T01 and T02. Each applies, builds and fails its named case, read with `scripts/plant-verdict.ps1`
+  from the Windows runner's output. A new script checks that every committed plant under
+  `conformance/*/plants/patches` applies at a given checkout (`git apply --check`), exiting 0 when
+  all apply, 1 naming each that does not, and 2 when it cannot run; any other plant it finds
+  stale is regenerated in this story if that fits its estimate, and carded otherwise. The architect
+  adds the script to architect.md's review step.
+- **R11, #0425 (T03-S02):** conformance.md's section "v1.0-T04-S01's cases and plants" describes
+  today's cases. Its history note becomes one sentence naming the commit that merged v1.0-T04-S01,
+  where what it shipped can be read. Every row is made to agree: each test name matches the code at
+  `main`, and each retired plant it cites (R2b, R2c, R4, R9a to R9c, R10, R11) is removed or
+  replaced by the case's current tag. The box wording in conformance files the card's comments list
+  ((e), (g), (k), (n)) goes with it. Result names change only as D144 C4 allows, and no assertion
+  is loosened.
+- **R12, #0419 (T03-S02):** each comment that cites one of operator.md's three old headings by text
+  names the new heading, counted at `main` before and after, item (f) of #0425 among them, with
+  `scripts/check-no-agentbox.ps1` still passing.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

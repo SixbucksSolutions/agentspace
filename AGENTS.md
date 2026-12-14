@@ -208,6 +208,17 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.06 is in Completed** (Terry, by 10:31pm Eastern, 2026-12-13): #0441 and its three stories.
   v1.07 (#0334) is next in order, carrying the cards folded from v1.05 and v1.06; it and the
   releases after it MUST NOT be laid out until Terry says so.
+- **v1.07's 28 cards are three releases** (Terry, 9:22am Eastern, 2026-12-14: "Yeah, split into
+  2+ multi turn epics, pushing existing 1.08+ up as needed to make room"; D164): v1.07 (#0452),
+  checks that hold, 13 cards; v1.08 (#0453), leases and hosts you can trace, 8 cards; and v1.09
+  (#0334), the sampler, 7 cards. The releases after them moved down two: v1.10 (#0335) to v1.13
+  (#0338). **v1.07 is laid out on that word** (D165): seven stories, #0454 to #0460, in Ready For
+  Work, as T01 on agentspace's EC2 host beside T02 on the laptop, then T03 on EC2 once every T01
+  and T02 PR is merged; its plan is [docs/plans/v1.07.json](docs/plans/v1.07.json). Each turn
+  starts only when Terry says so, and the `v1.07` milestone waits on his approval putting #0452 In
+  Progress. v1.08 and the releases after it MUST NOT be laid out until he says so. **The
+  architect who runs v1.07 reads [docs/handoff-v1.06.md](docs/handoff-v1.06.md) first, then D164
+  and D165**; where the handoff names v1.07 as #0334, that card is now v1.09.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
