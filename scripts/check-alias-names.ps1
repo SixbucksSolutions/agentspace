@@ -77,7 +77,12 @@
 #   - A function: drive definition whose path or name is not a constant string, such as
 #     `Set-Item -Path $p -Value { }` or `Set-Item "function:$n" { }`, or one given through splatting: it
 #     cannot be read without running the script. Nor one made from text at run time, such as through
-#     `Invoke-Expression`, or by another command on the drive, such as `Copy-Item` or `Rename-Item`.
+#     `Invoke-Expression`, or by another command on the drive, such as `Set-Content`, `Copy-Item` or
+#     `Rename-Item`.
+#   - A function: drive definition in a form the reading above does not take apart, though its path is a
+#     constant: a path given as an array (`Set-Item -Path function:rd, function:ls { }`), a path after the
+#     end-of-parameters marker (`Set-Item -- function:rd { }`, which PowerShell 7 binds as the path), or a
+#     drive variable inside a multiple assignment (`$a, ${function:rd} = 1, { }`).
 #   - PowerShell embedded in a file that is not a .ps1, such as a script block in a .cmd, a .sh, a .md
 #     or a .json: only .ps1 files are read.
 #

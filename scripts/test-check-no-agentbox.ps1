@@ -29,7 +29,13 @@
 #                                 sentence's end; (c) `ssh ubuntu@agentspace`; (d) `ssh -oBatchMode=yes
 #                                 agentspace`, in a .md file and in a Rust string; (e) `ssh agentspace;`;
 #                                 (f) `ssh agentspace|`.
-#   kept                          The forms caught before D165 R5 stay caught, each a hit: `ssh agentspace`
+#   left <form>                   The ssh form's left boundary, widened after review, each a hit: `ssh` after a
+#                                 `\n` escape (`let s = "set -e\nssh agentspace true\n";`), a `\r` escape, a
+#                                 `\t` escape (`"\tssh agentspace"`) and an escaped backslash then a `\n`
+#                                 escape (`"a\\\nssh agentspace"`), each in a .rs file; and `x;ssh agentspace`,
+#                                 `a&&ssh agentspace`, `a|ssh agentspace`, `[ssh agentspace](x)` and
+#                                 `{ssh agentspace}` in a .md file.
+#   kept                         The forms caught before D165 R5 stay caught, each a hit: `ssh agentspace`
 #                                 at the line's end, before a space, inside double and single quotes, inside
 #                                 backticks, before `)`, `"ssh agentspace\njournalctl"` in a Rust string,
 #                                 `ssh -L 1455:localhost:1455 agentspace`, a bare `Host agentspace` line in a
@@ -39,8 +45,15 @@
 #                                 agentspace-host.x`, `ssh agentspace.example.com`, `ssh agentspace_x`,
 #                                 `ssh agentspace2`, the word agentspace in prose, the operator's status
 #                                 label in its `format!("Host      agentspace ({HOST_STACK}), ready")` and
-#                                 `starts_with("Host      agentspace")` forms (.rs), and a
-#                                 `Host agentspace-project.x` line in a .md code block.
+#                                 `starts_with("Host      agentspace")` forms (.rs), a
+#                                 `Host agentspace-project.x` line in a .md code block, `openssh agentspace`,
+#                                 `xssh agentspace`, `autossh agentspace` and `ssh-copy-id agentspace` (`ssh` is
+#                                 a whole word on its left, and white space follows it), an escaped backslash
+#                                 then `nssh agentspace` (`"a\\nssh agentspace"`, .rs), and, in a .md file, the
+#                                 operator's `agentspace-operator grow -Host agentspace -GiB 12` and its status
+#                                 label as printed, `Host      agentspace (agentspace-host-agentspace), ready`:
+#                                 a Host form loosened to be bounded only by what follows `agentspace` would
+#                                 hit these two.
 #   a file check 2 does not read  `ssh agentspace` in a .txt file: exit 0, 0 hits.
 #   the history class             `ssh agentspace` in `docs/runs/x.md`, beside a clean `README.md`: exit 0,
 #                                 0 hits, 1 file checked.
@@ -176,6 +189,26 @@ $cases = @(
   @{ Name = 'gap (f) ssh agentspace|'; File = 'plant.md'; Hit = 3; Lines = @(
       '# A plant', '', '    ssh agentspace| tee out.log') }
 
+  # The left boundary of the ssh form, widened after review: `ssh` after an escape or a separator.
+  @{ Name = 'left ssh after a \n escape in a Rust string (.rs)'; File = 'plant.rs'; Hit = 3; Lines = @(
+      '// A plant: read by the check, never run.', 'fn plant() {', '    let s = "set -e\nssh agentspace true\n";', '}') }
+  @{ Name = 'left ssh after a \r escape in a Rust string (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "set -e\rssh agentspace true";') }
+  @{ Name = 'left ssh after a \t escape in a Rust string (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "\tssh agentspace";') }
+  @{ Name = 'left ssh after an escaped backslash and a \n escape (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "a\\\nssh agentspace";') }
+  @{ Name = 'left x;ssh agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    x;ssh agentspace') }
+  @{ Name = 'left a&&ssh agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    a&&ssh agentspace') }
+  @{ Name = 'left a|ssh agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    a|ssh agentspace') }
+  @{ Name = 'left [ssh agentspace](x)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', 'See [ssh agentspace](x) for more.') }
+  @{ Name = 'left {ssh agentspace}'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', 'The form {ssh agentspace} in a template.') }
+
   # The forms the check caught before D165 R5, which MUST stay caught.
   @{ Name = 'kept ssh agentspace at the line''s end'; File = 'plant.md'; Hit = 3; Lines = @(
       '# A plant', '', '    ssh agentspace') }
@@ -219,6 +252,20 @@ $cases = @(
       '// A plant: read by the check, never run.', 'fn plant(line: &str) -> bool {', '    line.starts_with("Host      agentspace")', '}') }
   @{ Name = 'not a hit: Host agentspace-project.x in a .md code block'; File = 'plant.md'; Hit = 0; Lines = @(
       '# A plant', '', '```', 'Host agentspace-project.x', '  HostName 10.0.0.1', '```') }
+  @{ Name = 'not a hit: openssh agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    openssh agentspace') }
+  @{ Name = 'not a hit: xssh agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    xssh agentspace') }
+  @{ Name = 'not a hit: autossh agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    autossh agentspace') }
+  @{ Name = 'not a hit: ssh-copy-id agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh-copy-id agentspace') }
+  @{ Name = 'not a hit: an escaped backslash then nssh agentspace (.rs)'; File = 'plant.rs'; Hit = 0; Lines = @(
+      '// A plant: read by the check, never run.', 'const TEXT: &str = "a\\nssh agentspace";') }
+  @{ Name = 'not a hit: the operator''s -Host agentspace flag (.md)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    agentspace-operator grow -Host agentspace -GiB 12') }
+  @{ Name = 'not a hit: the operator''s status label as printed (.md)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '```', 'Host      agentspace (agentspace-host-agentspace), ready', '```') }
   @{ Name = 'not a hit: a .txt file, which check 2 does not read'; File = 'plant.txt'; Hit = 0; Lines = @(
       'A plant.', '    ssh agentspace') }
 )
