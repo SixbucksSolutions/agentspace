@@ -8448,6 +8448,22 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   this changes are fixed in #0443 and named in the PR body for the Windows runner. #0444's
   live-check steps have the keeper read the localswim checkout's `git status --porcelain` first.
 
+### D163. v1.06's found cards go to v1.07, and v1.06 closes after T02
+
+**Terry, 2026-12-13, 8:16pm Eastern: "Recommendation approved"**, on the architect's recommendation.
+RFC 2119 keywords; the capitals are load-bearing.
+
+- **The cards v1.06's turns found MUST be folded into v1.07 (#0334), not laid out in v1.06.**
+  They are #0445 (the keeper's starts run throttled), #0446 (a full run's connections each
+  repeat `up`'s wait), #0448 (`cargo fmt --check` fails on main) and #0449 (the operator plants
+  S1 to S9 no longer apply). None is needed for v1.06's done-when, a lease ready in about a
+  minute. Once #0443's quick start lands, a full run happens only when a part changed or once a
+  week, and T01 fixed the path a lease's run takes.
+- **They are folded when T02 closes**, as AGENTS.md's board rules say for a found card. A card
+  T02 still finds goes the same way, unless it fails v1.06's done-when.
+- **v1.06 gets no T03.** Its epic, #0441, follows its last story to Ready For Review once #0444
+  merges and its live check passes.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
