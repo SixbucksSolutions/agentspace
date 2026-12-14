@@ -8629,7 +8629,7 @@ started: T01 and T02 below are one turn, T01, and T03 is T02, with the story nam
 - **R12, #0419 (T03-S02):** each comment that cites one of operator.md's three old headings by text
   names the new heading, counted at `main` before and after, item (f) of #0425 among them, with
   `scripts/check-no-agentbox.ps1` still passing.
-- **R12a, #0419 (T02-S02; ruled 3:20pm Eastern, 2026-12-14):** operator.md renamed a fourth
+- **R12a, #0419 (T02-S02; ruled 3:18pm Eastern, 2026-12-14):** operator.md renamed a fourth
   heading the same way, "Starting the box and waiting for it", cited by text about 20 times at
   aca26e7. It is R12's fault too: every citation of it names the new heading, the two result
   messages of `test-unmet-sync-patch-wait.ps1` included, each result name changed only as D144 C4
