@@ -8621,9 +8621,14 @@ T01 Windows and T01 Linux or something".** RFC 2119 keywords; the capitals are l
   `Agentspace Inception v1.07 T01 dev lead (EC2)` and `Agentspace Inception v1.07 T01 dev lead
   (laptop)`, the architect starting the first and the keeper the second (AGENTS.md, "Roles and pull
   requests"). Each side's stories go to its own dev lead. The laptop's dev lead reads the board
-  watcher as `agentspace-v1.07-t01-laptop`.
+  watcher as `agentspace-v1.07-t01-laptop`. **A side MAY have several dev leads** (Terry, 9:35am:
+  "Can run multiple devs if needed per platform"), each with its own stories, numbered in its name
+  (`Agentspace Inception v1.07 T01 dev lead 1 (EC2)`); v1.07's T01 has three on EC2, one per story,
+  and one on the laptop, whose S04 loops need a laptop that runs nothing else beside them.
 - **W3, its milestone:** one turn milestone, `v1.07-T01`, holding every story of both sides, added
-  once both dev leads are confirmed running and removed once both are archived. Its cap is the
+  once the first side's dev leads are confirmed running, with that side's stories moved to In
+  Progress; the other side's stories move when its dev lead is confirmed running, so its wait on a
+  start is not on the clock. It is removed once every dev lead of the turn is archived. Its cap is the
   longer side's. A turn's lease is asked with a plan of the whole turn; its laptop stories add
   agents the host does not run, which can only size it up, and v1.07's T01 is `m` either way.
 - **W4, v1.07's turns, renaming D165's:**

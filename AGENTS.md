@@ -821,8 +821,9 @@ Docs cite its cards as `#0001`.
   other words only one turn can run at once"; D166). Only one turn of a release MAY run at once:
   stories that can run side by side MUST be in one turn, whichever host each runs on, and a new
   turn MUST start only where its stories wait on the turn before. A turn split across hosts has one dev lead
-  on each, named by where it runs (`Agentspace Inception v1.07 T01 dev lead (EC2)` and `... T01 dev
-  lead (laptop)`), under one turn milestone whose cap is the longer side's. Until D166, v1.3 and
+  on each, or several (Terry, 2026-12-14: "Can run multiple devs if needed per platform"), named by
+  where it runs (`Agentspace Inception v1.07 T01 dev lead 1 (EC2)` and `... T01 dev lead
+  (laptop)`), under one turn milestone whose cap is the longer side's. Until D166, v1.3 and
   v1.4 laid out a laptop turn beside an EC2 turn as two turns.
 - **Stories** are children of their epic, and MUST each be under 3 hours of active work to reach
   Ready For Review; one that cannot be goes to Terry first. They are titled `EN.nn: title` in the
