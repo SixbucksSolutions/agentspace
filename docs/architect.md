@@ -843,6 +843,17 @@ reads before it prints it").
      code SHOULD say which tests it breaks, and the story that builds the code fixes them.
    - **The review's formatting check and each plant's verdict use the two scripts** ("The formatting
      gate and the plant verdict", below).
+   - **From #0454's merge (a83b933, 2026-12-14; D165 R1, R2), every pull request's head MUST pass
+     two more checks on agentspace's host**, each through `scripts/heavy-gate.sh` from its own
+     extraction. They gate by review, not by CI.
+     - **Formatting:** `cargo fmt --all --check` exits 0. On this host no folder is deep enough
+       for os error 206, so `--all` is sound here; a Windows runner still uses
+       `scripts\fmt-check.ps1`. A dev lead's implementer MAY now run `cargo fmt --all`.
+     - **Rustdoc's links:** with `RUSTDOCFLAGS='-D rustdoc::broken_intra_doc_links'`, both
+       `cargo doc --workspace --no-deps --document-private-items --locked --keep-going` and the
+       same with `--target x86_64-pc-windows-msvc` exit 0. The Windows-target run is needed: 23
+       crates hold `#[cfg(windows)]` items whose links the native run never reads (#0454's runs
+       808 and 809).
 4. **Prove a harness before calling a defect.** In v0.05 a no-stdout run first "showed" exit 0,
    because the harness gave the child a hidden console; with no console the build was right.
    **Before a conformance run against a build, check that every `AGENTSPACE_*_CMD` names a file
