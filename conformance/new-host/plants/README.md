@@ -24,6 +24,16 @@ The plant table, rule by rule, with the cases that hold each plant, is in
   It stops if an edit's text is not found exactly once or the edit does not change the file; a run that
   stops on a plant means the code moved, and the plant MUST be rewritten for it before its cases' tags
   are believed.
+- **Whether every plant still applies is checked by
+  `pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]`, and the check MUST be run on
+  the head before a plant is believed or called stale.** It gives the same answer in a checkout and in
+  an extraction: it runs `git apply --check` of each patch against LF copies of the files the patch
+  names, in a temporary folder outside every repository, so it makes every CRLF in a target file LF and
+  loosens nothing else (it never uses `--ignore-whitespace`). It prints `APPLIES <patch>` for each patch
+  that applies, `STALE <patch>: <git's first error line>` for each that does not, and
+  `Plants: <n> checked, <a> apply, <s> stale.`; it exits 0 when every patch under
+  `conformance/*/plants/patches` applies, 1 when one or more is stale, and 2 when it could not run (a
+  missing Root, no patch found, no git, or its temporary folder inside a repository).
 - **How a plant is run:** extract the head with `git archive`, apply the patch with `git apply`, and run
   the cases its row names: the sync crate's tests (`cargo test -p agentspace-sync`) for `ds01` to `ds03`
   and `ds12`, and `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_install.py`, in a

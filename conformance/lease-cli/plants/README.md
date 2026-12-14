@@ -26,6 +26,22 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
   stops if the text is not found exactly once or the file does not change, and writes the patch to
   `<folder>\patches`. A run that stops on a plant means the code moved, and the plant MUST be
   rewritten for it before its cases' tags are believed.
+- **Whether every plant still applies is checked by
+  `pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]`, and the check MUST be run on
+  the head before a plant is believed or called stale.** It gives the same answer in a checkout and in
+  an extraction: it runs `git apply --check` of each patch against LF copies of the files the patch
+  names, in a temporary folder outside every repository, so it makes every CRLF in a target file LF and
+  loosens nothing else (it never uses `--ignore-whitespace`). It prints `APPLIES <patch>` for each patch
+  that applies, `STALE <patch>: <git's first error line>` for each that does not, and
+  `Plants: <n> checked, <a> apply, <s> stale.`; it exits 0 when every patch under
+  `conformance/*/plants/patches` applies, 1 when one or more is stale, and 2 when it could not run (a
+  missing Root, no patch found, no git, or its temporary folder inside a repository).
+- **In an extraction, a patch on a `.ps1` file (x1) MUST be applied with
+  `git apply --ignore-whitespace`**: the extraction holds the file with CRLF line endings, and the
+  patch, like the repository, LF ones, so a plain `git apply` refuses it at its first context line
+  though the plant is not stale (#0449). `--ignore-whitespace` is looser than the check, which discounts
+  only the CRLF, so a plant MUST be called stale only on the check's word. A patch on any other file is
+  applied as it is.
 - **A plant's verdict MUST be read with `scripts\plant-verdict.ps1`** from its run's masked output:
   every case tagged with it fails, and none passes ([architect.md](../../../docs/architect.md)).
 - **Why they are kept:** the plants of E1.0-T00-S02 (#0284) were made in a target folder and lost,
@@ -157,7 +173,7 @@ read with `scripts\plant-verdict.ps1`.
 
 - **`patches\x1.patch` is the plant, made against the commit that added it**, as a diff relative
   to the tree's root. An extraction holds the harness with CRLF line endings and the patch is
-  stored with LF ones, so it is applied from the extraction's root with
+  stored with LF ones, so, by the rule above, it is applied from the extraction's root with
   `git apply --ignore-whitespace <repo>\conformance\lease-cli\plants\patches\x1.patch`; a
   `git apply --check` of it in a checkout of that commit passes as it is.
 - **Then `pwsh -NoProfile -File conformance\lease-cli\test-exit-codes.ps1`** runs in the
