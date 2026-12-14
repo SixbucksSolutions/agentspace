@@ -41,6 +41,8 @@
 # or the record names a process the case expects to be foreign), and the case MUST then register at
 # least one failed check. A case that still passes on its broken fixture cannot fail and is reported
 # CANNOT-FAIL, which exits 1. The self check is meaningful only for a keeper that passes the normal run.
+# Two cases also name plants of the keeper in their checks, as (plant <tag>): their table is
+# conformance/keeper/grace-backoff-plants.md.
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, SKIPPED <check name>: <reason>, then one
 # summary line. A check name starts with the spec section it enforces. Exit 0 when every check
@@ -638,17 +640,39 @@ $farFuture = '2099-01-01T00:00:00Z'
   # interval but short of the 7-second threshold. A look finds each one alive but unproven, and the
   # next look finds it dead more than 7 seconds after its start. Only proof of life resets the
   # count, so each death MUST count as a fast failure, and the backoff lines appear and double.
+  #
+  # The pass budget, from keeper.md's backoff (base 4, so 4 then 8 seconds; #0450, D165 R7). Each start
+  # is a pass's, and passes run whatever the clock does, so the budget is counted in passes:
+  # - Pass 1 starts the first holder. Pass 2 keeps it (the look 4 seconds on finds it alive and
+  #   unproven). The look before pass 3 finds it dead: backoff 4. Pass 3 starts the second, pass 4 keeps
+  #   it, the look before pass 5 finds it dead: backoff 8. Pass 5 starts the third. So 5 passes give 3
+  #   starts, with no pass to spare.
+  # - On a loaded laptop a death can be seen by the pass instead of the look before it (keeper.md,
+  #   Release grace, card #0068: `lost`, with the same backoff). A `lost` can land only in a pass that
+  #   would keep the holder, since a pass that starts one tracks none, and the backoff then follows that
+  #   pass, so the next pass starts the next holder: a `lost` costs no extra pass. The budget is 7
+  #   passes, 2 to spare, the margin D165 R7 asks for. Pass 6 keeps the third holder, the look before
+  #   pass 7 sets the 16-second backoff, and pass 7 starts a fourth, which no check reads against.
+  # - The time: 4 (after pass 1) + 4 (after pass 2) + 4 (the look before pass 3) + 4 + 4 + 8 + 4 + 4
+  #   + 16 = 52 seconds of waits and seven passes, against Wait-Watch's 240.
+  # The start count is the stand-in's own (starts.txt), which a start writes only once cmd.exe has run
+  # its first lines. The keeper logs `started` and can exit at its last pass before then, so the case
+  # MUST wait for the count, with a deadline, and never read it once at the keeper's exit (#0450: runs
+  # 754, 757 and 758 read 2 while the log held a third `started` line).
   Invoke-Case 'Watch: a holder that dies unproven backs off' 'keeper.md#fast-failures-and-backoff' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
     $fail = New-FailStub $false 6
     $threshold = if ($script:mut) { '3' } else { '7' }
-    $p = Start-Watch @('-IntervalSeconds', '4', '-MaxPasses', '5', '-BackoffBaseSeconds', '4', '-BackoffMaxSeconds', '16', '-FastFailureSeconds', $threshold) $fail
+    $p = Start-Watch @('-IntervalSeconds', '4', '-MaxPasses', '7', '-BackoffBaseSeconds', '4', '-BackoffMaxSeconds', '16', '-FastFailureSeconds', $threshold) $fail
     $code = Wait-Watch $p 240
     Write-Result ($code -eq 0) 'Watch unproven: The loop ends on its own with exit 0' "The exit code was $code."
-    $n = Get-StartCount
-    Write-Result ($n -ge 3) "Watch unproven: The holder was started at least three times (started $n)"
+    $seen = [ref]0
+    $null = Wait-Until { $seen.Value = [math]::Max($seen.Value, (Get-StartCount)); $seen.Value -ge 3 } 30
+    $n = $seen.Value
+    $logged = @(Get-ActionTimes (Read-LogLines) 'started').Count
+    Write-Result ($n -ge 3) "Watch unproven: The holder was started at least three times (plant ku2-holdoff-endless) (started $n, $logged started lines)"
     $b = Get-BackoffSeconds (Read-LogLines)
-    Write-Result ($b.Count -ge 2 -and $b[0] -eq 4 -and $b[1] -eq 8) "Watch unproven: Backoff lines appear after each death, and double, 4 then 8 (got $($b -join ','))"
+    Write-Result ($b.Count -ge 2 -and $b[0] -eq 4 -and $b[1] -eq 8) "Watch unproven: Backoff lines appear after each death, and double, 4 then 8 (plants ku1-backoff-flat, ku2-holdoff-endless) (got $($b -join ','))"
   }
 
   # -Watch, a log that cannot be written: board-holder.log is held without write sharing from before
@@ -932,12 +956,23 @@ $farFuture = '2099-01-01T00:00:00Z'
   # the release grace from the stop (architect's ruling, 2026-11-17), because the stop leaves the
   # box's session holding the forwards (D12). Lease a is ready with a holder running, then
   # released; lease b becomes ready after the stop. The grace is 10 seconds.
+  #
+  # The keeper runs until the case stops it (#0437, D165 R7). A keeper that ends its own passes ends
+  # every wait below at once (Wait-Until returns when the process has exited), the likely cause, reasoned
+  # and not confirmed by a failing run, of the missing start (gap -1) seen on a loaded laptop under
+  # -MaxPasses 40. The case needs about 3 passes (kept, stopped, then started after the grace), and
+  # every pass it waits through costs one more. The budget is a
+  # backstop only, so a keeper never outlives a case that died: every iteration waits at least
+  # -IntervalSeconds, 1 second, so 300 passes take at least 300 seconds, more than the case's four waits
+  # of at most 60 seconds each (240) and its other steps. A keeper that has exited by the case's last
+  # wait MUST fail the case by name, never as a missing start alone.
   Invoke-Case 'Watch: the holder after one the keeper stopped waits the release grace' 'keeper.md#release-grace' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
     $h = Start-TrustedHolder 'a'
     $grace = if ($script:mut) { '1' } else { '10' }
-    $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '40', '-ReleaseGraceSeconds', $grace) $stub
+    $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '300', '-ReleaseGraceSeconds', $grace) $stub
     $started = $false
+    $ranThrough = $false
     try {
       $kept = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'kept').Count -ge 1 } 60 $p
       Write-Leases @((New-ReleasedRecord 'a' $farFuture))
@@ -947,7 +982,10 @@ $farFuture = '2099-01-01T00:00:00Z'
       $inGrace = Wait-Until { @(Get-GraceSeconds (Read-LogLines)).Count -ge 1 } 60 $p
       Write-Leases @((New-ReleasedRecord 'a' $farFuture), (New-ReadyRecord 'b' $farFuture))
       $started = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -ge 1 } 60 $p
+      $ranThrough = -not $p.HasExited
     } finally { Stop-Watch $p }
+    $exitText = if ($p.HasExited) { "it exited with code $($p.ExitCode)" } else { 'it was still running' }
+    Write-Result $ranThrough "Watch new lease: The keeper is still running at the case's last wait, so no wait ended on its exit (plant kg2-loop-ends-early)" "The keeper had ended before the case's last wait: $exitText."
     Write-Result ($kept -and $stopped) 'Watch new lease: The first lease''s holder was kept, then stopped at release'
     Write-Result $started 'Watch new lease: The holder for the new lease is started'
     $log = Read-LogLines
@@ -955,7 +993,7 @@ $farFuture = '2099-01-01T00:00:00Z'
     Write-Result ($inGrace -and $g.Count -ge 1 -and $g[0] -ge 8 -and $g[0] -le 10) "Watch new lease: A ""grace seconds=<n>"" line is logged after the stop, n about 10 (got $($g -join ','))"
     $stopT = @(Get-ActionTimes $log 'stopped'); $startT = @(Get-ActionTimes $log 'started')
     $gap = if ($stopT.Count -ge 1 -and $startT.Count -ge 1) { ($startT[0] - $stopT[0]).TotalSeconds } else { -1 }
-    Write-Result ($gap -ge 9) "Watch new lease: The new holder starts no sooner than the grace after the stop, 10 seconds less rounding (gap $gap)"
+    Write-Result ($gap -ge 9) "Watch new lease: The new holder starts no sooner than the grace after the stop, 10 seconds less rounding (plant kg1-grace-unheld) (gap $gap)"
     $rec = Read-Record
     Write-Result ($rec -and $rec['lease_id'] -ceq (Get-TestId 'b')) 'Watch new lease: The record names the new lease'
   }
