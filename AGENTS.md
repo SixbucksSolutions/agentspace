@@ -889,8 +889,12 @@ Docs cite its cards as `#0001`.
     from `Get-Alias` after every module under `$PSHOME\Modules` is imported, which adds 30 names a
     plain `pwsh -NoProfile` lacks; `-SelfCheck` compares the list with a fresh capture), and
     `pwsh -NoProfile -File scripts\check-alias-names.ps1 <file or folder> ...` checks a run's own
-    scripts, which MUST pass before they run; exit 0 is a pass, and 1 and 2 are not. It does not see
-    a function defined through the `function:` drive, or PowerShell in a file that is not a `.ps1`.
+    scripts, which MUST pass before they run; exit 0 is a pass, and 1 and 2 are not. From #0456's
+    merge (0c94e0f, 2026-12-14) it also sees a function defined through the `function:` drive with
+    a fixed path (`Set-Item`, `New-Item` and `${function:name} =`); it does not see one whose path
+    is a variable, the other forms its header lists, or PowerShell in a file that is not a `.ps1`.
+    **`scripts\check-no-agentbox.ps1` MUST be run over a `git archive` extraction, never at a
+    checkout's root**, where it also reads other sessions' worktrees under `.claude\worktrees`.
 - **Watcher reader names MUST be unique per session.** The architect reads as `agentspace`; a dev
   lead reads as `agentspace-tN` in the MVP, and as `agentspace-vX.YY-tnn` in a release (for
   example `agentspace-v0.02-t03`; v0.02's first turn read as `agentspace-v0.02-t1`). Two sessions sharing a reader share one place in the mailbox, and
