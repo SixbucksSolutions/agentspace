@@ -1833,7 +1833,7 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
 - **The push and proxy files carry their own stand-ins, and read no real file.** The push file
   writes into the throwaway home a fake localswim receipt and a fake Bot credential, protected for
   the current user as localswim's is, the instance-ID cache, a stand-in `aws` that reports a
-  running instance launched long ago, and a stand-in `ssh` that behaves as the box does
+  running instance launched long ago, and a stand-in `ssh` that behaves as a host does
   ([docs/operator.md](operator.md#what-the-box-does)) and records its arguments, its stdin and the
   names, never the values, of the environment variables that hold the token (the check hands it the
   fake token in a file beside the stand-ins, AGENTS.md's captured-environment rule). The token is a made-up value, and the alias is a name no ssh configuration holds, so
@@ -3847,7 +3847,7 @@ lead, 2026-11-28, for v1.0-T00, pins L1 to L9) and each resting on [operator.md,
 | U1 | **Every AWS CLI call passes `--region us-east-2`, and no other region**: every call each file lists or matches, the operator's, the lease's driver's stand-in and the ProxyCommand's tunnel, `ec2 wait --region us-east-2 instance-stopped ...` included, and the sign-in gate's `sts get-caller-identity` | [AWS failures](operator.md#aws-failures), where the region is fixed, [Calls by command](operator.md#calls-by-command) |
 | U2 | **Every message and help line that names the region names us-east-2 and no other byte changes**: `Deploying stack '<stack>' in us-east-2...`, the `ROLLBACK_COMPLETE` message's `aws cloudformation delete-stack --region us-east-2 --stack-name <stack>`, `retire`'s `Deleting stack '<stack>' in us-east-2, and with it the host's instance and its disk...`, and the `deploy` and `retire` help blocks, byte for byte | [deploy](operator.md#deploy), [retire](operator.md#retire) |
 | U3 | **The legacy box's `deploy` (`-Host swimcoach` over a record whose stack is the box's stack) makes the existence check a host's makes**: `cloudformation describe-stacks --stack-name <the box's stack>` first, after `provision.lock` and the lookup and before step 1, with a host's states and four failure messages; the `ROLLBACK_COMPLETE` message names `provision -Host swimcoach` for the box; the refusals of step 2 (`HostName`, `CaPublicKey`, `HostOs`, `ImageId`) and a folder that cannot be written come after it, so each has that one call | [deploy](operator.md#deploy), pin L3 |
-| U4 | **Creating the box's stack**: the existence check finding no stack or `REVIEW_IN_PROGRESS`; one `ssm get-parameter --name /aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id`; then `cloudformation deploy` with `SshPublicKey=<key>`, the file's members but `InstanceType` in the file's order, `HostName=<the box's stack>` (the template has no default since D128, so a create passes it; plant R8), `ImageId=<image>`, and `InstanceType=<type>` last only with `-InstanceType`; no `CaPublicKey` and no CA check, shown by a home with no CA; the image ID in no printed line; `deploy -Host swimcoach` and `deploy -Host SwimCoach` alike | [deploy](operator.md#deploy), steps 3 and 4, pins L2 and L3 |
+| U4 | **Creating the box's stack**: the existence check finding no stack or `REVIEW_IN_PROGRESS`; one `ssm get-parameter --name /aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id`; then `cloudformation deploy` with `SshPublicKey=<key>`, the file's members but `InstanceType` in the file's order, `HostName=<the box's stack>` (the template has no default since D128, so a create passes it), `ImageId=<image>`, and `InstanceType=<type>` last only with `-InstanceType`; no `CaPublicKey` and no CA check, shown by a home with no CA; the image ID in no printed line; `deploy -Host swimcoach` and `deploy -Host SwimCoach` alike | [deploy](operator.md#deploy), steps 3 and 4, pins L2 and L3 |
 | U5 | **Updating the box's stack**: a state an update can start from, each of the five; no `ssm get-parameter`; `SshPublicKey` and every member of the file but `InstanceType`, and no `ImageId`, no `HostName` and no `CaPublicKey` (an update passes none, D128); `InstanceType=<type>` last only with `-InstanceType` | [deploy](operator.md#deploy), step 4, pin L3 |
 | U6 | **Creating a `linux/arm64` host's stack** (`deploy -Host <project>`, with and without `-Platform linux/arm64`): the same read of linux/arm64's parameter, `ImageId=<image>` right after `CaPublicKey=<CA key>`, and no `InstanceType` without `-InstanceType`, `InstanceType=<type>` last with it; **updating one** makes no read and passes no `ImageId` | [deploy](operator.md#deploy), step 4, pin L2 |
 | U7 | **A failed or malformed read of the image** for the box and for a `linux/arm64` host: the AWS CLI's text, #0034's sign-in message, and `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.` for an answer with no value or one not of an image ID's form, each with exit 1, before `cloudformation deploy` and before step 4's removal, the registry as it was | [deploy](operator.md#deploy), step 3, pin L2 |
@@ -4247,12 +4247,14 @@ request's body).
 | `conformance/keeper/test-unmet-hosts-pass.ps1` (H2, H2c, H2d, H2e, H2f, H12, H30), `test-unmet-hosts-watch.ps1` (H15), `test-unmet-platform-holders.ps1` | No registry holds nothing for any lease (H2); swimcoach's ordinary record's holder is recorded in `board-holder.swimcoach.json`, its log is `board-holder-ssh.swimcoach.log` and its line ends in `host=swimcoach` (H2c), and no host's holder is recorded in `board-holder.json`, a leftover v0.06 one being ignored and left as it was (H30); a holder recorded in `board-holder.swimcoach.json` with no lease gets swimcoach's turn and is stopped (H2f); a registry that cannot be read, a record on another platform whose stack has no form of D91's among them, fails the pass (H12) | R3 |
 | `scripts\test-retire-v10-box-record.ps1` | One case for each outcome of pin P7 and ruling R3: the record first, in the middle, last and alone; bytes kept (BOM, CRLF, indentation); the list with entries, empty, with whitespace and with swimcoach already there (the one-line output); every refusal; the 30 s `hosts.lock` wait; the `provision.lock` held and free; `.ssh` untouched; the read-back plant in a copy, the restore, the saved copies kept, and the exit-5 line that names the copies the files were put back to and says a rerun needs them removed (ruling R5), with swimcoach's entry added and already there; the shipped script's marker inert; the output holding no planted value or path. It runs the script as a child in a throwaway home under `target\writer\homes` and refuses a home equal to the starting profile before any child starts | S1 to S9, S2b |
 
-The crate tests the story added or changed are in the same plants' names: `host_required.rs` of the
-operator crate (`r1_*`, `r1b_*`, `r3_*`); the hosts crate's `read_registry.rs`, `placement.rs`,
-`host_key_names.rs`, `names_and_paths.rs`; the ssh-proxy crate's `proxy.rs`; the keeper crate's
-`hosts_*.rs`; the keeper-files crate's `host_platform.rs`; the driver-ec2 crate's `place*.rs` and
-`pending_*.rs`; the sync crate's `deploy_records_type.rs`, `platform_deploy.rs` and `template.rs`; the
-guard crate's `run.rs`.
+The crate tests that hold a kept plant's rule are the driver-ec2 crate's `pending_by_size.rs`,
+`pending_place.rs`, `pending_place_pending.rs` and `place_by_size.rs`, whose cases are labelled R3 (a
+missing `hosts.json` reads as no records), and the table's Plants cells below name the rest. The
+others E1.0-T04-S01 added or changed (the hosts crate's `placement.rs`, `host_key_names.rs` and
+`names_and_paths.rs`; the keeper crate's `hosts_*.rs`; the keeper-files crate's `host_platform.rs`;
+the driver-ec2 crate's `place.rs`, `pending_by_platform.rs`, `pending_check.rs` and
+`pending_stable_alias.rs`) are cases of D128, and no plant reaches them since #0308. The sync crate's
+`platform_deploy.rs` is a case of D128 too, and its only plant, `ds03-update-default`, is E1.0-T05-S02's.
 
 The plants that stay, with the line each breaks and the cases that pass through it. R3, R6 and R7 plant
 text that names swimcoach's host.
@@ -4288,7 +4290,7 @@ text that names swimcoach's host.
   `tests/common/rig.rs`, and `BOX_RECORD` of the sync crate's `tests/platformcalls/mod.rs` and
   `tests/provision_success.rs`.
 - **The sync crate's `tests/fixtures/template-5d88698.yaml`** is the template as it stood when v0.12-T03
-  started, read by `template.rs`, and is kept as it was (pin P1): its `HostName` default, `agentbox`, is the
+  started, read by `template.rs`, and is kept as it was (pin P1): its `HostName` default is the
   baseline's. The operator crate's `platform_sync_commands.rs` checks that `deploy -Host swimcoach -Platform
   linux/amd64` names no call of swimcoach's `linux/arm64` stack, `agentspace-host-swimcoach`.
 
