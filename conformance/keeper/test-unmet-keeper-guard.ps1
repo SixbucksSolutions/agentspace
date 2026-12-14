@@ -141,6 +141,30 @@ if (-not $keeperCmd -or -not (Test-Path -LiteralPath $keeperCmd -PathType Leaf))
   Exit-ConformanceRun
 }
 
+# The -Stay stand-ins' start lines, which Get-StandInRoot keeps, and the run's last check of them. Both are defined
+# before the try that follows, as every function its closing finally calls MUST be (D147 E2, D165 R8): a throw early
+# in the try (Initialize-KeeperRun's refusal, say) then leaves Get-StandInRecordProblems callable, and the first error
+# is the one printed, never a not-recognized error in its place.
+$script:standInStarts = [System.Collections.Generic.List[object]]::new()
+
+# One sentence for each -Stay stand-in's start line PID that never matched a line of its guard-self.log while it ran: the case
+# could then find that stand-in by no record of its own, and the run cannot say it left no process behind (R12, item 2). The
+# rule is the -Stay stand-ins' only, which by design live until the case ends them (R14, item 3): a stand-in that does not stay
+# and has exited before its line was first read is "not running", and is no problem.
+function Get-StandInRecordProblems {
+  foreach ($s in @($script:standInStarts | Where-Object { $_.Stay })) {
+    $check = Get-OwnRootFileLineCheck $s.Path $s.Id
+    if ($check -cne 'matched') {
+      $what = switch ($check) {
+        'differs' { 'its line holds a creation time other than the running process''s' }
+        'not running' { 'the process was not running when its line was first read' }
+        default { 'no line holds its PID' }
+      }
+      "$($s.Case): the stand-in its start line names (PID $($s.Id)) never matched a line of its guard-self.log while it ran: $what."
+    }
+  }
+}
+
 # The run's folder is made inside this try, with everything after it down to the closing finally, so that the
 # finally removes it whatever throws (D144 C10, #0391). The lines between are not indented, to keep the diff small.
 try {
@@ -349,8 +373,8 @@ function Test-SamePath([string]$A, [string]$B) {
 # line, since the stand-in writes it just after it starts. $null when no line holds the PID, or the stand-in records itself
 # nowhere: a PID in a log alone is never a root. Each read checks the file's new lines against the running processes
 # (keeper-common.ps1, Update-OwnRootFileChecks). A -Stay stand-in's PID is kept, with the case and the file, for the run's last
-# check (Get-StandInRecordProblems); a stand-in that does not stay exits on its own, so its PID is not kept (R14, item 3).
-$script:standInStarts = [System.Collections.Generic.List[object]]::new()
+# check (Get-StandInRecordProblems, defined before the try); a stand-in that does not stay exits on its own, so its PID is
+# not kept (R14, item 3).
 function Get-StandInRoot([int]$ProcessId, $Stand, [int]$Seconds = 30) {
   if ($ProcessId -le 0 -or -not $Stand.SelfLog) { return $null }
   if ($Stand.Stay -and -not @($script:standInStarts | Where-Object { $_.Id -eq $ProcessId -and $_.Path -ceq $Stand.SelfLog }).Count) {
@@ -359,24 +383,6 @@ function Get-StandInRoot([int]$ProcessId, $Stand, [int]$Seconds = 30) {
   $box = @{ Root = $null }
   [void](Wait-Until { $box.Root = @(Update-OwnRootFileChecks @($Stand.SelfLog) | Where-Object { $_.Id -eq $ProcessId }) | Select-Object -First 1; $null -ne $box.Root } $Seconds)
   $box.Root
-}
-
-# One sentence for each -Stay stand-in's start line PID that never matched a line of its guard-self.log while it ran: the case
-# could then find that stand-in by no record of its own, and the run cannot say it left no process behind (R12, item 2). The
-# rule is the -Stay stand-ins' only, which by design live until the case ends them (R14, item 3): a stand-in that does not stay
-# and has exited before its line was first read is "not running", and is no problem.
-function Get-StandInRecordProblems {
-  foreach ($s in @($script:standInStarts | Where-Object { $_.Stay })) {
-    $check = Get-OwnRootFileLineCheck $s.Path $s.Id
-    if ($check -cne 'matched') {
-      $what = switch ($check) {
-        'differs' { 'its line holds a creation time other than the running process''s' }
-        'not running' { 'the process was not running when its line was first read' }
-        default { 'no line holds its PID' }
-      }
-      "$($s.Case): the stand-in its start line names (PID $($s.Id)) never matched a line of its guard-self.log while it ran: $what."
-    }
-  }
 }
 
 # True when the process is the case's own stand-in: the stand-in recorded this PID for itself (Get-StandInRoot), it is running

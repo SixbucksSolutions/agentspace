@@ -49,14 +49,14 @@
 #   9. A home's root whose name already exists, another run's live home under a name that collided, in the two
 #      home makers whose roots share the harness's form: the harness's New-ConformanceHome (9a to 9c) and
 #      box\windows\tests' New-WtHome (9d to 9f), each in a child pwsh whose TEMP and TMP are a third temp folder of
-#      the case's own, `temp-collide`. The case makes a folder of the harness's exact form there, puts a marker
-#      file in it, and creates and holds its owner lock itself (FileMode CreateNew, FileShare None), as a live
-#      run would. The two child scripts, child-collide-harness.ps1 and child-collide-box.ps1, set no
+#      the case's own, `temp-collide`. The case makes a folder of the harness's exact form there, puts three marker
+#      files in it (below), and creates and holds its owner lock itself (FileMode CreateNew, FileShare None), as a
+#      live run would. The two child scripts, child-collide-harness.ps1 and child-collide-box.ps1, set no
 #      $ErrorActionPreference at all, so each runs under Continue, pwsh's default, as the home-making files that
 #      set none do (conformance/operator/test-unmet-proxy-not-ready.ps1, and box\windows\tests'
 #      test-agentspace-boot.ps1 and test-agentspace-install.ps1, among them); each prints its preference, and the
 #      case requires Continue. Results: the existing root is
-#      left whole, holding only its marker and its lock, the lock still held by the case, and nothing else is
+#      left whole, holding only its three markers and its lock, the lock still held by the case, and nothing else is
 #      made in `temp-collide` (9a, 9d); the call throws, and the child printed the root's own fixed FAIL line,
 #      `FAIL New-ConformanceHomeRoot: The home's root could not be made, or a folder of its name already exists,
 #      so the run stops and removes nothing`, once and the lock's FAIL line never, since the run made no folder
@@ -67,6 +67,15 @@
 #      parent is the child's TEMP and whose child name is of the harness's exact form, which is the home maker's
 #      own naming of the root, from [guid]::NewGuid(), it puts the case's folder's name in place of the child name.
 #      Every other call, the child's run sweep's included, is the cmdlet's own.
+#      The markers are placed so that a removal of the root that stops at the held lock has met at least one of them
+#      first (#0424; D165 R9; run 870): a-marker.txt, whose name sorts before agentspace-conformance.lock;
+#      marker-dir\marker.txt, in a subfolder; and marker.txt, whose name sorts after the lock. pwsh 7's
+#      Remove-Item -Recurse walks a folder's subfolders first and then its files, each in the order the folder lists
+#      them (by name, on NTFS), and with -ErrorAction Stop it stops at the first item it cannot remove. Run 870, on
+#      the laptop's pwsh 7.6, showed the held lock stop each of Remove-ConformanceHome's five tries
+#      (System.IO.IOException, HResult 0x80070020, a sharing violation), with marker.txt left, after marker-dir went
+#      in one layout and a-marker.txt in another; runs 873 and 878 showed the three markers together. Every marker MUST be found as written for 9a and 9d to pass, so a removal that walks the
+#      folder in either of those orders and stops at the lock fails them.
 #
 # Each plant below is one edit to the file named. The results listed for a plant are the ones it is made to fail;
 # it fails at least those, and it MAY fail others too.
@@ -85,12 +94,15 @@
 #      `if (Test-ConformanceHomeMade -Root $root) { ... }` line in the catch around New-ConformanceHomeRoot is
 #      deleted.
 #
-# The plant of case 9: harness.ps1, New-ConformanceHomeRoot's
+# The plant of case 9, p9-root-no-stop, the tag every result of case 9 carries, read with scripts\plant-verdict.ps1:
+#   harness.ps1, New-ConformanceHomeRoot's
 #   `New-Item -ItemType Directory -Path (Assert-ConformanceHomeRoot -Root $full) -ErrorAction Stop | Out-Null`
 #   loses its `-ErrorAction Stop`. Under the children's Continue the New-Item's error is then not terminating: the
-#   root is recorded as made and the lock's CreateNew fails on the case's lock (at least 9b, 9c, 9e and 9f
-#   FAIL). Run 500 showed 9a and 9d passing under it: the case's marker survived, though the root was recorded as
-#   made. Why is not yet read; #0424 carries it.
+#   root is recorded as made and the lock's CreateNew fails on the case's lock, so the child's own removal
+#   (the catch around New-ConformanceHomeRoot, through Remove-ConformanceHome, which holds no lock of that root and
+#   so goes straight to Remove-Item -Recurse -Force -ErrorAction Stop) deletes every marker it meets before the
+#   held lock (at least 9a to 9f FAIL). Run 500 showed 9a and 9d passing under it, with the one marker case 9 then
+#   had, marker.txt, which sorts after the lock and so was never reached; run 870 read why (the markers, above).
 #
 # Each other case's plant, one edit to the harness (conformance/lease-cli/harness.ps1):
 #   1. Remove-ConformanceLeakedHome opens the lock with [IO.FileMode]::CreateNew in place of Open: every lock
@@ -524,16 +536,20 @@ try { $h = New-WtHome } catch { $threw = $true }
   Write-Case 'After the three runs whose locks could not be made, a sweep counts nothing, as before them: no removal, no folder without a lock; the folder is empty and no run printed a sweep line (8g)' ($zeroAfter -and $sameAsBefore -and $left -eq 0 -and $sweepLines -eq 0) "Counts after: $afterCounts; $left item(s) left; $sweepLines sweep line(s) printed."
 
   # 9. A home's root whose name already exists, another run's live home: the case's folder of the harness's form
-  # in case 9's own temp folder, with a marker file and an owner lock the case holds, as a live run would. Each
-  # child, under Continue, is made to name its root after it (the header, case 9).
+  # in case 9's own temp folder, with three marker files and an owner lock the case holds, as a live run would. Each
+  # child, under Continue, is made to name its root after it (the header, case 9). The markers are made before the
+  # lock, and placed so that a removal that stops at the held lock meets one of them first (the header, case 9).
   $collideName = 'agentspace-conformance-' + (New-HexName 12)
   $collideDir = Join-Path $collideTemp $collideName
   $collideLock = Join-Path $collideDir $script:ConformanceHomeLockName
+  $markerDir = Join-Path $collideDir 'marker-dir'
+  $markers = @((Join-Path $collideDir 'a-marker.txt'), (Join-Path $markerDir 'marker.txt'), (Join-Path $collideDir 'marker.txt'))
   try {
     New-Item -ItemType Directory -Path (Assert-ConformancePath -ConformanceHome $case -Path $collideDir) | Out-Null
-    [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path (Join-Path $collideDir 'marker.txt')), 'kept')
+    New-Item -ItemType Directory -Path (Assert-ConformancePath -ConformanceHome $case -Path $markerDir) | Out-Null
+    foreach ($m in $markers) { [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $case -Path $m), 'kept') }
     $collideStream = [IO.FileStream]::new((Assert-ConformancePath -ConformanceHome $case -Path $collideLock), [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-  } catch { throw 'SETUP: Case 9''s folder, its marker or its held lock could not be made.' }
+  } catch { throw 'SETUP: Case 9''s folder, its markers or its held lock could not be made.' }
   $wantState = 'Case9: threw True; made False; locked False; preference Continue'
   $forms9 = @(
     [pscustomobject]@{ Script = $collideHarnessScript; Common = $harnessPath; What = 'the harness''s New-ConformanceHome'; Whole = '9a'; Line = '9b'; Unrecorded = '9c' },
@@ -541,16 +557,18 @@ try { $h = New-WtHome } catch { $threw = $true }
   foreach ($f in $forms9) {
     $r = Invoke-LockFailChild $f.Script @($f.Common, $caseRoot, $collideName) $collideTemp
     $inside = @(Get-ChildItem -LiteralPath $collideDir -Force -Name -ErrorAction SilentlyContinue)
+    $inMarkerDir = @(Get-ChildItem -LiteralPath $markerDir -Force -Name -ErrorAction SilentlyContinue)
     $inTemp = @(Get-ChildItem -LiteralPath $collideTemp -Force -Name -ErrorAction SilentlyContinue)
-    $whole = (Test-Kept (Join-Path $collideDir 'marker.txt')) -and (Test-Path -LiteralPath $collideLock -PathType Leaf) -and $inside.Count -eq 2 -and -not $collideStream.SafeFileHandle.IsClosed -and $inTemp.Count -eq 1
-    Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: that home is left whole, its marker and its lock only, the lock still held by its owner, and nothing else is made in the temp folder ($($f.Whole))" $whole "The home holds $($inside.Count) item(s), the temp folder $($inTemp.Count); its marker or its lock is gone or changed, or its lock was released."
+    $keptMarkers = @($markers | Where-Object { Test-Kept $_ }).Count
+    $whole = $keptMarkers -eq $markers.Count -and (Test-Path -LiteralPath $collideLock -PathType Leaf) -and $inside.Count -eq 4 -and $inMarkerDir.Count -eq 1 -and -not $collideStream.SafeFileHandle.IsClosed -and $inTemp.Count -eq 1
+    Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: that home is left whole, its three markers and its lock only, the lock still held by its owner, and nothing else is made in the temp folder ($($f.Whole)) (plant p9-root-no-stop)" $whole "The home holds $($inside.Count) item(s), its marker folder $($inMarkerDir.Count), the temp folder $($inTemp.Count); $keptMarkers of the $($markers.Count) markers are as written; its lock file is there: $(Test-Path -LiteralPath $collideLock -PathType Leaf); its lock is still held: $(-not $collideStream.SafeFileHandle.IsClosed)."
     $rootLines = @($r.Lines | Where-Object { $_ -ceq $rootFailLine }).Count
     $lockLines = @($r.Lines | Where-Object { $_ -ceq $lockFailLine }).Count
     $state = @($r.Lines | Where-Object { $_ -clike 'Case9: *' })
     $threw = $state.Count -eq 1 -and $state[0] -clike 'Case9: threw True;*'
-    Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: the call throws, with the root's fixed FAIL line once and the lock's never ($($f.Line))" ($rootLines -eq 1 -and $lockLines -eq 0 -and $threw) "The root's FAIL line was printed $rootLines time(s) and the lock's $lockLines time(s), and the call $(if ($threw) { 'threw' } else { 'did not throw, or the child gave no state line' })."
+    Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: the call throws, with the root's fixed FAIL line once and the lock's never ($($f.Line)) (plant p9-root-no-stop)" ($rootLines -eq 1 -and $lockLines -eq 0 -and $threw) "The root's FAIL line was printed $rootLines time(s) and the lock's $lockLines time(s), and the call $(if ($threw) { 'threw' } else { 'did not throw, or the child gave no state line' })."
     $stateText = if ($state.Count -eq 1) { $state[0] } else { "$($state.Count) state line(s)" }
-    Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: the root is neither recorded as made nor locked in the run's process ($($f.Unrecorded))" ($state.Count -eq 1 -and $state[0] -ceq $wantState) "The child's state: $stateText."
+    Write-Case "A home's root whose name is another run's live home, in $($f.What) under Continue: the root is neither recorded as made nor locked in the run's process ($($f.Unrecorded)) (plant p9-root-no-stop)" ($state.Count -eq 1 -and $state[0] -ceq $wantState) "The child's state: $stateText."
   }
 } catch {
   $msg = [string]$_.Exception.Message

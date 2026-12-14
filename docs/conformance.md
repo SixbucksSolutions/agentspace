@@ -1051,7 +1051,7 @@ using, and the sweep removes only the first.
   the three home makers, each in a child process, by a folder put at the lock's exact path, so that the
   real `CreateNew` fails there: each run prints the fixed `FAIL` line and stops, the folder it made is
   gone when it ends, and a sweep after all three counts nothing, as one before them did. In a third, it
-  makes a home of the harness's form with a marker file and holds its lock, and has `New-ConformanceHome`
+  makes a home of the harness's form with three marker files and holds its lock, and has `New-ConformanceHome`
   and `New-WtHome`, each in a child process that sets no `$ErrorActionPreference`, name their roots after
   it: the home is left whole with its lock held, each run prints the root's fixed `FAIL` line and throws,
   and neither records the root as made or locked. Its header names each result's one-edit plant, each of
