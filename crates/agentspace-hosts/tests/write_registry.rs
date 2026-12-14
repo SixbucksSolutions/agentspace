@@ -336,7 +336,7 @@ fn a_stack_named_for_another_project_is_refused() {
 
 #[test]
 fn a_registry_without_a_swimcoach_record_is_written() {
-    // R2: D128 ends the rule that a registry holds exactly one record of swimcoach.
+    // D128 ends the rule that a registry holds exactly one record of swimcoach.
     let t = TempHome::new();
     write_new(&t, &swimcoach_only()).unwrap();
     write_new(&t, &hosts(vec![])).unwrap();

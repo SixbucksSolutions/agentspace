@@ -115,7 +115,7 @@ fn a_ready_host_with_a_time_and_an_id_is_the_target_too() {
 
 #[test]
 fn swimcoachs_ordinary_record_is_a_host_and_never_the_box() {
-    // R4: the stack is agentspace-host-swimcoach, so the target is a host named for the project.
+    // D128: the stack is agentspace-host-swimcoach, so the target is a host named for the project.
     assert_eq!(
         named(target_for(&swimcoach_only(), "swimcoach")),
         Some("swimcoach")

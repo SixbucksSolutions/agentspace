@@ -1880,7 +1880,7 @@ const NO_ARGUMENT: &str = "agentspace: No host or lease alias was given; no conn
 
 #[test]
 fn with_a_missing_registry_no_argument_is_refused_and_nothing_is_made() {
-    // R3 and R9a: no argument reaches no host, with a missing hosts.json too (D128).
+    // R3: no argument reaches no host, with a missing hosts.json too (D128).
     for (i, cache) in [Cache::NoFile, Cache::NoDir].into_iter().enumerate() {
         let mut c = Case::new(&format!("registry-missing-{i}")).cache(cache);
         c.no_argument = true;
@@ -1895,7 +1895,7 @@ fn with_a_missing_registry_no_argument_is_refused_and_nothing_is_made() {
 
 #[test]
 fn with_no_legacy_record_no_argument_is_refused_whatever_the_other_hosts() {
-    // R9a: swimcoach's ordinary record is a host like any other; nothing is the box's (D128).
+    // D128: swimcoach's ordinary record is a host like any other; nothing is the box's.
     for (i, reg) in [
         registry_ordinary(&[]),
         registry_ordinary(&[host(PROJ_A, "ready", Some(ID_C))]),
@@ -1913,7 +1913,7 @@ fn with_no_legacy_record_no_argument_is_refused_whatever_the_other_hosts() {
 
 #[test]
 fn swimcoachs_ordinary_host_is_reached_by_its_own_host_alias_and_by_its_lease_alias() {
-    // R4 and R9: swimcoach's record has the stack agentspace-host-swimcoach; its host alias is
+    // D128: swimcoach's record has the stack agentspace-host-swimcoach; its host alias is
     // agentspace-host.swimcoach, and a ready lease of swimcoach reaches it (D128).
     let reg = registry_ordinary(&[host("swimcoach", "ready", Some(ID_C))]);
     let o = run(Case::seeded("swimcoach-host-alias", reg.clone(), None)
@@ -1933,7 +1933,7 @@ fn swimcoachs_ordinary_host_is_reached_by_its_own_host_alias_and_by_its_lease_al
 
 #[test]
 fn swimcoachs_ordinary_hosts_missing_instance_id_is_read_from_its_own_stack() {
-    // R4: the stack read is agentspace-host-swimcoach (D128), never another host's, and another
+    // D128: the stack read is agentspace-host-swimcoach, never another host's, and another
     // host's record beside it, with its own instance ID, is left as it was.
     let reg = registry_ordinary(&[
         host("swimcoach", "ready", None),
@@ -2340,7 +2340,7 @@ fn no_lease_line(alias: &str) -> String {
 
 #[test]
 fn a_lease_alias_with_no_record_is_refused_and_reaches_no_host() {
-    // R9b: no lease state file at all, an empty one, and one that holds other leases.
+    // D128: no lease state file at all, an empty one, and one that holds other leases.
     for (i, leases) in [
         None,
         Some(lease_file(&[])),
@@ -2378,7 +2378,7 @@ fn a_leases_alias_that_is_not_stored_ready_is_found_by_its_built_alias_and_refus
 
 #[test]
 fn a_lease_alias_whose_project_has_no_ready_host_is_refused_on_every_platform() {
-    // R9c (D128): the fallback to the box is gone; a ready lease whose project has no record, or
+    // D128: the fallback to the box is gone; a ready lease whose project has no record, or
     // one that is not ready, is refused as a lease of another platform is, with P56's line.
     let leases = lease_file(&[ready_lease(PROJ_A, "aaaaaaaa", LEASE_FUTURE)]);
     let registries = [
@@ -2439,7 +2439,7 @@ fn a_lease_state_file_that_is_not_readable_or_not_valid_refuses_every_alias_it_i
         fs::create_dir_all(sb.leases_path()).unwrap();
     }));
     assert_refused(&o, &unreadable_line(&alias));
-    // Any other argument is read as a lease alias too, so it is refused with the same line (R9c, D128).
+    // Any other argument is read as a lease alias too, so it is refused with the same line (D128).
     for (i, other) in [
         "agentspace",
         "agentspace-orchard-AAAAAAAA",
@@ -2552,7 +2552,7 @@ impl Case {
 
 #[test]
 fn no_argument_reaches_no_host_whatever_the_leases_and_agentspace_is_no_lease_alias() {
-    // R9a: no argument reaches no host, whatever the registry and the leases hold (D128). The
+    // D128: no argument reaches no host, whatever the registry and the leases hold. The
     // argument `agentspace` is a lease alias like any other and no lease has it.
     let leases = lease_file(&[ready_lease(PROJ_A, "aaaaaaaa", LEASE_FUTURE)]);
     let mut c = Case::seeded("box-noarg", two_hosts(), Some(leases.clone()));

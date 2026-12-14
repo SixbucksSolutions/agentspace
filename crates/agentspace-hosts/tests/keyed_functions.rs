@@ -186,7 +186,7 @@ fn a_ready_host_on_another_platform_is_not_the_target() {
 
 #[test]
 fn a_linux_arm64_host_not_ready_reaches_no_host() {
-    // R9c: D128 ends the fallback on `linux/arm64` too, with another project's record present.
+    // D128 ends the fallback on `linux/arm64` too, with another project's record present.
     for state in [HostState::Creating, HostState::Failed] {
         let h = with_swimcoach(vec![host("agentspace", state)]);
         assert_eq!(target_for_keyed(&h, &arm64_key()), None, "{state:?}");
@@ -265,7 +265,7 @@ fn target_for_a_project_means_its_linux_arm64_host() {
 
 #[test]
 fn swimcoachs_linux_arm64_host_is_found_beside_its_hosts_of_other_platforms() {
-    // R4: swimcoach's linux/arm64 record is an ordinary host (D128).
+    // D128: swimcoach's linux/arm64 record is an ordinary host.
     let h = with_swimcoach(vec![on(
         "swimcoach",
         "windows/amd64",

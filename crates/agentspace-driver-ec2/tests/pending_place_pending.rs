@@ -185,7 +185,7 @@ fn a_lease_released_while_pending_is_never_placed() {
 
 #[test]
 fn swimcoachs_pending_leases_are_placed_with_the_ordinary_alias() {
-    // R11: swimcoach's ordinary record, stack agentspace-host-swimcoach (D128).
+    // D128: swimcoach's ordinary record, stack agentspace-host-swimcoach.
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
     fx.write_hosts(&[H::ready("swimcoach")]);

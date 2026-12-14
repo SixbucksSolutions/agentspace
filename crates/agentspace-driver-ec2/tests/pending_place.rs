@@ -69,7 +69,7 @@ fn assert_lookup_failure(fx: &Fx, got: Result<Placed, agentspace_driver_api::Fai
 
 #[test]
 fn a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing() {
-    // R11: swimcoach's ordinary record, stack agentspace-host-swimcoach, gets the lease alias of
+    // D128: swimcoach's ordinary record, stack agentspace-host-swimcoach, gets the lease alias of
     // any host: its own HostKeyAlias and known_hosts lines, never the box's form (D128).
     let (fx, detach) = world("swimcoach");
     fx.write_hosts(&[H::ready("swimcoach")]);
