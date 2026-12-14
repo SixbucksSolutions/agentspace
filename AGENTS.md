@@ -204,6 +204,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Its run record is [docs/runs/v1.06-t02.md](docs/runs/v1.06-t02.md). Its found cards, #0445,
   #0446 and #0448 to #0451, are folded into v1.07 (#0334) on his word (D163), and **v1.06's epic,
   #0441, is in Ready For Review**, its three stories merged and its `v1.06` milestone ended.
+- **v1.06 is in Completed** (Terry, by 10:31pm Eastern, 2026-12-13): #0441 and its three stories.
+  v1.07 (#0334) is next in order, carrying the cards folded from v1.05 and v1.06; it and the
+  releases after it MUST NOT be laid out until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
