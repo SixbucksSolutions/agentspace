@@ -37,10 +37,12 @@ impl std::fmt::Debug for HostsLock {
 }
 
 /// Takes the host registry lock: `<home>\.agentspace\hosts.lock`, with `.agentspace` made first
-/// when missing, opened for reading and writing with no sharing, never inheritable. A taker that
-/// finds it held keeps trying for up to 30 seconds, and then the registry is `Busy`. Any other
-/// failure to open it, such as access denied or a folder at its path, is an error at once and is
-/// never reported as busy.
+/// when missing, opened for reading and writing with no sharing. On Windows a program the process
+/// starts never holds it. On Unix a started program holds none once it has exec'd, but between its
+/// fork and its exec a child holds a duplicate of the descriptor, and so the lock (see `open_lock`
+/// in `sys`). A taker that finds it held keeps trying for up to 30 seconds, and then the registry
+/// is `Busy`. Any other failure to open it, such as access denied or a folder at its path, is an
+/// error at once and is never reported as busy.
 pub fn lock(home: &Path) -> Result<HostsLock, HostsError> {
     lock_waiting(home, LOCK_WAIT)
 }

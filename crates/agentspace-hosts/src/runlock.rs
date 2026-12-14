@@ -12,8 +12,9 @@ use std::path::Path;
 
 /// A host's run lock, held until this is dropped. It is held with the file open and no sharing, so
 /// a second process's `try_run_lock` finds it held. The operating system lets it go however the
-/// process ends, so a killed run leaves the lock free. The handle is not inheritable, so no
-/// program the run starts holds it.
+/// process ends, so a killed run leaves the lock free. On Windows a program the run starts never
+/// holds it. On Unix a started program holds none once it has exec'd, but between its fork and its
+/// exec a child holds a duplicate of the descriptor, and so the lock (see `open_lock` in `sys`).
 pub struct RunLock {
     _file: File,
 }
