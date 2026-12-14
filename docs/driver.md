@@ -1414,6 +1414,9 @@ applies, and by nothing else:**
     `pending`, and that run, or the one a later `get` starts ([`check_pending`](#check_pending)),
     places it. A start that fails fails nothing: the lease stays `pending`, and is retried as a
     run's failure is. Place still reads no `instance_id` and makes no AWS call (D21, D48).
+    **From v1.06 the run it starts MAY be a quick start** (D160 L2, D162 Q1): the run alone
+    chooses, and place and the driver are unchanged ([operator.md, The quick
+    start](operator.md#the-quick-start)).
   - **Row 3a: with one, the host is running**, held by that lease's session, so place answers
     `ready` at once. A live `ready` lease is read as the bullets above define it: stored `ready`
     and not expired, of the project on the request's platform, of any driver; a `pending`, an
@@ -1581,6 +1584,15 @@ own host, its project's on its platform:**
 
 A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a host off
 `linux/arm64`, by hand as well.
+
+**From v1.06 the driver starts a run the same way, and the run alone chooses its work** (D160 L2,
+D162 Q1). A run on a `ready` record MAY make a quick start in place of the full run: it starts the
+host, waits for it, records it `ready` and places the project's pending leases, with no deploy,
+`sync`, `bootstrap` or `resync`, when what a full run would send the host has not changed since
+the last full run. **The driver MUST NOT decide it, and MUST NOT write the record's
+`full_run_at` or `fingerprint`** (D162 Q2): the command line, the run's lock, the 5-minute rule and what the
+run records are as above, and no CLI or contract change goes with it. When it is chosen is
+[operator.md, The quick start](operator.md#the-quick-start)'s.
 
 **When the driver starts a run, and what it records** (pin P2, architect, 2026-11-20, for
 v0.07-T01). Steps 1 to 4 are made holding `hosts.lock`, in one hold

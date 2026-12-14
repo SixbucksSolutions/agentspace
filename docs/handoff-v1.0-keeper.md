@@ -54,6 +54,16 @@ of ItineraryWatch's measured turns. This file stands alone.
   stopped and restarted, as README's "Install it" says), and the live checks that need the laptop.
   **You MUST NOT read the installed programs' bytes**; compare the dist's and run the installed
   ones (architect.md, T00c's lessons).
+  - **#0443's install (v1.06, D162 Q2) MUST be followed by a restart of the keeper program on the
+    new build**, on Terry's word typed to you: the registry's schema is strict, so a keeper built
+    before it cannot read a registry whose records hold `full_run_at` and `fingerprint`, and its
+    passes fail with `Host registry could not be read: the host registry is not valid` once a full
+    run has written them ([keeper.md, Hosts](keeper.md#hosts)). Ask for it as soon as the install
+    is done.
+  - **A live check of the quick start MUST begin with `git status --porcelain` in
+    `C:\Projects\localswim`** (D162 R3): any output makes every run a full run. What the lines of
+    `provision.log` mean is [keeper.md, The quick start, as the keeper reads
+    it](keeper.md#the-quick-start-as-the-keeper-reads-it).
 - **The reporter, the board watcher, the samplers' watches and D122's backstop.**
 - **Laptop sessions**: the dev leads of v1.0-T02 and T03 (D124), started at the architect's word,
   named `v1.0 T02 dev lead (laptop)` and so on (AGENTS.md, "Naming sessions"). With them you keep

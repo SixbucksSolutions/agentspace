@@ -2392,6 +2392,31 @@ by crate tests** (D138, O1 and O2; #0342, #0314), beside the conformance cases t
 | The same, through the built program and the stand-in `aws`: each refusal one line, the platform and its families named and the other architecture's not, no AWS call, nothing written, and before the lock; `up`, `status` and `grow` reporting check 5 for refused values; each platform's accepted types reaching the AWS stand-in or the missing host's message | `conformance/operator/test-instance-type-class.ps1`; `test-unmet-host-commands-line.ps1` unchanged and passing |
 | The cases that gave `-InstanceType` a value outside its platform's families, changed to `m9g.metal-24xl`, a latest-family type no size maps to, with their purpose kept | `conformance/operator/test-unmet-host-deploy-size.ps1` and `test-unmet-host-deploy.ps1`; the operator crate's `tests/host_usage.rs`, `tests/sync_crate_dispatch.rs` |
 
+**What v1.06-T02-S01 adds, the quick start (#0443), is shown by crate tests, and on Windows by the
+crate's Windows tests and one conformance case** (D162; #0444). **No test hashes an installed
+program or starts one**: each gives the operator's own hash through a seam, and every program a
+test starts is a stand-in or a throwaway one, in a throwaway home. The crate tests run on
+`linux/arm64`; the Windows files and the case run on the laptop, in the Windows runner's check of
+the story's pull request (D139 E1 and E4).
+
+| Behavior | Shown by |
+|---|---|
+| The choice as a pure function, in the order its conditions are tried: every condition held is a quick start, a last full run 604799 seconds old allowing it and one 604800 or 604801 seconds old not, a `full_run_at` after now or none reads as none recorded, a host not at the size asked for (no type, a type the platform's map does not hold, another platform's type, and a decided type that differs), each of the five parts that differs named and the first in order when two do, the reasons in their order, the failure's message given without its `agentspace: ` prefix and its final period, and no `quick` line for a record that was not `ready`, one with no record, or one with no fingerprint whose fingerprint was made | `crates/agentspace-sync/src/quick.rs`'s unit tests (`every_condition_held_is_a_quick_start`, `the_bound_is_strict_at_604800_seconds`, `a_full_run_after_now_reads_as_none`, `a_host_not_at_the_size_asked_for_is_run_in_full`, `each_part_that_differs_is_named_in_order`, `the_reasons_come_in_their_order`, `the_failure_is_given_without_its_prefix_and_final_period`, `no_quick_line_for_a_record_not_ready_or_with_no_fingerprint`) |
+| A fingerprint that cannot be made, on a `ready` record with none recorded, named with the uncommitted change's reason or the could-not-be-made one, whatever its size and its full run's time (D162 R3) | `crates/agentspace-sync/src/quick.rs`'s `a_fingerprint_that_cannot_be_made_is_named_with_none_recorded`; `crates/agentspace-sync/src/tests.rs`'s `a_ready_record_with_none_recorded_says_why_its_fingerprint_cannot_be_made` and `a_ready_record_with_none_recorded_whose_fingerprint_is_made_gets_no_line` |
+| A quick start through the run: the host started and waited for, with no ssh and no push, `quick begun`, `start done`, `record done`, step 9's lines and `run done` and no `deploy`, `sync`, `bootstrap` or `resync` line, and `full_run_at` and the fingerprint kept as read | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_ready_host_whose_fingerprint_matches_is_started_and_nothing_more`) |
+| A full run, with its `quick skipped` line and the reason exactly, for each part that differs, a last full run 7 days old or more or after now, a host not at the size asked for, a record not `ready` or with no fingerprint (no `quick` line), and a fingerprint that cannot be made | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`each_part_that_differs_makes_a_full_run_that_says_which`, `a_full_run_7_days_old_or_after_now_makes_a_full_run`, `a_host_not_at_the_size_asked_for_makes_a_full_run`, `a_record_not_ready_or_with_no_fingerprint_gets_no_quick_line`, `a_fingerprint_that_cannot_be_made_makes_a_full_run_that_says_why`) |
+| A quick start that fails: `quick failed reason=<message>`, and the same run going on as a full run from step 4 under the same lock (D162 Q6) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_quick_start_that_fails_goes_on_as_a_full_run_under_the_same_lock`) |
+| The choice's read waiting on the lease state lock, as step 4.1 does | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`the_choices_read_waits_on_the_lease_state_lock`) |
+| Step 4.2 removing both members with the type before the leases are read, a deploy that fails after it leaving neither, and a person's `deploy` removing both with a type passed or none (D162 Q2) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`step_4_2_removes_both_before_the_leases_are_read`, `a_failed_deploy_after_step_4_2_leaves_neither_member`, `every_persons_deploy_removes_both_whether_a_type_is_passed_or_none`) |
+| `deploy` with no type and neither member taking no `hosts.lock` before `cloudformation deploy`, and with no type and either member removing it before the deploy, the type kept (D162 R1) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_deploy_with_no_type_and_no_full_run_takes_no_lock_before_its_deploy`, `a_deploy_with_no_type_removes_a_full_runs_members_before_its_deploy`) |
+| A full run's two members: kept as read by a run's start, its failure and step 8, written with `last_success_at` in one write only when the run succeeded and its resync logged `resync done`, and never written when the resync failed, when no fingerprint could be made or when the run did not succeed (D162 Q2) | `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_runs_start_its_failure_and_step_8_keep_the_full_run_as_read`, `a_full_run_that_succeeded_and_resynced_records_its_fingerprint_with_its_success`, `a_failed_resync_leaves_a_full_run_that_succeeded_with_neither_member`, `a_full_run_records_no_fingerprint_without_a_resync_done_a_fingerprint_or_a_success`) |
+| The registry's setters: the sample read with both members and written back byte for byte, every other setter keeping both, a full run's three members in one write and nothing else, a part not of its form or a bad time writing nothing, and the removal taking both members, and the type only when asked | `crates/agentspace-hosts/tests/full_run.rs` (`the_sample_is_read_with_both_members_and_written_back_byte_for_byte`, `every_other_setter_keeps_both_members_as_read`, `a_full_run_sets_its_three_members_in_one_write_and_nothing_else`, `a_full_run_with_a_part_not_of_its_form_or_a_bad_time_writes_nothing`, `the_removal_takes_both_members_and_the_type_only_when_asked`, `a_removal_with_nothing_to_remove_writes_nothing_and_a_host_with_no_record_fails`) |
+| The fingerprint's parts: the `system` hash framed by each file's name and length and independent of the order given, `claude_md` absent, hashed or unreadable, a file hash read in pieces, and every program started through the guarded start with its stderr never shown | `crates/agentspace-sync/src/fingerprint.rs`'s unit tests (`the_system_hash_is_of_each_file_framed_by_its_name_and_length`, `the_system_hash_does_not_depend_on_the_order_given_and_sees_one_byte`, `claude_md_is_absent_hashed_or_unreadable`, `a_file_hash_is_its_sha256_read_in_pieces`, `every_program_is_started_through_the_guarded_start`) |
+| The `localswim` part: `absent` exactly when `sync`'s step 7 skips and nothing run, the commit and `go version` read in the checkout, a read that fails or is not of its form making no fingerprint, and the first failure in the parts' order | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`the_localswim_part_is_absent_exactly_when_sync_skips_it_and_runs_nothing`, `the_localswim_part_is_the_commit_and_go_s_version_read_in_the_checkout`, `a_localswim_read_that_fails_or_is_not_of_its_form_makes_no_fingerprint`, `the_fingerprint_gives_the_first_failure_in_its_parts_order`) |
+| The operator's program reader giving a program's output only when it exits 0, run in a binary of its own so that no child it starts holds another test's lock (D162 R2) | `crates/agentspace-sync/tests/fingerprint_read_output.rs` (`a_program_s_output_is_given_only_when_it_exits_0`) |
+| On Windows: a run whose resync failed recording its success with neither member, and a run that succeeded recording `full_run_at` the same string as `last_success_at` and a fingerprint of its parts' forms, the rig's CA, no localswim CLI and the test seams' operator, after `last_success_at` | `crates/agentspace-sync/tests/provision.rs` (`a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`); `crates/agentspace-sync/tests/provision_success.rs` (`a_new_hosts_run_that_placed_everything_records_its_success`, `a_ready_hosts_run_that_placed_everything_records_its_success_and_drops_the_old_one`) |
+| The same record in the writer's bytes, through the built operator and its stand-ins: `full_run_at`, then the five parts in their order and each of its form, `localswim` `absent` since the run's `PATH` finds no `go`, added after `last_success_at` and nothing else changed | `conformance/operator/test-unmet-host-provision-success.ps1` (its gated run, "success: a gated run", and its plain-success runs) |
+
 ## Commands
 
 ### The top level
@@ -2666,7 +2691,7 @@ every host, swimcoach's included (D128).
    stack reports, the record claims no size for a host whose size can change, so the EC2
    driver's place answers no lease `ready` on the old size while the stack changes it (D66, D67:
    a record without `instance_type` meets no size). **Without
-   `-InstanceType` nothing is written here**, and the record keeps its type until step 5's
+   `-InstanceType` the type is not removed**, and the record keeps its type until step 5's
    read-back, since the stack's type then cannot change: **a person's `deploy` that passes no
    `InstanceType` and fails before step 5, `cloudformation deploy` included, keeps the type; only a
    read-back that fails or is malformed removes it** (architect, 2026-11-23, for v0.09-T01, pin
@@ -2682,6 +2707,15 @@ every host, swimcoach's included (D128).
    (D68), so the record holds no type until the next `deploy` records one. A lease of the project
    then answers `pending`, never `ready` on a size nobody has read back, and its run records the
    type ([provision](#provision)). That costs one run, never a stale type.
+
+   **From v1.06 the same first write also removes the record's `full_run_at` and `fingerprint`,
+   and only when one of these holds** (D162 Q2 and R1; pin P30): `-InstanceType` is passed, or the
+   record `deploy` has already read, at the host's lookup, holds either member. **A `deploy` with
+   neither takes no `hosts.lock` before `cloudformation deploy` and writes nothing there**, as
+   before v1.06, so it waits on no `hosts.lock` there. **That read holds**: the record `deploy`
+   read cannot gain a member before its write, since `deploy` and a provisioning run both hold
+   `provision.lock`, and only a run's end adds the members ([The quick
+   start](#the-quick-start); [state.md, The order of the locks](state.md#the-order-of-the-locks)).
 
    **Then prints `Deploying stack '<stack>' in us-east-2...`, for every stack. Then runs
    `cloudformation deploy`** ([The AWS side](#calls-by-command)), with its output passed through,
@@ -2933,6 +2967,9 @@ writes, with its key and certificate, between steps 1 and 2 ([How the
 operator reaches a host](#how-the-operator-reaches-a-host)). Forwards are cleared on every
 connection. **Below, `agentspace` in a call stands for the host's alias.** `sync -All` runs these
 steps for every host whose record is `ready` ([Every host at once](#every-host-at-once--all)).
+**From v1.06 a person's `sync` neither records nor removes a host's fingerprint** (D162 Q8; [The
+quick start](#the-quick-start)), so a host brought in step by hand still gets a full run at its
+next provisioning run when its recorded fingerprint differs from what the run computes.
 **After the CA is replaced, `sync` reaches no host**: a host trusts the old CA until a person
 recovers it, as [ca](#ca) says (D17, D50, D128). **From v0.12 `sync -Host
 <project> -Platform <platform>` syncs the project's host on that platform** (D91), through that host's alias, and its
@@ -3411,6 +3448,12 @@ that platform, and the steps its platform's seam supplies ([The platform
 seam](#the-platform-seam)). Runs for two hosts of one project are two runs, each under its own
 host's lock, and MAY run at once.
 
+**From v1.06 a run on a host whose record was `ready` MAY make a quick start in place of the steps
+below from step 4 on** (D160 L2, D162; [The quick start](#the-quick-start)): it starts the host,
+waits for it, records it `ready` and places the project's pending leases, and skips the deploy,
+`sync`, `bootstrap` and `resync`. **Every other run is the full run these steps describe**, and
+the run alone chooses; `provision`'s command line, and what starts it, are unchanged (D162 Q1).
+
 **From v0.09 a run also sizes its host: a resize is a provisioning run** (D68, as D71 changed it).
 **`provision`'s command line is unchanged**: the driver starts `provision -Host <project>` as
 before, and a person runs it the same way. The run finds its instance type itself, at its deploy
@@ -3524,7 +3567,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
       record keeps its type and the leases stay `pending`.
    2. **Removes the record's `instance_type` and writes the registry, then releases `hosts.lock`**,
       whether it will pass a type or none (pin P26): it re-reads the registry under the lock, and
-      changes nothing else in it. A record that holds none is left as it is. A registry that cannot
+      changes nothing else in it, **but from v1.06 the same write removes the record's
+      `full_run_at` and `fingerprint` with the type** (D162 Q2), so a full run that fails or is
+      killed after this step leaves neither, and the next run is a full run too ([The quick
+      start](#the-quick-start)). A record that holds none is left as it is. A registry that cannot
       be read or written fails the step with the host registry's messages, before any call to AWS;
       a write that fails leaves the file as it was, and the stack, which nothing has changed, still
       has that type. **From here until step 4.5 writes the type, the EC2 driver's place finds the
@@ -3709,6 +3755,13 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    - **It sets `last_success_at` to the time the run ended**, now, in UTC in state.md's timestamp
      form. The next start reads the run as succeeded when that is at or after the `last_attempt_at`
      step 3 wrote, the two compared as instants (pin P24).
+   - **From v1.06 a full run's success also records its fingerprint** (D162 Q2): in the same write,
+     it sets `full_run_at` to the same string as `last_success_at` and `fingerprint` to the one the
+     run computed at its start, but **only when step 7's `resync` logged `resync done`**. A full run
+     whose resync failed, or whose fingerprint could not be made, records `last_success_at` alone,
+     with neither member, so the next run is a full run. A quick start's success records
+     `last_success_at` alone, and keeps both members as it read them ([The quick
+     start](#the-quick-start)). A run that did not succeed by this list writes neither.
    - **A write that fails** (the lock not taken, the registry not readable, a write that fails)
      **is logged and changes nothing else**: one line, `<time> success failed reason=<why>`, with
      the registry's message as the reason, no warning, no change to the record and no change to the
@@ -3785,7 +3838,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
   keeper's lines.
 - **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, and,
-  from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.0-T05,
+  from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
+  (D162 Q5; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line of
@@ -3795,8 +3849,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   line, `success failed`**, `<time> success failed reason=<why>`, `<why>` the failure message of the
   write of `last_success_at`, written after step 9's lines and before `run done` (step 9, above). A
   write that succeeds has no line, so no log line says that a run recorded its success.
-- **`<outcome>`** is `begun` (for `run` alone), `done`, `failed`, or, from v0.09, `refused` or
-  `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from v1.2,
+- **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
+  `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
+  v1.06, `skipped` (for `quick` alone; D162 Q5), or, from v1.2,
   `warning` (for `resync` alone; D138 S1), which is no step's closing line and takes the same
   `reason=` as `failed` does, with no other field. Its reason is the rest of an `install.sh:
   warning: ` line of the install warnings file the resync copied back, `The install's warnings
@@ -3808,7 +3863,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   with no `run begun` before it. **The one line with more after `done`** is step 6's when its
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
   exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27).
-- **`reason`** is written for `failed` alone, is the last field and runs to the end of the line: the
+- **`reason`** is written for `failed`, and from v1.06 for the `quick` step's `skipped` as well
+  (D162 Q5), is the last field and runs to the end of the line: the
   failure message without its `agentspace: ` prefix, with each control character in it written as
   `?`. It MUST NOT hold the token or any text of the Bot credential ([Secrecy](#secrecy)), which no
   failure message holds.
@@ -3836,6 +3892,45 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   neither places nor answers (pin P20), has no line. When the call fails as a whole, one
   `place failed reason=<message>`, with the warning above. `placed` and `lease` appear on `place`
   lines alone, `lease` on every `failed` line for a lease and on every `refused` and `left` line.
+- **The `quick` step, from v1.06, logs the quick start's choice and its end** (D162 Q5, R3; [The
+  quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
+  `deploy` line:
+  - **`quick begun`**, when the run makes a quick start. Its lines then are `quick begun`, `start
+    done`, `record done`, step 9's lines and `run done`, with no `deploy`, `sync`, `bootstrap`,
+    `resync` or sign-in line. **A `success failed` line comes after step 9's lines**, as in a full
+    run.
+  - **`quick skipped reason=<reason>`**, when the run makes a full run and the choice has a
+    reason to give. It comes after `run begun` and before the full run's first line, `deploy done`
+    or `deploy failed`. `<reason>` is one of the nine below, each written exactly.
+  - **`quick failed reason=<message>`**, when a quick start's start and wait failed, the message
+    being the failure's, without its `agentspace: ` prefix. It comes after `quick begun` and
+    before the full run's first line, which follows from step 4: `deploy done` or `deploy failed`.
+    The start's own `start done` is not written for a quick start that failed.
+  - **The nine `skipped` reasons**, in the order the choice tries them, the first that holds being
+    the one logged:
+
+    | Reason, exactly | When |
+    |---|---|
+    | `The host is not at the size asked for.` | The record holds a fingerprint, and its `instance_type` is absent, is not a type the EC2 driver's map holds for the host's platform, or is not the type step 4.3 would decide, when it decides one |
+    | `The localswim checkout has uncommitted changes.` | The run's fingerprint could not be made because `git status --porcelain` of the localswim checkout was not empty |
+    | `The fingerprint could not be made: <message>.` | The run's fingerprint could not be made for another reason. `<message>` is the failure's message without its `agentspace: ` prefix and its final period, one of those [The quick start](#the-quick-start) lists |
+    | `The last full run is 7 days old or more.` | The record's `full_run_at` is 604800 whole seconds old or more, is after now, is absent, or cannot be read as a time |
+    | `The system files differ.` | `system` differs from the recorded one |
+    | `The CA differs.` | `ca` differs |
+    | `CLAUDE.md differs.` | `claude_md` differs |
+    | `The localswim CLI differs.` | `localswim` differs |
+    | `The operator differs.` | `operator` differs |
+
+    When more than one of the last five differ, the first in this order is logged.
+  - **A `ready` record that holds no fingerprint** gets a `quick skipped` line only when the run's
+    fingerprint could not be made (D162 R3), with the second or third reason above, whatever its
+    `instance_type` and `full_run_at` hold, so a checkout that keeps every run full always says why.
+    **It gets none when the fingerprint was made**, so the log of a host's first run after v1.06's
+    install reads as a run's did before it.
+  - **A record that was not `ready` gets no `quick` line**, whether or not its fingerprint could be
+    made, and the run takes no lock for a choice it does not make. **Nor does a run whose choice
+    could not read the lease state lock, the lease state file or the registry**: it goes on in full,
+    and its step 4 reads the same files and fails as it does when they cannot be read.
 - **`type`** is written on step 4's line alone, `deploy done` or `deploy failed`, when step 4.3
   found a type, and is that type, the value the run passed as `-InstanceType` (D68: a failed
   deploy is logged with what it was asked for, and leaves the host the type it had). A run that
@@ -3889,6 +3984,110 @@ also run it yourself.
 
 Exit codes: 0 the host is ready, 1 failure.
 ```
+
+#### The quick start
+
+**From v1.06 a provisioning run on a host that was `ready` MAY only start the host, wait for it,
+record it and place its leases, when nothing it would send the host has changed since its last full
+run** (D160 L2; D162; Q30, closed by Terry on 2026-12-13). It is the run's own choice: the driver
+starts a run as it did, `provision`'s command line is unchanged, and nothing outside the run
+decides between the two (D162 Q1; [driver.md, Starting a provisioning
+run](driver.md#starting-a-provisioning-run)). The choice is made after step 3 and before step 4,
+on a fingerprint the run computes once, after the lock of step 2 and the record of its start.
+
+**The fingerprint is five strings, the ones a full run would send the host now** (D162 Q2, Q3).
+A full run records the ones it computed at its start, as `fingerprint` on the host's record,
+beside `full_run_at`, the time that run ended ([state.md, The host
+registry](state.md#the-host-registry) owns both members, their forms and their writers). A part is
+made as follows, and a run MUST NOT build the localswim CLI to make one:
+
+| Part | What it covers | How it is made |
+|---|---|---|
+| `system` | The host files `sync` copies and installs ([sync](#sync), step 3) | The SHA-256 of the platform's host files, which the operator carries (`box/system` on a Linux platform, `box/windows/` on Windows), sorted by name, each written as its name's UTF-8 bytes, one NUL byte, its length as 8 bytes little-endian, then its bytes. The order the files are listed in does not change it |
+| `ca` | The CA's public key, which `sync` installs as the host's trusted CA | The fingerprint `sync`'s CA check gives, `SHA256:` and 43 characters ([sync](#sync), step 1). A CA that fails that check makes no fingerprint, with that check's message |
+| `claude_md` | The laptop's `CLAUDE.md`, which `sync` copies ([sync](#sync), step 6) | The SHA-256 of `%USERPROFILE%\.claude\CLAUDE.md`, or `absent` when `sync`'s own test finds no such file. A file that is there and cannot be read makes no fingerprint |
+| `localswim` | The localswim CLI `sync` builds and installs ([sync](#sync), step 7) | See below. It is never the built program's hash, since a build in each quick start would cost much of the time the quick start exists to save (D162 Q3) |
+| `operator` | The operator itself, which sends all of the above | The SHA-256 of the running operator's own executable, read when the run computes the fingerprint. A program that cannot be read makes no fingerprint |
+
+- **`localswim` is `absent` exactly when `sync`'s step 7 skips**: `go` not on `PATH`, or
+  `C:\Projects\localswim` missing, checked first, and then nothing more runs. **Otherwise it is the
+  checkout's commit, `git rev-parse HEAD`, 40 lowercase hex digits, one space, and the output of
+  `go version` without its line end.** Each `git` runs with `-C <the checkout>` and
+  `GIT_CEILING_DIRECTORIES` set to the checkout's parent, so a checkout inside another repository
+  never reads that one's commit, and `go version` runs in the checkout. **The operator starts each
+  as it starts its other programs, and never shows their error output**, since a `git` that fails
+  can name the checkout's path there.
+- **A part that cannot be read makes no fingerprint**, and the run is a full run. These are such
+  reads: `git` missing while `go` and the checkout are there, since `sync` still installs the CLI
+  (D162 Q3); a program that does not start or does not exit 0; output that is not of its form; and
+  every other part's failure in the table. **A checkout with any uncommitted change, `git status
+  --porcelain` not empty, makes none either**, with a reason of its own, so a localswim checkout
+  with an untracked file makes every run a full run until it is clean (D162 R3). The parts are read
+  in the table's order, the first that could not be read gives the failure, and an uncommitted
+  change is the reason only when no other part failed to be read.
+- **The failure messages** a part gives, each as the log's `quick skipped` line carries it (below),
+  are: `No git is on PATH, so the localswim checkout's commit cannot be read.`, `Reading the
+  localswim checkout's commit failed.`, `The localswim checkout's commit is not 40 lowercase hex
+  digits.`, `Reading the localswim checkout's changes failed.`, `Reading Go's version failed.`,
+  `Go's version is not of its form.`, `The CA's fingerprint is not of its form.`, `The operator's own
+  hash is not of its form.`, `Cannot read <path>: <error>.` for `CLAUDE.md`, `The operator's own
+  program cannot be read: <error>.`, the platform's own message when its files cannot be read, and
+  the CA check's message.
+
+**A run makes a quick start only when every one of these holds** (D162 Q4):
+1. **The record was `ready` at the run's start**, as step 3 read it. A record that was `creating`
+   or `failed`, and a host with no record, is always a full run. Ready is D153 F1's: running, with
+   its boot-time patch run finished, so the quick start makes no ssh connection of its own.
+2. **The host is at the size asked for**, read under the lease state lock, taken as step 4.1 takes
+   it ([state.md, The order of the locks](state.md#the-order-of-the-locks)): the record's
+   `instance_type` is a type the EC2 driver's map holds for the host's platform, and the type step
+   4.3 would decide is none or that type. The read writes nothing, takes no other lock, and is
+   released before any call to AWS.
+3. **Both members are recorded, and the fingerprint could be made.**
+4. **All five parts equal** the recorded ones, each compared exactly.
+5. **The last full run is under 7 days old**: now minus `full_run_at` is at least 0 and under 604800
+   whole seconds, so **exactly 604800 seconds old is a full run** (D156 T12's strict bound). **A
+   `full_run_at` after now reads as none recorded**, and so does a record that holds a fingerprint
+   and no `full_run_at`.
+
+**What a quick start does, in order, holding `provision.lock` as a run does:**
+1. **Logs `quick begun`.**
+2. **Starts the host and waits for it**, as `sync`'s start step does, with no push ([Starting a
+   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. The first lease connection's
+   `up` pushes the token when its stamp is due, so a quick start loses nothing by not pushing (D162
+   Q7).
+3. **Records the host `ready`** as step 8 does, and logs `record done` and prints `Recorded the host
+   of '<project>' as ready.`
+4. **Places the project's pending leases** and records the run's success as step 9 does, with the
+   same log lines, and then logs `run done`. It prints no sign-in line, which step 10 prints for a
+   host that was not `ready` alone.
+
+**It skips** step 4's deploy (its stack and its type are untouched), `sync`, `bootstrap` and
+`resync`, so it sends the host nothing. **It keeps both members exactly as it read them**: its
+success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
+7 days count from that run and never from a quick start (D162 Q4).
+
+**Every other run is the full run above, and it says why** (D162 Q5, R3; [Its log](#provision),
+below): any condition that does not hold makes it. **A full run writes `full_run_at` and
+`fingerprint` only when it succeeded by D77 and its resync logged `resync done`** (step 9's
+success, above), so a run whose resync failed is followed by another full run. **Step 4.2 removes
+both members with the type**, so a full run that fails or is killed anywhere after it leaves
+neither. **Nothing writes either but a full run's step 4.2 and its success, a person's `deploy`
+under the rule of [deploy](#deploy), and `retire`, which removes the record**: not the driver, a
+quick start, `sync` or the ProxyCommand ([state.md, The host registry](state.md#the-host-registry)).
+
+**A quick start that fails logs `quick failed` with the failure's message as its reason, and the
+same run goes on as a full run from step 4, under the same lock** (D162 Q6): a start that fails or
+does not finish its wait is such a failure. The full run places the leases, and only that run does.
+The failure is not printed. A record that cannot be made `ready` after a successful start is not
+such a failure: it ends the run as step 8 does, with `record failed` and exit 1.
+
+**A person's `sync` neither records nor removes the fingerprint** (D162 Q8), so a host brought in
+step by hand still gets a full run at its next provisioning run when its recorded fingerprint
+differs from what the run computes.
+
+**The checks that show the quick start** are the rows of [Which checks show
+it](#which-checks-show-it), "What v1.06-T02-S01 adds".
 
 ### ca
 
