@@ -378,7 +378,7 @@ fn a_run_resyncs_after_its_bootstrap_and_before_its_record() {
 
 /// D132, Q1's ruling: a resync that fails is logged `resync failed` with its reason, and changes
 /// nothing else: no warning, step 8 still records the host `ready`, the run places its leases, and
-/// it exits 0. The resync's install is the run's fifth ssh: sync's two, the bootstrap's, then the
+/// it exits 0. From v1.06 its success is recorded with no full run's members (D162 Q2). The resync's install is the run's fifth ssh: sync's two, the bootstrap's, then the
 /// resync's removal of the staging folder and its install. A failed install copies nothing back
 /// (D138 S1, ruled a third time for #0350): no scp names the install warnings file.
 /// (plants ds12-no-resync, rb-after-failed-install)
@@ -417,6 +417,15 @@ fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
                 .iter()
                 .any(|c| c.args.iter().any(|a| a.contains("install-warnings"))),
             "A failed install MUST copy nothing back",
+        );
+        // The run succeeded, but its resync did not log `resync done`: its success is recorded
+        // alone, with no full run's time and no fingerprint (D162 Q2).
+        let record = rig.record(PROJECT);
+        rig.check(
+            record.last_success_at.is_some()
+                && record.full_run_at.is_none()
+                && record.fingerprint.is_none(),
+            "A run whose resync failed MUST record its success alone, with neither full_run_at nor the fingerprint",
         );
     });
 }

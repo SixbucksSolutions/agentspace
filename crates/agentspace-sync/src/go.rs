@@ -34,11 +34,28 @@ pub(crate) const LOCALSWIM_CHECKOUT: &str = r"C:\Projects\localswim";
 /// CLI's fallback is found, and reads nothing else of the environment (operator.md, The test seam,
 /// "Not covered"; Environment variables, the `PATH` row).
 pub(crate) fn find_on_path(path: Option<OsString>) -> Option<PathBuf> {
+    find_program_on_path(path, "go")
+}
+
+/// `git` on `PATH`, found as `go` is (D162 Q3): the first folder that holds a file the system can
+/// run under one of `git`'s names. The fingerprint's `localswim` part reads the checkout's commit
+/// and its changes with it.
+pub(crate) fn find_git_on_path(path: Option<OsString>) -> Option<PathBuf> {
+    find_program_on_path(path, "git")
+}
+
+/// The program `stem` on `path`, the value of `PATH`: on Windows `<stem>.exe`, `<stem>.cmd` or
+/// `<stem>.bat`, and elsewhere `<stem>`, in the first folder that holds a runnable file of one of
+/// those names.
+fn find_program_on_path(path: Option<OsString>, stem: &str) -> Option<PathBuf> {
     let path = path?;
-    let names: &[&str] = if cfg!(windows) {
-        &["go.exe", "go.cmd", "go.bat"]
+    let names: Vec<String> = if cfg!(windows) {
+        ["exe", "cmd", "bat"]
+            .iter()
+            .map(|ext| format!("{stem}.{ext}"))
+            .collect()
     } else {
-        &["go"]
+        vec![stem.to_string()]
     };
     std::env::split_paths(&path)
         .filter(|dir| !dir.as_os_str().is_empty())

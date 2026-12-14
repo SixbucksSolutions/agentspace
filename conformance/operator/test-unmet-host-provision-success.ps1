@@ -31,7 +31,10 @@
 #      the lock after `place done` is logged. The file MUST lack `last_success_at` then, and hold it only after the
 #      check lets the lock go, at or after `last_attempt_at` and at or after the moment `place done` was logged, with
 #      `run done` after it in the log and no other member changed (the file is the one at `place done` with the
-#      member inserted, byte for byte).
+#      member inserted, byte for byte). From v1.06 (D162 Q2, Q3) the same write adds `full_run_at`, the same time,
+#      and the fingerprint the run's start computed, after `last_success_at`, since the run resynced: the check
+#      reads the fingerprint's parts from the file and checks their forms (it cannot know the hashes), and the
+#      run's PATH finds no `go`, so its `localswim` is `absent`.
 #   3. None after a run that did not succeed (the `not succeeded` results): placing failed as a whole (the lease
 #      state lock held past its 30 seconds), a lease failed (a foreign file at its alias) and a lease left (the host
 #      does not meet it, no live `ready` lease holds the host), each exit 0 with the log's own line and no
@@ -103,6 +106,27 @@ function Initialize-SHome {
 }
 # The run's record, as parsed, and the time windows it MUST lie in.
 function Get-SRec($H, [string]$Project = 'agentspace') { Get-HpRecordFromText (Get-SHostsText $H) $Project }
+
+# The full run's two members as the registry's text writes them after `last_success_at` (D162 Q2, Q3):
+# `,"full_run_at":"<the success's time>","fingerprint":{...}`, the five parts in their order and each of its
+# form, `localswim` `absent` since the run's PATH finds no `go`. Returns that text, or '' after adding a problem.
+function Get-SFullRunText {
+  param([Parameter(Mandatory)]$Problems, [string]$Text, [string]$Success)
+  $rx = '"last_success_at":"' + [regex]::Escape($Success) + '"(,"full_run_at":"([^"]*)","fingerprint":\{"system":"([^"]*)","ca":"([^"]*)","claude_md":"([^"]*)","localswim":"([^"]*)","operator":"([^"]*)"\})\}'
+  $m = [regex]::Match($Text, $rx)
+  if (-not $m.Success) {
+    $Problems.Add('The record does not hold last_success_at, then full_run_at and a fingerprint of five parts in their order, last')
+    return ''
+  }
+  $g = $m.Groups
+  if ($g[2].Value -cne $Success) { $Problems.Add('full_run_at is not the same time as last_success_at') }
+  if ($g[3].Value -cnotmatch '\A[0-9a-f]{64}\z') { $Problems.Add('The fingerprint''s system is not 64 lowercase hex digits') }
+  if ($g[4].Value -cnotmatch '\ASHA256:[A-Za-z0-9+/]{43}\z') { $Problems.Add('The fingerprint''s ca is not SHA256: and 43 base64 characters') }
+  if ($g[5].Value -cnotmatch '\A([0-9a-f]{64}|absent)\z') { $Problems.Add('The fingerprint''s claude_md is not 64 lowercase hex digits or absent') }
+  if ($g[6].Value -cne 'absent') { $Problems.Add('The fingerprint''s localswim is not absent, though the run''s PATH finds no go') }
+  if ($g[7].Value -cnotmatch '\A[0-9a-f]{64}\z') { $Problems.Add('The fingerprint''s operator is not 64 lowercase hex digits') }
+  $g[1].Value
+}
 
 # ---- Reading the log while a run is under way --------------------------------------------------------------
 # The log, parsed as Read-HpLog parses it, read while the run still has it open for append: a read that shares the file
@@ -298,11 +322,12 @@ Invoke-HpInHome -Name "${sec}: success: a gated run" -Body {
   $p = New-HpProblems
   if ($b1text -match 'last_success_at') { $p.Add('The registry at the start of step 9 held a last_success_at: step 3 did not remove the seeded one') }
   if ($b1text -and $la -and $ls) {
-    $want = $b1text.Replace('"last_attempt_at":"' + $la + '"}', '"last_attempt_at":"' + $la + '","last_success_at":"' + $ls + '"}')
+    $full = Get-SFullRunText -Problems $p -Text ([Text.UTF8Encoding]::new($false).GetString($finalBytes)) -Success $ls
+    $want = $b1text.Replace('"last_attempt_at":"' + $la + '"}', '"last_attempt_at":"' + $la + '","last_success_at":"' + $ls + '"' + $full + '}')
     if ($want -ceq $b1text) { $p.Add('The check could not build the expected registry from the one before the write') }
-    elseif (-not (Test-HpSameBytes (Get-SBytes $want) $finalBytes)) { $p.Add('The registry is not the one before the write with last_success_at added after last_attempt_at and nothing else changed, in the writer''s bytes') }
+    elseif (-not (Test-HpSameBytes (Get-SBytes $want) $finalBytes)) { $p.Add('The registry is not the one before the write with last_success_at, full_run_at and the fingerprint added after last_attempt_at and nothing else changed, in the writer''s bytes') }
   } else { $p.Add('There is no registry before the write, or no last_success_at, to compare') }
-  Write-HpProblems "${sec}: success: the write sets last_success_at alone: every other member and record is as it was, in the writer's bytes (pin P23)" $p
+  Write-HpProblems "${sec}: success: the write sets last_success_at, and from v1.06 full_run_at and the fingerprint, alone: every other member and record is as it was, in the writer's bytes (pin P23; D162 Q2)" $p
 }
 
 # Runs that are not gated: a host the run made, and a lease answered `unsatisfiable` beside a placed one.
@@ -328,8 +353,10 @@ function Test-PlainSuccess($C) {
       if (-not (Test-HpTimeBetween $ls $t0 $t1) -or -not (Test-HpTimeBetween $la $t0 $t1)) { $p.Add('last_success_at or last_attempt_at is not a time within the run') }
       $lsAt = ConvertFrom-HpTime $ls; $laAt = ConvertFrom-HpTime $la
       if ($lsAt -and $laAt -and $lsAt -lt $laAt) { $p.Add('last_success_at is before last_attempt_at') }
-      $want = New-SDoc @((Get-SBox), (New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $la $ls))
-      if (-not (Test-HpSameBytes (Get-SBytes $want) (Get-HpFileBytes (Get-HpHostsFile $h)))) { $p.Add('The registry is not swimcoach''s record as it was and the host''s: ready, its instance ID and type, last_attempt_at, then last_success_at, in the writer''s bytes') }
+      $full = Get-SFullRunText -Problems $p -Text (Get-SHostsText $h) -Success $ls
+      $rec = New-SRec 'agentspace' 'ready' $script:HpHostId 'm9g.xlarge' $la $ls
+      $want = New-SDoc @((Get-SBox), ($rec.Substring(0, $rec.Length - 1) + $full + '}'))
+      if (-not (Test-HpSameBytes (Get-SBytes $want) (Get-HpFileBytes (Get-HpHostsFile $h)))) { $p.Add('The registry is not swimcoach''s record as it was and the host''s: ready, its instance ID and type, last_attempt_at, last_success_at, then full_run_at and the fingerprint, in the writer''s bytes') }
     }
     $i = 0
     foreach ($e in @($C.Rest)) {

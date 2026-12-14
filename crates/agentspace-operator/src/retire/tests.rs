@@ -1776,6 +1776,8 @@ fn legacy_hosts() -> agentspace_hosts::Hosts {
             instance_type: None,
             last_attempt_at: None,
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
         }],
     }
 }

@@ -100,6 +100,8 @@ pub fn swimcoach_host() -> Host {
 pub fn host(project: &str, state: HostState) -> Host {
     Host {
         last_success_at: None,
+        full_run_at: None,
+        fingerprint: None,
         platform: None,
         project: project.to_string(),
         stack: stack_name(project),
@@ -113,6 +115,8 @@ pub fn host(project: &str, state: HostState) -> Host {
 pub fn full_host(project: &str, state: HostState, id: &str, at: &str) -> Host {
     Host {
         last_success_at: None,
+        full_run_at: None,
+        fingerprint: None,
         platform: None,
         project: project.to_string(),
         stack: stack_name(project),

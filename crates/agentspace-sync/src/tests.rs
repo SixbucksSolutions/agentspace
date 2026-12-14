@@ -183,6 +183,19 @@ fn stand_in_made_by_a_child(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
+/// A symbolic link at `link` to the system's `true`, a program that exits 0 whatever it is given,
+/// made with no file opened and no child started (`World::new`'s `go`; #0402, D162 R2).
+#[cfg(not(windows))]
+fn true_link(link: &Path) -> PathBuf {
+    let target = ["/bin/true", "/usr/bin/true"]
+        .into_iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+        .expect("The system has a true program");
+    std::os::unix::fs::symlink(target, link).unwrap();
+    link.to_path_buf()
+}
+
 /// A stand-in program that exits with `code`.
 pub(crate) fn exit_stand_in(dir: &Path, name: &str, code: i32) -> PathBuf {
     if cfg!(windows) {
@@ -383,7 +396,24 @@ struct World {
     pushes: RefCell<Vec<String>>,
     ca_checked: Cell<bool>,
     clock: FakeClock,
+    /// From v1.06 (D162 Q3): the fingerprint's seams. `git` is the finder's answer, `None` by
+    /// default, so a run whose `go` and checkout are there makes no fingerprint unless a test
+    /// gives one; each output is what the stand-in `read_output` gives for its program, and
+    /// `programs` every program it was asked to start, in order.
+    git: Option<PathBuf>,
+    head_out: Option<Vec<u8>>,
+    status_out: Option<Vec<u8>>,
+    go_version_out: Option<Vec<u8>>,
+    operator: Result<String, String>,
+    programs: RefCell<Vec<crate::ProgramRun>>,
 }
+
+/// The stand-in commit, `go version` and operator hash a [`World`] gives by default.
+const HEAD: &str = "89abcdef0123456789abcdef0123456789abcdef";
+const GO_VERSION: &str = "go version go1.23.4 linux/arm64";
+const OPERATOR_HASH: &str = "abababababababababababababababababababababababababababababababab";
+/// A CA fingerprint of the form `sync`'s CA check gives.
+const GOOD_CA: &str = "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJ+/01234";
 
 impl World {
     fn new(name: &str) -> World {
@@ -402,11 +432,14 @@ impl World {
         std::fs::create_dir_all(&bin).unwrap();
         #[cfg(windows)]
         let go = Some(exit_stand_in(&bin, "go", 0));
-        // On Unix the file is made when `sync` asks for `go` (`World::run`), since making it starts
-        // a child process, and a start on one test thread lets that child hold a duplicate of
-        // another thread's descriptor, a held lock's included, until the child's exec.
+        // On Unix `go` is a symbolic link to the system's `true`, which exits 0 as the stand-in
+        // would: making it opens no file and starts no child. A child started on one test thread
+        // holds a duplicate of another thread's descriptor, a held lock's included, until the
+        // child's exec (#0402), so no World MAY start one to make its `go`. From v1.06 every
+        // provisioning run asks for `go` at its start, for its fingerprint (D162 Q3, R2), so a
+        // `go` made on that ask would start a child in every run's test.
         #[cfg(not(windows))]
-        let go = Some(bin.join("go"));
+        let go = Some(true_link(&bin.join("go")));
         World {
             dir,
             ctx,
@@ -417,7 +450,20 @@ impl World {
             pushes: RefCell::default(),
             ca_checked: Cell::new(false),
             clock: FakeClock::default(),
+            git: None,
+            head_out: Some(format!("{HEAD}\n").into_bytes()),
+            status_out: Some(Vec::new()),
+            go_version_out: Some(format!("{GO_VERSION}\n").into_bytes()),
+            operator: Ok(OPERATOR_HASH.to_string()),
+            programs: RefCell::default(),
         }
+    }
+
+    /// A world whose fingerprint can be made: a CA of its form and a `git` found.
+    fn printable(mut self) -> World {
+        self.ca = Ok(GOOD_CA.to_string());
+        self.git = Some(self.dir.path().join("bin").join("git"));
+        self
     }
 
     fn home(&self) -> &Path {
@@ -457,19 +503,30 @@ impl World {
             self.ca_checked.set(true);
             self.ca.clone()
         };
-        let find_go = || {
-            #[cfg(not(windows))]
-            {
-                if let Some(go) = self.go.as_deref().filter(|go| !go.exists()) {
-                    exit_stand_in(go.parent().unwrap(), "go", 0);
-                }
-            }
-            self.go.clone()
-        };
+        let find_go = || self.go.clone();
         let push = |_: &Context, _: &dyn Say, id: &str, alias: &str, host: &str| {
             self.pushed.borrow_mut().push(id.into());
             self.pushes.borrow_mut().push(format!("{alias} {host}"));
         };
+        let find_git = || self.git.clone();
+        let read_output = |run: &crate::ProgramRun| {
+            self.programs.borrow_mut().push(run.clone());
+            let args: Vec<String> = run
+                .args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            if args.iter().any(|a| a == "rev-parse") {
+                self.head_out.clone()
+            } else if args.iter().any(|a| a == "status") {
+                self.status_out.clone()
+            } else if args == ["version"] {
+                self.go_version_out.clone()
+            } else {
+                None
+            }
+        };
+        let operator_hash = || self.operator.clone();
         // The command's folder is left in place, so a test finds what the command sent.
         f(&Seams {
             clock: &self.clock,
@@ -480,6 +537,9 @@ impl World {
             folder: crate::folder::CommandFolder::new(),
             ssh_dir: Some(self.home().join(".ssh")),
             operator_dir: Some(self.operator_program()),
+            find_git: &find_git,
+            read_output: &read_output,
+            operator_hash: &operator_hash,
         })
     }
 
@@ -564,6 +624,8 @@ impl World {
         for (project, state) in others {
             hosts.hosts.push(agentspace_hosts::Host {
                 last_success_at: None,
+                full_run_at: None,
+                fingerprint: None,
                 platform: None,
                 project: project.to_string(),
                 stack: agentspace_hosts::stack_name(project),
@@ -2415,6 +2477,755 @@ mod host_deploy_and_provision {
             .collect()
     }
 
+    /// The quick start (D162; E1.06-T02-S01, #0443): a run on a `ready` host whose fingerprint
+    /// matches only starts it and waits; any other run is a full run, its log saying why.
+    mod quick_start {
+        use super::*;
+        use crate::fingerprint::{self, NoFingerprint};
+        use agentspace_hosts::{Fingerprint, Host};
+
+        /// A change to one part of a fingerprint, or to a world.
+        type PrintChange = fn(&mut Fingerprint);
+        type WorldChange = fn(&mut World);
+
+        /// What a full run would send now in `w`, computed through `w`'s own seams; the programs
+        /// it asked for are forgotten.
+        fn now_print(w: &World) -> Result<Fingerprint, NoFingerprint> {
+            let print = w.run(|seams| {
+                fingerprint::compute(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    &agentspace_platforms::LINUX_ARM64,
+                    seams,
+                )
+            });
+            w.programs.borrow_mut().clear();
+            print
+        }
+
+        fn time(offset: i64) -> String {
+            agentspace_state::format_time(agentspace_state::now() + offset)
+        }
+
+        /// Seeds `PROJECT`'s record in `state` as a full run an hour ago left it, at `m9g.xlarge`
+        /// with what a full run would send now, then `change` to it.
+        fn seed(w: &World, state: HostState, change: impl FnOnce(&mut Host)) {
+            w.seed_registry(None, &[(PROJECT, state)]);
+            let home = home(w);
+            let print = now_print(w).unwrap();
+            let held = agentspace_hosts::lock(&home).unwrap();
+            let mut hosts = agentspace_hosts::read(&home).unwrap();
+            let r = hosts
+                .hosts
+                .iter_mut()
+                .find(|h| h.project == PROJECT)
+                .unwrap();
+            r.instance_id = Some(ID.to_string());
+            r.instance_type = Some("m9g.xlarge".to_string());
+            r.last_attempt_at = Some(time(-3700));
+            r.last_success_at = Some(time(-3600));
+            r.full_run_at = r.last_success_at.clone();
+            r.fingerprint = Some(print);
+            change(r);
+            agentspace_hosts::write(&home, &hosts, &held).unwrap();
+        }
+
+        fn run(
+            w: &World,
+            aws: &dyn Aws,
+            say: &FakeSay,
+            remote: &FakeRemote,
+        ) -> Result<(), Failure> {
+            w.run(|seams| {
+                crate::provision_using(&w.ctx, &CaEnv::default(), PROJECT, say, aws, remote, seams)
+            })
+        }
+
+        /// A full run whose deploy succeeds and whose start fails, so it ends at step 5.
+        fn full_until_start() -> ScriptedAws {
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            *aws.inner.describe.borrow_mut() = Err(AwsError::Failed("no such instance".into()));
+            aws
+        }
+
+        fn lines(head: &[&str]) -> Vec<String> {
+            head.iter().map(|l| l.to_string()).collect()
+        }
+
+        /// The full run's lines after a `quick` line: its deploy, and its start that failed.
+        fn full_after(quick: &str) -> Vec<String> {
+            lines(&[
+                "run begun",
+                quick,
+                "deploy done",
+                "start failed reason=no such instance",
+            ])
+        }
+
+        #[test]
+        fn a_ready_host_whose_fingerprint_matches_is_started_and_nothing_more() {
+            let w = World::new("quick-start").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let before = record(&w, PROJECT);
+            let (aws, say, remote) = (
+                ScriptedAws::new(vec![]),
+                FakeSay::default(),
+                FakeRemote::default(),
+            );
+            run(&w, &aws, &say, &remote).unwrap();
+            assert_eq!(
+                log_lines(&w),
+                lines(&[
+                    "run begun",
+                    "quick begun",
+                    "start done",
+                    "record done",
+                    "place done placed=0",
+                    "run done",
+                ])
+            );
+            // No deploy, no stack read (the record holds its instance ID), no ssh, no push.
+            let calls = aws.calls();
+            assert!(
+                calls.iter().all(|c| !c.starts_with("cloudformation")),
+                "{calls:?}"
+            );
+            assert!(
+                calls
+                    .iter()
+                    .any(|c| c.starts_with("ec2 describe-instances")),
+                "{calls:?}"
+            );
+            assert!(remote.lines().is_empty(), "{:?}", remote.lines());
+            assert!(w.pushed.borrow().is_empty());
+            assert!(
+                say.lines()
+                    .iter()
+                    .all(|l| !l.contains("Sign in on this host"))
+            );
+            // The record: its success is the quick start's; its full run and fingerprint are kept.
+            let r = record(&w, PROJECT);
+            assert_eq!(r.state, HostState::Ready);
+            assert_eq!(r.full_run_at, before.full_run_at);
+            assert_eq!(r.fingerprint, before.fingerprint);
+            assert_eq!(r.instance_type, before.instance_type);
+            assert_eq!(r.instance_id, before.instance_id);
+            let attempt =
+                agentspace_state::parse_time(r.last_attempt_at.as_deref().unwrap()).unwrap();
+            let success =
+                agentspace_state::parse_time(r.last_success_at.as_deref().unwrap()).unwrap();
+            assert!(success >= attempt && attempt > agentspace_state::now() - 600);
+            assert_ne!(r.last_success_at, r.full_run_at);
+        }
+
+        #[test]
+        fn each_part_that_differs_makes_a_full_run_that_says_which() {
+            let cases: [(PrintChange, &str); 5] = [
+                (|f| f.system = "f".repeat(64), "The system files differ."),
+                (
+                    |f| f.ca = format!("SHA256:{}", "Z".repeat(43)),
+                    "The CA differs.",
+                ),
+                (|f| f.claude_md = "e".repeat(64), "CLAUDE.md differs."),
+                (
+                    |f| f.localswim = "absent".to_string(),
+                    "The localswim CLI differs.",
+                ),
+                (|f| f.operator = "d".repeat(64), "The operator differs."),
+            ];
+            for (change, reason) in cases {
+                let w = World::new("quick-differs").printable();
+                seed(&w, HostState::Ready, |r| {
+                    change(r.fingerprint.as_mut().unwrap())
+                });
+                let f = run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(f.message, "agentspace: no such instance");
+                assert_eq!(
+                    log_lines(&w),
+                    full_after(&format!("quick skipped reason={reason}")),
+                    "{reason}"
+                );
+                // Step 4.2 removed both, and the run that failed recorded neither.
+                let r = record(&w, PROJECT);
+                assert_eq!((r.full_run_at, r.fingerprint), (None, None), "{reason}");
+                assert_eq!(r.state, HostState::Ready);
+            }
+        }
+
+        #[test]
+        fn a_full_run_7_days_old_or_after_now_makes_a_full_run() {
+            for offset in [-604_800 - 3600, -604_800 * 4, 3600] {
+                let w = World::new("quick-old").printable();
+                seed(&w, HostState::Ready, |r| r.full_run_at = Some(time(offset)));
+                run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(
+                    log_lines(&w),
+                    full_after("quick skipped reason=The last full run is 7 days old or more."),
+                    "{offset}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_host_not_at_the_size_asked_for_makes_a_full_run() {
+            for instance_type in [None, Some("t4g.small"), Some("m8a.xlarge")] {
+                let w = World::new("quick-size").printable();
+                seed(&w, HostState::Ready, |r| {
+                    r.instance_type = instance_type.map(str::to_string)
+                });
+                run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(
+                    log_lines(&w),
+                    full_after("quick skipped reason=The host is not at the size asked for."),
+                    "{instance_type:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_record_not_ready_or_with_no_fingerprint_gets_no_quick_line() {
+            let w = World::new("quick-none").printable();
+            seed(&w, HostState::Ready, |r| {
+                r.fingerprint = None;
+                r.full_run_at = None;
+            });
+            run(
+                &w,
+                &full_until_start(),
+                &FakeSay::default(),
+                &FakeRemote::default(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                log_lines(&w),
+                lines(&[
+                    "run begun",
+                    "deploy done",
+                    "start failed reason=no such instance"
+                ])
+            );
+            // A record that was not `ready`, with a fingerprint that matches.
+            for state in [HostState::Creating, HostState::Failed] {
+                let w = World::new("quick-not-ready").printable();
+                seed(&w, state, |_| {});
+                run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(
+                    log_lines(&w),
+                    lines(&[
+                        "run begun",
+                        "deploy done",
+                        "start failed reason=no such instance"
+                    ]),
+                    "{state:?}"
+                );
+                let r = record(&w, PROJECT);
+                assert_eq!(
+                    (r.state, r.full_run_at, r.fingerprint),
+                    (HostState::Failed, None, None)
+                );
+            }
+        }
+
+        #[test]
+        fn a_fingerprint_that_cannot_be_made_makes_a_full_run_that_says_why() {
+            let cases: [(WorldChange, &str); 4] = [
+                (
+                    |w| {
+                        w.ca = Err(crate::step_failed(
+                            "agentspace: The CA's key cannot be read.",
+                        ))
+                    },
+                    "quick skipped reason=The fingerprint could not be made: The CA's key cannot be read.",
+                ),
+                (
+                    |w| w.status_out = Some(b" M main.go\n".to_vec()),
+                    "quick skipped reason=The localswim checkout has uncommitted changes.",
+                ),
+                (
+                    |w| w.git = None,
+                    "quick skipped reason=The fingerprint could not be made: No git is on PATH, so the localswim checkout's commit cannot be read.",
+                ),
+                (
+                    |w| {
+                        w.operator = Err(
+                            "agentspace: The operator's own program cannot be read: denied."
+                                .to_string(),
+                        )
+                    },
+                    "quick skipped reason=The fingerprint could not be made: The operator's own program cannot be read: denied.",
+                ),
+            ];
+            for (change, line) in cases {
+                let mut w = World::new("quick-no-print").printable();
+                seed(&w, HostState::Ready, |_| {});
+                change(&mut w);
+                run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(log_lines(&w), full_after(line), "{line}");
+            }
+        }
+
+        #[test]
+        fn a_quick_start_that_fails_goes_on_as_a_full_run_under_the_same_lock() {
+            let w = World::new("quick-failed").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let aws = full_until_start();
+            let f = run(&w, &aws, &FakeSay::default(), &FakeRemote::default()).unwrap_err();
+            assert_eq!(f.message, "agentspace: no such instance");
+            assert_eq!(
+                log_lines(&w),
+                lines(&[
+                    "run begun",
+                    "quick begun",
+                    "quick failed reason=no such instance",
+                    "deploy done",
+                    "start failed reason=no such instance",
+                ])
+            );
+            // The full run's deploy came after the quick start's one read of the instance.
+            let calls = aws.calls();
+            assert!(calls[0].starts_with("ec2 describe-instances"), "{calls:?}");
+            assert!(
+                calls[1].starts_with("cloudformation describe-stacks"),
+                "{calls:?}"
+            );
+            let r = record(&w, PROJECT);
+            assert_eq!((r.full_run_at, r.fingerprint), (None, None));
+            // Only one run lock was taken: none is left held.
+            assert!(
+                agentspace_hosts::try_run_lock(&home(&w), PROJECT)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
+        /// Step 4.2 removes both before the lease state file is read, so a run that fails at 4.3,
+        /// before any `deploy` of its own, leaves neither (pin P30's rule, D162 Q2).
+        #[test]
+        fn step_4_2_removes_both_before_the_leases_are_read() {
+            let w = World::new("quick-step-4-2").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let dir = home(&w).join(".agentspace");
+            std::fs::write(dir.join("leases.json"), "not json").unwrap();
+            let aws = ScriptedAws::new(vec![]);
+            let f = run(&w, &aws, &FakeSay::default(), &FakeRemote::default()).unwrap_err();
+            assert!(
+                f.message.starts_with("agentspace: The lease state file "),
+                "{}",
+                f.message
+            );
+            assert!(aws.calls().is_empty());
+            // The choice could not read the leases either: no `quick` line.
+            assert_eq!(log_lines(&w).len(), 2, "{:?}", log_lines(&w));
+            assert_eq!(log_lines(&w)[0], "run begun");
+            let r = record(&w, PROJECT);
+            assert_eq!(
+                (r.full_run_at, r.fingerprint, r.instance_type),
+                (None, None, None)
+            );
+            assert_eq!(r.state, HostState::Ready);
+        }
+
+        #[test]
+        fn a_failed_deploy_after_step_4_2_leaves_neither_member() {
+            let w = World::new("quick-deploy-failed").printable();
+            seed(&w, HostState::Ready, |r| r.instance_type = None);
+            let mut aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
+            aws.deploy = Err(AwsError::Failed("failed".into()));
+            run(&w, &aws, &FakeSay::default(), &FakeRemote::default()).unwrap_err();
+            let r = record(&w, PROJECT);
+            assert_eq!(
+                (r.full_run_at, r.fingerprint, r.instance_type),
+                (None, None, None)
+            );
+            assert_eq!(r.state, HostState::Ready);
+        }
+
+        #[test]
+        fn every_persons_deploy_removes_both_whether_a_type_is_passed_or_none() {
+            for instance_type in [None, Some("m9g.2xlarge")] {
+                let w = World::new("quick-person-deploy").printable();
+                seed(&w, HostState::Ready, |_| {});
+                let mut aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
+                aws.deploy = Err(AwsError::Failed("failed".into()));
+                host_stack(&w, &aws, instance_type).unwrap_err();
+                let r = record(&w, PROJECT);
+                assert_eq!(
+                    (r.full_run_at, r.fingerprint),
+                    (None, None),
+                    "{instance_type:?}"
+                );
+                // The type goes only with a type passed (pin P30).
+                assert_eq!(
+                    r.instance_type.is_none(),
+                    instance_type.is_some(),
+                    "{instance_type:?}"
+                );
+            }
+        }
+
+        /// The registry lock's message, for the world's own `hosts.lock`.
+        fn hosts_lock_held(w: &World) -> String {
+            format!(
+                "agentspace: The host registry's lock {} is held by another program; try again.",
+                agentspace_hosts::hosts_lock_path(&home(w)).display()
+            )
+        }
+
+        /// D162 R1, pin P30: a person's `deploy` with no type, on a record that holds neither of a
+        /// full run's members, takes no `hosts.lock` before `cloudformation deploy`, as before
+        /// v1.06. With the lock held, its calls are the existence check, then the deploy, and the
+        /// lock's failure comes after them, at the read-back's first write. The lock is held for
+        /// the whole 30 seconds: this test takes that long.
+        #[test]
+        fn a_deploy_with_no_type_and_no_full_run_takes_no_lock_before_its_deploy() {
+            let w = World::new("quick-deploy-no-type-lock");
+            w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+            let before = std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap();
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            let held = agentspace_hosts::lock(&home(&w)).unwrap();
+            let f = host_stack(&w, &aws, None).unwrap_err();
+            drop(held);
+            let calls = aws.calls();
+            assert_eq!(calls.len(), 2, "{calls:?}");
+            assert!(
+                calls[0].starts_with("cloudformation describe-stacks"),
+                "{calls:?}"
+            );
+            assert!(calls[1].starts_with("cloudformation deploy"), "{calls:?}");
+            assert_eq!(f.message, hosts_lock_held(&w));
+            assert_eq!(
+                std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap(),
+                before
+            );
+        }
+
+        /// D162 R1: a person's `deploy` with no type, on a record that holds a full run's members,
+        /// removes both before `cloudformation deploy`, under `hosts.lock`, and keeps the type
+        /// (pin P30). With the lock held, the removal fails after its 30 seconds and the deploy is
+        /// never called; this test takes that long.
+        #[test]
+        fn a_deploy_with_no_type_removes_a_full_runs_members_before_its_deploy() {
+            // The lock free: both removed, the type kept, the deploy called.
+            let w = World::new("quick-deploy-no-type-removes").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let mut aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
+            aws.deploy = Err(AwsError::Failed("failed".into()));
+            host_stack(&w, &aws, None).unwrap_err();
+            let r = record(&w, PROJECT);
+            assert_eq!((r.full_run_at, r.fingerprint), (None, None));
+            assert_eq!(r.instance_type.as_deref(), Some("m9g.xlarge"));
+            assert!(
+                aws.calls()
+                    .iter()
+                    .any(|c| c.starts_with("cloudformation deploy"))
+            );
+            // The lock held: the removal waits on it before the deploy, and fails; nothing written.
+            let w = World::new("quick-deploy-no-type-lock-first").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let before = std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap();
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            let held = agentspace_hosts::lock(&home(&w)).unwrap();
+            let f = host_stack(&w, &aws, None).unwrap_err();
+            drop(held);
+            let calls = aws.calls();
+            assert_eq!(calls.len(), 1, "{calls:?}");
+            assert!(
+                calls[0].starts_with("cloudformation describe-stacks"),
+                "{calls:?}"
+            );
+            assert_eq!(f.message, hosts_lock_held(&w));
+            assert_eq!(
+                std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap(),
+                before
+            );
+        }
+
+        /// D162 R3: a `ready` record with no fingerprint recorded, whose fingerprint cannot be
+        /// made, is logged `quick skipped` with why: the uncommitted change's own reason, or the
+        /// could-not-be-made one, and the run goes on in full.
+        #[test]
+        fn a_ready_record_with_none_recorded_says_why_its_fingerprint_cannot_be_made() {
+            let cases: [(WorldChange, &str); 2] = [
+                (
+                    |w| w.status_out = Some(b"?? untracked.go\n".to_vec()),
+                    "quick skipped reason=The localswim checkout has uncommitted changes.",
+                ),
+                (
+                    |w| {
+                        w.ca = Err(crate::step_failed(
+                            "agentspace: The CA's key cannot be read.",
+                        ))
+                    },
+                    "quick skipped reason=The fingerprint could not be made: The CA's key cannot be read.",
+                ),
+            ];
+            for (change, line) in cases {
+                let mut w = World::new("quick-none-unmade").printable();
+                seed(&w, HostState::Ready, |r| {
+                    r.fingerprint = None;
+                    r.full_run_at = None;
+                });
+                change(&mut w);
+                run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(log_lines(&w), full_after(line), "{line}");
+                let r = record(&w, PROJECT);
+                assert_eq!((r.full_run_at, r.fingerprint), (None, None), "{line}");
+            }
+        }
+
+        /// D162 R3: a `ready` record with no fingerprint recorded, whose fingerprint is made, gets
+        /// no `quick` line, so its log is as a run's before v1.06.
+        #[test]
+        fn a_ready_record_with_none_recorded_whose_fingerprint_is_made_gets_no_line() {
+            let w = World::new("quick-none-made").printable();
+            seed(&w, HostState::Ready, |r| {
+                r.fingerprint = None;
+                r.full_run_at = None;
+            });
+            assert!(now_print(&w).is_ok());
+            run(
+                &w,
+                &full_until_start(),
+                &FakeSay::default(),
+                &FakeRemote::default(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                log_lines(&w),
+                lines(&[
+                    "run begun",
+                    "deploy done",
+                    "start failed reason=no such instance"
+                ])
+            );
+        }
+
+        /// The choice's read takes the lease state lock (D162 Q4): with `leases.lock` held, it
+        /// fails with that lock's message after its 30 seconds, and reads nothing without it. This
+        /// test takes that long.
+        #[test]
+        fn the_choices_read_waits_on_the_lease_state_lock() {
+            let w = World::new("quick-choice-lease-lock").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let no_env = |_: &str| -> Option<std::ffi::OsString> { None };
+            let dir = home(&w).join(".agentspace");
+            let held = agentspace_state::lock(&dir).unwrap();
+            let f = crate::provision::read_choice_for(
+                &w.ctx,
+                &no_env,
+                &home(&w),
+                &agentspace_hosts::HostKey::linux_arm64(PROJECT),
+            )
+            .unwrap_err();
+            drop(held);
+            assert_eq!(
+                f.message,
+                format!(
+                    "agentspace: The lease state lock {} is held by another program; try again.",
+                    dir.join("leases.lock").display()
+                )
+            );
+            // Free, the same read succeeds and finds the record.
+            let (record, _) = crate::provision::read_choice_for(
+                &w.ctx,
+                &no_env,
+                &home(&w),
+                &agentspace_hosts::HostKey::linux_arm64(PROJECT),
+            )
+            .unwrap();
+            assert_eq!(record.map(|r| r.state), Some(HostState::Ready));
+        }
+
+        #[test]
+        fn the_localswim_part_is_absent_exactly_when_sync_skips_it_and_runs_nothing() {
+            let mut w = World::new("quick-localswim-absent").printable();
+            w.go = None;
+            assert_eq!(w.run(fingerprint::localswim_part), Ok("absent".to_string()));
+            assert!(w.programs.borrow().is_empty());
+            // `go` is there, the checkout is not, and `git` is never started.
+            let w = World::new("quick-localswim-no-checkout").printable();
+            std::fs::remove_dir_all(&w.checkout).unwrap();
+            assert_eq!(w.run(fingerprint::localswim_part), Ok("absent".to_string()));
+            assert!(w.programs.borrow().is_empty());
+            // A file where the checkout belongs is no checkout either.
+            std::fs::write(&w.checkout, "x").unwrap();
+            assert_eq!(w.run(fingerprint::localswim_part), Ok("absent".to_string()));
+            // `go` and the checkout there, `git` not: a failed read, and nothing started.
+            let mut w = World::new("quick-localswim-no-git").printable();
+            w.git = None;
+            assert_eq!(
+                w.run(fingerprint::localswim_part),
+                Err(NoFingerprint::Failed(fingerprint::GIT_MISSING.to_string()))
+            );
+            assert!(w.programs.borrow().is_empty());
+        }
+
+        #[test]
+        fn the_localswim_part_is_the_commit_and_go_s_version_read_in_the_checkout() {
+            let w = World::new("quick-localswim").printable();
+            assert_eq!(
+                w.run(fingerprint::localswim_part),
+                Ok(format!("{HEAD} {GO_VERSION}"))
+            );
+            let programs = w.programs.borrow();
+            let checkout = w.checkout.clone();
+            let ceiling = (
+                "GIT_CEILING_DIRECTORIES".to_string(),
+                checkout.parent().unwrap().as_os_str().to_os_string(),
+            );
+            let git_args = |rest: &[&str]| -> Vec<std::ffi::OsString> {
+                ["-C".into(), checkout.as_os_str().to_os_string()]
+                    .into_iter()
+                    .chain(rest.iter().map(|a| a.into()))
+                    .collect()
+            };
+            assert_eq!(programs.len(), 3);
+            assert_eq!(programs[0].program, w.git.clone().unwrap());
+            assert_eq!(programs[0].args, git_args(&["rev-parse", "HEAD"]));
+            assert_eq!(programs[0].env, vec![ceiling.clone()]);
+            assert_eq!(programs[0].dir, checkout);
+            assert_eq!(programs[1].args, git_args(&["status", "--porcelain"]));
+            assert_eq!(programs[1].env, vec![ceiling]);
+            assert_eq!(programs[2].program, w.go.clone().unwrap());
+            assert_eq!(programs[2].args, vec![std::ffi::OsString::from("version")]);
+            assert!(programs[2].env.is_empty());
+            assert_eq!(programs[2].dir, checkout);
+        }
+
+        #[test]
+        fn a_localswim_read_that_fails_or_is_not_of_its_form_makes_no_fingerprint() {
+            let failed = |m: &str| Err(NoFingerprint::Failed(m.to_string()));
+            let cases: Vec<(WorldChange, Result<String, NoFingerprint>)> = vec![
+                (|w| w.head_out = None, failed(fingerprint::HEAD_FAILED)),
+                (
+                    |w| w.head_out = Some(format!("{}\n", HEAD.to_uppercase()).into_bytes()),
+                    failed(fingerprint::HEAD_NOT_OF_ITS_FORM),
+                ),
+                (
+                    |w| w.head_out = Some(format!("{}\n", &HEAD[..39]).into_bytes()),
+                    failed(fingerprint::HEAD_NOT_OF_ITS_FORM),
+                ),
+                (
+                    |w| w.head_out = Some(format!("{HEAD}\n{HEAD}\n").into_bytes()),
+                    failed(fingerprint::HEAD_NOT_OF_ITS_FORM),
+                ),
+                (|w| w.status_out = None, failed(fingerprint::STATUS_FAILED)),
+                (
+                    |w| w.status_out = Some(b"?? new.go\n".to_vec()),
+                    Err(NoFingerprint::Uncommitted),
+                ),
+                (
+                    |w| w.go_version_out = None,
+                    failed(fingerprint::GO_VERSION_FAILED),
+                ),
+                (
+                    |w| w.go_version_out = Some(b"version 1.23\n".to_vec()),
+                    failed(fingerprint::GO_VERSION_NOT_OF_ITS_FORM),
+                ),
+                (
+                    |w| w.go_version_out = Some(b"go\n".to_vec()),
+                    failed(fingerprint::GO_VERSION_NOT_OF_ITS_FORM),
+                ),
+                (
+                    |w| w.go_version_out = Some(b"go version go1\nsecond\n".to_vec()),
+                    failed(fingerprint::GO_VERSION_NOT_OF_ITS_FORM),
+                ),
+                // A line end of either form is taken off.
+                (
+                    |w| w.go_version_out = Some(format!("{GO_VERSION}\r\n").into_bytes()),
+                    Ok(format!("{HEAD} {GO_VERSION}")),
+                ),
+            ];
+            for (change, want) in cases {
+                let mut w = World::new("quick-localswim-bad").printable();
+                change(&mut w);
+                assert_eq!(w.run(fingerprint::localswim_part), want);
+            }
+        }
+
+        #[test]
+        fn the_fingerprint_gives_the_first_failure_in_its_parts_order() {
+            let mut w = World::new("quick-compute").printable();
+            let print = now_print(&w).unwrap();
+            assert_eq!(print.ca, GOOD_CA);
+            assert_eq!(print.operator, OPERATOR_HASH);
+            assert_eq!(print.claude_md, "absent");
+            assert_eq!(print.localswim, format!("{HEAD} {GO_VERSION}"));
+            assert_eq!(print.bad_part(), None);
+            // CLAUDE.md, once there, is hashed.
+            let w2 = World::new("quick-compute-claude")
+                .printable()
+                .with_claude_md();
+            assert_eq!(
+                now_print(&w2).unwrap().claude_md,
+                fingerprint::sha256_hex(b"# Notes\n")
+            );
+            // An uncommitted change and a CA that fails: the failure is the reason.
+            w.status_out = Some(b" M x\n".to_vec());
+            assert_eq!(now_print(&w), Err(NoFingerprint::Uncommitted));
+            w.ca = Err(crate::step_failed("agentspace: The CA cannot be read."));
+            assert_eq!(
+                now_print(&w),
+                Err(NoFingerprint::Failed(
+                    "agentspace: The CA cannot be read.".to_string()
+                ))
+            );
+            // A CA fingerprint not of its form, and an operator hash not of its form.
+            let mut w = World::new("quick-compute-forms").printable();
+            w.ca = Ok("SHA256:fakefingerprint".to_string());
+            assert_eq!(
+                now_print(&w),
+                Err(NoFingerprint::Failed(
+                    fingerprint::CA_NOT_OF_ITS_FORM.to_string()
+                ))
+            );
+            let mut w = World::new("quick-compute-operator").printable();
+            w.operator = Ok("ABAB".to_string());
+            assert_eq!(
+                now_print(&w),
+                Err(NoFingerprint::Failed(
+                    fingerprint::OPERATOR_NOT_OF_ITS_FORM.to_string()
+                ))
+            );
+        }
+    }
+
     #[test]
     fn an_unlisted_project_with_no_record_writes_nothing() {
         let w = World::new("prov-unlisted");
@@ -2485,10 +3296,13 @@ mod host_deploy_and_provision {
         assert_eq!(r.state, HostState::Ready);
         assert_eq!(r.instance_id.as_deref(), Some(ID));
         assert!(r.last_attempt_at.is_some());
+        // The world's CA fingerprint is not of its form, so on this `ready` record the run says
+        // its fingerprint could not be made (D162 R3).
         assert_eq!(
             log_lines(&w),
             vec![
                 "run begun".to_string(),
+                "quick skipped reason=The fingerprint could not be made: The CA's fingerprint is not of its form.".to_string(),
                 "deploy done".to_string(),
                 "start failed reason=no such instance".to_string(),
             ]
@@ -2604,10 +3418,13 @@ mod host_deploy_and_provision {
             .lines()
             .map(|l| l.split_once(' ').unwrap().1.to_string())
             .collect();
+        // swimcoach's record is `ready`, and the world's CA fingerprint is not of its form, so the
+        // run says its fingerprint could not be made (D162 R3).
         assert_eq!(
             lines,
             vec![
                 "run begun".to_string(),
+                "quick skipped reason=The fingerprint could not be made: The CA's fingerprint is not of its form.".to_string(),
                 "deploy done".to_string(),
                 "start done".to_string(),
                 format!("sync failed reason={want}"),
@@ -3790,6 +4607,8 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
             instance_type: None,
             last_attempt_at: None,
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
         }],
     }
 }

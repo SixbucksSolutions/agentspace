@@ -1,0 +1,7 @@
+{
+  "version": 0,
+  "hosts": [
+    { "project": "swimcoach", "stack": "agentspace-host-swimcoach", "state": "ready", "instance_id": "i-0123456789abcdef0", "instance_type": "m9g.xlarge", "last_attempt_at": "2026-12-13T18:30:00Z", "last_success_at": "2026-12-13T18:41:07Z", "full_run_at": "2026-12-13T18:41:07Z", "fingerprint": { "system": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "ca": "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJ+/01234", "claude_md": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", "localswim": "89abcdef0123456789abcdef0123456789abcdef go version go1.23.4 windows/amd64", "operator": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" } },
+    { "project": "agentspace", "stack": "agentspace-host-agentspace", "state": "ready", "instance_id": "i-0fedcba9876543210", "instance_type": "m9g.large", "last_attempt_at": "2026-12-14T09:00:00Z", "last_success_at": "2026-12-14T09:00:40Z", "full_run_at": "2026-12-13T19:05:42Z", "fingerprint": { "system": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "ca": "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJ+/01234", "claude_md": "absent", "localswim": "absent", "operator": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" } }
+  ]
+}

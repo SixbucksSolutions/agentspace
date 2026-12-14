@@ -37,6 +37,8 @@ const OTHER_ID: &str = "i-fedcba9876543210f";
 fn record(project: &str, state: HostState, instance_id: Option<&str>) -> Record {
     Record {
         last_success_at: None,
+        full_run_at: None,
+        fingerprint: None,
         platform: None,
         project: project.to_string(),
         stack: agentspace_hosts::stack_name(project),
@@ -3033,6 +3035,8 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
             instance_type: None,
             last_attempt_at: None,
             last_success_at: None,
+            full_run_at: None,
+            fingerprint: None,
         }],
     }
 }
