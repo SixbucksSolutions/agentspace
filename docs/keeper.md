@@ -248,6 +248,15 @@ step 5), and a state folder that cannot be listed ([The hosts of a pass](#the-ho
   alone, never the system's localized text, as a lock's and the state folder's are, so its line
   reads `Host registry could not be read: Windows error <n>.`; an unreadable registry MUST NOT be
   reported as not valid (architect, 2026-11-21, for v0.07-T03, on #0154's review).
+- **From v1.06 a host's record MAY hold two members more, `full_run_at` and `fingerprint`**
+  (D162 Q2; [state.md, The host registry](state.md#the-host-registry)), which the keeper reads as
+  it reads every member and never writes. **The registry's schema is strict, so a keeper program
+  built before #0443 cannot read a registry that holds either**: its pass fails with the line the
+  bullet above gives for a file that is not valid, `Host registry could not be read: the host
+  registry is not valid`, and leaves every holder as it is. **So at #0443's install the keeper
+  program MUST be restarted on the new build** ([Stopping and starting the
+  keeper](#stopping-and-starting-the-keeper)), on Terry's word typed to the keeper, as soon as the
+  install is done, since the first full run of the new operator writes both.
 - **Every record names a host by its `project` and its platform**, swimcoach's included (D128).
   The keeper names a host so
   ([A host's key and name](#a-hosts-key-and-name)). A host is never named by its stack or its
@@ -259,6 +268,40 @@ step 5), and a state folder that cannot be listed ([The hosts of a pass](#the-ho
   own is on no host at all, on every platform (architect, 2026-11-26, for v0.12-T01, pin P13;
   D128, which ends D55's last row's fall back to the box; [Which host a lease is
   on](#which-host-a-lease-is-on)).
+
+### The quick start, as the keeper reads it
+
+**From v1.06 a provisioning run on a `ready` host MAY be a quick start** (D160 L2, D162): it starts
+the host, waits for it, records it `ready` and places the project's pending leases, and sends the
+host nothing. **The keeper's behavior is not changed by it, beyond the restart above**: the record stays `ready` throughout, a
+run never takes it out of `ready` (D48), and the keeper reads the two new members as above and
+never writes them. What a person reads is the host's `provision.log` ([operator.md, provision, Its
+log](operator.md#provision)):
+- **`quick begun`, then `start done`, `record done`, step 9's lines and `run done`, with no
+  `deploy` line,** is a quick start. A lease on a host it serves is meant to be `ready` in under
+  2 minutes (D160 L2's done-when), and a full run takes several.
+- **`quick skipped reason=<reason>`, then the full run's lines,** is a full run and says why. The
+  nine reasons are [operator.md's](operator.md#provision): a size, a last full run 7 days old or
+  more, one of the five parts that differs, or a fingerprint that could not be made. **A part that
+  differs is expected after a change to what agentspace sends a host**, such as a new operator, and
+  the first full run after it records the new fingerprint.
+- **`The localswim checkout has uncommitted changes.`, or `The fingerprint could not be made:
+  <message>.`, on every run of a `ready` host means every run is a full run** until the cause is
+  gone (D162 R3): a localswim checkout, `C:\Projects\localswim`, with any uncommitted change, an
+  untracked file included, makes no fingerprint, and each run is full until the checkout is clean.
+- **A live check of the quick start MUST begin by reading `git status --porcelain` in that
+  checkout** (D162 R3): a non-empty answer is the reason the run would be full.
+- **`quick failed reason=<message>`, then the full run's lines,** is a quick start whose start
+  failed. The run went on in full, under the same lock (D162 Q6).
+- **A run with no `quick` line** is one of these, and each goes on in full:
+  - a run on a record that was not `ready`;
+  - a run on a `ready` record that holds no fingerprint, whose fingerprint was made, so its first
+    full run records one;
+  - a run on a record that holds a fingerprint, whose choice could not take the lease state lock
+    or read the lease state file or the registry ([operator.md, Its log](operator.md#provision)).
+
+  **A full run records the fingerprint only once it succeeded and its resync logged `resync
+  done`**, so a host whose last full run did not do both has none.
 
 ### A host's key and name
 
@@ -3075,6 +3118,10 @@ holder and no new login on that host, when the holder is still trusted.
 **To load new keeper code**, the keeper MUST be stopped and started again: a running keeper read
 its program once, when it started, and a merge does not reach it. A re-registration (a real
 install) is refused while a keeper runs, so it, too, comes after the keeper is stopped.
+
+**#0443's install is followed by that restart** (D162 Q2; [Hosts](#hosts)): from the first full
+run that succeeds, the registry's records hold `full_run_at` and `fingerprint`, which a keeper
+program built before it reads as not valid. The restart MUST be made on Terry's word, typed to the keeper.
 
 **A keeper started while a holder it did not start runs on a host MUST adopt that holder, with no
 restart**, when the host's record names it and it passes the trust rules:
