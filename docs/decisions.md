@@ -8701,6 +8701,20 @@ keywords; the capitals are load-bearing.
 - **Neither is laid out.** Each keeps #0452 open until a story carries it or Terry moves it to
   another release; a story for either MUST wait on his word, as every layout does.
 
+### D168. The card v1.07-T02 found is folded into v1.07
+
+**Decided 2026-12-14 by the architect, at v1.07-T02's close, under AGENTS.md, "The board" (a card
+found during a turn is folded into the release epic it fits when that turn closes).** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **#0463** (the operator plants S3, S4 and S5 fail 25, 5 and 50 cases that carry no tag, after
+  #0459) **is folded into v1.07's epic, #0452, whole, and archived**, with the note that the
+  plants README does not say `scripts\test-retire-v10-box-record.ps1` runs only on Windows. It
+  is about what a plant's verdict proves, which is v1.07's subject (D164).
+- **It is not laid out.** With #0461 and #0462 (D167) it keeps #0452 open until a story carries
+  it or Terry moves it to another release; a story for it MUST wait on his word, as every layout
+  does.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

@@ -227,8 +227,16 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   the last 21 minutes past its cap on its Windows check, whose operator lane alone ran for more
   than 1 hour 29 minutes on the laptop. Its rulings are D165's R1a and R4a, its run record
   [docs/runs/v1.07-t01.md](docs/runs/v1.07-t01.md), and its two found cards, #0461 and #0462, are
-  folded into v1.07 (#0452) and not laid out (D167). **T02 (#0459, #0460) starts only when Terry
-  says so.**
+  folded into v1.07 (#0452) and not laid out (D167).
+- **v1.07-T02 ran 3:17pm to 5:57pm Eastern, 2026-12-14,** on Terry's word ("Start T02"), two dev
+  leads on agentspace's EC2 host. It merged #0459 (76a7841), a check that every committed plant
+  applies, and #0460 (d9d9ecd), each after its Windows runner's pass; 1 hour 46 minutes of it was
+  a wait for the runner's start. #0449's premise was wrong: no plant was stale, and a plain
+  `git apply --check` in an extraction refuses a plant on a `.ps1` file for its line endings
+  alone (D165 R10a). Its run record is [docs/runs/v1.07-t02.md](docs/runs/v1.07-t02.md), and its
+  found card, #0463, is folded into v1.07 (#0452) and not laid out (D168). **Every one of v1.07's
+  seven laid-out stories is in Ready For Review; its epic stays In Progress** while #0461, #0462
+  and #0463 are folded into it and not laid out, until Terry lays them out or moves them.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
