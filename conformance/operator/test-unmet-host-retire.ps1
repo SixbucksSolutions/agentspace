@@ -67,6 +67,9 @@
 # Run as: pwsh -NoProfile -File conformance/operator/test-unmet-host-retire.ps1
 . (Join-Path $PSScriptRoot 'host-commands-common.ps1')
 . (Join-Path $PSScriptRoot 'platform-common.ps1')
+# This file reads SystemRoot at load, below, before Invoke-HostFile, so the harness's check of whether it can run
+# here comes first (#0455; D165 R4a): off Windows, one SKIPPED line and exit 2.
+Assert-ConformanceCanRun
 
 $ErrorActionPreference = 'Stop'
 

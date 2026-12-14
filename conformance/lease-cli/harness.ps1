@@ -28,7 +28,9 @@
 #   Invoke-ConformanceHomeSweep, and Test-ConformanceHomeLockFile, which a check that reads every file of
 #   a home uses to skip the lock its run holds open. E1.05-T01-S01 (#0429; D153 F1, D156 T4) adds
 #   Add-ConformanceHolderLease, the live `ready` lease that Add-ConformanceReadyHost now seeds beside a
-#   `ready` host unless -NoHolder, and Get-ConformanceHolderIds, which finds it.
+#   `ready` host unless -NoHolder, and Get-ConformanceHolderIds, which finds it. E1.07-T01-S02 (#0455; D165
+#   R4a) adds Get-ConformanceCannotRun and Assert-ConformanceCanRun, which end a run on a host where the
+#   harness cannot run with one result line: SKIPPED and exit 2 off Windows, FAIL and exit 1 otherwise.
 #
 # The provisioning-run tripwire (E0.07-T04-S01, D48, D54; docs/driver.md, "Conformance cases for
 # v0.07", pin P12). Under D48 a lease CLI that places a lease for a project whose host is not ready can
@@ -564,6 +566,8 @@ function Invoke-ConformanceRunSweep {
 # and every folder under it by Assert-ConformancePath, once the root exists. The root and its owner lock are
 # New-ConformanceHomeRoot's, which runs the run's sweep first (D147 E3).
 function New-ConformanceHome {
+  # A host where the harness cannot run ends the run here with its one line, before anything is made (#0455).
+  Assert-ConformanceCanRun
   # A temp folder that holds a dollar sign or a percent sign is refused before anything is made (D141 A13).
   Assert-ConformanceNoVariableCharacter -Path ([string]$env:TEMP) -What 'a temp folder'
   $root = Join-Path $env:TEMP ('agentspace-conformance-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
@@ -907,4 +911,51 @@ function Exit-ConformanceRun {
   if ($c['FAIL'] -gt 0) { exit 1 }
   if ($c['SKIPPED'] -gt 0) { exit 2 }
   exit 0
+}
+
+# Whether the harness can run here (E1.07-T01-S02, #0455; D165 R4 and R4a; docs/conformance.md, "The harness").
+# Returns $null when it can. Otherwise it returns Status, Name and Reason, the one result line to print:
+# - A host that is not Windows is SKIPPED, whatever else is true: the harness and the programs it runs are
+#   Windows-only (a home's tripwire is a .cmd, its paths are joined and split on '\', and the operator lane reads
+#   its processes through CIM), so a run elsewhere is incomplete and never passed. The reason names the host's
+#   platform and architecture as .NET reports them, and no path.
+# - Any other reason it cannot run is a FAIL: today, TEMP unset, empty or only whitespace, since every home is
+#   made under it. A TEMP that names a folder that is not there is not checked here: test-home-path-refusal.ps1
+#   plants such a TEMP, one that holds a dollar sign, and New-ConformanceHome's own refusal of it MUST be the one
+#   it meets.
+# The platform and TEMP are parameters, so a case can ask both answers on any host (test-exit-codes.ps1). Both
+# are mandatory, so no call reads a TEMP it did not pass; -Temp takes $null or an empty string, as an unset TEMP.
+function Get-ConformanceCannotRun {
+  param([Parameter(Mandatory)][bool]$IsWindowsHost, [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][string]$Temp)
+  $name = 'conformance.md#the-harness: The harness can run on this host'
+  if (-not $IsWindowsHost) {
+    $os = if ($IsLinux) { 'Linux' } elseif ($IsMacOS) { 'macOS' } elseif ($IsWindows) { 'Windows' } else { 'an unknown system' }
+    $arch = [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    return [pscustomobject]@{
+      Status = 'SKIPPED'; Name = $name
+      Reason = "The harness runs only on Windows, and this host is $os on $arch, so this run is incomplete"
+    }
+  }
+  if ([string]::IsNullOrWhiteSpace($Temp)) {
+    return [pscustomobject]@{
+      Status = 'FAIL'; Name = $name
+      Reason = 'TEMP is unset, empty or only whitespace, so the harness could not make a throwaway home under it'
+    }
+  }
+  return $null
+}
+
+# Returns when the harness can run here (Get-ConformanceCannotRun). Otherwise prints the one result line through
+# Write-ConformanceResult and ends the run through Exit-ConformanceRun: exit 2 for a host that is not Windows, and
+# exit 1 for any other reason. It is not called when this file is dot-sourced, since the keeper suite and the
+# schemas lane load this file too and keep their own answers: New-ConformanceHome calls it first, so does the
+# operator lane's Invoke-HostFile, and so does each lease CLI or operator file whose own code would reach
+# something Windows-only, or TEMP, before either of those. -IsWindowsHost and -Temp default to this host's
+# $IsWindows and TEMP.
+function Assert-ConformanceCanRun {
+  param([bool]$IsWindowsHost = $IsWindows, [AllowNull()][AllowEmptyString()][string]$Temp = $env:TEMP)
+  $cannot = Get-ConformanceCannotRun -IsWindowsHost $IsWindowsHost -Temp $Temp
+  if ($null -eq $cannot) { return }
+  Write-ConformanceResult -Name $cannot.Name -Status $cannot.Status -Reason $cannot.Reason
+  Exit-ConformanceRun
 }

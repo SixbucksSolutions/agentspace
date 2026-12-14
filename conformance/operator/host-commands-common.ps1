@@ -878,6 +878,9 @@ function Join-Lines([string[]]$Lines) { ($Lines -join "`n") + "`n" }
 # SKIPPED or FAIL result and returns.
 function Invoke-HostFile {
   param([Parameter(Mandatory)][string]$FileName, [Parameter(Mandatory)][scriptblock]$Body, [switch]$Push)
+  # A host where the harness cannot run ends the run here with its one line, before the process table below,
+  # which is read through CIM, a Windows-only command (#0455; D165 R4a).
+  Assert-ConformanceCanRun
   # What runs under this process before the case starts, so that the `finally` ends only what the case
   # started after it.
   $before = Get-CaseProcessKeys
