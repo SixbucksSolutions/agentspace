@@ -51,9 +51,9 @@ mod reach;
 mod retire;
 mod say;
 mod status;
-mod unleased;
 #[cfg(test)]
 mod testing;
+mod unleased;
 
 use std::ffi::OsString;
 use std::io::Write;

@@ -1651,7 +1651,14 @@ mod tests {
         let r = run(&["down", "-Host", "Swim", "-unleased", "-Quiet"]);
         assert!(r.unleased && r.quiet && r.host.as_deref() == Some("swim") && !r.all);
         assert_eq!(r.platform, LINUX_ARM64);
-        let r = run(&["down", "-Host", "swim", "-Platform", "linux/amd64", "-Unleased"]);
+        let r = run(&[
+            "down",
+            "-Host",
+            "swim",
+            "-Platform",
+            "linux/amd64",
+            "-Unleased",
+        ]);
         assert!(r.unleased && r.platform == "linux/amd64");
         // Without it, the flag is off.
         assert!(!run(&["down", "-Host", "swim"]).unleased);
@@ -1663,7 +1670,15 @@ mod tests {
             fails(&["down", "-All", "-Unleased"]),
             "agentspace: -Unleased and -All cannot be given together."
         );
-        for command in ["up", "status", "sync", "grow", "provision", "deploy", "bootstrap"] {
+        for command in [
+            "up",
+            "status",
+            "sync",
+            "grow",
+            "provision",
+            "deploy",
+            "bootstrap",
+        ] {
             assert_eq!(
                 fails(&[command, "-Host", "swim", "-Unleased"]),
                 "agentspace: -Unleased applies to down alone.",

@@ -2445,7 +2445,10 @@ mod tests {
                 Placed::Pending,
                 "{platform}: never ready on the host being stopped"
             );
-            assert!(f.starts().is_empty(), "{platform}: no run while the lock is held");
+            assert!(
+                f.starts().is_empty(),
+                "{platform}: no run while the lock is held"
+            );
             assert_eq!(f.registry(), before, "{platform}: nothing written");
             f.nothing_issued();
             // The lease is recorded `pending` by the CLI; a later `get` finds the lock free.
@@ -2457,7 +2460,11 @@ mod tests {
             };
             check_pending(&f.ctx, &lease, &f.detach).unwrap();
             let starts = f.starts();
-            assert_eq!(starts.len(), 1, "{platform}: the run starts once the lock is free");
+            assert_eq!(
+                starts.len(),
+                1,
+                "{platform}: the run starts once the lock is free"
+            );
             assert_eq!(starts[0].args, args_for(platform), "{platform}");
         }
     }

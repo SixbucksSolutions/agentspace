@@ -277,7 +277,9 @@ mod tests {
             let prefix = format!(" lease={ID} ");
             self.log()
                 .lines()
-                .map(|l| l[l.find(&prefix).expect("A line names the lease") + prefix.len()..].to_string())
+                .map(|l| {
+                    l[l.find(&prefix).expect("A line names the lease") + prefix.len()..].to_string()
+                })
                 .collect()
         }
     }
@@ -328,7 +330,15 @@ mod tests {
             assert_eq!(starts.len(), 1, "{platform}");
             assert_eq!(
                 starts[0].args,
-                args(&["down", "-Host", "swim", "-Platform", platform, "-Unleased", "-Quiet"]),
+                args(&[
+                    "down",
+                    "-Host",
+                    "swim",
+                    "-Platform",
+                    platform,
+                    "-Unleased",
+                    "-Quiet"
+                ]),
                 "{platform}"
             );
         }
@@ -407,7 +417,11 @@ mod tests {
         // A registry that cannot be read.
         let w = world();
         fs::create_dir_all(w.ctx.home.join(".agentspace")).unwrap();
-        fs::write(w.ctx.home.join(".agentspace").join("hosts.json"), "not json").unwrap();
+        fs::write(
+            w.ctx.home.join(".agentspace").join("hosts.json"),
+            "not json",
+        )
+        .unwrap();
         w.release(ARM, vec![]).unwrap();
         assert!(w.starts().is_empty(), "A registry that does not read");
     }
@@ -420,7 +434,11 @@ mod tests {
         let alias = agentspace_alias::alias_name("swim", ID);
         let file = w.ctx.ssh_dir.join("agentspace.d").join(alias);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, format!("# agentspace lease {OTHER}; other\nHost x\n")).unwrap();
+        fs::write(
+            &file,
+            format!("# agentspace lease {OTHER}; other\nHost x\n"),
+        )
+        .unwrap();
         assert!(w.release(ARM, vec![]).is_err());
         assert!(w.starts().is_empty());
         assert!(!w.ctx.state_dir.join("release.log").exists());
@@ -476,7 +494,13 @@ mod tests {
             "Not begun: no stop line"
         );
         // A start the detach refuses was begun: the line is written, and the release succeeds.
-        let w = world_with(Fake { refuse: true, ..Fake::default() }, true);
+        let w = world_with(
+            Fake {
+                refuse: true,
+                ..Fake::default()
+            },
+            true,
+        );
         w.host(ARM, HostState::Ready);
         w.release(ARM, vec![]).unwrap();
         assert_eq!(w.starts().len(), 1);
@@ -494,6 +518,11 @@ mod tests {
         let w = world();
         w.host(ARM, HostState::Ready);
         w.release(ARM, vec![]).unwrap();
-        assert!(w.starts()[0].state_dir.as_ref().is_none_or(|v| v.is_empty()));
+        assert!(
+            w.starts()[0]
+                .state_dir
+                .as_ref()
+                .is_none_or(|v| v.is_empty())
+        );
     }
 }

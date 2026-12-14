@@ -267,9 +267,7 @@ fn refuse_a_live_lease_then_remove_the_type(parts: &Parts, key: &HostKey) -> Res
 }
 
 /// The lease state lock, `<state folder>\leases.lock`, as `provision`'s step 4.1 takes it.
-pub(crate) fn take_lease_lock(
-    state_dir: &Path,
-) -> Result<agentspace_state::LockGuard, Failure> {
+pub(crate) fn take_lease_lock(state_dir: &Path) -> Result<agentspace_state::LockGuard, Failure> {
     let path = state_dir.join("leases.lock");
     agentspace_state::lock(state_dir).map_err(|e| match e {
         agentspace_state::StoreError::Busy => fail(format!(
