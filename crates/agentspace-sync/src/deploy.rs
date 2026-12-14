@@ -80,20 +80,28 @@ pub(crate) fn change_record(
 }
 
 /// Step 4's first act, the deploy's first record write, under `hosts.lock`, before `cloudformation
-/// deploy` and before any AWS call that changes anything: the record's `full_run_at` and
-/// `fingerprint` are removed whether a type is passed or none (D162 Q2), so a host a person
-/// deployed is never taken for one its last full run left, and with an `InstanceType` to pass its
-/// `instance_type` too, in the same write, whatever it held (D67's change note; pin P11). A record
-/// that holds none of them is left as it is, and a host with no record fails (D128). **Without a
-/// type the type is kept**, so a person's `deploy` that asks for no change keeps it until its own
-/// read-back (pin P30). A lock not taken, or a write that fails, fails the step with the
-/// registry's message, before `cloudformation deploy`.
-fn remove_type_before_deploy(
+/// deploy` and before any AWS call that changes anything, **made only when there is something to
+/// remove** (D162 R1; pin P30): with an `InstanceType` to pass, the record's `instance_type` is
+/// removed, whatever it held (D67's change note; pin P11), and its `full_run_at` and `fingerprint`
+/// with it, in the same write (D162 Q2); with no type, the two members alone are removed, and only
+/// when `holds_full_run`, the record the existence check read holding either of them. That read
+/// holds, since a deploy and a provisioning run each hold `provision.lock`, and only a run's end
+/// adds them. **Without a type and with neither member, no lock is taken and nothing is written**,
+/// as before v1.06, so a person's `deploy` that asks for no change waits on no `hosts.lock` before
+/// `cloudformation deploy`, and keeps the type until its own read-back (pin P30). A record that
+/// holds none of them is left as it is, and a host with no record fails (D128). A lock not taken,
+/// or a write that fails, fails the step with the registry's message, before `cloudformation
+/// deploy`.
+fn remove_before_deploy(
     home: &Path,
     key: &HostKey,
     instance_type: Option<&str>,
+    holds_full_run: bool,
 ) -> Result<(), Failure> {
-    registry::remove_full_run_keyed(home, key, instance_type.is_some())
+    if instance_type.is_some() || holds_full_run {
+        registry::remove_full_run_keyed(home, key, instance_type.is_some())?;
+    }
+    Ok(())
 }
 
 /// [`host_stack_keyed`] for `project`'s `linux/arm64` host, which passes `linux/arm64`'s image when
@@ -148,6 +156,8 @@ pub(crate) fn host_stack_keyed(
     let record = agentspace_hosts::host_for_keyed(&hosts, key)
         .ok_or_else(|| registry::no_host_keyed(key))?;
     let stack = record.stack.clone();
+    // Whether the record holds a full run's members, which this deploy then removes (D162 R1).
+    let holds_full_run = record.full_run_at.is_some() || record.fingerprint.is_some();
 
     let overrides = match existence(aws, &stack, &registry::host_flags(key))? {
         Existence::Create => {
@@ -200,8 +210,8 @@ pub(crate) fn host_stack_keyed(
         Existence::Update => instance_type.map(|t| vec![format!("InstanceType={t}")]),
     };
 
-    // Step 4: the type's removal, then the deploy.
-    remove_type_before_deploy(&home, key, instance_type)?;
+    // Step 4: the type's and the full run's removal, when there is one to make, then the deploy.
+    remove_before_deploy(&home, key, instance_type, holds_full_run)?;
     say.progress(&format!("Deploying stack '{stack}' in {REGION}..."), None);
     run_deploy(&places, &stack, overrides.as_deref(), aws, seams)?;
 

@@ -292,7 +292,7 @@ pub fn set_full_run_keyed(
 /// `instance_type` too, in one write, and nothing else of any record (docs/state.md, The host
 /// registry, "Who writes it"; D162 Q2): step 4.2 of a provisioning run, which removes all three,
 /// and the first record write of a person's `deploy`, which removes the type only when it passes
-/// one. It takes the host registry lock as [`set_instance_type_keyed`] does, under the same rules;
+/// one, and is made only when it passes one or the record holds either member (D162 R1). It takes the host registry lock as [`set_instance_type_keyed`] does, under the same rules;
 /// a record that holds none of them is left as it is, and nothing is written.
 pub fn remove_full_run_keyed(
     home: &Path,

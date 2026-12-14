@@ -95,6 +95,10 @@ use agentspace_hosts::HostKey;
 
 #[doc(hidden)]
 pub use fingerprint::ProgramRun;
+/// The operator's own program reader, for its test in tests/fingerprint_read_output.rs alone, which
+/// starts real programs in a binary of its own (D162 R2; #0402).
+#[doc(hidden)]
+pub use fingerprint::read_output;
 
 /// Starts a program and gives its standard output: the bytes it wrote when it started and exited 0,
 /// and `None` otherwise (D162 Q3; `fingerprint.rs`).

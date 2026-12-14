@@ -11,9 +11,12 @@
 //!   now reads as none recorded.
 //! - **The choice is a pure function of what the run read** ([`choose`]), so each bound is checked
 //!   without a clock or a file.
-//! - **A record that was not `ready`, or that holds no fingerprint, gets no `quick` line**, so the
-//!   log of every run made before v1.06 stays as it was; any other full run logs `quick skipped`
-//!   with the first reason, in [`choose`]'s order.
+//! - **A record that was not `ready` gets no `quick` line.** One that was `ready` and holds no
+//!   fingerprint gets one only when the fingerprint cannot be made (D162 R3): `quick skipped` with
+//!   the uncommitted change's reason or the could-not-be-made one ([`unmade`]), so a checkout that
+//!   keeps every run full always says why. One whose fingerprint is made gets none, so its log is
+//!   as a run's before v1.06. Any other full run logs `quick skipped` with the first reason, in
+//!   [`choose`]'s order.
 
 use agentspace_hosts::{Fingerprint, Host};
 
@@ -42,12 +45,24 @@ pub(crate) fn cannot_be_made(message: &str) -> String {
     format!("The fingerprint could not be made: {message}.")
 }
 
+/// Why the fingerprint could not be made, as a `quick skipped` line's reason (D162 Q5, R3): the
+/// uncommitted change's own reason, or the could-not-be-made one with the failure's message; and
+/// `None` when it was made.
+pub(crate) fn unmade(now_print: &Result<Fingerprint, NoFingerprint>) -> Option<String> {
+    match now_print {
+        Ok(_) => None,
+        Err(NoFingerprint::Failed(message)) => Some(cannot_be_made(message)),
+        Err(NoFingerprint::Uncommitted) => Some(UNCOMMITTED.to_string()),
+    }
+}
+
 /// What a run does on its host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Choice {
     /// Start it and wait, record it `ready` and place its leases: no deploy, no ssh.
     Quick,
-    /// The full run, with the reason a `quick skipped` line gives, or `None` for no `quick` line.
+    /// The full run, with the reason a `quick skipped` line gives, or `None` for no `quick` line:
+    /// a record not `ready`, or one with no fingerprint recorded whose fingerprint was made.
     Full(Option<String>),
 }
 
@@ -77,8 +92,9 @@ pub(crate) fn choose(inputs: &Inputs) -> Choice {
     let Some(record) = inputs.record.filter(|_| inputs.was_ready) else {
         return Choice::Full(None);
     };
+    // None recorded: a line only when the fingerprint could not be made (D162 R3).
     let Some(recorded) = record.fingerprint.as_ref() else {
-        return Choice::Full(None);
+        return Choice::Full(unmade(inputs.now_print));
     };
     let full = |reason: &str| Choice::Full(Some(reason.to_string()));
     let at_size = record
@@ -88,10 +104,8 @@ pub(crate) fn choose(inputs: &Inputs) -> Choice {
     if !at_size {
         return full(NOT_AT_SIZE);
     }
-    let now_print = match inputs.now_print {
-        Ok(print) => print,
-        Err(NoFingerprint::Failed(message)) => return Choice::Full(Some(cannot_be_made(message))),
-        Err(NoFingerprint::Uncommitted) => return full(UNCOMMITTED),
+    let Ok(now_print) = inputs.now_print else {
+        return Choice::Full(unmade(inputs.now_print));
     };
     let age = record
         .full_run_at
@@ -203,6 +217,16 @@ mod tests {
         let mut bare = record();
         bare.fingerprint = None;
         assert_eq!(choice(&bare, Ok(print()), at()), Choice::Full(None));
+        // A record not `ready` gets none even when the fingerprint cannot be made.
+        let failed = Err(NoFingerprint::Failed("agentspace: No git.".to_string()));
+        let not_ready = choose(&Inputs {
+            was_ready: false,
+            record: Some(&bare),
+            decided: None,
+            now_print: &failed,
+            now: at(),
+        });
+        assert_eq!(not_ready, Choice::Full(None));
         let none = choose(&Inputs {
             was_ready: true,
             record: None,
@@ -211,6 +235,32 @@ mod tests {
             now: at(),
         });
         assert_eq!(none, Choice::Full(None));
+    }
+
+    /// D162 R3: a `ready` record with no fingerprint recorded is logged when the fingerprint cannot
+    /// be made, with the uncommitted change's reason or the could-not-be-made one, whatever its
+    /// size and its full run's time.
+    #[test]
+    fn a_fingerprint_that_cannot_be_made_is_named_with_none_recorded() {
+        let mut bare = record();
+        bare.fingerprint = None;
+        bare.full_run_at = None;
+        bare.instance_type = None;
+        assert_eq!(
+            choice(&bare, Err(NoFingerprint::Uncommitted), at()),
+            skipped(UNCOMMITTED)
+        );
+        assert_eq!(
+            choice(
+                &bare,
+                Err(NoFingerprint::Failed(
+                    "agentspace: The CA cannot be read: denied.".to_string()
+                )),
+                at()
+            ),
+            skipped("The fingerprint could not be made: The CA cannot be read: denied.")
+        );
+        assert_eq!(unmade(&Ok(print())), None);
     }
 
     #[test]

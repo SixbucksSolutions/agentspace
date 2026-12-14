@@ -35,8 +35,10 @@
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
 //!   wait, record `ready`, place, with no deploy and no ssh, keeping `full_run_at` and the
 //!   fingerprint as read. A quick start that fails is logged `quick failed` and the same run goes on
-//!   in full from step 4. **A full run removes both in step 4.2's write, and writes both at its end
-//!   only when it succeeded and its resync logged `resync done`**, in the write of `last_success_at`.
+//!   in full from step 4. **A run on a record that was `ready` whose fingerprint cannot be made
+//!   MUST log `quick skipped` with why**, whether or not one is recorded (D162 R3). **A full run
+//!   removes both in step 4.2's write, and writes both at its end only when it succeeded and its
+//!   resync logged `resync done`**, in the write of `last_success_at`.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
@@ -409,9 +411,10 @@ pub(crate) fn find_type_for(
 /// The quick start's reading (D162 Q4), for the host `key`, made as step 4.1 takes its lock: the
 /// lease state lock, then the registry and the lease state file read under it, the type the deploy
 /// step would decide, and the lock released before any call to AWS. It writes nothing, and takes
-/// `hosts.lock` only for the registry's read. The record, or `None` when the key has none, and the
-/// type decided, or none.
-fn read_choice_for(
+/// no other lock: the registry's read takes no `hosts.lock` (state.md, Replacing a file). The
+/// record, or `None` when the key has none, and the type decided, or none. A lease state lock it
+/// cannot take fails it with that lock's message.
+pub(crate) fn read_choice_for(
     ctx: &Context,
     env: Env<'_>,
     home: &Path,
@@ -922,9 +925,11 @@ pub(crate) fn run_keyed(
 /// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
 /// `run done`, with no deploy, no ssh, no sign-in line, and the fingerprint and its time kept as
 /// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
-/// reason, or `quick failed` with the start-and-wait's message. A failure of the choice's own
-/// reading writes no `quick` line, and the run goes on in full, whose step 4 reads the same files.
-/// A record that cannot be made `ready` ends the run as step 8 does.
+/// reason, or `quick failed` with the start-and-wait's message. A record that was not `ready` gets
+/// no `quick` line; one that was `ready` and holds no fingerprint gets `quick skipped` only when
+/// the fingerprint could not be made, and takes no lock for it (D162 R3). A failure of the choice's
+/// own reading writes no `quick` line, and the run goes on in full, whose step 4 reads the same
+/// files. A record that cannot be made `ready` ends the run as step 8 does.
 #[allow(clippy::too_many_arguments)]
 fn quick_start(
     ctx: &Context,
@@ -939,12 +944,20 @@ fn quick_start(
     platform: &dyn agentspace_operator_api::HostPlatform,
     log: &Log,
 ) -> Result<bool, Failure> {
-    // No choice to make, and no lock taken for one, on a record that was not `ready` or holds no
-    // fingerprint: such a run is logged as every run before v1.06 was.
+    // No choice to make, and no lock taken for one, on a record that was not `ready`: such a run
+    // is logged as every run before v1.06 was.
+    if !was_ready {
+        return Ok(false);
+    }
+    // Nor on a `ready` record that holds no fingerprint, which is logged `quick skipped` only when
+    // the fingerprint could not be made, so a run kept full by it always says why (D162 R3).
     let holds_print = read_hosts(home).is_ok_and(|hosts| {
         agentspace_hosts::host_for_keyed(&hosts, key).is_some_and(|h| h.fingerprint.is_some())
     });
-    if !was_ready || !holds_print {
+    if !holds_print {
+        if let Some(reason) = crate::quick::unmade(now_print) {
+            log.line("quick", "skipped", Some(&reason));
+        }
         return Ok(false);
     }
     let Ok((record, decided)) = read_choice_for(ctx, env, home, key) else {
@@ -2272,6 +2285,44 @@ mod tests {
             Some(full_print()),
             "The run's start's, not the older one"
         );
+    }
+
+    /// The run's own chain from its resync to its end (`run_keyed`: `log_resync_end`'s answer is
+    /// `finish_full_run`'s `resynced`; D162 Q2): a resync that fails is logged `resync failed`, and
+    /// the full run that otherwise succeeded records its success alone, with neither `full_run_at`
+    /// nor the fingerprint; one logged `resync done` records both. A whole run to its end cannot be
+    /// made in the library's tests on Linux, whose sync needs `ssh-keygen.exe`; the Windows test
+    /// `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready` makes one.
+    #[test]
+    fn a_failed_resync_leaves_a_full_run_that_succeeded_with_neither_member() {
+        let dir = Scratch::new("resync-end-chain");
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        let failed = log_resync_end(
+            &log,
+            Err::<(), _>(step_failed("agentspace: Install on the instance failed.")),
+        );
+        let done = log_resync_end(&log, Ok::<(), Failure>(()));
+        drop(log);
+        let lines: Vec<String> = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "resync failed reason=Install on the instance failed.",
+                "resync done"
+            ]
+        );
+        assert!(!failed && done);
+        let (r, _) = full_end("resync-failed-end", vec![], Ok(full_print()), failed);
+        assert!(r.last_success_at.is_some());
+        assert_eq!((r.full_run_at, r.fingerprint), (None, None));
+        let (r, _) = full_end("resync-done-end", vec![], Ok(full_print()), done);
+        assert_eq!(r.full_run_at, r.last_success_at);
+        assert_eq!(r.fingerprint, Some(full_print()));
     }
 
     #[test]

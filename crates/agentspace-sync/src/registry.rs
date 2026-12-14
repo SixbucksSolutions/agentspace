@@ -237,8 +237,9 @@ pub(crate) fn set_full_run_keyed(
 
 /// Removes the host `key`'s record's `full_run_at` and `fingerprint`, and with
 /// `and_instance_type` its `instance_type`, in one write under `hosts.lock` (D162 Q2): step 4.2 of
-/// a run, and the first record write of every `deploy`. A record that holds none of them is not
-/// written. A failure is the registry's message.
+/// a run, and the first record write of a `deploy` that passes a type or whose record holds either
+/// member (D162 R1). A record that holds none of them is not written. A failure is the registry's
+/// message.
 pub(crate) fn remove_full_run_keyed(
     home: &Path,
     key: &HostKey,

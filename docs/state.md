@@ -1311,9 +1311,10 @@ about, leaving every other record's members and values as it read them. The writ
   and `fingerprint` in its step 4.2's write, with `instance_type`, whether a type is then passed or
   none, and writes both at its end, in the write that records `last_success_at`, only when it
   succeeded by D77 and its resync logged `resync done`, with the fingerprint it computed at its
-  start and `full_run_at` the same string as that `last_success_at`. Every `deploy` a person runs
-  removes both in its first record write, whether it passes a type or none. `retire` removes the
-  record. **A quick start, `sync`, the driver and the ProxyCommand MUST NOT add, change or remove
+  start and `full_run_at` the same string as that `last_success_at`. A `deploy` a person runs
+  removes both in its first record write when it passes a type, or when the record it has already
+  read holds either of them (D162 R1); with no type and neither member, it takes no lock and writes
+  nothing before `cloudformation deploy` (pin P30). `retire` removes the record. **A quick start, `sync`, the driver and the ProxyCommand MUST NOT add, change or remove
   either.**
 - **The ProxyCommand**: a missing `instance_id` alone, into its host's existing record, as
   [The instance ID](#the-instance-id) says. It never writes another member and never adds a
@@ -4371,6 +4372,10 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   removal and again for the write, and holds it across no call to AWS; its `sync` step takes the
   host registry lock the same way, for its own writes. It never takes the lease state lock. So
   it takes its locks in the order, and never waits for `provision.lock`, which it only tries.
+  **From v1.06 it takes the host registry lock before `cloudformation deploy` only when it passes
+  a type, or when the record it has already read holds `full_run_at` or `fingerprint`** (D162 R1;
+  pin P30), for one write that removes them; with no type and neither member, its first wait on
+  the host registry lock is its read-back's, after `cloudformation deploy`, as before v1.06.
 - **From v0.09 a provisioning run's deploy step takes the lease state lock, then the host registry
   lock, in this order**, holding its own lock throughout (architect, 2026-11-23, for v0.09-T01, pin
   P26, which replaces pin P13's read of the lease state file without the lock; [driver.md, Lock
@@ -4387,6 +4392,16 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   then `place_pending`'s, as above; and from v0.10 the host registry lock alone once more, to record
   its success when it succeeded (pin P23). Besides its own, it holds at most two of these locks at a time,
   and both only at its deploy step's start, taken in the order, so the order is kept.
+- **From v1.06 a provisioning run on a record that was `ready` at its step 3 and holds a
+  fingerprint takes the lease state lock alone for its quick start's choice** (D162 Q4;
+  [operator.md, provision](operator.md#provision)): holding its own lock, after step 3 and before
+  step 4, it takes the lease state lock, reads the registry, which takes no lock, and the lease
+  state file under it, and releases it before any call to AWS. It MUST NOT wait for the host
+  registry lock while it holds it. A quick start then takes the host registry lock alone to record
+  `ready`, then `place_pending`'s locks, then the host registry lock alone to record its success,
+  as a run ends; a run that goes on in full takes its step 4's locks after that release, as above.
+  A record that was not `ready`, or holds no fingerprint, is read for no choice, and no lock is
+  taken for one.
 - **From v0.12-T06 `retire` takes all three, in the order** (D104; [operator.md,
   retire](operator.md#retire)): the host's `provision.lock` first, without waiting, held for its
   whole life; then the lease state lock, waited for, and within it the host registry lock, waited

@@ -26,8 +26,9 @@
 //!   program.
 //! - **Every program it starts is started as the operator starts its others** ([`read_output`]):
 //!   through `agentspace-run`'s guarded start, which turns execution-speed throttling off right
-//!   after the spawn (D161 P1), with the environment `prepare_child_env` gives, a null stdin, its
-//!   stderr inherited and never read through a pipe, and never through a shell.
+//!   after the spawn (D161 P1), with the environment `prepare_child_env` gives, a null stdin, a
+//!   null stderr, and never through a shell. Its stderr is never shown: a `git` that fails can name
+//!   the checkout's path there, and the run's `quick skipped` reason says what failed.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -270,17 +271,20 @@ fn placeholder() -> Fingerprint {
 }
 
 /// The operator's `read_output`: starts `run.program` with its arguments, in its folder, with its
-/// variables and the environment `prepare_child_env` gives, a null stdin, its stdout read and its
-/// stderr inherited, through `agentspace-run`'s guarded start, which turns execution-speed
-/// throttling off right after the spawn (D161 P1). Its stdout when it started and exited 0, and
-/// `None` otherwise.
-pub(crate) fn read_output(run: &ProgramRun) -> Option<Vec<u8>> {
+/// variables and the environment `prepare_child_env` gives, a null stdin, its stdout read and a
+/// null stderr, through `agentspace-run`'s guarded start, which turns execution-speed throttling
+/// off right after the spawn (D161 P1). Its stdout when it started and exited 0, and `None`
+/// otherwise. **Its stderr MUST NOT reach the person**: a `git` that fails, such as one that finds
+/// the checkout's ownership dubious, names the checkout's path there, and the run's `quick
+/// skipped` reason already says what failed.
+#[doc(hidden)]
+pub fn read_output(run: &ProgramRun) -> Option<Vec<u8>> {
     let mut cmd = Command::new(&run.program);
     cmd.args(&run.args)
         .current_dir(&run.dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
+        .stderr(Stdio::null());
     for (name, value) in &run.env {
         cmd.env(name, value);
     }
@@ -447,48 +451,15 @@ mod tests {
             1
         );
         assert!(code.contains(".stdin(Stdio::null())"));
+        // Its stderr is never shown (a failing `git` names the checkout's path there).
+        assert!(code.contains(".stderr(Stdio::null())"));
+        assert!(!code.contains("Stdio::inherit()"));
         assert_eq!(unguarded_starts(source), Vec::<&str>::new());
         // The check finds a planted start.
         assert_eq!(unguarded_starts("let o = cmd.output()?;\n").len(), 1);
         assert_eq!(unguarded_starts("let c = cmd.spawn()?;\n").len(), 1);
     }
 
-    #[test]
-    fn a_program_s_output_is_given_only_when_it_exits_0() {
-        let dir = Scratch::new("fingerprint-read-output");
-        let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let (says, fails, names) = if cfg!(windows) {
-            (
-                crate::tests::raw_stand_in(&bin, "says", "@echo hello\r\n"),
-                crate::tests::raw_stand_in(&bin, "fails", "@echo hello\r\n@exit /b 3\r\n"),
-                crate::tests::raw_stand_in(&bin, "names", "@echo %GIT_CEILING_DIRECTORIES%\r\n"),
-            )
-        } else {
-            (
-                crate::tests::raw_stand_in(&bin, "says", "echo hello"),
-                crate::tests::raw_stand_in(&bin, "fails", "echo hello\nexit 3"),
-                crate::tests::raw_stand_in(&bin, "names", "echo \"$GIT_CEILING_DIRECTORIES\""),
-            )
-        };
-        let run = |program: PathBuf, env: Vec<(String, OsString)>| ProgramRun {
-            program,
-            args: vec!["version".into()],
-            dir: dir.path().to_path_buf(),
-            env,
-        };
-        let out = read_output(&run(says, Vec::new())).unwrap();
-        assert_eq!(one_line(&out), Some("hello"));
-        assert_eq!(read_output(&run(fails, Vec::new())), None);
-        assert_eq!(read_output(&run(bin.join("missing"), Vec::new())), None);
-        let out = read_output(&run(
-            names,
-            vec![(
-                "GIT_CEILING_DIRECTORIES".to_string(),
-                "ceiling-folder".into(),
-            )],
-        ))
-        .unwrap();
-        assert_eq!(one_line(&out), Some("ceiling-folder"));
-    }
+    // The test of `read_output`, which starts real programs, is in tests/fingerprint_read_output.rs,
+    // its own binary, so that no child it forks can hold another test's lock (D162 R2; #0402).
 }

@@ -183,6 +183,19 @@ fn stand_in_made_by_a_child(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
+/// A symbolic link at `link` to the system's `true`, a program that exits 0 whatever it is given,
+/// made with no file opened and no child started (`World::new`'s `go`; #0402, D162 R2).
+#[cfg(not(windows))]
+fn true_link(link: &Path) -> PathBuf {
+    let target = ["/bin/true", "/usr/bin/true"]
+        .into_iter()
+        .map(Path::new)
+        .find(|p| p.is_file())
+        .expect("The system has a true program");
+    std::os::unix::fs::symlink(target, link).unwrap();
+    link.to_path_buf()
+}
+
 /// A stand-in program that exits with `code`.
 pub(crate) fn exit_stand_in(dir: &Path, name: &str, code: i32) -> PathBuf {
     if cfg!(windows) {
@@ -419,11 +432,14 @@ impl World {
         std::fs::create_dir_all(&bin).unwrap();
         #[cfg(windows)]
         let go = Some(exit_stand_in(&bin, "go", 0));
-        // On Unix the file is made when `sync` asks for `go` (`World::run`), since making it starts
-        // a child process, and a start on one test thread lets that child hold a duplicate of
-        // another thread's descriptor, a held lock's included, until the child's exec.
+        // On Unix `go` is a symbolic link to the system's `true`, which exits 0 as the stand-in
+        // would: making it opens no file and starts no child. A child started on one test thread
+        // holds a duplicate of another thread's descriptor, a held lock's included, until the
+        // child's exec (#0402), so no World MAY start one to make its `go`. From v1.06 every
+        // provisioning run asks for `go` at its start, for its fingerprint (D162 Q3, R2), so a
+        // `go` made on that ask would start a child in every run's test.
         #[cfg(not(windows))]
-        let go = Some(bin.join("go"));
+        let go = Some(true_link(&bin.join("go")));
         World {
             dir,
             ctx,
@@ -487,15 +503,7 @@ impl World {
             self.ca_checked.set(true);
             self.ca.clone()
         };
-        let find_go = || {
-            #[cfg(not(windows))]
-            {
-                if let Some(go) = self.go.as_deref().filter(|go| !go.exists()) {
-                    exit_stand_in(go.parent().unwrap(), "go", 0);
-                }
-            }
-            self.go.clone()
-        };
+        let find_go = || self.go.clone();
         let push = |_: &Context, _: &dyn Say, id: &str, alias: &str, host: &str| {
             self.pushed.borrow_mut().push(id.into());
             self.pushes.borrow_mut().push(format!("{alias} {host}"));
@@ -2885,6 +2893,185 @@ mod host_deploy_and_provision {
             }
         }
 
+        /// The registry lock's message, for the world's own `hosts.lock`.
+        fn hosts_lock_held(w: &World) -> String {
+            format!(
+                "agentspace: The host registry's lock {} is held by another program; try again.",
+                agentspace_hosts::hosts_lock_path(&home(w)).display()
+            )
+        }
+
+        /// D162 R1, pin P30: a person's `deploy` with no type, on a record that holds neither of a
+        /// full run's members, takes no `hosts.lock` before `cloudformation deploy`, as before
+        /// v1.06. With the lock held, its calls are the existence check, then the deploy, and the
+        /// lock's failure comes after them, at the read-back's first write. The lock is held for
+        /// the whole 30 seconds: this test takes that long.
+        #[test]
+        fn a_deploy_with_no_type_and_no_full_run_takes_no_lock_before_its_deploy() {
+            let w = World::new("quick-deploy-no-type-lock");
+            w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+            let before = std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap();
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            let held = agentspace_hosts::lock(&home(&w)).unwrap();
+            let f = host_stack(&w, &aws, None).unwrap_err();
+            drop(held);
+            let calls = aws.calls();
+            assert_eq!(calls.len(), 2, "{calls:?}");
+            assert!(
+                calls[0].starts_with("cloudformation describe-stacks"),
+                "{calls:?}"
+            );
+            assert!(calls[1].starts_with("cloudformation deploy"), "{calls:?}");
+            assert_eq!(f.message, hosts_lock_held(&w));
+            assert_eq!(
+                std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap(),
+                before
+            );
+        }
+
+        /// D162 R1: a person's `deploy` with no type, on a record that holds a full run's members,
+        /// removes both before `cloudformation deploy`, under `hosts.lock`, and keeps the type
+        /// (pin P30). With the lock held, the removal fails after its 30 seconds and the deploy is
+        /// never called; this test takes that long.
+        #[test]
+        fn a_deploy_with_no_type_removes_a_full_runs_members_before_its_deploy() {
+            // The lock free: both removed, the type kept, the deploy called.
+            let w = World::new("quick-deploy-no-type-removes").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let mut aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
+            aws.deploy = Err(AwsError::Failed("failed".into()));
+            host_stack(&w, &aws, None).unwrap_err();
+            let r = record(&w, PROJECT);
+            assert_eq!((r.full_run_at, r.fingerprint), (None, None));
+            assert_eq!(r.instance_type.as_deref(), Some("m9g.xlarge"));
+            assert!(
+                aws.calls()
+                    .iter()
+                    .any(|c| c.starts_with("cloudformation deploy"))
+            );
+            // The lock held: the removal waits on it before the deploy, and fails; nothing written.
+            let w = World::new("quick-deploy-no-type-lock-first").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let before = std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap();
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            let held = agentspace_hosts::lock(&home(&w)).unwrap();
+            let f = host_stack(&w, &aws, None).unwrap_err();
+            drop(held);
+            let calls = aws.calls();
+            assert_eq!(calls.len(), 1, "{calls:?}");
+            assert!(
+                calls[0].starts_with("cloudformation describe-stacks"),
+                "{calls:?}"
+            );
+            assert_eq!(f.message, hosts_lock_held(&w));
+            assert_eq!(
+                std::fs::read(agentspace_hosts::hosts_path(&home(&w))).unwrap(),
+                before
+            );
+        }
+
+        /// D162 R3: a `ready` record with no fingerprint recorded, whose fingerprint cannot be
+        /// made, is logged `quick skipped` with why: the uncommitted change's own reason, or the
+        /// could-not-be-made one, and the run goes on in full.
+        #[test]
+        fn a_ready_record_with_none_recorded_says_why_its_fingerprint_cannot_be_made() {
+            let cases: [(WorldChange, &str); 2] = [
+                (
+                    |w| w.status_out = Some(b"?? untracked.go\n".to_vec()),
+                    "quick skipped reason=The localswim checkout has uncommitted changes.",
+                ),
+                (
+                    |w| {
+                        w.ca = Err(crate::step_failed(
+                            "agentspace: The CA's key cannot be read.",
+                        ))
+                    },
+                    "quick skipped reason=The fingerprint could not be made: The CA's key cannot be read.",
+                ),
+            ];
+            for (change, line) in cases {
+                let mut w = World::new("quick-none-unmade").printable();
+                seed(&w, HostState::Ready, |r| {
+                    r.fingerprint = None;
+                    r.full_run_at = None;
+                });
+                change(&mut w);
+                run(
+                    &w,
+                    &full_until_start(),
+                    &FakeSay::default(),
+                    &FakeRemote::default(),
+                )
+                .unwrap_err();
+                assert_eq!(log_lines(&w), full_after(line), "{line}");
+                let r = record(&w, PROJECT);
+                assert_eq!((r.full_run_at, r.fingerprint), (None, None), "{line}");
+            }
+        }
+
+        /// D162 R3: a `ready` record with no fingerprint recorded, whose fingerprint is made, gets
+        /// no `quick` line, so its log is as a run's before v1.06.
+        #[test]
+        fn a_ready_record_with_none_recorded_whose_fingerprint_is_made_gets_no_line() {
+            let w = World::new("quick-none-made").printable();
+            seed(&w, HostState::Ready, |r| {
+                r.fingerprint = None;
+                r.full_run_at = None;
+            });
+            assert!(now_print(&w).is_ok());
+            run(
+                &w,
+                &full_until_start(),
+                &FakeSay::default(),
+                &FakeRemote::default(),
+            )
+            .unwrap_err();
+            assert_eq!(
+                log_lines(&w),
+                lines(&[
+                    "run begun",
+                    "deploy done",
+                    "start failed reason=no such instance"
+                ])
+            );
+        }
+
+        /// The choice's read takes the lease state lock (D162 Q4): with `leases.lock` held, it
+        /// fails with that lock's message after its 30 seconds, and reads nothing without it. This
+        /// test takes that long.
+        #[test]
+        fn the_choices_read_waits_on_the_lease_state_lock() {
+            let w = World::new("quick-choice-lease-lock").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let no_env = |_: &str| -> Option<std::ffi::OsString> { None };
+            let dir = home(&w).join(".agentspace");
+            let held = agentspace_state::lock(&dir).unwrap();
+            let f = crate::provision::read_choice_for(
+                &w.ctx,
+                &no_env,
+                &home(&w),
+                &agentspace_hosts::HostKey::linux_arm64(PROJECT),
+            )
+            .unwrap_err();
+            drop(held);
+            assert_eq!(
+                f.message,
+                format!(
+                    "agentspace: The lease state lock {} is held by another program; try again.",
+                    dir.join("leases.lock").display()
+                )
+            );
+            // Free, the same read succeeds and finds the record.
+            let (record, _) = crate::provision::read_choice_for(
+                &w.ctx,
+                &no_env,
+                &home(&w),
+                &agentspace_hosts::HostKey::linux_arm64(PROJECT),
+            )
+            .unwrap();
+            assert_eq!(record.map(|r| r.state), Some(HostState::Ready));
+        }
+
         #[test]
         fn the_localswim_part_is_absent_exactly_when_sync_skips_it_and_runs_nothing() {
             let mut w = World::new("quick-localswim-absent").printable();
@@ -3109,10 +3296,13 @@ mod host_deploy_and_provision {
         assert_eq!(r.state, HostState::Ready);
         assert_eq!(r.instance_id.as_deref(), Some(ID));
         assert!(r.last_attempt_at.is_some());
+        // The world's CA fingerprint is not of its form, so on this `ready` record the run says
+        // its fingerprint could not be made (D162 R3).
         assert_eq!(
             log_lines(&w),
             vec![
                 "run begun".to_string(),
+                "quick skipped reason=The fingerprint could not be made: The CA's fingerprint is not of its form.".to_string(),
                 "deploy done".to_string(),
                 "start failed reason=no such instance".to_string(),
             ]
@@ -3228,10 +3418,13 @@ mod host_deploy_and_provision {
             .lines()
             .map(|l| l.split_once(' ').unwrap().1.to_string())
             .collect();
+        // swimcoach's record is `ready`, and the world's CA fingerprint is not of its form, so the
+        // run says its fingerprint could not be made (D162 R3).
         assert_eq!(
             lines,
             vec![
                 "run begun".to_string(),
+                "quick skipped reason=The fingerprint could not be made: The CA's fingerprint is not of its form.".to_string(),
                 "deploy done".to_string(),
                 "start done".to_string(),
                 format!("sync failed reason={want}"),
