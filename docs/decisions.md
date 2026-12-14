@@ -8619,6 +8619,16 @@ started: T01 and T02 below are one turn, T01, and T03 is T02, with the story nam
   all apply, 1 naming each that does not, and 2 when it cannot run; any other plant it finds
   stale is regenerated in this story if that fits its estimate, and carded otherwise. The architect
   adds the script to architect.md's review step.
+- **R10a, #0449 (T02-S01; ruled 3:19pm Eastern, 2026-12-14):** no plant is regenerated. The dev
+  lead showed that all 43 committed plants pass `git apply --check` in a checkout at aca26e7, and
+  that in a `git archive` extraction exactly the 11 on `.ps1` files fail it and pass with
+  `--ignore-whitespace`: a committed plant is stored with LF, and the extraction writes `.ps1`
+  files with CRLF. So #0449's "no longer apply" was the extraction's line endings, never moved
+  code. The new check compares each patch with LF copies of its target files, so it answers the
+  same in a checkout and an extraction without loosening whitespace; it finds every lane's
+  patches folder by listing, says how many plants it checked, and exits 2 on none. The plants'
+  READMEs say to apply with `--ignore-whitespace` in an extraction. The Windows runner still
+  reads S1 to S9 each caught by its named case.
 - **R11, #0425 (T03-S02):** conformance.md's section "v1.0-T04-S01's cases and plants" describes
   today's cases. Its history note becomes one sentence naming the commit that merged v1.0-T04-S01,
   where what it shipped can be read. Every row is made to agree: each test name matches the code at
