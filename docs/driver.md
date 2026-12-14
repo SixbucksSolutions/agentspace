@@ -2877,7 +2877,7 @@ ID to create a lease, with or without the override.
 
 **What place cannot know:** whether the lease's host trusts the CA, or is running, or can be
 reached. The operator sets up the CA, and `sync` installs its public half on each host (operator.md,
-[The box as the laptop sees it](operator.md#the-box-as-the-laptop-sees-it)); a new host also gets it
+[A Linux host as the laptop sees it](operator.md#the-box-as-the-laptop-sees-it)); a new host also gets it
 at its first boot (D44). A lease placed before that is `ready` and refuses every connection. That is
 why place MUST NOT create the CA itself. A host record's `ready` means only that a connection is
 expected to succeed (D52; [lease-api.md](lease-api.md#states)), not that the host's sign-ins or

@@ -211,7 +211,7 @@ function Get-HpSha256Hex([string]$Text) {
 }
 # The stamp the spec gives: the SHA-256 of <instance ID> LF <zone> LF <content>, as uppercase hex.
 function Get-HpExpectedStamp($Fixture, [string]$InstanceId, [string]$Zone) { Get-HpSha256Hex ($InstanceId + "`n" + $Zone + "`n" + $Fixture.Content) }
-# A stand-in ssh that acts as the box does (operator.md, "What the box does"): it reads the push's
+# A stand-in ssh that acts as the host does (operator.md, "What the host does"): it reads the push's
 # stdin, answers the hash line and the zone line, and records each call's arguments as one JSON line.
 $HpSshScript = @'
 $dir = $PSScriptRoot

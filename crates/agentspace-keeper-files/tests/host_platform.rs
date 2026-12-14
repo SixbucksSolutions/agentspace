@@ -60,7 +60,7 @@ fn a_linux_arm64_hosts_files_keep_their_v011_names() {
     );
 }
 
-/// R10 (D128): swimcoach's `linux/arm64` host is a host like any other, so its files are named for
+/// D128: swimcoach's `linux/arm64` host is a host like any other, so its files are named for
 /// its project.
 #[test]
 fn swimcoachs_ordinary_host_is_named_by_its_project_like_any_other() {

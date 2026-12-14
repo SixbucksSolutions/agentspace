@@ -55,7 +55,7 @@ fn with_no_registry_a_ready_lease_of_any_project_is_on_no_host_and_holds_nothing
     }
 }
 
-/// R10. Swimcoach's ordinary record is a host like any other: its holder's record is
+/// D128: swimcoach's ordinary record is a host like any other: its holder's record is
 /// `board-holder.swimcoach.json`, never `board-holder.json`, and its log field is `host=swimcoach`
 /// (D128).
 #[test]

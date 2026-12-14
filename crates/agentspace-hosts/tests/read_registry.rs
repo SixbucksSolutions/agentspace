@@ -627,7 +627,7 @@ fn a_stack_of_no_d91_form_is_not_valid() {
 
 #[test]
 fn swimcoach_on_a_host_stack_is_valid() {
-    // R2: swimcoach's ordinary record is a record like any other (D128).
+    // D128: swimcoach's ordinary record is a record like any other.
     let doc = "{\"version\":0,\"hosts\":[{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}";
     let h = read_text(doc).unwrap();
     assert_eq!(h, swimcoach_only());
@@ -635,7 +635,7 @@ fn swimcoach_on_a_host_stack_is_valid() {
 
 #[test]
 fn a_file_with_no_swimcoach_record_is_valid() {
-    // R2: D128 ends the rule that a file holds exactly one record of swimcoach.
+    // D128 ends the rule that a file holds exactly one record of swimcoach.
     assert_eq!(read_text("{\"version\":0,\"hosts\":[]}").unwrap(), empty());
     let h = read_text(
         "{\"version\":0,\"hosts\":[{\"project\":\"agentspace\",\"stack\":\"agentspace-host-agentspace\",\"state\":\"ready\"}]}",

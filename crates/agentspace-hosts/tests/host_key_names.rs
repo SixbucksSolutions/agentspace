@@ -194,7 +194,7 @@ fn every_linux_arm64_name_equals_what_todays_function_gives() {
 
 #[test]
 fn swimcoach_on_linux_arm64_is_a_host_like_any_other() {
-    // R4 (D128): swimcoach's linux/arm64 host has the stack every project's has. A writer adds
+    // D128: swimcoach's linux/arm64 host has the stack every project's has. A writer adds
     // its record with this stack, and a record of any other stack is not valid.
     let key = HostKey::linux_arm64("swimcoach");
     assert_eq!(key.stack_name(), "agentspace-host-swimcoach");

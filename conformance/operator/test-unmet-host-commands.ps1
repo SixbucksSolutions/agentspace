@@ -4,7 +4,7 @@
 # Conformance check of `down`, `status` and `grow` given -Host, of the host registry as the operator
 # uses it, and of the operator's key, certificate and alias that every command given -Host makes
 # (docs/operator.md, "Which host a command acts on", "From the command line", "The host registry, as
-# the operator uses it", "How the operator reaches a host", "down", "status", "grow", "Starting the box
+# the operator uses it", "How the operator reaches a host", "down", "status", "grow", "Starting a host
 # and waiting for it", "Laptop files"; docs/state.md, "The host registry", "The instance ID", "A host's
 # folder", "The host registry lock"; D45, D47, D49, D55). Card #0156 (E0.07-T04-S02).
 #

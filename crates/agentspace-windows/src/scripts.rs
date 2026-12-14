@@ -140,7 +140,7 @@ exit 1\n\
 }\n\
 exit 0\n";
 
-/// The push's remote half (The token push to a Windows host; What the box does, steps 1 to 8),
+/// The push's remote half (The token push to a Windows host; What the host does, steps 1 to 8),
 /// under Windows PowerShell 5.1, with `zone` already checked by the zone's pattern, or empty for
 /// no zone. The zone travels inside the script, in single quotes, which the pattern keeps out of
 /// it; the token arrives on stdin alone and is never written to stdout or stderr.

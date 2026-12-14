@@ -226,8 +226,8 @@ mod tests {
         assert_eq!(z("zone America/New_York\r"), Answer::ZoneNotTaken);
     }
 
-    /// The box's half, carried out for real by a POSIX shell in a throwaway home (operator.md,
-    /// What the box does). Linux alone, where today's box's tools are.
+    /// The host's half, carried out for real by a POSIX shell in a throwaway home (operator.md,
+    /// What the host does). Linux alone, where a Linux host's tools are.
     ///
     /// The shell's `PATH` is a throwaway folder holding links to the tools the command uses and a
     /// stand-in `sudo`, and nothing else. So the real `sudo` and `timedatectl` cannot be reached,

@@ -1,9 +1,9 @@
-//! Starting the box and waiting for it, and the instance-ID cache (docs/operator.md; D42).
+//! Starting a host and waiting for it, and the instance-ID cache (docs/operator.md; D42).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! This crate is the start-and-wait step that `up`, `sync` and the ProxyCommand's `up` share
-//! (operator.md, Starting the box and waiting for it, and What up waits for), and the decisions
+//! (operator.md, Starting a host and waiting for it, and What up waits for), and the decisions
 //! about the instance-ID cache (operator.md, Laptop files; state.md, Files in the checkout). It
 //! works against the pinned [`Aws`], [`Say`] and [`Failure`] of `agentspace-operator-api`, and
 //! against a [`Clock`] of its own, so that its waits run at once under a fake clock.

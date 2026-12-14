@@ -1,5 +1,5 @@
 //! Each outcome of the push, on Windows, as the box answers it through a stand-in ssh
-//! (docs/operator.md, What the box does; What the laptop checks; The stamp).
+//! (docs/operator.md, What the host does; What the laptop checks; The stamp).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!

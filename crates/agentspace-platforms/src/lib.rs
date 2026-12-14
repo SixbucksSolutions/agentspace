@@ -166,7 +166,7 @@ fn horizon_command(horizon: u64) -> String {
 
 /// The push's remote half in the login user's POSIX shell, naming `zone` when it passes the zone
 /// check, and the command for the empty zone otherwise. Today's `agentspace-push` `boxside.rs`,
-/// `remote_command(zone)` (operator.md, What the box does; The time zone).
+/// `remote_command(zone)` (operator.md, What the host does; The time zone).
 fn push_script(zone: &str) -> String {
     let mut cmd = String::from(
         "umask 077; export LC_ALL=C; t=; trap 'rm -f -- $t' EXIT; trap 'exit 1' HUP INT TERM PIPE; \

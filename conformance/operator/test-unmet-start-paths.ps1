@@ -2,7 +2,7 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Conformance check of the start-and-wait step that the operator's `up` makes (docs/operator.md,
-# "Starting the box and waiting for it" and "What up waits for"), run through the test seam
+# "Starting a host and waiting for it" and "What up waits for"), run through the test seam
 # (docs/operator.md, "The test seam"): the stopped and the stopping box, the 20-minute rule, the
 # wait's messages and poll, the patch question's answers, and the 15-minute deadline (card #0132,
 # gap FB-25).

@@ -598,7 +598,7 @@ if (Get-Selected 'recent-launch') {
     $wl = @(Get-WaitLines $lines $hostId)
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), (Get-PatchedLine $hostId)))) { $p.Add('The patch wait''s lines are not exactly Checking... and Patched: <id>') }
     if (-not ($lines -ccontains "Ready: $hostId")) { $p.Add('The start and wait did not print Ready: <id>') }
-    Write-HpProblems "${pw}: a host launched 2 minutes ago is asked by the start and wait before the install, with up's comment, and asked again by the patch wait after it, with sync's, which reads no launch time of its own: no ec2 describe-instances after the install (steps 1 and 2; Starting the box and waiting for it)" $p
+    Write-HpProblems "${pw}: a host launched 2 minutes ago is asked by the start and wait before the install, with up's comment, and asked again by the patch wait after it, with sync's, which reads no launch time of its own: no ec2 describe-instances after the install (steps 1 and 2; Starting a host and waiting for it)" $p
   }
 }
 
@@ -643,8 +643,8 @@ if (Get-Selected 'old-launch') {
     Add-SsmArgumentProblems $p $calls $hostId -Deploy None
     $wl = @(Get-WaitLines $lines $hostId)
     if (-not (Test-SameSeq $wl @((Get-CheckLine $hostId), $msgPatching, (Get-PatchedLine $hostId)))) { $p.Add("The wait's lines are not exactly Checking..., the Patching message once and Patched: <id> ($($wl.Count) lines)") }
-    if (-not ($lines -ccontains "Ready: $hostId")) { $p.Add('The start and wait did not print Ready: <id>, which it prints at its end whether it asked or not (Starting the box, step 4)') }
-    Write-HpProblems "${pw}: a host launched more than 20 minutes ago is still asked by the patch wait, once at each check, with none of the four exceptions of up's wait: unknown is a check that was not ready, and the wait ends on the second answer, patched (step 2; Starting the box and waiting for it)" $p
+    if (-not ($lines -ccontains "Ready: $hostId")) { $p.Add('The start and wait did not print Ready: <id>, which it prints at its end whether it asked or not (Starting a host, step 4)') }
+    Write-HpProblems "${pw}: a host launched more than 20 minutes ago is still asked by the patch wait, once at each check, with none of the four exceptions of up's wait: unknown is a check that was not ready, and the wait ends on the second answer, patched (step 2; Starting a host and waiting for it)" $p
   }
 }
 

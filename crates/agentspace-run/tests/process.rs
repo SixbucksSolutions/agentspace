@@ -234,7 +234,7 @@ fn run_ignore_call(pass: bool) -> (String, String) {
 
 #[test]
 fn an_ignore_calls_streams_are_withheld_by_default() {
-    // The ProxyCommand's caller mode relies on it (operator.md, Starting the box, step 1).
+    // The ProxyCommand's caller mode relies on it (operator.md, Starting a host, step 1).
     let (stdout, stderr) = run_ignore_call(false);
     for (name, text) in [("stdout", &stdout), ("stderr", &stderr)] {
         assert!(

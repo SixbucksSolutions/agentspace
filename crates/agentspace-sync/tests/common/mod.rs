@@ -2,8 +2,8 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. The tests are written from
 //! docs/operator.md (deploy, sync, The test seam, Messages, AWS failures, Calls by command,
-//! Starting the box and waiting for it, What sync installs, The box's files, The token push) and
-//! docs/state.md (Files in the checkout) alone.
+//! Starting a host and waiting for it, What sync installs, A Linux host's files, The token push)
+//! and docs/state.md (Files in the checkout) alone.
 //!
 //! **How a test runs.** `sync` and `deploy` read the process environment (the seam's variables,
 //! `PATH` for `go`) and start programs, and a test MUST NOT change its own process's environment.

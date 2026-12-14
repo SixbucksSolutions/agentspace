@@ -19,7 +19,7 @@
 #     answers `stopped`, an `ec2 start-instances` makes it `running`, and the wait through Session
 #     Manager answers `Online` and `patched`, so that a case reaches a start.
 #   - The stand-in `ssh` runs the ProxyCommand program nested, with the host alias it was given,
-#     before it answers as a host does ("What the box does"), as the real ssh runs its alias's
+#     before it answers as a host does ("What the host does"), as the real ssh runs its alias's
 #     ProxyCommand ("Every ssh runs the ProxyCommand"). The nested program's stderr becomes the
 #     stand-in's stderr, after which the stand-in adds ssh's own `Warning: Permanently added ...`
 #     line, or, in the failing scenario, two error lines of its own and exit 255. It records its

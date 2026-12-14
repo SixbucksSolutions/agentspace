@@ -7,15 +7,15 @@
 # to H11, H15 and H17, written by E0.07-T04-S03, card #0157). Each host has its own count of fast
 # failures, its own backoff and its own release grace, and one host's never delays another's. It
 # checks behavior that v0.06's keeper, which knows one holder, does not have, so it is expected to FAIL
-# against v0.06's keeper in most of its cases (H15's and H17's checks of the box alone may pass there, which
+# against v0.06's keeper in most of its cases (H15's and H17's checks of swimcoach's host alone may pass there, which
 # is right); the rewrite's v0.07 keeper MUST pass every line. The one-pass cases are in
 # test-unmet-hosts-pass.ps1.
 #
 # Each case runs against the program that AGENTSPACE_KEEPER_CMD names (or its default, through the
 # harness) with the keeper's own arguments unchanged: <program> -Watch -SshExe <stub>
 # -IntervalSeconds ... Each runs with a throwaway USERPROFILE and state folder, a stub -SshExe, and a
-# hosts.json the case writes under the throwaway USERPROFILE, or none. <p> is agentspace; the box's
-# project is swimcoach. The stub makes one host's holder exit at once and another's stay alive by the
+# hosts.json the case writes under the throwaway USERPROFILE, or none. <p> is agentspace; swimcoach's
+# host's project is swimcoach. The stub makes one host's holder exit at once and another's stay alive by the
 # alias on its command line (conformance/keeper/keeper-hosts-common.ps1). No case needs a real host.
 #
 # H11's two cases use the method of the #0068 file (test-unmet-holder-dies-mid-pass.ps1, case 2): the
@@ -26,7 +26,7 @@
 # What it touches: the same as test-keeper.ps1 (conformance/keeper/keeper-common.ps1, and this
 # suite's conformance/keeper/keeper-hosts-common.ps1): a throwaway folder per case under $env:TEMP, the
 # harness's child environment for it on every process, and only processes this run started, each
-# stopped by a checked PID. The real %USERPROFILE%\.agentspace, ~/.ssh, ssh.exe, keeper task and box are
+# stopped by a checked PID. The real %USERPROFILE%\.agentspace, ~/.ssh, ssh.exe, keeper task and any host are
 # never read, written, listed or hashed. Every write and delete goes through Assert-ConformancePath at the call.
 #
 # Every wait is on what a case checks for, with a deadline, never a fixed sleep (keeper.md, "Checking the

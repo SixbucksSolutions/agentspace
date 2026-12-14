@@ -26,7 +26,7 @@ pub fn make_runner_real_env(ctx: Context) -> impl Aws + Remote {
     agentspace_run::Runner::with_lookup(ctx, |name: &str| std::env::var_os(name))
 }
 
-/// The same, built with `Runner::passing_ignored_stderr` (operator.md, Starting the box and
+/// The same, built with `Runner::passing_ignored_stderr` (operator.md, Starting a host and
 /// waiting for it, step 1).
 pub fn make_runner_real_env_passing_ignored_stderr(ctx: Context) -> impl Aws + Remote {
     agentspace_run::Runner::with_lookup(ctx, |name: &str| std::env::var_os(name))

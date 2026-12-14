@@ -138,7 +138,7 @@ impl Runner {
     }
 
     /// The same runner, but one that sends an [`Output::Ignore`] call's stderr to the program's
-    /// own stderr, as the program wrote it (operator.md, Starting the box and waiting for it,
+    /// own stderr, as the program wrote it (operator.md, Starting a host and waiting for it,
     /// step 1: what `ec2 wait instance-stopped` writes to stderr passes through in a person's
     /// `up`). Its stdout is never passed, so `up` still writes nothing to stdout.
     ///

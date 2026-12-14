@@ -18,7 +18,7 @@ fn a_hosts_stack_is_agentspace_host_and_its_project() {
 
 #[test]
 fn swimcoachs_project_gets_the_ordinary_stack() {
-    // R4 (D128): every project's stack is agentspace-host-<project>, swimcoach's included.
+    // D128: every project's stack is agentspace-host-<project>, swimcoach's included.
     assert_eq!(stack_name("swimcoach"), "agentspace-host-swimcoach");
     assert_eq!(host_alias("swimcoach"), "agentspace-host.swimcoach");
 }

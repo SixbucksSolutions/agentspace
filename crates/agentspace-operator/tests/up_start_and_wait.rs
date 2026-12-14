@@ -1,5 +1,5 @@
 //! `up`: the start-and-wait step, through the test seam's stand-ins
-//! (docs/operator.md: up, Laptop files, Starting the box and waiting for it, Calls by command,
+//! (docs/operator.md: up, Laptop files, Starting a host and waiting for it, Calls by command,
 //! AWS failures, What is read from each answer). No push is due in any test here: there is no
 //! localswim receipt in the throwaway `LOCALAPPDATA`, so the push is skipped without a message.
 //!
@@ -91,7 +91,7 @@ fn a_record_that_holds_an_id_is_trusted_over_the_stack() {
 // The registry's cases (a missing, unreadable or invalid file; a missing instance ID) are in
 // `host_registry.rs`.
 
-// ---- Starting the box ----
+// ---- Starting a host ----
 
 #[test]
 fn a_stopped_box_is_started_and_then_waited_for() {

@@ -1,4 +1,4 @@
-//! The start-and-wait step (operator.md, Starting the box and waiting for it; What up waits for).
+//! The start-and-wait step (operator.md, Starting a host and waiting for it; What up waits for).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 
@@ -45,7 +45,7 @@ const DESCRIBE_INSTANCE_INFORMATION: &str = "ssm describe-instance-information";
 const SEND_COMMAND: &str = "ssm send-command";
 
 /// The start-and-wait step that `up`, `sync` and every nested `up` share, for `instance_id`
-/// (operator.md, Starting the box and waiting for it):
+/// (operator.md, Starting a host and waiting for it):
 ///
 /// 1. Reads the instance's state. `running` and `pending` start nothing. `stopped` prints
 ///    `Starting <id>...` and starts it. `stopping` prints `Waiting for <id> to finish

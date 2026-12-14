@@ -17,7 +17,7 @@
 # with a throwaway USERPROFILE and state folder, a stub -SshExe, a stand-in guard (AGENTSPACE_GUARD_CMD) and
 # tripwires for aws, ssh and scp (keeper-common.ps1's New-CaseHome names all four), and a hosts.json the case
 # writes under the throwaway USERPROFILE (never the state folder), or none. <p> is agentspace and <q> is
-# zeta, as in test-unmet-hosts-pass.ps1; the box's project is swimcoach. No case needs a real host: a
+# zeta, as in test-unmet-hosts-pass.ps1; the first host's project is swimcoach. No case needs a real host: a
 # holder's connection is a stub's. Every expectation below is keeper.md's or state.md's text, never a
 # program's output; a log line is matched as keeper.md gives it.
 #
@@ -27,19 +27,19 @@
 # is started for, never by the alias's text.
 #
 # H29. keeper.md's H29 row says every v0.11 case of the keeper, run against a registry whose records all
-# name linux/arm64, or none a platform, written in the ordinal order of their projects after the box's, behaves
+# name linux/arm64, or none a platform, written in the ordinal order of their projects after swimcoach's, behaves
 # as it did. THIS FILE SHOWS IT WITH TWO CASES OF ITS OWN, and does not rerun the v0.11 files:
-# keeper-common.ps1's registry mode (-Registry None|Box|Both) writes the box's record alone and has no mode
+# keeper-common.ps1's registry mode (-Registry None|Box|Both) writes swimcoach's record alone and has no mode
 # for a registry of other hosts, and keeper-common.ps1 is not this file's to change.
-#   - H29a: a registry of the box, <p> and <q>, in that order (the ordinal order of the projects after the
-#     box), no record naming a platform: three holders are started, kept and one stopped, line for line as v0.11
+#   - H29a: a registry of swimcoach's host, <p> and <q>, in that order (the ordinal order of the projects after
+#     swimcoach), no record naming a platform: three holders are started, kept and one stopped, line for line as v0.11
 #     did (host= fields that are a project and nothing else, v0.11's file names, no platform member in any
 #     holder record, each launch request's log named for its project).
-#   - H29b: the same scenario with every record, the box's included, holding "platform":"linux/arm64"
+#   - H29b: the same scenario with every record, swimcoach's included, holding "platform":"linux/arm64"
 #     (state.md, "A host's platform and names": a reader takes it as equal to no member).
 # What they do not cover: the v0.06 cases of test-keeper.ps1 and its three sister files, which run in
-# -Registry Box (the box's record alone, no platform); H2 to H18 (test-unmet-hosts-pass.ps1 and
-# test-unmet-hosts-watch.ps1), whose registries already hold the box, <p> and <q> in ordinal order with no
+# -Registry Box (swimcoach's record alone, no platform); H2 to H18 (test-unmet-hosts-pass.ps1 and
+# test-unmet-hosts-watch.ps1), whose registries already hold swimcoach's host, <p> and <q> in ordinal order with no
 # platform member; and G1 to G16 (test-unmet-keeper-guard.ps1). A rerun of those files against a v0.12 build is a
 # lane's, and the architect's.
 #
@@ -47,7 +47,7 @@
 # suite's conformance/keeper/keeper-hosts-common.ps1, which this file loads and does not change): a throwaway
 # folder per case under $env:TEMP, the harness's child environment for it on every process, the stand-in
 # ssh-hosts-stub.cmd (written by the run into its own folder), and only processes this run started, each
-# stopped by a checked PID. The real %USERPROFILE%\.agentspace, ~/.ssh, ssh.exe, keeper task and box are never
+# stopped by a checked PID. The real %USERPROFILE%\.agentspace, ~/.ssh, ssh.exe, keeper task and any host are never
 # read, written, listed or hashed. Every write and delete goes through Assert-ConformancePath at the call.
 # Every helper this file defines carries Ph in its name.
 #
@@ -416,7 +416,7 @@ function Test-PhV011Record([string]$Text) {
     Add-HostCheck $got 'The keeper logs three backoff lines for the windows/amd64 host' "Backoff lines seen for it: $($backoffs.Count). The log ends: $(($log | Select-Object -Last 4) -join ' | ')"
     Add-HostCheck ($backoffs.Count -ge 3 -and (($backoffs[0..2]) -join ',') -ceq '2,4,8') "The windows/amd64 host's first three backoff lines say seconds 2, 4, 8" "Its backoff lines said seconds $($backoffs -join ',')."
     $holdOffLines = @($log | Where-Object { $_ -cmatch ' (backoff|grace) seconds=' })
-    Add-HostCheck ($holdOffLines.Count -gt 0 -and @($holdOffLines | Where-Object { $_ -cmatch ' (backoff|grace) seconds=\d+ host=agentspace\.windows-amd64\z' }).Count -eq $holdOffLines.Count) 'Every backoff and grace line is the windows/amd64 host''s: none is the linux/arm64 host''s or the box''s' "Lines: $($holdOffLines -join ' | ')"
+    Add-HostCheck ($holdOffLines.Count -gt 0 -and @($holdOffLines | Where-Object { $_ -cmatch ' (backoff|grace) seconds=\d+ host=agentspace\.windows-amd64\z' }).Count -eq $holdOffLines.Count) 'Every backoff and grace line is the windows/amd64 host''s: none is the linux/arm64 host''s or swimcoach''s' "Lines: $($holdOffLines -join ' | ')"
     # keeper.md's H9 row: each fast failure is a failed line or a started line whose holder a later look finds gone, followed by that host's next backoff line.
     $startedRx = $logTime + 'started lease=' + [regex]::Escape((Get-HostLeaseId 'c2')) + ' alias=' + [regex]::Escape((Get-HostAlias $pProject 'c2')) + ' pid=\d+ host=agentspace\.windows-amd64\z'
     $segments = [System.Collections.Generic.List[object]]::new()
@@ -439,7 +439,7 @@ function Test-PhV011Record([string]$Text) {
     Add-HostCheck ($between.Count -ge 2) 'The linux/arm64 host''s kept lines go on every interval while the windows/amd64 host waits out its backoff: at least 2 between its second and third backoff line' "Kept lines between them: $($between.Count)."
   } }
 
-  # H29a and H29b. A registry of the box, <p> and <q> in the ordinal order of their projects, whose records name no platform (a) or all name linux/arm64 (b): the keeper behaves as v0.11's did.
+  # H29a and H29b. A registry of swimcoach's host, <p> and <q> in the ordinal order of their projects, whose records name no platform (a) or all name linux/arm64 (b): the keeper behaves as v0.11's did.
   foreach ($variant in @(@('H29a', $false), @('H29b', $true))) {
     if (Test-Selected $variant[0]) { Invoke-HostCase $variant[0] 'keeper.md#a-hosts-key-and-name' {
       $explicit = [bool]$variant[1]

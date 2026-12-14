@@ -635,7 +635,7 @@ mod run {
         assert!(!printed.contains(&format!("zone {SAMPLE_ZONE}")));
     }
 
-    /// What the box does, step 7: given up after 5 seconds, and a setter still running 1 second
+    /// What the host does, step 7: given up after 5 seconds, and a setter still running 1 second
     /// later is killed. The stand-in sleeps in a call no stop can interrupt, so only the kill ends
     /// the run before the stand-in's 60 seconds.
     #[test]

@@ -1,4 +1,4 @@
-//! Step 3 of "Starting the box and waiting for it": the 15-minute wait, checked every 5 seconds,
+//! Step 3 of "Starting a host and waiting for it": the 15-minute wait, checked every 5 seconds,
 //! its messages printed only when they differ from the last, and the deadline.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
