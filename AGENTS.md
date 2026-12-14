@@ -622,6 +622,11 @@ that "v0.4 T01 dev lead (EC2)".
   for example `Agentspace Inception v1.0 T01 dev lead (EC2)`.
 - **This repo's sessions are `Agentspace Inception keeper (laptop)` and, under it,
   `Agentspace Inception Architect (EC2)`** (D126), the names Terry gave them.
+- **This repo's agents MAY message another project's sessions and MUST NOT otherwise act on them**
+  (archive, unarchive, stop, delete, rename or retune), nor on anything else of that project's
+  unless Terry or D155 asks for it (Terry, 2026-12-13: "Yeah stay in your lane; you may message
+  other projects but that's it"). "Archive any stopped sessions" means agentspace's own. Found the
+  same day: the keeper read it as every project's and archived other projects' sessions.
 
 ## A lease needs proof of life: an hour without it, its leases are released
 
