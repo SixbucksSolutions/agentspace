@@ -31,6 +31,9 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
+# This file reads TEMP and checks Windows paths before any home is made, so the harness's check of whether it can
+# run here comes first (#0455; D165 R4a): off Windows, one SKIPPED line and exit 2.
+Assert-ConformanceCanRun
 
 $sec = 'test-home-path-refusal.ps1'
 $realTemp = [IO.Path]::GetFullPath([string]$env:TEMP).TrimEnd('\')

@@ -21,6 +21,9 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
+# This file reads TEMP and starts pwsh.exe children before any home is made, so the harness's check of whether it
+# can run here comes first (#0455; D165 R4a): off Windows, one SKIPPED line and exit 2.
+Assert-ConformanceCanRun
 
 $sec = 'test-mask-throws.ps1'
 $planted = 'PlantedUser99'

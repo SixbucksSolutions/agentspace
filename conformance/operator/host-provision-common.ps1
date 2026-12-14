@@ -575,6 +575,9 @@ $script:HpLocalswimCheckout = 'C:\Projects\localswim'
 function Test-HpLocalswimFolder { Test-Path -LiteralPath $script:HpLocalswimCheckout -PathType Container }
 function Invoke-HpInHome {
   param([Parameter(Mandatory)][scriptblock]$Body, [Parameter(Mandatory)][string]$Name, [switch]$NeedsLocalswim)
+  # The localswim folder below is a Windows path, read before New-ConformanceHome, so the harness's check of
+  # whether it can run here comes first (#0455; D165 R4a).
+  Assert-ConformanceCanRun
   if ($NeedsLocalswim -and -not (Test-HpLocalswimFolder)) {
     Write-ConformanceResult -Name $Name -Status SKIPPED -Reason "The folder $($script:HpLocalswimCheckout) does not exist on this machine, so sync's step 7 builds nothing and a case that shows the build cannot run"
     return

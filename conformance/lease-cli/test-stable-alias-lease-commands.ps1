@@ -66,6 +66,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
 . (Join-Path $PSScriptRoot 'lease-platform-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-stable-common.ps1')
+# The checker's cases below run before any home is made, so the harness's check of whether it can run here comes
+# first, and a host where it cannot gets the one line alone (#0455; D165 R4a): off Windows, SKIPPED and exit 2.
+Assert-ConformanceCanRun
 
 $sec = 'state.md#a-projects-stable-alias'
 $utf8 = [Text.UTF8Encoding]::new($false)

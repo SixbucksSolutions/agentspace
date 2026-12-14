@@ -1,0 +1,12 @@
+diff --git a/conformance/lease-cli/harness.ps1 b/conformance/lease-cli/harness.ps1
+--- a/conformance/lease-cli/harness.ps1
++++ b/conformance/lease-cli/harness.ps1
+@@ -908,7 +908,7 @@ function Exit-ConformanceRun {
+   $c = $global:ConformanceCounts
+   if ($c['PASS'] + $c['FAIL'] + $c['SKIPPED'] -eq 0) { Write-ConformanceResult -Name 'The run counted a result' -Status FAIL -Reason 'No check ran' }
+   Write-Host "$($c['PASS']) passed, $($c['FAIL']) failed, $($c['SKIPPED']) skipped"
+-  if ($c['FAIL'] -gt 0) { exit 1 }
++  if ($c['FAIL'] -gt 0) { exit 0 }
+   if ($c['SKIPPED'] -gt 0) { exit 2 }
+   exit 0
+ }

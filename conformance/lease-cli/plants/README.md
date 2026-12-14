@@ -146,3 +146,26 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | su12 | `agentspace-operator` | -Unleased is accepted by every command | J13 |
 | su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13 |
 | su14 | `agentspace-operator` | -Unleased of a host with no record succeeds and says nothing | None: Rust only, `unleased_for_a_host_with_no_record_fails_as_down_does` |
+
+## The exit-code plant
+
+This is the plant of `conformance/lease-cli/test-exit-codes.ps1` (E1.07-T01-S02, #0455; D165 R4
+and R4a), named in that file's header comment. It edits the harness, not a crate: no build is
+needed, and the rules above apply to it as written otherwise. A plant is a test asset, applied
+only to a `git archive` extraction outside every worktree, never to a worktree, and its verdict is
+read with `scripts\plant-verdict.ps1`.
+
+- **`patches\x1.patch` is the plant, made against the commit that added it**, as a diff relative
+  to the tree's root. An extraction holds the harness with CRLF line endings and the patch is
+  stored with LF ones, so it is applied from the extraction's root with
+  `git apply --ignore-whitespace <repo>\conformance\lease-cli\plants\patches\x1.patch`; a
+  `git apply --check` of it in a checkout of that commit passes as it is.
+- **Then `pwsh -NoProfile -File conformance\lease-cli\test-exit-codes.ps1`** runs in the
+  extraction, and its output, through `ConvertTo-ConformanceMasked`, is written to a file named
+  `*.masked.txt` for `scripts\plant-verdict.ps1 -Output <file> -Plant x1`, which MUST exit 0. Under
+  the plant the file itself MUST still exit 1: its last line exits 1 when any FAIL was counted,
+  whatever the planted `Exit-ConformanceRun` does.
+
+| Plant | File | The fault | Its cases |
+|---|---|---|---|
+| x1 | `conformance/lease-cli/harness.ps1` | `Exit-ConformanceRun` exits 0, not 1, when any result was FAIL (`x1-fail-exits-0`) | The six fixtures that count a FAIL: `one-fail`, `caught-throw`, `no-result`, `fail-and-skipped`, `cannot-run-no-temp` and `cannot-run-default-temp`. The other five exit as before under it and carry no tag |

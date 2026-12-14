@@ -125,6 +125,9 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
+# This file reads TEMP and makes its own folders before any home, so the harness's check of whether it can run here
+# comes first (#0455; D165 R4a): off Windows, one SKIPPED line and exit 2.
+Assert-ConformanceCanRun
 
 $sec = 'test-home-sweep.ps1'
 $harnessPath = Join-Path $PSScriptRoot 'harness.ps1'
