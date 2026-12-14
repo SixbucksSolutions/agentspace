@@ -8579,7 +8579,10 @@ started: T01 and T02 below are one turn, T01, and T03 is T02, with the story nam
     fixture files in a child `pwsh -File` and checks each exit code, with a plant that makes a
     FAIL exit 0. conformance.md says a caller MUST read the exit code of `pwsh -File` itself, never
     through a pipe or after a later command. The done-when's Linux run is the same run exiting 2
-    with its one line.
+    with its one line. **Placed, not at load** (the dev lead, the same morning, agreed): the keeper
+    lane and `box/windows/tests` also load this harness, so the check runs first in
+    `New-ConformanceHome` and first in `host-commands-common.ps1`'s `Invoke-HostFile`, before
+    any code that needs the platform, and the keeper lane's own SKIPPED line is unchanged.
 - **R5, #0426 (T01-S03):** the pattern names what MUST NOT follow `agentspace` for it to be a bare
   host: a host-name character (`[A-Za-z0-9_-]`), or a `.` followed by one, which makes a domain.
   So every form the card lists is a hit, and `format!("ssh agentspace{}", ...)` stays a hit,
