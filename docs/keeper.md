@@ -273,13 +273,13 @@ step 5), and a state folder that cannot be listed ([The hosts of a pass](#the-ho
 
 **From v1.06 a provisioning run on a `ready` host MAY be a quick start** (D160 L2, D162): it starts
 the host, waits for it, records it `ready` and places the project's pending leases, and sends the
-host nothing. **The keeper program is not changed by it**: the record stays `ready` throughout, a
+host nothing. **The keeper's behavior is not changed by it, beyond the restart above**: the record stays `ready` throughout, a
 run never takes it out of `ready` (D48), and the keeper reads the two new members as above and
 never writes them. What a person reads is the host's `provision.log` ([operator.md, provision, Its
 log](operator.md#provision)):
 - **`quick begun`, then `start done`, `record done`, step 9's lines and `run done`, with no
-  `deploy` line,** is a quick start. A lease on a host it serves is usually `ready` within about
-  two minutes, and a full run takes several.
+  `deploy` line,** is a quick start. A lease on a host it serves is meant to be `ready` in under
+  2 minutes (D160 L2's done-when), and a full run takes several.
 - **`quick skipped reason=<reason>`, then the full run's lines,** is a full run and says why. The
   nine reasons are [operator.md's](operator.md#provision): a size, a last full run 7 days old or
   more, one of the five parts that differs, or a fingerprint that could not be made. **A part that
@@ -293,8 +293,15 @@ log](operator.md#provision)):
   checkout** (D162 R3): a non-empty answer is the reason the run would be full.
 - **`quick failed reason=<message>`, then the full run's lines,** is a quick start whose start
   failed. The run went on in full, under the same lock (D162 Q6).
-- **A `ready` host with no `quick` line** is a run on a record that was not `ready`, or on a
-  `ready` one that had no fingerprint, whose fingerprint was made: its first full run records one.
+- **A run with no `quick` line** is one of these, and each goes on in full:
+  - a run on a record that was not `ready`;
+  - a run on a `ready` record that holds no fingerprint, whose fingerprint was made, so its first
+    full run records one;
+  - a run on a record that holds a fingerprint, whose choice could not take the lease state lock
+    or read the lease state file or the registry ([operator.md, Its log](operator.md#provision)).
+
+  **A full run records the fingerprint only once it succeeded and its resync logged `resync
+  done`**, so a host whose last full run did not do both has none.
 
 ### A host's key and name
 

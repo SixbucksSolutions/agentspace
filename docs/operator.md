@@ -3459,9 +3459,10 @@ the run alone chooses; `provision`'s command line, and what starts it, are uncha
 before, and a person runs it the same way. The run finds its instance type itself, at its deploy
 step, from the project's leases in the lease state file (step 4), and passes it to that step as
 `-InstanceType` only when no live `ready` lease holds the host (D68's change note; architect,
-2026-11-23, for v0.09-T01, pin P2(a)). **A resize runs every step below, entire**, as a run on a
-`ready` host already does (D48, D71): deploy, start, `sync`, `bootstrap`, `resync` (D132), record
-and place, each safe to repeat. **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
+2026-11-23, for v0.09-T01, pin P2(a)). **A resize runs every step below, entire**, as a full run on a
+`ready` host does (D48, D71): deploy, start, `sync`, `bootstrap`, `resync` (D132), record
+and place, each safe to repeat. **A resize is never a quick start**, since a decided type that
+differs gives the size reason ([The quick start](#the-quick-start)). **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
 a host is resized with its record `ready`, its project's `pending` leases waiting on the run, and
 a failed deploy leaves the host the type it had, its record with no type, whether the run was to
 pass a type or none (step 4.2; architect, 2026-11-23, for v0.09-T01, pins P26 and P30), the
@@ -3688,7 +3689,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    `resync failed` with the failure's message as its reason. **A failed `resync` ends nothing**: the
    host is usable, the run goes on to step 8 and records it `ready`, it prints no warning of its
    own, and the run's exit code is what it would have been without it; the next `sync` makes the
-   swap file. A run on a `ready` host, a resize included, runs it too, as it runs every step.
+   swap file. A full run on a `ready` host, a resize included, runs it too, as it runs every step; a quick start skips it ([The quick start](#the-quick-start)).
 8. **Records the host `ready`, under `hosts.lock` alone**: `instance_id` the ID step 4 read,
    `last_attempt_at` left as step 3 wrote it, and `state` `ready` for a host that was not `ready`;
    a record that was `ready` keeps `ready`, and only its `instance_id` is updated, when the run
@@ -3896,8 +3897,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
   `deploy` line:
   - **`quick begun`**, when the run makes a quick start. Its lines then are `quick begun`, `start
-    done`, `record done`, step 9's lines and `run done`, with no `deploy`, `sync`, `bootstrap`,
-    `resync` or sign-in line. **A `success failed` line comes after step 9's lines**, as in a full
+    done`, `record done`, step 9's lines and `run done`, with no `deploy`, `sync`, `bootstrap`
+    or `resync` line. **A `success failed` line comes after step 9's lines**, as in a full
     run.
   - **`quick skipped reason=<reason>`**, when the run makes a full run and the choice has a
     reason to give. It comes after `run begun` and before the full run's first line, `deploy done`
@@ -3926,11 +3927,14 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     fingerprint could not be made (D162 R3), with the second or third reason above, whatever its
     `instance_type` and `full_run_at` hold, so a checkout that keeps every run full always says why.
     **It gets none when the fingerprint was made**, so the log of a host's first run after v1.06's
-    install reads as a run's did before it.
+    install reads as a run's did before it. **A registry that cannot be read when the run first
+    looks for a fingerprint counts as holding none**, so a fingerprint that was not made still logs
+    its `quick skipped` line then.
   - **A record that was not `ready` gets no `quick` line**, whether or not its fingerprint could be
-    made, and the run takes no lock for a choice it does not make. **Nor does a run whose choice
-    could not read the lease state lock, the lease state file or the registry**: it goes on in full,
-    and its step 4 reads the same files and fails as it does when they cannot be read.
+    made, and the run takes no lock for a choice it does not make. **Nor does a run on a record that
+    holds a fingerprint, whose choice could not take the lease state lock, read the lease state file
+    or read the registry again under that lock**: it goes on in full, and its step 4 reads the same
+    files and fails as it does when they cannot be read.
 - **`type`** is written on step 4's line alone, `deploy done` or `deploy failed`, when step 4.3
   found a type, and is that type, the value the run passed as `-InstanceType` (D68: a failed
   deploy is logged with what it was asked for, and leaves the host the type it had). A run that
@@ -4023,14 +4027,16 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
   every other part's failure in the table. **A checkout with any uncommitted change, `git status
   --porcelain` not empty, makes none either**, with a reason of its own, so a localswim checkout
   with an untracked file makes every run a full run until it is clean (D162 R3). The parts are read
-  in the table's order, the first that could not be read gives the failure, and an uncommitted
-  change is the reason only when no other part failed to be read.
+  in the table's order, and the first that could not be read gives the failure. **The checkout's
+  changes are read after its commit and before Go's version**, so with an uncommitted change Go's
+  version is never read, and an uncommitted change is the reason only when no other part failed to
+  be read and the commit was read.
 - **The failure messages** a part gives, each as the log's `quick skipped` line carries it (below),
   are: `No git is on PATH, so the localswim checkout's commit cannot be read.`, `Reading the
   localswim checkout's commit failed.`, `The localswim checkout's commit is not 40 lowercase hex
   digits.`, `Reading the localswim checkout's changes failed.`, `Reading Go's version failed.`,
   `Go's version is not of its form.`, `The CA's fingerprint is not of its form.`, `The operator's own
-  hash is not of its form.`, `Cannot read <path>: <error>.` for `CLAUDE.md`, `The operator's own
+  hash is not of its form.`, `The fingerprint's <part> is not of its form.`, `Cannot read <path>: <error>.` for `CLAUDE.md`, `The operator's own
   program cannot be read: <error>.`, the platform's own message when its files cannot be read, and
   the CA check's message.
 
@@ -4044,11 +4050,11 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
    4.3 would decide is none or that type. The read writes nothing, takes no other lock, and is
    released before any call to AWS.
 3. **Both members are recorded, and the fingerprint could be made.**
-4. **All five parts equal** the recorded ones, each compared exactly.
-5. **The last full run is under 7 days old**: now minus `full_run_at` is at least 0 and under 604800
+4. **The last full run is under 7 days old**: now minus `full_run_at` is at least 0 and under 604800
    whole seconds, so **exactly 604800 seconds old is a full run** (D156 T12's strict bound). **A
    `full_run_at` after now reads as none recorded**, and so does a record that holds a fingerprint
    and no `full_run_at`.
+5. **All five parts equal** the recorded ones, each compared exactly.
 
 **What a quick start does, in order, holding `provision.lock` as a run does:**
 1. **Logs `quick begun`.**

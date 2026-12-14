@@ -1589,7 +1589,7 @@ A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a 
 D162 Q1). A run on a `ready` record MAY make a quick start in place of the full run: it starts the
 host, waits for it, records it `ready` and places the project's pending leases, with no deploy,
 `sync`, `bootstrap` or `resync`, when what a full run would send the host has not changed since
-the last full run. **The driver MUST NOT decide it, and MUST NOT write the record's
+the last full run, the host is at the size asked for, and its last full run is under 7 days old. **The driver MUST NOT decide it, and MUST NOT write the record's
 `full_run_at` or `fingerprint`** (D162 Q2): the command line, the run's lock, the 5-minute rule and what the
 run records are as above, and no CLI or contract change goes with it. When it is chosen is
 [operator.md, The quick start](operator.md#the-quick-start)'s.
@@ -1934,10 +1934,11 @@ between them: a `pending` lease released and a new lease placed `ready` at the r
 inside it would be cut by the resize (D68's change notes).
 
 - **A resize runs provision's steps entire** (D71, changing D68's probe): deploy, start and wait,
-  `sync`, `bootstrap`, `resync` (a second `sync`, from D132), record, and `place_pending`, as D48's
-  run on a `ready` host already does,
-  each step safe to repeat. A faster path is not designed until a live check shows that the time
-  matters; D70's checks record it.
+  `sync`, `bootstrap`, `resync` (a second `sync`, from D132), record, and `place_pending`, as a full
+  run on a `ready` host does,
+  each step safe to repeat. **A resize is always a full run**, and a run at size MAY take the
+  faster path, [operator.md, The quick start](operator.md#the-quick-start) (D160 L2, D162); D70's
+  checks record the time a resize takes.
 - **A run never takes a `ready` host out of `ready`** (D48): a resize keeps the record `ready`
   throughout. **A run's deploy step that fails or is killed after step 2 leaves the record with no
   type, by design** (architect, 2026-11-23, for v0.09-T01, pin P30), whether it passed a type or

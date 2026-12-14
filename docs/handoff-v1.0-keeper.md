@@ -58,7 +58,7 @@ of ItineraryWatch's measured turns. This file stands alone.
     new build**, on Terry's word typed to you: the registry's schema is strict, so a keeper built
     before it cannot read a registry whose records hold `full_run_at` and `fingerprint`, and its
     passes fail with `Host registry could not be read: the host registry is not valid` once a full
-    run has written them ([keeper.md, Hosts](keeper.md#hosts)). Ask for it as soon as the install
+    run has written them ([keeper.md, Hosts](keeper.md#hosts)). The keeper MUST ask Terry for it as soon as the install
     is done.
   - **A live check of the quick start MUST begin with `git status --porcelain` in
     `C:\Projects\localswim`** (D162 R3): any output makes every run a full run. What the lines of

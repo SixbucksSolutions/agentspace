@@ -58,12 +58,14 @@ together.
   ([lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3);
   [driver.md, On a `ready` host](driver.md#on-a-ready-host), rows 1, 3a, 3b and 4).
 - **How long a lease is `pending` depends on its host.** A lease on a stopped host that agentspace
-  has already provisioned, with nothing changed since its last full provisioning run, is usually
-  `ready` within about two minutes (D160 L2; D162). A lease that asks for a different size than the
-  host has, a host agentspace has not provisioned yet, a host whose last full run was a week ago or
-  more, or a change to what agentspace sends a host since that run (its system files, its CA,
-  its `CLAUDE.md`, the localswim CLI or agentspace's own programs), takes a full provisioning run,
-  which is several minutes. A project does nothing differently for either: it asks for a lease
+  has already provisioned, with nothing changed since its last full provisioning run, is meant to
+  be `ready` in under 2 minutes (D160 L2's done-when; D162). A lease that asks for a different size
+  than the host has, a host agentspace has not provisioned yet, a host whose last full run was a
+  week ago or more, or a change to what agentspace sends a host since that run (its system files,
+  its CA, its `CLAUDE.md`, the localswim CLI or agentspace's own programs), takes a full
+  provisioning run, which is several minutes. **So does a host whose last full run was before
+  v1.06's install**, which left no record of what it sent, **and a host whose last full run did
+  not finish cleanly**, its second `sync` included. A project does nothing differently for either: it asks for a lease
   and waits on it, as above.
 - **A lease's TTL starts when it becomes `ready`**, so time spent `pending` costs none of it
   ([lease-api.md, States](lease-api.md#states)).
