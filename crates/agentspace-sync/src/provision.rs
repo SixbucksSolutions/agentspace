@@ -927,9 +927,12 @@ pub(crate) fn run_keyed(
 /// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
 /// reason, or `quick failed` with the start-and-wait's message. A record that was not `ready` gets
 /// no `quick` line; one that was `ready` and holds no fingerprint gets `quick skipped` only when
-/// the fingerprint could not be made, and takes no lock for it (D162 R3). A failure of the choice's
-/// own reading writes no `quick` line, and the run goes on in full, whose step 4 reads the same
-/// files. A record that cannot be made `ready` ends the run as step 8 does.
+/// the fingerprint could not be made, and takes no lock for it (D162 R3); a registry that cannot be
+/// read at that first look counts as holding none, so it too gets `quick skipped` when the
+/// fingerprint could not be made. On a record that holds a fingerprint, a failure of the choice's
+/// own reading under the lease state lock writes no `quick` line, and the run goes on in full,
+/// whose step 4 reads the same files. A record that cannot be made `ready` ends the run as step 8
+/// does.
 #[allow(clippy::too_many_arguments)]
 fn quick_start(
     ctx: &Context,
