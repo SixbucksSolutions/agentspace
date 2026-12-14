@@ -4,7 +4,7 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **[`prepare`] runs once per command for a host, after the CA check and before the command's
+//! - **`prepare` runs once per command for a host, after the CA check and before the command's
 //!   first ssh or scp to it**, in this order: the operator's key for the host,
 //!   made when `id_ed25519` is missing and while `hosts.lock` is held; a fresh one-hour certificate
 //!   signed with the CA; the host's operator alias, written only when missing or different, after

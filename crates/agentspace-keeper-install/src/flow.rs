@@ -34,7 +34,7 @@ impl TaskState {
     }
 }
 
-/// What the installer asks of Task Scheduler. The real one is [`crate::scheduler::Scheduler`].
+/// What the installer asks of Task Scheduler. The real one is `crate::scheduler::Scheduler`.
 pub trait TaskStore {
     /// The task's state, `None` when no task of that name is registered.
     fn state(&self) -> Result<Option<TaskState>, String>;

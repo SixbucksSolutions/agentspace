@@ -617,7 +617,10 @@ fn release_of_a_pending_lease_records_it_released_and_asks_only_the_last_release
     let started = t
         .started(Duration::from_secs(20))
         .expect("The last release asks the stop");
-    assert_eq!(started.get("args"), "down -Host agentspace -Unleased -Quiet");
+    assert_eq!(
+        started.get("args"),
+        "down -Host agentspace -Unleased -Quiet"
+    );
     assert_eq!(
         t.read("hosts.json"),
         hosts,

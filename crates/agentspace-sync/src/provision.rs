@@ -227,7 +227,7 @@ fn take_run_lock(home: &Path, project: &str, log: &Log) -> Result<RunLock, Failu
     take_run_lock_for(home, &HostKey::linux_arm64(project), log)
 }
 
-/// [`take_run_lock`] for the host `key`: its own folder's `provision.lock`, and its host name in
+/// `take_run_lock` for the host `key`: its own folder's `provision.lock`, and its host name in
 /// the message.
 fn take_run_lock_for(home: &Path, key: &HostKey, log: &Log) -> Result<RunLock, Failure> {
     let failure = match agentspace_hosts::try_run_lock_keyed(home, key) {

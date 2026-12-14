@@ -3069,14 +3069,19 @@ fn stop_line() -> String {
     format!("ec2 stop-instances --instance-ids {ID}")
 }
 
-const NOTHING_LIVE: &str =
-    "agentspace: down -Unleased stopped nothing: project 'swimcoach' has a live lease on linux/arm64.";
+const NOTHING_LIVE: &str = "agentspace: down -Unleased stopped nothing: project 'swimcoach' has a live lease on linux/arm64.";
 
 #[test]
 fn unleased_with_no_live_lease_stops_the_host_as_down_does_and_signs_nothing() {
     for leases in [
         // The last lease just released.
-        vec![lease(1, "swimcoach", "released", Some(now_unix() + 600), Some(now_unix() - 5))],
+        vec![lease(
+            1,
+            "swimcoach",
+            "released",
+            Some(now_unix() + 600),
+            Some(now_unix() - 5),
+        )],
         // An expired `ready` one, and an `unsatisfiable` one.
         vec![lease(2, "swimcoach", "ready", Some(now_unix() - 60), None)],
         vec![lease(3, "swimcoach", "unsatisfiable", None, None)],
@@ -3104,10 +3109,7 @@ fn unleased_with_no_live_lease_stops_the_host_as_down_does_and_signs_nothing() {
 
 #[test]
 fn unleased_under_a_live_lease_stops_nothing_and_says_why_whatever_quiet_says() {
-    for (state, expires) in [
-        ("ready", Some(now_unix() + 600)),
-        ("pending", None),
-    ] {
+    for (state, expires) in [("ready", Some(now_unix() + 600)), ("pending", None)] {
         for quiet in [false, true] {
             let home = home_with_cache("unleased-live");
             write_leases(&home, vec![lease(1, "swimcoach", state, expires, None)]);
@@ -3138,7 +3140,9 @@ fn unleased_judges_a_live_lease_on_the_hosts_own_platform() {
     assert!(rig.aws.calls().is_empty());
     assert_eq!(
         rig.say.lines(),
-        vec!["agentspace: down -Unleased stopped nothing: project 'agentspace' has a live lease on linux/amd64."]
+        vec![
+            "agentspace: down -Unleased stopped nothing: project 'agentspace' has a live lease on linux/amd64."
+        ]
     );
     let home = home_with_two_platforms("unleased-platforms-arm");
     write_leases(&home, vec![live_amd]);
@@ -3152,7 +3156,13 @@ fn unleased_judges_a_live_lease_on_the_hosts_own_platform() {
     let home = home_with_two_platforms("unleased-platforms-amd");
     write_leases(
         &home,
-        vec![lease(2, "agentspace", "ready", Some(now_unix() + 600), None)],
+        vec![lease(
+            2,
+            "agentspace",
+            "ready",
+            Some(now_unix() + 600),
+            None,
+        )],
     );
     let rig = Rig::new(&home, false, false, vec![ok(json!({}))]);
     rig.run(&unleased("agentspace", "linux/amd64")).unwrap();
@@ -3171,7 +3181,13 @@ fn u5a_a_lease_made_after_the_release_and_before_the_read_wins() {
     write_leases(
         &home,
         vec![
-            lease(1, "swimcoach", "released", Some(now_unix() + 600), Some(now_unix() - 5)),
+            lease(
+                1,
+                "swimcoach",
+                "released",
+                Some(now_unix() + 600),
+                Some(now_unix() - 5),
+            ),
             lease(2, "swimcoach", "pending", None, None),
         ],
     );
@@ -3197,7 +3213,9 @@ fn unleased_under_a_held_provision_lock_stops_nothing_before_it_reads_any_lease(
     assert!(rig.aws.calls().is_empty());
     assert_eq!(
         rig.say.lines(),
-        vec!["agentspace: down -Unleased stopped nothing: a provisioning run or deploy for 'swimcoach' is running."],
+        vec![
+            "agentspace: down -Unleased stopped nothing: a provisioning run or deploy for 'swimcoach' is running."
+        ],
         "Printed whatever -Quiet says"
     );
     assert!(rig.reach.calls().is_empty());
@@ -3225,7 +3243,9 @@ impl Aws for ProbeAws {
             .unwrap()
             .is_none();
         let lease_lock_free = agentspace_state::lock(&self.state_dir).is_ok();
-        self.seen.borrow_mut().push((run_lock_held, lease_lock_free));
+        self.seen
+            .borrow_mut()
+            .push((run_lock_held, lease_lock_free));
         Ok(json!({}))
     }
 }
@@ -3286,11 +3306,22 @@ fn unleased_with_a_lease_state_file_that_cannot_be_read_stops_nothing_and_fails(
             "{}",
             failure.message
         );
-        assert!(failure.message.contains("cannot be read"), "{}", failure.message);
+        assert!(
+            failure.message.contains("cannot be read"),
+            "{}",
+            failure.message
+        );
         assert!(rig.aws.calls().is_empty());
         assert!(rig.reach.calls().is_empty());
         // A missing file is read as missing, and leaves no lease state lock behind.
-        assert!(!rig.ctx.home.join(".agentspace").join("leases.lock").exists() || body.is_some());
+        assert!(
+            !rig.ctx
+                .home
+                .join(".agentspace")
+                .join("leases.lock")
+                .exists()
+                || body.is_some()
+        );
         if body.is_none() {
             assert!(!path.exists(), "Nothing is made");
         }

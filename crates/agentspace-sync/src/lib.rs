@@ -4,10 +4,10 @@
 //!
 //! # Public API
 //!
-//! - [`sync`] and [`deploy`], the pinned entry points (D42; the `CaEnv` parameter was added to the
-//!   pin by the architect on 2026-11-19, and the project parameter on 2026-11-20, before
+//! - [`sync`] and [`fn@deploy`], the pinned entry points (D42; the `CaEnv` parameter was added to
+//!   the pin by the architect on 2026-11-19, and the project parameter on 2026-11-20, before
 //!   v0.07-T03, D55; D144 C2 made it a plain `&str`, the project whose `linux/arm64` host the
-//!   command acts on), and [`bootstrap`] and [`provision`], stubs pinned the same day for
+//!   command acts on), and [`fn@bootstrap`] and [`fn@provision`], stubs pinned the same day for
 //!   E0.07-T03-S03 to build. Their signatures are the pin, and a change to them is the
 //!   architect's.
 //! - [`sync_keyed`], [`deploy_keyed`], [`bootstrap_keyed`] and [`provision_keyed`]: the same four
@@ -51,7 +51,7 @@
 //!   refuse before any AWS call while another holds it** (D67's change note; pin P34). A run's
 //!   deploy step takes nothing more.
 //! - **The library reads no environment variable but `PATH`, only to find `go`,
-//!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`provision`] alone,
+//!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`fn@provision`] alone,
 //!   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` for its last
 //!   step's driver context**, and takes every other path from the [`Context`]. It writes to stdout and stderr only through [`Say`] and the streams the spec
 //!   passes through (`sync -All`'s `Host` lines and its failed hosts' messages, and the passed-through
@@ -59,7 +59,7 @@
 //! - **A test MUST NOT reach the real `go` or `C:\Projects\localswim`** (operator.md, The test
 //!   seam, "Not covered"): a test that could reach step 7 MUST go through `sync_target_using` or
 //!   `deploy_target_sized_using` with a `go` finder and a localswim folder of its own, and a test MUST NOT call
-//!   [`sync`] or [`deploy`] in a process whose `PATH` could hold a `go`.
+//!   [`sync`] or [`fn@deploy`] in a process whose `PATH` could hold a `go`.
 
 #![forbid(unsafe_code)]
 
@@ -353,12 +353,12 @@ pub fn deploy(
 }
 
 /// `operator deploy [-Host <project>] [-InstanceType <type>]` (docs/operator.md, deploy):
-/// [`deploy`], with `instance_type` the value of `-InstanceType`, which every host takes (D67, D71;
-/// architect, 2026-11-23, for v0.09-T01, pin P5). Every `deploy` takes its host's
+/// [`fn@deploy`], with `instance_type` the value of `-InstanceType`, which every host takes (D67,
+/// D71; architect, 2026-11-23, for v0.09-T01, pin P5). Every `deploy` takes its host's
 /// `provision.lock` without waiting and holds it for its life, and refuses before any AWS call
 /// while another holds it (pin P34). Public API
-/// confirmed by the architect, 2026-11-21, for v0.07-T03, since the pinned [`deploy`] has no way to
-/// pass `-InstanceType`.
+/// confirmed by the architect, 2026-11-21, for v0.07-T03, since the pinned [`fn@deploy`] has no
+/// way to pass `-InstanceType`.
 pub fn deploy_with_instance_type(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -486,7 +486,7 @@ pub fn provision_using(
 }
 
 /// A variable of the process's environment, which step 9's driver context of the pinned
-/// [`provision`] and [`provision_keyed`] reads: AGENTSPACE_STATE_DIR, AGENTSPACE_SSH_DIR and
+/// [`fn@provision`] and [`provision_keyed`] reads: AGENTSPACE_STATE_DIR, AGENTSPACE_SSH_DIR and
 /// AGENTSPACE_PROXY_COMMAND (operator.md, Environment variables).
 const PROCESS_ENV: fn(&str) -> Option<std::ffi::OsString> = |name: &str| std::env::var_os(name);
 
@@ -594,9 +594,9 @@ pub fn deploy_keyed_using(
     sync_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
 }
 
-/// [`bootstrap`] for the host `key` names (D91, D101): the platform's bootstrap, on stdin on both
-/// Linux platforms, and copied with one `scp` then run by one ssh on `windows/amd64` (operator.md,
-/// bootstrap on a Windows host). A `linux/arm64` key is today's.
+/// [`fn@bootstrap`] for the host `key` names (D91, D101): the platform's bootstrap, on stdin on
+/// both Linux platforms, and copied with one `scp` then run by one ssh on `windows/amd64`
+/// (operator.md, bootstrap on a Windows host). A `linux/arm64` key is today's.
 pub fn bootstrap_keyed(
     ctx: &Context,
     ca_env: &CaEnv,
@@ -622,9 +622,9 @@ pub fn bootstrap_keyed_using(
     bootstrap::run_key(ctx, ca_env, key, say, aws, remote, seams)
 }
 
-/// [`provision`] for the host `key` names (D91, D101): every step acts on that host alone, its
+/// [`fn@provision`] for the host `key` names (D91, D101): every step acts on that host alone, its
 /// record, its folder's log and lock, its stack and its platform's steps (operator.md,
-/// provision). A `linux/arm64` key is [`provision`] of its project.
+/// provision). A `linux/arm64` key is [`fn@provision`] of its project.
 pub fn provision_keyed(
     ctx: &Context,
     ca_env: &CaEnv,
