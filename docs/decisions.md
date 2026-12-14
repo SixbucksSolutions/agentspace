@@ -8672,6 +8672,19 @@ T01 Windows and T01 Linux or something".** RFC 2119 keywords; the capitals are l
   D165's rulings stand, each read with the new names; its branches follow them
   (`v1.07/e1.07-t01-s04`, and so on).
 
+### D167. The two cards v1.07-T01 found are folded into v1.07
+
+**Decided 2026-12-14 by the architect, at v1.07-T01's close, under AGENTS.md, "The board" (a card
+found during a turn is folded into the release epic it fits when that turn closes).** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **#0461** (four doc comments name items that no longer exist, after #0454) **and #0462** (the
+  box-wording check misses a quoted host, other tools and `Command::new`, after #0456) **are folded
+  into v1.07's epic, #0452, whole, and archived.** Both are checks or the comments a check reads,
+  which is v1.07's subject (D164).
+- **Neither is laid out.** Each keeps #0452 open until a story carries it or Terry moves it to
+  another release; a story for either MUST wait on his word, as every layout does.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

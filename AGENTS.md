@@ -220,6 +220,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Progress. v1.08 and the releases after it MUST NOT be laid out until he says so. **The
   architect who runs v1.07 reads [docs/handoff-v1.06.md](docs/handoff-v1.06.md) first, then D164
   and D165**; where the handoff names v1.07 as #0334, that card is now v1.09.
+- **v1.07-T01 ran 9:37am to 1:58pm Eastern, 2026-12-14,** on Terry's word ("Start a dev lead at
+  Opus/high to run v1.07 and start T01"), three dev leads on agentspace's EC2 host and two on the
+  laptop, the second laptop one on his word ("Yes, start both") so #0458 did not wait on #0457. It
+  merged #0454 (a83b933), #0456 (0c94e0f), #0458 (56f0942), #0457 (0bbd4d7) and #0455 (fab90fd),
+  the last 21 minutes past its cap on its Windows check, whose operator lane alone ran for more
+  than 1 hour 29 minutes on the laptop. Its rulings are D165's R1a and R4a, its run record
+  [docs/runs/v1.07-t01.md](docs/runs/v1.07-t01.md), and its two found cards, #0461 and #0462, are
+  folded into v1.07 (#0452) and not laid out (D167). **T02 (#0459, #0460) starts only when Terry
+  says so.**
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
