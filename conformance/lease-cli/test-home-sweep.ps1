@@ -73,8 +73,8 @@
 #      Remove-Item -Recurse walks a folder's subfolders first and then its files, each in the order the folder lists
 #      them (by name, on NTFS), and with -ErrorAction Stop it stops at the first item it cannot remove. Run 870, on
 #      the laptop's pwsh 7.6, showed the held lock stop each of Remove-ConformanceHome's five tries
-#      (System.IO.IOException, HResult 0x80070020, a sharing violation) after marker-dir and a-marker.txt had gone,
-#      with marker.txt left. Every marker MUST be found as written for 9a and 9d to pass, so a removal that walks the
+#      (System.IO.IOException, HResult 0x80070020, a sharing violation), with marker.txt left, after marker-dir went
+#      in one layout and a-marker.txt in another; runs 873 and 878 showed the three markers together. Every marker MUST be found as written for 9a and 9d to pass, so a removal that walks the
 #      folder in either of those orders and stops at the lock fails them.
 #
 # Each plant below is one edit to the file named. The results listed for a plant are the ones it is made to fail;
