@@ -4247,10 +4247,12 @@ request's body).
 | `conformance/keeper/test-unmet-hosts-pass.ps1` (H2, H2c, H2d, H2e, H2f, H12, H30), `test-unmet-hosts-watch.ps1` (H15), `test-unmet-platform-holders.ps1` | No registry holds nothing for any lease (H2); swimcoach's ordinary record's holder is recorded in `board-holder.swimcoach.json`, its log is `board-holder-ssh.swimcoach.log` and its line ends in `host=swimcoach` (H2c), and no host's holder is recorded in `board-holder.json`, a leftover v0.06 one being ignored and left as it was (H30); a holder recorded in `board-holder.swimcoach.json` with no lease gets swimcoach's turn and is stopped (H2f); a registry that cannot be read, a record on another platform whose stack has no form of D91's among them, fails the pass (H12) | R3 |
 | `scripts\test-retire-v10-box-record.ps1` | One case for each outcome of pin P7 and ruling R3: the record first, in the middle, last and alone; bytes kept (BOM, CRLF, indentation); the list with entries, empty, with whitespace and with swimcoach already there (the one-line output); every refusal; the 30 s `hosts.lock` wait; the `provision.lock` held and free; `.ssh` untouched; the read-back plant in a copy, the restore, the saved copies kept, and the exit-5 line that names the copies the files were put back to and says a rerun needs them removed (ruling R5), with swimcoach's entry added and already there; the shipped script's marker inert; the output holding no planted value or path. It runs the script as a child in a throwaway home under `target\writer\homes` and refuses a home equal to the starting profile before any child starts | S1 to S9, S2b |
 
-The crate tests that hold a kept plant's rule are the driver-ec2 crate's `pending_by_size.rs`,
-`pending_place.rs`, `pending_place_pending.rs` and `place_by_size.rs`, whose cases are labelled R3 (a
-missing `hosts.json` reads as no records), and the table's Plants cells below name the rest. The
-others E1.0-T04-S01 added or changed (the hosts crate's `placement.rs`, `host_key_names.rs` and
+The crate tests whose cases are labelled R3, the kept rule that a missing `hosts.json` reads as no
+records, are in the driver-ec2 crate's `pending_by_size.rs`, `pending_place.rs`,
+`pending_place_pending.rs` and `place_by_size.rs`; the hosts crate's `instance_type.rs`,
+`instance_type_member.rs`, `last_success.rs`, `platform_registry.rs` and `read_registry.rs`; the
+ssh-proxy crate's `proxy.rs`; and the sync crate's `deploy_records_type.rs`. The Held-by cells below
+name the crate tests of R1, R1b, R6 and R7. The others E1.0-T04-S01 added or changed (the hosts crate's `placement.rs`, `host_key_names.rs` and
 `names_and_paths.rs`; the keeper crate's `hosts_*.rs`; the keeper-files crate's `host_platform.rs`;
 the driver-ec2 crate's `place.rs`, `pending_by_platform.rs`, `pending_check.rs` and
 `pending_stable_alias.rs`) are cases of D128, and no plant reaches them since #0308. The sync crate's
