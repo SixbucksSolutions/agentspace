@@ -24,6 +24,9 @@ The plant table, rule by rule, with the cases that hold each plant, is in
   It stops if an edit's text is not found exactly once or the edit does not change the file; a run that
   stops on a plant means the code moved, and the plant MUST be rewritten for it before its cases' tags
   are believed.
+- **Whether the patches still apply is checked by**
+  `pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]`, which gives the same answer in a
+  checkout and in an extraction (exit 0 all apply, 1 one or more is stale, 2 it could not run).
 - **How a plant is run:** extract the head with `git archive`, apply the patch with `git apply`, and run
   the cases its row names: the sync crate's tests (`cargo test -p agentspace-sync`) for `ds01` to `ds03`
   and `ds12`, and `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_install.py`, in a

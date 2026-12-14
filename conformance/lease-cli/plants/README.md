@@ -26,6 +26,10 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
   stops if the text is not found exactly once or the file does not change, and writes the patch to
   `<folder>\patches`. A run that stops on a plant means the code moved, and the plant MUST be
   rewritten for it before its cases' tags are believed.
+- **Whether every patch still applies is checked by**
+  `pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]`, which gives the same answer in a
+  checkout and in an extraction, where a patch on a `.ps1` file (x1) needs `--ignore-whitespace` to apply
+  by hand (exit 0 all apply, 1 one or more is stale, 2 it could not run).
 - **A plant's verdict MUST be read with `scripts\plant-verdict.ps1`** from its run's masked output:
   every case tagged with it fails, and none passes ([architect.md](../../../docs/architect.md)).
 - **Why they are kept:** the plants of E1.0-T00-S02 (#0284) were made in a target folder and lost,

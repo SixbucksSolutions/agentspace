@@ -23,7 +23,13 @@ plant table, rule by rule, with the cases that hold each plant, is in
 - **`patches\<id>.patch` are the plants, each one fault in one file made by one edit**, as a diff
   relative to the tree's root. They apply to the head the story was committed at, and to a later commit
   only while the edited lines are unchanged there. **A plant whose patch no longer applies MUST be
-  rewritten for the code or retired**, never left in `patches\`: #0308 retired eleven.
+  rewritten for the code or retired**, never left in `patches\`: #0308 retired eleven. **The check is
+  `pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]`**: it MUST be run on the head before
+  a plant is believed or called stale, in a checkout or in an extraction, with the same answer in both
+  (it discounts the CRLF of `.ps1` files and nothing else). Exit 0 means every plant under
+  `conformance/*/plants/patches` applies, 1 that one or more does not (a `STALE <patch>: <git's error>` line
+  names each), and 2 that it could not run (a missing Root, no patch found, no git, or its temporary folder
+  inside a repository).
 - **`make-plants.ps1` rebuilds them** against any commit:
   `pwsh -NoProfile -File conformance\operator\plants\make-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants R1,S2]`.
   It reads each plant's file from the commit (`git show`), makes the plant's exact edits in a copy under
@@ -34,7 +40,11 @@ plant table, rule by rule, with the cases that hold each plant, is in
   and run the cases its table row names, and read the verdict from the run's masked output with
   `scripts\plant-verdict.ps1 -Output <masked file> -Plant <id>`: every tagged case fails and none
   passes. A plant of the script (S1 to S9) is run by
-  `scripts\test-retire-v10-box-record.ps1 -Script <the planted script>`.
+  `scripts\test-retire-v10-box-record.ps1 -Script <the planted script>`. **In an extraction, a patch on a
+  `.ps1` file MUST be applied with `git apply --ignore-whitespace`** (S1 to S9 and S2b are such patches):
+  the extraction holds the file with CRLF line endings, and the patch, like the repository, LF ones, so a
+  plain `git apply` refuses it at its first context line though the plant is not stale (#0449). A patch on
+  any other file is applied as it is.
 - **A plant of Rust code is held by the crates' tests the table names as well**, which have no tag: the
   runner reads a failing `cargo test` name from the same masked output.
 
