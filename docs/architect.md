@@ -72,6 +72,9 @@ first.**
    the design calls; each is recorded as a numbered decision before the stories cite it.
 3. **Lay out every turn up front**, each story with its execution and staffing plan (D29, D31), and
    re-plan when a turn hits unknowns.
+   **Only one turn of a release runs at once** (D166): stories on EC2 and on the laptop
+   that run side by side are one turn with a dev lead on each side, and a new turn starts only
+   where its stories wait on the one before.
 4. **Each story's card carries:** the gap; what is in it; a pinned interface wherever two stories
    or subagents meet; a done-when with a live or conformance check, not only tests; the rules it
    touches; an estimate under 3 hours; its turn and dependencies; its staffing plan (every

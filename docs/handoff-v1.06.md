@@ -73,7 +73,7 @@ still holds where this file does not replace it.
   turn epics, pushing existing 1.08+ up as needed to make room"): #0334's 28 cards are three
   releases, v1.07 (#0452, checks that hold), v1.08 (#0453, leases and hosts you can trace) and v1.09
   (#0334, the sampler), and v1.10 (#0335) to v1.13 (#0338) follow. v1.07 is laid out as #0454 to
-  #0460 in three turns ([plans/v1.07.json](plans/v1.07.json)); each turn starts only when Terry says
+  #0460 in two turns, T01's on two hosts at once (D166; [plans/v1.07.json](plans/v1.07.json)); each turn starts only when Terry says
   so. Below, "v1.07 (#0334)" is the release as it stood before the split.
 
 ## How v1.06 ran, and what it teaches

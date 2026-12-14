@@ -58,15 +58,9 @@
        ]
       }
      ]
-    }
-   ]
-  },
-  {
-   "name": "T02",
-   "budget_minutes": 210,
-   "stories": [
+    },
     {
-     "name": "E1.07-T02-S01",
+     "name": "E1.07-T01-S04",
      "subagents": [
       {
        "name": "implementer",
@@ -92,7 +86,7 @@
      ]
     },
     {
-     "name": "E1.07-T02-S02",
+     "name": "E1.07-T01-S05",
      "subagents": [
       {
        "name": "implementer",
@@ -112,11 +106,11 @@
    ]
   },
   {
-   "name": "T03",
+   "name": "T02",
    "budget_minutes": 240,
    "stories": [
     {
-     "name": "E1.07-T03-S01",
+     "name": "E1.07-T02-S01",
      "subagents": [
       {
        "name": "implementer",
@@ -134,7 +128,7 @@
      ]
     },
     {
-     "name": "E1.07-T03-S02",
+     "name": "E1.07-T02-S02",
      "subagents": [
       {
        "name": "implementer",

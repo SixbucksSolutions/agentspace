@@ -212,9 +212,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   2+ multi turn epics, pushing existing 1.08+ up as needed to make room"; D164): v1.07 (#0452),
   checks that hold, 13 cards; v1.08 (#0453), leases and hosts you can trace, 8 cards; and v1.09
   (#0334), the sampler, 7 cards. The releases after them moved down two: v1.10 (#0335) to v1.13
-  (#0338). **v1.07 is laid out on that word** (D165): seven stories, #0454 to #0460, in Ready For
-  Work, as T01 on agentspace's EC2 host beside T02 on the laptop, then T03 on EC2 once every T01
-  and T02 PR is merged; its plan is [docs/plans/v1.07.json](docs/plans/v1.07.json). Each turn
+  (#0338). **v1.07 is laid out on that word** (D165, its turns changed by D166): seven stories,
+  #0454 to #0460, in Ready For Work, as T01, five stories at once on two sides, three on
+  agentspace's EC2 host and two on the laptop, each side with its own dev lead, then T02 on EC2
+  once every T01 PR is merged; its plan is [docs/plans/v1.07.json](docs/plans/v1.07.json). Each turn
   starts only when Terry says so, and the `v1.07` milestone waits on his approval putting #0452 In
   Progress. v1.08 and the releases after it MUST NOT be laid out until he says so. **The
   architect who runs v1.07 reads [docs/handoff-v1.06.md](docs/handoff-v1.06.md) first, then D164
@@ -814,6 +815,15 @@ Docs cite its cards as `#0001`.
 - **Every turn of an epic is laid out up front**, each with its execution and staffing plans, and
   re-planned when a turn hits unknowns (Terry, 2026-11-18; D29). A one-turn-at-a-time layout was
   tried and walked back the same day.
+- **A turn is the cards that run at the same time** (Terry, 9:31am Eastern, 2026-12-14: "all
+  cards in a turn should be able to run at the same time. If we have cards in T01 and T02 that can
+  run simultaneously, that needs to be like T01 Windows and T01 Linux or something", then "in
+  other words only one turn can run at once"; D166). Only one turn of a release MAY run at once:
+  stories that can run side by side MUST be in one turn, whichever host each runs on, and a new
+  turn MUST start only where its stories wait on the turn before. A turn split across hosts has one dev lead
+  on each, named by where it runs (`Agentspace Inception v1.07 T01 dev lead (EC2)` and `... T01 dev
+  lead (laptop)`), under one turn milestone whose cap is the longer side's. Until D166, v1.3 and
+  v1.4 laid out a laptop turn beside an EC2 turn as two turns.
 - **Stories** are children of their epic, and MUST each be under 3 hours of active work to reach
   Ready For Review; one that cannot be goes to Terry first. They are titled `EN.nn: title` in the
   MVP, and `EX.YY-Tnn-Smm: title` in a release (D29): `nn` is the earliest turn whose entry

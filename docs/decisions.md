@@ -8501,9 +8501,10 @@ release. RFC 2119 keywords; the capitals are load-bearing. The split's shape is 
 
 ### D165. v1.07's layout: three turns, T01 on EC2 beside T02 on the laptop, then T03 on EC2
 
-**Laid out on Terry's word in D164.** RFC 2119 keywords; the capitals are load-bearing. Each turn
-starts only when Terry says so, and the `v1.07` milestone waits on his approval putting #0452 In
-Progress.
+**Laid out on Terry's word in D164; its turns changed by D166 the same morning**, before any
+started: T01 and T02 below are one turn, T01, and T03 is T02, with the story names D166 gives. RFC
+2119 keywords; the capitals are load-bearing. Each turn starts only when Terry says so, and the
+`v1.07` milestone waits on his approval putting #0452 In Progress.
 
 | Story | Card | Carries | Turn | Where | Estimate |
 |---|---|---|---|---|---|
@@ -8604,6 +8605,43 @@ Progress.
 - **R12, #0419 (T03-S02):** each comment that cites one of operator.md's three old headings by text
   names the new heading, counted at `main` before and after, item (f) of #0425 among them, with
   `scripts/check-no-agentbox.ps1` still passing.
+
+### D166. A turn is the cards that run at the same time
+
+**Terry, 2026-12-14, 9:31am Eastern, on D165's layout: "all cards in a turn should be able to run at
+the same time. If we have cards in T01 and T02 that can run simultaneously, that needs to be like
+T01 Windows and T01 Linux or something".** RFC 2119 keywords; the capitals are load-bearing.
+
+- **W1, the rule:** only one turn of a release MAY run at once (Terry, 9:32am: "in other words only
+  one turn can run at once"). So stories that can run side by side MUST be one turn, whichever host
+  each runs on, and a new turn MUST start only where its stories wait on the turn before. AGENTS.md, "The
+  board", carries it. v1.3 and v1.4 laid out a laptop turn beside an EC2 turn as two turns (D142,
+  D145), which this ends.
+- **W2, a turn on two hosts** has one dev lead on each side, named by where it runs:
+  `Agentspace Inception v1.07 T01 dev lead (EC2)` and `Agentspace Inception v1.07 T01 dev lead
+  (laptop)`, the architect starting the first and the keeper the second (AGENTS.md, "Roles and pull
+  requests"). Each side's stories go to its own dev lead. The laptop's dev lead reads the board
+  watcher as `agentspace-v1.07-t01-laptop`.
+- **W3, its milestone:** one turn milestone, `v1.07-T01`, holding every story of both sides, added
+  once both dev leads are confirmed running and removed once both are archived. Its cap is the
+  longer side's. A turn's lease is asked with a plan of the whole turn; its laptop stories add
+  agents the host does not run, which can only size it up, and v1.07's T01 is `m` either way.
+- **W4, v1.07's turns, renaming D165's:**
+
+  | D165's name | D166's name | Card | Side |
+  |---|---|---|---|
+  | E1.07-T01-S01 | E1.07-T01-S01 | #0454 | EC2 |
+  | E1.07-T01-S02 | E1.07-T01-S02 | #0455 | EC2 |
+  | E1.07-T01-S03 | E1.07-T01-S03 | #0456 | EC2 |
+  | E1.07-T02-S01 | E1.07-T01-S04 | #0457 | Laptop |
+  | E1.07-T02-S02 | E1.07-T01-S05 | #0458 | Laptop |
+  | E1.07-T03-S01 | E1.07-T02-S01 | #0459 | EC2 |
+  | E1.07-T03-S02 | E1.07-T02-S02 | #0460 | EC2 |
+
+  T01's cap is 4 hours (its EC2 side's; the laptop side's work is D165's 3.5 hours), and T02's is
+  4 hours, once every T01 PR is merged. The release's cap is 8 hours, replacing D165 L4's 11.5.
+  D165's rulings stand, each read with the new names; its branches follow them
+  (`v1.07/e1.07-t01-s04`, and so on).
 
 ## Keys
 
