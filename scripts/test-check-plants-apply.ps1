@@ -1,4 +1,4 @@
-#Requires -Version 7
+#Requires -Version 7.2
 # Test of scripts/check-plants-apply.ps1 (E1.07-T02-S01, #0459; carries #0449). Process tool, not product (D28).
 # RFC 2119 keywords; the capitals are load-bearing.
 #
@@ -33,20 +33,40 @@
 #                                 exactly one STALE line, naming the .ps1 plant, and one APPLIES line, the .rs plant.
 #   stale .rs, in the extraction  A trailing space on a context line of the .rs: exit 1, STALE for the .rs plant only,
 #                                 so the check has no whitespace leniency of its own.
+#   widened whitespace, on the .ps1 and on the .rs, in the checkout and in the extraction
+#                                 A run of spaces already inside a context line made wider (`'fn four() {}'` to
+#                                 `'fn four()  {}'`): exit 1, one STALE line naming the right plant. `git apply
+#                                 --ignore-whitespace` still accepts these, which a trailing space does not, so these
+#                                 cases fail a check that ignores whitespace.
+#   the user's git settings       The check run with `apply.whitespace=fix` in GIT_CONFIG_PARAMETERS, and again in a
+#                                 GIT_CONFIG_GLOBAL file, set for that one child alone, against the extraction whose
+#                                 .rs has a trailing space on a context line (plain `git apply` with that setting
+#                                 accepts it): still exit 1, STALE. And `apply.whitespace=error` in
+#                                 GIT_CONFIG_PARAMETERS against a tree whose third plant adds a trailing space: still
+#                                 exit 0, every plant applies. Without the check's isolation these three cases fail.
 #   a missing target              The .ps1 removed from a copy of the extraction: exit 1, STALE for its plant.
 #   exit 2: Root missing, no patches, an empty patch folder, git not found, the temporary folder inside a repository
 #                                 The last through the check's test-only seam CHECK_PLANTS_APPLY_TEMP_PARENT, which
 #                                 this test sets for that one child alone and unsets at once. It also confirms the
 #                                 check left nothing in that folder.
-#   no leftovers                  The folder the seam names holds nothing after a normal run.
+#   no leftovers                  The seam's folder, made by the test under the system's temp folder with a random
+#                                 name and confirmed outside every repository (the case FAILS if it is not), holds
+#                                 nothing after a normal run, and the test removes it at its end.
 #   the real tree                 The check at the tree this test sits in (`Split-Path -Parent $PSScriptRoot`): exit
 #                                 0, every plant the test counts itself under `conformance/*/plants/patches` applies, so
 #                                 the test fails when a committed plant goes stale.
 #   no private path               No line of any case holds the work folder, the temp folder, $HOME or the profile folder.
 #
 # Rules this test keeps:
-#   - It MUST NOT write outside its work folder, but for the control's copy and the folders the check makes
-#     and removes, both under the system's temp folder (or under the work folder, for the seam's).
+#   - It MUST NOT write outside its work folder, but for the control's copy, the seam's folder and the folders
+#     the check makes and removes, all under the system's temp folder (or under the work folder, for the one
+#     seam case that is meant to be inside a repository).
+#   - Its environment: at its top it removes from its own process environment GIT_DIR, GIT_WORK_TREE,
+#     GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_COMMON_DIR, GIT_NAMESPACE,
+#     GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT (a GIT_DIR left set would make every fixture git call write into
+#     that repository), and sets GIT_CONFIG_NOSYSTEM=1 and GIT_CONFIG_GLOBAL to the null device, so no setting of
+#     the user's reaches a fixture. The cases of the user's git settings set GIT_CONFIG_PARAMETERS or
+#     GIT_CONFIG_GLOBAL for the one child call alone and restore it at once, and never print it.
 #   - It MUST NOT print a path, an exception message or any value on an error path. A failure to build or
 #     remove the work folder prints one fixed `FAIL setup` or `FAIL cleanup` line, counts as a failure, and
 #     ends the test with exit 1.
@@ -58,10 +78,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
+# Nothing of the caller's git environment reaches a fixture (see the header, "Its environment").
+foreach ($v in @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')) {
+  Remove-Item -LiteralPath "Env:$v" -ErrorAction SilentlyContinue
+}
+$nullDevice = if ($IsWindows) { 'NUL' } else { '/dev/null' }
+[Environment]::SetEnvironmentVariable('GIT_CONFIG_NOSYSTEM', '1')
+[Environment]::SetEnvironmentVariable('GIT_CONFIG_GLOBAL', $nullDevice)
+
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Work) { $Work = Join-Path $root 'target/plants-apply-test' }
-$workFull = [IO.Path]::GetFullPath($Work)
-$scriptPath = [IO.Path]::GetFullPath($Script)
+$workFull = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Work))
+$scriptPath = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Script))
 $pwshPath = [Environment]::ProcessPath
 $utf8 = [Text.UTF8Encoding]::new($false)
 $latin1 = [Text.Encoding]::Latin1
@@ -69,7 +98,9 @@ $tempRoot = [IO.Path]::GetTempPath()
 
 # The forms a printed line MUST NOT hold. A form shorter than 4 characters is left out.
 $privateForms = @($workFull, $HOME, [Environment]::GetFolderPath('UserProfile'), $tempRoot.TrimEnd('/', '\')) |
-  Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_.Length -ge 4 } | Select-Object -Unique
+  Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+  ForEach-Object { $_; $_.Replace('\', '/') } |
+  Where-Object { $_.Length -ge 4 } | Select-Object -Unique
 
 $script:passed = 0
 $script:failed = 0
@@ -96,7 +127,7 @@ function Invoke-Git([string]$Dir, [string[]]$GitArgs) {
 
 # Runs git apply --check the way the check does, optionally with --ignore-whitespace, and returns the exit code.
 function Get-ApplyCode([string]$Dir, [string]$Patch, [bool]$IgnoreWhitespace) {
-  $a = @('-c', 'core.autocrlf=false', '-c', 'apply.ignorewhitespace=no', '-C', $Dir, 'apply', '--check')
+  $a = @('-c', 'core.autocrlf=false', '-c', 'apply.ignorewhitespace=no', '-C', $Dir, 'apply', '--check', '--whitespace=nowarn')
   if ($IgnoreWhitespace) { $a += '--ignore-whitespace' }
   $a += $Patch
   & git @a *> $null
@@ -124,7 +155,7 @@ function Invoke-Check([string]$Tree, [hashtable]$Env = @{}) {
     $lines = @(& $pwshPath -NoProfile -File $scriptPath -Root $Tree 2>&1 | ForEach-Object { "$_" })
     $code = $LASTEXITCODE
   } finally {
-    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $(if ($null -eq $saved[$k]) { [NullString]::Value } else { $saved[$k] })) }
   }
   return @{ Code = $code; Lines = $lines }
 }
@@ -154,6 +185,7 @@ $p1 = 'conformance/fx/plants/patches/p1.patch'
 $p2 = 'conformance/fx/plants/patches/p2.patch'
 $phase = 'setup'
 $controlCopy = $null
+$seamOk = $null
 $parentFull = Split-Path -Parent $workFull
 $parentExisted = Test-Path -LiteralPath $parentFull
 try {
@@ -188,6 +220,15 @@ try {
   $c = Invoke-Git $src @('commit', '-q', '-m', 'plants')
   if ($c.Code -ne 0) { throw 'commit' }
 
+  # A third plant, kept out of the commit: a good one that adds a line ending in a space. It is written into one
+  # copy of the extraction only, for the case that `apply.whitespace=error` must not make it stale.
+  Edit-FileText (Join-Path $src 'b.rs') 'fn eight() {}' 'fn eight() {} '
+  $d = Invoke-Git $src @('diff', '--', 'b.rs')
+  if ($d.Code -ne 0 -or $d.Lines.Count -lt 5) { throw 'diff' }
+  $p3Text = (($d.Lines -join "`n") + "`n")
+  [void](Invoke-Git $src @('checkout', '--', 'b.rs'))
+  if (-not [string]::IsNullOrEmpty((Invoke-Git $src @('status', '--porcelain')).Lines -join '')) { throw 'dirty' }
+
   # The two trees: a clone (a checkout) and a zip extraction (no .git).
   $co = Join-Path $workFull 'fx-checkout'
   & git -c core.autocrlf=false clone -q $src $co *> $null
@@ -204,13 +245,30 @@ try {
   $exStale = Join-Path $workFull 'fx-extract-stale'
   $exStaleRs = Join-Path $workFull 'fx-extract-stale-rs'
   $exGone = Join-Path $workFull 'fx-extract-gone'
-  foreach ($pair in @(@($co, $coStale), @($ex, $exStale), @($ex, $exStaleRs), @($ex, $exGone))) {
+  # A run of spaces made wider inside a context line: stale for the check, not for `--ignore-whitespace`.
+  $coWide = Join-Path $workFull 'fx-checkout-wide'
+  $coWideRs = Join-Path $workFull 'fx-checkout-wide-rs'
+  $exWide = Join-Path $workFull 'fx-extract-wide'
+  $exWideRs = Join-Path $workFull 'fx-extract-wide-rs'
+  # The extraction with a third, good plant that adds a trailing space.
+  $exWsAdd = Join-Path $workFull 'fx-extract-ws-add'
+  foreach ($pair in @(@($co, $coStale), @($ex, $exStale), @($ex, $exStaleRs), @($ex, $exGone), @($co, $coWide), @($co, $coWideRs),
+      @($ex, $exWide), @($ex, $exWideRs), @($ex, $exWsAdd))) {
     Copy-Item -LiteralPath $pair[0] -Destination $pair[1] -Recurse -ErrorAction Stop
   }
   Edit-FileText (Join-Path $coStale 'a.ps1') "'line five'" "'line five' "
   Edit-FileText (Join-Path $exStale 'a.ps1') "'line five'" "'line five' "
   Edit-FileText (Join-Path $exStaleRs 'b.rs') 'fn four() {}' 'fn four() {} '
   Remove-Item -LiteralPath (Join-Path $exGone 'a.ps1') -Force -ErrorAction Stop
+  Edit-FileText (Join-Path $coWide 'a.ps1') "Write-Output 'line five'" "Write-Output  'line five'"
+  Edit-FileText (Join-Path $coWideRs 'b.rs') 'fn four() {}' 'fn four()  {}'
+  Edit-FileText (Join-Path $exWide 'a.ps1') "Write-Output 'line five'" "Write-Output  'line five'"
+  Edit-FileText (Join-Path $exWideRs 'b.rs') 'fn four() {}' 'fn four()  {}'
+  $p3 = 'conformance/fx/plants/patches/p3.patch'
+  [IO.File]::WriteAllText((Join-Path $exWsAdd $p3), $p3Text, $utf8)
+  # A git config file that makes `git apply` fix whitespace, for GIT_CONFIG_GLOBAL.
+  $fixConfig = Join-Path $workFull 'fix-whitespace.gitconfig'
+  [IO.File]::WriteAllText($fixConfig, "[apply]`n`twhitespace = fix`n", $utf8)
 
   # Trees the check cannot run on.
   $noPatches = Join-Path $workFull 'fx-no-patches'
@@ -223,8 +281,9 @@ try {
   # The seam's parent folder, inside the checkout's repository.
   $seamParent = Join-Path $co 'seam-parent'
   [void](New-Item -ItemType Directory -Path $seamParent -ErrorAction Stop)
-  # A seam parent folder outside every repository, for the no-leftovers case.
-  $seamOk = Join-Path $workFull 'seam-ok'
+  # A seam parent folder outside every repository, for the no-leftovers case: under the system's temp folder, with
+  # a random name, and removed in the finally. Its place is confirmed after it is made.
+  $seamOk = Join-Path $tempRoot ('cpa-seam-' + [IO.Path]::GetRandomFileName().Replace('.', ''))
   [void](New-Item -ItemType Directory -Path $seamOk -ErrorAction Stop)
 
   $phase = 'run'
@@ -269,6 +328,25 @@ try {
   $run = Invoke-Check $exGone
   Test-Outcome 'a missing target is stale' $run 1 @("^STALE $([regex]::Escape($p1)): ", "^APPLIES $([regex]::Escape($p2))$") $oneStale
 
+  # Widened whitespace inside a context line: `git apply --ignore-whitespace` accepts it, so a check that ignores
+  # whitespace passes these, and they fail. Each case names the plant that is stale.
+  $run = Invoke-Check $coWide
+  Test-Outcome 'widened whitespace, .ps1 in the checkout' $run 1 @("^STALE $([regex]::Escape($p1)): ", "^APPLIES $([regex]::Escape($p2))$", '^Plants: 2 checked, 1 apply, 1 stale\.$') $oneStale
+  $run = Invoke-Check $coWideRs
+  Test-Outcome 'widened whitespace, .rs in the checkout' $run 1 @("^STALE $([regex]::Escape($p2)): ", "^APPLIES $([regex]::Escape($p1))$", '^Plants: 2 checked, 1 apply, 1 stale\.$') $oneStale
+  $run = Invoke-Check $exWide
+  Test-Outcome 'widened whitespace, .ps1 in the extraction' $run 1 @("^STALE $([regex]::Escape($p1)): ", "^APPLIES $([regex]::Escape($p2))$", '^Plants: 2 checked, 1 apply, 1 stale\.$') $oneStale
+  $run = Invoke-Check $exWideRs
+  Test-Outcome 'widened whitespace, .rs in the extraction' $run 1 @("^STALE $([regex]::Escape($p2)): ", "^APPLIES $([regex]::Escape($p1))$", '^Plants: 2 checked, 1 apply, 1 stale\.$') $oneStale
+
+  # The user's git settings: set for the one child call alone, restored by Invoke-Check, never printed.
+  $run = Invoke-Check $exStaleRs @{ GIT_CONFIG_PARAMETERS = "'apply.whitespace'='fix'" }
+  Test-Outcome 'git settings: apply.whitespace=fix in GIT_CONFIG_PARAMETERS does not make a stale plant apply' $run 1 @("^STALE $([regex]::Escape($p2)): ") $oneStale
+  $run = Invoke-Check $exStaleRs @{ GIT_CONFIG_GLOBAL = $fixConfig }
+  Test-Outcome 'git settings: apply.whitespace=fix in GIT_CONFIG_GLOBAL does not make a stale plant apply' $run 1 @("^STALE $([regex]::Escape($p2)): ") $oneStale
+  $run = Invoke-Check $exWsAdd @{ GIT_CONFIG_PARAMETERS = "'apply.whitespace'='error'" }
+  Test-Outcome 'git settings: apply.whitespace=error does not make a plant that adds a trailing space stale' $run 0 @('^Plants: 3 checked, 3 apply, 0 stale\.$') @{ '^APPLIES ' = 3; '^STALE ' = 0 }
+
   $run = Invoke-Check $missing
   Test-Outcome 'exit 2: Root missing' $run 2 @('^FAIL Root is not a folder\.$') @{ '^APPLIES ' = 0 }
   $run = Invoke-Check $noPatches
@@ -282,15 +360,22 @@ try {
   $left = @(Get-ChildItem -LiteralPath $seamParent -Force)
   Write-Report 'exit 2: nothing left in the repository after it' ($left.Count -eq 0) "$($left.Count) items were left"
 
-  $run = Invoke-Check $ex @{ CHECK_PLANTS_APPLY_TEMP_PARENT = $seamOk }
-  Test-Outcome 'the seam outside a repository: both plants apply' $run 0 @('^Plants: 2 checked, 2 apply, 0 stale\.$') $twoApply
-  $left = @(Get-ChildItem -LiteralPath $seamOk -Force)
-  Write-Report 'no leftovers: the seam folder is empty after a normal run' ($left.Count -eq 0) "$($left.Count) items were left"
+  & git -C $seamOk rev-parse --is-inside-work-tree *> $null
+  if ($LASTEXITCODE -eq 0) {
+    $why = 'the seam folder is inside a repository, so the case is not honest'
+    Write-Report 'the seam outside a repository: both plants apply' $false $why
+    Write-Report 'no leftovers: the seam folder is empty after a normal run' $false $why
+  } else {
+    $run = Invoke-Check $ex @{ CHECK_PLANTS_APPLY_TEMP_PARENT = $seamOk }
+    Test-Outcome 'the seam outside a repository: both plants apply' $run 0 @('^Plants: 2 checked, 2 apply, 0 stale\.$') $twoApply
+    $left = @(Get-ChildItem -LiteralPath $seamOk -Force)
+    Write-Report 'no leftovers: the seam folder is empty after a normal run' ($left.Count -eq 0) "$($left.Count) items were left"
+  }
 
   # The real tree this test sits in: every committed plant applies. The count is the test's own.
-  $realPatches = @(Get-ChildItem -Path (Join-Path $root 'conformance') -Directory | ForEach-Object {
+  $realPatches = @(Get-ChildItem -LiteralPath (Join-Path $root 'conformance') -Directory -Force | ForEach-Object {
       $d = Join-Path $_.FullName 'plants/patches'
-      if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -File -Filter '*.patch' }
+      if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -File -Filter '*.patch' -Force }
     }).Count
   if ($realPatches -lt 1) {
     Write-Report 'the real tree: every committed plant applies' $false 'the test found no plant patch to expect'
@@ -305,6 +390,7 @@ try {
 } finally {
   try {
     if ($controlCopy -and (Test-Path -LiteralPath $controlCopy)) { Remove-Item -LiteralPath $controlCopy -Recurse -Force -ErrorAction Stop }
+    if ($seamOk -and (Test-Path -LiteralPath $seamOk)) { Remove-Item -LiteralPath $seamOk -Recurse -Force -ErrorAction Stop }
     if (Test-Path -LiteralPath $workFull) { Remove-Item -LiteralPath $workFull -Recurse -Force -ErrorAction Stop }
     if (-not $parentExisted -and (Test-Path -LiteralPath $parentFull) -and @(Get-ChildItem -LiteralPath $parentFull -Force).Count -eq 0) {
       [IO.Directory]::Delete($parentFull)

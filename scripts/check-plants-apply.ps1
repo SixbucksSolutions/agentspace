@@ -1,4 +1,4 @@
-#Requires -Version 7
+#Requires -Version 7.2
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # The plant apply check of E1.07-T02-S01 (#0459; carries #0449): every committed plant patch applies at a
@@ -19,15 +19,25 @@
 #
 # What it does, for each patch, in a fresh temporary folder:
 #   1. Reads the patch's target paths from its `diff --git a/X b/Y` lines and its `--- a/X` lines (a
-#      `/dev/null` is a new file, and nothing is copied for it).
+#      `/dev/null` is a new file, and nothing is copied for it). A path git writes C-quoted (`diff --git
+#      "a/q/t\"ab.txt" "b/..."`, for a name with a quote, a backslash, a tab or a non-ASCII byte) is NOT parsed,
+#      no committed patch has one: a patch that edits such a file finds no file there and is reported STALE,
+#      which fails safe, and a patch that creates one is checked against an empty folder.
 #   2. Copies each target that exists under Root into the folder at the same relative path, with every CRLF
 #      made LF and the bytes otherwise exact.
-#   3. Runs `git apply --check <patch>` with that folder as the working folder, with core.autocrlf and
-#      apply.ignorewhitespace set off for the one command, so no user setting loosens it. It MUST NOT use
-#      `--ignore-whitespace`: only the line-ending conversion is discounted, so a context line that differs
-#      by a trailing space is still stale.
-# A patch that adds a new file always applies to the empty folder, so a plant that only adds a file is not
-# checked against a file already there.
+#   3. Runs `git apply --check --whitespace=nowarn <patch>` with that folder as the working folder. It MUST NOT
+#      use `--ignore-whitespace`: only the line-ending conversion is discounted, so a context line that differs
+#      by a trailing space, or by a widened run of spaces, is still stale.
+# A patch that adds a file applies to the empty folder when the file is not under Root. When it IS there, the
+# patch's `diff --git a/X b/X` line makes step 2 copy it, git refuses the patch (the file already exists), and
+# the patch is reported STALE.
+#
+# The environment: no user or system git setting may change the answer (`apply.whitespace=fix` makes a stale
+# patch apply, and `apply.whitespace=error` makes a good patch that adds trailing whitespace stale). At its
+# top the script removes from its own process environment GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
+# GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_COMMON_DIR, GIT_NAMESPACE, GIT_CONFIG_PARAMETERS
+# and GIT_CONFIG_COUNT, sets GIT_CONFIG_NOSYSTEM=1, and points GIT_CONFIG_GLOBAL at the null device, so every
+# git call it makes reads no configuration. It is a child process, so the caller's environment is not changed.
 #
 # The temporary folder is made under the system's temp folder with a random name and removed at the end
 # (in a finally). It MUST be outside every git repository: inside one, `git apply` can apply relative to that
@@ -37,7 +47,7 @@
 # Output, to stdout, no absolute path (a path is relative to Root, and one that git's text holds becomes
 # `<root>`, `<tmp>` or `<home>`):
 #   APPLIES <patch path>             One line for each patch that applies.
-#   STALE <patch path>: <git's first error line>
+#   STALE <patch path>: <git's first line starting with `error:`, else its first line>
 #                                    One line for each patch that does not.
 #   Plants: <n> checked, <a> apply, <s> stale.
 #   FAIL <what could not be done>    The line for an exit 2.
@@ -55,6 +65,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+
+# No git setting of the caller's may change the answer (see "The environment" in the header).
+foreach ($v in @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT')) {
+  Remove-Item -LiteralPath "Env:$v" -ErrorAction SilentlyContinue
+}
+[Environment]::SetEnvironmentVariable('GIT_CONFIG_NOSYSTEM', '1')
+[Environment]::SetEnvironmentVariable('GIT_CONFIG_GLOBAL', $(if ($IsWindows) { 'NUL' } else { '/dev/null' }))
 
 $latin1 = [Text.Encoding]::Latin1
 $code = 2
@@ -80,11 +98,15 @@ function Hide-Path([string]$Text) {
 }
 
 try {
-  if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+  if ([string]::IsNullOrWhiteSpace($Root)) {
     $lines.Add('FAIL Root is not a folder.')
     throw [InvalidOperationException]::new('handled')
   }
-  $rootFull = [IO.Path]::GetFullPath($Root)
+  $rootFull = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root))
+  if (-not (Test-Path -LiteralPath $rootFull -PathType Container)) {
+    $lines.Add('FAIL Root is not a folder.')
+    throw [InvalidOperationException]::new('handled')
+  }
 
   if (-not (Get-Command git -CommandType Application -ErrorAction SilentlyContinue)) {
     $lines.Add('FAIL git was not found.')
@@ -94,10 +116,10 @@ try {
   $patches = @()
   $conf = Join-Path $rootFull 'conformance'
   if (Test-Path -LiteralPath $conf -PathType Container) {
-    foreach ($dir in Get-ChildItem -LiteralPath $conf -Directory) {
+    foreach ($dir in Get-ChildItem -LiteralPath $conf -Directory -Force) {
       $pdir = Join-Path $dir.FullName 'plants/patches'
       if (Test-Path -LiteralPath $pdir -PathType Container) {
-        $patches += @(Get-ChildItem -LiteralPath $pdir -File -Filter '*.patch')
+        $patches += @(Get-ChildItem -LiteralPath $pdir -File -Filter '*.patch' -Force)
       }
     }
   }
@@ -110,7 +132,7 @@ try {
   # The temporary folder: outside every repository, or the check stops.
   $parent = $env:CHECK_PLANTS_APPLY_TEMP_PARENT
   if ([string]::IsNullOrEmpty($parent)) { $parent = [IO.Path]::GetTempPath() }
-  $tmp = Join-Path ([IO.Path]::GetFullPath($parent)) ('check-plants-apply-' + [IO.Path]::GetRandomFileName().Replace('.', ''))
+  $tmp = Join-Path ([IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($parent))) ('check-plants-apply-' + [IO.Path]::GetRandomFileName().Replace('.', ''))
   [void](New-Item -ItemType Directory -Path $tmp -ErrorAction Stop)
   $null = & git -C $tmp rev-parse --is-inside-work-tree 2>&1
   if ($LASTEXITCODE -eq 0) {
@@ -147,7 +169,7 @@ try {
       [IO.File]::WriteAllBytes($dst, $latin1.GetBytes($text))
     }
 
-    $out = & git -c core.autocrlf=false -c apply.ignorewhitespace=no -C $work apply --check $patchFull 2>&1
+    $out = & git -c core.autocrlf=false -c apply.ignorewhitespace=no -C $work apply --check --whitespace=nowarn $patchFull 2>&1
     $exit = $LASTEXITCODE
     if ($exit -eq 0) {
       $applies++
@@ -155,7 +177,8 @@ try {
     } else {
       $stale++
       $msgLines = @($out | ForEach-Object { "$_" } | Where-Object { $_.Trim().Length -gt 0 })
-      $first = if ($msgLines.Count -gt 0) { $msgLines[0] } else { "git apply exited $exit with no message." }
+      $errLines = @($msgLines | Where-Object { $_.StartsWith('error:', [StringComparison]::Ordinal) })
+      $first = if ($errLines.Count -gt 0) { $errLines[0] } elseif ($msgLines.Count -gt 0) { $msgLines[0] } else { "git apply exited $exit with no message." }
       $lines.Add("STALE ${rel}: $(Hide-Path $first)")
     }
   }
