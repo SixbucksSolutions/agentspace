@@ -14,15 +14,39 @@
 #   1. No line of any file outside the history class holds `agentbox`, compared without regard to
 #      case.
 #   2. No line of a Markdown (`.md`) or Rust (`.rs`) file outside the history class uses the bare
-#      alias `agentspace` as an ssh host: `ssh agentspace` followed by the line's end, white space,
-#      a double or single quote, a backtick, a closing parenthesis, a backslash (a Rust escape, as in
-#      `"ssh agentspace\njournalctl"`) or an opening brace (as in `format!("ssh agentspace{}", x)`),
-#      with any ssh options before the host (`ssh -L 1455:localhost:1455 agentspace`), or
-#      `Host agentspace` as an ssh config block's line. `agentspace-project.<x>`,
-#      `agentspace-host.<x>` and the word agentspace anywhere else are not matched. Rust source is
-#      read because a message a program prints is written there (D144 C1): a test that asserts the
-#      bare form is absent MUST build it in pieces (`format!("ssh {} ", "agentspace")`), so that no
-#      `.rs` file outside the history class holds it whole.
+#      alias `agentspace` as an ssh host (D165 R5). Two shapes are matched, each bounded its own way:
+#      - The ssh form: `ssh` at the line's start, or after white space, a quote, a backtick, `(`, `[`,
+#        `{`, `|`, `;`, `&`, or a `\n`, `\r` or `\t` escape (a backslash and that letter, the backslash
+#        not itself escaped by one before it), as in `"set -e\nssh agentspace true"`, `a&&ssh
+#        agentspace`, `x;ssh agentspace` or `[ssh agentspace](x)`; then any ssh options, each a word
+#        starting with `-` and optionally one value that does not (`ssh -L 1455:localhost:1455
+#        agentspace`, `ssh -oBatchMode=yes agentspace`), then the host, optionally after a user
+#        (`ssh ubuntu@agentspace`). `ssh` is a whole word on its left, so `openssh agentspace`,
+#        `xssh agentspace` and `autossh agentspace` are not matched, and white space follows it, so
+#        `ssh-copy-id agentspace` is not either. An escaped backslash before the letter
+#        (`"\\nssh agentspace"`, a backslash then `nssh`) is not an escape and is not matched. A line is
+#        read without knowing whether it sits in a Rust raw string, where `\n` is two characters and no
+#        escape, so `r"\nssh agentspace"` is matched: that errs toward a hit, never a miss.
+#        In this form, `agentspace` is a bare host when the character after it is not a host-name
+#        character (`A` to `Z`, `a` to `z`, `0` to `9`, `_` or `-`), and is not a `.` followed by one
+#        (which would make it the first label of a domain). So the line's end, white space, a quote, a
+#        backtick, a parenthesis, `;`, `|`, a backslash (a Rust escape, as in
+#        `"ssh agentspace\njournalctl"`), an opening brace (as in `format!("ssh agentspace{}", x)`) and
+#        a `.` that ends a sentence all leave it bare. This rule of what follows `agentspace` is the
+#        ssh form's alone.
+#      - The Host form: an ssh config block's `Host agentspace` line, matched only as a whole config
+#        line, bounded on both sides: with only spaces or tabs around its two words, it starts at the
+#        line's start, after a quote or backtick, or after a `\n` or `\r` escape, and ends at the
+#        line's end or at a `\n` or `\r` escape (as in a Rust string `"Host agentspace\n  HostName
+#        ..."`). It is not bounded by what follows `agentspace` alone, since a Host form anchored only
+#        that way would hit the operator's status label (`Host      agentspace
+#        (agentspace-host-agentspace), ready`) and its `-Host agentspace` flag
+#        (`agentspace-operator grow -Host agentspace -GiB 12`), neither of which is an ssh host.
+#      `agentspace-project.<x>`, `agentspace-host.<x>`, `agentspace.example.com`, `agentspace_x`,
+#      `agentspace2` and the word agentspace anywhere else are not matched. Rust source is read
+#      because a message a program prints is written there (D144 C1): a test that asserts the bare
+#      form is absent MUST build it in pieces (`format!("ssh {} ", "agentspace")`), so that no `.rs`
+#      file outside the history class holds it whole.
 #
 # Exit codes: 0 when both checks find nothing; 1 when either finds a hit; 2 when the root holds no
 # file to check, since a check that read nothing is never a pass.
@@ -91,11 +115,17 @@ if ($files.Count -eq 0) {
 }
 
 $wordPattern = [regex]::new('agentbox', 'IgnoreCase')
-# `ssh`, any options (a flag alone, or a flag and its value), then `agentspace` followed by the
-# line's end, white space, a double or single quote, a backtick, a closing parenthesis, a backslash
-# or an opening brace: never `agentspace-` or `agentspace.`.
-$sshPattern = [regex]::new('(^|[\s`"''(])ssh(\s+-[A-Za-z]+(\s+[^\s-][^\s]*)?)*\s+agentspace(?=$|[\s"''`)\\{])')
-$hostPattern = [regex]::new('^\s*Host\s+agentspace\s*$')
+# A bare host is `agentspace` followed by neither a host-name character nor a `.` and a host-name
+# character (D165 R5): the two lookaheads name what MUST NOT follow it.
+# The ssh form: `ssh`, any options (a word starting with `-`, with or without one value that does not),
+# an optional `user@`, then the bare host. Its left boundary: the line's start, white space, a quote, a
+# backtick, `(`, `[`, `{`, `|`, `;` or `&`, or a `\n`, `\r` or `\t` escape whose backslash is not escaped
+# itself (an even run of backslashes, not after another, then the escape's), so that `ssh` is a whole word
+# on its left.
+$sshPattern = [regex]::new('(^|[\s`"''(\[{|;&]|(?<!\\)(?:\\\\)*\\[nrt])ssh(\s+-\S+(\s+[^\s-][^\s]*)?)*\s+([^\s@"''`]+@)?agentspace(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])')
+# The Host form: a config block's `Host agentspace` line, alone on its line or bounded by a quote, a
+# backtick or a `\n` or `\r` escape in a string, so that the operator's status label is not matched.
+$hostPattern = [regex]::new('(^|["''`]|\\[nr])[ \t]*Host[ \t]+agentspace[ \t]*($|\\[nr])')
 
 $wordHits = 0
 $aliasHits = 0

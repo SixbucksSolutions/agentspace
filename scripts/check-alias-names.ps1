@@ -58,13 +58,31 @@
 # Every FunctionDefinitionAst is read, which covers `function` and `filter`, nested definitions (a
 # `function` written inside a class method's body included), and the global:, script:, local: and
 # private: scopes (the prefix is stripped before the compare). A class method is not a function and is
-# skipped (the parser gives it a FunctionDefinitionAst whose parent is a FunctionMemberAst). Nothing is run.
+# skipped (the parser gives it a FunctionDefinitionAst whose parent is a FunctionMemberAst). A function
+# defined through the function: drive is read too (D165 R6), since an alias wins over it as well:
+#   - A Set-Item or New-Item command (by either name or its alias, `si` or `ni`, without regard to case)
+#     whose path, its first positional argument or the value of -Path or -LiteralPath (by its full name,
+#     an alias of it such as -PSPath, or a prefix that names it alone), is a constant string `function:<name>`,
+#     `function:\<name>` or `function:/<name>`, the drive's name compared without regard to case, such as
+#     `Set-Item function:x { }` or `New-Item -Path function:x -Value { }`. A New-Item whose path is the drive
+#     alone (`function:` or `function:\`) takes the name from a constant -Name.
+#   - An assignment to a variable on the drive, `${function:x} = { }` or `$function:x = { }`, a type
+#     constraint on it included.
+# A scope after the drive (`function:global:x`) is stripped as above. Each such definition is counted among
+# the functions found, and a hit is printed at the command's or the assignment's own line. Nothing is run.
 #
 # What it does not see, and a dev lead MUST NOT take a pass as a claim about these:
 #   - A function written inside a string, such as a here-string a script writes to another file: the
 #     check reads the file that defines it.
-#   - A function defined through the function: drive, such as `Set-Item function:x { }`,
-#     `New-Item -Path function:x -Value { }` or `${function:x} = { }`.
+#   - A function: drive definition whose path or name is not a constant string, such as
+#     `Set-Item -Path $p -Value { }` or `Set-Item "function:$n" { }`, or one given through splatting: it
+#     cannot be read without running the script. Nor one made from text at run time, such as through
+#     `Invoke-Expression`, or by another command on the drive, such as `Set-Content`, `Copy-Item` or
+#     `Rename-Item`.
+#   - A function: drive definition in a form the reading above does not take apart, though its path is a
+#     constant: a path given as an array (`Set-Item -Path function:rd, function:ls { }`), a path after the
+#     end-of-parameters marker (`Set-Item -- function:rd { }`, which PowerShell 7 binds as the path), or a
+#     drive variable inside a multiple assignment (`$a, ${function:rd} = 1, { }`).
 #   - PowerShell embedded in a file that is not a .ps1, such as a script block in a .cmd, a .sh, a .md
 #     or a .json: only .ps1 files are read.
 #
@@ -314,6 +332,110 @@ if ($targets.Count -eq 0) {
 }
 
 $scopePrefix = [regex]::new('^(global|script|local|private):', 'IgnoreCase')
+
+# The function: drive (D165 R6). A path on it is `function:`, then an optional `\` or `/`, then the name with
+# an optional scope; the drive's name is compared without regard to case.
+$functionDrivePath = [regex]::new('^function:[\\/]?(.*)$', 'IgnoreCase')
+# The commands that define a function through the drive, by the name or alias a script calls them by, a module
+# qualifier (`Microsoft.PowerShell.Management\`) stripped first.
+$driveCommands = @{ 'set-item' = 'Set-Item'; 'si' = 'Set-Item'; 'new-item' = 'New-Item'; 'ni' = 'New-Item' }
+# Each command's parameters, so that a typed name or an unambiguous prefix of one resolves to its parameter,
+# and the switches among them, which take no value. Path is each one's first positional parameter.
+$commonParameters = @('Verbose', 'Debug', 'ErrorAction', 'WarningAction', 'InformationAction', 'ProgressAction',
+  'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable', 'WhatIf', 'Confirm')
+$driveParameters = @{
+  'Set-Item' = @('Path', 'LiteralPath', 'Value', 'Force', 'PassThru', 'Filter', 'Include', 'Exclude', 'Credential', 'Options') + $commonParameters
+  'New-Item' = @('Path', 'Name', 'ItemType', 'Value', 'Force', 'Credential', 'Options') + $commonParameters
+}
+$parameterAliases = @{
+  'pspath' = 'LiteralPath'; 'lp' = 'LiteralPath'; 'type' = 'ItemType'; 'vb' = 'Verbose'; 'db' = 'Debug'; 'ea' = 'ErrorAction'
+  'wa' = 'WarningAction'; 'infa' = 'InformationAction'; 'proga' = 'ProgressAction'; 'ev' = 'ErrorVariable'
+  'wv' = 'WarningVariable'; 'iv' = 'InformationVariable'; 'ov' = 'OutVariable'; 'ob' = 'OutBuffer'; 'pv' = 'PipelineVariable'
+  'wi' = 'WhatIf'; 'cf' = 'Confirm'
+}
+$switchParameters = @('Verbose', 'Debug', 'WhatIf', 'Confirm', 'Force', 'PassThru')
+
+# The parameter a typed name resolves to for a command: its full name, an alias, or a prefix of exactly one of
+# its parameters; else $null.
+function Resolve-DriveParameter([string]$Command, [string]$Typed) {
+  $all = $driveParameters[$Command]
+  foreach ($p in $all) { if ([string]::Equals($p, $Typed, [StringComparison]::OrdinalIgnoreCase)) { return $p } }
+  if ($parameterAliases.ContainsKey($Typed) -and $all -contains $parameterAliases[$Typed]) { return $parameterAliases[$Typed] }
+  $matching = @($all | Where-Object { $_.StartsWith($Typed, [StringComparison]::OrdinalIgnoreCase) })
+  if ($Typed.Length -gt 0 -and $matching.Count -eq 1) { return $matching[0] }
+  return $null
+}
+
+# The text of an argument when it is a constant string, else $null: a variable or an expandable string with
+# a variable in it cannot be read without running the script.
+function Get-ConstantText($Element) {
+  if ($Element -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return $Element.Value }
+  if ($Element -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $Element.NestedExpressions.Count -eq 0) { return $Element.Value }
+  return $null
+}
+
+# The function name a Set-Item or New-Item command defines on the function: drive, or $null when it defines
+# none that can be read: the path, positional or by -Path or -LiteralPath, MUST be a constant on the drive,
+# and New-Item takes the name from a constant -Name when the path names the drive alone.
+function Get-DriveCommandName([System.Management.Automation.Language.CommandAst]$Cmd) {
+  $called = $Cmd.GetCommandName()
+  if ([string]::IsNullOrEmpty($called)) { return $null }
+  $called = $called.Substring($called.LastIndexOf('\') + 1)
+  if (-not $driveCommands.ContainsKey($called.ToLowerInvariant())) { return $null }
+  $command = $driveCommands[$called.ToLowerInvariant()]
+  $values = @{}
+  $positional = [System.Collections.Generic.List[object]]::new()
+  $elements = $Cmd.CommandElements
+  $i = 1
+  while ($i -lt $elements.Count) {
+    $e = $elements[$i]
+    if ($e -is [System.Management.Automation.Language.CommandParameterAst]) {
+      $param = Resolve-DriveParameter $command $e.ParameterName
+      if ($null -ne $e.Argument) {
+        if ($null -ne $param) { $values[$param] = $e.Argument }
+      } elseif ($null -eq $param -or $switchParameters -notcontains $param) {
+        # A parameter that takes a value, or one that does not resolve, takes the next element as its value.
+        if ($i + 1 -lt $elements.Count) {
+          if ($null -ne $param) { $values[$param] = $elements[$i + 1] }
+          $i++
+        }
+      }
+    } else {
+      $positional.Add($e)
+    }
+    $i++
+  }
+  $pathElement = if ($values.ContainsKey('Path')) { $values['Path'] }
+    elseif ($values.ContainsKey('LiteralPath')) { $values['LiteralPath'] }
+    elseif ($positional.Count -gt 0) { $positional[0] }
+    else { $null }
+  if ($null -eq $pathElement) { return $null }
+  $pathText = Get-ConstantText $pathElement
+  if ($null -eq $pathText) { return $null }
+  $m = $functionDrivePath.Match($pathText)
+  if (-not $m.Success) { return $null }
+  $name = $scopePrefix.Replace($m.Groups[1].Value, '')
+  if ($name.Length -eq 0 -and $command -eq 'New-Item' -and $values.ContainsKey('Name')) {
+    $nameText = Get-ConstantText $values['Name']
+    if ($null -ne $nameText) { $name = $scopePrefix.Replace($nameText, '') }
+  }
+  if ($name.Length -eq 0) { return $null }
+  return $name
+}
+
+# The function name an assignment to a function: drive variable defines (`${function:x} = { }` or
+# `$function:x = { }`, a type constraint on it included), or $null.
+function Get-DriveAssignmentName([System.Management.Automation.Language.AssignmentStatementAst]$Assign) {
+  $left = $Assign.Left
+  while ($left -is [System.Management.Automation.Language.AttributedExpressionAst]) { $left = $left.Child }
+  if ($left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { return $null }
+  $m = $functionDrivePath.Match($left.VariablePath.UserPath)
+  if (-not $m.Success) { return $null }
+  $name = $scopePrefix.Replace($m.Groups[1].Value, '')
+  if ($name.Length -eq 0) { return $null }
+  return $name
+}
+
 $checked = 0
 $functions = 0
 $hits = 0
@@ -334,14 +456,30 @@ foreach ($t in $targets) {
     $unparsed++
     continue
   }
-  $defs = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
-  foreach ($d in $defs) {
-    # A class method is not a function: the parser hands it a FunctionDefinitionAst under a FunctionMemberAst.
-    if ($d.Parent -is [System.Management.Automation.Language.FunctionMemberAst]) { continue }
+  # Every definition, by keyword or through the function: drive, as its name and line, in the file's order.
+  $found = [System.Collections.Generic.List[object]]::new()
+  $nodes = $ast.FindAll({ param($node)
+      $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -or
+      $node -is [System.Management.Automation.Language.CommandAst] -or
+      $node -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)
+  foreach ($d in $nodes) {
+    $name = $null
+    if ($d -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+      # A class method is not a function: the parser hands it a FunctionDefinitionAst under a FunctionMemberAst.
+      if ($d.Parent -is [System.Management.Automation.Language.FunctionMemberAst]) { continue }
+      $name = $scopePrefix.Replace($d.Name, '')
+    } elseif ($d -is [System.Management.Automation.Language.CommandAst]) {
+      $name = Get-DriveCommandName $d
+    } else {
+      $name = Get-DriveAssignmentName $d
+    }
+    if ($null -eq $name) { continue }
+    $found.Add([pscustomobject]@{ Name = $name; Line = $d.Extent.StartLineNumber; Offset = $d.Extent.StartOffset })
+  }
+  foreach ($f in ($found | Sort-Object Offset)) {
     $functions++
-    $name = $scopePrefix.Replace($d.Name, '')
-    if ($aliases.ContainsKey($name)) {
-      "$($t.Shown):$($d.Extent.StartLineNumber): $name is an alias of $($aliases[$name])"
+    if ($aliases.ContainsKey($f.Name)) {
+      "$($t.Shown):$($f.Line): $($f.Name) is an alias of $($aliases[$f.Name])"
       $hits++
     }
   }

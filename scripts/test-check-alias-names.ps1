@@ -24,6 +24,23 @@
 #                                 `private:` one, `global:` scope for `Del`, `script:` for `R`, `local:` for
 #                                 the second `Rd`, and `h` nested in another function. Each MUST exit 1 with
 #                                 its one hit line, at its own line, naming what the alias is.
+#   function: drive <form>        Eleven files, each defining one function through the function: drive (D165 R6),
+#                                 at line 3: `Set-Item function:rd { }`, `Set-Item -Path function:Rd -Value { }`,
+#                                 `New-Item -Path function:rd -Value { }`, `New-Item function:\ls -Value { }`
+#                                 (caught through the committed list off Windows), `${function:rd} = { }`,
+#                                 `$function:del = { }`, `si function:h { }`, `Set-Item function:global:rd { }`,
+#                                 `New-Item -Path function: -Name rd -Value { }`,
+#                                 `Set-Item -LiteralPath function:/rd -Value { }` and `Set-Item FUNCTION:rd { }`.
+#                                 Each MUST exit 1 with its one hit line, at line 3, naming what the alias is,
+#                                 and `1 functions found`.
+#   function: drive, not a hit    Five files, each holding its one line under test, each MUST exit 0 with 0 hits:
+#                                 `Set-Item function:Get-Thing { }`, `Set-Item -Path env:rd -Value x` (not the
+#                                 function drive), `${function:Invoke-Mine} = { }`, `Set-Item -Path $p -Value { }`
+#                                 (not a constant, so it cannot be read) and
+#                                 `New-Item -Path function: -Name Get-Thing`. The three on the drive MUST also
+#                                 report `1 files checked, 1 functions found,`, so that a check that never read
+#                                 the definition fails them; the env: and `$p` ones MUST report
+#                                 `0 functions found,`.
 #   list-only ls                  `-ListOnly` on the `Ls` plant MUST exit 1 with its hit and report 0 names
 #                                 from the running pwsh: the committed list alone catches `ls`.
 #   running-only h, rd            `-RunningOnly` on the `h` plant MUST exit 1 and report 0 names from the list:
@@ -215,6 +232,42 @@ try {
   }
   foreach ($k in $plants.Keys) { $plants[$k].Path = Add-PlantFile "plant-$k" 'plant.ps1' $plants[$k].Text }
 
+  # Definitions through the function: drive (D165 R6), each at line 3. The forms sit in single-quoted strings,
+  # so `$` and `{` are text.
+  $drivePlants = [ordered]@{
+    'Set-Item function:rd'              = @{ Form = 'Set-Item function:rd { }';                       Name = 'rd';  What = 'Remove-Item' }
+    'Set-Item -Path function:Rd'        = @{ Form = 'Set-Item -Path function:Rd -Value { }';          Name = 'Rd';  What = 'Remove-Item' }
+    'New-Item -Path function:rd'        = @{ Form = 'New-Item -Path function:rd -Value { }';          Name = 'rd';  What = 'Remove-Item' }
+    'New-Item function:\ls'             = @{ Form = 'New-Item function:\ls -Value { }';               Name = 'ls';  What = 'Get-ChildItem' }
+    '${function:rd} ='                  = @{ Form = '${function:rd} = { }';                           Name = 'rd';  What = 'Remove-Item' }
+    '$function:del ='                   = @{ Form = '$function:del = { }';                            Name = 'del'; What = 'Remove-Item' }
+    'si function:h'                     = @{ Form = 'si function:h { }';                              Name = 'h';   What = 'Get-History' }
+    'Set-Item function:global:rd'       = @{ Form = 'Set-Item function:global:rd { }';                Name = 'rd';  What = 'Remove-Item' }
+    'New-Item -Path function: -Name rd' = @{ Form = 'New-Item -Path function: -Name rd -Value { }';   Name = 'rd';  What = 'Remove-Item' }
+    'Set-Item -LiteralPath function:/rd' = @{ Form = 'Set-Item -LiteralPath function:/rd -Value { }'; Name = 'rd';  What = 'Remove-Item' }
+    'Set-Item FUNCTION:rd, in capitals' = @{ Form = 'Set-Item FUNCTION:rd { }';                       Name = 'rd';  What = 'Remove-Item' }
+  }
+  $n = 0
+  foreach ($k in $drivePlants.Keys) {
+    $n++
+    $drivePlants[$k].Path = Add-PlantFile ('drive-hit-{0:d2}' -f $n) 'plant.ps1' ($hdr + $drivePlants[$k].Form + "`n")
+  }
+  # Each with the functions the check MUST find in it: a definition on the drive is read and counted (1), so a
+  # pass is never a check that read nothing; a path off the drive or not a constant defines none (0). Each plant
+  # holds its line under test and the comment header alone.
+  $driveClean = [ordered]@{
+    'Set-Item function:Get-Thing'              = @{ Form = 'Set-Item function:Get-Thing { }';          Functions = 1 }
+    'Set-Item -Path env:rd, not the drive'     = @{ Form = 'Set-Item -Path env:rd -Value x';            Functions = 0 }
+    '${function:Invoke-Mine} ='                = @{ Form = '${function:Invoke-Mine} = { }';             Functions = 1 }
+    'Set-Item -Path $p, not a constant'        = @{ Form = 'Set-Item -Path $p -Value { }';              Functions = 0 }
+    'New-Item -Path function: -Name Get-Thing' = @{ Form = 'New-Item -Path function: -Name Get-Thing'; Functions = 1 }
+  }
+  $n = 0
+  foreach ($k in $driveClean.Keys) {
+    $n++
+    $driveClean[$k].Path = Add-PlantFile ('drive-clean-{0:d2}' -f $n) 'plant.ps1' ($hdr + $driveClean[$k].Form + "`n")
+  }
+
   $beside = Add-PlantFile 'copy-beside' 'beside.ps1' "function Rd([string]`$Path) { Get-Content -Raw `$Path }`n"
   $analyze = Add-PlantFile 'copy-analyze' 'analyze.ps1' ("`$day = @()`nfunction Rd([string]`$p) {`n  if (Test-Path -LiteralPath `$p) { Get-Content -LiteralPath `$p }`n}`n")
 
@@ -302,6 +355,17 @@ try {
     $p = $plants[$k]
     $run = Invoke-Check @($p.Path)
     Test-Outcome "plant $k ($($p.Name))" $run 1 @("^.*plant\.ps1:$($p.Line): $($p.Name) is an alias of $($p.What)$", $aliasLine)
+  }
+
+  foreach ($k in $drivePlants.Keys) {
+    $p = $drivePlants[$k]
+    $run = Invoke-Check @($p.Path)
+    Test-Outcome "function: drive $k" $run 1 @("^.*plant\.ps1:3: $($p.Name) is an alias of $($p.What)$", $aliasLine, '^check-alias-names: 1 files checked, 1 functions found,')
+  }
+  foreach ($k in $driveClean.Keys) {
+    $p = $driveClean[$k]
+    $run = Invoke-Check @($p.Path)
+    Test-Outcome "function: drive, not a hit: $k" $run 0 @('^check-alias-names: 0 hits\.$', "^check-alias-names: 1 files checked, $($p.Functions) functions found,")
   }
 
   $run = Invoke-Check @('-ListOnly', $plants.ls.Path)
