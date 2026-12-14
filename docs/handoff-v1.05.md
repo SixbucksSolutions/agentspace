@@ -10,7 +10,9 @@ v1.4 actually ran, and how to start and run v1.05's two turns.
 still holds where this file does not replace it; [handoff-v1.3.md](handoff-v1.3.md) is now history,
 and this file carries what of it is still in use.
 
-**Final since 2026-12-12: Terry approved v1.05 into Completed at 7:59am Eastern.** The architect who
+**History since 2026-12-14: [handoff-v1.06.md](handoff-v1.06.md) replaces it** for the architect
+who lays out v1.07, and carries what of it is still in use. **Final since 2026-12-12: Terry
+approved v1.05 into Completed at 7:59am Eastern.** The architect who
 lays out v1.06 (#0334, v1.07 since D159) reads this file first, from [At v1.05's close](#at-v105s-close) at its end,
 which says how v1.05 ran, what became of each open row below, and the scope ahead. The sections
 between are kept as the plan v1.05 ran under.

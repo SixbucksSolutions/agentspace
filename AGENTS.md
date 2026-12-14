@@ -177,9 +177,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   v1.06. **It passed at 8:11am Eastern, 2026-12-12**: the release of the resident lease on Terry's
   word logged `stop asked project=agentspace platform=linux/arm64`, and the host read stopped 32
   seconds later; ItineraryWatch's host stopped the same way at 9:43pm.
-  **The architect who lays out v1.07 (#0334) reads [docs/handoff-v1.05.md](docs/handoff-v1.05.md)
-  first**, final since v1.05's approval; its "At v1.05's close" says what became of each open row
-  and the scope ahead, which it calls v1.06.
+  [docs/handoff-v1.05.md](docs/handoff-v1.05.md) is history since v1.06's close: the architect who
+  lays out v1.07 reads [docs/handoff-v1.06.md](docs/handoff-v1.06.md) instead.
 - **v1.06 (#0441) is a new release, laid out on Terry's word** (3:41pm Eastern, 2026-12-13: "Let's
   bump v1.06+ up to 1.07+ and create a 1.06 multi-turn epic for this"; D159, D160): a lease ready
   in a minute. It carries #0440, which the keeper measured: a new lease on a stopped, provisioned
@@ -204,6 +203,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Its run record is [docs/runs/v1.06-t02.md](docs/runs/v1.06-t02.md). Its found cards, #0445,
   #0446 and #0448 to #0451, are folded into v1.07 (#0334) on his word (D163), and **v1.06's epic,
   #0441, is in Ready For Review**, its three stories merged and its `v1.06` milestone ended.
+  **The architect who lays out v1.07 (#0334) reads [docs/handoff-v1.06.md](docs/handoff-v1.06.md)
+  first**; it stands alone, and its "Start here" and "The scope ahead: v1.07" say what comes next.
 - **v1.06 is in Completed** (Terry, by 10:31pm Eastern, 2026-12-13): #0441 and its three stories.
   v1.07 (#0334) is next in order, carrying the cards folded from v1.05 and v1.06; it and the
   releases after it MUST NOT be laid out until Terry says so.
