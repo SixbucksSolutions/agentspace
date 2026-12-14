@@ -1,6 +1,6 @@
 //! What the laptop sends and checks: the ssh's arguments, the box's answer lines and each
 //! outcome's warning, in a person's mode and in the caller's, and when the stamp is written
-//! (operator.md, What the laptop sends, What the box does, What the laptop checks).
+//! (operator.md, What the laptop sends, What the host does, What the laptop checks).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 

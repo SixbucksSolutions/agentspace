@@ -1,4 +1,4 @@
-//! Step 1 and step 2 of "Starting the box and waiting for it": each instance state and its
+//! Step 1 and step 2 of "Starting a host and waiting for it": each instance state and its
 //! message, the 20-minute rule, and the second `describe-instances` only for a running box
 //! (gap FB-09).
 //!

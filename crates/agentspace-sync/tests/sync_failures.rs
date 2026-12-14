@@ -1,6 +1,6 @@
 //! `sync`'s failures: each step's message, the CA check before the box is touched, the start-and-
 //! wait step's failures, and the operator folder's (docs/operator.md, sync steps 1 to 7; AWS
-//! failures; Starting the box and waiting for it; What the prototype took from its checkout, FA-16;
+//! failures; Starting a host and waiting for it; What the prototype took from its checkout, FA-16;
 //! The test seam: "a stand-in that exits non-zero for one of them reaches that step's failure
 //! message").
 //!

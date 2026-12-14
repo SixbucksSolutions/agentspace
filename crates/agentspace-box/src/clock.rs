@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 ///
 /// - [`Clock::now`] is monotonic, and measures the 15-minute wait and its 5-second checks.
 /// - [`Clock::utc_now`] is the wall clock, which the 20-minute rule compares the instance's
-///   `LaunchTime` with (operator.md, Starting the box and waiting for it, step 2).
+///   `LaunchTime` with (operator.md, Starting a host and waiting for it, step 2).
 /// - [`Clock::sleep`] is every pause the step takes: the 5 seconds between checks and the second
 ///   between polls of the patch check's invocation.
 pub trait Clock {

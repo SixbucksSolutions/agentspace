@@ -331,7 +331,7 @@ fn what_counts_as_ready_is_every_answer_but_pending() {
         invocation("Success", " \tpatched \r\n"),
         invocation("Success", "unknown"),
         invocation("Success", "unknown\n"),
-        // Exceptions 2 and 3 of "Starting the box": an empty or unexpected answer from a failed
+        // Exceptions 2 and 3 of "Starting a host": an empty or unexpected answer from a failed
         // check counts as finished.
         invocation("Success", ""),
         invocation("Success", "\n"),

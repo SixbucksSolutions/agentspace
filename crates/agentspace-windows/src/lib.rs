@@ -138,7 +138,7 @@ impl HostPlatform for Windows {
     }
 
     fn push_script(&self, zone: &str) -> Result<String, Failure> {
-        // An empty zone is no zone (What the box does, step 8). Any other is checked again here,
+        // An empty zone is no zone (What the host does, step 8). Any other is checked again here,
         // since it goes inside the script, and a zone outside the pattern is refused rather than
         // quoted.
         if !zone.is_empty() && !is_windows_zone_id(zone) {

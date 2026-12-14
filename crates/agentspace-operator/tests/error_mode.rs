@@ -145,7 +145,7 @@ fn not_a_program(home: &Home, relative: &str) -> PathBuf {
 }
 
 /// A stand-in AWS CLI that answers what a start-and-wait asks of a host that is running and was
-/// launched long ago, so that nothing waits (docs/operator.md, Starting the box and waiting for
+/// launched long ago, so that nothing waits (docs/operator.md, Starting a host and waiting for
 /// it).
 fn aws_stand_in(home: &Home) -> PathBuf {
     // A missing registry reads as no records (D128), so the home holds swimcoach's ordinary

@@ -15,7 +15,7 @@
 # What it does, when the seam is met: it writes into a throwaway home a fake localswim receipt and a
 # fake Bot credential (DPAPI-protected for the current user, as localswim's is), the instance-ID
 # cache, a stand-in `aws` that reports a running instance launched long ago, and a stand-in `ssh`
-# that behaves as the box does (docs/operator.md, "What the box does") and records its arguments, its
+# that behaves as the host does (docs/operator.md, "What the host does") and records its arguments, its
 # standard input and the names, never the values, of the environment variables that hold the token.
 # It then runs `up -Alias <alias>` in each of the cases below and checks only what it can see: the
 # recorded call, the stamp file in the home, the messages on stderr, the exit code and stdout.
@@ -61,7 +61,7 @@ function Get-Sha256Hex([string]$Text) {
 }
 
 # The stand-in ssh: a Windows PowerShell 5.1 script that a .cmd starts, so that it sees the arguments
-# as a program would. It records every call, acts as the box (docs/operator.md, "What the box does")
+# as a program would. It records every call, acts as the host (docs/operator.md, "What the host does")
 # according to the scenario file beside it, and never reads or writes anything outside its own folder.
 $sshStandInScript = @'
 $dir = $PSScriptRoot

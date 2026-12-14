@@ -1,7 +1,7 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of `up -Host <project> [-Alias <alias>]` (docs/operator.md, "up", "Starting the box
+# Conformance check of `up -Host <project> [-Alias <alias>]` (docs/operator.md, "up", "Starting a host
 # and waiting for it", "The token push", "The stamp", "How the operator reaches a host", "Which host a
 # command acts on"; docs/state.md, "A host's push stamp", "The push stamp"; D49, D50, D55). Card #0156
 # (E0.07-T04-S02). The push stamp per host and the operator alias file's bytes are checked by other

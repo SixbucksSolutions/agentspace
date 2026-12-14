@@ -1,5 +1,5 @@
 //! `bootstrap`: the toolchain script sent to a host on its ssh's standard input (docs/operator.md,
-//! bootstrap; Programs it starts; The test seam; What sync installs and The box's files, for what
+//! bootstrap; Programs it starts; The test seam; What sync installs and A Linux host's files, for what
 //! the script installs).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each test runs the crate's hidden

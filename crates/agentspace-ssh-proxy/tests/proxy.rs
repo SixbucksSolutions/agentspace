@@ -2968,7 +2968,7 @@ fn stamp_file(instance_id: &str) -> String {
 }
 
 /// An ssh stand-in that logs its arguments, reads its stdin and confirms the token and the zone
-/// as the box does (operator.md, What the box does).
+/// as the host does (operator.md, What the host does).
 fn confirming_ssh(sb: &Sandbox) {
     let mut s = String::new();
     line(&mut s, "@echo off");

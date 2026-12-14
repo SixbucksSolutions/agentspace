@@ -52,7 +52,7 @@ pub mod api {
         }
     }
 
-    /// The start-and-wait step of operator.md, "Starting the box and waiting for it", steps 1 to
+    /// The start-and-wait step of operator.md, "Starting a host and waiting for it", steps 1 to
     /// 4. It prints through `say` and asks AWS through `aws`.
     pub fn start_and_wait(
         aws: &FakeAws,

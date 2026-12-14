@@ -126,7 +126,7 @@ exit ([int]$step.code)
 # The ssh stand-in. It drains its stdin to ssh-stdin-<n>.bin, logs its arguments and what existed when
 # it arrived (the alias files, the hosts that hold a certificate), and answers from ans-ssh.json beside
 # it ({out, err, code}, default exit 0). A push (BatchMode=yes among its arguments) is answered as the
-# box answers it (docs/operator.md, "What the box does"): the SHA-256 of the normalized content, then
+# host answers it (docs/operator.md, "What the host does"): the SHA-256 of the normalized content, then
 # `zone <zone>` when AGENTSPACE_TIMEZONE names one, and exit 0.
 $script:SshStandInScript = @'
 $dir = $PSScriptRoot

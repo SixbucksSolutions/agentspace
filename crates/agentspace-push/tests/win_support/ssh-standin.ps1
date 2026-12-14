@@ -1,6 +1,6 @@
 # The stand-in ssh of the push's Windows tests (docs/operator.md, The test seam). A .cmd starts it
 # with Windows PowerShell 5.1, so that it sees the arguments as a program would. It records every
-# call beside itself, acts as the box does (What the box does) as the scenario file says, and
+# call beside itself, acts as the host does (What the host does) as the scenario file says, and
 # touches nothing outside its own folder.
 $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot

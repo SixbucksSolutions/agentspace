@@ -25,7 +25,7 @@
 #     `\r\n` or no last line feed in it. A rule's non-zero `code` makes it exit with that code and write nothing,
 #     and the file is written under the home's root alone (E1.2-T03-S01, #0350: the resync's read-back of the
 #     install's warnings, docs/operator.md, provision, step 7).
-#   - A box that answers the token push as docs/operator.md, "What the box does", says.
+#   - A host that answers the token push as docs/operator.md, "What the host does", says.
 #   - Seeding of the throwaway home (the host registry, the project list, the stack parameters, the
 #     public key, a fake localswim receipt and credential), reading of the registry and the log, and
 #     the runner that starts the operator with the seam set and `go` kept off PATH.
@@ -227,7 +227,7 @@ if ($download -and $code -eq 0) {
     [IO.File]::WriteAllBytes($dlFull, $dlBytes)
   }
 }
-# The box's half of the token push (docs/operator.md, "What the box does"), unless a rule answered it.
+# The host's half of the token push (docs/operator.md, "What the host does"), unless a rule answered it.
 if ($kind -eq 'ssh' -and $class -eq 'push' -and ($null -eq $step) -and $code -eq 0) {
   $text = [Text.Encoding]::UTF8.GetString($stdin).Replace("`r", '')
   if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
@@ -652,7 +652,7 @@ function Get-HpSequence($Calls) {
 # logs, in the order of docs/operator.md, Calls by command, and The patch wait: one `ssm
 # describe-instance-information`, one `ssm send-command` with the comment `agentspace sync: patch check`, and
 # one `ssm get-command-invocation` of the command the send answered, which with the stand-in's default
-# answers is the command ID of zeros. The send's question is the box's own wording, so its value is `commands=`
+# answers is the command ID of zeros. The send's question is the patch check's own wording, so its value is `commands=`
 # and then anything.
 $script:HpPatchWaitCommandId = '00000000-0000-0000-0000-000000000000'
 $script:HpPatchWaitSequence = @('aws ssm describe-instance-information', 'aws ssm send-command', 'aws ssm get-command-invocation')
