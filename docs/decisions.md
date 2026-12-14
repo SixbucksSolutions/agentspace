@@ -8432,6 +8432,21 @@ measurement at 4:14pm.** RFC 2119 keywords; the capitals are load-bearing.
   says so in one sentence.
 - **Q9, D161 P4:** not built in T02. A quick start makes no connection, and P4 saves only in a full
   run, about 50 to 70 s of one. It is carded in Backlog for full runs.
+- **R1, deploy's write (the review's blocking finding, ruled at 7:20pm):** Q2's "every `deploy`
+  removes both" MUST NOT make a deploy take `hosts.lock` before `cloudformation deploy` when it
+  took none before (pin P30). A deploy removes the two members only when a type is passed, or when
+  the record it has already read holds either member. That read holds, since deploy and a run both
+  hold `provision.lock`, and only a run's end adds them.
+- **R2, the flake (#0447):** it is #0443's own. The new fingerprint test forks children in the
+  lib test binary, which makes #0402's inherited-lock race likely there. The test moves to its own
+  integration binary in #0443, and #0447 is closed as #0443's.
+- **R3, a fingerprint that cannot be made (the review's finding 6):** on a `ready` record, a run
+  whose fingerprint cannot be made MUST log `quick skipped reason=The fingerprint could not be
+  made: <msg>.` whether or not a fingerprint is recorded. Without it, a localswim checkout with an
+  untracked file would make every run full for good, and no log would say why. A record with none
+  recorded, whose fingerprint is made, still writes no `quick` line. The cases whose sequences
+  this changes are fixed in #0443 and named in the PR body for the Windows runner. #0444's
+  live-check steps have the keeper read the localswim checkout's `git status --porcelain` first.
 
 ## Keys
 
