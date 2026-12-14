@@ -196,6 +196,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   9bff5b9 is installed. Its run record is [docs/runs/v1.06-t01.md](docs/runs/v1.06-t01.md), and its
   found card is #0445. **T02 started at 5:55pm** on his word, on EC2: #0443's quick start under
   Q30's rule, then #0444's docs.
+- **v1.06-T02 ran 5:55pm to 10:28pm Eastern, 2026-12-13,** on EC2: it merged #0443 (aadd38d), the
+  quick start, and #0444 (e7e2ff3), its docs, under D162's rulings. aadd38d is installed on the
+  laptop, the keeper program restarted on the new build on Terry's typed word. **Its live check
+  passed:** a lease on agentspace's stopped, provisioned `linux/amd64` host was `ready` in 25.2
+  seconds, against about 11 minutes before v1.06, and the host was then retired on Terry's word.
+  Its run record is [docs/runs/v1.06-t02.md](docs/runs/v1.06-t02.md). Its found cards, #0445,
+  #0446 and #0448 to #0451, are folded into v1.07 (#0334) on his word (D163), and **v1.06's epic,
+  #0441, is in Ready For Review**, its three stories merged and its `v1.06` milestone ended.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
