@@ -893,8 +893,10 @@ Docs cite its cards as `#0001`.
     merge (0c94e0f, 2026-12-14) it also sees a function defined through the `function:` drive with
     a fixed path (`Set-Item`, `New-Item` and `${function:name} =`); it does not see one whose path
     is a variable, the other forms its header lists, or PowerShell in a file that is not a `.ps1`.
-    **`scripts\check-no-agentbox.ps1` MUST be run over a `git archive` extraction, never at a
-    checkout's root**, where it also reads other sessions' worktrees under `.claude\worktrees`.
+    **The box-wording check of D128 and D144 C1, under `scripts\`, MUST be run over a `git
+    archive` extraction, never at a checkout's root**, where it also reads other sessions'
+    worktrees under `.claude\worktrees`. This file MUST NOT name that script: the check counts
+    its own name here as a hit (2b04fd1 did, and failed it on `main` until this line replaced it).
 - **Watcher reader names MUST be unique per session.** The architect reads as `agentspace`; a dev
   lead reads as `agentspace-tN` in the MVP, and as `agentspace-vX.YY-tnn` in a release (for
   example `agentspace-v0.02-t03`; v0.02's first turn read as `agentspace-v0.02-t1`). Two sessions sharing a reader share one place in the mailbox, and
