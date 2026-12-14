@@ -8567,6 +8567,19 @@ started: T01 and T02 below are one turn, T01, and T03 is T02, with the story nam
   lane during T01. It MUST NOT change `harness.ps1`'s `Remove-ConformanceHome` beyond an exit path:
   that function is T02-S02's (R9). The second of the two to merge rebases. The Windows check runs
   every lane it touched, whole, so no sound case newly exits non-zero.
+  - **R4a (architect, 2026-12-14, 9:42am Eastern, for #0455, on its dev lead's runs 820 to 826):**
+    #0435's exit 0 does not reproduce. Every lease-cli case file exits 1 with its FAIL on
+    `linux/arm64`, at `main` and at the commit #0435 was found on; a 0 comes only from how a run is
+    read, through a pipe or after a later command. So the story is: the lease-cli harness, and
+    through it the operator lane, checks at load whether it can run here, before any case's code.
+    On a host that is not Windows it prints one `SKIPPED` line saying so and exits 2, as the keeper
+    lane already does, so one platform answer holds across lanes. Any other reason it cannot run,
+    such as no `TEMP`, prints one `FAIL` line and exits 1. The check takes the platform as a
+    parameter, so a case tests both on Windows. A new case file, `test-exit-codes.ps1`, runs
+    fixture files in a child `pwsh -File` and checks each exit code, with a plant that makes a
+    FAIL exit 0. conformance.md says a caller MUST read the exit code of `pwsh -File` itself, never
+    through a pipe or after a later command. The done-when's Linux run is the same run exiting 2
+    with its one line.
 - **R5, #0426 (T01-S03):** the pattern names what MUST NOT follow `agentspace` for it to be a bare
   host: a host-name character (`[A-Za-z0-9_-]`), or a `.` followed by one, which makes a domain.
   So every form the card lists is a hit, and `format!("ssh agentspace{}", ...)` stays a hit,
