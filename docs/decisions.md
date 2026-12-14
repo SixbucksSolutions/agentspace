@@ -8541,6 +8541,14 @@ started: T01 and T02 below are one turn, T01, and T03 is T02, with the story nam
   the architect checks that the diff under `crates/` is whitespace, doc links and comment lines
   alone, and runs `cargo check --tests` with `--target x86_64-pc-windows-msvc` on the touched
   crates, as architect.md's review step 3 says.
+  - **R1a (architect, 2026-12-14, 9:40am Eastern, for #0454, on its dev lead's finding):** rustfmt's
+    own output at 47a2b60 is not whitespace alone: it adds or drops a comma before a closing
+    bracket, wraps one closure body in a block (`stop.rs`, about line 280) and moves one `mod` line
+    (agentspace-operator's `lib.rs`, about line 54, with no `#[macro_use]` near it). So R1's proof
+    is: every changed file is equal before and after once all whitespace and each comma before a
+    `)`, `]` or `}` are removed, but for those two changes, each named in the commit's body; and
+    the workspace's tests pass in the same counts at `main` and at the head. Any other difference
+    MUST go to the architect before the push.
 - **R2, #0417 (T01-S01):** each of the seven links gets a path or a disambiguator (`fn@`, `mod@`).
   A rustdoc check joins the review, gating by review as `cargo xtask anchors` does (D141 A7):
   `cargo doc --workspace --no-deps --document-private-items` with `RUSTDOCFLAGS` set to
