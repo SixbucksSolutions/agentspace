@@ -5,10 +5,14 @@
 //! throwaway folder under the test's temp folder, and the environment is the test's own map: no
 //! test reads the real home, transcripts, leases or hosts. Fixtures name made-up values. The tests
 //! T1 to T17 are the story's (E1.05-T01-S03, #0432).
+//!
+//! **Every test but those of `mod beside` runs its check on its own thread** (#0470): `World` is the
+//! loop's `IdleChecks` too, and runs each check inside `start`. `mod beside` holds the check's
+//! thread, with a runner that is `Send + Sync` and is stepped by channels.
 
 use crate::idle::{
-    self, HostRead, IdleRun, IdleRunError, IdleRunner, IdleSetup, RELEASE_BOUND, Reported,
-    SSH_BOUND, STATUS_ALL_BOUND, STATUS_HOST_BOUND,
+    self, HostRead, IdleCall, IdleChecks, IdleRun, IdleRunError, IdleRunner, IdleSetup, IdleState,
+    RELEASE_BOUND, Reported, SSH_BOUND, STATUS_ALL_BOUND, STATUS_HOST_BOUND,
 };
 use crate::{Deps, Env, GuardLockTry, GuardStarter, Records, run};
 use agentspace_keeper_api::{
@@ -18,6 +22,7 @@ use agentspace_keeper_api::{
 use std::cell::{Cell, RefCell};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 // ---------------------------------------------------------------------------------------------
@@ -147,9 +152,27 @@ struct Call {
     args: Vec<String>,
     cwd: PathBuf,
     bound: Duration,
+    /// The variables it was given beside the keeper's own environment.
+    env: Vec<(String, String)>,
+    /// Whether the keeper's end may cut it short (D172 K8).
+    cut_short: bool,
 }
 
 impl Call {
+    fn of(call: &IdleCall) -> Call {
+        Call {
+            program: call.program.to_path_buf(),
+            args: call.args.to_vec(),
+            cwd: call.cwd.to_path_buf(),
+            bound: call.bound,
+            env: call
+                .env
+                .iter()
+                .map(|(n, v)| (n.to_string(), v.to_string()))
+                .collect(),
+            cut_short: call.ending.is_some(),
+        }
+    }
     /// The call's own arguments, after a batch's `/d /c <path>`.
     fn own(&self) -> Vec<String> {
         if self.args.first().map(String::as_str) == Some("/d") {
@@ -228,16 +251,30 @@ impl Script {
 struct World {
     clock: FakeClock,
     script: Script,
+    /// Where the keeper's checks stand.
+    idle: Cell<IdleState>,
+    ending: AtomicBool,
+}
+
+/// The keeper's check, run inside `start` on the test's own thread, as the real one's thread runs
+/// it.
+impl IdleChecks for World {
+    fn start(&self, setup: &IdleSetup) {
+        self.idle.set(IdleState::Running);
+        let ended = idle::run_check(setup, &self.clock, self, &self.ending);
+        self.idle.set(IdleState::Ended(ended));
+    }
+    fn state(&self) -> IdleState {
+        self.idle.get()
+    }
+    fn end(&self) {
+        self.ending.store(true, Ordering::SeqCst);
+    }
 }
 
 impl IdleRunner for World {
-    fn run(&self, program: &Path, args: &[String], cwd: &Path, bound: Duration) -> Answer {
-        let call = Call {
-            program: program.to_path_buf(),
-            args: args.to_vec(),
-            cwd: cwd.to_path_buf(),
-            bound,
-        };
+    fn run(&self, call: &IdleCall) -> Answer {
+        let call = Call::of(call);
         let kind = call.kind();
         self.script.calls.borrow_mut().push(call);
         let s = &self.script;
@@ -343,6 +380,8 @@ impl World {
         World {
             clock: FakeClock::new(),
             script: Script::new(),
+            idle: Cell::new(IdleState::Never),
+            ending: AtomicBool::new(false),
         }
     }
     fn deps(&self) -> Deps<'_> {
@@ -541,7 +580,7 @@ fn write_leases(state: &Path, leases: &[Lease]) {
 /// One check.
 fn check(p: &Place, w: &World) {
     let setup = p.setup();
-    idle::check(&setup, &w.deps());
+    idle::check(&setup, &w.clock, w, &w.ending);
 }
 
 /// A place whose one host, `demo` on `linux/arm64`, holds a ready and a pending lease, both
@@ -1598,6 +1637,58 @@ fn the_ssh_seam_wins_over_minus_ssh_exe() {
     assert_eq!(w.script.of("ssh")[0].program, named);
 }
 
+/// D171 G2, D172 K3: over a check that starts all four kinds of program, `AGENTSPACE_NO_START=1` goes
+/// to the ssh read alone, and no other program is given any variable of the check's.
+// Plants: ka18-no-start-missing, ka19-no-start-everywhere.
+#[test]
+fn the_ssh_read_alone_is_told_to_start_no_host() {
+    let p = stale_place();
+    let w = demo_running();
+    check(&p, &w);
+    let no_start = vec![("AGENTSPACE_NO_START".to_string(), "1".to_string())];
+    let got: Vec<_> = w
+        .script
+        .calls()
+        .into_iter()
+        .map(|c| (c.kind(), c.env))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("status-all", vec![]),
+            ("status-host", vec![]),
+            ("ssh", no_start),
+            ("release", vec![]),
+            ("release", vec![]),
+        ]
+    );
+}
+
+/// D172 K8: the keeper's end may cut short every read, and no release.
+// Plant: ka23-end-cuts-a-release.
+#[test]
+fn every_read_may_be_cut_short_and_no_release() {
+    let p = stale_place();
+    let w = demo_running();
+    check(&p, &w);
+    let got: Vec<_> = w
+        .script
+        .calls()
+        .iter()
+        .map(|c| (c.kind(), c.cut_short))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("status-all", true),
+            ("status-host", true),
+            ("ssh", true),
+            ("release", false),
+            ("release", false),
+        ]
+    );
+}
+
 #[test]
 fn a_program_runs_in_the_home_folder() {
     let p = stale_place();
@@ -2061,6 +2152,522 @@ fn the_checks_lines_stay_out_of_the_keepers_log() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The check's thread (D171 G5, D172 K8).
+
+/// The real `ThreadIdleChecks`, whose runner is stepped by channels: each test waits for a program's
+/// start and gives its answer, so the order of events is the test's own and no sleep stands for
+/// one. Each wait has a generous limit, which only ends a test that fails.
+mod beside {
+    use super::*;
+    use crate::idle::ThreadIdleChecks;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    /// How long a program waits for its step, and a test for an event.
+    const STEP: Duration = Duration::from_secs(20);
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// What a test tells a program under way to do.
+    enum Step {
+        Answer(Answer),
+        Panic,
+    }
+
+    /// The scripted programs: each start is told to the test, and each then waits for its step, or
+    /// for the keeper's end when the check lets it be cut short.
+    struct Stepped {
+        started: Mutex<Sender<&'static str>>,
+        steps: Mutex<Receiver<Step>>,
+        /// How each program that ended did: `answered`, or `cut` by the keeper's end.
+        ended: Mutex<Vec<(&'static str, &'static str)>>,
+    }
+
+    impl IdleRunner for Stepped {
+        fn run(&self, call: &IdleCall) -> Answer {
+            let kind = Call::of(call).kind();
+            let _ = self.started.lock().unwrap().send(kind);
+            let steps = self.steps.lock().unwrap();
+            let until = Instant::now() + STEP;
+            loop {
+                match steps.recv_timeout(Duration::from_millis(5)) {
+                    Ok(Step::Answer(answer)) => {
+                        self.ended.lock().unwrap().push((kind, "answered"));
+                        return answer;
+                    }
+                    Ok(Step::Panic) => {
+                        drop(steps);
+                        panic!("Boom beside the loop.");
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return exit(98),
+                }
+                if call.ending.is_some_and(|e| e.load(Ordering::SeqCst)) {
+                    self.ended.lock().unwrap().push((kind, "cut"));
+                    return Err(IdleRunError::Ended);
+                }
+                assert!(Instant::now() < until, "no step came in time");
+            }
+        }
+    }
+
+    /// A clock that stands still at the fixtures' time until a test moves its monotonic half.
+    struct StillClock {
+        mono_s: AtomicU64,
+        broken: AtomicBool,
+    }
+
+    impl Clock for StillClock {
+        fn utc_now_ms(&self) -> i64 {
+            now_ms()
+        }
+        fn monotonic(&self) -> Duration {
+            assert!(!self.broken.load(Ordering::SeqCst), "The clock broke.");
+            Duration::from_secs(self.mono_s.load(Ordering::SeqCst))
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    struct Beside {
+        checks: ThreadIdleChecks,
+        runner: Arc<Stepped>,
+        clock: Arc<StillClock>,
+        started: Receiver<&'static str>,
+        steps: Sender<Step>,
+        p: Place,
+    }
+
+    fn beside(p: Place) -> Beside {
+        let (started_tx, started) = channel();
+        let (steps, steps_rx) = channel();
+        let runner = Arc::new(Stepped {
+            started: Mutex::new(started_tx),
+            steps: Mutex::new(steps_rx),
+            ended: Mutex::new(Vec::new()),
+        });
+        let clock = Arc::new(StillClock {
+            mono_s: AtomicU64::new(100),
+            broken: AtomicBool::new(false),
+        });
+        Beside {
+            checks: ThreadIdleChecks::new(runner.clone(), clock.clone()),
+            runner,
+            clock,
+            started,
+            steps,
+            p,
+        }
+    }
+
+    impl Beside {
+        fn start(&self) {
+            self.checks.start(&self.p.setup());
+        }
+        /// The kind of the next program started.
+        fn next(&self) -> &'static str {
+            self.started
+                .recv_timeout(LIMIT)
+                .expect("a program is started")
+        }
+        /// The next program is of `kind`, and gets `answer`.
+        fn step(&self, kind: &str, answer: Answer) {
+            assert_eq!(self.next(), kind);
+            self.steps.send(Step::Answer(answer)).unwrap();
+        }
+        /// Waits for the check to have ended, and gives when it did.
+        fn ended_at(&self) -> Duration {
+            let until = Instant::now() + LIMIT;
+            loop {
+                if let IdleState::Ended(at) = self.checks.state() {
+                    return at;
+                }
+                assert!(Instant::now() < until, "the check never ended");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        /// The programs started that no test step took. Call it once the check's thread has ended.
+        fn others(&self) -> Vec<&'static str> {
+            self.started.try_iter().collect()
+        }
+        fn programs(&self) -> Vec<(&'static str, &'static str)> {
+            self.runner.ended.lock().unwrap().clone()
+        }
+        /// Ends the keeper's checks on another thread while a release is under way: once the end has
+        /// begun, the release gets `answer`. Says whether the end was still waiting until then.
+        fn end_during_release(&self, answer: Answer) -> bool {
+            let checks = &self.checks;
+            std::thread::scope(|s| {
+                let end = s.spawn(|| checks.end());
+                let until = Instant::now() + LIMIT;
+                while !checks.is_ending() {
+                    assert!(Instant::now() < until, "the end never began");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                let waited = !end.is_finished();
+                let _ = self.steps.send(Step::Answer(answer));
+                end.join().unwrap();
+                waited
+            })
+        }
+    }
+
+    /// `status -All` reports these hosts, each in `state`.
+    fn all(hosts: &[&str], state: &str) -> Answer {
+        let hosts: Vec<_> = hosts.iter().map(|h| (*h, None, state)).collect();
+        stderr(0, &report(&hosts))
+    }
+
+    /// A check under way beside a place of the given leases on stopped hosts, its first release
+    /// started and waiting for its step.
+    fn at_a_release(leases: &[Lease], hosts: &[&str]) -> Beside {
+        let p = place();
+        p.leases(leases);
+        let b = beside(p);
+        b.start();
+        b.step("status-all", all(hosts, "stopped"));
+        assert_eq!(b.next(), "release");
+        b
+    }
+
+    /// The caller is not held: `start` returns while `status -All` has not answered.
+    // Plant: ka20-check-on-the-loop.
+    #[test]
+    fn a_start_returns_while_the_check_runs() {
+        let b = beside(stale_place());
+        assert_eq!(b.checks.state(), IdleState::Never);
+        b.start();
+        assert_eq!(b.checks.state(), IdleState::Running);
+        assert_eq!(b.next(), "status-all");
+        b.checks.end();
+    }
+
+    /// One at a time: a start while one runs makes no second thread, which would hold a runner of
+    /// its own, and no second program.
+    // Plant: ka21-second-check.
+    #[test]
+    fn a_start_while_one_runs_starts_nothing() {
+        let b = beside(stale_place());
+        b.start();
+        assert_eq!(b.next(), "status-all");
+        let held = Arc::strong_count(&b.runner);
+        b.start();
+        assert_eq!(Arc::strong_count(&b.runner), held);
+        b.checks.end();
+        assert_eq!(b.others(), Vec::<&str>::new());
+    }
+
+    /// A check after one that has ended runs, and each end is the clock's time then.
+    #[test]
+    fn a_start_after_an_ended_check_runs_another() {
+        let b = beside(stale_place());
+        b.start();
+        b.step("status-all", exit(1));
+        assert_eq!(b.ended_at(), Duration::from_secs(100));
+        b.clock.mono_s.store(160, Ordering::SeqCst);
+        b.start();
+        b.step("status-all", exit(1));
+        assert_eq!(b.ended_at(), Duration::from_secs(160));
+        assert_eq!(b.p.lines().len(), 2);
+    }
+
+    /// D172 K8: the keeper's end while a read is under way ends that read at once, starts no
+    /// further program and writes no line.
+    // Plant: the check gives a read no `ending` (`Some(self.ending)` in `read` becomes `None`).
+    #[test]
+    fn an_end_during_a_read_cuts_it_and_writes_nothing() {
+        for cut in ["status-all", "status-host", "ssh"] {
+            let b = beside(stale_place());
+            b.start();
+            let mut want = Vec::new();
+            for kind in ["status-all", "status-host", "ssh"] {
+                if kind == cut {
+                    assert_eq!(b.next(), kind);
+                    break;
+                }
+                want.push((kind, "answered"));
+                b.step(kind, all(&["demo"], "running"));
+            }
+            want.push((cut, "cut"));
+            b.checks.end();
+            assert_eq!(b.programs(), want, "{cut}");
+            assert_eq!(
+                (b.others(), b.p.lines()),
+                (Vec::<&str>::new(), Vec::<String>::new()),
+                "{cut}"
+            );
+        }
+    }
+
+    /// D172 K8: the keeper's end waits for a release under way, then starts no second one. The host
+    /// still has a lease, so no line is written, and the next keeper's check finds it.
+    // Plants: ka23-end-cuts-a-release, ka24-end-starts-more.
+    #[test]
+    fn an_end_during_a_release_waits_for_it_and_starts_no_other() {
+        let b = at_a_release(&[lease(1), lease(2)], &["demo"]);
+        assert!(b.end_during_release(exit(0)), "the end waits");
+        assert_eq!(
+            b.programs(),
+            vec![("status-all", "answered"), ("release", "answered")]
+        );
+        assert_eq!(
+            (b.others(), b.p.lines()),
+            (Vec::<&str>::new(), Vec::<String>::new())
+        );
+    }
+
+    /// D172 K8: a release that was its host's last has the host's `alive acted` line, and no program
+    /// is started for the next host.
+    // Plants: ka23-end-cuts-a-release, ka24-end-starts-more.
+    #[test]
+    fn an_end_during_a_hosts_last_release_writes_its_line_and_goes_no_further() {
+        let b = at_a_release(&[lease(1), lease(2).on("other")], &["demo", "other"]);
+        b.end_during_release(exit(0));
+        assert_eq!(b.others(), Vec::<&str>::new());
+        assert_eq!(
+            b.p.lines(),
+            vec![
+                "alive acted project=demo platform=linux/arm64 last=2026-12-01T09:00:00Z \
+                 released=1 of=1"
+            ]
+        );
+    }
+
+    /// D172 K8: a release that failed writes its line as ever, the keeper ending or not.
+    #[test]
+    fn a_release_that_fails_during_the_end_writes_its_line() {
+        let b = at_a_release(&[lease(1)], &["demo"]);
+        b.end_during_release(exit(1));
+        assert_eq!(
+            b.p.lines(),
+            vec!["idle failed step=release host=demo reason=lease release exited 1."]
+        );
+    }
+
+    /// With no check under way the end returns, and no check is started after it.
+    #[test]
+    fn an_end_with_no_check_returns_and_no_start_follows_it() {
+        let b = beside(stale_place());
+        b.checks.end();
+        b.start();
+        assert_eq!(b.checks.state(), IdleState::Never);
+        assert_eq!(b.others(), Vec::<&str>::new());
+    }
+
+    /// A panic beside the loop is one line of step `check`, written by the check's own thread, and
+    /// a check that has ended.
+    #[test]
+    fn a_panic_beside_the_loop_is_one_line_and_an_ended_check() {
+        let b = beside(stale_place());
+        b.start();
+        assert_eq!(b.next(), "status-all");
+        b.steps.send(Step::Panic).unwrap();
+        assert_eq!(b.ended_at(), Duration::from_secs(100));
+        assert_eq!(
+            b.p.lines(),
+            vec![
+                "idle failed step=check reason=The check stopped on an error: Boom beside the loop."
+            ]
+        );
+    }
+
+    /// A clock that cannot be read at a check's end leaves the time the check began.
+    #[test]
+    fn a_clock_that_breaks_during_a_check_leaves_its_beginning_as_its_end() {
+        let b = beside(stale_place());
+        b.start();
+        assert_eq!(b.next(), "status-all");
+        b.clock.broken.store(true, Ordering::SeqCst);
+        b.steps.send(Step::Answer(exit(1))).unwrap();
+        assert_eq!(b.ended_at(), Duration::from_secs(100));
+    }
+
+    /// A check whose thread cannot be started is one line of step `check`, which names no path, and
+    /// a check that has ended.
+    #[test]
+    fn a_check_that_gets_no_thread_is_one_line_and_an_ended_check() {
+        let b = beside(stale_place());
+        let e = std::io::Error::from_raw_os_error(8);
+        b.checks.not_started(&b.p.setup(), &e);
+        assert_eq!(
+            b.p.lines(),
+            vec!["idle failed step=check reason=The check could not be started: Windows error 8."]
+        );
+        assert_eq!(b.checks.state(), IdleState::Ended(Duration::from_secs(100)));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The real runner, cut short by the keeper's end, and its environment (D171 G2, D172 K8).
+
+/// A run of `program` with `args` in `cwd`, bounded at `bound`, with no variable of its own, which
+/// the keeper's end does not cut short.
+#[cfg(any(unix, windows))]
+fn plain<'a>(
+    program: &'a Path,
+    args: &'a [String],
+    cwd: &'a Path,
+    bound: Duration,
+) -> IdleCall<'a> {
+    IdleCall {
+        program,
+        args,
+        env: &[],
+        cwd,
+        bound,
+        ending: None,
+    }
+}
+
+/// A stream that does not close: the keeper's end gives `Ended`, its bound `PastBound`, and one whose
+/// reader is gone `PastBound` at once. Bytes that are there are given, whatever else holds.
+// Plant: ka22-end-leaves-a-read.
+#[test]
+fn a_streams_wait_ends_with_the_keeper_or_at_the_bound() {
+    use crate::idle::stream_whole;
+    use std::time::Instant;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let set = AtomicBool::new(true);
+    let clear = AtomicBool::new(false);
+    let soon = Instant::now() + Duration::from_secs(2);
+    assert_eq!(
+        stream_whole(&rx, soon, Some(&set)),
+        Err(IdleRunError::Ended)
+    );
+    let now = Instant::now();
+    for ending in [None, Some(&clear)] {
+        assert_eq!(stream_whole(&rx, now, ending), Err(IdleRunError::PastBound));
+    }
+    tx.send(b"all".to_vec()).unwrap();
+    assert_eq!(stream_whole(&rx, now, Some(&set)), Ok(b"all".to_vec()));
+    drop(tx);
+    assert_eq!(stream_whole(&rx, soon, None), Err(IdleRunError::PastBound));
+}
+
+/// The real runner over `sh`, on this host's own system: on one that is not Windows it has no job,
+/// and kills only its child. The job's kill of a whole tree is `mod real`'s, on Windows.
+#[cfg(target_os = "linux")]
+mod sh {
+    use super::*;
+    use crate::idle::ProcessIdleRunner;
+    use std::time::Instant;
+
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    fn sh(script: &str) -> Vec<String> {
+        vec!["-c".to_string(), script.to_string()]
+    }
+
+    fn until(what: &str, done: impl Fn() -> bool) {
+        let limit = Instant::now() + LIMIT;
+        while !done() {
+            assert!(Instant::now() < limit, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Whether the process whose PID `file` holds has ended and been reaped.
+    fn reaped(file: &Path) -> bool {
+        let pid = std::fs::read_to_string(file).unwrap_or_default();
+        pid.ends_with('\n') && !Path::new("/proc").join(pid.trim()).exists()
+    }
+
+    /// Runs `script`, sets the keeper's end once `ready` says so, and gives the run's answer.
+    fn cut_when(p: &Place, script: &str, ready: impl Fn() -> bool) -> Answer {
+        let ending = AtomicBool::new(false);
+        let args = sh(script);
+        std::thread::scope(|s| {
+            let run = s.spawn(|| {
+                ProcessIdleRunner::new().run(&IdleCall {
+                    ending: Some(&ending),
+                    ..plain(
+                        Path::new("/bin/sh"),
+                        &args,
+                        &p.root,
+                        Duration::from_secs(20),
+                    )
+                })
+            });
+            until("the program never reached its state", ready);
+            ending.store(true, Ordering::SeqCst);
+            run.join().unwrap()
+        })
+    }
+
+    /// D172 K8: a child that hangs is ended by the keeper's end, long before its bound.
+    // Plant: ka22-end-leaves-a-read.
+    #[test]
+    fn the_keepers_end_ends_a_child_that_hangs() {
+        let p = place();
+        let pid = p.root.join("pid");
+        let got = cut_when(&p, "echo $$ >pid; exec sleep 600", || {
+            std::fs::read_to_string(&pid).is_ok_and(|t| t.ends_with('\n'))
+        });
+        assert_eq!(got, Err(IdleRunError::Ended));
+        assert!(reaped(&pid), "the child still runs");
+    }
+
+    /// D172 K8: the same while a descendant holds the stream of a child that has ended. The child is
+    /// reaped by the runner alone, so once it is gone the runner waits on its streams.
+    // Plant: ka22-end-leaves-a-read.
+    #[test]
+    fn the_keepers_end_ends_the_wait_for_a_stream_a_descendant_holds() {
+        let p = place();
+        let pid = p.root.join("pid");
+        let script = "mkfifo hold; (read x <hold; echo gone >gone) & echo $$ >pid";
+        let got = cut_when(&p, script, || reaped(&pid));
+        // Lets the descendant go: with no job here, the runner leaves it.
+        let mut hold = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(p.root.join("hold"))
+            .unwrap();
+        std::io::Write::write_all(&mut hold, b"go\n").unwrap();
+        let gone = p.root.join("gone");
+        until("the descendant never ended", || gone.exists());
+        assert_eq!(got, Err(IdleRunError::Ended));
+    }
+
+    /// The child gets the call's variable beside the environment it inherits, and the keeper's own
+    /// environment is not changed.
+    #[test]
+    fn a_calls_variable_reaches_the_child_alone() {
+        let p = place();
+        let before = std::env::var_os("AGENTSPACE_NO_START");
+        let args = sh("printf '%s %s' \"${AGENTSPACE_NO_START-unset}\" \"${PATH:+path}\"");
+        let call = plain(
+            Path::new("/bin/sh"),
+            &args,
+            &p.root,
+            Duration::from_secs(30),
+        );
+        let given = ProcessIdleRunner::new().run(&IdleCall {
+            env: idle::SSH_ENV,
+            ..call
+        });
+        assert!(given == stdout(0, "1 path"), "the child was not given it");
+        assert!(
+            std::env::var_os("AGENTSPACE_NO_START") == before,
+            "the keeper's own environment changed"
+        );
+    }
+
+    /// The control: without it the variable is not set, so the test above can fail.
+    #[test]
+    fn a_call_with_no_variable_gives_the_child_none() {
+        let p = place();
+        let args = sh("printf '%s' \"${AGENTSPACE_NO_START-unset}\"");
+        let got = ProcessIdleRunner::new().run(&plain(
+            Path::new("/bin/sh"),
+            &args,
+            &p.root,
+            Duration::from_secs(30),
+        ));
+        assert!(got == stdout(0, "unset"), "the child was given one");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The real runner, on Windows: its bound, its kill, its batch form.
 
 #[cfg(windows)]
@@ -2158,12 +2765,12 @@ mod real {
         let p = place();
         let root = held_tree(&p.root, false);
         let runner = ProcessIdleRunner::new();
-        let got = runner.run(
+        let got = runner.run(&plain(
             &cmd_exe(),
             &batch_args(&root, &[]),
             &p.root,
             Duration::from_secs(1),
-        );
+        ));
         assert_eq!(got, Err(IdleRunError::PastBound));
     }
 
@@ -2208,7 +2815,7 @@ mod real {
         for bound in TREE_BOUNDS {
             let p = place();
             let root = held_tree(&p.root, root_exits);
-            let got = runner.run(&cmd_exe(), &batch_args(&root, &[]), &p.root, bound);
+            let got = runner.run(&plain(&cmd_exe(), &batch_args(&root, &[]), &p.root, bound));
             assert_eq!(
                 got,
                 Err(IdleRunError::PastBound),
@@ -2273,6 +2880,87 @@ mod real {
         );
     }
 
+    /// Runs a [`held_tree`] with a bound far past the test's, sets the keeper's end once the tree has
+    /// written every one of `markers`, and gives the run's place and answer.
+    fn cut_the_tree(root_exits: bool, markers: &[&str]) -> (Place, Answer) {
+        let p = place();
+        let root = held_tree(&p.root, root_exits);
+        let ending = AtomicBool::new(false);
+        let args = batch_args(&root, &[]);
+        let longest = TREE_BOUNDS[TREE_BOUNDS.len() - 1];
+        let got = std::thread::scope(|s| {
+            let run = s.spawn(|| {
+                ProcessIdleRunner::new().run(&IdleCall {
+                    ending: Some(&ending),
+                    ..plain(&cmd_exe(), &args, &p.root, longest * 2)
+                })
+            });
+            let until = std::time::Instant::now() + longest;
+            while !markers.iter().all(|m| p.root.join(m).exists()) {
+                if std::time::Instant::now() >= until {
+                    // Lets the run end, so the test fails rather than hangs.
+                    ending.store(true, Ordering::SeqCst);
+                    panic!("the tree never wrote {markers:?}");
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            ending.store(true, Ordering::SeqCst);
+            run.join().unwrap()
+        });
+        (p, got)
+    }
+
+    /// D172 K8: the keeper's end ends a child that hangs, with its whole tree, long before its bound.
+    // Plant: ka22-end-leaves-a-read.
+    #[test]
+    fn the_keepers_end_kills_the_childs_tree() {
+        let (p, got) = cut_the_tree(false, &["ready.txt"]);
+        assert_eq!(got, Err(IdleRunError::Ended));
+        assert!(
+            released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
+            "the grandchild still holds held.txt"
+        );
+    }
+
+    /// D172 K8: the same for a grandchild that holds the stream of a child that is ending or has
+    /// ended. That the wait for a stream alone is cut short is
+    /// `a_streams_wait_ends_with_the_keeper_or_at_the_bound`'s, on every target.
+    // Plant: ka22-end-leaves-a-read.
+    #[test]
+    fn the_keepers_end_kills_a_grandchild_whose_parent_ended() {
+        let (p, got) = cut_the_tree(true, &["ready.txt", "root-done.txt"]);
+        assert_eq!(got, Err(IdleRunError::Ended));
+        assert!(
+            released_within(&p.root.join("held.txt"), RELEASE_LIMIT),
+            "the grandchild still holds held.txt"
+        );
+    }
+
+    /// D171 G2: the ssh read's variable reaches the child, through a batch as the check starts one,
+    /// and the keeper's own environment is not changed. Without it the child sees none.
+    #[test]
+    fn a_calls_variable_reaches_the_child_alone() {
+        let p = place();
+        let batch = p.root.join("env.cmd");
+        std::fs::write(&batch, b"@echo [%AGENTSPACE_NO_START%]\r\n").unwrap();
+        let before = std::env::var_os("AGENTSPACE_NO_START");
+        let args = batch_args(&batch, &[]);
+        let program = cmd_exe();
+        let call = plain(&program, &args, &p.root, Duration::from_secs(30));
+        let given = ProcessIdleRunner::new().run(&IdleCall {
+            env: idle::SSH_ENV,
+            ..call
+        });
+        assert!(given == stdout(0, "[1]\r\n"), "the child was not given it");
+        let plain_run =
+            ProcessIdleRunner::new().run(&plain(&program, &args, &p.root, Duration::from_secs(30)));
+        assert!(plain_run == stdout(0, "[]\r\n"), "the child was given one");
+        assert!(
+            std::env::var_os("AGENTSPACE_NO_START") == before,
+            "the keeper's own environment changed"
+        );
+    }
+
     /// The control, D138's J2: the tree outlives a kill of its root alone, so the two tests above
     /// can fail. It waits on the grandchild's marker, `ready.txt`, written at its start once it
     /// holds `held.txt`, never on a wall-clock window: the limit below, the longest of
@@ -2321,12 +3009,12 @@ mod real {
         std::fs::write(&batch, b"@echo %*\r\n").unwrap();
         let runner = ProcessIdleRunner::new();
         let got = runner
-            .run(
+            .run(&plain(
                 &cmd_exe(),
                 &batch_args(&batch, &["-o", r#"a|findstr "x" & echo y"#]),
                 &p.root,
                 Duration::from_secs(30),
-            )
+            ))
             .unwrap();
         assert_eq!(
             String::from_utf8_lossy(&got.stdout),
@@ -2341,12 +3029,12 @@ mod real {
         std::fs::write(&batch, b"@exit /b 3\r\n").unwrap();
         let runner = ProcessIdleRunner::new();
         let got = runner
-            .run(
+            .run(&plain(
                 &cmd_exe(),
                 &batch_args(&batch, &[]),
                 &p.root,
                 Duration::from_secs(30),
-            )
+            ))
             .unwrap();
         assert_eq!(got.exit, 3);
     }
@@ -2358,12 +3046,12 @@ mod real {
         std::fs::write(&batch, b"@echo State     running 1>&2\r\n").unwrap();
         let runner = ProcessIdleRunner::new();
         let got = runner
-            .run(
+            .run(&plain(
                 &cmd_exe(),
                 &batch_args(&batch, &[]),
                 &p.root,
                 Duration::from_secs(30),
-            )
+            ))
             .unwrap();
         assert_eq!(
             String::from_utf8_lossy(&got.stderr),
@@ -2375,12 +3063,12 @@ mod real {
     fn a_program_that_does_not_exist_cannot_start() {
         let p = place();
         let runner = ProcessIdleRunner::new();
-        let got = runner.run(
+        let got = runner.run(&plain(
             &p.root.join("missing.exe"),
             &[],
             &p.root,
             Duration::from_secs(5),
-        );
+        ));
         assert_eq!(
             got,
             Err(IdleRunError::CannotStart("Windows error 2.".to_string()))
@@ -2393,12 +3081,12 @@ mod real {
         let batch = p.root.join("echo.cmd");
         std::fs::write(&batch, b"@echo %*\r\n").unwrap();
         let runner = ProcessIdleRunner::new();
-        let got = runner.run(
+        let got = runner.run(&plain(
             &cmd_exe(),
             &batch_args(&batch, &["%PATH%"]),
             &p.root,
             Duration::from_secs(5),
-        );
+        ));
         assert!(matches!(got, Err(IdleRunError::CannotStart(_))));
     }
 }

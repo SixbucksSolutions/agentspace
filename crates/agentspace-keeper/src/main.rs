@@ -12,7 +12,7 @@
 //! | `Matcher` | `agentspace-keeper-files`' `HolderMatcher`, for the system folder Windows reports |
 //! | `Records` | `FileRecords`, the holder record's file |
 //! | `Clock` | the system's |
-//! | `IdleRunner` | `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1) |
+//! | `IdleChecks` | `ThreadIdleChecks`, which runs each proof-of-life check on a thread of its own (D171 G5), over `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1), and over the system's clocks |
 //! | `GuardStarter` | `DetachGuard` over `agentspace-detach`'s `WmiDetach` (Windows; `NoDetach` elsewhere), with the names of the keeper's own environment variables |
 //!
 //! **The launcher role comes first.** The keeper's own program is the launcher a start creates, run
@@ -30,7 +30,9 @@
 
 #![forbid(unsafe_code)]
 
-use agentspace_keeper::{Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, run};
+use agentspace_keeper::{
+    Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, ThreadIdleChecks, run,
+};
 use agentspace_keeper_api::Clock;
 use agentspace_keeper_files::HolderMatcher;
 use agentspace_launch::{WmiStarter, launcher_request, run_launcher};
@@ -39,10 +41,11 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The real clocks.
+/// The real clocks. Every value of it reads the same monotonic clock, so the check's thread and the
+/// loop agree on when a check ended.
 struct SystemClock;
 
 impl Clock for SystemClock {
@@ -198,11 +201,11 @@ fn keeper(args: &[String]) -> i32 {
     // AGENTSPACE_*_CMD the keeper has (keeper.md, The guard's environment).
     let names: Vec<OsString> = std::env::vars_os().map(|(name, _)| name).collect();
     #[cfg(windows)]
-    let detach = std::sync::Arc::new(agentspace_detach::WmiDetach);
+    let detach = Arc::new(agentspace_detach::WmiDetach);
     #[cfg(not(windows))]
-    let detach = std::sync::Arc::new(agentspace_detach::NoDetach);
+    let detach = Arc::new(agentspace_detach::NoDetach);
     let guard = DetachGuard::new(detach, names);
-    let idle = ProcessIdleRunner::new();
+    let idle = ThreadIdleChecks::new(Arc::new(ProcessIdleRunner::new()), Arc::new(SystemClock));
     let deps = Deps {
         processes: &processes,
         matcher: &matcher,
@@ -353,20 +356,13 @@ mod tests {
         }
     }
 
-    /// The idle check's programs for these tests: it starts nothing, and no test here runs a
-    /// keeper.
-    impl agentspace_keeper::IdleRunner for Fake {
-        fn run(
-            &self,
-            _: &Path,
-            _: &[String],
-            _: &Path,
-            _: Duration,
-        ) -> Result<agentspace_keeper::IdleRun, agentspace_keeper::IdleRunError> {
-            Err(agentspace_keeper::IdleRunError::CannotStart(
-                "Not started.".to_string(),
-            ))
+    /// The idle check for these tests: it starts nothing, and no test here runs a keeper.
+    impl agentspace_keeper::IdleChecks for Fake {
+        fn start(&self, _: &agentspace_keeper::IdleSetup) {}
+        fn state(&self) -> agentspace_keeper::IdleState {
+            agentspace_keeper::IdleState::Never
         }
+        fn end(&self) {}
     }
 
     /// Runs `guarded_run` over the fake in a throwaway home; gives the code, stdout and stderr.

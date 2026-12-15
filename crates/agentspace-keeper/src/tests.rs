@@ -176,23 +176,16 @@ impl World {
     }
 }
 
-/// The idle check's programs: it records each run and starts nothing.
-impl crate::IdleRunner for World {
-    fn run(
-        &self,
-        program: &Path,
-        args: &[String],
-        _: &Path,
-        _: Duration,
-    ) -> Result<crate::IdleRun, crate::IdleRunError> {
-        self.call(format!(
-            "idle run {} {}",
-            program
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-            args.join(" ")
-        ));
-        Err(crate::IdleRunError::CannotStart("Not started.".to_string()))
+/// The idle check: it records each start and runs nothing.
+impl crate::IdleChecks for World {
+    fn start(&self, _: &crate::IdleSetup) {
+        self.call("idle start");
+    }
+    fn state(&self) -> crate::IdleState {
+        crate::IdleState::Never
+    }
+    fn end(&self) {
+        self.call("idle end");
     }
 }
 
