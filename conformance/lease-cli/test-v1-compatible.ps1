@@ -181,6 +181,7 @@ function Get-VcId($Doc) {
 $lab = $null
 try {
   $lab = New-ConformanceHome
+  [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
   $script:VcLab = $lab
   $script:VcStandIn = New-PvStandIn -Lab $lab -Name 'v1-compatible'
   $notFound = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'

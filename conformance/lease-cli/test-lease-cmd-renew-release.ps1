@@ -60,6 +60,7 @@ function Get-CcLeaseFacts($Lab, $Doc) {
 }
 
 $lab = New-ConformanceHome
+[void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
 try {
   if (-not $lab.CaReady) {
     Write-ConformanceResult -Name "$renew and $release" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
