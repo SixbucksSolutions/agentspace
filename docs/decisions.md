@@ -8782,10 +8782,15 @@ through the architect.
     (`choose`, agentspace-ssh-proxy's host.rs).
   - **A connection already past its lease check** when the last release stops the host finds it
     `stopping`, waits until it is `stopped`, and starts it (agentspace-box's wait.rs).
-- **#0467's restart was likely the keeper's own.** Its proof check reads a running host over ssh
-  through that host's alias (idle.rs, `read_host`). The restart came 28 seconds after the stop,
-  which fits the wait, and `idle.log` wrote `step=host ... ssh exited 255` 13 seconds later.
-- **#0439's starter is still not known.** A host alias is the one way the code leaves open.
+- **#0467's restart was the keeper's own, as far as its logs can show.** Its proof check reads a
+  running host over ssh through that host's alias (idle.rs, `read_host`), on the watch loop's
+  thread. On 2026-12-14 (Eastern) every host's passes stopped together from 7:00:55pm to 7:02:27pm,
+  against the usual 30 seconds, so a check was under way when the host was stopped at 7:01:30pm and
+  started at 7:01:58pm. It ended with `step=host ... ssh exited 255` at 7:02:11pm. The 28 seconds
+  fit the wait for `stopped`. The releases of 2026-12-15, with no check logged then, restarted
+  nothing. No log names the program that made the start, which G3 is for.
+- **#0439's starter is still not known.** A host alias is the one way the code leaves open. No line
+  of the keeper's logs of that morning names personal-assistant.
 
 **The rulings**
 - **G1, the ProxyCommand starts a host only for a live lease** (#0439, #0467; D153's "a lease means
