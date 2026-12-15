@@ -628,6 +628,7 @@ mod tests {
 
     /// `AGENTSPACE_NO_START` refuses a start with a live lease, and under `AGENTSPACE_NESTED` too,
     /// before the leases are read or the wait is made. (plant sl5-no-start-nested)
+    /// (plant sl11-no-start)
     #[test]
     fn no_start_refuses_whatever_the_leases_and_nested_say() {
         let now = Cell::new(0);

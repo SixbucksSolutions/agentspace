@@ -25,19 +25,18 @@
 //!    `ready` lease with no `ready` host on its platform is refused once the registry is read, on
 //!    every platform, D91, pin P13 of v0.12-T01 and D128), then picks the host's platform seam
 //!    with `agentspace_platforms::for_platform` ([`platform_of`]), then runs `up`'s steps on that
-//!    host in
-//!    its own process, in caller mode (D42): the instance ID from the host's record in the host
-//!    registry or its stack, the start-and-wait step of `agentspace-box`, which starts a host that
-//!    is not running only for a lease live at that moment, or for a nested connection, and never
-//!    while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and, unless
+//!    host in its own process, in caller mode (D42): the instance ID from the host's record in the
+//!    host registry or its stack, the start-and-wait step of `agentspace-box`, which starts a host
+//!    that is not running only for a lease live at that moment, or for a nested connection, and
+//!    never while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and, unless
 //!    `AGENTSPACE_NESTED` was set as the program started, the token push of `agentspace-push` over
 //!    the alias, with that host's push stamp (D50). The push's ssh is given
 //!    `AGENTSPACE_NO_START=1`, so the push never starts the host again ([`push_ssh`]). Anything
-//!    they write to standard output goes to standard error. The push
-//!    decides by its stamp alone, so a start of the host makes it due no more than any other
-//!    connection does (#0167). Its ssh's stderr is relayed to the ProxyCommand's standard error line by line, with its nested ProxyCommand's
-//!    `The host is ready.` dropped unless `AGENTSPACE_DIAGNOSTIC` is set ([`push_stderr`];
-//!    operator.md, What the laptop sends, step 2).
+//!    they write to standard output goes to standard error. The push decides by its stamp alone,
+//!    so a start of the host makes it due no more than any other connection does (#0167). Its
+//!    ssh's stderr is relayed to the ProxyCommand's standard error line by line, with its nested
+//!    ProxyCommand's `The host is ready.` dropped unless `AGENTSPACE_DIAGNOSTIC` is set
+//!    ([`push_stderr`]; operator.md, What the laptop sends, step 2).
 //! 4. A failure of step 3 is exit 1, and no tunnel.
 //! 5. Reads that host's instance ID from its record again. A registry or a record that cannot be
 //!    read here is not a failure when step 3 has the ID: the connection uses the one it read

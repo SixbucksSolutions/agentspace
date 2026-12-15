@@ -1,6 +1,7 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
-# for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1
+# for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; and sl1 to sl11, the plants of
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -25,13 +26,17 @@ param(
   [Parameter(Mandatory)][string]$Out,
   [string]$Ref = 'HEAD',
   [switch]$FromWorktree,
-  [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9')
+  [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
+    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $utf8 = [Text.UTF8Encoding]::new($false)
 $cli = 'crates/agentspace-operator/src/cli.rs'
 $script = 'scripts/retire-v10-box-record.ps1'
+$gate = 'crates/agentspace-ssh-proxy/src/gate.rs'
+$wait = 'crates/agentspace-box/src/wait.rs'
+$proxy = 'crates/agentspace-ssh-proxy/src/lib.rs'
 
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = [ordered]@{
@@ -49,6 +54,31 @@ $defs = [ordered]@{
   R7  = @{ File = 'infra/agentspace.yaml'; Old = "      the stack, and an update keeps the value the stack has.`n  CaPublicKey:"; New = "      the stack, and an update keeps the value the stack has.`n    Default: agentspace-host-swimcoach`n  CaPublicKey:" }
   # R2, R2b, R2c, R4, R5, R8, R9a, R9b, R9c, R10 and R11 were retired by #0308: the code each planted
   # into was removed, so no edit of theirs is found (README.md, "Retired by #0308").
+  # sl1 to sl11: the ProxyCommand's start gate (E1.08-T01-S01, #0468; D171 G1 and G2, D172 K1 to K5), each
+  # tagged in test-proxy-start-needs-lease.ps1 and caught by the crates' tests. sl7 and sl11 each leave a field of the
+  # gate that is never read, which the build warns of and does not refuse.
+  # sl1: no live lease still allows the start.
+  sl1  = @{ File = $gate; Old = "            Err(refusal(NO_LIVE_LEASE))`n"; New = "            Ok(())`n" }
+  # sl2: before_start is not asked after the wait for `stopped` (#0467).
+  sl2  = @{ File = $wait; Old = "            // Asked again: a release can have come while the host was stopping (#0467).`n            gate.before_start(id)?;`n"; New = "" }
+  # sl3: only a `ready` lease counts as live.
+  sl3  = @{ File = $gate; Old = "                && is_live(lease, now)`n"; New = "                && lease.state == `"ready`"`n                && is_live(lease, now)`n" }
+  # sl4: a lease state file that cannot be read allows the start.
+  sl4  = @{ File = $gate; Old = "        let file = host::leases_now(self.alias, &self.state_dir, self.say, self.clock)?;`n"; New = "        let Ok(file) = host::leases_now(self.alias, &self.state_dir, self.say, self.clock) else {`n            return Ok(());`n        };`n" }
+  # sl5: AGENTSPACE_NESTED is looked at before AGENTSPACE_NO_START.
+  sl5  = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n        if self.nested {`n            return Ok(());`n        }`n"; New = "        if self.nested {`n            return Ok(());`n        }`n        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n" }
+  # sl6: the ssh of the ProxyCommand's token push does not carry AGENTSPACE_NO_START.
+  sl6  = @{ File = $proxy; Old = "ssh.with_stderr(stderr.clone()).with_no_start()"; New = "ssh.with_stderr(stderr.clone())" }
+  # sl7: AGENTSPACE_NESTED does not skip the lease read.
+  sl7  = @{ File = $gate; Old = "        if self.nested {`n            return Ok(());`n        }`n"; New = "" }
+  # sl8: before_wait is not asked, so a refusal waits first.
+  sl8  = @{ File = $wait; Old = "            // Asked first, so that a refusal does not wait for the host to stop.`n            gate.before_wait(id)?;`n"; New = "" }
+  # sl9: a live lease of the project on another platform counts.
+  sl9  = @{ File = $gate; Old = "                && lease.platform == self.key.platform`n"; New = "" }
+  # sl10: a live lease of another project on the platform counts.
+  sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
+  # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
+  sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
 }
 # S1 to S9 plant the script of D128's one write to Terry's real files, whose text is the implementer's:
 # the edits are in script-plants.psd1 beside this script, written from the committed script.

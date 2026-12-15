@@ -226,7 +226,7 @@ fn the_program_starts_a_host_only_for_a_live_lease() {
     }
 
     // AGENTSPACE_NO_START, read from the program's environment, comes before the leases and before
-    // AGENTSPACE_NESTED. (plant sl5-no-start-nested)
+    // AGENTSPACE_NESTED. (plant sl5-no-start-nested) (plant sl11-no-start)
     for env in [
         vec![("AGENTSPACE_NO_START", "1")],
         vec![("AGENTSPACE_NO_START", "1"), ("AGENTSPACE_NESTED", "1")],

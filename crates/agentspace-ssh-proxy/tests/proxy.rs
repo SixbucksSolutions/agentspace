@@ -2749,6 +2749,7 @@ fn no_start_keeps_a_stopped_host_stopped_and_still_reaches_a_running_one() {
             })
     };
     // A live lease and AGENTSPACE_NESTED change nothing. (plant sl5-no-start-nested)
+    // (plant sl11-no-start)
     for state in ["stopped", "stopping"] {
         let o = run(case(&format!("no-start-{state}"), state, "1"));
         assert_not_started(&o, &[START_NOT_ALLOWED], &["ec2 describe-instances"]);

@@ -13,31 +13,34 @@
 # case whose stand-in `aws` was never called, or never read the instance's state, FAILS and says so: it MUST NOT
 # pass for lack of a call.
 #
-# Cases, with the plant each one is tagged with, `(plant <id>-<name>)`, or `(no plant: <why>)`:
+# Cases, with every plant each one fails under, `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, or
+# `(no plant: <why>)`:
 #   1. A stopped host through its host alias with no live lease is not started: no lease state file, and a file
 #      holding only a released and an expired lease. Exit 1, nothing on stdout, exactly the one line of K4, no
 #      `ec2 start-instances`, no `ec2 wait`, no Session Manager call and no tunnel (sl1).
-#   2. The same with the host `stopping`: refused before the wait, so no `ec2 wait` is called (sl8).
+#   2. The same with the host `stopping`: refused before the wait, so no `ec2 wait` is called (sl1, sl8).
 #   3. A lease live when the connection begins and released while `ec2 wait instance-stopped` runs: the stand-in
 #      `aws` replaces the lease state file with a released copy during the wait. Nothing is started, and the
-#      line is the last on stderr, through the host alias and through the lease's own alias (sl2).
+#      line is the last on stderr, through the host alias and through the lease's own alias (sl1, sl2).
 #   4. A `pending` lease of the host counts: the host is started and the tunnel opened (sl3).
 #   5. A lease state file that is not valid starts nothing: the line of the lease records that could not be
 #      read, naming the host alias, exact; with AGENTSPACE_DIAGNOSTIC set it is still the last line (sl4).
 #   6. AGENTSPACE_NO_START set and not empty starts nothing, with a live lease and with AGENTSPACE_NESTED set
 #      beside it, for a stopped and a stopping host; a running host is still reached; set and empty it is not set,
-#      and any other value than `1`, `yes` here, is set.
+#      and any other value than `1`, `yes` here, is set (sl11; beside AGENTSPACE_NESTED sl5 too, and for the stopping
+#      host sl8 too).
 #   7. The ProxyCommand's token push starts its ssh with AGENTSPACE_NO_START=1, and a person's `up` push does not.
 #      The stand-in `ssh` records only whether the variable is `1`, never any other value (sl6).
 #   8. AGENTSPACE_NESTED set: the host is started with no lease state file, as a nested sync's connection needs (sl7).
-#   9. A live lease of the project on another platform alone (sl9), and of another project alone (sl10), start
-#      nothing.
+#   9. A live lease of the project on another platform alone (sl1, sl9), and of another project alone (sl1,
+#      sl10), start nothing.
 #  10. Controls: a running host through its host alias is reached with no lease, and with a lease state file that
 #      is not valid; a live `ready` lease starts a stopped host through the host alias and through its own alias.
 #
-# The plants are one edit under crates\ each, made later, by a subagent that runs this file against each; their
-# table is in docs/conformance.md, "v1.08-T01-S01's cases and plants". A result is tagged with a plant only when
-# the plant makes it fail, and `scripts\plant-verdict.ps1` refuses a plant that a result tagged with it passes.
+# The plants are one edit under crates\ each, conformance\operator\plants\patches\sl1.patch to sl11.patch, made by
+# make-plants.ps1 there; their table, with the results each one fails, is in docs/conformance.md, "v1.08-T01-S01's
+# cases and plants". A result is tagged with every plant that makes it fail and with no other, and
+# `scripts\plant-verdict.ps1` refuses a plant that a result tagged with it passes.
 #   sl1-no-lease        No live lease still allows the start.
 #   sl2-after-wait      before_start is not asked after the wait for `stopped` (#0467).
 #   sl3-pending         Only a `ready` lease counts as live.
@@ -48,6 +51,7 @@
 #   sl8-wait-first      before_wait is not asked, so a refusal waits first.
 #   sl9-platform        A live lease of the project on another platform counts.
 #   sl10-project        A live lease of another project on the platform counts.
+#   sl11-no-start       AGENTSPACE_NO_START is ignored entirely.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -250,18 +254,18 @@ Invoke-HostFile -FileName 'test-proxy-start-needs-lease.ps1' -Body {
   }
 
   # ---- 2. The same host stopping: no wait first ----
-  Test-SlCase -Name "${sw}: A stopping host with no live lease is refused before the wait for it to stop, so no ec2 wait is run (plant sl8-wait-first)" -Arguments $host1 -Want $refuseExact -Setup {
+  Test-SlCase -Name "${sw}: A stopping host with no live lease is refused before the wait for it to stop, so no ec2 wait is run (plants sl1-no-lease, sl8-wait-first)" -Arguments $host1 -Want $refuseExact -Setup {
     Reset-SlCase 'stopping'
   }
 
   # ---- 3. A lease released during the wait ----
   $swapWant = @{ Mode = 'Refused'; Line = $noLive; Exact = $false; Waits = 1 }
-  Test-SlCase -Name "${sw}: A lease released while the wait for a stopping host runs, reached by its host alias, starts nothing, and the refusal's line is the last on stderr (plant sl2-after-wait)" -Arguments $host1 -Want $swapWant -Setup {
+  Test-SlCase -Name "${sw}: A lease released while the wait for a stopping host runs, reached by its host alias, starts nothing, and the refusal's line is the last on stderr (plants sl1-no-lease, sl2-after-wait)" -Arguments $host1 -Want $swapWant -Setup {
     Reset-SlCase 'stopping' @{ 'ec2 wait' = @(New-SlSwapStep) }
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive)
     Write-SlLeases (Get-SlSwapPath) @(New-SlReleased)
   }
-  Test-SlCase -Name "${sw}: A lease released while the wait for a stopping host runs, reached by the lease's own alias, starts nothing, and the refusal's line is the last on stderr (plant sl2-after-wait)" -Arguments $leaseAlias -Want $swapWant -Setup {
+  Test-SlCase -Name "${sw}: A lease released while the wait for a stopping host runs, reached by the lease's own alias, starts nothing, and the refusal's line is the last on stderr (plants sl1-no-lease, sl2-after-wait)" -Arguments $leaseAlias -Want $swapWant -Setup {
     Reset-SlCase 'stopping' @{ 'ec2 wait' = @(New-SlSwapStep) }
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive)
     Write-SlLeases (Get-SlSwapPath) @(New-SlReleased)
@@ -284,19 +288,19 @@ Invoke-HostFile -FileName 'test-proxy-start-needs-lease.ps1' -Body {
   }
 
   # ---- 6. AGENTSPACE_NO_START ----
-  Test-SlCase -Name "${ev}: AGENTSPACE_NO_START set with AGENTSPACE_NESTED and a live lease starts nothing: the NO_START line, exact (plant sl5-no-start-nested)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = '1'; AGENTSPACE_NESTED = '1' } -Setup {
+  Test-SlCase -Name "${ev}: AGENTSPACE_NO_START set with AGENTSPACE_NESTED and a live lease starts nothing: the NO_START line, exact (plants sl5-no-start-nested, sl11-no-start)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = '1'; AGENTSPACE_NESTED = '1' } -Setup {
     Reset-SlCase 'stopped'
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive)
   }
-  Test-SlCase -Name "${ev}: AGENTSPACE_NO_START set starts nothing for a live lease, whatever else is set: the NO_START line, exact (no plant: no plant of this story ignores AGENTSPACE_NO_START alone)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = '1' } -Setup {
+  Test-SlCase -Name "${ev}: AGENTSPACE_NO_START set starts nothing for a live lease, whatever else is set: the NO_START line, exact (plant sl11-no-start)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = '1' } -Setup {
     Reset-SlCase 'stopped'
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive)
   }
-  Test-SlCase -Name "${ev}: AGENTSPACE_NO_START set to a value that is not 1 is set all the same, and starts nothing (no plant: no plant of this story reads the value)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = 'yes' } -Setup {
+  Test-SlCase -Name "${ev}: AGENTSPACE_NO_START set to a value that is not 1 is set all the same, and starts nothing (plant sl11-no-start)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = 'yes' } -Setup {
     Reset-SlCase 'stopped'
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive)
   }
-  Test-SlCase -Name "${sw}: AGENTSPACE_NO_START set refuses a stopping host before the wait, with a live lease, so no ec2 wait is run (plant sl8-wait-first)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = '1' } -Setup {
+  Test-SlCase -Name "${sw}: AGENTSPACE_NO_START set refuses a stopping host before the wait, with a live lease, so no ec2 wait is run (plants sl8-wait-first, sl11-no-start)" -Arguments $host1 -Want @{ Mode = 'Refused'; Line = $noStart; Exact = $true } -Environment @{ AGENTSPACE_NO_START = '1' } -Setup {
     Reset-SlCase 'stopping'
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive)
   }
@@ -314,11 +318,11 @@ Invoke-HostFile -FileName 'test-proxy-start-needs-lease.ps1' -Body {
   }
 
   # ---- 9. A live lease that is not the host's ----
-  Test-SlCase -Name "${fh}: A live lease of the project on another platform does not count: a stopped host is not started (plant sl9-platform)" -Arguments $host1 -Want $refuseExact -Setup {
+  Test-SlCase -Name "${fh}: A live lease of the project on another platform does not count: a stopped host is not started (plants sl1-no-lease, sl9-platform)" -Arguments $host1 -Want $refuseExact -Setup {
     Reset-SlCase 'stopped'
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive -Platform 'linux/amd64')
   }
-  Test-SlCase -Name "${fh}: A live lease of another project on the platform does not count: a stopped host is not started (plant sl10-project)" -Arguments $host1 -Want $refuseExact -Setup {
+  Test-SlCase -Name "${fh}: A live lease of another project on the platform does not count: a stopped host is not started (plants sl1-no-lease, sl10-project)" -Arguments $host1 -Want $refuseExact -Setup {
     Reset-SlCase 'stopped'
     Write-SlLeases (Get-SlLeasesPath) @(New-SlLive -Project 'bravo')
   }

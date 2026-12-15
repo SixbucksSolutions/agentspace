@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-ssh-proxy/src/gate.rs b/crates/agentspace-ssh-proxy/src/gate.rs
+index 5540857..20040c4 100644
+--- a/crates/agentspace-ssh-proxy/src/gate.rs
++++ b/crates/agentspace-ssh-proxy/src/gate.rs
+@@ -101,6 +101,7 @@ impl<'a> LiveLeaseGate<'a> {
+         let live = file.leases.iter().any(|lease| {
+             lease.project == self.key.project
+                 && lease.platform == self.key.platform
++                && lease.state == "ready"
+                 && is_live(lease, now)
+         });
+         if live {
