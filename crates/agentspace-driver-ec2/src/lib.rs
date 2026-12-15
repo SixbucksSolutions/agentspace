@@ -21,6 +21,9 @@
 #![forbid(unsafe_code)]
 
 mod host;
+#[cfg(test)]
+#[path = "../tests/common/look.rs"]
+mod look;
 mod ops;
 mod pending;
 mod reasons;

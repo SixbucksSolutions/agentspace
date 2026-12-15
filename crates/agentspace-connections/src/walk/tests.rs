@@ -2,6 +2,7 @@
 //! connections, How it is checked).
 
 use super::*;
+use crate::Result;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -11,6 +12,9 @@ const SSH: &str = "C:\\Windows\\System32\\OpenSSH\\ssh.exe";
 const PROXY: &str = "C:\\Tools\\agentspace\\agentspace-ssh-proxy.exe";
 const OWN: u32 = 9000;
 const ACCESS_DENIED: u32 = 5;
+/// The time the stand-in table gives its first list; each later one is `LOOK_STEP` later.
+const FIRST_LOOK: u64 = 700_000;
+const LOOK_STEP: u64 = 1_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Event {
@@ -171,7 +175,16 @@ impl Fake {
     }
 
     fn run(&self) -> Result<usize> {
+        self.walk().result
+    }
+
+    fn walk(&self) -> Walked {
         end_clients(self, self, ALIAS, &|_| true)
+    }
+
+    /// How many lists the walk asked for.
+    fn lists(&self) -> usize {
+        self.0.borrow().lists
     }
 
     /// The process with this handle's ID, when it is still the one the handle was opened on.
@@ -191,7 +204,7 @@ impl Clock for Fake {
 impl ProcessTable for Fake {
     type Handle = FakeHandle;
 
-    fn list(&self) -> std::result::Result<Vec<Entry>, u32> {
+    fn list(&self) -> std::result::Result<Look, u32> {
         let mut s = self.0.borrow_mut();
         s.events.push(Event::List);
         let i = s.lists;
@@ -200,14 +213,18 @@ impl ProcessTable for Fake {
             return Err(*e);
         }
         let pids: Vec<u32> = s.procs.keys().copied().collect();
-        Ok(pids
+        let entries = pids
             .into_iter()
             .filter(|pid| s.alive(*pid) || s.procs[pid].listed_after_exit)
             .map(|pid| Entry {
                 pid,
                 parent: s.procs[&pid].listed_parent,
             })
-            .collect())
+            .collect();
+        Ok(Look {
+            at: FIRST_LOOK + LOOK_STEP * i as u64,
+            entries,
+        })
     }
 
     fn own_pid(&self) -> u32 {
@@ -938,8 +955,81 @@ fn a_client_scope_refuses_a_path_outside_it() {
     let r = end_clients(&fake, &fake, ALIAS, &|image| {
         image.starts_with("C:\\Throwaway\\")
     });
-    assert_eq!(r, Ok(1));
+    assert_eq!(r.result, Ok(1));
     assert_eq!(fake.terminated(), vec![200]);
+}
+
+// ---- When a walk looked (driver.md, Where the count is logged; D172 K11, #0472) ----
+
+#[test]
+fn a_walk_gives_its_first_list_s_time_when_later_rounds_list_again() {
+    // A child made as its parent is ended takes the walk to a third list.
+    let fake = Fake::new(vec![(
+        100,
+        Proc {
+            spawns: Some((101, Box::new(proc(100, 0)))),
+            ..client(8000, 1000)
+        },
+    )]);
+    let walked = fake.walk();
+    assert_eq!(walked.result, Ok(1));
+    assert!(fake.terminated().contains(&101), "A later round found it");
+    assert!(fake.lists() >= 3, "The walk listed again in later rounds");
+    assert_eq!(walked.looked, Some(FIRST_LOOK));
+}
+
+#[test]
+fn a_walk_that_finds_no_client_gives_its_look_too() {
+    let fake = Fake::new(vec![]);
+    assert_eq!(
+        fake.walk(),
+        Walked {
+            result: Ok(0),
+            looked: Some(FIRST_LOOK)
+        }
+    );
+}
+
+#[test]
+fn a_walk_that_could_not_end_a_client_gives_its_look_too() {
+    let fake = Fake::new(vec![(
+        100,
+        Proc {
+            terminate_error: Some(ACCESS_DENIED),
+            ..client(8000, 1000)
+        },
+    )]);
+    let walked = fake.walk();
+    assert!(matches!(
+        walked.result,
+        Err(EndError::NotAllEnded { ended: 0, .. })
+    ));
+    assert_eq!(walked.looked, Some(FIRST_LOOK));
+}
+
+#[test]
+fn a_walk_whose_first_list_cannot_be_read_gives_no_look() {
+    let fake = Fake::new(vec![(100, client(8000, 1000))]);
+    fake.0.borrow_mut().list_errors = vec![Some(ACCESS_DENIED)];
+    assert_eq!(
+        fake.walk(),
+        Walked {
+            result: Err(EndError::ListUnreadable {
+                windows_error: ACCESS_DENIED
+            }),
+            looked: None
+        }
+    );
+}
+
+#[test]
+fn a_later_round_s_unreadable_list_keeps_the_first_list_s_time() {
+    let fake = Fake::new(vec![(100, client(8000, 1000))]);
+    fake.0.borrow_mut().list_errors = vec![None, Some(ACCESS_DENIED)];
+    let walked = fake.walk();
+    assert_eq!(walked.result, Ok(1));
+    assert_eq!(fake.lists(), 2, "The second round's list was asked for");
+    assert_eq!(walked.looked, Some(FIRST_LOOK));
 }
 
 /// A program that has exited while the process above it still holds its handle, as a desktop

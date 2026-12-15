@@ -9,8 +9,8 @@
 //! alias, or inside a client's tree, or as an `agentspace-ssh-proxy.exe` holding the alias, is no
 //! longer running and was given exit code 1, checked at once by its own handle, with no wait. The
 //! release's own output is what driver.md says: it succeeds, the alias file and the lease's folder
-//! are gone, and `release.log` holds one line, `Ended <n> of the lease's connections.`, where `<n>`
-//! counts the clients that have no client among their ancestors.
+//! are gone, and `release.log` holds one line, `Ended <n> of the lease's connections.` and its look
+//! (D172 K11), where `<n>` counts the clients that have no client among their ancestors.
 //!
 //! **The shapes, and the line of driver.md each rests on.**
 //! - **The plain `ssh <alias>`:** "Which processes are the alias's clients", rules 2 and 3.
@@ -50,6 +50,8 @@
 #[path = "common/clients.rs"]
 mod clients;
 mod common;
+#[path = "common/look.rs"]
+mod look;
 
 use agentspace_connections::EndError;
 use agentspace_connections::line::release_text;
@@ -57,6 +59,7 @@ use agentspace_driver_api::{Driver, Failure, LeaseRef, PlaceRequest, Placed};
 use agentspace_driver_ec2::Ec2Driver;
 use clients::*;
 use common::*;
+use look::checked_text;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -124,7 +127,7 @@ impl Rel {
     }
 
     /// What driver.md says a release of a lease leaves: no alias file, no folder, and one line in
-    /// `release.log` that says `Ended <n> of the lease's connections.` and nothing else.
+    /// `release.log` that says `Ended <n> of the lease's connections.`, its look and nothing else.
     fn assert_released(&self, since: i64, until: i64, n: usize) {
         assert!(
             !self.fx.alias_dir().join(&self.alias).exists(),
@@ -155,7 +158,8 @@ impl Rel {
         assert!(!line.contains(&self.alias), "The line holds the alias");
         let want = release_text(&Ok::<usize, EndError>(n), &Ok::<usize, EndError>(0));
         assert_eq!(
-            rest, want,
+            checked_text(rest),
+            want,
             "The line counts {n} clients ended by the release's walks between them"
         );
     }
@@ -1053,8 +1057,10 @@ fn a_reconnecting_apps_proxies_are_all_gone_once_its_alias_is_gone() {
     assert!(!rel.fx.lease_dir(&rel.id).exists());
     let log = fs::read_to_string(rel.fx.ctx.state_dir.join("release.log")).expect("The log");
     assert_eq!(log.lines().count(), 1, "The release appends one line");
+    let prefix = format!(" lease={} ", rel.id);
+    let at = log.find(&prefix).expect("The line names the lease");
     assert!(
-        log.contains(&format!(" lease={} Ended ", rel.id)),
+        checked_text(log[at + prefix.len()..].trim_end_matches('\n')).starts_with("Ended "),
         "The line counts the connections ended"
     );
     let time = parse_utc(&log[..20]).expect("A line's time");

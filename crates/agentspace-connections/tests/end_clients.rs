@@ -52,6 +52,8 @@ const GRACE: Duration = Duration::from_secs(2);
 #[allow(unsafe_code)]
 mod win {
     use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
 
     pub type Handle = *mut c_void;
 
@@ -66,6 +68,56 @@ mod win {
         fn TerminateProcess(handle: Handle, code: u32) -> i32;
         fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
         fn GetExitCodeProcess(handle: Handle, code: *mut u32) -> i32;
+        fn GetProcessTimes(
+            handle: Handle,
+            created: *mut FileTime,
+            exited: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+        fn GetSystemTimePreciseAsFileTime(now: *mut FileTime);
+    }
+
+    /// A FILETIME: 100 ns ticks in UTC, low half first.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    impl FileTime {
+        fn ticks(self) -> u64 {
+            (u64::from(self.high) << 32) | u64::from(self.low)
+        }
+    }
+
+    /// The system's time now, by the precise clock a walk's look is read from.
+    pub fn precise_now() -> u64 {
+        let mut now = FileTime::default();
+        // SAFETY: `now` is a valid place for the result.
+        unsafe { GetSystemTimePreciseAsFileTime(&mut now) };
+        now.ticks()
+    }
+
+    /// The kernel's creation and exit stamps of a process the test started, by its own handle. The
+    /// exit stamp means nothing while the process runs.
+    pub fn stamps(child: &Child) -> (u64, u64) {
+        let zero = FileTime::default();
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: The handle is open and owned by `child`, and the four are valid places for the
+        // results.
+        let ok = unsafe {
+            GetProcessTimes(
+                child.as_raw_handle(),
+                &mut created,
+                &mut exited,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        assert_ne!(ok, 0, "The stub's times are read");
+        (created.ticks(), exited.ticks())
     }
 
     /// A process this test started, held by a handle that keeps its ID from being reused.
@@ -384,7 +436,7 @@ impl Lab {
 
     fn run_for(&self, alias: &str) -> Result<usize, EndError> {
         let begun = Instant::now();
-        let result = end_alias_clients_under(alias, &self.dir);
+        let result = end_alias_clients_under(alias, &self.dir).result;
         assert!(
             begun.elapsed() < Duration::from_secs(10),
             "The call did not return inside its 10 seconds"
@@ -719,7 +771,7 @@ fn a_client_outside_the_folder_is_not_touched() {
     let elsewhere = lab.dir.join("elsewhere");
     fs::create_dir_all(&elsewhere).expect("A folder beside the stub");
     let outside = end_alias_clients_under(&lab.alias, &elsewhere);
-    assert_eq!(outside, Ok(0));
+    assert_eq!(outside.result, Ok(0));
     lab.assert_alive(&[client]);
     assert_eq!(lab.run(), Ok(1));
     lab.assert_ended(&[client]);
@@ -1097,6 +1149,114 @@ const REL_OUT: &str = "ASCONN_REL_OUT";
 const REL_GO: &str = "ASCONN_REL_GO";
 const RELEASER: &str = "releaser_is_not_a_test";
 
+// ---- When a walk looked, and the clock it reads (driver.md, "Where the count is logged"; D172 K11,
+// #0472) ----
+
+#[test]
+fn a_walk_s_look_lies_between_two_precise_reads_around_it() {
+    let lab = Lab::new();
+    let before = win::precise_now();
+    let walked = end_alias_clients_under(&lab.alias, &lab.dir);
+    let after = win::precise_now();
+    assert_eq!(walked.result, Ok(0));
+    let looked = walked.looked.expect("The walk read the process list");
+    assert!(
+        before <= looked && looked <= after,
+        "The look is not inside the walk"
+    );
+    lab.finish();
+}
+
+/// How many stand-ins each of the two stamp tests below starts.
+const STAMPS: usize = 20;
+
+/// A child that only waits, ended when it is dropped, whatever the assertions do.
+struct Waiter(Child);
+
+impl Waiter {
+    /// Ends it and waits for its exit. Its handle stays open, so its times can still be read.
+    fn end(&mut self) {
+        self.0.kill().expect("The stub is ended");
+        self.0.wait().expect("The stub's exit is waited for");
+    }
+}
+
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts the stub with no descendants, from the throwaway folder, under a name no client has.
+fn waiting_child(lab: &Lab) -> Waiter {
+    let child = Command::new(lab.copy_of("waiter.exe"))
+        .env(ENV_DEPTH, "0")
+        .env_remove(ENV_CHILD)
+        .env_remove(ENV_CHAIN)
+        .env_remove(ENV_LABEL)
+        .env_remove(ENV_EXIT)
+        .env_remove(ENV_PIDS)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("The stub starts");
+    Waiter(child)
+}
+
+#[test]
+fn a_creation_stamp_is_never_later_than_a_precise_read_made_right_after_the_start() {
+    // This is what makes it sound to compare a process's creation time, stamped by the kernel, with
+    // a walk's look, read from the precise clock: a process whose stamp is later than the look was
+    // created after it, so it is not in the list the walk read. Conformance case R15 rests on it
+    // (test-unmet-release-ends-connections.ps1).
+    let lab = Lab::new();
+    let begun = win::precise_now();
+    for n in 0..STAMPS {
+        let child = waiting_child(&lab);
+        let after = win::precise_now();
+        let (created, _) = win::stamps(&child.0);
+        assert!(
+            created <= after,
+            "Start {n}: the creation stamp is {} ticks of 100 ns later than the precise read",
+            created - after
+        );
+        // A second's slack: a stamp MAY be coarse, but one this far off was never read.
+        assert!(
+            created + 10_000_000 > begun,
+            "Start {n}: the creation stamp is not this start's"
+        );
+    }
+    lab.finish();
+}
+
+#[test]
+fn an_exit_stamp_lies_between_precise_reads_made_right_before_the_end_and_right_after_it() {
+    // The same for the kernel's exit stamp, which R15 compares with a walk's look too: a look later
+    // than the stamp was made after the process had exited, and one made before it was ended is
+    // earlier than the stamp.
+    let lab = Lab::new();
+    for n in 0..STAMPS {
+        let mut child = waiting_child(&lab);
+        let before = win::precise_now();
+        child.end();
+        let after = win::precise_now();
+        let (_, exited) = win::stamps(&child.0);
+        assert!(
+            exited <= after,
+            "Start {n}: the exit stamp is {} ticks of 100 ns later than the precise read",
+            exited - after
+        );
+        assert!(
+            before <= exited,
+            "Start {n}: the exit stamp is {} ticks of 100 ns before the process was ended",
+            before - exited
+        );
+    }
+    lab.finish();
+}
+
 /// Not a test of its own: the release's own process for the case below. A copy of this test
 /// program, started below a client, waits for the file the case writes, makes the one call for
 /// the alias and the folder it is given, and writes what the call returned. It passes at once when
@@ -1114,7 +1274,7 @@ fn releaser_is_not_a_test() {
     while !go.exists() && begun.elapsed() < APPEAR {
         sleep(Duration::from_millis(10));
     }
-    let text = match end_alias_clients_under(&alias, Path::new(&dir)) {
+    let text = match end_alias_clients_under(&alias, Path::new(&dir)).result {
         Ok(n) => format!("ended {n} not_ended 0"),
         Err(EndError::NotAllEnded { ended, not_ended }) => {
             format!("ended {ended} not_ended {}", not_ended.len())

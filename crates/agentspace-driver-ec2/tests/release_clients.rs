@@ -23,6 +23,8 @@
 #[path = "common/clients.rs"]
 mod clients;
 mod common;
+#[path = "common/look.rs"]
+mod look;
 
 use agentspace_connections::line::release_text;
 use agentspace_connections::{EndError, Identity};
@@ -30,6 +32,7 @@ use agentspace_driver_api::{Context, Driver, Failure, LeaseRef, PlaceRequest, Pl
 use agentspace_driver_ec2::Ec2Driver;
 use clients::*;
 use common::*;
+use look::checked_text;
 use std::fs;
 use std::path::PathBuf;
 
@@ -114,7 +117,7 @@ impl Rel {
     }
     /// The log's lines, each of which MUST be one whole line of the form
     /// `<UTC time> lease=<id> <text>` with a time in `[since, until]` (to the second).
-    /// Returns each line's text.
+    /// Returns each line's text, without its look, which is checked.
     fn log_texts(&self, since: i64, until: i64) -> Vec<String> {
         let bytes = fs::read(self.log_path()).expect("release.log exists");
         assert!(
@@ -142,7 +145,7 @@ impl Rel {
                     panic!("The line does not name the lease after the time");
                 };
                 assert!(!line.contains(&self.alias), "The line holds the alias");
-                text.to_string()
+                checked_text(text)
             })
             .collect()
     }

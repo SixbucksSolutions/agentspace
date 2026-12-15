@@ -6,7 +6,7 @@
 //! holds open, and every handle it opens is an `OwnedHandle`, closed when dropped. Nothing it reads
 //! (a command line, an image path, a user) leaves it but to `walk`, which keeps it in memory.
 
-use crate::walk::{Access, ERROR_INVALID_PARAMETER, Entry, ProcessTable};
+use crate::walk::{Access, ERROR_INVALID_PARAMETER, Entry, Look, ProcessTable};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
 use windows_sys::Wdk::System::Threading::{
@@ -20,6 +20,7 @@ use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER,
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, GetProcessTimes, OpenProcess, OpenProcessToken,
     PROCESS_BASIC_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -62,6 +63,25 @@ impl WinTable {
 fn last_error() -> u32 {
     // SAFETY: reads the calling thread's last error, and has no preconditions.
     unsafe { GetLastError() }
+}
+
+const ZERO_TIME: FILETIME = FILETIME {
+    dwLowDateTime: 0,
+    dwHighDateTime: 0,
+};
+
+/// A FILETIME as one number of 100 ns ticks.
+fn ticks(time: FILETIME) -> u64 {
+    (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
+}
+
+/// The system's time now, by its precise clock, as FILETIME ticks in UTC. A process's creation time
+/// is compared with it, which tests/end_clients.rs shows to be sound.
+fn precise_now() -> u64 {
+    let mut now = ZERO_TIME;
+    // SAFETY: a writable FILETIME.
+    unsafe { GetSystemTimePreciseAsFileTime(&mut now) };
+    ticks(now)
 }
 
 fn raw(h: &OwnedHandle) -> HANDLE {
@@ -154,22 +174,25 @@ fn unicode_string_text(buf: &[u64]) -> Option<String> {
 impl ProcessTable for WinTable {
     type Handle = OwnedHandle;
 
-    fn list(&self) -> Result<Vec<Entry>, u32> {
+    fn list(&self) -> Result<Look, u32> {
         // SAFETY: no pointers.
         let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
         if snap == INVALID_HANDLE_VALUE || snap.is_null() {
             return Err(last_error());
         }
+        // Read before anything else is done, and after the list was taken, so no process created
+        // after it is in the list.
+        let at = precise_now();
         // SAFETY: `snap` is a handle just opened and owned by nothing else.
         let snap = unsafe { OwnedHandle::from_raw_handle(snap) };
         // SAFETY: PROCESSENTRY32W is plain data, for which all zeroes is valid.
         let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
         entry.dwSize = u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0);
-        let mut list = Vec::new();
+        let mut entries = Vec::new();
         // SAFETY: `entry` is a writable PROCESSENTRY32W with its size set.
         let mut ok = unsafe { Process32FirstW(raw(&snap), &mut entry) };
         while ok != FALSE {
-            list.push(Entry {
+            entries.push(Entry {
                 pid: entry.th32ProcessID,
                 parent: entry.th32ParentProcessID,
             });
@@ -179,7 +202,7 @@ impl ProcessTable for WinTable {
         // ERROR_NO_MORE_FILES ends the list; anything else is an error.
         let e = last_error();
         if e == ERROR_NO_MORE_FILES {
-            Ok(list)
+            Ok(Look { at, entries })
         } else {
             Err(e)
         }
@@ -232,18 +255,15 @@ impl ProcessTable for WinTable {
     }
 
     fn created(&self, h: &OwnedHandle) -> Result<u64, u32> {
-        let zero = FILETIME {
-            dwLowDateTime: 0,
-            dwHighDateTime: 0,
-        };
-        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        let (mut created, mut exited, mut kernel, mut user) =
+            (ZERO_TIME, ZERO_TIME, ZERO_TIME, ZERO_TIME);
         // SAFETY: four writable FILETIMEs, and `h` has the right to read limited information.
         let ok =
             unsafe { GetProcessTimes(raw(h), &mut created, &mut exited, &mut kernel, &mut user) };
         if ok == FALSE {
             return Err(last_error());
         }
-        Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+        Ok(ticks(created))
     }
 
     fn parent_pid(&self, h: &OwnedHandle) -> Result<u32, u32> {
@@ -362,8 +382,9 @@ mod tests {
         assert!(image.to_lowercase().ends_with(&name.to_lowercase()));
         assert!(table.command_line(&h).is_some_and(|c| !c.is_empty()));
         let parent = table.parent_pid(&h).expect("the parent reads");
-        let list = table.list().expect("the list reads");
-        let own = list
+        let look = table.list().expect("the list reads");
+        let own = look
+            .entries
             .iter()
             .find(|e| e.pid == std::process::id())
             .expect("the own process is listed");

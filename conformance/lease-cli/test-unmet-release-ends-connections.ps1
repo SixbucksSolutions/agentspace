@@ -38,7 +38,9 @@
 #   reach), and reads `stub.cfg` beside itself once, at its start, which is its whole instruction:
 #     child|<label>|<program>|<arguments>             starts a child
 #     respawn|<watched label>|<label>|<program>|<arguments>   starts one more process, once, when the
-#                                                     watched child has exited (R15)
+#                                                     watched child has exited, and then writes the
+#                                                     watched child's exit time, as a file time, to
+#                                                     `<watched label>.exited` beside itself (R15)
 #     watch|<file>|<output file>                      writes `exists` or `absent` to the output file every
 #                                                     100 milliseconds, by whether the file exists (R2)
 #     run|<label>|<program>|<arguments>|<out>|<err>   starts a program as a child, its streams captured to
@@ -81,34 +83,29 @@
 # - R15's second client is started by a stand-in the moment its first has exited, which the spec asks for.
 #   The case never asserts which of the two walks ended the second client, and runs once. The stand-in
 #   starts its second client by direct process creation, warmed first, so that it is created within the
-#   release's run, about 150 milliseconds, as often as it can be. A second client still running after the
-#   release, and created after the cut-off below, makes the two results that depend on it SKIPPED with
-#   that reason, never FAIL; one created at or before the cut-off, an equal reading included, MUST NOT be
-#   reported SKIPPED (architect, 2026-11-22, for v0.08-T04; driver.md's R15 row at c932ef6; D147 E1, R2,
-#   R6, R9, R13 to R15). The cut-off is release.log's last write time when three things hold: R15's own
-#   release appended its line, no other line was written (the lease's lines and the whole file's lines
-#   each rose by exactly 1), and the write time is at or before the release process's exit time, both
-#   kernel stamps. The fallbacks, in order, are the release process's exit time plus one timer interval
-#   (15.625 ms), when the harness read it, and then the check's return of the release. The log's cut-off
-#   and the exit's are at or after the last walk's read, so they can never give a false SKIP. The last
-#   fallback is taken only when the exit time could not be read, and is not shown to be after the last
-#   walk's read. Each SKIPPED reason names the cut-off used, and why the log's time was not. The time in
-#   the line's own text MUST NOT be used, since it has whole seconds.
-#   Two preconditions hold the log's cut-off at or after the last walk's read (D147 E1, R13, R14):
-#   - The driver logs its one line after its walks and before it deletes the lease folder, as the
-#     product MUST (crates/agentspace-driver-ec2/src/ops.rs, after_first_walk; driver.md, "The order of a
-#     release"). For a release of two walks that is shown, not assumed, by the crate test
-#     the_alias_file_is_deleted_after_the_first_walk_and_before_the_second (release_tests.rs, run by
-#     `cargo test -p agentspace-driver-ec2`), whose two walks each find no release.log when they start.
-#     A second client that survives the release means the second walk ended none, so no further walk ran
-#     (walk.rs, further_walk_due), and the release was one of two walks.
-#   - The stand-in's creation times and the file's write times are finer than a timer tick on the laptop
-#     that runs this, so a write time is not floored to a tick before the last read. #0409's runs showed
-#     it: write-to-exit 3.1 to 3.9 ms in 7 runs, and creation-to-write gaps on no 15.6 ms grid. If this
-#     file runs on another Windows machine, that MUST be shown there first.
-#   A client started between the last walk's read and the log's write is reported FAIL though driver.md
-#   ("Ending a lease's connections", the "It does not close it" sentence) places it outside what a release
-#   claims: no outside time shows that read (D147 E1, R5, R8).
+#   release's run, about 150 milliseconds, as often as it can be.
+#   - The cut-off is the release's own ` last-look=<n>`, the last field of its release.log line, and
+#     nothing else (D172 K11, #0472): the file time, by the precise clock, right after the release's last
+#     walk that read a process list took its first, the only list it finds clients in. A second client
+#     still running after the release, whose creation time is strictly later than it, is in no list that
+#     walk looked in, so it is outside what a release claims (driver.md, "Release a lease"), and the two
+#     results that depend on it are SKIPPED with that reason. One created at or before it MUST NOT be
+#     reported SKIPPED: an equal reading does not show that the client came after the look. A line with no
+#     last-look is a FAIL, never SKIPPED.
+#   - A walk MUST also be shown to have looked after the first client was gone. The second client is always
+#     created after that, so a release that made no second walk would otherwise read as a late client, and
+#     be SKIPPED. The stand-in records the first client's exit time, the kernel's, once it has started the
+#     second; a last-look at or before it, or no such record, is a FAIL on both results (plant
+#     ll2-no-second-walk).
+#   - The FAIL that is left to a right build: the look is read just after the list is taken, so a client
+#     created between the two, or just before the list and missed by it, is not in the list and not later
+#     than the look. The error is toward FAIL.
+#   - The precondition: a process's creation and exit times, stamped by the kernel, can be compared with the
+#     precise clock the look is read from. The crate tests
+#     a_creation_stamp_is_never_later_than_a_precise_read_made_right_after_the_start and
+#     an_exit_stamp_lies_between_precise_reads_made_right_before_the_end_and_right_after_it
+#     (crates/agentspace-connections/tests/end_clients.rs) show it, and MUST pass on a Windows machine before
+#     R15 is believed there.
 # - csc.exe is looked up only under %SystemRoot%\Microsoft.NET\Framework64 and \Framework (v4.0.30319),
 #   never on PATH or in the checkout, and the check reports SKIPPED when neither holds one (architect,
 #   2026-11-22, for v0.08-T04).
@@ -205,10 +202,21 @@ public static class Stub
 
     static void Record(string label, Process p) { Record(label, p.Id, p.StartTime.ToFileTimeUtc()); }
 
-    static void Respawn(Process watched, string label, string program, string arguments)
+    // Starts the second client first, so that nothing delays it, and only then records when the watched child
+    // exited, read from the handle held on it since its start.
+    static void Respawn(Process watched, string watchedLabel, string label, string program, string arguments)
     {
         watched.WaitForExit();
         LaunchNative(label, program, arguments);
+        long creation, exit, kernel, user;
+        bool timed = GetProcessTimes(watched.Handle, out creation, out exit, out kernel, out user);
+        GC.KeepAlive(watched);
+        if (!timed || exit == 0) return;
+        for (int i = 0; i < 100; i++)
+        {
+            try { File.WriteAllText(Path.Combine(dir, watchedLabel + ".exited"), exit + "\n"); return; }
+            catch (IOException) { Thread.Sleep(10); }
+        }
     }
 
     // Writes whether a file exists, every 100 milliseconds, one line each time.
@@ -298,8 +306,8 @@ public static class Stub
         {
             Process watched;
             if (!started.TryGetValue(f[1], out watched)) continue;
-            string label = f[2], program = f[3], arguments = f[4];
-            Background(delegate() { Respawn(watched, label, program, arguments); });
+            string watchedLabel = f[1], label = f[2], program = f[3], arguments = f[4];
+            Background(delegate() { Respawn(watched, watchedLabel, label, program, arguments); });
         }
         // Every child is running before a watch begins or a program is run, so that the program sees them.
         foreach (string[] f in later)
@@ -632,8 +640,22 @@ function Get-CeLogLines($Lab, [string]$Id) {
   @(Get-CeAllLines $Lab | Where-Object { $_ -cmatch (' lease=' + [regex]::Escape($Id) + ' ') })
 }
 
-# The problems with a log line of one release: its time between the two bounds, the lease ID, and the
-# text, which $TextPattern matches whole. The line is checked byte for byte through its text.
+# A line's text taken apart (driver.md, "Where the count is logged"; D172 K11): Text, what is before the
+# ` last-look=<n>` that follows its final period, or the whole text when it has no such end, and Look, <n> as
+# a file time, or $null when the text has none or <n> is no file time.
+function Split-CeLook([string]$Text) {
+  $m = [regex]::Match($Text, '\A(.*\.) last-look=([0-9]+)\z')
+  $n = [long]0
+  if (-not $m.Success -or -not [long]::TryParse($m.Groups[2].Value, [ref]$n)) { return [pscustomobject]@{ Text = $Text; Look = $null } }
+  [pscustomobject]@{ Text = $m.Groups[1].Value; Look = $n }
+}
+
+# The look of a whole line of release.log, or $null when it has none.
+function Get-CeLineLook([string]$Line) { (Split-CeLook $Line.TrimEnd("`n")).Look }
+
+# The problems with a log line of one release: its time between the two bounds, the lease ID, the look that
+# a line which says `Ended` MUST end with, between the same bounds, and the text before it, which $TextPattern
+# matches whole. The line is checked byte for byte through its text.
 function Get-CeLineProblems {
   param([Parameter(Mandatory)][string]$Line, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$TextPattern, [Parameter(Mandatory)][DateTime]$From, [Parameter(Mandatory)][DateTime]$To)
   $p = [System.Collections.Generic.List[string]]::new()
@@ -647,7 +669,16 @@ function Get-CeLineProblems {
   # The reason carries the text as read. The line holds a time, the lease's ID and the release's text, which has
   # counts and a Windows error number and no path or user name (agentspace-connections line.rs, release_text);
   # it is masked all the same, since a product that broke its form could write anything.
-  if ($m.Groups[2].Value -cnotmatch $TextPattern) {
+  $parts = Split-CeLook $m.Groups[2].Value
+  if ($m.Groups[2].Value.StartsWith('Ended ', [StringComparison]::Ordinal)) {
+    if ($null -eq $parts.Look) { $p.Add("The line does not end with last-look=<a file time> after its final period: read '$(Get-CeSeenText $m.Groups[2].Value $Id)'") }
+    else {
+      $lowest = $From.AddSeconds(-1).ToFileTimeUtc()
+      $highest = $To.AddSeconds(1).ToFileTimeUtc()
+      if ($parts.Look -lt $lowest -or $parts.Look -gt $highest) { $p.Add("The last-look is not within the release's run: read $($parts.Look), the run's window is $lowest to $highest") }
+    }
+  }
+  if ($parts.Text -cnotmatch $TextPattern) {
     $p.Add("The text is not the form driver.md gives: read '$(Get-CeSeenText $m.Groups[2].Value $Id)'")
   }
   return , $p
@@ -771,40 +802,47 @@ function Invoke-CeRelease {
   [pscustomobject]@{ Run = $run; From = $from; To = [DateTime]::UtcNow; Seconds = $sw.Elapsed.TotalSeconds; AllBefore = $before.All; LeaseBefore = $before.Lease }
 }
 
-# R15's measurement (D147 E1, R3, #0409): when the second client was created, in milliseconds, from the release's
-# start, from its exit and from the check's return of the release, as numbers alone. The release's start and exit
-# are the harness's own, StartTimeUtc and ExitTimeUtc on the run, file times of the release process; a number is
-# negative when the client was created before that moment, and a moment the harness could not read is `none`.
-# One fixed form, a runner counts it by an anchored pattern: Second client created ms: from release start <n>, from release exit <n>, from return <n>
-# Each <n> is a number with one decimal and an optional minus sign, or none for the first two.
-# The same line then goes on (D147 E1, R7), kept last on it: the file time of release.log's last write, read once the
-# release returned, so the text ends: ; release.log written ms: from release start <n>, from release exit <n>; second client created ms from release.log written <n>
-# A number is the first-named moment less the second, so negative when the first-named is earlier, and none when a moment could not be read.
-function Get-CeSecondCreationText($Run, [long]$SecondStart, [long]$ToFile, $LogWrite = $null) {
-  $ci = [Globalization.CultureInfo]::InvariantCulture
-  $ms = { param($Moment) if ($null -eq $Moment) { 'none' } else { (($SecondStart - [long]$Moment) / 10000.0).ToString('0.0', $ci) } }
-  $logMs = { param($Moment) if ($null -eq $Moment -or $null -eq $LogWrite) { 'none' } else { (([long]$LogWrite - [long]$Moment) / 10000.0).ToString('0.0', $ci) } }
-  $startMoment = $null
-  $exitMoment = $null
-  if ($null -ne $Run) {
-    $sp = $Run.PSObject.Properties['StartTimeUtc']
-    if ($null -ne $sp) { $startMoment = $sp.Value }
-    $ep = $Run.PSObject.Properties['ExitTimeUtc']
-    if ($null -ne $ep) { $exitMoment = $ep.Value }
-  }
-  $fromLog = if ($null -eq $LogWrite) { 'none' } else { (($SecondStart - [long]$LogWrite) / 10000.0).ToString('0.0', $ci) }
-  "Second client created ms: from release start $(& $ms $startMoment), from release exit $(& $ms $exitMoment), from return $(& $ms $ToFile); release.log written ms: from release start $(& $logMs $startMoment), from release exit $(& $logMs $exitMoment); second client created ms from release.log written $fromLog"
+# The exit time a supervisor stand-in recorded of the child it watched, as a file time, or $null when there is
+# no whole record yet.
+function Read-CeExitRecord($Stand, [string]$Label) {
+  $bytes = Read-CeStandFile (Join-Path $Stand.Dir "$Label.exited")
+  if ($null -eq $bytes) { return $null }
+  $m = [regex]::Match($utf8.GetString($bytes), '\A([0-9]+)\n\z')
+  $n = [long]0
+  if (-not $m.Success -or -not [long]::TryParse($m.Groups[1].Value, [ref]$n)) { return $null }
+  return $n
 }
 
-# release.log's last write time, as a file time, or $null when the file is not there or cannot be read. R15 reads it
-# once, right after the release returns (D147 E1, R7). It is printed in R15's reasons, and is R15's cut-off under
-# the conditions the header gives (D147 E1, R6, R9, R13).
-function Get-CeLogWriteMoment($Lab) {
-  try {
-    $path = Join-Path $Lab.StateDir 'release.log'
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
-    return [IO.File]::GetLastWriteTimeUtc($path).ToFileTimeUtc()
-  } catch { return $null }
+# What R15 makes of its second client (D172 K11; the header's R15 comment gives the rule). Every time is a file
+# time, and $null when it could not be read. Returns Late, which is $true only when the second client is running
+# and was created strictly after the last look, with that look shown to be after the first client's exit; and
+# Why, the reason no walk was shown to have looked after the first client was gone, or '' when one was. A Why
+# is a FAIL on both R15 results that judge the second client, and is never Late.
+function Get-CeSecondVerdict {
+  param([bool]$SecondAlive, $SecondStart, $LastLook, $FirstExit)
+  $why = if ($null -eq $LastLook) { 'The release''s release.log line gives no last-look, so no walk is shown to have looked after the first client was gone' }
+    elseif ($null -eq $FirstExit) { 'The supervisor recorded no exit time of the first client, so no walk is shown to have looked after it was gone' }
+    elseif ([long]$LastLook -le [long]$FirstExit) { 'The release''s last walk to read the process list looked at or before the first client''s exit, so no walk looked for a client that came back' }
+    else { '' }
+  $late = ($why -eq '' -and $SecondAlive -and $null -ne $SecondStart -and [long]$SecondStart -gt [long]$LastLook)
+  [pscustomobject]@{ Late = $late; Why = $why }
+}
+
+# R15's measurement: when the second client was created and when the release last looked, in milliseconds, as
+# numbers alone. One fixed form, which a runner counts by an anchored pattern, the last part of a reason:
+#   Second client created ms: from release start <n>, from release exit <n>, from last-look <n>; last-look ms: from first client exit <n>
+# Each <n> is a number with one decimal and an optional minus sign, the moment named first less the one named
+# after `from`, so negative when the first-named is earlier, or none when either could not be read. The
+# release's start and exit are the harness's StartTimeUtc and ExitTimeUtc on the run.
+function Get-CeMeasureText($Run, $SecondStart, $LastLook, $FirstExit) {
+  $ms = {
+    param($Moment, $Base)
+    if ($null -eq $Moment -or $null -eq $Base) { 'none' } else { (([long]$Moment - [long]$Base) / 10000.0).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }
+  }
+  # A run without the harness's member gives $null, as a moment the harness could not read does.
+  $runStart = $Run.StartTimeUtc
+  $runExit = $Run.ExitTimeUtc
+  "Second client created ms: from release start $(& $ms $SecondStart $runStart), from release exit $(& $ms $SecondStart $runExit), from last-look $(& $ms $SecondStart $LastLook); last-look ms: from first client exit $(& $ms $LastLook $FirstExit)"
 }
 
 # An error's text, masked before it is printed (AGENTS.md, Terry's real files): the throwaway homes' roots are
@@ -1337,85 +1375,61 @@ try {
         Start-CeStand -Lab $lab -Stand $sup -Line 'desktop-standin.exe'
         if (-not (Wait-CeStarted -Tops @($sup))) { Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'Setup, the supervisor stand-in started its first client') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
         $rel = Invoke-CeRelease -Lab $lab -Id $l.Id
-        $toFile = $rel.To.ToFileTimeUtc()
-        $logWrite = Get-CeLogWriteMoment -Lab $lab
-        # The second client starts when the first has exited. Waits, with a bound, for its record.
+        # The second client starts when the first has exited, and the supervisor records that exit last. Waits, with
+        # a bound, for both records.
         $until = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
-        while (-not (@(Read-CePids $sup | Where-Object { $_.Label -ceq 'second' })[0]) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 50 }
-        $secondRec = @(Read-CePids $sup | Where-Object { $_.Label -ceq 'second' })[0]
+        $secondRec = $null
+        $firstExit = $null
+        while ($true) {
+          $secondRec = @(Read-CePids $sup | Where-Object { $_.Label -ceq 'second' })[0]
+          $firstExit = Read-CeExitRecord $sup 'first'
+          if (($null -ne $secondRec -and $null -ne $firstExit) -or [DateTime]::UtcNow -ge $until) { break }
+          Start-Sleep -Milliseconds 50
+        }
         $null = Wait-CeEnded -Stands @($first)
         $untilEnd = [DateTime]::UtcNow.AddMilliseconds($script:CeEndMs)
         while ($null -ne $secondRec -and (Test-CeAlive $secondRec) -and [DateTime]::UtcNow -lt $untilEnd) { Start-Sleep -Milliseconds 50 }
         $secondAlive = ($null -ne $secondRec -and (Test-CeAlive $secondRec))
-        # The cut-off (D147 E1, R6, R9, R13), in order of preference. A second client is late only when its
-        # recorded creation time is strictly greater than it, so an equal reading is not late and is never
-        # SKIPPED: the error is one-sided. 1. release.log's last write time, used only when R15's own release
-        # appended its line and no other line was written (the lease's lines and the whole file's lines each
-        # rose by exactly 1), since another writer's time would not be R15's release's, and only when it is at
-        # or before the release process's exit time, both kernel stamps. 2. The release process's exit plus
-        # one timer interval, 156250 file-time units (15.625 ms), when the harness read the exit. 3. The
-        # check's return of the release.
+        # The cut-off is the look of R15's own release, so it is read only when that release appended one line.
         $lines = @(Get-CeLogLines $lab $l.Id)
-        $allNow = @(Get-CeAllLines $lab).Count
-        $logAppended = ($lines.Count - $rel.LeaseBefore -eq 1 -and $allNow - $rel.AllBefore -eq 1)
-        $exitMoment = $null
-        if ($null -ne $rel.Run) {
-          $exitProp = $rel.Run.PSObject.Properties['ExitTimeUtc']
-          if ($null -ne $exitProp) { $exitMoment = $exitProp.Value }
-        }
-        $logUsable = ($logAppended -and $null -ne $logWrite -and $null -ne $exitMoment -and [long]$logWrite -le [long]$exitMoment)
-        $logWhyNot = if ($logUsable) { '' }
-          elseif ($null -eq $logWrite) { 'release.log''s write time could not be read' }
-          elseif (-not $logAppended) { 'release.log did not gain exactly R15''s one line' }
-          elseif ($null -eq $exitMoment) { 'the release''s exit time could not be read, so release.log''s write time was not shown at or before it' }
-          else { 'release.log''s write time was later than the release''s exit' }
-        if ($logUsable) {
-          $cutOff = [long]$logWrite
-          $cutWhat = 'after release.log''s line was written, so after the release''s last walk read the process list'
-          $cutName = 'release.log''s write time'
-        } elseif ($null -ne $exitMoment) {
-          $cutOff = [long]$exitMoment + 156250
-          $cutWhat = 'after the release''s exit plus one timer tick, so after the release''s last walk read the process list'
-          $cutName = "the release process's exit time plus 15.625 ms, since $logWhyNot"
-        } else {
-          $cutOff = [long]$toFile
-          $cutWhat = 'after the check''s return of the release, a moment not shown to be after the release''s last walk read the process list'
-          $exitWhyNot = if ($logWhyNot -like 'the release''s exit time could not be read*') { '' } else { ', and the release''s exit time could not be read' }
-          $cutName = "the check's return of the release, the last fallback, after the release's exit, since $logWhyNot$exitWhyNot"
-        }
-        $late = ($secondAlive -and $secondRec.Start -gt $cutOff)
-        $lateReason = "The stand-in started its second client $cutWhat, and the build was not shown wrong (cut-off: $cutName)"
-        # The measurement (R3, #0409) is printed only when a second client was recorded, and is the last part of a reason.
-        $creationText = $null
-        if ($null -ne $secondRec) { $creationText = Get-CeSecondCreationText -Run $rel.Run -SecondStart ([long]$secondRec.Start) -ToFile ([long]$toFile) -LogWrite $logWrite }
-        if ($late) {
-          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "${lateReason}; $creationText")
+        $gained = $lines.Count - $rel.LeaseBefore
+        $lastLook = $null
+        if ($gained -eq 1) { $lastLook = Get-CeLineLook $lines[$lines.Count - 1] }
+        $secondStart = $null
+        if ($null -ne $secondRec) { $secondStart = [long]$secondRec.Start }
+        $verdict = Get-CeSecondVerdict -SecondAlive $secondAlive -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
+        $measured = Get-CeMeasureText -Run $rel.Run -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
+        $lateReason = "The stand-in started its second client after the release's last walk looked for clients, and the build was not shown wrong (cut-off: the line's last-look); $measured"
+        if ($verdict.Late) {
+          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason)
         } else {
           $p = New-CeProblems
-          if ($null -eq $secondRec) { $p.Add('The first client was not ended, so the second was never started') }
+          if ($null -eq $secondRec) { $p.Add('No second client was recorded, which the supervisor starts only once its first is ended') }
           if (Test-CeStandAlive $first) { $p.Add('The first client is still running') }
+          if ($verdict.Why) { $p.Add($verdict.Why) }
           # A correct build can miss a second client under load, so this reason says so at once (architect,
           # 2026-11-22, for v0.08-T04: R15 is in #0189's family, and is rerun alone before it is a finding).
           if ($secondAlive) { $p.Add('The second client is still running. This MAY be timing under load: rerun this file alone before calling it a finding (#0189)') }
           if (-not (Test-CeStandAlive $sup)) { $p.Add('The supervisor, which is no client, was ended') }
-          if ($p.Count -gt 0 -and $null -ne $creationText) { $p.Add($creationText) }
-          Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and starts one new ssh.exe <a> once its first is ended, no ssh.exe <a> is left after the release and the supervisor keeps running') -Problems $p
+          if ($p.Count -gt 0) { $p.Add($measured) }
+          Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and starts one new ssh.exe <a> once its first is ended, no ssh.exe <a> is left after the release, a walk looked after the first was gone, and the supervisor keeps running (plant ll2-no-second-walk)') -Problems $p
         }
         Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'Release of the lease whose client came back exits 0 with the lease document as v0.07''s') -Problems (Get-CeDocProblems -Run $rel.Run -Id $l.Id -Created $l.Doc -Expires $true)
         $p = New-CeProblems
-        if ($lines.Count - $rel.LeaseBefore -ne 1) { $p.Add("release.log gained $($lines.Count - $rel.LeaseBefore) lines for the lease, not 1") }
+        if ($gained -ne 1) { $p.Add("release.log gained $gained lines for the lease, not 1") }
         else {
           foreach ($q in (Get-CeLineProblems -Line $lines[$lines.Count - 1] -Id $l.Id -TextPattern '\AEnded (\d+) of the lease''s connections\.\z' -From $rel.From -To $rel.To)) { $p.Add($q) }
           $nm = [regex]::Match($lines[$lines.Count - 1], 'Ended (\d+) of')
-          if ($nm.Success -and [int]$nm.Groups[1].Value -lt 2 -and $null -ne $secondRec -and -not $late) { $p.Add("The count is $([int]$nm.Groups[1].Value), under 2") }
+          if ($nm.Success -and [int]$nm.Groups[1].Value -lt 2 -and $null -ne $secondRec -and -not $verdict.Late) { $p.Add("The count is $([int]$nm.Groups[1].Value), under 2") }
         }
-        $countName = Get-CeName $aLog 'R15' 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part'
+        if ($verdict.Why) { $p.Add($verdict.Why) }
+        $countText = 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part'
         # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED with the first R15
         # result's reason; a problem the line has apart from the count is still a FAIL.
-        if ($late -and $p.Count -eq 0) { Write-ConformanceResult -Name $countName -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "${lateReason}; $creationText") }
+        if ($verdict.Late -and $p.Count -eq 0) { Write-ConformanceResult -Name (Get-CeName $aLog 'R15' $countText) -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason) }
         else {
-          if ($p.Count -gt 0 -and $null -ne $creationText) { $p.Add($creationText) }
-          Add-CeProblemResult -Name $countName -Problems $p
+          if ($p.Count -gt 0) { $p.Add($measured) }
+          Add-CeProblemResult -Name (Get-CeName $aLog 'R15' "$countText (plant ll2-no-second-walk)") -Problems $p
         }
       }
 
