@@ -2413,8 +2413,9 @@ the story's pull request (D139 E1 and E4).
 | A full run's two members: kept as read by a run's start, its failure and step 8, written with `last_success_at` in one write only when the run succeeded and its resync logged `resync done`, and never written when the resync failed, when no fingerprint could be made or when the run did not succeed (D162 Q2) | `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_runs_start_its_failure_and_step_8_keep_the_full_run_as_read`, `a_full_run_that_succeeded_and_resynced_records_its_fingerprint_with_its_success`, `a_failed_resync_leaves_a_full_run_that_succeeded_with_neither_member`, `a_full_run_records_no_fingerprint_without_a_resync_done_a_fingerprint_or_a_success`) |
 | The registry's setters: the sample read with both members and written back byte for byte, every other setter keeping both, a full run's three members in one write and nothing else, a part not of its form or a bad time writing nothing, and the removal taking both members, and the type only when asked | `crates/agentspace-hosts/tests/full_run.rs` (`the_sample_is_read_with_both_members_and_written_back_byte_for_byte`, `every_other_setter_keeps_both_members_as_read`, `a_full_run_sets_its_three_members_in_one_write_and_nothing_else`, `a_full_run_with_a_part_not_of_its_form_or_a_bad_time_writes_nothing`, `the_removal_takes_both_members_and_the_type_only_when_asked`, `a_removal_with_nothing_to_remove_writes_nothing_and_a_host_with_no_record_fails`) |
 | The fingerprint's parts: the `system` hash framed by each file's name and length and independent of the order given, `claude_md` absent, hashed or unreadable, a file hash read in pieces, and every program started through the guarded start with its stderr never shown | `crates/agentspace-sync/src/fingerprint.rs`'s unit tests (`the_system_hash_is_of_each_file_framed_by_its_name_and_length`, `the_system_hash_does_not_depend_on_the_order_given_and_sees_one_byte`, `claude_md_is_absent_hashed_or_unreadable`, `a_file_hash_is_its_sha256_read_in_pieces`, `every_program_is_started_through_the_guarded_start`) |
-| The `localswim` part: `absent` exactly when `sync`'s step 7 skips and nothing run, the commit and `go version` read in the checkout, a read that fails or is not of its form making no fingerprint, and the first failure in the parts' order | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`the_localswim_part_is_absent_exactly_when_sync_skips_it_and_runs_nothing`, `the_localswim_part_is_the_commit_and_go_s_version_read_in_the_checkout`, `a_localswim_read_that_fails_or_is_not_of_its_form_makes_no_fingerprint`, `the_fingerprint_gives_the_first_failure_in_its_parts_order`) |
+| The `localswim` part: `absent` exactly when `sync`'s step 7 skips and nothing run, the commit and `go version` read in the checkout with `git status --porcelain -z`, a read that fails or is not of its form making no fingerprint, an untracked path Go never builds not counting as a change and every other entry counting (D171 G8, D172 K10), and the first failure in the parts' order | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`the_localswim_part_is_absent_exactly_when_sync_skips_it_and_runs_nothing`, `the_localswim_part_is_the_commit_and_go_s_version_read_in_the_checkout`, `a_localswim_read_that_fails_or_is_not_of_its_form_makes_no_fingerprint`, `an_untracked_path_go_never_builds_does_not_count_as_a_change`, `every_other_status_entry_counts_as_a_change`, `the_fingerprint_gives_the_first_failure_in_its_parts_order`) |
 | The operator's program reader giving a program's output only when it exits 0, run in a binary of its own so that no child it starts holds another test's lock (D162 R2) | `crates/agentspace-sync/tests/fingerprint_read_output.rs` (`a_program_s_output_is_given_only_when_it_exits_0`) |
+| Over a real `git` in a throwaway repository, in a binary of its own for the same reason: an untracked `.gitignore` that hides a new `.go` file from the list counting as a change, and an untracked `.worktrees/` not (D171 G8) | `crates/agentspace-sync/tests/fingerprint_git_own_files.rs` (`an_untracked_gitignore_that_hides_a_new_go_file_counts`) |
 | On Windows: a run whose resync failed recording its success with neither member, and a run that succeeded recording `full_run_at` the same string as `last_success_at` and a fingerprint of its parts' forms, the rig's CA, no localswim CLI and the test seams' operator, after `last_success_at` | `crates/agentspace-sync/tests/provision.rs` (`a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`); `crates/agentspace-sync/tests/provision_success.rs` (`a_new_hosts_run_that_placed_everything_records_its_success`, `a_ready_hosts_run_that_placed_everything_records_its_success_and_drops_the_old_one`) |
 | The same record in the writer's bytes, through the built operator and its stand-ins: `full_run_at`, then the five parts in their order and each of its form, `localswim` `absent` since the run's `PATH` finds no `go`, added after `last_success_at` and nothing else changed | `conformance/operator/test-unmet-host-provision-success.ps1` (its gated run, "success: a gated run", and its plain-success runs) |
 
@@ -3914,7 +3915,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     | Reason, exactly | When |
     |---|---|
     | `The host is not at the size asked for.` | The record holds a fingerprint, and its `instance_type` is absent, is not a type the EC2 driver's map holds for the host's platform, or is not the type step 4.3 would decide, when it decides one |
-    | `The localswim checkout has uncommitted changes.` | The run's fingerprint could not be made because `git status --porcelain` of the localswim checkout was not empty |
+    | `The localswim checkout has uncommitted changes.` | The run's fingerprint could not be made because `git status --porcelain -z` of the localswim checkout listed an entry that counts ([The quick start](#the-quick-start)) |
     | `The fingerprint could not be made: <message>.` | The run's fingerprint could not be made for another reason. `<message>` is the failure's message without its `agentspace: ` prefix and its final period, one of those [The quick start](#the-quick-start) lists |
     | `The last full run is 7 days old or more.` | The record's `full_run_at` is 604800 whole seconds old or more, is after now, is absent, or cannot be read as a time |
     | `The system files differ.` | `system` differs from the recorded one |
@@ -4025,10 +4026,28 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 - **A part that cannot be read makes no fingerprint**, and the run is a full run. These are such
   reads: `git` missing while `go` and the checkout are there, since `sync` still installs the CLI
   (D162 Q3); a program that does not start or does not exit 0; output that is not of its form; and
-  every other part's failure in the table. **A checkout with any uncommitted change, `git status
-  --porcelain` not empty, makes none either**, with a reason of its own, so a localswim checkout
-  with an untracked file makes every run a full run until it is clean (D162 R3). The parts are read
-  in the table's order, and the first that could not be read gives the failure. **The checkout's
+  every other part's failure in the table. **A checkout with an uncommitted change that counts
+  makes none either**, with a reason of its own, so a localswim checkout with such a change makes
+  every run a full run until no such change is left (D162 R3). **What counts is read from
+  `git status --porcelain -z`**, so a name with a space or a quote is read whole. **It passes over
+  an untracked entry, `??`, one of whose path's components starts with `.` or `_` or is exactly
+  `testdata`** (case-sensitive, the whole component), because Go passes over files and folders so
+  named when it builds, so such a path does not change the CLI `sync` builds, but for the limits
+  below (D171 G8, D172 K10). **An untracked `.gitignore`, `.gitattributes` or `.gitmodules`, in
+  any folder, counts all the same**: git reads these three, and they can hide another change from
+  its list, as a `.gitignore` can hide a new file that Go builds. **Every other entry counts**: an
+  untracked path with no such component, any tracked change under such a name (` M .github/x`,
+  `A  _x.go`, `M  x/testdata/y`), and a rename, whichever of its two paths is under such a name.
+  Output whose last byte is not NUL is not of its form and counts. **The rule has three limits.**
+  (1) Go does take in a file that a `//go:embed` pattern matches, whatever its folder, and a
+  pattern that names a folder takes in a `testdata` below it. At D172 (2026-12-15) localswim's one
+  such line, in `web/assets.go`, named seven files under `generated/`, none of them passed over; a
+  later pattern that matches an untracked file so named makes the rule miss it. (2) A package
+  under a folder so named is built when a tracked file imports it by its path, or `go.mod`
+  replaces a module with it; a localswim that does so makes the rule miss its untracked files. (3)
+  Git lists a folder that is wholly untracked as one entry, so one that holds nothing but such
+  names still counts, which costs a full run and never a wrong quick start. The parts are read in
+  the table's order, and the first that could not be read gives the failure. **The checkout's
   changes are read after its commit and before Go's version**, so with an uncommitted change Go's
   version is never read, and an uncommitted change is the reason only when no other part failed to
   be read and the commit was read.

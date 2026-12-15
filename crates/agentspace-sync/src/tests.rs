@@ -2762,7 +2762,7 @@ mod host_deploy_and_provision {
                     "quick skipped reason=The fingerprint could not be made: The CA's key cannot be read.",
                 ),
                 (
-                    |w| w.status_out = Some(b" M main.go\n".to_vec()),
+                    |w| w.status_out = Some(b" M main.go\0".to_vec()),
                     "quick skipped reason=The localswim checkout has uncommitted changes.",
                 ),
                 (
@@ -2977,7 +2977,7 @@ mod host_deploy_and_provision {
         fn a_ready_record_with_none_recorded_says_why_its_fingerprint_cannot_be_made() {
             let cases: [(WorldChange, &str); 2] = [
                 (
-                    |w| w.status_out = Some(b"?? untracked.go\n".to_vec()),
+                    |w| w.status_out = Some(b"?? untracked.go\0".to_vec()),
                     "quick skipped reason=The localswim checkout has uncommitted changes.",
                 ),
                 (
@@ -3120,7 +3120,7 @@ mod host_deploy_and_provision {
             assert_eq!(programs[0].args, git_args(&["rev-parse", "HEAD"]));
             assert_eq!(programs[0].env, vec![ceiling.clone()]);
             assert_eq!(programs[0].dir, checkout);
-            assert_eq!(programs[1].args, git_args(&["status", "--porcelain"]));
+            assert_eq!(programs[1].args, git_args(&["status", "--porcelain", "-z"]));
             assert_eq!(programs[1].env, vec![ceiling]);
             assert_eq!(programs[2].program, w.go.clone().unwrap());
             assert_eq!(programs[2].args, vec![std::ffi::OsString::from("version")]);
@@ -3147,7 +3147,7 @@ mod host_deploy_and_provision {
                 ),
                 (|w| w.status_out = None, failed(fingerprint::STATUS_FAILED)),
                 (
-                    |w| w.status_out = Some(b"?? new.go\n".to_vec()),
+                    |w| w.status_out = Some(b"?? new.go\0".to_vec()),
                     Err(NoFingerprint::Uncommitted),
                 ),
                 (
@@ -3179,6 +3179,104 @@ mod host_deploy_and_provision {
             }
         }
 
+        /// The localswim part's reading of `git status --porcelain -z` (D171 G8, D172 K10): through
+        /// `localswim_part` and the world's status output, so the whole reading is under test.
+        fn status_reading(status: &[u8]) -> Result<String, NoFingerprint> {
+            let mut w = World::new("quick-localswim-status").printable();
+            w.status_out = Some(status.to_vec());
+            w.run(fingerprint::localswim_part)
+        }
+
+        #[test]
+        fn an_untracked_path_go_never_builds_does_not_count_as_a_change() {
+            let cases: [(&str, &[u8]); 11] = [
+                ("a folder named with a dot", b"?? .worktrees/\0"),
+                (
+                    "a file below a folder named with an underscore",
+                    b"?? a/_b/c.go\0",
+                ),
+                ("a file below a folder named testdata", b"?? x/testdata/y\0"),
+                ("a file named with an underscore", b"?? _x.go\0"),
+                ("a file named with a dot", b"?? a/.hidden\0"),
+                ("a name with a space below such a folder", b"?? _x/a b.go\0"),
+                (
+                    "several of them together",
+                    b"?? .worktrees/\0?? a/_b/c.go\0?? x/testdata/y\0?? _x.go\0?? a/.hidden\0",
+                ),
+                ("a folder named testdata", b"?? testdata/\0"),
+                ("a folder named as git's own file", b"?? .gitignore/\0"),
+                ("a file named for a .gitignore", b"?? .gitignore.bak\0"),
+                ("no entry at all", b""),
+            ];
+            for (name, status) in cases {
+                assert_eq!(
+                    status_reading(status),
+                    Ok(format!("{HEAD} {GO_VERSION}")),
+                    "Case: {name}"
+                );
+            }
+        }
+
+        #[test]
+        fn every_other_status_entry_counts_as_a_change() {
+            let cases: [(&str, &[u8]); 29] = [
+                ("an untracked file", b"?? new.go\0"),
+                ("an untracked name with a space", b"?? a b.go\0"),
+                ("a modified tracked file", b" M main.go\0"),
+                ("a tracked change under a dot folder", b" M .github/x\0"),
+                ("an added file named with an underscore", b"A  _x.go\0"),
+                ("a staged change under testdata", b"M  x/testdata/y\0"),
+                (
+                    "a rename out of testdata",
+                    b"R  new.go\0x/testdata/old.go\0",
+                ),
+                ("a rename into testdata", b"R  x/testdata/new.go\0old.go\0"),
+                (
+                    "a passed-over entry, then one that counts",
+                    b"?? .worktrees/\0?? new.go\0",
+                ),
+                (
+                    "one that counts, then a passed-over entry",
+                    b"?? new.go\0?? .worktrees/\0",
+                ),
+                (
+                    "passed-over entries, then a tracked change last",
+                    b"?? .worktrees/\0?? _x.go\0 M main.go\0",
+                ),
+                ("a folder named testdata2", b"?? testdata2/x.go\0"),
+                ("a folder named my.testdata", b"?? my.testdata/x.go\0"),
+                ("a folder named a_b", b"?? a_b/c.go\0"),
+                ("a folder named a.b", b"?? a.b/c.go\0"),
+                ("a folder named Testdata", b"?? Testdata/x.go\0"),
+                ("a wholly untracked folder", b"?? z/\0"),
+                ("output with no NUL at its end", b"?? .worktrees/"),
+                ("a line end where a NUL belongs", b"?? .worktrees/\n"),
+                ("a lone NUL", b"\0"),
+                ("a path that is not UTF-8", b"?? \xff.go\0"),
+                ("an embedded file", b"?? web/generated/app.js\0"),
+                ("an untracked go.work", b"?? go.work\0"),
+                ("an unmerged file named with an underscore", b"UU _x.go\0"),
+                ("an untracked .gitignore", b"?? .gitignore\0"),
+                (
+                    "an untracked .gitignore in a folder",
+                    b"?? cmd/.gitignore\0",
+                ),
+                (
+                    "an untracked .gitignore below a folder named testdata",
+                    b"?? testdata/.gitignore\0",
+                ),
+                ("an untracked .gitattributes", b"?? .gitattributes\0"),
+                ("an untracked .gitmodules", b"?? .gitmodules\0"),
+            ];
+            for (name, status) in cases {
+                assert_eq!(
+                    status_reading(status),
+                    Err(NoFingerprint::Uncommitted),
+                    "Case: {name}"
+                );
+            }
+        }
+
         #[test]
         fn the_fingerprint_gives_the_first_failure_in_its_parts_order() {
             let mut w = World::new("quick-compute").printable();
@@ -3197,7 +3295,7 @@ mod host_deploy_and_provision {
                 fingerprint::sha256_hex(b"# Notes\n")
             );
             // An uncommitted change and a CA that fails: the failure is the reason.
-            w.status_out = Some(b" M x\n".to_vec());
+            w.status_out = Some(b" M x\0".to_vec());
             assert_eq!(now_print(&w), Err(NoFingerprint::Uncommitted));
             w.ca = Err(crate::step_failed("agentspace: The CA cannot be read."));
             assert_eq!(

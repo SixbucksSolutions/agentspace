@@ -95,6 +95,11 @@ use agentspace_hosts::HostKey;
 
 #[doc(hidden)]
 pub use fingerprint::ProgramRun;
+/// The fingerprint's reading of `git status --porcelain -z`, for its test over a real git in
+/// tests/fingerprint_git_own_files.rs alone, which starts children and so is a binary of its own
+/// (D162 R2).
+#[doc(hidden)]
+pub use fingerprint::has_counted_change;
 /// The operator's own program reader, for its test in tests/fingerprint_read_output.rs alone, which
 /// starts real programs in a binary of its own (D162 R2; #0402).
 #[doc(hidden)]

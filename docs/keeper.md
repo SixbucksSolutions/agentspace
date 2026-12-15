@@ -287,10 +287,12 @@ log](operator.md#provision)):
   the first full run after it records the new fingerprint.
 - **`The localswim checkout has uncommitted changes.`, or `The fingerprint could not be made:
   <message>.`, on every run of a `ready` host means every run is a full run** until the cause is
-  gone (D162 R3): a localswim checkout, `C:\Projects\localswim`, with any uncommitted change, an
-  untracked file included, makes no fingerprint, and each run is full until the checkout is clean.
+  gone (D162 R3): a localswim checkout, `C:\Projects\localswim`, with an uncommitted change that
+  counts makes no fingerprint, and each run is full until no such change is left. An untracked path
+  Go never builds, such as `.worktrees/`, does not count
+  ([operator.md](operator.md#the-quick-start), D171 G8).
 - **A live check of the quick start MUST begin by reading `git status --porcelain` in that
-  checkout** (D162 R3): a non-empty answer is the reason the run would be full.
+  checkout** (D162 R3): an entry that counts under that rule is the reason the run would be full.
 - **`quick failed reason=<message>`, then the full run's lines,** is a quick start whose start
   failed. The run went on in full, under the same lock (D162 Q6).
 - **A run with no `quick` line** is one of these, and each goes on in full:
