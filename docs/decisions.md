@@ -8924,6 +8924,9 @@ approval putting #0453 In Progress.
   program's time and CPU time from a WMI-started keeper and by hand, for the proof check's children
   and for the holder. The holder is started by `agentspace-launch`, so its start is in the story
   too. With no throttling shown, the story records that and changes nothing for G6.
+  - **Corrected 2026-12-15:** the installed keeper program is started by Task Scheduler, its logon
+    task, and not by WMI. No Task Scheduler arm was measured; the arms were by hand and WMI, and a
+    below-normal priority one, since the running keeper is at that priority.
 - **K10, the reading of changes (S04):** `git status --porcelain -z`, so a name with a space or a
   quote is read whole. Only a `??` entry can be passed over, and by its path's components alone.
   Go's builder also takes in a file a `//go:embed` pattern names, whatever its folder. The keeper
@@ -8942,6 +8945,10 @@ approval putting #0453 In Progress.
   `walk.rs`) and `agentspace-connections` (`release_text.rs`). v1.4-T04's `t04s01-*-gate` run folders,
   #0423's evidence, are no longer on the laptop (the keeper's read, the same time); why is not known.
   Other `t04s01-*` folders are, and #0423's text holds the times the story needs.
+  - **Added 2026-12-15, in T01 (S05, #286):** a SKIP alone would hide a release that never walked a
+    second time, since its last look is then before the late client too. So R15 FAILs, and never
+    SKIPs, when `last-look` is at or before the first client's exit. Plant `ll2`, which takes the
+    second walk out, MUST FAIL R15 in every run; it did in 10 of 10 on the laptop.
 - **K12, `start.log` (T02-S01):** `%USERPROFILE%\.agentspace\start.log`, with `guard.log`'s form,
   sharing, retries and place: it moves with `USERPROFILE` and not with `AGENTSPACE_STATE_DIR`. One
   line right before each `start-instances`, so a program killed during the call still leaves it:
