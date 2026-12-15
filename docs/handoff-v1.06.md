@@ -2,6 +2,8 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+**History since 2026-12-15:** [handoff-v1.08.md](handoff-v1.08.md) replaces it.
+
 **Written by `Agentspace Inception Architect (EC2)` on 2026-12-14, at 9:18am Eastern, after Terry
 approved v1.06 into Completed** (by 10:31pm Eastern, 2026-12-13). It is the first thing the
 architect who lays out v1.07 (#0334) reads, and it stands alone: what you own, where things stand,

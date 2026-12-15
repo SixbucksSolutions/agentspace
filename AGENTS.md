@@ -255,6 +255,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   versions in order"), so the architect SHOULD NOT ask which release comes next. **v1.08 (#0453) is
   designed and not laid out** (D171): he said "do not create stories yet" at 3:30pm, so no
   story of it MAY be made until he says so.
+  **The architect who lays out and runs v1.08 reads [docs/handoff-v1.08.md](docs/handoff-v1.08.md)
+  first**; it stands alone.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
