@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
+index 52e5662..16c3e62 100644
+--- a/crates/agentspace-cli/src/commands/renew.rs
++++ b/crates/agentspace-cli/src/commands/renew.rs
+@@ -133,7 +133,6 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+     };
+     // After the stable alias, so that its warning is the first of two.
+     if renewed.is_ok() {
+-        super::reach::reach(Sub::Renew, &next.leases[index], world);
+     }
+     renewed
+ }

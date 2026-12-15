@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli/src/commands/touch.rs
+index 27896cd..5058e61 100644
+--- a/crates/agentspace-cli/src/commands/touch.rs
++++ b/crates/agentspace-cli/src/commands/touch.rs
+@@ -80,6 +80,5 @@ pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+     }
+     write(dir, &next, &held).map_err(store_error)?;
+     drop(held);
+-    super::reach::reach(Sub::Touch, &next.leases[index], world);
+     Ok(doc)
+ }

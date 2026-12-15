@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
+index 52e5662..bb58118 100644
+--- a/crates/agentspace-cli/src/commands/renew.rs
++++ b/crates/agentspace-cli/src/commands/renew.rs
+@@ -110,7 +110,6 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+                 &next.leases[index],
+                 now,
+             );
+-            drop(held);
+             Ok(doc)
+         }
+         Err(why) => {
+diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli/src/commands/touch.rs
+index 27896cd..b170a16 100644
+--- a/crates/agentspace-cli/src/commands/touch.rs
++++ b/crates/agentspace-cli/src/commands/touch.rs
+@@ -79,7 +79,6 @@ pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+         return Err(not_valid_document(Sub::Touch));
+     }
+     write(dir, &next, &held).map_err(store_error)?;
+-    drop(held);
+     super::reach::reach(Sub::Touch, &next.leases[index], world);
+     Ok(doc)
+ }

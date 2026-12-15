@@ -205,3 +205,37 @@ verdict is read with `scripts\plant-verdict.ps1`.
 |---|---|---|---|
 | ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again`, `a_walk_that_finds_no_client_gives_its_look_too` and `a_walk_that_could_not_end_a_client_gives_its_look_too` |
 | ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays, created after the only look (`ll2-no-second-walk`) | R15's two results that judge the second client. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |
+
+## The v1.08 reach plants
+
+These are the plants of how `lease touch` and `lease renew` reach the lease's host over ssh
+(E1.08-T01-S02, #0469; D171 G4, D172 K6 and K7). The rules of the first section apply to them as
+written: a plant is a test asset, applied only to a `git archive` extraction outside every worktree,
+with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
+`scripts\plant-verdict.ps1`. Each conformance result they are meant for names its plant, or says
+`(no plant: <why>)`.
+
+- **`patches\rh1.patch` to `patches\rh12.patch` are the twelve**, each one fault, as a diff relative
+  to the tree's root. No script makes them: the patch is the one definition of each. `rh3` edits two
+  files, since each command frees the lock itself; every other one edits one file.
+- **Each is also caught by a Rust test of `agentspace-cli`**, whose comment names it, in
+  `src/commands/tests/reach.rs` (the names below) or, where the row says so, in
+  `tests/lease_reach.rs`. A plant MAY break other tests too.
+- **`rh12` shows on Windows alone.** On any other system `agentspace-push` ends the ssh by itself, as
+  the plant does, so its test is built only for Windows, and the Windows check MUST be the one to
+  show it.
+
+| Plant | File under `crates/agentspace-cli/src/commands` | The fault | Its Rust tests |
+|---|---|---|---|
+| rh1 (`rh1-touch-no-ssh`) | `touch.rs` | `touch` never reaches the host | `a_touch_starts_one_ssh_with_exactly_these_arguments` |
+| rh2 (`rh2-renew-no-ssh`) | `renew.rs` | `renew` never reaches the host | `a_renew_starts_one_ssh_with_exactly_these_arguments`; `a_renew_with_both_warnings_gives_the_stable_aliass_first` of `tests/lease_reach.rs` |
+| rh3 (`rh3-lock-held`) | `touch.rs` and `renew.rs` | The ssh runs before the lease state lock is freed, in both commands | `a_touch_frees_the_lock_before_it_starts_the_ssh`, `a_renew_frees_the_lock_before_it_starts_the_ssh` |
+| rh4 (`rh4-nested-left`) | `reach.rs` | `AGENTSPACE_NESTED` reaches the ssh | `the_ssh_does_not_inherit_agentspace_nested` of `tests/lease_reach.rs` |
+| rh5 (`rh5-no-proof-left`) | `reach.rs` | `AGENTSPACE_NO_PROOF` reaches the ssh when the command inherited it | `the_ssh_does_not_inherit_agentspace_no_proof` of `tests/lease_reach.rs` |
+| rh6 (`rh6-no-warning`) | `reach.rs` | A host that cannot be reached gives no warning | `an_ssh_that_exits_255_is_one_warning_and_fails_nothing`, `an_ssh_that_cannot_be_started_is_one_warning_and_fails_nothing`, `an_ssh_that_hangs_is_ended_at_the_bound`; `a_renew_with_both_warnings_gives_the_stable_aliass_first` of `tests/lease_reach.rs` |
+| rh7 (`rh7-failure-fails`) | `reach.rs` | A host that cannot be reached makes the command exit 1 | `an_ssh_that_exits_255_is_one_warning_and_fails_nothing` |
+| rh8 (`rh8-no-bound`) | `reach.rs` | The bound is never applied | `an_ssh_that_hangs_is_ended_at_the_bound` |
+| rh9 (`rh9-pending-reached`) | `reach.rs` | A pending lease is reached, by an alias made from its project and its ID | `a_touch_of_a_pending_lease_starts_no_ssh` |
+| rh10 (`rh10-windows-reached`) | `reach.rs` | A lease on `windows/amd64` is reached | `a_lease_on_windows_starts_no_ssh` |
+| rh11 (`rh11-arguments`) | `reach.rs` | The ssh is not given `ClearAllForwardings=yes` | `a_touch_starts_one_ssh_with_exactly_these_arguments`, `a_renew_starts_one_ssh_with_exactly_these_arguments` |
+| rh12 (`rh12-tree-left`) | `reach.rs` | At the bound only the ssh itself is ended, and its children are left | `at_the_bound_the_sshs_whole_process_tree_is_ended`, on Windows |

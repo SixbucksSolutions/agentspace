@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 5096fa8..8ee9997 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -79,7 +79,6 @@ fn connect(alias: &str, world: &World<'_>) -> Result<(), String> {
+     agentspace_run::prepare_child_env(&mut cmd);
+     // After it, since it sets this one for the programs the operator starts.
+     cmd.env_remove("AGENTSPACE_NESTED");
+-    cmd.env_remove("AGENTSPACE_NO_PROOF");
+ 
+     let deadline = Instant::now() + world.reach_bound;
+     let mut child = agentspace_run::start_guarded(&mut cmd).map_err(|_| NOT_STARTED)?;

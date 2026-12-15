@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 5096fa8..039ddba 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -120,7 +120,7 @@ fn ended_by(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
+         if let Ok(Some(status)) = child.try_wait() {
+             return Some(status);
+         }
+-        if Instant::now() >= deadline {
++        if false && Instant::now() >= deadline {
+             return None;
+         }
+         std::thread::sleep(POLL);

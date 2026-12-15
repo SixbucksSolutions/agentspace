@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 5096fa8..d6006bd 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -47,7 +47,7 @@ pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
+         return;
+     };
+     if let Err(why) = connect(&alias, world) {
+-        crate::run::warn(format!(
++        drop::<String>(format!(
+             "agentspace lease {}: warning: The lease's host could not be reached: {why}. Its proof \
+              of life is recorded on this machine only.",
+             sub.name()
