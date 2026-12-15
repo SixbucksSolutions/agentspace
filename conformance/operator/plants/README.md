@@ -83,8 +83,10 @@ above) fails a case for one of two reasons, and every `FAIL` line of the planted
   fails on S5, is collateral of S5.
 - **A name in a list below is the line's text between `FAIL ` and the colon, less its tag**: the case, then its
   check, as `record-first exit-0`. A case whose name is one word, such as `second-run-exit-4`, is listed as it is.
-- **The test runs only on Windows.** It builds its throwaway homes with `\` paths and runs the script as a
-  child `pwsh`; OFFHOST.
+- **The test runs only on Windows.** It builds its throwaway homes with `\` paths, so on `linux/arm64` it
+  prints one line, `Refused: the throwaway home is the real profile folder or lies outside the work folder: no.`,
+  and exits 1 before any case runs (read on 2026-12-15 from an extraction of `main`). Its planted runs, and the
+  lists below, therefore MUST be made on Windows.
 
 The plants S1, S2, S2b, S3, S6, S7, S8 and S9 have no collateral: every case each one fails is tagged with it.
 
