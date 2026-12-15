@@ -1012,6 +1012,17 @@ byte for byte.
 `created_at` where it is absent) of a host's live leases as that host's recorded proof
 ([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). Nothing else reads it.
 
+**What a touch or a renew also does from v1.08, and what it does not** (D171 G4, D172 K6; E1.08-T01-S02,
+#0469): the time above is recorded on the caller's machine, and a `lease touch` or a `lease renew`
+of a `ready` lease on a Linux host then also makes one ssh connection to the lease's host, once the
+record is written and the lease state lock is free
+([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)). The host's `/etc/ssh/sshrc` stamps
+its own proof file on that connection, so the proof is on the host too, where the host's own proof
+stop reads it. **The connection writes nothing to this file:** `touched_at` is the same string
+whether the host was reached or not, and a host that could not be reached is one warning line on
+stderr and no change to a record. **A `pending` lease and a `windows/amd64` lease start no
+connection**, so for them a touch is still a time in this file alone, as v1.05 made it, until v1.12.
+
 **Its form, and programs built before v1.05:** **the file's `version` stays `0`.** A program built
 before v1.05 refuses a lease state file that holds `touched_at` as not valid, by its schema, as one
 built before v1.2 refuses `resident` ([What a resident lease adds](#what-a-resident-lease-adds)).
