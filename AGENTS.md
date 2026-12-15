@@ -248,6 +248,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **v1.07's epic, #0452, is in Ready For Review**, all ten of its stories merged, and its
   milestones are ended, so `milestones.json` holds none. v1.08 is next in order; it MUST NOT be
   laid out until v1.07 is in Completed and Terry says so.
+- **v1.07 is in Completed** (Terry, on the board, 1:09pm Eastern, 2026-12-15): #0452 and its ten
+  stories. v1.08 (#0453) is next in order; it and the releases after it MUST NOT be laid out until
+  Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
