@@ -10,11 +10,14 @@ use crate::sys::{self, OpenFailure};
 use std::fs::File;
 use std::path::Path;
 
-/// A host's run lock, held until this is dropped. It is held with the file open and no sharing, so
-/// a second process's `try_run_lock` finds it held. The operating system lets it go however the
-/// process ends, so a killed run leaves the lock free. On Windows a program the run starts never
-/// holds it. On Unix a started program holds none once it has exec'd, but between its fork and its
-/// exec a child holds a duplicate of the descriptor, and so the lock (see `open_lock` in `sys`).
+/// A host's run lock, held until this is dropped, so a second process's `try_run_lock` finds it
+/// held. On Windows the file is open with no sharing (share mode 0), so no other open of it to
+/// read, write or delete succeeds. On Unix the file is open with an exclusive `flock`, which is
+/// advisory: it stops another taker of the lock, not another open of the file. The operating system
+/// lets it go however the process ends. On Windows no program the run starts holds it, so it is
+/// free as soon as the handle closes. On Unix a child has a duplicate of the descriptor, and so the
+/// lock, from its fork until it execs or exits, so a dropped lock, or a killed run's, is free once
+/// no child still has one (see `open_lock` in `sys`).
 pub struct RunLock {
     _file: File,
 }
