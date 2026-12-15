@@ -8767,6 +8767,66 @@ keywords; the capitals are load-bearing.
   explains. One story SHOULD carry both.
 - **It is not laid out.** v1.08 MUST NOT be laid out until Terry says so.
 
+### D171. v1.08's design: what starts a host, and the seven other cards
+
+**Designed 2026-12-15 by the architect, on Terry's word that v1.08 is next** (3:31pm Eastern:
+"Yes, v1.08"), **with no story made** (3:30pm: "do not create stories yet"). RFC 2119 keywords; the
+capitals are load-bearing. The cards are folded in #0453. Each claim was read against the code at
+3e762c6; what is likely and not shown says so. A dev lead's premise check MAY still change a ruling,
+through the architect.
+
+**What the reading found**
+- **A lease or project alias cannot start a host without a live lease.** The ProxyCommand already
+  refuses one whose lease is not `ready` before it reads the registry (#0229). Two ways remain:
+  - **A host alias, `agentspace-host.<host name>`, starts its host whatever the leases say**
+    (`choose`, agentspace-ssh-proxy's host.rs).
+  - **A connection already past its lease check** when the last release stops the host finds it
+    `stopping`, waits until it is `stopped`, and starts it (agentspace-box's wait.rs).
+- **#0467's restart was likely the keeper's own.** Its proof check reads a running host over ssh
+  through that host's alias (idle.rs, `read_host`). The restart came 28 seconds after the stop,
+  which fits the wait, and `idle.log` wrote `step=host ... ssh exited 255` 13 seconds later.
+- **#0439's starter is still not known.** A host alias is the one way the code leaves open.
+
+**The rulings**
+- **G1, the ProxyCommand starts a host only for a live lease** (#0439, #0467; D153's "a lease means
+  a running host"). For any alias, when `AGENTSPACE_NESTED` is not set, it MUST read that the host
+  has a live lease right before `start-instances`, and after a wait for `stopped` as well. With none
+  it starts nothing, says so and exits 1. A running host is reached through its host alias as now.
+  Lease records that cannot be read start nothing. `agentspace-operator up -Host` stays the way a
+  person starts a host with no lease.
+- **G2, the keeper's read never starts a host:** it sets `AGENTSPACE_NO_START=1` for its ssh, and a
+  ProxyCommand that reads it MUST NOT start the host, live lease or not.
+- **G3, every start is logged,** by each program that calls `start-instances`, one line to a
+  `start.log` beside `guard.log`: the time, the host name, the program, the kind of alias, whether
+  it is nested, and the image names, never the command lines, of the processes above it. A line that
+  cannot be written MUST NOT fail the start.
+- **G4, `lease touch` and `renew` reach the host** (#0438; it replaces D158 U8's gap): after the
+  record is written, each makes one bounded ssh through the lease's alias, whose connection stamps
+  the proof file. A failure is one warning line and changes no exit code. On `windows/amd64`,
+  which has no stamp for each connection, the gap stays, documented, for v1.12.
+- **G5, the proof check leaves the watch loop's thread** (#0436): it runs on a thread of its own, one
+  at a time, and a check due while one runs is skipped. A keeper that ends MUST end the check's
+  programs. A case MUST show a pass that is not held while a check's stand-in hangs.
+- **G6, the keeper and its reads run unthrottled** (#0445): measured first on the laptop, as #0442
+  was. Then D161 P1's fix goes into the keeper's `main` and each program it starts. If the
+  measurement shows no throttling, the story records that and changes nothing.
+- **G7, a full run's connections do not repeat `up`'s wait** (#0446): the operator names the instance
+  its own wait found ready in a variable for its children, and a nested `up` skips the launch-time
+  read and the wait for that instance alone.
+- **G8, an untracked path Go never builds does not make a run full** (#0451): a `??` entry with a
+  component that starts with `.` or `_`, or is `testdata`, is not an uncommitted change. Every other
+  entry counts as now.
+- **G9, `choose` reads the registry once** (#0420): the `ready` record the first read found is the
+  answer, and the message that cannot be reached goes.
+- **G10, `release.log` says when the last walk looked** (#0423): the release's line gains one last
+  field, the time its last walk took the process list, as a Windows file time. R15 uses it as its
+  cut-off and SKIPs a client made after it. Every reader of that line is found first.
+
+**The shape proposed, which is not a layout:** six stories in two turns, all on EC2 (D139 E1). T01,
+five at once: G1 to G3 with G9; G4; G5 with G6, whose measurement is its Windows runner's; G8; and
+G10. T02, G7, since it changes the same wait as G1. The stories, their turns and their caps are
+made only on Terry's word.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

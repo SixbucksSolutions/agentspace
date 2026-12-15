@@ -251,6 +251,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.07 is in Completed** (Terry, on the board, 1:09pm Eastern, 2026-12-15): #0452 and its ten
   stories. v1.08 (#0453) is next in order; it and the releases after it MUST NOT be laid out until
   Terry says so.
+- **Releases are worked in version order** (Terry, 3:31pm Eastern, 2026-12-15: "we will work all
+  versions in order"), so the architect SHOULD NOT ask which release comes next. **v1.08 (#0453) is
+  designed and not laid out** (D171): he said "do not create stories yet" at 3:30pm, so no
+  story of it MAY be made until he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
