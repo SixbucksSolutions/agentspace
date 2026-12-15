@@ -219,7 +219,7 @@ that was directed has landed.
   ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
   1. **A `lease touch` that reached no host holds off the keeper's release, and not the host's own
      proof stop.** A host whose only proof for an hour is such a touch stops itself, while its
-     lease stays `ready`.
+     lease stays live.
   2. **A host stopped that way is started again by the next connection through the lease's
      alias**, since the alias's ProxyCommand runs `up` before each connection (D156 T9; D153 F6).
      That connection can take a few minutes, and a caller SHOULD allow for that in its SSH

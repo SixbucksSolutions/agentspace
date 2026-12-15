@@ -8222,7 +8222,7 @@ apply D153 F3; U1 narrows it.
   quiet job at `agentspace-touch --` on the host.
   **Replaced from v1.08 for `touch` and `renew` of a `ready` lease on a Linux host by D171 G4**
   (E1.08-T01-S02, #0469): each now makes one ssh connection that the host reads. The gap stays for a
-  `pending` lease, a `windows/amd64` lease and a host that cannot be reached, until v1.12.
+  `pending` lease and a host that cannot be reached, and for a `windows/amd64` lease until v1.12.
 - **U9, the guide's strengths** (same question): taking a lease with `--wait`, using the installed
   CLI, and wrapping a quiet job in `agentspace-touch --` are SHOULD, since lease-api.md requires
   only that a caller handle `pending`. A project's session MUST NOT start or stop a host by any

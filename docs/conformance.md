@@ -5074,7 +5074,7 @@ fails the file's `Remove-ConformanceHome` result.**
 - **A renew of a `windows/amd64` lease is shown by M15 and not here**: its home keeps the ssh
   tripwire, so a build that starts the ssh fails that file's last result, and `rh10` fails it.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2
-  host, and not run there. A plant's own run, on a Linux build, is the architect's.
+  host, and not run there. Their runs, plants included, are the turn's Windows runner's.
 
 ## The gaps
 

@@ -453,8 +453,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   `renew` of a `ready` lease on a Linux host also makes one ssh connection to it** (D171 G4), which
   the host reads as proof and which starts a stopped host; a host it cannot reach is one warning
   on stderr. **The host still never reads a `create`'s record**, nor a `touch` of a `pending` or a
-  `windows/amd64` lease, which reach no host until v1.12 (D158 U8): a host whose only proof for an
-  hour is one of those stops itself while its lease stays `ready`, and the next connection through
+  `windows/amd64` lease, which reach no host (D158 U8; a Windows host's waits for v1.12): a host
+  whose only proof for an hour is one of those stops itself while its lease stays live, and the next connection through
   the lease's alias starts it again, so a long quiet job SHOULD run under `agentspace-touch --` on
   the host.
 - **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
@@ -688,8 +688,8 @@ asks of it:
   itself while its lease stays `ready`, and the next connection through the lease's alias starts it
   again (D153 F6). **From v1.08 a `lease touch` and a `renew` of a `ready` lease on a Linux host
   each make one ssh connection to it** (D171 G4), which stamps the host's own proof, so those two
-  reach the host's stop; a `pending` lease, a `windows/amd64` lease and a failed connection keep the
-  gap until v1.12.
+  reach the host's stop; a `pending` lease and a failed connection keep the gap, and a
+  `windows/amd64` lease keeps it until v1.12.
 
 Four things stop a host:
 

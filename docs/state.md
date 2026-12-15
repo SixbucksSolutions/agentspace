@@ -1020,8 +1020,8 @@ record is written and the lease state lock is free
 its own proof file on that connection, so the proof is on the host too, where the host's own proof
 stop reads it. **The connection writes nothing to this file:** `touched_at` is the same string
 whether the host was reached or not, and a host that could not be reached is one warning line on
-stderr and no change to a record. **A `pending` lease and a `windows/amd64` lease start no
-connection**, so for them a touch is still a time in this file alone, as v1.05 made it, until v1.12.
+stderr and no change to a record. **A `pending` lease and, until v1.12, a `windows/amd64` lease
+start no connection**, so for them a touch is still a time in this file alone, as v1.05 made it.
 
 **Its form, and programs built before v1.05:** **the file's `version` stays `0`.** A program built
 before v1.05 refuses a lease state file that holds `touched_at` as not valid, by its schema, as one

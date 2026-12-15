@@ -94,16 +94,16 @@ is one warning line on stderr, which a caller MUST NOT read as a failure.
 |---|---|---|
 | `touch` of a `ready` lease whose platform starts with `linux/`, and `renew`, once the record is written and the lease state lock is free, make one ssh connection to the lease's `ssh.host_alias`, for up to 90 seconds, which stamps the host's proof file and starts the host if it is stopped (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew), [Concurrency and atomicity](#concurrency-and-atomicity) | No: no document changes |
 | A host that cannot be reached is one warning line on stderr, `agentspace lease <touch or renew>: warning: The lease's host could not be reached: <why>. Its proof of life is recorded on this machine only.`, with the exit code and the document unchanged (D172 K6) | [Output](#output), [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: stderr is text, and a success MAY already write a warning line |
-| A `pending` lease and a `windows/amd64` lease start no connection, so a `touch` of either still records proof on the caller's machine only, which holds off the keeper's release and not the host's own stop, until v1.12 (D171 G4) | [`touch`](#agentspace-lease-touch) | No |
-| `AGENTSPACE_SSH_CMD`, a check's variable that names the ssh a `touch` or a `renew` starts in place of `ssh`; a caller in normal use MUST NOT set it (D172 K7) | [Environment](#environment) | No |
+| A `pending` lease, which has no host alias yet, and, until v1.12, a `windows/amd64` lease start no connection, so a `touch` of either still records proof on the caller's machine only, which holds off the keeper's release and not the host's own stop (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch) | No |
+| `AGENTSPACE_SSH_CMD`, a check's variable that names the ssh a `touch` or a `renew` starts in place of Windows OpenSSH's; a caller in normal use MUST NOT set it (D172 K7) | [Environment](#environment) | No |
 | The help of `renew` gains two lines, and the help of `touch` replaces two lines with four | [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
 
 - **Nothing else changes.** A `create`, `get`, `release` and `list` start no ssh of their own, and a
   `create` still reaches no host.
 - **The connection changes what a `touch` is for**: from v1.08 a `touch` or `renew` of a `ready`
-  lease on a Linux host is proof of life on the host too, so the host's own proof stop (D153 F14)
-  reads it, and no `touch` is needed to keep a host that is already running from stopping itself
-  while its lease stays `ready` ([`touch`](#agentspace-lease-touch)).
+  lease on a Linux host is proof of life on the host too, so it holds off the host's own proof stop
+  (D153 F14) for an hour, as it holds off the keeper's release
+  ([`touch`](#agentspace-lease-touch)).
 
 ## Changes in v1.05, within v3
 
@@ -1257,7 +1257,7 @@ the guide a project follows:
   of a `ready` lease on a Linux host also makes one ssh connection to the host, which the host does
   read** (D171 G4; [`touch`](#agentspace-lease-touch)). So a host whose only proof is a `touch` that
   reached no host (a `pending` lease's, a `windows/amd64` lease's, or one whose ssh failed) stops
-  itself while its lease stays `ready`. **The next connection through the lease's
+  itself while its lease stays live. **The next connection through the lease's
   alias starts it again**, since the ProxyCommand runs `up` before each connection (D153 F6, D156
   T9), and that connection MAY take a few minutes. A caller SHOULD allow for that in its SSH
   timeouts.
@@ -2831,8 +2831,9 @@ of one lease is proof for every lease of its host
   too, where the host's own proof stop (D153 F14) reads it, and the connection **starts the host if
   it is stopped**: the lease's alias starts a host only for a live lease, as for any connection
   (D172 K6).
-  - **The connection is exactly the ssh `AGENTSPACE_SSH_CMD` names, or `ssh`, run with** `-o
-    BatchMode=yes -o ClearAllForwardings=yes <the lease's ssh.host_alias> true`, **once.** It reads
+  - **The connection is one run of Windows OpenSSH's `ssh.exe`**, or of the program a check names in
+    `AGENTSPACE_SSH_CMD` ([Environment](#environment)), **with exactly** `-o BatchMode=yes -o
+    ClearAllForwardings=yes <the lease's ssh.host_alias> true`. It reads
     no input and writes no output: its stdin, stdout and stderr are null.
   - **It runs with `AGENTSPACE_NESTED`, `AGENTSPACE_NO_PROOF` and every `*_POSIX_FD_STATE`
     removed from its environment**, though the caller had them, since a connection that carried
@@ -2845,13 +2846,13 @@ of one lease is proof for every lease of its host
     <why>. Its proof of life is recorded on this machine only.`, `<why>` being `ssh could not be
     started`, `ssh exited <n>` or `ssh did not end within 90 seconds`.
 - **A `pending` lease and a `windows/amd64` lease start no connection, and keep the gap D158 U8
-  described, until v1.12** (D171 G4). A `pending` lease has no host alias yet, and a Windows host
-  has no `sshrc` to stamp. For them the proof is recorded in the lease's record on the caller's
-  machine alone, and it holds off the keeper's release of the host's leases (D153 F13), not the
+  described** (D171 G4): a `pending` lease because it has no host alias yet, and a `windows/amd64`
+  lease until v1.12, because a Windows host has no `sshrc` to stamp. For them the proof is recorded
+  in the lease's record on the caller's machine alone, and it holds off the keeper's release of the host's leases (D153 F13), not the
   host's own stop, which reads only proof on the host: its proof file, its transcripts and its boot.
-  - **A host whose only proof for an hour is such a `touch` stops itself while its lease stays
-    `ready`.** The next connection through the lease's alias starts it again, since the alias's
-    ProxyCommand runs `up` before each connection for a live lease (D156 T9, D172 K6), and that
+  - **A host whose only proof for an hour is such a `touch`, or one whose connection failed, stops
+    itself while its lease stays live.** The next connection through the lease's alias starts it
+    again, since the alias's ProxyCommand runs `up` before each connection for a live lease (D156 T9, D172 K6), and that
     connection MAY take a few minutes ([A host's life follows its
     leases](#a-hosts-life-follows-its-leases)).
   - **A long job on the host that goes quiet SHOULD run under `agentspace-touch --`** on the host,
@@ -3386,7 +3387,7 @@ starts, and one that is unset or empty means the default.
 | `AGENTSPACE_SSH_DIR` | `create` makes the lease's alias usable from the OpenSSH client folder named here, instead of the calling user's own, and `release` removes it from there ([docs/state.md](state.md)). From v1.0-T00, `create`, `renew` and `release` keep the project's stable alias there too ([docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)). |
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
-| `AGENTSPACE_SSH_CMD` | From agentspace's v1.08 release (#0453; D172 K7): the full path of the program that `touch` and `renew` start for their one ssh connection to the lease's host, in place of `ssh` found on the `PATH` ([`touch`](#agentspace-lease-touch)). It changes no output but for the warning line when that program cannot be started or does not end 0. |
+| `AGENTSPACE_SSH_CMD` | From agentspace's v1.08 release (#0453; D172 K7): the full path of the program that `touch` and `renew` start for their one ssh connection to the lease's host, in place of Windows OpenSSH's `ssh.exe` under `%SystemRoot%\System32\OpenSSH`, which is never looked for on the `PATH` ([`touch`](#agentspace-lease-touch)). It changes no output but for the warning line when that program cannot be started or does not end 0. |
 | `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`, which ends at its first poll once more than this many seconds have passed, never before them (D156 T12). Unset or empty, it is 1800; set but outside 1 to 1800, or not whole seconds in ASCII digits alone, it is read as unset, 1800 (D156 T6). It changes no output but for when the wait ends. |
 
 - **They exist so that a check, or a worktree, can run the CLI without touching the caller's real
@@ -3394,8 +3395,9 @@ starts, and one that is unset or empty means the default.
 - **`AGENTSPACE_SSH_CMD` is a check's variable, as `AGENTSPACE_PROVISION_CMD` is** (D172 K7): a
   caller in normal use MUST NOT set it. **A check whose `touch` or `renew` could reach a `ready`
   lease on a Linux host MUST set it to a stand-in**, so that it never starts a real ssh or reaches a
-  real host. A check that sets none MUST set it to a stand-in that fails when started, as the
-  conformance harness does for every lease CLI run ([conformance.md](conformance.md)).
+  real host. A check that expects no such start SHOULD set it to a stand-in that fails when
+  started, as the conformance harness does by default for every lease CLI run
+  ([conformance.md](conformance.md)).
 - **`AGENTSPACE_WAIT_SECONDS` is a check's variable, as `AGENTSPACE_PROVISION_CMD` is** (D156 T6): a
   caller in normal use MUST NOT set it, and a caller that wants a shorter wait than 30 minutes
   polls with `get` itself. A value that is set but outside 1 to 1800, or is not whole seconds in
