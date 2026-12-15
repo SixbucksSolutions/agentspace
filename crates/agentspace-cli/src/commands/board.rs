@@ -289,6 +289,8 @@ mod tests {
     use std::ffi::OsString;
     use std::path::Path;
 
+    /// The world MUST NOT run a command, only [`board_context`]: the `SystemRoot` some tests give
+    /// names no real folder, and no ssh is named, so it can start none (D172 K7).
     fn world_with<R>(
         vars: &[(&str, OsString)],
         cwd: Option<&Path>,

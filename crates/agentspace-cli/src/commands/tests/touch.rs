@@ -51,7 +51,8 @@ fn refused(out: &Outcome, exit: u8) -> Value {
 /// (plant kt1-touch-writes-nothing)
 #[test]
 fn touch_of_a_ready_lease_writes_touched_at_alone_and_leaves_the_other_lease_of_its_host() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![ready_created(ID_A, 7200), ready_created(ID_B, 5400)]);
     let before = env.records();
     let other_before = serialize(&StateFile {
@@ -119,7 +120,8 @@ fn touch_of_a_ready_lease_writes_touched_at_alone_and_leaves_the_other_lease_of_
 /// (plant kt1-touch-writes-nothing)
 #[test]
 fn touch_replaces_an_older_touched_at() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![Record {
         touched_at: Some(format_time(NOW - 3000)),
         ..record(ID_A, "ready", Some("fake"))
@@ -264,7 +266,8 @@ fn touch_help_is_its_own() {
 /// (no plant: the folders are shared)
 #[test]
 fn touch_needs_no_home_when_the_state_folder_is_set() {
-    let env = Env::without_home();
+    let mut env = Env::without_home();
+    env.quiet_ssh();
     env.put(vec![record(ID_A, "ready", Some("fake"))]);
     doc(&env.run(&["lease", "touch", ID_A], &[], &[]));
     assert_eq!(env.records()[0].touched_at, Some(now_text()));
@@ -298,7 +301,8 @@ fn touch_with_a_folder_where_the_state_file_belongs_is_internal() {
 /// The document of touch has no `touched_at`. (plant kt5-touch-prints-touch)
 #[test]
 fn the_touch_document_has_no_touched_at() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![record(ID_A, "ready", Some("fake"))]);
     let out = env.run(&["lease", "touch", ID_A], &[], &[]);
     let d = doc(&out);
@@ -311,7 +315,8 @@ fn the_touch_document_has_no_touched_at() {
 /// (no plant: the state crate's `no_document_carries_touched_at` holds the rule for every document)
 #[test]
 fn no_command_prints_touched_at_though_the_record_holds_one() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![Record {
         touched_at: Some(format_time(NOW - 60)),
         ..record(ID_A, "ready", Some("fake"))
@@ -369,7 +374,8 @@ fn create_writes_touched_at_as_created_at() {
 #[test]
 fn renew_writes_touched_at_as_its_time() {
     for touched in [None, Some(format_time(NOW - 3000))] {
-        let env = Env::new();
+        let mut env = Env::new();
+        env.quiet_ssh();
         env.put(vec![Record {
             touched_at: touched.clone(),
             ..record(ID_A, "ready", Some("fake"))

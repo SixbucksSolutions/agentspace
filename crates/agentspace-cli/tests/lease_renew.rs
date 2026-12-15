@@ -48,7 +48,8 @@ fn assert_never_dropped(h: &fake_driver::Handle) {
 
 #[test]
 fn renew_gives_a_new_expiry_records_it_and_then_commits() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     let old = Rec::ready(ID1, "swim").ttl(3600);
     lab.seed(std::slice::from_ref(&old));
     h.set_probe(lab::state_probe(lab.state_file()));
@@ -82,7 +83,8 @@ fn renew_gives_a_new_expiry_records_it_and_then_commits() {
 #[test]
 fn renew_prints_the_renewals_expiry_and_the_ttl_asked_for_whether_longer_or_shorter() {
     for (ttl, seconds) in [("2h", 7200_u32), ("1m", 60), ("24h", 86400), ("PT1H", 3600)] {
-        let (lab, h) = Lab::with_fake();
+        let (mut lab, h) = Lab::with_fake();
+        lab.quiet_ssh();
         let old = Rec::ready(ID1, "swim").ttl(3600);
         lab.seed(std::slice::from_ref(&old));
         let expires = NOW + i64::from(seconds) + 3;
@@ -102,7 +104,8 @@ fn renew_prints_the_renewals_expiry_and_the_ttl_asked_for_whether_longer_or_shor
 
 #[test]
 fn renew_accepts_the_id_in_any_case_with_whitespace() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     let doc = lab
         .run(&["lease", "renew", &format!(" {} ", ID1.to_uppercase())])
@@ -113,7 +116,8 @@ fn renew_accepts_the_id_in_any_case_with_whitespace() {
 
 #[test]
 fn renew_leaves_the_other_records_alone() {
-    let (lab, _h) = Lab::with_fake();
+    let (mut lab, _h) = Lab::with_fake();
+    lab.quiet_ssh();
     let others = [
         Rec::released(ID2, "swim"),
         Rec::pending(ID3, "swim"),
@@ -135,6 +139,7 @@ fn renew_leaves_the_other_records_alone() {
 #[test]
 fn renew_finds_its_driver_by_the_stored_name() {
     let mut lab = Lab::new();
+    lab.quiet_ssh();
     let alpha = lab.fake("alpha");
     let beta = lab.fake("beta");
     lab.seed(&[Rec::ready(ID1, "swim").driver(Some("beta"))]);
@@ -146,6 +151,7 @@ fn renew_finds_its_driver_by_the_stored_name() {
 #[test]
 fn a_stored_ready_record_without_a_driver_is_the_ec2_drivers_and_stays_without_one() {
     let mut lab = Lab::new();
+    lab.quiet_ssh();
     let other = lab.fake("other");
     let ec2 = lab.fake("ec2");
     let old = Rec::ready(ID1, "swim").driver(None);
@@ -233,7 +239,8 @@ fn renew_refuses_every_state_but_ready_with_invalid_state_and_asks_no_driver() {
 
 #[test]
 fn a_lease_one_second_from_its_expiry_is_still_ready_to_renew() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim").expiring(NOW + 1)]);
     lab.run(&["lease", "renew", ID1]).lease_doc();
     assert_eq!(h.calls(), renewed(ID1, 3600));
@@ -432,7 +439,8 @@ fn a_rollback_that_fails_says_that_the_previous_certificate_was_not_put_back() {
 #[cfg(windows)]
 #[test]
 fn renew_holds_the_state_lock_while_the_driver_renews_and_until_it_commits() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     h.set_probe(lab::lock_probe(lab.lock_file()));
     lab.run(&["lease", "renew", ID1]).lease_doc();
@@ -464,7 +472,8 @@ fn renew_reads_the_clock_once_it_holds_the_lock() {
 
 #[test]
 fn renew_hands_the_driver_the_home_and_the_programs_own_file() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     lab.run(&["lease", "renew", ID1]).lease_doc();
     let c = h.contexts().remove(0);
@@ -477,6 +486,7 @@ fn renew_reads_neither_the_ssh_folder_nor_the_proxy_command() {
     // lease-api.md, Environment: renew reads neither AGENTSPACE_SSH_DIR nor
     // AGENTSPACE_PROXY_COMMAND, so the driver gets the home's own ssh folder and no override.
     let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     lab.set_var("AGENTSPACE_PROXY_COMMAND", "ssh -W %h:%p jump");
     lab.run(&["lease", "renew", ID1]).lease_doc();
@@ -493,6 +503,7 @@ fn renew_reads_neither_the_ssh_folder_nor_the_proxy_command() {
 #[test]
 fn renew_succeeds_with_a_proxy_command_that_is_not_valid_text() {
     let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     lab.set_var(
         "AGENTSPACE_PROXY_COMMAND",

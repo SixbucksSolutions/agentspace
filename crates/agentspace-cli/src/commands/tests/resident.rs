@@ -274,7 +274,8 @@ fn get_and_list_show_it_for_a_resident_lease_and_never_for_another() {
 /// lease's own, never the resident default (D138 R2; pin P7). (plant p7-renew-drops)
 #[test]
 fn renew_keeps_it_and_the_leases_own_ttl() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![resident(ID_A, "ready")]);
     let log = Log::default();
     let d = doc(&env.run(&["lease", "renew", ID_A], &fake(&log), &[]));
@@ -316,7 +317,8 @@ fn release_keeps_it_in_the_released_record() {
 /// one (D138 R2; pin P6). (plant p6-member-always)
 #[test]
 fn a_record_written_before_v1_2_loads_and_prints_without_it() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     let before = format!(
         "{{\"version\":0,\"leases\":[{{\"id\":\"{ID_A}\",\"project\":\"demo\",\"state\":\"ready\",\
          \"platform\":\"linux/arm64\",\"profile\":\"agent-linux\",\"size\":\"m\",\
@@ -449,7 +451,8 @@ fn printed(out: &Outcome) -> (&'static str, Value) {
 /// values among them. (plant c2-plain-doc-has-resident)
 #[test]
 fn every_document_a_line_without_resident_prints_validates_against_v2s_schemas() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     std::fs::write(env.dir.path().join("plan.json"), plan_of(2)).unwrap();
     std::fs::write(env.dir.path().join("big.json"), plan_of(32)).unwrap();
     let log = Log::default();
@@ -666,7 +669,8 @@ fn get_and_list_with_no_resident_lease_validate_against_v2s_schemas() {
 /// v3's schemas as v2's, could not pass. (plant c1-v2-schemas-are-v3s)
 #[test]
 fn a_resident_lease_and_an_error_naming_resident_pass_v3s_schemas_and_fail_v2s() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     let log = Log::default();
     let mut docs = vec![doc(&env.run(
         &["lease", "create", "--project", "demo", "--resident"],

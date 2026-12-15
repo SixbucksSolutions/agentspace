@@ -6,9 +6,19 @@
 //! - **Every test that runs a command in process MUST do it through `execute_in`, with a World
 //!   whose folders are under a fresh temp folder and whose `var` returns nothing from the real
 //!   environment.**
+//! - **Every such World, and every run of the built program, MUST also name a stand-in for ssh in
+//!   `AGENTSPACE_SSH_CMD`, inside the test's own throwaway folder** (D172 K7, E1.08-T01-S02):
+//!   `lease touch` and `lease renew` start the ssh it names, and with none named they would start
+//!   the real one, against the real ssh configuration. The default is a tripwire, which fails the
+//!   test that started it; a test that means to reach a host names its own
+//!   (`tests/common/ssh_stand_in.rs`). **A World whose `var` returns nothing for every name MAY go
+//!   without one**: with no `SystemRoot` either, it can find no ssh.
+//! - **This guard gives each of its children a tripwire of its own**, and MUST fail when one was
+//!   started: a run of the built program that named no stand-in would inherit it.
 //! - **This guard proves it for the whole crate:** it runs every one of the crate's test
 //!   executables again, as children, with `USERPROFILE` and `HOME` pointed at a folder that does
-//!   not exist and no `AGENTSPACE_*` variable set, and then shows that nothing created that
+//!   not exist and no `AGENTSPACE_*` variable set but its own two, the mark of a child and the
+//!   tripwire above, and then shows that nothing created that
 //!   folder. A test that reached the process's own environment would resolve its home there, and
 //!   the lease state lock alone would create it.
 //!
@@ -78,6 +88,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+#[path = "common/ssh_stand_in.rs"]
+mod ssh_stand_in;
+
+use ssh_stand_in::{SSH_VAR, Tripwire};
 
 /// Set on the child runs, so that the guard does not run inside itself.
 const CHILD: &str = "AGENTSPACE_ISOLATION_GUARD_CHILD";
@@ -677,6 +692,7 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
     );
     let home = scratch.path().join("no-such-home");
     assert!(!home.exists());
+    let tripwire = Tripwire::new(&scratch.path().join("ssh-tripwire"));
 
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
@@ -755,6 +771,7 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
         }
         c.current_dir(crate_dir())
             .env(CHILD, "1")
+            .env(SSH_VAR, tripwire.value())
             .env("USERPROFILE", &home)
             .env("HOME", &home)
             .env("TMP", &tmp)
@@ -804,6 +821,7 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
         .collect();
 
     // The listing is taken before the throwaway folder is closed, since closing removes it.
+    let ssh_starts = tripwire.starts();
     let home_created = home.exists();
     let created = created_under(&home);
     let scratch_name = short_name(scratch.path());
@@ -915,6 +933,18 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
         "{}",
         failure_message(
             "Every executable ran and was counted, and no doctest was found.",
+            listing,
+            &note
+        )
+    );
+    assert!(
+        ssh_starts == 0,
+        "{}",
+        failure_message(
+            &format!(
+                "A run of the built program named no stand-in for ssh, and started the guard's own \
+                 {ssh_starts} time(s) (D172 K7)."
+            ),
             listing,
             &note
         )

@@ -333,7 +333,8 @@ fn planned(id: &str, state: &str) -> Record {
 
 #[test]
 fn get_list_renew_and_release_print_sized_for_as_create_did_and_keep_the_plan() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![planned(ID_A, "ready"), planned(ID_B, "pending")]);
     let log = Log::default();
     let drivers = fake(&log);
@@ -384,7 +385,8 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
         "A plan lease's document MUST fail v0's schema"
     );
 
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     let log = Log::default();
     let drivers = fake(&log);
     let mut docs = Vec::new();

@@ -28,6 +28,7 @@ mod fake_driver;
 #[path = "common/lab.rs"]
 mod lab;
 
+use common::ssh_stand_in::{SSH_VAR, Tripwire};
 use common::{MSG_NO_PROJECT, Run, failure_problems};
 use fake_driver::Call;
 use lab::{Lab, LockHold, NOW, Ran, fmt_time, schema_problems};
@@ -1743,8 +1744,10 @@ fn the_largest_ticket_and_revision_are_read_and_recorded() {
 
 /// A throwaway home and a working folder, under the temp folder, for runs of the built `agentspace`,
 /// which reads the real DPAPI, the real network and its environment as a process does. Every
-/// variable it reads is passed through `Command::env`, and `TMP` and `TEMP` are kept.
+/// variable it reads is passed through `Command::env`, and `TMP` and `TEMP` are kept. Its ssh is a
+/// tripwire beside the home (D172 K7), checked before the folder goes.
 struct Bin {
+    tripwire: Tripwire,
     _tmp: tempfile::TempDir,
     home: PathBuf,
 }
@@ -1759,7 +1762,11 @@ impl Bin {
         let home = tmp.path().join("home");
         std::fs::create_dir_all(home.join("AppData").join("Local")).unwrap();
         std::fs::create_dir_all(home.join("AppData").join("Roaming")).unwrap();
-        Bin { _tmp: tmp, home }
+        Bin {
+            tripwire: Tripwire::new(&tmp.path().join("ssh-tripwire")),
+            _tmp: tmp,
+            home,
+        }
     }
 
     fn appdata(&self) -> PathBuf {
@@ -1781,7 +1788,8 @@ impl Bin {
                 "AGENTSPACE_PROVISION_CMD",
                 self.home.join("no-such-run.cmd"),
             )
-            .env("AGENTSPACE_PROXY_COMMAND", "no-such-forwarder --stdio");
+            .env("AGENTSPACE_PROXY_COMMAND", "no-such-forwarder --stdio")
+            .env(SSH_VAR, self.tripwire.value());
         for var in [
             "AGENTSPACE_STATE_DIR",
             "AGENTSPACE_SSH_DIR",
@@ -4786,7 +4794,8 @@ fn a_board_leases_record_keeps_its_plan_and_where_it_came_from_and_no_output_pri
     // as an integer and card.revision as the answer gave it (not board_revision), beside the plan as
     // read; written last, after `plan`; only on a board lease; kept as they are by renew, release,
     // get and list; and in no output.
-    let rig = Rig::new();
+    let mut rig = Rig::new();
+    rig.lab.quiet_ssh();
     let file = rig.plan_file(&plan_a());
     let board = rig
         .create(&[
@@ -5314,7 +5323,8 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
     // with none of --board, --epic and --turn prints validates against v1's schema, and one with no
     // --plan against v0's too; v2's conformance MUST show it. For create, get, renew, release and
     // list, and for the errors they fail with.
-    let rig = Rig::new();
+    let mut rig = Rig::new();
+    rig.lab.quiet_ssh();
     let lab = &rig.lab;
     let created = lab.run(&["lease", "create", "--project", "swim"]);
     let created = created.success();

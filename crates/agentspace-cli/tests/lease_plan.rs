@@ -21,6 +21,7 @@ mod lab;
 use agentspace_driver_api::Placed;
 #[cfg(windows)]
 use common::not_unicode;
+use common::ssh_stand_in::{SSH_VAR, Tripwire};
 use common::{
     MSG_NO_PROJECT, Run, case, check_usage_cases, failure_problems, msg_empty_value,
     msg_needs_value, msg_twice, msg_unexpected, msg_unknown_option_sub,
@@ -598,6 +599,7 @@ fn a_lease_made_without_a_plan_has_no_sized_for_and_its_record_no_plan() {
 #[test]
 fn sized_for_is_printed_as_create_set_it_in_every_state_by_every_command() {
     let (mut lab, h) = installed_lab();
+    lab.quiet_ssh();
     let plan_a = named("pa", vec![turn("Ta", vec![wide("S", 3)])]);
     let plan_b = named("pb", vec![turn("Tb", vec![wide("S", 5), wide("S2", 2)])]);
     let plan_c = named("pc", vec![turn("Tc", vec![wide("S", 9)])]);
@@ -775,7 +777,8 @@ fn no_output_prints_the_plan_a_model_an_effort_or_a_subagent() {
             {"name": "marksub1", "model": "markmodel 9.9", "effort": "markeffort"},
             {"name": "marksub2", "model": "markmodel 9.9", "effort": "markeffort", "after": ["marksub1"]}]}]}]});
     let markers = ["markstory", "marksub", "markmodel", "markeffort"];
-    let (lab, _h) = installed_lab();
+    let (mut lab, _h) = installed_lab();
+    lab.quiet_ssh();
     let ran = create_plan(&lab, &plan, &[]);
     let id = ran.lease_doc()["id"].as_str().unwrap().to_string();
     let mut outputs = vec![ran];
@@ -2606,6 +2609,7 @@ fn plain_doc(ran: &Ran, schema: &str) -> Value {
 #[test]
 fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1() {
     let (mut lab, h) = installed_lab();
+    lab.quiet_ssh();
     let created = plain_doc(
         &lab.run(&["lease", "create", "--project", "swim"]),
         "lease.output.schema.json",
@@ -2868,6 +2872,8 @@ fn v0s_schemas_refuse_what_v1_adds_and_v1s_accept_it() {
 
 /// A throwaway home and a working folder, under the temp folder, for runs of the built `agentspace`.
 struct Throwaway {
+    /// The ssh of its runs, beside the home, checked before the folder goes (D172 K7).
+    tripwire: Tripwire,
     _tmp: tempfile::TempDir,
     home: std::path::PathBuf,
 }
@@ -2882,7 +2888,11 @@ impl Throwaway {
         let home = tmp.path().join("home");
         std::fs::create_dir_all(home.join("AppData").join("Local")).unwrap();
         std::fs::create_dir_all(home.join("AppData").join("Roaming")).unwrap();
-        Throwaway { _tmp: tmp, home }
+        Throwaway {
+            tripwire: Tripwire::new(&tmp.path().join("ssh-tripwire")),
+            _tmp: tmp,
+            home,
+        }
     }
 
     fn write_in_cwd(&self, name: &str, bytes: &[u8]) {
@@ -2914,7 +2924,8 @@ impl Throwaway {
                 "AGENTSPACE_PROVISION_CMD",
                 self.home.join("no-such-run.cmd"),
             )
-            .env("AGENTSPACE_PROXY_COMMAND", "no-such-forwarder --stdio");
+            .env("AGENTSPACE_PROXY_COMMAND", "no-such-forwarder --stdio")
+            .env(SSH_VAR, self.tripwire.value());
         for var in [
             "AGENTSPACE_STATE_DIR",
             "AGENTSPACE_SSH_DIR",

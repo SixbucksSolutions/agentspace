@@ -4,7 +4,9 @@
 //! folder under the temp folder, with a home, a state folder, an OpenSSH client folder and a
 //! working folder in it. It runs `agentspace_cli::execute_in` with a `World` whose variable lookup
 //! points `USERPROFILE`, `AGENTSPACE_STATE_DIR` and `AGENTSPACE_SSH_DIR` there, so a test never
-//! touches the real home and never changes its own process's environment.
+//! touches the real home and never changes its own process's environment. `AGENTSPACE_SSH_CMD`
+//! names a tripwire there, which fails a test whose command starts an ssh the test did not name
+//! ([`Lab::quiet_ssh`] and [`Lab::name_ssh`] name one; D172 K7).
 //!
 //! Every expectation is taken from docs/lease-api.md, docs/state.md and docs/driver.md, and from the
 //! schemas under `schemas/`, never from the program's code (D31).
@@ -14,6 +16,7 @@
 
 #![allow(dead_code)]
 
+use crate::common::ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
 use crate::common::{Run, failure_problems, is_compact, repo_root};
 use agentspace_cli::{World, execute_in};
 use agentspace_driver_api::Driver;
@@ -259,6 +262,8 @@ pub struct Lab {
     draws: AtomicUsize,
     next_id: AtomicU32,
     drivers: Vec<Box<dyn Driver>>,
+    /// The stand-in for ssh that no command here MAY start, named until a test names its own.
+    pub tripwire: Tripwire,
 }
 
 static LAB_COUNT: AtomicU32 = AtomicU32::new(0);
@@ -291,6 +296,8 @@ impl Lab {
             "AGENTSPACE_SSH_DIR".to_string(),
             ssh.clone().into_os_string(),
         );
+        let tripwire = Tripwire::new(&root.join("ssh-tripwire"));
+        vars.insert(SSH_VAR.to_string(), tripwire.value());
         Lab {
             exe: root.join("bin").join("agentspace.exe"),
             root,
@@ -306,7 +313,26 @@ impl Lab {
             draws: AtomicUsize::new(0),
             next_id: AtomicU32::new(1),
             drivers: Vec::new(),
+            tripwire,
         }
+    }
+
+    /// Names the stand-in `ssh` as the one this lab's commands start.
+    pub fn name_ssh(&mut self, ssh: &SshStandIn) {
+        self.set_var(SSH_VAR, ssh.value());
+    }
+
+    /// A folder of this lab for a stand-in that a test makes itself.
+    pub fn ssh_folder(&self) -> PathBuf {
+        self.root.join("ssh-stand-in")
+    }
+
+    /// Names a stand-in that records its starts and exits 0, as a host that is reached does: for a
+    /// test that renews or touches a ready lease on a Linux host and is about something else.
+    pub fn quiet_ssh(&mut self) -> SshStandIn {
+        let ssh = SshStandIn::exiting(&self.ssh_folder(), 0);
+        self.name_ssh(&ssh);
+        ssh
     }
 
     /// A lab with one fake driver named `fake`.
@@ -530,7 +556,13 @@ impl Default for Lab {
 
 impl Drop for Lab {
     fn drop(&mut self) {
+        let starts = self.tripwire.starts();
         let _ = std::fs::remove_dir_all(&self.root);
+        // Checked last, so that a test that fails here leaves no folder behind either.
+        assert!(
+            starts == 0 || std::thread::panicking(),
+            "A command started ssh {starts} time(s), in a test that named no stand-in for it"
+        );
     }
 }
 

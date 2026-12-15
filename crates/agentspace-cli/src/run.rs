@@ -389,7 +389,8 @@ mod tests {
         list.iter().map(OsString::from).collect()
     }
 
-    /// A world with no environment at all, no drivers and a fixed clock.
+    /// A world with no environment at all, no drivers and a fixed clock. It names no ssh, and with
+    /// no `SystemRoot` there is no Windows OpenSSH to find, so a run in it can start none (D172 K7).
     fn bare_world<R>(f: impl FnOnce(&World<'_>) -> R) -> R {
         let var = |_: &str| None;
         let now = || 1_800_000_000;

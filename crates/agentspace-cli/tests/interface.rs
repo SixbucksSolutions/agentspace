@@ -55,7 +55,8 @@ fn command_for(sub: Sub) -> ParsedCommand {
 
 /// Runs `f` with an empty world (E0.05-T03-S02): no variable is set, the working folder is a
 /// throwaway folder under the temp folder, the clock and the IDs are fixed, and there is no driver.
-/// It never reads the process's environment, so it never reads a real home.
+/// It never reads the process's environment, so it never reads a real home; and with no
+/// `AGENTSPACE_SSH_CMD` and no `SystemRoot`, it can find no ssh to start (D172 K7).
 fn with_empty_world<T>(own_exe: &Path, f: impl FnOnce(&agentspace_cli::World) -> T) -> T {
     let cwd = scratch_dir();
     let var = |_: &str| None;
