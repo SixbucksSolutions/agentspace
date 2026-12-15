@@ -252,11 +252,16 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   stories. v1.08 (#0453) is next in order; it and the releases after it MUST NOT be laid out until
   Terry says so.
 - **Releases are worked in version order** (Terry, 3:31pm Eastern, 2026-12-15: "we will work all
-  versions in order"), so the architect SHOULD NOT ask which release comes next. **v1.08 (#0453) is
-  designed and not laid out** (D171): he said "do not create stories yet" at 3:30pm, so no
-  story of it MAY be made until he says so.
-  **The architect who lays out and runs v1.08 reads [docs/handoff-v1.08.md](docs/handoff-v1.08.md)
-  first**; it stands alone.
+  versions in order"), so the architect SHOULD NOT ask which release comes next. v1.08 (#0453) was
+  designed that day with no story made (D171).
+- **v1.08 (#0453) is laid out on Terry's word** (4:11pm Eastern, 2026-12-15: "This is my word to lay
+  out v1.08 (#0453) from D171"; D172): seven stories, #0468 to #0474, in Ready For Work, in two turns
+  on agentspace's EC2 host: T01's five at once, #0468 to #0472, cap 5 hours, then T02's two, #0473 and
+  #0474, cap 4 hours, once every T01 PR is merged. Its plan is
+  [docs/plans/v1.08.json](docs/plans/v1.08.json). Each turn starts only when he says so, and the
+  `v1.08` milestone, cap 9 hours, waits on his approval putting #0453 In Progress. **The architect who
+  runs v1.08 reads [docs/handoff-v1.08.md](docs/handoff-v1.08.md) first, then D171 and D172**; where
+  the handoff and D172 differ, D172 is right.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

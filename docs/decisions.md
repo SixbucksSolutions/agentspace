@@ -8832,6 +8832,139 @@ five at once: G1 to G3 with G9; G4; G5 with G6, whose measurement is its Windows
 G10. T02, G7, since it changes the same wait as G1. The stories, their turns and their caps are
 made only on Terry's word.
 
+### D172. v1.08's layout: seven stories in two turns, and the points D171 left open
+
+**Laid out on Terry's word** (4:11pm Eastern, 2026-12-15, in the architect's starting prompt: "This
+is my word to lay out v1.08 (#0453) from D171: you may now create its stories"). RFC 2119 keywords;
+the capitals are load-bearing. Every claim of D171 and of the nine folded cards was read against the
+code at 9b041e3. Each turn starts only when Terry says so, and the `v1.08` milestone waits on his
+approval putting #0453 In Progress.
+
+| Story | Card | Rulings | Carries | Turn | Estimate |
+|---|---|---|---|---|---|
+| E1.08-T01-S01 | #0468 | G1, G2's ProxyCommand side, G9; K1 to K5 | #0439, #0467, #0420 | T01 | 2.75 h |
+| E1.08-T01-S02 | #0469 | G4; K6, K7 | #0438 | T01 | 2.5 h |
+| E1.08-T01-S03 | #0470 | G2's keeper side, G5, G6; K8, K9 | #0436, #0445 | T01 | 2.75 h |
+| E1.08-T01-S04 | #0471 | G8; K10 | #0451 | T01 | 1 h |
+| E1.08-T01-S05 | #0472 | G10; K11 | #0423 | T01 | 2.25 h |
+| E1.08-T02-S01 | #0473 | G3; K12 | #0439 | T02 | 2.5 h |
+| E1.08-T02-S02 | #0474 | G7; K13 | #0446 | T02 | 2 h |
+
+- **L1, T01, cap 5 hours, on agentspace's `linux/arm64` host under an `m` plan lease** (D134, D139
+  E1): its five stories at once, three dev leads, the first with S01, the second with S02 and S05,
+  the third with S03 and S04. Its plan counts 8 agents at once. v1.07's T01, also five stories,
+  took 4 hours 21 minutes.
+- **L2, T02, cap 4 hours, on the same host once every T01 PR is merged:** its two stories at once, a
+  dev lead each. Its plan counts 4 agents at once. Both wait on S01, whose start seam they fill.
+- **L3, the release's cap is 9 hours**, the sum of its turns. Its plan is
+  [docs/plans/v1.08.json](plans/v1.08.json).
+- **L4, every story gets a Windows check at its final head** (D139 E4), each turn's by one runner.
+  **T01's runner starts with the turn, not at the first pull request**: S03 cannot be built before
+  its measurement (K9), and v1.07-T02 lost 1 hour 46 minutes to a late start. The whole operator
+  lane is run once a turn, at the head of the story that changes the ProxyCommand or the operator
+  most, S01 in T01 and the later to merge in T02; every other story names its own files.
+
+**What changed from D171, and why**
+- **G3 is a story of T02, not part of the first story.** With G3 the first story passed 3 hours
+  (AGENTS.md, "The board"), and G3 fills the seam that story makes. So T02 has two stories and a cap
+  of 4 hours, not 3.
+- **G2 also covers the ProxyCommand's own token push** (K3), a second way to the same restart.
+- **G4 makes no ssh for a `pending` lease**, which has no alias yet.
+- **G5's "end the check's programs" spares a `lease release` under way** (K8).
+- **G10's time is the walk's first look, not its last** (K11): a walk looks for clients once, and
+  its later looks find only their descendants.
+- **G1 to G3 reach `agentspace-sync` too.** Its provisioning run, `sync` and `bootstrap` use the same
+  step; the handoff's table left them out.
+
+**The pins**
+- **K1, the seam (S01):** `agentspace-box`'s start-and-wait step takes one more argument, a trait
+  object its caller gives, asked with the instance ID before each `start-instances`, and once more
+  before the wait for `stopped`, so a refusal does not wait first. An error ends the step with
+  nothing started. The operator's `up`, `sync`, `bootstrap` and `provision` give one that always
+  allows. The step itself MUST NOT read a lease.
+- **K2, what is live (S01):** a record of the host's project and platform for which
+  `agentspace_state::is_live` is true, the function the last release's stop and the guard already
+  use (the guard through `live_count`), so a start and a stop never disagree. It and the keeper's
+  `live_hosts` differ only for a `ready` record with no readable `expires_at`, which a valid file
+  never holds. The read is the ProxyCommand's own, with its retries; a file that cannot be read
+  starts nothing.
+- **K3, `AGENTSPACE_NO_START` (S01, S03):** set and not empty, nothing that ProxyCommand does starts
+  a host, whatever `AGENTSPACE_NESTED` and the leases say. The keeper sets it to `1` for its proof
+  read's ssh, and the ProxyCommand sets it to `1` for its token push's ssh: that push is nested, so
+  G1 does not cover it, and a release during it could start the host again.
+- **K4, the lines (S01),** each the same for a caller and a person, with exit 1:
+  - No live lease: `agentspace: No lease is live for this host; it was not started, and no
+    connection was opened. Create a new lease.`
+  - `AGENTSPACE_NO_START`: `agentspace: The host is not running, and this connection may not start
+    it; no connection was opened.`
+  - Records that cannot be read: the line `unreadable_refusal` gives today.
+- **K5, what is left (S01):** a release that ends between the read and `start-instances` can still
+  leave a started host, for the length of one AWS call. The guard stops it. The docs say so.
+- **K6, the touch's ssh (S02):** for a `ready` lease on a Linux platform, after the record is written
+  and the lock freed, one `ssh <alias> true` in batch mode with no forwarding, bounded at 90
+  seconds as the keeper's read is, its whole tree ended at the bound. It MUST NOT set
+  `AGENTSPACE_NESTED`, so G1 decides for it as for any connection, nor `AGENTSPACE_NO_PROOF`. A
+  failure is one line on standard error, `agentspace lease <touch|renew>: warning: The lease's host
+  could not be reached: <why>. Its proof of life is recorded on this machine only.`, with no path
+  and no backend text; the document and the exit code do not change. `windows/amd64` gets no ssh.
+- **K7, isolation first (S02):** today neither command starts a program, and the lease-cli lane names
+  no stand-in for ssh. Before any test runs, every in-process test and every lane that runs `touch`
+  or `renew` MUST be given one through `AGENTSPACE_SSH_CMD`, the lane's harness by default, so that
+  no check reaches Terry's real ssh configuration (AGENTS.md, "Terry's real files in a review").
+  The keeper lane's case A14 runs the real `lease touch`, and is S02's line in S03's file.
+- **K8, the check's thread (S03):** one check at a time, the next due `-IdleIntervalSeconds` after
+  the last one's end, as now. A keeper that ends by `-MaxPasses` starts no further program, ends a
+  status or ssh read at once, and waits for a `lease release` under way to end or reach its bound: a
+  release cut off part way could leave its stop unasked, with no later check to retry it. Each
+  conformance case that relies on a check inside a pass (A4 and A11 count three) is read again.
+- **K9, the measurement (S03):** the Windows runner measures before the story changes anything, one
+  program's time and CPU time from a WMI-started keeper and by hand, for the proof check's children
+  and for the holder. The holder is started by `agentspace-launch`, so its start is in the story
+  too. With no throttling shown, the story records that and changes nothing for G6.
+- **K10, the reading of changes (S04):** `git status --porcelain -z`, so a name with a space or a
+  quote is read whole. Only a `??` entry can be passed over, and by its path's components alone.
+  **What is not settled here:** Go's builder does take in a file a `//go:embed` pattern names,
+  `testdata` included, and the laptop's localswim checkout was not read for one. S04 reads it first,
+  through the Windows runner; a path such a pattern takes in MUST count as a change.
+- **K11, `release.log`'s field (S05):** the release's line ends ` last-look=<n>` after its final
+  period, `<n>` the Windows file time, in decimal, read by the precise clock right after the process
+  list of the last walk that read one was taken, its first look. A release whose walks read none has
+  no field. The `stop asked` line is unchanged. R15 SKIPs only a client made strictly after it, so
+  the error stays toward FAIL. The line's readers at 9b041e3, to be read first: R1 to R15 through
+  `Get-CeLineProblems`, M15, `test-release-stop.ps1`, and the tests of `agentspace-driver-ec2`
+  (`release.rs`, `release_clients.rs`, `release_desktop_proxy.rs`, `release_tests.rs`, `stop.rs`,
+  `walk.rs`) and `agentspace-connections` (`release_text.rs`).
+- **K12, `start.log` (T02-S01):** `%USERPROFILE%\.agentspace\start.log`, with `guard.log`'s form,
+  sharing, retries and place: it moves with `USERPROFILE` and not with `AGENTSPACE_STATE_DIR`. One
+  line right before each `start-instances`, so a program killed during the call still leaves it:
+  `<time> host=<host name> start asked program=<agentspace-operator or agentspace-ssh-proxy>
+  alias=<host, lease or -> nested=<yes or no> above=<image names>`. The names run from the parent up,
+  split by `<`, which no file name holds, at most 12, or `-` for none read; each parent is taken only
+  when it was made before its child. No command line, path, lease ID or alias is written. A stable
+  alias's ProxyCommand is given its lease's alias, so it reads `lease`. **A start CloudFormation
+  makes**, a new stack's or a resize's, is no `start-instances` and gets no line; `provision.log`
+  holds it, and the docs say so.
+- **K13, `AGENTSPACE_READY_INSTANCE` (T02-S02):** the instance the operator's own start and wait found
+  ready in this command, given to every program it starts from then on and never before. A nested
+  `up` reads it only when `AGENTSPACE_NESTED` is set, and for that instance alone, in state
+  `running`, makes no launch-time read and no wait. `AGENTSPACE_NO_START` and the state read stand.
+
+**Who owns which document**, the later merge rebasing: S01, operator.md's ProxyCommand and "Starting a
+host and waiting for it", and README.md's and using-agentspace.md's words on what a connection starts;
+S02, lease-api.md, state.md's "What a recorded touch adds" and the same two files' words on
+`lease touch`; S03, keeper.md; S04, operator.md's quick start; S05, driver.md and state.md's release
+log; T02-S01, state.md's new log; T02-S02, operator.md's environment table. Each story adds its own
+rows to conformance.md.
+
+**The installs and live checks are the keeper's**, one install after each turn, the keeper program
+restarted after T01's on Terry's typed word:
+- After T01: a last release, after which the host still reads `stopped` 10 minutes later; and a
+  `lease touch` that moves the host's proof file.
+- After T02: the next start's line in `start.log`.
+- **G7's two timings cost no extra run:** an install changes the operator's hash, so the first lease
+  on a stopped host after it makes a full run (D162 Q3). The first after T01's install is the
+  timing before G7, and the first after T02's is the one after.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

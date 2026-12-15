@@ -24,14 +24,15 @@ for this seat and still holds where this file does not replace it.
 5. **Arm the board watcher** under the Monitor tool, for 30 minutes, and again each time it expires:
    `cd /home/ubuntu/agentspace && python3 -I ~/briefs/board-watch.py 2>&1`. The script is on this
    host, outside the repository.
-6. **Lay v1.08 out only on Terry's word.** At 3:30pm Eastern, 2026-12-15, he said "do not create
-   stories yet", and it holds until he says otherwise. Starting a turn takes a word of its own.
+6. **v1.08 is laid out** (D172, on Terry's word at 4:11pm Eastern, 2026-12-15): #0468 to #0474, in two
+   turns. Read D172 and [plans/v1.08.json](plans/v1.08.json) next; where this file and D172 differ,
+   D172 is right. Starting a turn takes a word of its own.
 
 ## Where things stand
 
 - **v1.07 (#0452) is in Completed** (Terry, 1:09pm Eastern, 2026-12-15), all ten stories with it. It
   left nothing to install, no pull request is open, and `milestones.json` holds none.
-- **v1.08 (#0453) is in Ready For Work**, blocked by nothing, designed in D171 and not laid out.
+- **v1.08 (#0453) is in Ready For Work**, blocked by nothing, designed in D171 and laid out by D172.
   Backlog holds no loose card.
 - **Releases are worked in version order** (Terry, the same day), so which comes next is not a
   question for him. v1.09 (#0334) follows.
@@ -52,7 +53,7 @@ save finding them again:
 
 ## The stories proposed
 
-**A proposal, not a layout.** T01 is five stories at once and T02 is one, all built on EC2 (D139 E1),
+**The proposal D172 replaced**, kept for its last column, where the code is. T01 is five stories at once and T02 is one, all built on EC2 (D139 E1),
 each with a Windows check at its final head.
 
 | Story | Rulings (D171) | Cards | Where the code is |
