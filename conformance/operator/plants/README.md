@@ -63,6 +63,103 @@ plant table, rule by rule, with the cases that hold each plant, is in
 | R7 | `infra/agentspace.yaml` | The template's `HostName` has a default again (#0308's default is `agentspace-host-swimcoach`; #0306's named the box) |
 | S1 to S9, S2b | `scripts/retire-v10-box-record.ps1` | See [conformance.md](../../../docs/conformance.md): the second-run check, the splice of the registry (S2) and of the list (S2b), the add, the add when present, the ssh folder, the restore, a missing list, a printed project name, the provision lock |
 
+## What a plant of the script fails besides its tagged cases
+
+E1.07-T03-S03 (#0466; D169 X4, #0463). RFC 2119 keywords, as above. A run of `scripts\test-retire-v10-box-record.ps1` with
+one of the ten plants S1 to S9 and S2b applied (`git apply --ignore-whitespace` in a `git archive` extraction, as
+above) fails a case for one of two reasons, and every `FAIL` line of the planted run MUST be one of them.
+
+- **A tagged case** checks what the plant's edit changes. Its name ends in `(plant <id>-<name>)` or
+  `(plants <id>-<name>, ...)` naming the plant, and `scripts\plant-verdict.ps1` counts it. It MUST fail on
+  the plant, and no tagged case MAY pass on it.
+- **A collateral case** fails on the plant because the plant breaks the run the case depends on, though the
+  case checks something else. It carries no tag for the plant, and it is listed below, under the plant, by its
+  whole name without any tag. **A case MUST NOT be tagged with a plant it fails only as collateral**, and no
+  assertion is loosened to make a case pass on a plant.
+- **A reader tells them apart by the tag:** a `FAIL` line whose name carries the plant's tag is tagged, one
+  that does not is collateral and MUST be in the list below. **A `FAIL` line in neither is unexplained**: the
+  case is tagged, because the plant's edit is what it checks, or listed here with why, and a plant's PR body
+  shows both counts and an unexplained count of 0. A line tagged for another plant, such as an S2 case that
+  fails on S5, is collateral of S5.
+- **A name in a list below is the line's text between `FAIL ` and the colon, less its tag**: the case, then its
+  check, as `record-first exit-0`. A case whose name is one word, such as `second-run-exit-4`, is listed as it is.
+- **The test runs only on Windows.** It builds its throwaway homes with `\` paths and runs the script as a
+  child `pwsh`; OFFHOST.
+
+The plants S1, S2, S2b, S3, S6, S7, S8 and S9 have no collateral: every case each one fails is tagged with it.
+
+### S4 collateral
+
+S4 treats a project list that already holds swimcoach as one that does not, so the run adds a second entry, its
+read-back finds the list not as meant, and both files are put back. The four cases below check that the box record is
+removed from `hosts.json`, which the put-back undoes; none of them checks the add, so they are not tagged. The
+tagged cases are the ones that check the exit code, the output's words, and the absence of a list copy.
+
+- `swimcoach-already-listed-a-plain-entry-compact removes-the-record`
+- `swimcoach-already-listed-a-plain-entry-with-whitespace removes-the-record`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-compact removes-the-record`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-with-whitespace removes-the-record`
+
+### S5 collateral
+
+S5 appends a line to `~/.ssh/known_hosts` after both writes. A throwaway home holds no `.ssh` folder, so the
+append throws; the script reads it as an error after it began to write, puts both files back to their saved
+copies and exits 5. So every case that expects a finished run, an exit 0 or the files as the run leaves them,
+fails on S5, though none of them checks the `.ssh` folder. The one case that does, `ssh-folder-is-untouched`, is
+tagged (it makes the `.ssh` folder, so the append reaches a file), and the cases that expect a refusal never
+reach the writes and pass.
+
+- `record-first exit-0`
+- `record-first hosts-bytes-are-the-splice`
+- `record-first projects-bytes-are-the-insert`
+- `record-in-the-middle exit-0`
+- `record-in-the-middle hosts-bytes-are-the-splice`
+- `record-in-the-middle projects-bytes-are-the-insert`
+- `record-last exit-0`
+- `record-last hosts-bytes-are-the-splice`
+- `record-last projects-bytes-are-the-insert`
+- `record-alone exit-0`
+- `record-alone hosts-bytes-are-the-splice`
+- `record-alone projects-bytes-are-the-insert`
+- `done-output-is-the-fixed-line`
+- `bytes-kept-record-first exit-0`
+- `bytes-kept-record-first hosts-bytes-are-the-splice`
+- `bytes-kept-record-first projects-bytes-are-the-insert`
+- `bytes-kept-record-in-the-middle exit-0`
+- `bytes-kept-record-in-the-middle hosts-bytes-are-the-splice`
+- `bytes-kept-record-in-the-middle projects-bytes-are-the-insert`
+- `bytes-kept-record-last exit-0`
+- `bytes-kept-record-last hosts-bytes-are-the-splice`
+- `bytes-kept-record-last projects-bytes-are-the-insert`
+- `bytes-kept-record-alone exit-0`
+- `bytes-kept-record-alone hosts-bytes-are-the-splice`
+- `bytes-kept-record-alone projects-bytes-are-the-insert`
+- `add-to-an-empty-list exit-0`
+- `add-to-an-empty-list hosts-bytes-are-the-splice`
+- `add-to-an-empty-list projects-bytes-are-the-insert`
+- `add-to-an-empty-list-with-whitespace exit-0`
+- `add-to-an-empty-list-with-whitespace hosts-bytes-are-the-splice`
+- `add-to-an-empty-list-with-whitespace projects-bytes-are-the-insert`
+- `add-to-a-list-with-entries exit-0`
+- `add-to-a-list-with-entries hosts-bytes-are-the-splice`
+- `add-to-a-list-with-entries projects-bytes-are-the-insert`
+- `swimcoach-already-listed-a-plain-entry-compact exit-0`
+- `swimcoach-already-listed-a-plain-entry-compact removes-the-record`
+- `swimcoach-already-listed-a-plain-entry-compact says-the-fixed-words`
+- `swimcoach-already-listed-a-plain-entry-with-whitespace exit-0`
+- `swimcoach-already-listed-a-plain-entry-with-whitespace removes-the-record`
+- `swimcoach-already-listed-a-plain-entry-with-whitespace says-the-fixed-words`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-compact exit-0`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-compact removes-the-record`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-compact says-the-fixed-words`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-with-whitespace exit-0`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-with-whitespace removes-the-record`
+- `swimcoach-already-listed-an-entry-that-lists-linux-arm64-among-others-with-whitespace says-the-fixed-words`
+- `second-run-exit-4`
+- `provision-lock-free-exit-0`
+- `readback-failure-output-is-the-fixed-line`
+- `readback-failure-swimcoach-listed-output-is-the-fixed-line`
+
 ## Retired by #0308
 
 E1.0-T05-S01 (#0308, D128) removed the code that read a legacy record of the box, so each plant below
