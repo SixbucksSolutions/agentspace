@@ -4027,26 +4027,29 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
   (D162 Q3); a program that does not start or does not exit 0; output that is not of its form; and
   every other part's failure in the table. **A checkout with an uncommitted change that counts
   makes none either**, with a reason of its own, so a localswim checkout with such a change makes
-  every run a full run until it is clean (D162 R3). **What counts is read from `git status
-  --porcelain -z`**, so a name with a space or a quote is read whole. **It passes over an untracked
-  entry, `??`, one of whose path's components starts with `.` or `_` or is exactly `testdata`**
-  (case-sensitive, the whole component), because Go passes over files and folders so named when it
-  builds, so such a path cannot change the CLI `sync` builds (D171 G8, D172 K10). **Every other
-  entry counts**: an untracked path with no such component, any tracked change under such a name
-  (` M .github/x`, `A  _x.go`, `M  x/testdata/y`), and a rename, whichever of its two paths is
-  under such a name. Output whose last byte is not NUL is not of its form and counts. **The rule
-  has three limits.** (1) Go does take in a file that a `//go:embed` pattern matches, whatever its
-  folder, and a pattern that names a folder takes in a `testdata` below it. At D172 (2026-12-15)
-  localswim's one such line, in `web/assets.go`, named seven files under `generated/`, none of
-  them passed over; a later pattern that matches an untracked file so named makes the rule miss
-  it. (2) A package under a folder named with a leading `_` or named `testdata` is built when a
-  tracked file imports it by its path; a localswim that does so makes the rule miss that file. (3)
-  Git lists a folder that is wholly untracked as one entry, so one that holds nothing but such
-  names still counts, which costs a full run and never a wrong quick start. The parts are read in
-  the table's order, and the first that could not be read gives the failure. **The checkout's
-  changes are read after its commit and before Go's version**, so with an uncommitted change Go's
-  version is never read, and an uncommitted change is the reason only when no other part failed to
-  be read and the commit was read.
+  every run a full run until no such change is left (D162 R3). **What counts is read from
+  `git status --porcelain -z`**, so a name with a space or a quote is read whole. **It passes over
+  an untracked entry, `??`, one of whose path's components starts with `.` or `_` or is exactly
+  `testdata`** (case-sensitive, the whole component), because Go passes over files and folders so
+  named when it builds, so such a path does not change the CLI `sync` builds, but for the limits
+  below (D171 G8, D172 K10). **An untracked `.gitignore`, `.gitattributes` or `.gitmodules`, in
+  any folder, counts all the same**, since it changes what `git status` lists: an untracked
+  `.gitignore` can hide a new file that Go builds. **Every other entry counts**: an untracked path
+  with no such component, any tracked change under such a name (` M .github/x`, `A  _x.go`,
+  `M  x/testdata/y`), and a rename, whichever of its two paths is under such a name. Output whose
+  last byte is not NUL is not of its form and counts. **The rule has three limits.** (1) Go does
+  take in a file that a `//go:embed` pattern matches, whatever its folder, and a pattern that
+  names a folder takes in a `testdata` below it. At D172 (2026-12-15) localswim's one such line,
+  in `web/assets.go`, named seven files under `generated/`, none of them passed over; a later
+  pattern that matches an untracked file so named makes the rule miss it. (2) A package under a
+  folder so named is built when a tracked file imports it by its path, or `go.mod` replaces a
+  module with it; a localswim that does so makes the rule miss its untracked files. (3) Git lists
+  a folder that is wholly untracked as one entry, so one that holds nothing but such names still
+  counts, which costs a full run and never a wrong quick start. The parts are read in the table's
+  order, and the first that could not be read gives the failure. **The checkout's changes are read
+  after its commit and before Go's version**, so with an uncommitted change Go's version is never
+  read, and an uncommitted change is the reason only when no other part failed to be read and the
+  commit was read.
 - **The failure messages** a part gives, each as the log's `quick skipped` line carries it (below),
   are: `No git is on PATH, so the localswim checkout's commit cannot be read.`, `Reading the
   localswim checkout's commit failed.`, `The localswim checkout's commit is not 40 lowercase hex

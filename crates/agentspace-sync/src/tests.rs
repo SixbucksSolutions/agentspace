@@ -3189,7 +3189,7 @@ mod host_deploy_and_provision {
 
         #[test]
         fn an_untracked_path_go_never_builds_does_not_count_as_a_change() {
-            let cases: [(&str, &[u8]); 9] = [
+            let cases: [(&str, &[u8]); 11] = [
                 ("a folder named with a dot", b"?? .worktrees/\0"),
                 (
                     "a file below a folder named with an underscore",
@@ -3204,6 +3204,8 @@ mod host_deploy_and_provision {
                     b"?? .worktrees/\0?? a/_b/c.go\0?? x/testdata/y\0?? _x.go\0?? a/.hidden\0",
                 ),
                 ("a folder named testdata", b"?? testdata/\0"),
+                ("a folder named as git's own file", b"?? .gitignore/\0"),
+                ("a file named for a .gitignore", b"?? .gitignore.bak\0"),
                 ("no entry at all", b""),
             ];
             for (name, status) in cases {
@@ -3217,7 +3219,7 @@ mod host_deploy_and_provision {
 
         #[test]
         fn every_other_status_entry_counts_as_a_change() {
-            let cases: [(&str, &[u8]); 21] = [
+            let cases: [(&str, &[u8]); 29] = [
                 ("an untracked file", b"?? new.go\0"),
                 ("an untracked name with a space", b"?? a b.go\0"),
                 ("a modified tracked file", b" M main.go\0"),
@@ -3251,6 +3253,20 @@ mod host_deploy_and_provision {
                 ("a line end where a NUL belongs", b"?? .worktrees/\n"),
                 ("a lone NUL", b"\0"),
                 ("a path that is not UTF-8", b"?? \xff.go\0"),
+                ("an embedded file", b"?? web/generated/app.js\0"),
+                ("an untracked go.work", b"?? go.work\0"),
+                ("an unmerged file named with an underscore", b"UU _x.go\0"),
+                ("an untracked .gitignore", b"?? .gitignore\0"),
+                (
+                    "an untracked .gitignore in a folder",
+                    b"?? cmd/.gitignore\0",
+                ),
+                (
+                    "an untracked .gitignore below a folder named testdata",
+                    b"?? testdata/.gitignore\0",
+                ),
+                ("an untracked .gitattributes", b"?? .gitattributes\0"),
+                ("an untracked .gitmodules", b"?? .gitmodules\0"),
             ];
             for (name, status) in cases {
                 assert_eq!(

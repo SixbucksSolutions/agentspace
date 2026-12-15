@@ -151,10 +151,11 @@ fn one_line(bytes: &[u8]) -> Option<&str> {
 /// It works on bytes, since a path need not be UTF-8. Each entry ends in NUL. Empty output is no
 /// change. Output whose last byte is not NUL is not of its form and counts.
 ///
-/// An entry is passed over only when it starts with the three bytes `?? ` (an untracked path) and
-/// some `/`-separated component of its path starts with `.` or `_`, or equals `testdata` exactly,
-/// the case-sensitive whole component. Go passes over files and folders so named when it builds, so
-/// such a path cannot change the CLI sync builds. A folder entry ends in `/`, so its empty last
+/// An entry is passed over only when it starts with the three bytes `?? ` (an untracked path), some
+/// `/`-separated component of its path starts with `.` or `_`, or equals `testdata` exactly, the
+/// case-sensitive whole component, and it is not one of [`GIT_OWN_FILES`]. Go passes over files and
+/// folders so named when it builds, so such a path does not change the CLI sync builds, but for the
+/// limits docs/operator.md, The quick start, names. A folder entry ends in `/`, so its empty last
 /// component means nothing. Every other entry counts: any other status, whatever its path, and a
 /// rename (`R  to NUL from NUL`) among them.
 ///
@@ -172,11 +173,20 @@ pub(crate) fn has_counted_change(status: &[u8]) -> bool {
         let Some(path) = entry.strip_prefix(b"?? ") else {
             return true;
         };
-        !path
-            .split(|b| *b == b'/')
+        let mut components = path.split(|b| *b == b'/');
+        let own = components
+            .clone()
+            .next_back()
+            .is_some_and(|last| GIT_OWN_FILES.contains(&last));
+        own || !components
             .any(|c| c.first().is_some_and(|b| *b == b'.' || *b == b'_') || c == b"testdata")
     })
 }
+
+/// The files that change what `git status` itself lists, so an untracked one counts although its
+/// name starts with a dot: an untracked `.gitignore` can hide a new file that Go builds, and an
+/// untracked `.gitmodules` a changed submodule, with no entry for either.
+const GIT_OWN_FILES: [&[u8]; 3] = [b".gitignore", b".gitattributes", b".gitmodules"];
 
 /// The `localswim` part (D162 Q3), read through `seams`: `absent` when `sync`'s step 7 would skip,
 /// checked first, and otherwise the checkout's commit, one space and `go version`'s output, each
