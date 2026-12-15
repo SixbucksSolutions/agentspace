@@ -450,16 +450,16 @@ Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
   other cut-off: a line with no `last-look` is a `FAIL`.
   - **Both results MUST `FAIL` when no walk is shown to have looked after the first client was
     gone**: the `last-look` is at or before the exit time the stand-in recorded of that client, or
-    there is no such record. **This rule comes before the cut-off's**, and its reason MUST name both
-    causes: no second walk, or a last walk that could not read the process list. A release that
-    makes no second walk leaves a second client later than its only look, which the cut-off alone
-    would report `SKIPPED` (plant `ll2-no-second-walk`).
+    there is no such record. **This rule comes before the cut-off's.** The reason for a `last-look`
+    at or before that exit MUST name both causes: no second walk, or a last walk that could not read
+    the process list. A release that makes no second walk leaves a second client later than its only
+    look, which the cut-off alone would report `SKIPPED` (plant `ll2-no-second-walk`).
   - **What it compares is sound only where a process's kernel stamps agree with the precise clock**,
     which two tests of `agentspace-connections`' `end_clients.rs` show, and which MUST pass on a
     Windows machine before R15 is believed there.
-  **A `FAIL` for a second client found still
-  running says in its reason that it MAY be timing under load**, and it is run once more alone
-  before it is a finding (#0189's family).
+  - **A `FAIL` for a second client found still running says in its reason that it MAY be timing under
+    load**, and it is run once more alone before it is a finding (#0189's family).
+  - **The programs of any release before v1.08 fail this file**, since their line has no `last-look`.
 - **A case that starts a stand-in client MUST end it at the case's close**, so a failed case leaves
   none running, and **MUST NOT copy, open or start an installed program, or Windows' own `ssh.exe`,
   as one** (AGENTS.md, "Terry's real files in a review").

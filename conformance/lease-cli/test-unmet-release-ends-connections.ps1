@@ -1,9 +1,9 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# EXPECTED TO FAIL against the installed v0.07 programs, whose `release` ends no connection and writes
-# no release.log. A v0.08 build MUST pass it. It is not a regression when it fails against v0.07
-# (docs/conformance.md, "The files that are expected to fail").
+# EXPECTED TO FAIL against the programs of any release before v1.08, whose release.log line has no
+# last-look (D172 K11, #0472), and against v0.07's, whose `release` ends no connection and writes no
+# release.log. A v1.08 build MUST pass it (docs/conformance.md, "The files that are expected to fail").
 #
 # A conformance check (D59, D63; card #0183, E0.08-T04-S02): what `agentspace lease release` does to the
 # ssh clients on the laptop that reach the lease's alias. It is every row of docs/driver.md, "Conformance
@@ -100,7 +100,8 @@
 #     list (plant ll2-no-second-walk).
 #   - The FAIL that is left to a right build: the look is read just after the list is taken, so a client
 #     created between the two, or just before the list and missed by it, is not in the list and not later
-#     than the look. The error is toward FAIL.
+#     than the look; nor is one that is in the list ended when it is so new that its command line cannot be
+#     read yet. The error is toward FAIL.
 #   - The precondition: a process's creation and exit times, stamped by the kernel, can be compared with the
 #     precise clock the look is read from. The crate tests
 #     a_creation_stamp_is_never_later_than_a_precise_read_made_right_after_the_start and
@@ -1403,7 +1404,7 @@ try {
         $measured = Get-CeMeasureText -Run $rel.Run -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
         $lateReason = "The stand-in started its second client after the release's last walk looked for clients, and the build was not shown wrong (cut-off: the line's last-look); $measured"
         if ($verdict.Late) {
-          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason)
+          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left (plant ll2-no-second-walk)') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason)
         } else {
           $p = New-CeProblems
           if ($null -eq $secondRec) { $p.Add('No second client was recorded, which the supervisor starts only once its first is ended') }
@@ -1428,7 +1429,7 @@ try {
         $countText = 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part'
         # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED with the first R15
         # result's reason; a problem the line has apart from the count is still a FAIL.
-        if ($verdict.Late -and $p.Count -eq 0) { Write-ConformanceResult -Name (Get-CeName $aLog 'R15' $countText) -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason) }
+        if ($verdict.Late -and $p.Count -eq 0) { Write-ConformanceResult -Name (Get-CeName $aLog 'R15' "$countText (plant ll2-no-second-walk)") -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason) }
         else {
           if ($p.Count -gt 0) { $p.Add($measured) }
           Add-CeProblemResult -Name (Get-CeName $aLog 'R15' "$countText (plant ll2-no-second-walk)") -Problems $p

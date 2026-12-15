@@ -203,5 +203,5 @@ verdict is read with `scripts\plant-verdict.ps1`.
 
 | Plant | File | The fault | Its cases |
 |---|---|---|---|
-| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again` and the two tests beside it that assert a walk's look |
+| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again`, `a_walk_that_finds_no_client_gives_its_look_too` and `a_walk_that_could_not_end_a_client_gives_its_look_too` |
 | ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays, created after the only look (`ll2-no-second-walk`) | R15's two results that judge the second client. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |
