@@ -1,6 +1,7 @@
 #Requires -Version 7
 # Test of the no-box check beside this script, its check 2, the bare `agentspace` ssh host (E1.07-T01-S03,
-# #0456; carries #0426; D165 R5). Process tool, not product (D28).
+# #0456; carries #0426; D165 R5; and E1.07-T03-S02, #0465; carries #0462; D169 X3). Process tool, not
+# product (D28).
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # This file names the check by its pieces: the word check 1 forbids (`agent` then `box`) MUST NOT stand
@@ -41,14 +42,42 @@
 #                                 `ssh -L 1455:localhost:1455 agentspace`, a bare `Host agentspace` line in a
 #                                 .md code block, and `format!("ssh agentspace{}", x)` and
 #                                 `format!("ssh agentspace{}", "-host.x")` in a .rs file (D144 C1).
+#   X3 <form>                     The forms D169 X3 added, each a hit that the check at main misses, each name
+#                                 starting `X3 `. A quoted host: single quotes, double quotes, `user@` inside
+#                                 the quotes and before them, and escaped quotes in a Rust string (.rs). An
+#                                 option value in quotes before the host, with two to four words: double,
+#                                 single and escaped quotes (.rs), and glued to its flag (`-o"A B C"`,
+#                                 `-oProxyCommand="a b c"`). The host capitalized and in all capitals,
+#                                 with `user@` and in quotes; `Host Agentspace` and `Host AGENTSPACE` in a
+#                                 config block (.md) and `Host Agentspace` in a Rust string. For each of
+#                                 `sftp`, `ssh-copy-id`, `autossh`, `scp` and `rsync`: the plain form, a
+#                                 quoted host, a quoted option value before the host, and another form
+#                                 (`ssh-copy-id agentspace`, `autossh agentspace` and `scp agentspace`,
+#                                 which were not a hit before X3, a host with a `:path`, an option and
+#                                 `user@`); `scp` and `rsync` also after one or more operands, with the
+#                                 host's `:` (bare, capitalized, in quotes, with `user@`, and in a Rust
+#                                 string after a `\n` escape and in escaped quotes).
+#   kept (glued option)           `ssh -o"A B" agentspace` and `ssh -oProxyCommand="a b" agentspace`, which
+#                                 the check at main caught by chance, each a hit.
+#   not a hit (X3's bounds)       Each exits 0 with 0 hits: `ssh "agentspace is a word"`, `ssh
+#                                 "agentspace-project.x"`, `ssh "agentspace.example.com"`, `scp copies it to
+#                                 agentspace`, `scp x agentspace`, `scp target/agentspace host:/x`, `scp x
+#                                 agentspace-project.y:/tmp`, `rsync x agentspace.example.com:/tmp`, a `|`,
+#                                 `;`, `&` or backtick between the tool and `agentspace:`, `SSH agentspace`
+#                                 (the tool's name stays lower case), `host agentspace` (so does `Host`),
+#                                 `sftp agentspace-project.x`, `openscp` and `xrsync`.
+#   not caught                    Four lines the check does not catch, each named `not caught` so that its
+#                                 name says it is a limit and not a wanted answer, and each in the check's
+#                                 header: Rust's `Command::new("ssh").arg("agentspace")` (.rs); `Host
+#                                 "agentspace"` in a config block; `ssh \` then `agentspace` on the next
+#                                 line; and `ssh $OPTS agentspace`.
 #   not a hit                     Each exits 0 with 0 hits: `ssh agentspace-project.x`, `ssh
 #                                 agentspace-host.x`, `ssh agentspace.example.com`, `ssh agentspace_x`,
 #                                 `ssh agentspace2`, the word agentspace in prose, the operator's status
 #                                 label in its `format!("Host      agentspace ({HOST_STACK}), ready")` and
 #                                 `starts_with("Host      agentspace")` forms (.rs), a
-#                                 `Host agentspace-project.x` line in a .md code block, `openssh agentspace`,
-#                                 `xssh agentspace`, `autossh agentspace` and `ssh-copy-id agentspace` (`ssh` is
-#                                 a whole word on its left, and white space follows it), an escaped backslash
+#                                 `Host agentspace-project.x` line in a .md code block, `openssh agentspace` and
+#                                 `xssh agentspace` (`ssh` is a whole word on its left), an escaped backslash
 #                                 then `nssh agentspace` (`"a\\nssh agentspace"`, .rs), and, in a .md file, the
 #                                 operator's `agentspace-operator grow -Host agentspace -GiB 12` and its status
 #                                 label as printed, `Host      agentspace (agentspace-host-agentspace), ready`:
@@ -233,6 +262,130 @@ $cases = @(
   @{ Name = 'kept format! that builds a host name in pieces (.rs)'; File = 'plant.rs'; Hit = 3; Lines = @(
       '// A plant: read by the check, never run.', 'fn plant() -> String {', '    format!("ssh agentspace{}", "-host.x")', '}') }
 
+  # D169 X3: the forms the check MUST catch: a quoted host, a quoted option value, the host in any letter case, and the other tools.
+  @{ Name = 'X3 single-quoted host: ssh ''agentspace'''; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', 'Run ssh ''agentspace'' true from the laptop.') }
+  @{ Name = 'X3 double-quoted host: ssh "agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', 'Run ssh "agentspace" true from the laptop.') }
+  @{ Name = 'X3 user@ inside the quotes: ssh "ubuntu@agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "ubuntu@agentspace"') }
+  @{ Name = 'X3 user@ inside single quotes: ssh ''ubuntu@agentspace'''; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh ''ubuntu@agentspace''') }
+  @{ Name = 'X3 user@ before a quote: ssh ubuntu@"agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh ubuntu@"agentspace"') }
+  @{ Name = 'X3 user@ before a single quote: ssh ubuntu@''agentspace'''; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh ubuntu@''agentspace''') }
+  @{ Name = 'X3 escaped quotes around the host (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh \"agentspace\" true";') }
+  @{ Name = 'X3 escaped quotes around user@host (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh \"ubuntu@agentspace\" true";') }
+  @{ Name = 'X3 option value in double quotes: ssh -o "A B" agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o "A B" agentspace') }
+  @{ Name = 'X3 option value in single quotes: ssh -o ''A B'' agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o ''A B'' agentspace') }
+  @{ Name = 'X3 option value in escaped quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh -o \"A B\" agentspace";') }
+  @{ Name = 'X3 option value of three words in double quotes'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o "A B C" agentspace') }
+  @{ Name = 'X3 option value of four words in single quotes'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o ''A B C D'' agentspace') }
+  @{ Name = 'X3 option value of three words in escaped quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh -o \"A B C\" agentspace";') }
+  @{ Name = 'X3 option glued to its quoted value, three words: ssh -o"A B C" agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o"A B C" agentspace') }
+  @{ Name = 'X3 option glued to its quoted value, three words: ssh -oProxyCommand="a b c" agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -oProxyCommand="a b c" agentspace') }
+  @{ Name = 'X3 two quoted option values then the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o "A B" -p 22 -o ''C D'' agentspace') }
+  @{ Name = 'X3 quoted option value then a quoted host with user@'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o "A B" "ubuntu@agentspace"') }
+  @{ Name = 'X3 host capitalized: ssh Agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh Agentspace') }
+  @{ Name = 'X3 host in all capitals: ssh AGENTSPACE'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh AGENTSPACE') }
+  @{ Name = 'X3 capitalized host with user@: ssh ubuntu@Agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh ubuntu@Agentspace') }
+  @{ Name = 'X3 capitalized host in quotes: ssh "Agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "Agentspace"') }
+  @{ Name = 'X3 Host Agentspace in a .md code block'; File = 'plant.md'; Hit = 4; Lines = @(
+      '# A plant', '', '```', 'Host Agentspace', '  HostName 10.0.0.1', '```') }
+  @{ Name = 'X3 Host AGENTSPACE in a .md code block'; File = 'plant.md'; Hit = 4; Lines = @(
+      '# A plant', '', '```', 'Host AGENTSPACE', '  HostName 10.0.0.1', '```') }
+  @{ Name = 'X3 Host Agentspace in a Rust string (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CFG: &str = "Host Agentspace\n  HostName 10.0.0.1\n";') }
+  @{ Name = 'X3 sftp plain: sftp agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    sftp agentspace') }
+  @{ Name = 'X3 sftp quoted host: sftp "agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    sftp "agentspace"') }
+  @{ Name = 'X3 sftp quoted option value before the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    sftp -o "A B" agentspace') }
+  @{ Name = 'X3 sftp with an option and user@: sftp -P 22 ubuntu@agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    sftp -P 22 ubuntu@agentspace') }
+  @{ Name = 'X3 sftp host with a path: sftp agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    sftp agentspace:/tmp') }
+  @{ Name = 'X3 ssh-copy-id plain: ssh-copy-id -i k.pub ubuntu@agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh-copy-id -i k.pub ubuntu@agentspace') }
+  @{ Name = 'X3 ssh-copy-id quoted host: ssh-copy-id -i k.pub ''ubuntu@agentspace'''; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh-copy-id -i k.pub ''ubuntu@agentspace''') }
+  @{ Name = 'X3 ssh-copy-id quoted option value before the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh-copy-id -o "A B" agentspace') }
+  @{ Name = 'X3 ssh-copy-id agentspace (a not-a-hit before X3)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh-copy-id agentspace') }
+  @{ Name = 'X3 autossh plain: autossh -M 0 -N agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    autossh -M 0 -N agentspace') }
+  @{ Name = 'X3 autossh quoted host: autossh -M 0 -N "agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    autossh -M 0 -N "agentspace"') }
+  @{ Name = 'X3 autossh quoted option value before the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    autossh -M 0 -o "A B" agentspace') }
+  @{ Name = 'X3 autossh agentspace (a not-a-hit before X3)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    autossh agentspace') }
+  @{ Name = 'X3 scp plain: scp agentspace:/tmp/x .'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp agentspace:/tmp/x .') }
+  @{ Name = 'X3 scp quoted host with a path: scp "agentspace:/tmp/a b" .'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp "agentspace:/tmp/a b" .') }
+  @{ Name = 'X3 scp quoted option value before the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp -o "A B" agentspace:/tmp/x .') }
+  @{ Name = 'X3 scp with an option and user@: scp -P 22 ubuntu@agentspace:/tmp/x .'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp -P 22 ubuntu@agentspace:/tmp/x .') }
+  @{ Name = 'X3 scp host alone: scp agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp agentspace') }
+  @{ Name = 'X3 scp after an operand: scp x agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x agentspace:/tmp') }
+  @{ Name = 'X3 scp after operands, with user@: scp -r a b ubuntu@agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp -r a b ubuntu@agentspace:/tmp') }
+  @{ Name = 'X3 scp after an operand, the host with a colon alone: scp x agentspace:'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x agentspace:') }
+  @{ Name = 'X3 scp after an operand, a quoted host with a path: scp x "agentspace:/tmp/a b"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x "agentspace:/tmp/a b"') }
+  @{ Name = 'X3 scp after an operand, the host capitalized: scp x Agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x Agentspace:/tmp') }
+  @{ Name = 'X3 scp after an operand, a single-quoted host: scp x ''ubuntu@agentspace:/tmp'''; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x ''ubuntu@agentspace:/tmp''') }
+  @{ Name = 'X3 scp after a \n escape and an operand (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "set -e\nscp x agentspace:/tmp";') }
+  @{ Name = 'X3 scp with a quoted host in escaped quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "scp x \"agentspace:/tmp/a b\"";') }
+  @{ Name = 'X3 rsync plain: rsync agentspace:/tmp/x .'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync agentspace:/tmp/x .') }
+  @{ Name = 'X3 rsync quoted host: rsync "agentspace:/tmp/x" .'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync "agentspace:/tmp/x" .') }
+  @{ Name = 'X3 rsync quoted option value before the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync -o "A B" agentspace:/tmp/x .') }
+  @{ Name = 'X3 rsync with an option and user@: rsync -a ubuntu@agentspace:/tmp/ y/'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync -a ubuntu@agentspace:/tmp/ y/') }
+  @{ Name = 'X3 rsync after operands: rsync -a -e "ssh -i k" x/ ubuntu@agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync -a -e "ssh -i k" x/ ubuntu@agentspace:/tmp') }
+  @{ Name = 'X3 rsync after an operand, a quoted host: rsync x/ ''ubuntu@agentspace:/tmp/a b'''; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync x/ ''ubuntu@agentspace:/tmp/a b''') }
+  @{ Name = 'X3 rsync after operands, escaped quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "rsync -a -e \"ssh -i k\" x/ ubuntu@agentspace:/tmp";') }
+
+  # The glued spellings main's check caught before D169 X3, which MUST stay caught.
+  @{ Name = 'kept ssh -o"A B" agentspace (an option glued to a two-word value)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -o"A B" agentspace') }
+  @{ Name = 'kept ssh -oProxyCommand="a b" agentspace (an option glued to a two-word value)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh -oProxyCommand="a b" agentspace') }
+
   # Not a bare host.
   @{ Name = 'not a hit: ssh agentspace-project.x'; File = 'plant.md'; Hit = 0; Lines = @(
       '# A plant', '', '    ssh agentspace-project.x') }
@@ -256,10 +409,6 @@ $cases = @(
       '# A plant', '', '    openssh agentspace') }
   @{ Name = 'not a hit: xssh agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
       '# A plant', '', '    xssh agentspace') }
-  @{ Name = 'not a hit: autossh agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
-      '# A plant', '', '    autossh agentspace') }
-  @{ Name = 'not a hit: ssh-copy-id agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
-      '# A plant', '', '    ssh-copy-id agentspace') }
   @{ Name = 'not a hit: an escaped backslash then nssh agentspace (.rs)'; File = 'plant.rs'; Hit = 0; Lines = @(
       '// A plant: read by the check, never run.', 'const TEXT: &str = "a\\nssh agentspace";') }
   @{ Name = 'not a hit: the operator''s -Host agentspace flag (.md)'; File = 'plant.md'; Hit = 0; Lines = @(
@@ -268,6 +417,58 @@ $cases = @(
       '# A plant', '', '```', 'Host      agentspace (agentspace-host-agentspace), ready', '```') }
   @{ Name = 'not a hit: a .txt file, which check 2 does not read'; File = 'plant.txt'; Hit = 0; Lines = @(
       'A plant.', '    ssh agentspace') }
+
+  # Not a host, and the forms that bound X3's.
+  @{ Name = 'not a hit: ssh "agentspace is a word"'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace is a word"') }
+  @{ Name = 'not a hit: ssh "agentspace-project.x"'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace-project.x"') }
+  @{ Name = 'not a hit: ssh "agentspace.example.com"'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace.example.com"') }
+  @{ Name = 'not a hit: ssh ''agentspace.example.com'''; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh ''agentspace.example.com''') }
+  @{ Name = 'not a hit: scp copies it to agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp copies it to agentspace') }
+  @{ Name = 'not a hit: scp x agentspace (no colon after an operand)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x agentspace') }
+  @{ Name = 'not a hit: scp target/agentspace host:/x'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp target/agentspace host:/x') }
+  @{ Name = 'not a hit: scp x agentspace-project.y:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x agentspace-project.y:/tmp') }
+  @{ Name = 'not a hit: rsync x agentspace.example.com:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    rsync x agentspace.example.com:/tmp') }
+  @{ Name = 'not a hit: scp x "agentspace-project.y:/tmp"'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x "agentspace-project.y:/tmp"') }
+  @{ Name = 'not a hit: a pipe between the tool and agentspace:'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x | agentspace:/tmp') }
+  @{ Name = 'not a hit: a semicolon between the tool and agentspace:'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x ; agentspace:/tmp') }
+  @{ Name = 'not a hit: a backtick between the tool and agentspace:'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x `agentspace:/tmp`') }
+  @{ Name = 'not a hit: an ampersand between the tool and agentspace:'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    rsync x & agentspace:/tmp') }
+  @{ Name = 'not a hit: a pipe inside the operands before agentspace:'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    rsync a | b agentspace:/tmp') }
+  @{ Name = 'not a hit: SSH agentspace (the tool is matched in lower case)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    SSH agentspace') }
+  @{ Name = 'not a hit: host agentspace alone on a line (Host is matched as written)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', 'host agentspace') }
+  @{ Name = 'not a hit: sftp agentspace-project.x'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    sftp agentspace-project.x') }
+  @{ Name = 'not a hit: openscp x agentspace:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    openscp x agentspace:/tmp') }
+  @{ Name = 'not a hit: xrsync x agentspace:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    xrsync x agentspace:/tmp') }
+
+  # Known limits, each a line the check does not catch; the header says so (D169 X3).
+  @{ Name = 'not caught: Rust Command::new("ssh") with .arg("agentspace") (a limit, not a wanted answer)'; File = 'plant.rs'; Hit = 0; Lines = @(
+      '// A plant: read by the check, never run.', 'fn plant() {', '    let _c = std::process::Command::new("ssh").arg("agentspace");', '}') }
+  @{ Name = 'not caught: a quoted host in a config block, Host "agentspace" (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '```', 'Host "agentspace"', '  HostName 10.0.0.1', '```') }
+  @{ Name = 'not caught: a command split over lines, ssh then agentspace (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '```', 'ssh \', '  agentspace', '```') }
+  @{ Name = 'not caught: a word before the host that is not an option, ssh $OPTS agentspace (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh $OPTS agentspace') }
 )
 
 $phase = 'setup'
