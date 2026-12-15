@@ -240,7 +240,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.07-T03 is laid out on Terry's word** (6:58pm Eastern, 2026-12-14: "whatever you recommend
   is fine"; D169): three stories at once, 3 hours, #0464 (#0461) and #0465 (#0462) on agentspace's
   EC2 host with a dev lead each, and #0466 (#0463) on the laptop. They are in Ready For Work, and
-  the `v1.07` milestone's cap is 11 hours. **T03 starts only when Terry says so.**
+  the `v1.07` milestone's cap is 11 hours. **T03 started on his word**
+  ("Start T03", 11:32am Eastern, 2026-12-15).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
