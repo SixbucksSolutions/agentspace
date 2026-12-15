@@ -1,5 +1,6 @@
 //! The push as the operator runs it: the system's own [`Files`], [`Unprotect`] and [`SshRun`], and
-//! the one entry point that wires them to `push_with` (operator.md, The token push).
+//! the one entry point that wires them, [`push_using_with_host`], to
+//! [`crate::push_with_host_zone`] (operator.md, The token push).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -344,8 +345,8 @@ pub fn push_using_with_host(
     )
 }
 
-/// One token push to one host (operator.md, The token push), as `up` and `sync` run it. **It never
-/// fails a command:** every outcome is a warning through `say`, or nothing.
+/// One token push to one host (operator.md, The token push), as `sync` runs it. **It never fails a
+/// command:** every outcome is a warning through `say`, or nothing.
 ///
 /// - `instance_id` is the instance's ID, which the stamp covers.
 /// - `alias` is `up`'s `-Alias`, or the host's alias for `sync`.

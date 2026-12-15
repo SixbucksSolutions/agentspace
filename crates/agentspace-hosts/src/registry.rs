@@ -22,8 +22,10 @@ const RETRY_EVERY: Duration = Duration::from_millis(20);
 /// and a writer MUST stop within it (docs/state.md, Replacing a file).
 const REPLACE_WAIT: Duration = Duration::from_secs(10);
 
-/// The host registry lock, held until this is dropped. The operating system lets the lock go when
-/// the handle closes, however the process ends, so a crashed command never leaves it held.
+/// The host registry lock, held until this is dropped. The operating system lets the lock go
+/// however the process ends, so a crashed command never leaves it held for good. It is free once
+/// the handle closes, and on Unix once no child the process forked still has its duplicate of the
+/// descriptor (see `lock`).
 pub struct HostsLock {
     _file: File,
 }
@@ -37,12 +39,14 @@ impl std::fmt::Debug for HostsLock {
 }
 
 /// Takes the host registry lock: `<home>\.agentspace\hosts.lock`, with `.agentspace` made first
-/// when missing, opened for reading and writing with no sharing. On Windows a program the process
-/// starts never holds it. On Unix a started program holds none once it has exec'd, but between its
-/// fork and its exec a child holds a duplicate of the descriptor, and so the lock (see `open_lock`
-/// in `sys`). A taker that finds it held keeps trying for up to 30 seconds, and then the registry
-/// is `Busy`. Any other failure to open it, such as access denied or a folder at its path, is an
-/// error at once and is never reported as busy.
+/// when missing, opened for reading and writing. On Windows it is held with no sharing (share mode
+/// 0), so no other open of the file to read, write or delete succeeds, and no program the process
+/// starts holds it. On Unix it is held with an exclusive `flock`, which is advisory: it stops
+/// another taker of the lock, not another open of the file. On Unix a child also has a duplicate of
+/// the descriptor, and so the lock, from its fork until it execs or exits (see `open_lock` in
+/// `sys`). A taker that finds it held keeps trying for up to 30 seconds, and then the registry is
+/// `Busy`. Any other failure to open it, such as access denied or a folder at its path, is an error
+/// at once and is never reported as busy.
 pub fn lock(home: &Path) -> Result<HostsLock, HostsError> {
     lock_waiting(home, LOCK_WAIT)
 }

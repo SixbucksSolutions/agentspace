@@ -220,15 +220,15 @@ fn shown_host(key: &HostKey) -> String {
     key.host_name()
 }
 
-/// Step 2's lock, taken without waiting; a held lock and any other failure are each logged as
-/// `run failed`.
+/// [`take_run_lock_for`] for `project`'s `linux/arm64` host.
 #[cfg(test)]
 fn take_run_lock(home: &Path, project: &str, log: &Log) -> Result<RunLock, Failure> {
     take_run_lock_for(home, &HostKey::linux_arm64(project), log)
 }
 
-/// `take_run_lock` for the host `key`: its own folder's `provision.lock`, and its host name in
-/// the message.
+/// Step 2's lock for the host `key`, its own folder's `provision.lock`, taken without waiting; a
+/// held lock and any other failure are each logged as `run failed`, and the held lock's message
+/// names the host by its host name.
 fn take_run_lock_for(home: &Path, key: &HostKey, log: &Log) -> Result<RunLock, Failure> {
     let failure = match agentspace_hosts::try_run_lock_keyed(home, key) {
         Ok(Some(lock)) => return Ok(lock),

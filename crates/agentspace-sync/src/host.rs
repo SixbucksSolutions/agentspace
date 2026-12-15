@@ -4,11 +4,11 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **`prepare` runs once per command for a host, after the CA check and before the command's
-//!   first ssh or scp to it**, in this order: the operator's key for the host,
-//!   made when `id_ed25519` is missing and while `hosts.lock` is held; a fresh one-hour certificate
-//!   signed with the CA; the host's operator alias, written only when missing or different, after
-//!   the `Include` line.
+//! - **[`prepare_keyed`] runs once for each `sync` and each `bootstrap` of a host, after the CA
+//!   check and before that step's first ssh or scp to it** (a full `provision` does two syncs and a
+//!   bootstrap), in this order: the operator's key for the host, made when `id_ed25519` is missing
+//!   and while `hosts.lock` is held; a fresh one-hour certificate signed with the CA; the host's
+//!   operator alias, written only when missing or different, after the `Include` line.
 //! - **An existing key is never replaced**, and a file at the alias's path that is not this host's
 //!   alias is left as it is and fails the command.
 //! - **The private key is never printed, logged or put in a message.** A message names a path, and
@@ -98,8 +98,8 @@ pub(crate) fn prepare_keyed(
     // Step 2: the key. It is looked for without the lock, so that a command that writes no registry
     // never waits on a provisioning run's `hosts.lock` (architect, 2026-11-21, for v0.07-T03, on
     // #0152's review). Only when it is missing is `hosts.lock` taken, the key looked for again under
-    // it, and `ensure_operator_key` called while it is held, so that two commands never make two
-    // keys. The lock is never held across anything else.
+    // it, and `ensure_operator_key_for` called while it is held, so that two commands never make
+    // two keys. The lock is never held across anything else.
     if !key_path.is_file() {
         let _held = crate::registry::lock(home)?;
         ensure_operator_key_for(home, project).map_err(|e| {

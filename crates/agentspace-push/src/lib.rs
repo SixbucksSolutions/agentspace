@@ -12,7 +12,8 @@
 //! The Windows half (v0.06-T02) implements them: [`DpapiUnprotect`] (`CryptUnprotectData`),
 //! [`SystemSsh`] (the push's one ssh, its pipes, its 20-second limit and the tree kill through the
 //! Windows API) and [`SystemFiles`] (the stamp's atomic replace), and wires them to
-//! `push_with` in `push`, the entry point `up` and `sync` call.
+//! [`push_with_host_zone`] in [`push_using_with_host`], which the operator's `up` calls, and which
+//! `sync` reaches through [`push_to_host`] and the ProxyCommand through [`push_to_host_using`].
 //!
 //! # The public API
 //!
@@ -435,8 +436,8 @@ pub fn credential_path(credential_directory: &str) -> PathBuf {
 ///
 /// **The caller MUST pass a valid host name** ([`host_name_is_valid`]): this function does no
 /// check, and a name such as `..` or the empty string resolves outside the host's folder or into
-/// `hosts\` itself. The push entry points ([`push_with_host`] and the ones built on it) refuse any
-/// other name before they call it.
+/// `hosts\` itself. Every push goes through [`push_on`], which refuses any other name before it
+/// calls this.
 pub fn stamp_path_for(ctx: &Context, host: &str) -> PathBuf {
     ctx.home
         .join(".agentspace")
@@ -557,8 +558,9 @@ fn is_due(files: &dyn Files, path: &Path, stamp: &str, forced: bool) -> bool {
 /// The host's platform comes from its name ([`host_platform`]), and its rows from
 /// `agentspace_platforms::for_platform` alone (D101). **A host not on Linux is given the laptop's
 /// Windows zone ID, which this entry point does not have**, so its zone is the empty zone here;
-/// [`push_on`] takes it, and the operator's own entry points ([`push_to_host`] and the ones built
-/// on it) read it from the system or `AGENTSPACE_TIMEZONE`.
+/// [`push_with_host_zone`] and [`push_on`] take it, and [`push_using_with_host`], which
+/// [`push_to_host`] and [`push_to_host_using`] go through, reads it from the system or
+/// `AGENTSPACE_TIMEZONE`.
 pub fn push_with_host(
     ctx: &Context,
     say: &dyn Say,
