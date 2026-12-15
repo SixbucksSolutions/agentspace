@@ -4934,6 +4934,52 @@ starts it.
   for undefined commands on the EC2 host, and not run there. Every plant was caught by a Rust test
   of its crate on `linux/arm64`.
 
+### v1.08-T01-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.08-T01-S01 (#0468; D171 G1, G2 and G9, D172 K1 to K5) adds one operator
+file, `test-proxy-start-needs-lease.ps1`, with the plants `sl1` to `sl10` below, and changes two files
+that start a stopped host through the ProxyCommand. **The installed v1.07 programs fail the new file**,
+since the ProxyCommand starts a stopped host whatever the leases say; **a v1.08 build MUST pass every
+result line.** From v1.08 the ProxyCommand starts a stopped or `stopping` host only for a live lease
+([operator.md, A host starts only for a live lease](operator.md#a-host-starts-only-for-a-live-lease)), so
+**every case that starts a stopped host through the ProxyCommand with `AGENTSPACE_NESTED` unset MUST
+hold a live lease of the host's project and platform**, or set `AGENTSPACE_NESTED`.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-proxy-start-needs-lease.ps1` | A stopped host through its host alias with no live lease (no lease state file, and only a released and an expired lease), not started, exactly one line, exit 1, nothing on stdout, no `ec2 start-instances`, no `ec2 wait`, no Session Manager call and no tunnel; the same for a `stopping` host, with no `ec2 wait`; a lease released while the `ec2 wait` runs, through the host alias and through the lease's own alias, the refusal last on stderr; a `pending` lease started; a lease state file that is not valid refused with its own line, and with `AGENTSPACE_DIAGNOSTIC` set still last; `AGENTSPACE_NO_START` set beside `AGENTSPACE_NESTED` and a live lease, alone, set to `yes`, with a `stopping` host and set and empty; `AGENTSPACE_NESTED` set starting with no lease state file; a live lease of another platform alone, and of another project alone; the controls, a running host reached with no lease and with a lease state file that is not valid, and a live `ready` lease starting a stopped host through the host alias and through its own alias; the token push's ssh carrying `AGENTSPACE_NO_START=1` and a person's `up` push not | [operator.md, A host starts only for a live lease](operator.md#a-host-starts-only-for-a-live-lease) | #0468 |
+| `conformance/operator/test-unmet-push-nested.ps1`, changed | Case 3, a current stamp, a stopped host and the ProxyCommand, now seeds a live lease of swimcoach's project and removes the lease state file after its check, so the other cases are as they were; what it checks, the one `The host is ready.` and no push, is unchanged | [operator.md, What the laptop sends](operator.md#what-the-laptop-sends) | #0468 |
+| `conformance/operator/host-commands-common.ps1`, changed | No case of its own: a step of the stand-in `aws`'s scenario MAY name `moveFrom` and `moveTo`, and the stand-in renames the first over the second before it answers, which is how a case ends a lease while `ec2 wait` runs; the stand-in `ssh` logs, with each call, whether `AGENTSPACE_NO_START` is `1`, as `noStart`, and never its value | [operator.md, The test seam](operator.md#the-test-seam) | #0468 |
+
+**The plants.** Each is one edit under `crates/`, made later, and `scripts\plant-verdict.ps1` runs the new
+file against each. A result is tagged `(plant <id>-<name>)` only when that plant makes it fail, and a plant
+that a result tagged with it passes is refused; a result no plant reaches says `(no plant: <why>)`.
+
+| Plant | The edit |
+|---|---|
+| `sl1-no-lease` | No live lease still allows the start |
+| `sl2-after-wait` | The gate is not asked after the wait for `stopped` (#0467) |
+| `sl3-pending` | Only a `ready` lease counts as live |
+| `sl4-unreadable` | A lease state file that cannot be read allows the start |
+| `sl5-no-start-nested` | `AGENTSPACE_NESTED` is looked at before `AGENTSPACE_NO_START` |
+| `sl6-push` | The push's ssh does not carry `AGENTSPACE_NO_START` |
+| `sl7-nested` | `AGENTSPACE_NESTED` does not skip the lease read |
+| `sl8-wait-first` | The gate is not asked before the wait, so a refusal waits first |
+| `sl9-platform` | A live lease of the project on another platform counts |
+| `sl10-project` | A live lease of another project on the platform counts |
+
+- **The results of `AGENTSPACE_NO_START` alone have no plant**, since no plant of `sl1` to `sl10` reads it
+  alone: `sl5` reaches it only beside `AGENTSPACE_NESTED`. A plant that ignores it entirely would pass
+  those results, and the Rust tests of `agentspace-ssh-proxy` fail it.
+- **A case whose condition cannot be set up MUST fail and say so**: a stand-in `aws` that was never
+  called, or never read the instance's state, is a `FAIL`, never a pass for lack of a call.
+- **No earlier case besides `test-unmet-push-nested.ps1`'s third starts a stopped host through the
+  ProxyCommand with `AGENTSPACE_NESTED` unset and no live lease.** The other ProxyCommand files set
+  `AGENTSPACE_NESTED`, answer only a `running` instance, or refuse before any start.
+- **The lane runs only on Windows**, so the new file was parse-checked, alias-checked and checked for
+  undefined commands on the EC2 host, its pure judging function was run there, and its `aws` stand-in's
+  rename step was run there; no case was run.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -5279,6 +5325,7 @@ instance hours are asked for, and nothing costs money):
 | lease-api.md: `create`'s v2 help | `test-help.ps1`, which reads lease-api.md at run time | The installed programs: D88's live check, with E0.11-T05's install |
 | state.md: What a plan lease adds, a board lease's `plan_source` and the plan as read (D86) | `test-state-schemas.ps1`: the lease state file's `plan_source` sample and its invalid ones | **No lease CLI case reads the stored record** ([the gaps table](#the-gaps)): `agentspace-state`'s `tests/plan_source.rs` and `agentspace-cli`'s `tests/lease_board.rs` show what `create` writes |
 | operator.md: the ProxyCommand refuses a lease alias whose lease is not `ready`, and one whose lease records cannot be read (#0229; D49 as changed for v0.11-T01, pins P21 to P23) | `conformance/operator/test-unmet-proxy-not-ready.ps1` (E0.11-T02-S04, #0237) and the cases of `test-unmet-host-proxy-lookup.ps1` that #0237 changed | Nothing more is claimed: D88's live check does not include it, and the refusal is made before any call, so the case's recording stand-in `aws` and its tripwires show that nothing ran |
+| operator.md: the ProxyCommand starts a stopped host only for a live lease (#0468; D171 G1, G2 and G9, D172 K1 to K5) | `conformance/operator/test-proxy-start-needs-lease.ps1` and case 3 of `test-unmet-push-nested.ps1` ([v1.08-T01-S01's cases and plants](#v108-t01-s01s-cases-and-plants)) | A release between the gate's read and `ec2 start-instances` (D172 K5): no stand-in can end a lease inside one AWS call, and the guard stops such a host |
 | The suite's own files: a provision case's failure quoting a log line it cannot parse (#0230) | `test-unmet-host-provision.ps1`'s reason, and `Get-HpLogShape` through `ConvertTo-HpMasked` (E0.11-T04-S02, #0240); the mask's own proof is S02's planted checks under its `target\`, not committed | The rest of the captured output a failure's reason quotes: [the shared mask](#the-shared-mask) (#0243; [the gaps table](#the-gaps)) |
 
 **v0.12's rows for the shared and Linux parts: a host per project and platform** (E0.12-T01-S04, #0248;

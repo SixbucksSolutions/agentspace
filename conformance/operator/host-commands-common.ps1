@@ -118,6 +118,9 @@ $n = 0
 if (Test-Path -LiteralPath $countFile) { $n = [int]([IO.File]::ReadAllText($countFile).Trim()) }
 [IO.File]::WriteAllText($countFile, [string]($n + 1))
 $step = $steps[[Math]::Min($n, $steps.Count - 1)]
+# A step MAY replace a file before it answers (E1.08-T01-S01): moveFrom, when it is there, is renamed over moveTo, done before
+# the call ends, so a program that reads moveTo after the call finds the whole file. A case uses it to change the lease state file during `ec2 wait`.
+if ($step.moveFrom -and $step.moveTo -and (Test-Path -LiteralPath $step.moveFrom -PathType Leaf)) { [IO.File]::Move([string]$step.moveFrom, [string]$step.moveTo, $true) }
 if ($step.err) { [Console]::Error.Write([string]$step.err); [Console]::Error.Flush() }
 if ($step.out) { [Console]::Out.Write([string]$step.out); [Console]::Out.Flush() }
 exit ([int]$step.code)
@@ -147,6 +150,8 @@ $entry.plHeld = @(Get-ChildItem -Path (Join-Path $up '.agentspace\hosts\*\provis
     if ($held) { $_.Directory.Name }
   })
 $entry.nested = [string]$env:AGENTSPACE_NESTED
+# Whether AGENTSPACE_NO_START is `1` when the ssh starts, and no other value of it (E1.08-T01-S01; never a value is logged).
+$entry.noStart = ([string]$env:AGENTSPACE_NO_START -ceq '1')
 [IO.File]::AppendAllText((Join-Path $dir 'ssh-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
 if ($a -contains 'BatchMode=yes') {
   $text = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r", '')
