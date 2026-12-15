@@ -2508,7 +2508,8 @@ it.
 
 **Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
 keeper, in `conformance/keeper/test-unmet-keeper-idle.ps1`** (D156 T10, T11; E1.05-T01-S03,
-#0432). Each case's result is named `keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
+#0432; A15 to A17 from E1.08-T01-S03, #0470). Each case's result is named
+`keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
 are [conformance.md](conformance.md)'s. They replace I1 to I39, which tested the backstop D153 F13
 retired. How every case runs:
 - **It dot-sources `keeper-common.ps1`, with a throwaway `USERPROFILE` and state folder**, written
@@ -2522,6 +2523,9 @@ retired. How every case runs:
   `touched_at` relative to the real clock, or the fixed `2026-11-17T08:00:00Z`, long stale.
 - **The keeper runs with `-Watch -IntervalSeconds 1 -IdleIntervalSeconds 2 -MaxPasses <n>`**, and
   the case reads `<state>\idle.log`, sharing read, write and delete.
+- **A case that needs a check's work waits for what shows it, then stops its keeper**, since a keeper
+  that ends by `-MaxPasses` cuts its check short ([The keeper's end](#the-keepers-end)). The cases
+  whose checks start no program (A4, A11, A14) let the keeper end.
 - **Every other keeper case's check starts no program, though it runs**: their fixtures hold a
   ready lease with the fixed, long-stale `created_at`, so a check finds a stale host and goes on to
   step 4, and `keeper-common.ps1` names, for each of the three seams, a path that does not exist,
@@ -2542,8 +2546,11 @@ retired. How every case runs:
 | A10 | Two stale leases on `alpha`, one on `beta`, both stopped; the first release exits 1 (A10a) or 3 (A10b) | A10a: `idle failed step=release host=alpha reason=lease release exited 1.`, `alpha`'s second lease not tried, no `alive acted` line for `alpha`, `beta` released; A10b: exit 3 counts, `released=2 of=2` |
 | A11 | A lease created 50 minutes ago, no touch, host `p` running with no host proof | No line and no stand-in started: a host just started is kept (D153 F10); the control, a lease created 2 hours ago, is released |
 | A12 | `-Watch -IdleSeconds 60`, `-Watch -IdleWarnSeconds 60`, `-Watch -ResidentSeconds 60` | `Unknown argument '<name>'.` on stderr with the usage lines, exit 2 and nothing logged |
-| A13 | Host `p` running, kept by a transcript time 10 minutes ago | `status -Host p -Quiet` before ssh, and ssh's exactly ten arguments, `SetEnv=AGENTSPACE_NO_PROOF=1` among them (D156 T11) |
-| A14 | Two leases of host `p`, both stale by their records, and a stale host read; the build's real lease CLI, the program `AGENTSPACE_CMD` names, runs `lease touch` on the first alone in the case's home | That record gains `touched_at` and the other is unchanged; then no line, no release and no stand-in started: a touch of one lease is proof for every lease of its host (D153 F11); the control, both records stale again, releases both |
+| A13 | Host `p` running, kept by a transcript time 10 minutes ago | `status -Host p -Quiet` before ssh, and ssh's exactly ten arguments, `SetEnv=AGENTSPACE_NO_PROOF=1` among them (D156 T11). ssh's environment holds `AGENTSPACE_NO_START=1`, and `status -All`'s and `status -Host`'s hold none (D171 G2); A1 shows the same of `lease release` |
+| A14 | Two leases of host `p`, both stale by their records, and a stale host read; the build's real lease CLI, the program `AGENTSPACE_CMD` names, runs `lease touch` on the first alone in the case's home | That record gains `touched_at` and the other is unchanged. The real `lease touch` starts its own quiet ssh stand-in exactly once (D171 G4, #0469), and the keeper's own ssh tripwire is started 0 times. Then no line, no release and none of the keeper's stand-ins started: a touch of one lease is proof for every lease of its host (D153 F11); the control, both records stale again, releases both |
+| A15 | `status -All` hangs, on a host whose every pass logs one line | At least 3 more passes run while it hangs: a check holds no pass (D171 G5) |
+| A16 | As A15, over more than 3 idle intervals; then `status -All` ends | It is the only program started while it hangs; the next check's `status -All` comes no sooner than `-IdleIntervalSeconds` after it ended |
+| A17 | The keeper ends by `-MaxPasses` while `status -All` (A17a), `status -Host` (A17b), ssh (A17c) or a `lease release` (A17d, A17e) hangs | A17a to A17c: exit 0 well inside the program's bound, nothing of the program left, no line and no later program. A17d, two stale leases: the keeper waits for the first release, then exits 0; the second is never started, and no line is written. A17e, one stale lease: the keeper waits, then the host's `alive acted` line is written, and exit 0 (D172 K8) |
 
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
 exactly 60 minutes old is released, one a second younger kept), a ready lease past its
@@ -2551,7 +2558,9 @@ exactly 60 minutes old is released, one a second younger kept), a ready lease pa
 read form, the exact remote command and that every argument of the read can be given to a batch
 (no `%`), the second read of step 7 (a touch, a release by hand and an unreadable file written
 while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a check
-runs), and the panic's catch. The crate's tests T1 to T17 are E1.05-T01-S03's, and the `reread_`
+runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be started,
+and the throttling of the keeper and of each program it starts (D171 G6). The crate's tests T1 to T17
+are E1.05-T01-S03's, and the `reread_`
 tests and the read's cmd quoting test are from its review.
 
 **A14 runs only on Windows, as every case here does; on Linux the same chain is shown by two crate
