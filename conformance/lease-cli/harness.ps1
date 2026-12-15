@@ -225,7 +225,8 @@ function New-ConformanceSshStandIn {
 # The calls a stand-in of New-ConformanceSshStandIn recorded, in order, each as Nested (true when AGENTSPACE_NESTED was
 # defined), NoProof (the same for AGENTSPACE_NO_PROOF) and Arguments (the raw %* line). An empty array when it never
 # ran. A line that is not of the recorded shape is read as Nested and NoProof true and its text whole, so it fails a
-# check that wants both false, never passes one.
+# check that wants both false, never passes one. The array comes back whole (return , ...), so a caller assigns it as it is
+# and MUST NOT wrap the call in @(): that makes an array of one array, whose Count is 1 even when no call was recorded.
 function Get-ConformanceSshStandInCalls {
   param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Name)
   $log = Join-Path (Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)) "ssh-$Name-calls.txt"
@@ -248,10 +249,13 @@ function Enable-ConformanceQuietSsh {
   return (New-ConformanceSshStandIn -ConformanceHome $ConformanceHome -Name $script:ConformanceQuietSshName)
 }
 
-# The calls the quiet stand-in recorded (Get-ConformanceSshStandInCalls).
+# The calls the quiet stand-in recorded (Get-ConformanceSshStandInCalls). Like it, it returns the array whole, so a caller
+# assigns it as it is ($calls = Get-ConformanceQuietSshCalls ...) and MUST NOT wrap the call in @(): that makes an array of one
+# array, whose Count is 1 even when no call was recorded.
 function Get-ConformanceQuietSshCalls {
   param([Parameter(Mandatory)]$ConformanceHome)
-  return , @(Get-ConformanceSshStandInCalls -ConformanceHome $ConformanceHome -Name $script:ConformanceQuietSshName)
+  $calls = Get-ConformanceSshStandInCalls -ConformanceHome $ConformanceHome -Name $script:ConformanceQuietSshName
+  return , $calls
 }
 
 # The ssh a lease CLI run of this home gets by default: the quiet stand-in when the home opted in (its file is in the
