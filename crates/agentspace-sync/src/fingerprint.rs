@@ -161,7 +161,7 @@ fn one_line(bytes: &[u8]) -> Option<&str> {
 ///
 /// The first entry that is not passed over already answers yes, so a rename's second field, which
 /// is a bare path with no status, is never read as an entry of its own.
-pub(crate) fn has_counted_change(status: &[u8]) -> bool {
+pub fn has_counted_change(status: &[u8]) -> bool {
     if status.is_empty() {
         return false;
     }
@@ -183,9 +183,10 @@ pub(crate) fn has_counted_change(status: &[u8]) -> bool {
     })
 }
 
-/// The files that change what `git status` itself lists, so an untracked one counts although its
-/// name starts with a dot: an untracked `.gitignore` can hide a new file that Go builds, and an
-/// untracked `.gitmodules` a changed submodule, with no entry for either.
+/// The files git itself reads, which can hide another change from the list `git status` gives, so an
+/// untracked one counts although its name starts with a dot: an untracked `.gitignore` can hide a
+/// new file that Go builds, and an untracked `.gitmodules` a changed submodule, with no entry for
+/// either.
 const GIT_OWN_FILES: [&[u8]; 3] = [b".gitignore", b".gitattributes", b".gitmodules"];
 
 /// The `localswim` part (D162 Q3), read through `seams`: `absent` when `sync`'s step 7 would skip,

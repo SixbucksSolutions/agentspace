@@ -2415,6 +2415,7 @@ the story's pull request (D139 E1 and E4).
 | The fingerprint's parts: the `system` hash framed by each file's name and length and independent of the order given, `claude_md` absent, hashed or unreadable, a file hash read in pieces, and every program started through the guarded start with its stderr never shown | `crates/agentspace-sync/src/fingerprint.rs`'s unit tests (`the_system_hash_is_of_each_file_framed_by_its_name_and_length`, `the_system_hash_does_not_depend_on_the_order_given_and_sees_one_byte`, `claude_md_is_absent_hashed_or_unreadable`, `a_file_hash_is_its_sha256_read_in_pieces`, `every_program_is_started_through_the_guarded_start`) |
 | The `localswim` part: `absent` exactly when `sync`'s step 7 skips and nothing run, the commit and `go version` read in the checkout with `git status --porcelain -z`, a read that fails or is not of its form making no fingerprint, an untracked path Go never builds not counting as a change and every other entry counting (D171 G8, D172 K10), and the first failure in the parts' order | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`the_localswim_part_is_absent_exactly_when_sync_skips_it_and_runs_nothing`, `the_localswim_part_is_the_commit_and_go_s_version_read_in_the_checkout`, `a_localswim_read_that_fails_or_is_not_of_its_form_makes_no_fingerprint`, `an_untracked_path_go_never_builds_does_not_count_as_a_change`, `every_other_status_entry_counts_as_a_change`, `the_fingerprint_gives_the_first_failure_in_its_parts_order`) |
 | The operator's program reader giving a program's output only when it exits 0, run in a binary of its own so that no child it starts holds another test's lock (D162 R2) | `crates/agentspace-sync/tests/fingerprint_read_output.rs` (`a_program_s_output_is_given_only_when_it_exits_0`) |
+| Over a real `git` in a throwaway repository, in a binary of its own for the same reason: an untracked `.gitignore` that hides a new `.go` file from the list counting as a change, and an untracked `.worktrees/` not (D171 G8) | `crates/agentspace-sync/tests/fingerprint_git_own_files.rs` (`an_untracked_gitignore_that_hides_a_new_go_file_counts`) |
 | On Windows: a run whose resync failed recording its success with neither member, and a run that succeeded recording `full_run_at` the same string as `last_success_at` and a fingerprint of its parts' forms, the rig's CA, no localswim CLI and the test seams' operator, after `last_success_at` | `crates/agentspace-sync/tests/provision.rs` (`a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`); `crates/agentspace-sync/tests/provision_success.rs` (`a_new_hosts_run_that_placed_everything_records_its_success`, `a_ready_hosts_run_that_placed_everything_records_its_success_and_drops_the_old_one`) |
 | The same record in the writer's bytes, through the built operator and its stand-ins: `full_run_at`, then the five parts in their order and each of its form, `localswim` `absent` since the run's `PATH` finds no `go`, added after `last_success_at` and nothing else changed | `conformance/operator/test-unmet-host-provision-success.ps1` (its gated run, "success: a gated run", and its plain-success runs) |
 
@@ -4033,23 +4034,23 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
   `testdata`** (case-sensitive, the whole component), because Go passes over files and folders so
   named when it builds, so such a path does not change the CLI `sync` builds, but for the limits
   below (D171 G8, D172 K10). **An untracked `.gitignore`, `.gitattributes` or `.gitmodules`, in
-  any folder, counts all the same**, since it changes what `git status` lists: an untracked
-  `.gitignore` can hide a new file that Go builds. **Every other entry counts**: an untracked path
-  with no such component, any tracked change under such a name (` M .github/x`, `A  _x.go`,
-  `M  x/testdata/y`), and a rename, whichever of its two paths is under such a name. Output whose
-  last byte is not NUL is not of its form and counts. **The rule has three limits.** (1) Go does
-  take in a file that a `//go:embed` pattern matches, whatever its folder, and a pattern that
-  names a folder takes in a `testdata` below it. At D172 (2026-12-15) localswim's one such line,
-  in `web/assets.go`, named seven files under `generated/`, none of them passed over; a later
-  pattern that matches an untracked file so named makes the rule miss it. (2) A package under a
-  folder so named is built when a tracked file imports it by its path, or `go.mod` replaces a
-  module with it; a localswim that does so makes the rule miss its untracked files. (3) Git lists
-  a folder that is wholly untracked as one entry, so one that holds nothing but such names still
-  counts, which costs a full run and never a wrong quick start. The parts are read in the table's
-  order, and the first that could not be read gives the failure. **The checkout's changes are read
-  after its commit and before Go's version**, so with an uncommitted change Go's version is never
-  read, and an uncommitted change is the reason only when no other part failed to be read and the
-  commit was read.
+  any folder, counts all the same**: git reads these three, and they can hide another change from
+  its list, as a `.gitignore` can hide a new file that Go builds. **Every other entry counts**: an
+  untracked path with no such component, any tracked change under such a name (` M .github/x`,
+  `A  _x.go`, `M  x/testdata/y`), and a rename, whichever of its two paths is under such a name.
+  Output whose last byte is not NUL is not of its form and counts. **The rule has three limits.**
+  (1) Go does take in a file that a `//go:embed` pattern matches, whatever its folder, and a
+  pattern that names a folder takes in a `testdata` below it. At D172 (2026-12-15) localswim's one
+  such line, in `web/assets.go`, named seven files under `generated/`, none of them passed over; a
+  later pattern that matches an untracked file so named makes the rule miss it. (2) A package
+  under a folder so named is built when a tracked file imports it by its path, or `go.mod`
+  replaces a module with it; a localswim that does so makes the rule miss its untracked files. (3)
+  Git lists a folder that is wholly untracked as one entry, so one that holds nothing but such
+  names still counts, which costs a full run and never a wrong quick start. The parts are read in
+  the table's order, and the first that could not be read gives the failure. **The checkout's
+  changes are read after its commit and before Go's version**, so with an uncommitted change Go's
+  version is never read, and an uncommitted change is the reason only when no other part failed to
+  be read and the commit was read.
 - **The failure messages** a part gives, each as the log's `quick skipped` line carries it (below),
   are: `No git is on PATH, so the localswim checkout's commit cannot be read.`, `Reading the
   localswim checkout's commit failed.`, `The localswim checkout's commit is not 40 lowercase hex
