@@ -54,6 +54,7 @@ dependencies = [
  "agentspace-operator-api",
  "agentspace-plan",
  "agentspace-push",
+ "agentspace-run",
  "agentspace-state",
  "agentspace-values",
  "getrandom 0.3.4",
