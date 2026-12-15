@@ -16,8 +16,10 @@
 //!   folder, checked first, and then nothing more runs. Otherwise it is the checkout's commit,
 //!   `git rev-parse HEAD`, 40 lowercase hex digits, one space, then `go version`'s output trimmed.
 //!   **No `git` while `go` and the checkout are there, a start that fails, an exit that is not 0 or
-//!   output not of its form makes no fingerprint**, and a checkout with any uncommitted change
-//!   (`git status --porcelain` not empty) makes none either, with its own reason. Each `git` runs
+//!   output not of its form makes no fingerprint**, and a checkout with an uncommitted change that
+//!   counts (`git status --porcelain -z` lists an entry [`has_counted_change`] does not pass over:
+//!   everything but an untracked path Go never builds, D171 G8, D172 K10) makes none either, with
+//!   its own reason. Each `git` runs
 //!   with `-C <checkout>` and `GIT_CEILING_DIRECTORIES` set to the checkout's parent, so a checkout
 //!   inside another repository never reads that one's commit. The localswim CLI is never built for
 //!   it (D162 Q3).
@@ -56,7 +58,8 @@ pub struct ProgramRun {
 /// Why a run has no fingerprint (D162 Q3, Q5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NoFingerprint {
-    /// The localswim checkout has an uncommitted change: `git status --porcelain` was not empty.
+    /// The localswim checkout has an uncommitted change that counts: `git status --porcelain -z`
+    /// listed an entry [`has_counted_change`] does not pass over.
     Uncommitted,
     /// A part could not be read: the failure's message, with its `agentspace: ` prefix and its
     /// final period.
@@ -71,7 +74,7 @@ pub(crate) const HEAD_FAILED: &str = "agentspace: Reading the localswim checkout
 /// `git rev-parse HEAD` gave something other than 40 lowercase hex digits and a line end.
 pub(crate) const HEAD_NOT_OF_ITS_FORM: &str =
     "agentspace: The localswim checkout's commit is not 40 lowercase hex digits.";
-/// `git status --porcelain` did not start or did not exit 0.
+/// `git status --porcelain -z` did not start or did not exit 0.
 pub(crate) const STATUS_FAILED: &str =
     "agentspace: Reading the localswim checkout's changes failed.";
 /// `go version` did not start or did not exit 0.
@@ -142,6 +145,39 @@ fn one_line(bytes: &[u8]) -> Option<&str> {
     (!text.contains(['\r', '\n'])).then_some(text)
 }
 
+/// Whether `git status --porcelain -z`'s output `status` lists a change that counts (D171 G8, D172
+/// K10).
+///
+/// It works on bytes, since a path need not be UTF-8. Each entry ends in NUL. Empty output is no
+/// change. Output whose last byte is not NUL is not of its form and counts.
+///
+/// An entry is passed over only when it starts with the three bytes `?? ` (an untracked path) and
+/// some `/`-separated component of its path starts with `.` or `_`, or equals `testdata` exactly,
+/// the case-sensitive whole component. Go passes over files and folders so named when it builds, so
+/// such a path cannot change the CLI sync builds. A folder entry ends in `/`, so its empty last
+/// component means nothing. Every other entry counts: any other status, whatever its path, and a
+/// rename (`R  to NUL from NUL`) among them.
+///
+/// The first entry that is not passed over already answers yes, so a rename's second field, which
+/// is a bare path with no status, is never read as an entry of its own.
+pub(crate) fn has_counted_change(status: &[u8]) -> bool {
+    if status.is_empty() {
+        return false;
+    }
+    if status.last() != Some(&0) {
+        return true;
+    }
+    let entries = &status[..status.len() - 1];
+    entries.split(|b| *b == 0).any(|entry| {
+        let Some(path) = entry.strip_prefix(b"?? ") else {
+            return true;
+        };
+        !path
+            .split(|b| *b == b'/')
+            .any(|c| c.first().is_some_and(|b| *b == b'.' || *b == b'_') || c == b"testdata")
+    })
+}
+
 /// The `localswim` part (D162 Q3), read through `seams`: `absent` when `sync`'s step 7 would skip,
 /// checked first, and otherwise the checkout's commit, one space and `go version`'s output, each
 /// read with [`Seams::read_output`].
@@ -175,9 +211,9 @@ pub(crate) fn localswim_part(seams: &Seams) -> Result<String, NoFingerprint> {
         .filter(|h| is_hex(h, 40))
         .ok_or_else(|| failed(HEAD_NOT_OF_ITS_FORM))?
         .to_string();
-    let status = (seams.read_output)(&git_run(&["status", "--porcelain"]))
+    let status = (seams.read_output)(&git_run(&["status", "--porcelain", "-z"]))
         .ok_or_else(|| failed(STATUS_FAILED))?;
-    if !status.is_empty() {
+    if has_counted_change(&status) {
         return Err(NoFingerprint::Uncommitted);
     }
     let version = (seams.read_output)(&ProgramRun {
