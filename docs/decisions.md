@@ -8731,6 +8731,10 @@ load-bearing. It adds to D165's layout, under D166.
   only when Terry says so.
 - **X2. S01 has no Windows runner.** Its diff under `crates/` is comment lines alone, as D165 R1
   ruled for #0454, and rustdoc's link check for the Windows target is its gate.
+  - **X2a** (the architect, 2026-12-15, on #0464's dev lead's premise check): the push crate's
+    wiring is in `push_using_with_host`, not in `push_to_host` as the card says, and the comment
+    names the real one. The story also takes sync's `take_run_lock` comment, which #0461 names and
+    the card dropped, and the lock comment on `HostsLock`, which makes the same claim.
 - **X3. The forms the box-wording check MUST catch** (the ruling #0462 asked for), where the host
   is the bare alias `agentspace`, with or without `user@` and a trailing `:path`: a host in single
   or double quotes; an option value in quotes before the host; the host in any letter case; and
@@ -8738,6 +8742,13 @@ load-bearing. It adds to D165's layout, under D166.
   `Command::new("ssh")` with the host as a later `.arg(...)` is out of the check's reach: its
   header MUST say so, and its test MUST show that line not caught, so the header claims no more
   than the test shows. A new form that hits an allowed line of `main` goes to the architect.
+  - **X3a, how X3 is read** (the architect, 2026-12-15, on #0465's dev lead's premise check, which
+    found every X3 form missed at `main`): right after the tool and its options, the bare alias is
+    a hit for all six tools. After another operand, for `scp` and `rsync` only, it is a hit only
+    with its `:`, since without one it names a local file. A quoted host needs its closing quote,
+    and an escaped quote in a Rust string counts as a quote. A config block's `Host` line takes the
+    alias in any case, and a quoted host there stays unseen. The header MUST state each limit, and
+    the test MUST hold a line that is not a hit for each.
 - **X4. S03 tags or lists, and loosens nothing.** Each case an operator plant fails is tagged with
   the plant, where the plant's edit is what the case checks, or listed in the plants README as
   that plant's collateral with why. No patch is regenerated (R10a).
