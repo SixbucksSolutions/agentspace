@@ -8923,9 +8923,12 @@ approval putting #0453 In Progress.
   too. With no throttling shown, the story records that and changes nothing for G6.
 - **K10, the reading of changes (S04):** `git status --porcelain -z`, so a name with a space or a
   quote is read whole. Only a `??` entry can be passed over, and by its path's components alone.
-  **What is not settled here:** Go's builder does take in a file a `//go:embed` pattern names,
-  `testdata` included, and the laptop's localswim checkout was not read for one. S04 reads it first,
-  through the Windows runner; a path such a pattern takes in MUST count as a change.
+  Go's builder also takes in a file a `//go:embed` pattern names, whatever its folder. The keeper
+  read the laptop's localswim checkout at 4:14pm Eastern, 2026-12-15: its one such line, in
+  `web/assets.go`, names seven files under `generated/`, with no folder and no wildcard, so no path
+  this rule passes over can reach the CLI. operator.md names that limit, for a later embed line. The
+  same read found `git status --porcelain` empty there, so the `.worktrees/` that #0451 met no longer
+  shows; the rule stands, and its live check is made only if an untracked path of that kind is there.
 - **K11, `release.log`'s field (S05):** the release's line ends ` last-look=<n>` after its final
   period, `<n>` the Windows file time, in decimal, read by the precise clock right after the process
   list of the last walk that read one was taken, its first look. A release whose walks read none has
@@ -8933,7 +8936,9 @@ approval putting #0453 In Progress.
   the error stays toward FAIL. The line's readers at 9b041e3, to be read first: R1 to R15 through
   `Get-CeLineProblems`, M15, `test-release-stop.ps1`, and the tests of `agentspace-driver-ec2`
   (`release.rs`, `release_clients.rs`, `release_desktop_proxy.rs`, `release_tests.rs`, `stop.rs`,
-  `walk.rs`) and `agentspace-connections` (`release_text.rs`).
+  `walk.rs`) and `agentspace-connections` (`release_text.rs`). v1.4-T04's `t04s01-*-gate` run folders,
+  #0423's evidence, are no longer on the laptop (the keeper's read, the same time); why is not known.
+  Other `t04s01-*` folders are, and #0423's text holds the times the story needs.
 - **K12, `start.log` (T02-S01):** `%USERPROFILE%\.agentspace\start.log`, with `guard.log`'s form,
   sharing, retries and place: it moves with `USERPROFILE` and not with `AGENTSPACE_STATE_DIR`. One
   line right before each `start-instances`, so a program killed during the call still leaves it:

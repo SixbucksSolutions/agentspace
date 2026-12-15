@@ -160,7 +160,8 @@ the rule; this is the list:
 
 - **Two laptop sessions of v1.07-T03** were to be archived on Terry's word: its dev lead and its
   Windows runner. Whether that was done is not known here; ask the keeper.
-- **T04's `t04s01-*-gate` folders on the laptop** MUST stay until #0423's story has read what it needs
+- **T04's `t04s01-*-gate` folders are no longer on the laptop** (D172, K11). What is left of
+  `t04s01-*` there MUST stay until #0423's story has read what it needs
   from them.
 - **`status -All` timed out in the keeper's check on 2026-12-12**, twice. G6's measurement is where it
   is looked at.
