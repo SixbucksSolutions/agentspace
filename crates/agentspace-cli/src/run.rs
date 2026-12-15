@@ -23,9 +23,11 @@ pub struct Outcome {
     pub exit_code: u8,
     /// What goes to stdout: help, or one JSON document and a line feed; nothing on failure.
     pub stdout: Vec<u8>,
-    /// What goes to stderr: one error document and a line feed on failure; on success nothing, or,
-    /// from v1.0-T00, for a `create`, `renew` or `release` that could not update its project's
-    /// stable alias, one warning line and a line feed (lease-api.md, Output; pin S-WARN).
+    /// What goes to stderr: one error document and a line feed on failure; on success nothing, or
+    /// a line and a line feed for each warning (lease-api.md, Output): from v1.0-T00, for a
+    /// `create`, `renew` or `release` that could not update its project's stable alias (pin
+    /// S-WARN), and from v1.08, after it, for a `renew` or `touch` that could not reach the lease's
+    /// host (D172 K6).
     pub stderr: Vec<u8>,
     /// The subcommand the run reached, which a failure to write stdout names in its message.
     pub sub: Option<Sub>,
@@ -40,12 +42,13 @@ enum Printed {
 thread_local! {
     /// Set while a run is under `catch_unwind`, so a panic prints nothing of its own.
     static SILENT: Cell<bool> = const { Cell::new(false) };
-    /// The warning lines a run raised, without their line feeds: from v1.0-T00, S-WARN's line when
-    /// a project's stable alias could not be updated. Emptied when a run starts.
+    /// The warning lines a run raised, in order and without their line feeds: from v1.0-T00,
+    /// S-WARN's line when a project's stable alias could not be updated, and from v1.08 the line of
+    /// a host that could not be reached. Emptied when a run starts.
     static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Raises one warning line for the run on this thread (lease-api.md, Output; pin S-WARN). It
+/// Raises one warning line for the run on this thread (lease-api.md, Output). It
 /// reaches stderr only when the run succeeds with a document: a run that fails writes its one
 /// error document there and nothing else, and its warnings are dropped.
 pub(crate) fn warn(line: String) {
@@ -119,6 +122,10 @@ pub struct World<'a> {
     /// Sleeps for the time given: `--wait`'s poll interval, and nothing else (D153 F2). A test
     /// gives a stand-in that moves its own clock, so no test waits in real time.
     pub sleep: &'a dyn Fn(std::time::Duration),
+    /// How long `touch` and `renew` wait for their one ssh connection to the lease's host before
+    /// they end it: 90 seconds in the program (D172 K6). It is real time, read from the system's
+    /// own clock and never from `now`, so a test gives a short one.
+    pub reach_bound: std::time::Duration,
     /// Draws a new lease ID: a random lowercase hyphenated UUIDv4.
     pub new_id: &'a dyn Fn() -> String,
     /// The drivers this run can use, found by `Driver::name()`.
@@ -197,6 +204,7 @@ pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
         own_exe,
         now: &agentspace_state::now,
         sleep: &std::thread::sleep,
+        reach_bound: commands::REACH_BOUND,
         new_id: &random_uuid_v4,
         drivers: &drivers,
     };
@@ -255,8 +263,9 @@ pub(crate) fn execute_with(args: &[OsString], world: &World<'_>, runner: Runner<
         Ok(Ok(Printed::Document(value))) => {
             let mut stdout = value.to_string().into_bytes();
             stdout.push(b'\n');
-            // A failed write of the stable alias fails no command: the exit code and the document
-            // stay as they are, and its one warning line goes to stderr (pin S-WARN).
+            // Neither a failed write of the stable alias (pin S-WARN) nor a host that could not be
+            // reached fails a command: the exit code and the document stay as they are, and each
+            // one's warning line goes to stderr, in the order they were raised.
             Outcome {
                 exit_code: 0,
                 stdout,
@@ -401,6 +410,7 @@ mod tests {
             own_exe: Path::new(""),
             now: &now,
             sleep: &|_: std::time::Duration| {},
+            reach_bound: std::time::Duration::from_secs(60),
             new_id: &new_id,
             drivers: &[],
         };

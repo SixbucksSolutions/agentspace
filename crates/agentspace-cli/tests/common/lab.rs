@@ -264,6 +264,8 @@ pub struct Lab {
     drivers: Vec<Box<dyn Driver>>,
     /// The stand-in for ssh that no command here MAY start, named until a test names its own.
     pub tripwire: Tripwire,
+    /// The world's bound on reaching a host: long, unless a test sets a short one.
+    pub reach_bound: std::time::Duration,
 }
 
 static LAB_COUNT: AtomicU32 = AtomicU32::new(0);
@@ -314,6 +316,7 @@ impl Lab {
             next_id: AtomicU32::new(1),
             drivers: Vec::new(),
             tripwire,
+            reach_bound: std::time::Duration::from_secs(60),
         }
     }
 
@@ -533,6 +536,7 @@ impl Lab {
             own_exe: &self.exe,
             now: &now,
             sleep: &|_: std::time::Duration| {},
+            reach_bound: self.reach_bound,
             new_id: &new_id,
             drivers: &self.drivers,
         };

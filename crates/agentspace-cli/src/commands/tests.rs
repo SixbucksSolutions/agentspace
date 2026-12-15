@@ -201,6 +201,8 @@ struct Env {
     vars: HashMap<String, OsString>,
     /// The world's own executable: `agentspace`, relative, unless a test sets a full one.
     own_exe: PathBuf,
+    /// The world's bound on reaching a host: long, unless a test sets a short one.
+    reach_bound: std::time::Duration,
 }
 
 impl Env {
@@ -215,6 +217,7 @@ impl Env {
             dir,
             vars,
             own_exe: PathBuf::from("agentspace"),
+            reach_bound: std::time::Duration::from_secs(60),
         }
     }
 
@@ -276,6 +279,7 @@ impl Env {
             own_exe: &self.own_exe,
             now: &now,
             sleep: &|_: std::time::Duration| {},
+            reach_bound: self.reach_bound,
             new_id: &new_id,
             drivers,
         };
@@ -775,6 +779,7 @@ fn list_decides_every_state_at_one_instant() {
         own_exe: Path::new("agentspace"),
         now: &now,
         sleep: &|_: std::time::Duration| {},
+        reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
     };
@@ -1155,6 +1160,7 @@ fn operator_program_of(
         own_exe,
         now: &now,
         sleep: &|_: std::time::Duration| {},
+        reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
     };

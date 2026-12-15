@@ -5,8 +5,11 @@
 //!
 //! - **It records proof of life for a live lease's host**, as the record's `touched_at`, the time
 //!   it runs, read once the lease state lock is held, in the record's form, as `created_at` is.
-//! - **It MUST change nothing else**: it asks no driver, contacts no host, issues no certificate,
-//!   and leaves every other member of the record, and every other record, as it read them.
+//! - **It MUST change nothing else on this machine**: it asks no driver, issues no certificate, and
+//!   leaves every other member of the record, and every other record, as it read them.
+//! - **A `ready` lease's Linux host is then reached over ssh, once, with the lock freed**
+//!   (`reach.rs`; E1.08-T01-S02, #0469), so that the host has the proof too. A host that cannot be
+//!   reached is a warning, and the lease is still touched.
 //! - **A live lease is a stored `ready` one not past its `expires_at`, or a stored `pending` one.**
 //!   Any other state, `expired` included, is `invalid_state`, and changes nothing.
 //! - **Its document is the lease document, which never holds `touched_at`** (contract v3; D153 F7).
@@ -39,7 +42,8 @@ fn invalid_state(id: &str, state: &str) -> LeaseError {
 }
 
 /// `touch <id>`: the ID, then the records under the lock (or no home), `not_found`,
-/// `invalid_state`, the record's `touched_at`, its checks, and the write.
+/// `invalid_state`, the record's `touched_at`, its checks, the write, and, once the lock is freed,
+/// the one connection to the lease's host.
 pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
     let id = lease_id(cmd)?;
     let paths = paths(world)?;
@@ -76,5 +80,6 @@ pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
     }
     write(dir, &next, &held).map_err(store_error)?;
     drop(held);
+    super::reach::reach(Sub::Touch, &next.leases[index], world);
     Ok(doc)
 }

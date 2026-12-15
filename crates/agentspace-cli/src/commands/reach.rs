@@ -1,0 +1,128 @@
+//! How `touch` and `renew` reach the lease's host (lease-api.md, `agentspace lease touch` and
+//! `agentspace lease renew`; docs/state.md, What a recorded touch adds; D171 G4, D172 K6;
+//! E1.08-T01-S02, #0469).
+//!
+//! RFC 2119 keywords; the capitals are load-bearing.
+//!
+//! - **One ssh connection to the host is the proof**: the host's `/etc/ssh/sshrc` stamps its own
+//!   proof file on each one, so the command it runs there is `true`. The lease's alias starts the
+//!   host when it is stopped.
+//! - **It MUST come after the record is written and the lease state lock is freed**, so no other
+//!   command waits on a host.
+//! - **Only a `ready` lease on a Linux host is reached.** A `pending` one has no host yet, and a
+//!   `windows/amd64` host has no such stamp.
+//! - **The ssh MUST NOT inherit `AGENTSPACE_NO_PROOF`**, which tells the host that a connection is
+//!   no proof, **nor `AGENTSPACE_NESTED`**: the command's caller may have either. An inherited
+//!   `AGENTSPACE_NO_START` is the caller's own choice, and is left.
+//! - **It MUST end within the world's bound**, the ssh's whole process tree with it.
+//! - **A host that cannot be reached fails nothing**: it is one warning line, and the command's
+//!   exit code, document and record stay as they are. The line holds no path, alias or ID, and
+//!   nothing the ssh wrote.
+
+use std::path::PathBuf;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use agentspace_operator_api::Context;
+use agentspace_state::Record;
+
+use crate::{Sub, World};
+
+/// How long the one ssh connection may take, in the program: long enough for a stopped host to
+/// start (D172 K6). A world carries it, so that a test can shorten it.
+pub const REACH_BOUND: Duration = Duration::from_secs(90);
+
+/// How often the ssh is looked at, and how long an ssh ended at the bound is waited for.
+const POLL: Duration = Duration::from_millis(20);
+const REAP: Duration = Duration::from_secs(1);
+
+/// The failure of an ssh that cannot be found or started.
+const NOT_STARTED: &str = "ssh could not be started";
+
+/// Makes the one connection to the host of `record`, the lease `sub` has just recorded, when it is
+/// one to reach, and raises one warning line when that fails. The caller MUST have freed the lease
+/// state lock.
+pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
+    let Some(alias) = target(record) else {
+        return;
+    };
+    if let Err(why) = connect(&alias, world) {
+        crate::run::warn(format!(
+            "agentspace lease {}: warning: The lease's host could not be reached: {why}. Its proof \
+             of life is recorded on this machine only.",
+            sub.name()
+        ));
+    }
+}
+
+/// The alias to connect to: the lease's own, when it is `ready` and on a Linux host.
+fn target(record: &Record) -> Option<String> {
+    if record.state != "ready" {
+        return None;
+    }
+    if !record.platform.starts_with("linux/") {
+        return None;
+    }
+    record.ssh.as_ref().map(|ssh| ssh.host_alias.clone())
+}
+
+/// Starts the ssh and waits for it, for no longer than the world's bound. `Err` holds the warning's
+/// reason, in this program's own words.
+fn connect(alias: &str, world: &World<'_>) -> Result<(), String> {
+    let mut cmd = Command::new(ssh_program(world).ok_or(NOT_STARTED)?);
+    cmd.args(["-o", "BatchMode=yes"]);
+    cmd.args(["-o", "ClearAllForwardings=yes"]);
+    cmd.args([alias, "true"]);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    agentspace_run::prepare_child_env(&mut cmd);
+    // After it, since it sets this one for the programs the operator starts.
+    cmd.env_remove("AGENTSPACE_NESTED");
+    cmd.env_remove("AGENTSPACE_NO_PROOF");
+
+    let deadline = Instant::now() + world.reach_bound;
+    let mut child = agentspace_run::start_guarded(&mut cmd).map_err(|_| NOT_STARTED)?;
+    match ended_by(&mut child, deadline) {
+        Some(status) if status.success() => Ok(()),
+        // A process that a signal ended has no code.
+        Some(status) => Err(format!("ssh exited {}", status.code().unwrap_or(-1))),
+        None => {
+            agentspace_push::end_process_tree(&mut child);
+            // Ending a process does not wait for it, so it is waited for here, for a moment.
+            let _ = ended_by(&mut child, Instant::now() + REAP);
+            Err(format!(
+                "ssh did not end within {} seconds",
+                world.reach_bound.as_secs()
+            ))
+        }
+    }
+}
+
+/// The ssh that `AGENTSPACE_SSH_CMD` names, or Windows OpenSSH's, both read through the world. With
+/// neither the variable nor a `SystemRoot` the default is a relative path, which MUST NOT be looked
+/// for in the working folder, so there is none.
+fn ssh_program(world: &World<'_>) -> Option<PathBuf> {
+    let path_of = |name: &str| (world.var)(name).map(PathBuf::from).unwrap_or_default();
+    let ctx = Context {
+        home: path_of("USERPROFILE"),
+        local_app_data: None,
+        system_root: path_of("SystemRoot"),
+        nested: false,
+    };
+    let found = agentspace_run::ssh_found_with(&ctx, world.var).ok()?;
+    found.path.is_absolute().then_some(found.path)
+}
+
+/// Waits for `child` until `deadline`. `None` when it has not ended by then.
+fn ended_by(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(POLL);
+    }
+}

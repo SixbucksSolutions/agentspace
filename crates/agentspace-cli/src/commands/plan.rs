@@ -106,6 +106,7 @@ mod tests {
             own_exe: Path::new(""),
             now: &now,
             sleep: &|_: std::time::Duration| {},
+            reach_bound: std::time::Duration::from_secs(60),
             new_id: &new_id,
             drivers: &[],
         };

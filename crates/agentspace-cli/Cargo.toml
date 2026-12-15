@@ -29,6 +29,9 @@ agentspace-plan = { path = "../agentspace-plan" }
 # through: `StdFiles` and `DpapiUnprotect` in the program (lease-api.md, The board read).
 agentspace-operator-api = { path = "../agentspace-operator-api" }
 agentspace-push = { path = "../agentspace-push" }
+# The ssh `touch` and `renew` reach a lease's host with: found, prepared and started as the operator
+# starts every program (lease-api.md, `agentspace lease touch`; E1.08-T01-S02, #0469).
+agentspace-run = { path = "../agentspace-run" }
 agentspace-state = { path = "../agentspace-state" }
 agentspace-values = { path = "../agentspace-values" }
 # The OS's random source, for a new lease ID (the architect's conditions on the seam, 2026-11-19).
