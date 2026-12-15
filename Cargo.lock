@@ -145,6 +145,7 @@ dependencies = [
  "agentspace-keeper-files",
  "agentspace-keeper-win",
  "agentspace-launch",
+ "agentspace-run",
  "agentspace-state",
  "serde_json",
  "tempfile",
@@ -201,6 +202,7 @@ dependencies = [
  "agentspace-detach",
  "agentspace-keeper-api",
  "agentspace-keeper-files",
+ "agentspace-run",
  "agentspace-state",
  "windows-sys",
 ]

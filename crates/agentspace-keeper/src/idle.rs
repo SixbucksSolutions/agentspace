@@ -50,7 +50,10 @@
 //! to. The real one is [`ProcessIdleRunner`]: it runs each child in a
 //! Windows job object of its own that kills on close, joined before the child can start a process
 //! (D138, ruling J1), bounds it, and kills it with its tree at the bound by ending the job, so every
-//! descendant ends, a descendant whose parent has already ended included (#0316).
+//! descendant ends, a descendant whose parent has already ended included (#0316). **Each child runs
+//! unthrottled** (D161 P1, D171 G6): Windows' execution-speed power throttling is turned off for it
+//! while it is still suspended, since a keeper that no foreground app owns, as the installed one is,
+//! starts programs that Windows otherwise runs about four times slower.
 //!
 //! **The lines go to `idle.log` in the keeper's state folder (P3)**, never to `board-holder.log`
 //! or stdout, and carry UTC times, counts and project, platform or host names only: never a lease
@@ -441,6 +444,7 @@ impl IdleRunner for ProcessIdleRunner {
         let mut child = cmd
             .spawn()
             .map_err(|e| IdleRunError::CannotStart(windows_error(&e)))?;
+        agentspace_run::unthrottle_child(&child);
         join_job(&job, &mut child)?;
         let out = read_whole(child.stdout.take());
         let err = read_whole(child.stderr.take());

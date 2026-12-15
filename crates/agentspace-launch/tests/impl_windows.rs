@@ -16,7 +16,7 @@ use impl_support::{Proc, Scratch, system32, testhost, wait_child, wait_for};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, BorrowedHandle};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -27,7 +27,8 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_SUSPENDED, CreateProcessW, PROCESS_INFORMATION, ResumeThread, STARTUPINFOW,
+    CREATE_SUSPENDED, CreateProcessW, OpenProcess, PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION,
+    ResumeThread, STARTUPINFOW,
 };
 
 const ALIAS: &str = "agentspace-launchtest-0a1b2c3d";
@@ -440,4 +441,51 @@ fn a_launcher_past_its_deadline_answers_that_it_started_nothing() {
         }
     );
     assert!(!s.log().exists());
+}
+
+/// The execution-speed throttling state of a running process this test started, read through a
+/// handle of its own.
+fn throttling_of(p: &Proc) -> agentspace_run::Throttling {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, 0, p.pid) };
+    assert!(!handle.is_null(), "The process could not be opened.");
+    let state = agentspace_run::throttling_of_handle(unsafe { BorrowedHandle::borrow_raw(handle) });
+    unsafe { CloseHandle(handle) };
+    assert!(
+        p.running(),
+        "The process ended before its state was read, and an ended one reads as all clear."
+    );
+    state.expect("The process's throttling state reads.")
+}
+
+/// D161 P1 and P2, D171 G6: the holder the launcher creates has execution-speed throttling turned
+/// off under its own control. The control, a program this test starts plainly, has not, so the check
+/// can tell.
+// Plant: the `unthrottle_handle` call in src/win/spawn.rs is removed.
+#[test]
+fn the_holder_runs_with_execution_speed_throttling_off() {
+    let s = Scratch::new("throttling");
+    let stub = s.stub("ssh-stub.cmd", MARKER, 60);
+    let hex = "00000000000000000000000000000007";
+    let request = s.request(hex, &stub, ALIAS, 30);
+    let mut launcher = s.launcher(&request);
+    assert_eq!(wait_child(&mut launcher, Duration::from_secs(20)), Some(0));
+    let holder = holder_of_result(&s, hex);
+    let state = throttling_of(&holder);
+    holder.stop_tree();
+    assert!(state.execution_speed_off(), "{state:?}");
+
+    let mut plain = s
+        .command(&testhost())
+        .args(["--sleep", "60"])
+        .spawn()
+        .unwrap();
+    let control = agentspace_run::throttling_of(&plain);
+    let ran = plain.try_wait().unwrap().is_none();
+    let _ = plain.kill();
+    let _ = plain.wait();
+    assert!(ran, "The control ended before its state was read.");
+    assert!(
+        control.is_some_and(|c| !c.execution_speed_off()),
+        "The control reads as if it had been turned off: {control:?}"
+    );
 }

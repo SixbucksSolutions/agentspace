@@ -2544,6 +2544,62 @@ fn a_streams_wait_ends_with_the_keeper_or_at_the_bound() {
     assert_eq!(stream_whole(&rx, soon, None), Err(IdleRunError::PastBound));
 }
 
+/// D161 P2 for the check's programs, on every target: each start in idle.rs MUST turn execution-speed
+/// throttling off right after its spawn (D161 P1, D171 G6). `mod real` reads a started child's own
+/// state, on Windows; this checks that no start is added without the call. It is
+/// `agentspace-sync`'s check of `go build` (its go.rs), for this crate's one start.
+mod start_shape {
+    /// What is wrong in `source`: a count of `.spawn()` other than exactly 1, and each start left
+    /// throttled, a `.status()` or `.output()`, which waits before anything can be set, or a
+    /// `.spawn()` with no `agentspace_run::unthrottle_child(` within the 4 lines after it. Pure, so
+    /// that planted sources can show that it finds one. The whole source is read: idle.rs's tests
+    /// are in a file of their own.
+    fn faults(source: &str) -> Vec<String> {
+        let lines: Vec<&str> = source
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect();
+        let spawns = lines.iter().filter(|l| l.contains(".spawn()")).count();
+        let mut faults = Vec::new();
+        if spawns != 1 {
+            faults.push(format!("{spawns} spawns, where 1 is expected"));
+        }
+        for (i, line) in lines.iter().enumerate() {
+            let waits = line.contains(".status()") || line.contains(".output()");
+            let after = &lines[i + 1..(i + 5).min(lines.len())];
+            let left = line.contains(".spawn()")
+                && !after
+                    .iter()
+                    .any(|l| l.contains("agentspace_run::unthrottle_child("));
+            if waits || left {
+                faults.push(format!("A start left throttled: {}", line.trim()));
+            }
+        }
+        faults
+    }
+
+    // Plant: the `unthrottle_child` call in idle.rs is removed.
+    #[test]
+    fn every_start_has_throttling_turned_off_right_after_its_spawn() {
+        assert_eq!(faults(include_str!("idle.rs")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_start_check_finds_planted_faults() {
+        let good =
+            "let c = cmd\n    .spawn()\n    .map_err(f)?;\nagentspace_run::unthrottle_child(&c);\n";
+        assert_eq!(faults(good), Vec::<String>::new());
+        let far = "let c = cmd.spawn()?;\na();\nb();\nc();\nd();\nagentspace_run::unthrottle_child(&c);\n";
+        assert_eq!(faults(far).len(), 1);
+        let told = "let c = cmd.spawn()?;\n// agentspace_run::unthrottle_child(&c);\n";
+        assert_eq!(faults(told).len(), 1);
+        assert_eq!(faults(&format!("{good}{good}")).len(), 1);
+        for waits in ["let s = cmd.status();\n", "let o = cmd.output();\n"] {
+            assert_eq!(faults(&format!("{good}{waits}")).len(), 1, "{waits:?}");
+        }
+    }
+}
+
 /// The real runner over `sh`, on this host's own system: on one that is not Windows it has no job,
 /// and kills only its child. The job's kill of a whole tree is `mod real`'s, on Windows.
 #[cfg(target_os = "linux")]
@@ -3020,6 +3076,55 @@ mod real {
             String::from_utf8_lossy(&got.stdout),
             "\"-o\" \"a|findstr \"\"x\"\" & echo y\"\r\n"
         );
+    }
+
+    /// Set for the child that runs `a_child_that_says_whether_it_is_throttled` in earnest.
+    const THROTTLE_CHILD: &str = "AGENTSPACE_KEEPER_TEST_THROTTLE_CHILD";
+    const THROTTLING_OFF: &str = "execution-speed-off=true";
+    const THROTTLING_ON: &str = "execution-speed-off=false";
+
+    /// Runs only as the child of the test below: it says whether execution-speed throttling is off
+    /// for its own process, and does nothing else.
+    #[test]
+    fn a_child_that_says_whether_it_is_throttled() {
+        if std::env::var_os(THROTTLE_CHILD).is_none() {
+            return;
+        }
+        let state = agentspace_run::throttling_of_current_process().expect("The state reads");
+        println!("execution-speed-off={}", state.execution_speed_off());
+    }
+
+    /// D161 P2 for the check's programs: a program the runner starts has execution-speed throttling
+    /// turned off before it runs (D161 P1, D171 G6), by what it reads of itself. The control, the
+    /// same program started plainly, says it is not, so the check can tell.
+    // Plant: the `unthrottle_child` call in idle.rs is removed.
+    #[test]
+    fn a_program_the_check_starts_runs_with_throttling_off() {
+        let p = place();
+        let exe = std::env::current_exe().unwrap();
+        let args: Vec<String> = [
+            "idle_tests::real::a_child_that_says_whether_it_is_throttled",
+            "--exact",
+            "--nocapture",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let got = ProcessIdleRunner::new()
+            .run(&IdleCall {
+                env: &[(THROTTLE_CHILD, "1")],
+                ..plain(&exe, &args, &p.root, Duration::from_secs(60))
+            })
+            .expect("the child runs");
+        let text = String::from_utf8_lossy(&got.stdout);
+        assert!(text.contains(THROTTLING_OFF), "{text}");
+        let control = std::process::Command::new(&exe)
+            .args(&args)
+            .env(THROTTLE_CHILD, "1")
+            .current_dir(&p.root)
+            .output()
+            .expect("the control runs");
+        let text = String::from_utf8_lossy(&control.stdout);
+        assert!(text.contains(THROTTLING_ON), "the control: {text}");
     }
 
     #[test]

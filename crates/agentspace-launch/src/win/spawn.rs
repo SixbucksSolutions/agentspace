@@ -17,6 +17,12 @@
 //! with `The holder's start time could not be read.`, so no holder runs that its pass is not told
 //! of.
 //!
+//! **The holder runs unthrottled (D161 P1, D171 G6).** The launcher is made by WMI, so no foreground
+//! app owns its tree, and Windows runs a program in it throttled, about four times slower (D172 K9's
+//! measurement). The state is not inherited, so `spawn` turns execution-speed throttling off for the
+//! holder itself, while it is still suspended, through `agentspace_run::unthrottle_handle`. A failure
+//! to set it is ignored silently, and the holder runs as it would have.
+//!
 //! **A holder is never left suspended.** It is let run before `spawn` returns, so before the
 //! launcher writes its result: a launcher that ends between the two leaves a holder that runs
 //! (keeper.md, The handshake, step 4: "the holder runs on"), never one that a pass would find
@@ -39,6 +45,7 @@ use super::process::{command_line, creation_time};
 use super::{Owned, error_text, wide};
 use crate::launcher::Made;
 use agentspace_keeper_files::LaunchRequest;
+use std::os::windows::io::BorrowedHandle;
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, GENERIC_READ, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
@@ -274,6 +281,9 @@ pub(crate) fn spawn(request: &LaunchRequest) -> Result<Made, String> {
         thread: Owned(info.hThread),
         runs: false,
     };
+    // SAFETY: the handle is the holder's own from the create above, and `holder` keeps it open past
+    // this call.
+    agentspace_run::unthrottle_handle(unsafe { BorrowedHandle::borrow_raw(holder.process.0) });
     drop(list);
 
     // A holder created suspended whose start time cannot be read is terminated before it runs,

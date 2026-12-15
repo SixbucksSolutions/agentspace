@@ -15,6 +15,11 @@
 //! | `IdleChecks` | `ThreadIdleChecks`, which runs each proof-of-life check on a thread of its own (D171 G5), over `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1), and over the system's clocks |
 //! | `GuardStarter` | `DetachGuard` over `agentspace-detach`'s `WmiDetach` (Windows; `NoDetach` elsewhere), with the names of the keeper's own environment variables |
 //!
+//! **The program runs unthrottled, in either role** (D161 P1, D171 G6). `main` turns Windows'
+//! execution-speed power throttling off for its own process, beside the error mode it sets. The state
+//! is not inherited: the proof check's programs and the holder get it from their starters, and the
+//! guard, an operator, sets its own.
+//!
 //! **The launcher role comes first.** The keeper's own program is the launcher a start creates, run
 //! as `agentspace-keeper -Launch <request>` (D42): exactly those two arguments go to
 //! `agentspace_launch::run_launcher`, before any usage check, and nothing else runs. The argument
@@ -270,6 +275,9 @@ fn main() {
     // mode 0 that starts a file that is not a program waits for a person at a modal dialog (#0225,
     // D81); its children inherit this mode.
     agentspace_launch::quiet_hard_errors();
+    // Beside it, and before the role is known, so the launcher has it too (D161 P1, D171 G6): a
+    // keeper that no foreground app owns otherwise runs throttled.
+    agentspace_run::unthrottle_current_process();
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
     std::process::exit(program(&raw, &keeper, &run_launcher));
 }
@@ -448,6 +456,22 @@ mod tests {
         let (code, _, err) = run_fake(&Fake(Panic::Nothing), &["-Now", "2026-11-19T12:00:00Z"]);
         assert_eq!(code, 0);
         assert_eq!(err, "");
+    }
+
+    /// D171 G6: `main` turns throttling off before it knows its role, so the launcher has it too. The
+    /// launcher ends too soon for its state to be read from outside, so this reads the order in the
+    /// source; tests/throttling.rs reads a running keeper's state.
+    // Plants: the call is removed, or moved after the role's run.
+    #[test]
+    fn main_turns_throttling_off_before_it_knows_its_role() {
+        let source = include_str!("main.rs");
+        let from = source.find("\nfn main() {").expect("There is a main");
+        let body = &source[from..];
+        let body = &body[..body.find("\n}\n").expect("It ends")];
+        let call = body.find("\n    agentspace_run::unthrottle_current_process();");
+        let role = body.find("std::process::exit(program(");
+        assert!(call.is_some() && role.is_some(), "Both are in main");
+        assert!(call < role, "The call comes before the role");
     }
 
     #[test]

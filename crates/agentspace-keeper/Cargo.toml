@@ -27,6 +27,9 @@ agentspace-launch = { path = "../agentspace-launch" }
 # The guard's detached start, as the lease CLI starts a provisioning run (keeper.md, Starting the
 # guard; D56, D63).
 agentspace-detach = { path = "../agentspace-detach" }
+# Windows' execution-speed power throttling, turned off for this program and for each one its proof
+# check starts (D161 P1, D171 G6).
+agentspace-run = { path = "../agentspace-run" }
 # The idle check's milestone files, read as JSON (D130; #0297's pin P4). The version the tests
 # already used, so Cargo.lock is unchanged.
 serde_json = "=1.0.154"

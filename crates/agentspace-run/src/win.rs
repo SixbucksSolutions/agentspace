@@ -82,6 +82,12 @@ pub(crate) fn throttling(process: HANDLE) -> Option<(u32, u32)> {
     (ok != 0).then_some((state.ControlMask, state.StateMask))
 }
 
+/// [`throttling`] of this process.
+pub(crate) fn throttling_current() -> Option<(u32, u32)> {
+    // SAFETY: `GetCurrentProcess` takes nothing and returns a pseudo handle that needs no close.
+    throttling(unsafe { GetCurrentProcess() })
+}
+
 /// The bits a start runs under: no critical-error message box, and no message box when a file
 /// cannot be found or opened.
 pub(crate) const QUIET: u32 = SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX;
@@ -134,8 +140,7 @@ mod tests {
     #[test]
     fn this_process_reads_unthrottled_once_it_is_set() {
         unthrottle_current();
-        // SAFETY: `GetCurrentProcess` takes nothing and returns a pseudo handle that needs no close.
-        let (control, state) = throttling(unsafe { GetCurrentProcess() }).expect("The state reads");
+        let (control, state) = throttling_current().expect("The state reads");
         assert_ne!(control & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0);
         assert_eq!(state & PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0);
     }
