@@ -313,6 +313,22 @@ fn random_bits() -> u128 {
 mod tests {
     use super::*;
 
+    /// D161 P1, D171 G6: the holder has its throttling turned off while it is still suspended, so it
+    /// never runs throttled. Its state read later cannot tell a call made just after it was let run,
+    /// so this reads the order in the source, on every target; tests/impl_windows.rs reads a running
+    /// holder's state.
+    // Plants: the `unthrottle_handle` call in src/win/spawn.rs is removed, or moved after the resume.
+    #[test]
+    fn the_holder_is_unthrottled_before_it_is_let_run() {
+        let source = include_str!("win/spawn.rs").replace("\r\n", "\n");
+        let places =
+            |text: &str| -> Vec<usize> { source.match_indices(text).map(|(at, _)| at).collect() };
+        let call = places("\n    agentspace_run::unthrottle_handle(");
+        let resume = places("\n    holder.resume()?;");
+        assert_eq!((call.len(), resume.len()), (1, 1), "Each is in spawn once");
+        assert!(call[0] < resume[0], "The call comes before the resume");
+    }
+
     #[test]
     fn only_exactly_the_private_argument_and_a_path_make_a_launcher() {
         let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();

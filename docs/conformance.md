@@ -4361,8 +4361,12 @@ in every commit before #0432's.
   way and that nothing of it is left.
 - **Each stand-in records to `no-start.txt` whether `AGENTSPACE_NO_START` is `1`, unset or something
   else, never its value** (D171 G2).
-- **A17d and A17e give a keeper that MUST NOT end yet 5 seconds to end.** No wait can replace that
-  window: it can miss a fault under load, and never invents one.
+- **A17 needs its keeper to end while a call hangs, so it judges only a keeper whose check reached
+  that call.** A keeper that ended before it, as one can on a loaded laptop, is right to, and the case
+  tries once more in a fresh home, with 35 passes in place of 15. Both counts end a keeper well inside
+  the bound of the call that hangs. A keeper that reaches the call in neither try fails the case.
+- **A17d and A17e then give a keeper that MUST NOT end yet 5 seconds to end.** No wait can replace
+  that window: it can miss a fault under load, and never invents one.
 - **The three seams name the stand-ins**, copied into the case's home, each checked to name a file
   that exists. **Each prints to the stream the real program prints to** (the operator's report to
   stderr, the lease CLI's document to stdout, ssh's remote output to stdout), records each call's

@@ -2566,8 +2566,9 @@ fn a_streams_wait_ends_with_the_keeper_or_at_the_bound() {
 mod start_shape {
     /// What is wrong in `source`: a count of `.spawn()` other than exactly 1, and each start left
     /// throttled, a `.status()` or `.output()`, which waits before anything can be set, or a
-    /// `.spawn()` with no `agentspace_run::unthrottle_child(` within the 4 lines after it. Pure, so
-    /// that planted sources can show that it finds one. The whole source is read: idle.rs's tests
+    /// `.spawn()` with no `agentspace_run::unthrottle_child(` within the 4 lines after it, or with one
+    /// only after `join_job(`, which lets the suspended child run. Pure, so that planted sources can
+    /// show that it finds one. The whole source is read: idle.rs's tests
     /// are in a file of their own.
     fn faults(source: &str) -> Vec<String> {
         let lines: Vec<&str> = source
@@ -2585,6 +2586,7 @@ mod start_shape {
             let left = line.contains(".spawn()")
                 && !after
                     .iter()
+                    .take_while(|l| !l.contains("join_job("))
                     .any(|l| l.contains("agentspace_run::unthrottle_child("));
             if waits || left {
                 faults.push(format!("A start left throttled: {}", line.trim()));
@@ -2593,7 +2595,7 @@ mod start_shape {
         faults
     }
 
-    // Plant: the `unthrottle_child` call in idle.rs is removed.
+    // Plants: the `unthrottle_child` call in idle.rs is removed, or moved after `join_job`.
     #[test]
     fn every_start_has_throttling_turned_off_right_after_its_spawn() {
         assert_eq!(faults(include_str!("idle.rs")), Vec::<String>::new());
@@ -2606,6 +2608,8 @@ mod start_shape {
         assert_eq!(faults(good), Vec::<String>::new());
         let far = "let c = cmd.spawn()?;\na();\nb();\nc();\nd();\nagentspace_run::unthrottle_child(&c);\n";
         assert_eq!(faults(far).len(), 1);
+        let late = "let c = cmd.spawn()?;\njoin_job(&j, &mut c)?;\nagentspace_run::unthrottle_child(&c);\n";
+        assert_eq!(faults(late).len(), 1);
         let told = "let c = cmd.spawn()?;\n// agentspace_run::unthrottle_child(&c);\n";
         assert_eq!(faults(told).len(), 1);
         assert_eq!(faults(&format!("{good}{good}")).len(), 1);

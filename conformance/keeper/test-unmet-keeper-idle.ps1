@@ -83,8 +83,10 @@
 # case MUST NOT count on a check that starts a program to end within a number of passes: A2, A3, A7, A8b, A8c, A9 and A13 wait until a third
 # status -All is recorded, which shows two whole checks, since a check starts only after the one before it ended, take what they read, and
 # stop the keeper; the last group of calls MAY be part of a check. A4, A11 and A14 let their first keeper end by -MaxPasses, at least two
-# checks: their checks start no program, so each ends in milliseconds. A17d and A17e give a keeper that MUST NOT end yet 5 seconds to end: a
-# window no wait can replace, which can miss a fault under load and never invents one. The stand-ins never change leases.json, so a keeper's later
+# checks: their checks start no program, so each ends in milliseconds. A17 needs its keeper to end while a call hangs, so it judges only a
+# keeper whose check reached that call, and tries once more, with 35 passes in place of 15, when the keeper ended before it (Start-HeldKeeper).
+# A17d and A17e then give a keeper that MUST NOT end yet 5 seconds to end: a window no wait can replace, which can miss a fault under load and
+# never invents one. The stand-ins never change leases.json, so a keeper's later
 # checks release the same leases again; a case that waits for an act reads what it holds at once when the first line it waits for is seen.
 #
 # Gaps: the parts of keeper.md's rows that no line of this file asserts, each with its reason.
@@ -319,6 +321,26 @@ function Test-StandHeld {
   $heldFile = Join-Path $script:stand.Dir 'held.txt'
   if (-not (Test-Path -LiteralPath $heldFile)) { return $false }
   try { $fs = [IO.File]::Open($heldFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None); $fs.Dispose(); $false } catch [IO.FileNotFoundException] { $false } catch { $true }
+}
+
+# Starts a keeper that ends by -MaxPasses while a stand-in of its check hangs, and waits for that hang. A keeper's end cuts its check short
+# (D172 K8), so on a loaded laptop one can end, rightly, before its check has reached the call that hangs: then nothing is judged, and the
+# fixture is made again in a fresh home for a keeper with more passes. Both counts end a keeper inside every bound of keeper.md, which starts
+# at the call. A keeper that never reaches the call in either fails the case. -Fixture writes the home; -Start is given the count of passes
+# and starts the keeper.
+function Start-HeldKeeper([scriptblock]$Fixture, [scriptblock]$Start) {
+  foreach ($passCount in 15, 35) {
+    if ($passCount -ne 15) {
+      Stop-RunProcesses
+      $script:caseHome = New-CaseHome
+      New-IdleStandIns | Out-Null
+    }
+    & $Fixture | Out-Null
+    $keeper = & $Start $passCount
+    $reached = Wait-Until { Test-StandHeld } 60 $keeper
+    if ($reached -or -not $keeper.HasExited -or $keeper.ExitCode -ne 0) { break }
+  }
+  [pscustomobject]@{ Process = $keeper; Held = $reached; Passes = $passCount }
 }
 
 # What the calls of one program recorded of AGENTSPACE_NO_START: 1, unset or other, one for each call, in order.
@@ -921,7 +943,7 @@ function Write-StaleThree {
     Add-IdleTripwires
   } }
 
-  # A17a to A17c (D172 K8). The keeper ends by -MaxPasses, about 15 seconds in, with a read of its check under way: the read is ended at once.
+  # A17a to A17c (D172 K8). The keeper ends by -MaxPasses, about 15 seconds in (Start-HeldKeeper), with a read of its check under way: the read is ended at once.
   # -Bound is the program's own (keeper.md, Its programs); an end within 15 seconds of it would be the bound's, not the keeper's.
   $read3 = @('op status -All', 'op status -Host p -Quiet', 'ssh')
   $a17 = @(
@@ -932,11 +954,12 @@ function Write-StaleThree {
     if (-not (Test-Selected $c.Id)) { continue }
     $hangAt = $c.Hang; $readName = $c.Name; $bound = $c.Bound; $wantCalls = @($read3 | Select-Object -First $c.Calls)
     Invoke-IdleCase $c.Id {
-      Write-Leases @(New-IdleRecord 'a')
-      Set-HostRead 'p'
-      Set-Hang $hangAt
-      $p = Start-IdleKeeper 15
-      $held = Wait-Until { Test-StandHeld } 40 $p
+      $run = Start-HeldKeeper -Fixture {
+        Write-Leases @(New-IdleRecord 'a')
+        Set-HostRead 'p'
+        Set-Hang $hangAt
+      } -Start { param($Count) Start-IdleKeeper $Count }
+      $p = $run.Process; $held = $run.Held
       Add-IdleCheck $held "The check's $readName is under way" -NoPlant 'the case''s setup' -Why "Calls recorded: $(Get-CallCount)."
       $code = Wait-Watch $p 180
       $calls = @(Read-IdleCalls)
@@ -958,17 +981,18 @@ function Write-StaleThree {
     Invoke-IdleCase $id {
       $records = @(New-IdleRecord 'a' -Project 'swimcoach')
       if ($second) { $records += New-IdleRecord 'b' -Project 'swimcoach' }
-      Write-Leases $records
-      Set-StandFile 'status-all.txt' (Get-HostReport 'swimcoach' -State 'stopped')
-      Set-Hang "release-$(Get-TestId 'a')"
-      $p = Start-CountingKeeper 15
-      $held = Wait-Until { Test-StandHeld } 40 $p
+      $run = Start-HeldKeeper -Fixture {
+        Write-Leases $records
+        Set-StandFile 'status-all.txt' (Get-HostReport 'swimcoach' -State 'stopped')
+        Set-Hang "release-$(Get-TestId 'a')"
+      } -Start { param($Count) Start-CountingKeeper $Count }
+      $p = $run.Process; $held = $run.Held
       Add-IdleCheck $held 'The first lease release is under way' -NoPlant 'the case''s setup' -Why "Calls recorded: $(Get-CallCount)."
-      $over = Wait-Until { (Get-PassCount) -ge 15 } 90 $p
+      $over = Wait-Until { (Get-PassCount) -ge $run.Passes } 90 $p
       # The keeper's last pass is logged, so one that did not wait ends now: 5 seconds in which it MUST NOT.
       $ended = Wait-Until { $p.HasExited } 5
       $still = Test-StandHeld
-      Add-IdleCheck ($held -and $over -and -not $ended -and $still) 'Its passes over, the keeper still runs, and so does the release' -Plants 'ka23-end-cuts-a-release' -Why "Passes logged: $(Get-PassCount) of 15; the keeper ended: $ended; the release still runs: $still."
+      Add-IdleCheck ($held -and $over -and -not $ended -and $still) 'Its passes over, the keeper still runs, and so does the release' -Plants 'ka23-end-cuts-a-release' -Why "Passes logged: $(Get-PassCount) of $($run.Passes); the keeper ended: $ended; the release still runs: $still."
       Set-Go
       $code = Wait-Watch $p 60
       Add-IdleCheck ($held -and $code -eq 0) 'Once the release has ended the keeper ends with exit 0' -NoPlant 'no plant of the table changes an exit code' -Why "The exit code was $code (-999 means it did not end in time)."
