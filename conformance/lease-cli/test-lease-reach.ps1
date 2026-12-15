@@ -451,7 +451,7 @@ try {
     $blkPath = Get-SaStablePath -Lab $lab -Project $blkProject -Platform 'linux/arm64'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path (Split-Path -Parent $blkPath)) | Out-Null
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $lab -Path $blkPath), [Text.UTF8Encoding]::new($false).GetBytes("# a person's own alias for this project`nHost agentspace-project.rhblk`n  User me`n"))
-    $blkCreate = Invoke-CcLease $lab @('create', '--project', $blkProject)
+    $blkCreate = Invoke-CcLease $lab @('create', '--project', $blkProject, '--platform', 'linux/arm64', '--ttl', '60m')
     $blkDoc = ConvertFrom-CcJson ([string]$blkCreate.Stdout)
     $blkId = if ($blkDoc -is [hashtable] -and [string]$blkDoc['id'] -cmatch '\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z') { [string]$blkDoc['id'] } else { '' }
     $qBlk = if ($blkId) { Invoke-RhCommand $lab 'renew' $blkId @{ AGENTSPACE_SSH_CMD = $fail255 } -Counted 'fail255' } else { $null }
