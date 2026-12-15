@@ -27,12 +27,15 @@
 //!    with `agentspace_platforms::for_platform` ([`platform_of`]), then runs `up`'s steps on that
 //!    host in
 //!    its own process, in caller mode (D42): the instance ID from the host's record in the host
-//!    registry or its stack, the start-and-wait step of `agentspace-box`, and, unless
+//!    registry or its stack, the start-and-wait step of `agentspace-box`, which starts a host that
+//!    is not running only for a lease live at that moment, or for a nested connection, and never
+//!    while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and, unless
 //!    `AGENTSPACE_NESTED` was set as the program started, the token push of `agentspace-push` over
-//!    the alias, with that host's push stamp (D50). Anything they write to standard output goes to
-//!    standard error. The push decides by its stamp alone, so a start of the host makes it due no
-//!    more than any other connection does (#0167). Its ssh's stderr is relayed to the
-//!    ProxyCommand's standard error line by line, with its nested ProxyCommand's
+//!    the alias, with that host's push stamp (D50). The push's ssh is given
+//!    `AGENTSPACE_NO_START=1`, so the push never starts the host again ([`push_ssh`]). Anything
+//!    they write to standard output goes to standard error. The push
+//!    decides by its stamp alone, so a start of the host makes it due no more than any other
+//!    connection does (#0167). Its ssh's stderr is relayed to the ProxyCommand's standard error line by line, with its nested ProxyCommand's
 //!    `The host is ready.` dropped unless `AGENTSPACE_DIAGNOSTIC` is set ([`push_stderr`];
 //!    operator.md, What the laptop sends, step 2).
 //! 4. A failure of step 3 is exit 1, and no tunnel.
@@ -49,6 +52,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod gate;
 pub mod host;
 // The Windows calls, and the only module with `unsafe` (the Windows one, `win.rs`). On any other
 // system `other.rs` stands in, which is NOT THE CONTRACT'S: it exists so that the crate builds and
@@ -71,7 +75,7 @@ use agentspace_box::{Clock, SystemClock, start_and_wait_on};
 use agentspace_hosts::{Host, host_for_keyed};
 use agentspace_operator::{Parsed, Printer, context_from, diagnostic_from, parse};
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Mode, Say};
-use agentspace_push::{Lookup, SshStderr, StderrSink, push_to_host_using};
+use agentspace_push::{Lookup, NO_START_VAR, SshStderr, StderrSink, SystemSsh, push_to_host_using};
 use agentspace_run::Runner;
 
 pub use agentspace_operator::COULD_NOT_REACH;
@@ -85,11 +89,12 @@ pub const PLUGIN_FOLDER: &str = r"C:\Program Files\Amazon\SessionManagerPlugin\b
 pub const AWS_FOLDER: &str = r"C:\Program Files\Amazon\AWSCLIV2";
 
 /// The variables the program reads, once, as it starts (operator.md, Environment variables).
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 11] = [
     "USERPROFILE",
     "LOCALAPPDATA",
     "SystemRoot",
     "AGENTSPACE_NESTED",
+    NO_START_VAR,
     "AGENTSPACE_STATE_DIR",
     "AGENTSPACE_DIAGNOSTIC",
     "AGENTSPACE_AWS_CMD",
@@ -218,6 +223,13 @@ pub fn push_stderr(stderr: StderrSink, diagnostic: bool) -> SshStderr {
     }
 }
 
+/// The ProxyCommand's own choices for its token push's ssh: its stderr goes to `stderr`
+/// ([`push_stderr`]), and it is given `AGENTSPACE_NO_START=1`. That ssh is nested, so without the
+/// variable its ProxyCommand would start a host released during the push (D172 K3).
+pub fn push_ssh(ssh: SystemSsh, stderr: &SshStderr) -> SystemSsh {
+    ssh.with_stderr(stderr.clone()).with_no_start()
+}
+
 /// Prints a failure as a caller sees it: the caller's line, then, only under
 /// `AGENTSPACE_DIAGNOSTIC`, the person's message after it.
 fn report(say: &Printer, failure: &Failure) {
@@ -230,7 +242,7 @@ fn report(say: &Printer, failure: &Failure) {
 /// `up`'s steps in caller mode (operator.md, up; What a caller sees) on `host`: the start-and-wait
 /// step, which reads the instance ID from the host's record or its stack, and the token push with
 /// the host's own stamp unless this is a nested `up`. Returns the instance ID once the host is
-/// ready.
+/// ready. A host that is not running is started only as [`gate::LiveLeaseGate`] allows.
 ///
 /// The push is unforced whether or not the host was started: its stamp alone decides whether it
 /// is due (operator.md, The stamp; #0167). Its ssh's stderr goes to `push_stderr`.
@@ -251,6 +263,7 @@ fn up(
         say,
         &runner,
         &SystemClock::new(),
+        &host::SystemLeaseClock::new(),
         alias,
         host,
         platform,
@@ -259,8 +272,8 @@ fn up(
     )
 }
 
-/// [`up`] over `aws` and `clock`, which the program gives as its AWS CLI runner and the real
-/// clock, and a test as its own.
+/// [`up`] over `aws`, `clock` and `lease_clock`, which the program gives as its AWS CLI runner and
+/// the real clocks, and a test as its own. `lease_clock` is the one the gate reads the leases by.
 ///
 /// `alias` is the one the connection was made through, which the token push connects with. **The
 /// start-and-wait step is given the host's own operator alias instead**, `agentspace-host.<project>`,
@@ -273,6 +286,7 @@ fn up_over(
     say: &dyn Say,
     aws: &dyn Aws,
     clock: &dyn Clock,
+    lease_clock: &dyn host::LeaseClock,
     alias: &str,
     host: &Host,
     platform: &dyn HostPlatform,
@@ -295,7 +309,9 @@ fn up_over(
     // The start-and-wait step on the host's own platform: its patch check, sent through its own
     // Session Manager document, and its phase message and deadline (operator.md, The platform
     // seam). A platform whose patch check fails ends the step before any call. Its deadline names
-    // the host's own operator alias, never the connection's (D144 C1).
+    // the host's own operator alias, never the connection's (D144 C1). The gate is asked about a
+    // host that is not running, each time from a fresh read of the lease records (D171 G1).
+    let gate = gate::LiveLeaseGate::new(ctx, env, alias, host.key(), say, lease_clock);
     let id = start_and_wait_on(
         aws,
         say,
@@ -304,6 +320,7 @@ fn up_over(
         &host.stack,
         &host.key().operator_alias(),
         platform,
+        &gate,
     )?;
     if !ctx.nested {
         let lookup_env = Arc::clone(env);
@@ -314,7 +331,7 @@ fn up_over(
         // The push never fails a command; a panic in it is the "Could not send" warning, which
         // `push_to_host_using` says itself.
         let _ = push_to_host_using(ctx, say, &id, alias, false, &push_host, lookup, &|ssh| {
-            ssh.with_stderr(push_stderr.clone())
+            push_ssh(ssh, push_stderr)
         });
     }
     Ok(id)
@@ -937,7 +954,7 @@ mod tests {
     /// that has run for long, so no patch call is made. Returns what `up` gave and the calls.
     #[cfg(windows)]
     fn up_on(name: &str, platform: &dyn HostPlatform) -> (Result<String, Failure>, Vec<String>) {
-        let (result, calls, _) = up_with(name, platform, "running", Lock::Free);
+        let (result, calls, _) = up_with(name, platform, "running", Lock::Free, None);
         (result, calls)
     }
 
@@ -953,15 +970,17 @@ mod tests {
         Blocked,
     }
 
-    /// [`up_on`] with the host in `state` and the lock as `lock` says. Returns what `up` gave, the
-    /// stand-in `aws`'s calls, and whether the lock was free and its host folder as `up` left it
-    /// after the test let go of it (`None` when it was `Blocked`).
+    /// [`up_on`] with the host in `state` and the lock as `lock` says, and, when `lease` names a
+    /// state, the host's one lease in it as the lease state file, which is missing otherwise.
+    /// Returns what `up` gave, the stand-in `aws`'s calls, and whether the lock was free and its
+    /// host folder as `up` left it after the test let go of it (`None` when it was `Blocked`).
     #[cfg(windows)]
     fn up_with(
         name: &str,
         platform: &dyn HostPlatform,
         state: &str,
         lock: Lock,
+        lease: Option<&str>,
     ) -> (Result<String, Failure>, Vec<String>, Option<bool>) {
         const WIN_ID: &str = "i-11112222333344445";
         let root = std::env::temp_dir().join(format!(
@@ -1023,6 +1042,25 @@ mod tests {
         );
         host.instance_id = Some(WIN_ID.to_string());
         let key = host.key();
+        if let Some(stored) = lease {
+            // The real clock judges it, so a `ready` one ends long after any run of this test.
+            let mut record = ready_on("windows/amd64", "0e1e2e3e");
+            record.project = key.project.clone();
+            record.state = stored.to_string();
+            record.expires_at = Some("2999-01-01T00:00:00Z".to_string());
+            if stored == "released" {
+                record.released_at = Some("2026-11-20T10:30:00Z".to_string());
+                record.ssh = None;
+            }
+            let state_dir = home.join(".agentspace");
+            std::fs::create_dir_all(&state_dir).unwrap();
+            let file = agentspace_state::StateFile {
+                leases: vec![record],
+            };
+            let bytes = agentspace_state::serialize(&file).unwrap();
+            agentspace_state::parse(&bytes).expect("A valid lease state file");
+            std::fs::write(state_dir.join("leases.json"), bytes).unwrap();
+        }
         // The throwaway home's lock: held by this test in this process, or blocked by a folder.
         let held = match lock {
             Lock::Held => Some(
@@ -1083,6 +1121,7 @@ mod tests {
                 &StandInWindows { refuses: false },
                 state,
                 Lock::Held,
+                None,
             );
             let failure = result.unwrap_err();
             assert_eq!(failure.message, UNDER_WAY, "{state}");
@@ -1109,6 +1148,7 @@ mod tests {
                 &StandInWindows { refuses: false },
                 state,
                 Lock::Held,
+                None,
             );
             assert!(
                 !calls.iter().any(|c| c.contains("start-instances")),
@@ -1126,7 +1166,8 @@ mod tests {
         }
     }
 
-    /// D138, O1: a free lock goes on as today. `up` starts the stopped host, and holds nothing.
+    /// D138, O1: a free lock goes on as today. `up` starts the stopped host, which a live lease is
+    /// for, and holds nothing.
     #[cfg(windows)]
     #[test]
     fn up_starts_a_stopped_host_when_its_provision_lock_is_free() {
@@ -1135,6 +1176,7 @@ mod tests {
             &StandInWindows { refuses: false },
             "stopped",
             Lock::Free,
+            Some("ready"),
         );
         assert!(
             calls.iter().any(|c| c.contains("ec2 start-instances ")),
@@ -1143,6 +1185,34 @@ mod tests {
         // The stand-in answers no Session Manager call, so the wait after the start fails.
         assert_ne!(result.unwrap_err().message, UNDER_WAY);
         assert_eq!(free_after, Some(true));
+    }
+
+    /// D171 G1: the same run with no live lease, the file missing or its one lease released, starts
+    /// nothing and waits for nothing. `up` reads the leases here by the real clock and through the
+    /// real AWS CLI runner, as the program does. (plant sl1-no-lease)
+    #[cfg(windows)]
+    #[test]
+    fn up_starts_no_host_that_no_live_lease_is_for() {
+        for state in ["stopped", "stopping"] {
+            for (n, lease) in [None, Some("released")].into_iter().enumerate() {
+                let (result, calls, free_after) = up_with(
+                    &format!("no-lease-{state}-{n}"),
+                    &StandInWindows { refuses: false },
+                    state,
+                    Lock::Free,
+                    lease,
+                );
+                let failure = result.unwrap_err();
+                assert_eq!(failure.message, gate::NO_LIVE_LEASE, "{state}");
+                assert_eq!(failure.caller, CallerFailure::Same, "{state}");
+                assert_eq!(calls.len(), 1, "{state}: {calls:?}");
+                assert!(
+                    calls[0].starts_with("aws ec2 describe-instances "),
+                    "{state}: {calls:?}"
+                );
+                assert_eq!(free_after, Some(true), "{state}");
+            }
+        }
     }
 
     /// D138, O1: a lock that cannot be tried is not a free lock. `up` starts nothing and calls
@@ -1155,6 +1225,7 @@ mod tests {
             &StandInWindows { refuses: false },
             "stopped",
             Lock::Blocked,
+            Some("ready"),
         );
         let failure = result.unwrap_err();
         // The message holds the lock's full path, so a failure here does not print it.
@@ -1306,6 +1377,7 @@ mod tests {
             &say,
             &NeverReady,
             &NoWait::default(),
+            &FixedClock,
             LEASE_ALIAS,
             &host,
             seam,

@@ -13,6 +13,7 @@ use crate::answer::{
     self, COMMAND_ID, INSTANCE_INFORMATION_LIST, LAUNCH_TIME, PING_STATUS, STATE_NAME,
 };
 use crate::clock::Clock;
+use crate::gate::StartGate;
 use crate::launch_time;
 use crate::run_command;
 
@@ -47,11 +48,13 @@ const SEND_COMMAND: &str = "ssm send-command";
 /// The start-and-wait step that `up`, `sync` and every nested `up` share, for `instance_id`
 /// (operator.md, Starting a host and waiting for it):
 ///
-/// 1. Reads the instance's state. `running` and `pending` start nothing. `stopped` prints
-///    `Starting <id>...` and starts it. `stopping` prints `Waiting for <id> to finish
-///    stopping...`, runs `ec2 wait instance-stopped` without checking how it ended, then prints
-///    `Starting <id>...` and starts it. Any other state fails with `agentspace: Instance <id> is
-///    <state>.`
+/// 1. Reads the instance's state. `running` and `pending` start nothing, and ask `gate` nothing.
+///    `stopped` asks [`StartGate::before_start`], prints `Starting <id>...` and starts it.
+///    `stopping` asks [`StartGate::before_wait`], prints `Waiting for <id> to finish stopping...`,
+///    runs `ec2 wait instance-stopped` without checking how it ended, then asks
+///    [`StartGate::before_start`], prints `Starting <id>...` and starts it. A refusal of `gate`'s
+///    ends the step with its failure and starts nothing (D172 K1). Any other state fails with
+///    `agentspace: Instance <id> is <state>.`
 /// 2. Waits unless the state was `running` and the launch time, read by a second
 ///    `ec2 describe-instances` that runs only for a `running` box (FB-09), is 20 minutes ago or
 ///    more.
@@ -73,6 +76,7 @@ pub fn start_and_wait_for(
     clock: &dyn Clock,
     instance_id: &str,
     alias: &str,
+    gate: &dyn StartGate,
 ) -> Result<(), Failure> {
     start_and_wait_for_on(
         aws,
@@ -81,6 +85,7 @@ pub fn start_and_wait_for(
         instance_id,
         alias,
         &agentspace_platforms::LINUX_ARM64,
+        gate,
     )
 }
 
@@ -114,7 +119,7 @@ impl PatchCheck {
 /// message and deadline are worded with [`HostPlatform::patch_messages`] (operator.md, The
 /// platform seam). On both Linux platforms every call and message is today's, byte for byte. A
 /// platform whose patch check fails ends the step with that failure before any call. The
-/// deadline's message names `alias`, the host's operator alias.
+/// deadline's message names `alias`, the host's operator alias. `gate` is asked before each start.
 pub fn start_and_wait_for_on(
     aws: &dyn Aws,
     say: &dyn Say,
@@ -122,9 +127,10 @@ pub fn start_and_wait_for_on(
     instance_id: &str,
     alias: &str,
     platform: &dyn HostPlatform,
+    gate: &dyn StartGate,
 ) -> Result<(), Failure> {
     let check = PatchCheck::of(platform)?;
-    start_and_wait_with(aws, say, clock, instance_id, alias, &check)
+    start_and_wait_with(aws, say, clock, instance_id, alias, &check, gate)
 }
 
 /// [`start_and_wait_for_on`] with the platform's patch check already read.
@@ -135,16 +141,20 @@ pub(crate) fn start_and_wait_with(
     instance_id: &str,
     alias: &str,
     check: &PatchCheck,
+    gate: &dyn StartGate,
 ) -> Result<(), Failure> {
     let id = instance_id;
     let state = describe_instance(aws, id, STATE_NAME)?;
     match state.as_str() {
         "running" | "pending" => {}
         "stopped" => {
+            gate.before_start(id)?;
             say.progress(&format!("Starting {id}..."), Some(CallerLine::Starting));
             start_instance(aws, id)?;
         }
         "stopping" => {
+            // Asked first, so that a refusal does not wait for the host to stop.
+            gate.before_wait(id)?;
             say.progress(
                 &format!("Waiting for {id} to finish stopping..."),
                 Some(CallerLine::Starting),
@@ -156,6 +166,8 @@ pub(crate) fn start_and_wait_with(
                 args: &["instance-stopped", "--instance-ids", id],
                 output: Output::Ignore,
             });
+            // Asked again: a release can have come while the host was stopping (#0467).
+            gate.before_start(id)?;
             say.progress(&format!("Starting {id}..."), Some(CallerLine::Starting));
             start_instance(aws, id)?;
         }
@@ -359,6 +371,7 @@ fn patch_pending(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gate::AlwaysStart;
     use agentspace_operator_api::{AwsError, Mode};
     use serde_json::json;
     use std::cell::{Cell, RefCell};
@@ -757,7 +770,7 @@ esac\n";
             invocation("Success", "failed\n"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert!(aws.answers.borrow().is_empty());
 
@@ -772,7 +785,7 @@ esac\n";
             invocation("Success", "failed"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -896,7 +909,7 @@ esac\n";
     fn a_box_running_long_enough_is_not_asked() {
         let aws = Script::new(vec![state("running"), launched("2026-11-19T07:52:34Z")]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert_eq!(aws.calls.borrow().len(), 2);
     }
@@ -918,7 +931,7 @@ esac\n";
             invocation("Success", " patched \n"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -943,7 +956,7 @@ esac\n";
         }
         let aws = Script::new(answers);
         let f = fake();
-        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
+        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::NotReady);
         assert_eq!(
             failure.message,
@@ -971,7 +984,7 @@ esac\n";
             invocation("Success", "unknown"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -993,7 +1006,7 @@ esac\n";
             ("start-instances", Err(AwsError::SignIn)),
         ]);
         let f = fake();
-        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
+        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::Same);
         assert_eq!(*f.lines.borrow(), vec![format!("Starting {ID}...")]);
     }
@@ -1003,7 +1016,7 @@ esac\n";
         for name in ["terminated", "shutting-down", ""] {
             let aws = Script::new(vec![state(name)]);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
+            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!("agentspace: Instance {ID} is {name}.")
@@ -1023,7 +1036,7 @@ esac\n";
             invocation("Success", "patched"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         let describes = aws
             .calls
             .borrow()
@@ -1038,7 +1051,7 @@ esac\n";
         // Exactly 20 minutes ago is long enough.
         let aws = Script::new(vec![state("running"), launched("2026-11-19T07:52:34Z")]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         // A second less waits, and so does a launch time in the future.
         for time in ["2026-11-19T07:52:35Z", "2026-11-19T09:00:00+00:00"] {
             let aws = Script::new(vec![
@@ -1049,7 +1062,7 @@ esac\n";
                 invocation("Success", "patched"),
             ]);
             let f = fake();
-            start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+            start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
             assert!(aws.answers.borrow().is_empty());
         }
     }
@@ -1063,7 +1076,7 @@ esac\n";
         ] {
             let aws = Script::new(vec![state("running"), ("describe-instances", Ok(answer))]);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
+            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].LaunchTime."
@@ -1088,7 +1101,7 @@ esac\n";
         answers.extend([ping(Some("Online")), sent(), invocation("Failed", "")]);
         let aws = Script::new(answers);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![PATCHING.to_string(), format!("Ready: {ID}")]
@@ -1107,7 +1120,7 @@ esac\n";
             ("get-command-invocation", Ok(json!({"Status":"Success"}))),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert!(aws.answers.borrow().is_empty());
     }
@@ -1148,7 +1161,7 @@ esac\n";
             answers.insert(0, state("pending"));
             let aws = Script::new(answers);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap_err();
+            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!("agentspace: Unexpected answer from {tail}")
@@ -1166,7 +1179,7 @@ esac\n";
             invocation("Success", "patched"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *aws.calls.borrow(),
             vec![
@@ -1202,7 +1215,7 @@ esac\n";
     fn both_linux_platforms_wait_with_todays_calls_and_lines() {
         let today = patched_once();
         let f = fake();
-        start_and_wait_for(&today, &f, &f, ID, ALIAS).unwrap();
+        start_and_wait_for(&today, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         let today_lines = f.lines.borrow().clone();
         assert_eq!(
             today_lines,
@@ -1214,7 +1227,7 @@ esac\n";
         ] {
             let aws = patched_once();
             let f = fake();
-            start_and_wait_for_on(&aws, &f, &f, ID, ALIAS, platform).unwrap();
+            start_and_wait_for_on(&aws, &f, &f, ID, ALIAS, platform, &AlwaysStart).unwrap();
             assert_eq!(*aws.calls.borrow(), *today.calls.borrow());
             assert_eq!(*f.lines.borrow(), today_lines);
         }
@@ -1229,7 +1242,16 @@ esac\n";
     fn a_powershell_platform_gets_its_question_as_json_and_its_own_phase() {
         let aws = patched_once();
         let f = fake();
-        start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &TestPlatform::powershell()).unwrap();
+        start_and_wait_for_on(
+            &aws,
+            &f,
+            &f,
+            ID,
+            OTHER_ALIAS,
+            &TestPlatform::powershell(),
+            &AlwaysStart,
+        )
+        .unwrap();
         let json = serde_json::json!({ "commands": [fake::QUESTION] }).to_string();
         let send = format!(
             "ssm send-command --instance-ids {ID} --document-name AWS-RunPowerShellScript --comment agentspace up: patch check --parameters {json}"
@@ -1253,9 +1275,16 @@ esac\n";
         }
         let aws = Script::new(answers);
         let f = fake();
-        let failure =
-            start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &TestPlatform::powershell())
-                .unwrap_err();
+        let failure = start_and_wait_for_on(
+            &aws,
+            &f,
+            &f,
+            ID,
+            OTHER_ALIAS,
+            &TestPlatform::powershell(),
+            &AlwaysStart,
+        )
+        .unwrap_err();
         assert_eq!(failure.caller, CallerFailure::NotReady);
         assert_eq!(
             failure.message,
@@ -1277,10 +1306,234 @@ esac\n";
             document: "AWS-RunPowerShellScript",
             fails: true,
         };
-        let failure = start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &platform).unwrap_err();
+        let failure = start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &platform, &AlwaysStart)
+            .unwrap_err();
         assert_eq!(failure.message, fake::FAILED);
         assert!(aws.calls.borrow().is_empty(), "{:?}", aws.calls.borrow());
         assert_eq!(aws.answers.borrow().len(), 1);
         assert!(f.lines.borrow().is_empty());
+    }
+
+    // The gate (D172 K1): which questions the step asks, and where among its calls and lines.
+
+    /// One log of everything the step does, in order: the gate's questions (`ask ...`), the AWS
+    /// calls (`aws ...`) and the printed lines (`say ...`).
+    #[derive(Default)]
+    struct Log(std::rc::Rc<RefCell<Vec<String>>>);
+
+    impl Log {
+        fn push(&self, line: String) {
+            self.0.borrow_mut().push(line);
+        }
+        fn share(&self) -> Log {
+            Log(std::rc::Rc::clone(&self.0))
+        }
+    }
+
+    /// An AWS CLI whose instance is in `state`, ready at its first check once started, and whose
+    /// `ec2 wait` fails, which the step does not check.
+    struct LoggedAws {
+        log: Log,
+        state: &'static str,
+    }
+
+    impl Aws for LoggedAws {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            self.log.push(format!("aws {}", call.operation));
+            match call.operation {
+                "describe-instances" if call.args == ["--instance-ids", ID] => Ok(
+                    json!({"Reservations":[{"Instances":[{"State":{"Name":self.state},
+                        "LaunchTime":"2020-01-01T00:00:00Z"}]}]}),
+                ),
+                "start-instances" => Ok(json!({})),
+                "wait" => Err(AwsError::Failed("Waiter InstanceStopped failed".into())),
+                "describe-instance-information" => ping(Some("Online")).1,
+                "send-command" => sent().1,
+                "get-command-invocation" => invocation("Success", "patched").1,
+                other => panic!("Unexpected call {other}"),
+            }
+        }
+    }
+
+    impl Say for Log {
+        fn mode(&self) -> Mode {
+            Mode::Person
+        }
+        fn progress(&self, person: &str, _: Option<CallerLine>) {
+            self.push(format!("say {person}"));
+        }
+        fn warning(&self, person: &str) {
+            self.push(format!("say {person}"));
+        }
+        fn detail(&self, text: &str) {
+            self.push(format!("say {text}"));
+        }
+    }
+
+    /// The failure a refusing gate gives, which the step MUST hand back as it is.
+    fn refused(question: &str) -> Failure {
+        Failure {
+            message: format!("agentspace: The test refused {question}."),
+            caller: CallerFailure::Same,
+        }
+    }
+
+    /// A gate that logs each question with the ID it was given, and refuses the one named.
+    struct LoggedGate {
+        log: Log,
+        refuses: Option<&'static str>,
+    }
+
+    impl LoggedGate {
+        fn answer(&self, question: &'static str, id: &str) -> Result<(), Failure> {
+            self.log.push(format!("ask {question} {id}"));
+            match self.refuses {
+                Some(refuses) if refuses == question => Err(refused(question)),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    impl StartGate for LoggedGate {
+        fn before_wait(&self, id: &str) -> Result<(), Failure> {
+            self.answer("before_wait", id)
+        }
+        fn before_start(&self, id: &str) -> Result<(), Failure> {
+            self.answer("before_start", id)
+        }
+    }
+
+    /// The step on an instance in `state`, with a gate that refuses `refuses`: what it gave, and the
+    /// log up to the end of the start, the wait for the host being the same whoever is asked.
+    fn gated(
+        state: &'static str,
+        refuses: Option<&'static str>,
+    ) -> (Result<(), Failure>, Vec<String>) {
+        let log = Log::default();
+        let aws = LoggedAws {
+            log: log.share(),
+            state,
+        };
+        let gate = LoggedGate {
+            log: log.share(),
+            refuses,
+        };
+        let result = start_and_wait_for(&aws, &log, &fake(), ID, ALIAS, &gate);
+        let lines = log.0.borrow().clone();
+        let end = lines
+            .iter()
+            .position(|l| l == "aws start-instances")
+            .map_or(lines.len(), |at| at + 1);
+        if result.is_ok() {
+            assert_eq!(lines.last(), Some(&format!("say Ready: {ID}")), "{state}");
+        }
+        (result, lines[..end].to_vec())
+    }
+
+    /// A `stopped` instance is asked for once, right before its line and its start.
+    #[test]
+    fn a_stopped_instance_asks_before_start_then_prints_then_starts() {
+        let (result, log) = gated("stopped", None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            log,
+            [
+                "aws describe-instances".to_string(),
+                format!("ask before_start {ID}"),
+                format!("say Starting {ID}..."),
+                "aws start-instances".to_string(),
+            ]
+        );
+    }
+
+    /// Refused, nothing is started and nothing is printed, and the failure is the gate's own.
+    #[test]
+    fn a_stopped_instance_refused_is_not_started_and_prints_nothing() {
+        let (result, log) = gated("stopped", Some("before_start"));
+        assert_eq!(result, Err(refused("before_start")));
+        assert_eq!(
+            log,
+            [
+                "aws describe-instances".to_string(),
+                format!("ask before_start {ID}"),
+            ]
+        );
+    }
+
+    /// A `stopping` instance is asked for before the wait, and again after it, right before the
+    /// start, though the wait itself failed. (plant sl2-after-wait)
+    /// (plant sl8-wait-first)
+    #[test]
+    fn a_stopping_instance_asks_before_the_wait_and_again_before_the_start() {
+        let (result, log) = gated("stopping", None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            log,
+            [
+                "aws describe-instances".to_string(),
+                format!("ask before_wait {ID}"),
+                format!("say Waiting for {ID} to finish stopping..."),
+                "aws wait".to_string(),
+                format!("ask before_start {ID}"),
+                format!("say Starting {ID}..."),
+                "aws start-instances".to_string(),
+            ]
+        );
+    }
+
+    /// Refused before the wait, the step neither waits nor prints. (plant sl8-wait-first)
+    #[test]
+    fn a_stopping_instance_refused_before_the_wait_does_not_wait() {
+        let (result, log) = gated("stopping", Some("before_wait"));
+        assert_eq!(result, Err(refused("before_wait")));
+        assert_eq!(
+            log,
+            [
+                "aws describe-instances".to_string(),
+                format!("ask before_wait {ID}"),
+            ]
+        );
+    }
+
+    /// Refused after the wait, the step starts nothing and prints no line for the start: #0467's
+    /// order. (plant sl2-after-wait)
+    #[test]
+    fn a_stopping_instance_refused_after_the_wait_is_not_started() {
+        let (result, log) = gated("stopping", Some("before_start"));
+        assert_eq!(result, Err(refused("before_start")));
+        assert_eq!(
+            log,
+            [
+                "aws describe-instances".to_string(),
+                format!("ask before_wait {ID}"),
+                format!("say Waiting for {ID} to finish stopping..."),
+                "aws wait".to_string(),
+                format!("ask before_start {ID}"),
+            ]
+        );
+    }
+
+    /// An instance the step does not start is asked nothing about, whatever the gate would say.
+    #[test]
+    fn an_instance_that_is_not_started_asks_the_gate_nothing() {
+        for refuses in ["before_wait", "before_start"] {
+            for state in ["running", "pending"] {
+                let (result, log) = gated(state, Some(refuses));
+                assert_eq!(result, Ok(()), "{state}");
+                assert!(!log.iter().any(|l| l.starts_with("ask ")), "{log:?}");
+            }
+            let (result, log) = gated("terminated", Some(refuses));
+            assert_eq!(
+                result.unwrap_err().message,
+                format!("agentspace: Instance {ID} is terminated.")
+            );
+            assert_eq!(log, ["aws describe-instances"]);
+        }
+    }
+
+    #[test]
+    fn always_start_allows_both_questions() {
+        assert_eq!(AlwaysStart.before_wait(ID), Ok(()));
+        assert_eq!(AlwaysStart.before_start(ID), Ok(()));
     }
 }

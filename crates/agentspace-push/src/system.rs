@@ -32,6 +32,11 @@ use crate::platform;
 /// zone.
 const TIMEZONE_VAR: &str = "AGENTSPACE_TIMEZONE";
 
+/// The variable that, set and not empty, keeps a ProxyCommand from starting any host (operator.md,
+/// Environment variables; D171 G2, D172 K3). The ProxyCommand reads it; this crate only sets it, for
+/// the ssh of the ProxyCommand's own push ([`SystemSsh::with_no_start`]).
+pub const NO_START_VAR: &str = "AGENTSPACE_NO_START";
+
 /// The push's limit, from the moment its ssh starts: the content written, stdin closed, and the
 /// ssh's exit (operator.md, What the laptop sends, steps 3 and 4).
 pub const SSH_LIMIT: Duration = Duration::from_secs(20);
@@ -90,7 +95,8 @@ type Setup = dyn Fn(&mut Command) + Send + Sync;
 /// - **The environment** is the operator's with `agentspace-run`'s `prepare_child_env` applied,
 ///   so the ssh sees no `*_POSIX_FD_STATE` variable and sees `AGENTSPACE_NESTED=1`. The token is in
 ///   no argument and no variable: it goes to the ssh's stdin pipe, in a thread of its own, and
-///   nowhere else.
+///   nowhere else. The ProxyCommand's push adds `AGENTSPACE_NO_START=1`
+///   ([`SystemSsh::with_no_start`]).
 /// - **The wiring** is a pipe for its stdin and one for its stdout. Its stderr is the caller's
 ///   choice ([`SystemSsh::with_stderr`]): the operator's, inherited, unless the caller asks for
 ///   the caller-mode relay (operator.md, What the laptop sends, step 2; #0167).
@@ -107,6 +113,7 @@ pub struct SystemSsh {
     stdout_wait: Duration,
     setup: Option<Arc<Setup>>,
     stderr: SshStderr,
+    no_start: bool,
 }
 
 impl SystemSsh {
@@ -126,6 +133,7 @@ impl SystemSsh {
             stdout_wait: STDOUT_WAIT,
             setup: None,
             stderr: SshStderr::Inherit,
+            no_start: false,
         }
     }
 
@@ -138,6 +146,17 @@ impl SystemSsh {
     #[must_use]
     pub fn with_stderr(mut self, stderr: SshStderr) -> Self {
         self.stderr = stderr;
+        self
+    }
+
+    /// Gives the ssh `AGENTSPACE_NO_START=1`, so that its own ProxyCommand starts no host, whatever
+    /// the leases say and though it is nested (D172 K3). **The ProxyCommand's push MUST use it:** its
+    /// host was ready a moment ago, and one that is stopping by now was released, which a push
+    /// MUST NOT undo. A person's `up` and `sync` do not, and their push's ssh gets no such variable
+    /// from the push.
+    #[must_use]
+    pub fn with_no_start(mut self) -> Self {
+        self.no_start = true;
         self
     }
 
@@ -167,6 +186,9 @@ impl SystemSsh {
         cmd.args(args);
         if let Some(setup) = &self.setup {
             setup(&mut cmd);
+        }
+        if self.no_start {
+            cmd.env(NO_START_VAR, "1");
         }
         // The operator never changes its own environment: the one function that removes every
         // `*_POSIX_FD_STATE` variable and sets `AGENTSPACE_NESTED=1` is applied to the child's.
@@ -298,7 +320,8 @@ impl SshRun for SystemSsh {
 /// - The laptop's own zone is read from the system only when no override is set.
 /// - `configure` is given the push's [`SystemSsh`] before it is used, for a test that shortens its
 ///   limits or gives its program a throwaway working folder ([`SystemSsh::with_limits`],
-///   [`SystemSsh::with_command_setup`]). The operator passes none.
+///   [`SystemSsh::with_command_setup`]). The operator passes none, and the ProxyCommand its relay
+///   and [`SystemSsh::with_no_start`].
 /// - `host` is the host's name ([`crate::parse_host_name`]: `<project>` on `linux/arm64`,
 ///   `<project>.<os>-<arch>` on any other platform), which keeps its own stamp
 ///   ([`crate::stamp_path_for`]) and never reads or writes another's (architect, 2026-11-20, for
@@ -593,6 +616,77 @@ mod tests {
         let got = out.bytes();
         assert_eq!(got.len(), want.len(), "Not every line was passed on");
         assert_eq!(String::from_utf8_lossy(&got), want);
+    }
+}
+
+/// `AGENTSPACE_NO_START` for the push's ssh (D172 K3), on a real child that says which of the two
+/// variables it was given. No script file is made: the program is the system's own shell.
+#[cfg(test)]
+mod no_start {
+    use super::*;
+
+    /// What the push's ssh sees of `AGENTSPACE_NO_START` and `AGENTSPACE_NESTED`, with a child that
+    /// prints each, or an empty string in its place when it is unset.
+    fn seen(configure: impl Fn(SystemSsh) -> SystemSsh) -> (String, String) {
+        let home = std::env::temp_dir().join("agentspace-push-no-such-home");
+        let ctx = Context {
+            home: home.clone(),
+            local_app_data: None,
+            system_root: home.clone(),
+            nested: false,
+        };
+        #[cfg(windows)]
+        let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join("System32")
+            .join("cmd.exe");
+        #[cfg(not(windows))]
+        let shell = std::path::PathBuf::from("/bin/sh");
+        let of = |name: &str| {
+            let program = shell.clone().into_os_string();
+            let lookup: Arc<Lookup> =
+                Arc::new(move |asked| (asked == "AGENTSPACE_SSH_CMD").then(|| program.clone()));
+            let home = home.clone();
+            // A test's setup, which the method MUST add to and not replace. It removes a variable
+            // the test's own process may have been given.
+            let ssh = SystemSsh::with_lookup(&ctx, lookup).with_command_setup(move |cmd| {
+                cmd.env_remove(NO_START_VAR)
+                    .env("USERPROFILE", &home)
+                    .env("HOME", &home)
+                    .env("SETUP_RAN", "1");
+            });
+            let ssh = configure(ssh);
+            let command = if cfg!(windows) {
+                format!("set {name}")
+            } else {
+                // With no quote, which the push refuses in an argument: an unset name is no word.
+                format!("test ${{{name}:+set}} && echo {name}=${name}")
+            };
+            let flag = if cfg!(windows) { "/c" } else { "-c" };
+            match ssh.run(&[flag, &command], b"content\n") {
+                // `set <name>` with none set, and `test`, exit non-zero, and their stdout is empty.
+                SshResult::Exited { stdout, .. } => {
+                    String::from_utf8(stdout).unwrap().trim().to_string()
+                }
+                other => panic!("The child did not run to its end: {other:?}"),
+            }
+        };
+        assert_eq!(of("SETUP_RAN"), "SETUP_RAN=1");
+        (of(NO_START_VAR), of("AGENTSPACE_NESTED"))
+    }
+
+    #[test]
+    fn a_push_s_ssh_has_no_start_only_when_asked_for_and_is_nested_either_way() {
+        let nested = "AGENTSPACE_NESTED=1".to_string();
+        // A person's `up` and `sync` ask for nothing.
+        assert_eq!(seen(|ssh| ssh), (String::new(), nested.clone()));
+        // The ProxyCommand's push, in either order with its other choice.
+        let with = (format!("{NO_START_VAR}=1"), nested);
+        assert_eq!(NO_START_VAR, "AGENTSPACE_NO_START");
+        assert_eq!(seen(SystemSsh::with_no_start), with);
+        assert_eq!(
+            seen(|ssh| ssh.with_no_start().with_stderr(SshStderr::Inherit)),
+            with
+        );
     }
 }
 

@@ -60,7 +60,7 @@ pub mod api {
         clock: &FakeClock,
         id: &str,
     ) -> Result<(), Failure> {
-        agentspace_box::start_and_wait_for(aws, say, clock, id, ALIAS)
+        agentspace_box::start_and_wait_for(aws, say, clock, id, ALIAS, &agentspace_box::AlwaysStart)
     }
 
     /// What the crate decides from the read of `instance-id.json`: `Ok(Some(id))` for a cache
@@ -133,7 +133,15 @@ pub mod api {
 
     /// The same two steps for the host whose stack is `stack`.
     pub fn up_for(sim: &Sim, cache: &FakeCache, stack: &str) -> Result<String, Failure> {
-        agentspace_box::start_and_wait(&sim.aws, &sim.say, &*sim.clock, cache, stack, ALIAS)
+        agentspace_box::start_and_wait(
+            &sim.aws,
+            &sim.say,
+            &*sim.clock,
+            cache,
+            stack,
+            ALIAS,
+            &agentspace_box::AlwaysStart,
+        )
     }
 }
 

@@ -36,7 +36,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use agentspace_box::start_and_wait_on;
+use agentspace_box::{AlwaysStart, start_and_wait_on};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, Remote, Say, ScriptDelivery};
@@ -104,6 +104,7 @@ pub(crate) fn run_key(
         &plan.host.stack,
         &plan.alias,
         platform,
+        &AlwaysStart,
     )?;
 
     // Step 2: the CA check, then the host's key, certificate and alias.

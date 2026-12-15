@@ -28,6 +28,9 @@
 //!   `linux/arm64`.
 //! - [`start_and_wait_for`]: the shared start-and-wait step alone, for an ID already read;
 //!   [`start_and_wait_for_on`], the same on a host's platform.
+//!
+//!   Each of the four takes a [`StartGate`], its last argument, which the step asks before it starts
+//!   the host: the step itself reads no lease (D172 K1).
 //! - [`run_command_parameters`]: the `--parameters` value of a Run Command to a host of a
 //!   platform, the shorthand on `AWS-RunShellScript` and the JSON value on every other document.
 //! - [`instance_id`]: the instance ID from the cache, or from the given stack's output when the cache
@@ -53,6 +56,8 @@
 //!
 //! The seams and helpers:
 //! - [`Clock`], with [`SystemClock`] the real one.
+//! - [`StartGate`]: whether the step may start the host, asked before its wait for `stopped` and
+//!   before each `start-instances`; [`AlwaysStart`] allows both.
 //! - [`InstanceIdCache`] and [`CacheRead`]: the cache file, as the program reads and writes it.
 //! - [`failure_line`]: the one line a [`Failure`] prints in a [`Mode`].
 //! - [`PATCH_COMMENT`]: the comment the patch check is sent with. Its question is the platform's
@@ -64,6 +69,7 @@ mod answer;
 mod cache;
 mod clock;
 mod failure;
+mod gate;
 mod guard;
 mod launch_time;
 mod run_command;
@@ -75,6 +81,7 @@ pub use cache::{
 };
 pub use clock::{Clock, SystemClock};
 pub use failure::failure_line;
+pub use gate::{AlwaysStart, StartGate};
 pub use guard::{
     Described, DescribedState, HORIZON_COMMENT, describe_hosts, send_horizon, send_horizon_on,
     stop_host,
@@ -99,6 +106,9 @@ use agentspace_operator_api::Mode;
 ///
 /// `alias` is the host's operator alias, `agentspace-host.<project>`, which the deadline's message
 /// names (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1).
+///
+/// `gate` is asked whether the host may be started, before the wait for a `stopping` host and
+/// before each `start-instances`. Its refusal ends the step with nothing started (D172 K1).
 pub fn start_and_wait(
     aws: &dyn Aws,
     say: &dyn Say,
@@ -106,6 +116,7 @@ pub fn start_and_wait(
     cache: &dyn InstanceIdCache,
     stack: &str,
     alias: &str,
+    gate: &dyn StartGate,
 ) -> Result<String, Failure> {
     start_and_wait_on(
         aws,
@@ -115,6 +126,7 @@ pub fn start_and_wait(
         stack,
         alias,
         &agentspace_platforms::LINUX_ARM64,
+        gate,
     )
 }
 
@@ -130,7 +142,9 @@ pub fn start_and_wait(
 /// `alias` is the host's operator alias, `agentspace-host.<project>`, or
 /// `agentspace-host.<project>.<os>-<arch>` off `linux/arm64`, which the deadline's message names
 /// (operator.md, Starting a host and waiting for it, "At the deadline"; D144 C1). It is never the
-/// lease alias a connection was made through.
+/// lease alias a connection was made through. `gate` is asked before each start, as in
+/// [`start_and_wait`].
+#[allow(clippy::too_many_arguments)]
 pub fn start_and_wait_on(
     aws: &dyn Aws,
     say: &dyn Say,
@@ -139,11 +153,12 @@ pub fn start_and_wait_on(
     stack: &str,
     alias: &str,
     platform: &dyn HostPlatform,
+    gate: &dyn StartGate,
 ) -> Result<String, Failure> {
     // The platform's patch check is read first: a row that fails ends the step before any call.
     let check = wait::PatchCheck::of(platform)?;
     let id = instance_id(aws, cache, stack)?;
-    wait::start_and_wait_with(aws, say, clock, &id, alias, &check)?;
+    wait::start_and_wait_with(aws, say, clock, &id, alias, &check, gate)?;
     Ok(id)
 }
 
@@ -226,6 +241,7 @@ mod tests {
             "agentspace-host-swimcoach",
             "agentspace-host.swimcoach.windows-amd64",
             &failing,
+            &AlwaysStart,
         )
         .unwrap_err();
         assert_eq!(failure.message, fake::FAILED);
@@ -241,6 +257,7 @@ mod tests {
             "agentspace-host-swimcoach",
             "agentspace-host.swimcoach.windows-amd64",
             &TestPlatform::powershell(),
+            &AlwaysStart,
         )
         .unwrap_err();
         assert_ne!(failure.message, fake::FAILED);

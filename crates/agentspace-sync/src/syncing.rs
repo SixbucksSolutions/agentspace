@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use agentspace_box::{Clock, start_and_wait_on};
+use agentspace_box::{AlwaysStart, Clock, start_and_wait_on};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, HostState, Hosts};
 use agentspace_operator_api::{
@@ -396,6 +396,7 @@ pub(crate) fn start_step(
         &plan.host.stack,
         &plan.alias,
         platform,
+        &AlwaysStart,
     )
 }
 
