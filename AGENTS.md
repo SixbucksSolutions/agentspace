@@ -242,6 +242,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   EC2 host with a dev lead each, and #0466 (#0463) on the laptop. They are in Ready For Work, and
   the `v1.07` milestone's cap is 11 hours. **T03 started on his word**
   ("Start T03", 11:32am Eastern, 2026-12-15).
+- **v1.07-T03 ran 11:34am to 12:41pm Eastern, 2026-12-15:** it merged #0464 (b32bcbe), #0465
+  (8f2cbb0) and #0466 (aac10a6), its run record [docs/runs/v1.07-t03.md](docs/runs/v1.07-t03.md).
+  It has nothing to install. #0467, found after T02's close, is folded into v1.08 (#0453; D170).
+  **v1.07's epic, #0452, is in Ready For Review**, all ten of its stories merged, and its
+  milestones are ended, so `milestones.json` holds none. v1.08 is next in order; it MUST NOT be
+  laid out until v1.07 is in Completed and Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -651,6 +657,11 @@ leads stay opus/high."** It applies to every agentspace project and is in Terry'
   Opus/high (`set_session_model`, `set_session_effort`) and confirm both with `get_session`; if the
   app refuses, the keeper MUST ask Terry to set it before the dev lead builds. v1.0-T03's dev lead,
   started before the change, already runs at Opus/high.
+- **A laptop dev lead's starting prompt MUST tell it to start no work and end its turn unless its
+  environment names the latest Opus** (found in v1.07-T03, 2026-12-15). That turn's laptop dev lead
+  began on the keeper's Sonnet before the raise, and a later message telling it to hold stayed
+  queued, since a message to a laptop session in mid-turn is delivered only when its turn ends.
+  What such a session MUST see at once goes on its card.
 
 ## Naming sessions
 

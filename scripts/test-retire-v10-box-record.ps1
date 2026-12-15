@@ -125,7 +125,7 @@ function Test-Names([string]$HomeDir, [string[]]$Expected, [bool]$MayHoldLock = 
   return $false
 }
 
-# A home with the registry and the project list planted, and the known_hosts and config of the ssh folder.
+# A home with the registry and the project list planted. It holds no `.ssh` folder.
 function New-PlantedHome([string]$Case, $Hosts, $Projects) {
   $h = New-Home $Case
   if ($null -ne $Hosts) { Set-Plant $h 'hosts.json' $Hosts }

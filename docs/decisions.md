@@ -8755,6 +8755,18 @@ load-bearing. It adds to D165's layout, under D166.
 - **It replaces D167's and D168's "not laid out"**: the three cards now have stories, and v1.07's
   epic follows its last story to Ready For Review.
 
+### D170. The card found after v1.07-T02 is folded into v1.08
+
+**Decided 2026-12-15 by the architect, at v1.07-T03's close, under AGENTS.md, "The board" (a card
+found during a turn is folded into the release epic it fits when that turn closes).** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **#0467** (a connection started agentspace's host again 28 seconds after the last release
+  stopped it, found by the keeper on 2026-12-14) **is folded into v1.08's epic, #0453, whole, and
+  archived.** It asks what #0439, already there, asks: who started a host that no live lease
+  explains. One story SHOULD carry both.
+- **It is not laid out.** v1.08 MUST NOT be laid out until Terry says so.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
