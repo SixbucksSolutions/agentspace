@@ -95,8 +95,9 @@
 #   - A walk MUST also be shown to have looked after the first client was gone. The second client is always
 #     created after that, so a release that made no second walk would otherwise read as a late client, and
 #     be SKIPPED. The stand-in records the first client's exit time, the kernel's, once it has started the
-#     second; a last-look at or before it, or no such record, is a FAIL on both results (plant
-#     ll2-no-second-walk).
+#     second; a last-look at or before it, or no such record, is a FAIL on both results, and this rule comes
+#     before the SKIP above: the release made no second walk, or its last walk could not read the process
+#     list (plant ll2-no-second-walk).
 #   - The FAIL that is left to a right build: the look is read just after the list is taken, so a client
 #     created between the two, or just before the list and missed by it, is not in the list and not later
 #     than the look. The error is toward FAIL.
@@ -823,7 +824,7 @@ function Get-CeSecondVerdict {
   param([bool]$SecondAlive, $SecondStart, $LastLook, $FirstExit)
   $why = if ($null -eq $LastLook) { 'The release''s release.log line gives no last-look, so no walk is shown to have looked after the first client was gone' }
     elseif ($null -eq $FirstExit) { 'The supervisor recorded no exit time of the first client, so no walk is shown to have looked after it was gone' }
-    elseif ([long]$LastLook -le [long]$FirstExit) { 'The release''s last walk to read the process list looked at or before the first client''s exit, so no walk looked for a client that came back' }
+    elseif ([long]$LastLook -le [long]$FirstExit) { 'The release''s last walk to read the process list looked at or before the first client''s exit, so no walk looked for a client that came back: the release made no second walk, or its last walk could not read the process list' }
     else { '' }
   $late = ($why -eq '' -and $SecondAlive -and $null -ne $SecondStart -and [long]$SecondStart -gt [long]$LastLook)
   [pscustomobject]@{ Late = $late; Why = $why }
