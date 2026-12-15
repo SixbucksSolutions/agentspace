@@ -192,10 +192,12 @@ function Test-Refusal([string]$Case, $Hosts, $Projects, [hashtable]$Extra = @{},
 # --- The registry: the record first, in the middle, last and alone, compact ------------------------------
 $projectsBefore = Join-Projects @($pa)
 $projectsAfter = $projectsBefore.Replace('}]}', '}' + $addedEntry + ']}')
-Test-Done 'record-first' (Join-Registry @($box, $arm, $amd)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter
-Test-Done 'record-in-the-middle' (Join-Registry @($arm, $box, $amd)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter
-Test-Done 'record-last' (Join-Registry @($arm, $amd, $box)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter
-Test-Done 'record-alone' (Join-Registry @($box)) $projectsBefore (Join-Registry @()) $projectsAfter
+# A case that sees the list's insert or copy missing, or a file made beside them, fails on S3 (the add is skipped).
+$addTags = @{ projects = 'S3-skip-the-add'; copy = 'S3-skip-the-add'; names = 'S3-skip-the-add' }
+Test-Done 'record-first' (Join-Registry @($box, $arm, $amd)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter $addTags
+Test-Done 'record-in-the-middle' (Join-Registry @($arm, $box, $amd)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter $addTags
+Test-Done 'record-last' (Join-Registry @($arm, $amd, $box)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter $addTags
+Test-Done 'record-alone' (Join-Registry @($box)) $projectsBefore (Join-Registry @()) $projectsAfter $addTags
 
 # --- The output of a done run: counts and fixed words only ---------------------------------------------------
 $h = New-PlantedHome 'done-output' (Join-Registry @($arm, $box, $amd)) (Join-Projects @($pa, $pb))
@@ -215,7 +217,7 @@ $origLast = & $prettyHost @($arm, $amd, $box)
 $wantFirst = & $prettyHost @($arm, $amd)
 $projOrig = & $prettyProj @($pa, $pb)
 $projWant = $projOrig.Replace($pb + "`r`n", $pb + $addedEntry + "`r`n")
-$bytesTags = @{ hosts = 'S2-rewrite-compact'; projects = 'S2b-rewrite-the-list' }
+$bytesTags = @{ hosts = 'S2-rewrite-compact'; projects = 'S2b-rewrite-the-list, S3-skip-the-add'; copy = 'S3-skip-the-add'; names = 'S3-skip-the-add' }
 Test-Done 'bytes-kept-record-first' $origFirst $projOrig $wantFirst $projWant $bytesTags
 Test-Done 'bytes-kept-record-in-the-middle' $origMid $projOrig $wantFirst $projWant $bytesTags
 Test-Done 'bytes-kept-record-last' $origLast $projOrig $wantFirst $projWant $bytesTags
@@ -226,7 +228,6 @@ Test-Done 'bytes-kept-record-alone' $aloneOrig $projOrig $aloneWant $projWant $b
 
 # --- The project list: an entry added to a list with entries, to an empty list, and to a plain one ----------------
 $emptyProj = '{"version":0,"projects":[]}' + "`n"
-$addTags = @{ projects = 'S3-skip-the-add'; copy = 'S3-skip-the-add'; names = 'S3-skip-the-add' }
 Test-Done 'add-to-an-empty-list' (Join-Registry @($box, $arm)) $emptyProj (Join-Registry @($arm)) ('{"version":0,"projects":[{"name":"swimcoach","approved":"2026-11-30"}]}' + "`n") $addTags
 $emptyPretty = $bom + "{`r`n  `"version`": 0,`r`n  `"projects`": [ ]`r`n}`r`n"
 $emptyPrettyWant = $bom + "{`r`n  `"version`": 0,`r`n  `"projects`": [{`"name`":`"swimcoach`",`"approved`":`"2026-11-30`"} ]`r`n}`r`n"
@@ -392,7 +393,7 @@ function Test-OneLine([string]$Output, [string]$Want) {
   ($lines.Count -eq 1) -and ($lines[0] -ceq $Want)
 }
 if (-not $hasNeedle) {
-  foreach ($n in @('exit-5', 'puts-both-files-back (plant S6-no-restore)', 'says-the-copies-were-put-back (plant S6-no-restore)', 'keeps-both-saved-copies', 'output-is-the-fixed-line (plants S3-skip-the-add, S6-no-restore)', 'swimcoach-listed-exit-5', 'swimcoach-listed-keeps-the-hosts-copy-alone', 'swimcoach-listed-output-is-the-fixed-line (plants S4-add-when-present, S6-no-restore)')) { Write-Report "readback-failure-$n" $false 'the script has no marker line the test can use to plant a failed read-back' }
+  foreach ($n in @('exit-5', 'puts-both-files-back (plant S6-no-restore)', 'says-the-copies-were-put-back (plant S6-no-restore)', 'keeps-both-saved-copies (plant S3-skip-the-add)', 'output-is-the-fixed-line (plants S3-skip-the-add, S6-no-restore)', 'swimcoach-listed-exit-5', 'swimcoach-listed-keeps-the-hosts-copy-alone (plant S4-add-when-present)', 'swimcoach-listed-output-is-the-fixed-line (plants S4-add-when-present, S6-no-restore)')) { Write-Report "readback-failure-$n" $false 'the script has no marker line the test can use to plant a failed read-back' }
 }
 else {
   [IO.File]::WriteAllText($plantedScript, $src.Replace($needle, '$plantReadBack = $true #READBACK-PLANT'), $utf8)
@@ -400,7 +401,7 @@ else {
   Write-Report 'readback-failure-exit-5' ($r.Code -eq 5) 'the exit code was not 5'
   Write-Report 'readback-failure-puts-both-files-back (plant S6-no-restore)' ((Test-SameBytes $beforeHosts (Get-Bytes $h 'hosts.json')) -and (Test-SameBytes $beforeProjects (Get-Bytes $h 'projects.json'))) 'hosts.json or projects.json is not the original after the failed read-back'
   Write-Report 'readback-failure-says-the-copies-were-put-back (plant S6-no-restore)' ($r.Output -cmatch 'The saved copies were put back: yes') 'the output does not say the saved copies were put back'
-  Write-Report 'readback-failure-keeps-both-saved-copies' ((Test-SameBytes $beforeHosts (Get-Bytes $h $hostsCopy)) -and (Test-SameBytes $beforeProjects (Get-Bytes $h $projectsCopy))) 'a saved copy is missing or is not the original after the failed read-back'
+  Write-Report 'readback-failure-keeps-both-saved-copies (plant S3-skip-the-add)' ((Test-SameBytes $beforeHosts (Get-Bytes $h $hostsCopy)) -and (Test-SameBytes $beforeProjects (Get-Bytes $h $projectsCopy))) 'a saved copy is missing or is not the original after the failed read-back'
   Write-Report 'readback-failure-output-is-the-fixed-line (plants S3-skip-the-add, S6-no-restore)' (Test-OneLine $r.Output $wantAdded) 'the output is not the one Check failed line that names both saved copies and says a rerun needs them removed'
 
   # The same with swimcoach already listed: projects.json had no change and no copy, and the words say so.
@@ -410,7 +411,7 @@ else {
   $beforeHosts = Get-Bytes $h 'hosts.json'
   $r = Invoke-Child $h $plantedListed
   Write-Report 'readback-failure-swimcoach-listed-exit-5' ($r.Code -eq 5) 'the exit code was not 5'
-  Write-Report 'readback-failure-swimcoach-listed-keeps-the-hosts-copy-alone' ((Test-SameBytes $beforeHosts (Get-Bytes $h $hostsCopy)) -and -not (Test-Path -LiteralPath (Get-StatePath $h $projectsCopy))) 'hosts.json.before-box is missing or differs, or projects.json.before-box was made'
+  Write-Report 'readback-failure-swimcoach-listed-keeps-the-hosts-copy-alone (plant S4-add-when-present)' ((Test-SameBytes $beforeHosts (Get-Bytes $h $hostsCopy)) -and -not (Test-Path -LiteralPath (Get-StatePath $h $projectsCopy))) 'hosts.json.before-box is missing or differs, or projects.json.before-box was made'
   Write-Report 'readback-failure-swimcoach-listed-output-is-the-fixed-line (plants S4-add-when-present, S6-no-restore)' (Test-OneLine $r.Output $wantPresent) 'the output is not the one Check failed line that names the hosts copy alone and says a rerun needs it removed'
 }
 
