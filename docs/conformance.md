@@ -4937,7 +4937,7 @@ starts it.
 ### v1.08-T01-S01's cases and plants
 
 **RFC 2119 keywords again.** E1.08-T01-S01 (#0468; D171 G1, G2 and G9, D172 K1 to K5) adds one operator
-file, `test-proxy-start-needs-lease.ps1`, with the plants `sl1` to `sl10` below, and changes two files
+file, `test-proxy-start-needs-lease.ps1`, with the plants `sl1` to `sl11` below, and changes two files
 that start a stopped host through the ProxyCommand. **The installed v1.07 programs fail the new file**,
 since the ProxyCommand starts a stopped host whatever the leases say; **a v1.08 build MUST pass every
 result line.** From v1.08 the ProxyCommand starts a stopped or `stopping` host only for a live lease
@@ -4951,26 +4951,35 @@ hold a live lease of the host's project and platform**, or set `AGENTSPACE_NESTE
 | `conformance/operator/test-unmet-push-nested.ps1`, changed | Case 3, a current stamp, a stopped host and the ProxyCommand, now seeds a live lease of swimcoach's project and removes the lease state file after its check, so the other cases are as they were; what it checks, the one `The host is ready.` and no push, is unchanged | [operator.md, What the laptop sends](operator.md#what-the-laptop-sends) | #0468 |
 | `conformance/operator/host-commands-common.ps1`, changed | No case of its own: a step of the stand-in `aws`'s scenario MAY name `moveFrom` and `moveTo`, and the stand-in renames the first over the second before it answers, which is how a case ends a lease while `ec2 wait` runs; the stand-in `ssh` logs, with each call, whether `AGENTSPACE_NO_START` is `1`, as `noStart`, and never its value | [operator.md, The test seam](operator.md#the-test-seam) | #0468 |
 
-**The plants.** Each is one edit under `crates/`, made later, and `scripts\plant-verdict.ps1` runs the new
-file against each. A result is tagged `(plant <id>-<name>)` only when that plant makes it fail, and a plant
-that a result tagged with it passes is refused; a result no plant reaches says `(no plant: <why>)`.
+**The plants.** Each is one edit of one file under `crates/`, kept as
+`conformance/operator/plants/patches/sl1.patch` to `sl11.patch` and made by `make-plants.ps1` there
+([the plants' README](../conformance/operator/plants/README.md#the-v108-start-gate-plants)). The new file
+is run against each, and `scripts\plant-verdict.ps1` reads the run. **A result is tagged with every plant
+that makes it fail, and with no other**, as `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, so
+a planted run MUST show an untagged `FAIL` count of 0 beside the tagged count below, and a plant that a
+result tagged with it passes is refused. A result no plant reaches says `(no plant: <why>)`.
 
-| Plant | The edit |
-|---|---|
-| `sl1-no-lease` | No live lease still allows the start |
-| `sl2-after-wait` | The gate is not asked after the wait for `stopped` (#0467) |
-| `sl3-pending` | Only a `ready` lease counts as live |
-| `sl4-unreadable` | A lease state file that cannot be read allows the start |
-| `sl5-no-start-nested` | `AGENTSPACE_NESTED` is looked at before `AGENTSPACE_NO_START` |
-| `sl6-push` | The push's ssh does not carry `AGENTSPACE_NO_START` |
-| `sl7-nested` | `AGENTSPACE_NESTED` does not skip the lease read |
-| `sl8-wait-first` | The gate is not asked before the wait, so a refusal waits first |
-| `sl9-platform` | A live lease of the project on another platform counts |
-| `sl10-project` | A live lease of another project on the platform counts |
+| Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| `sl1-no-lease` | `agentspace-ssh-proxy/src/gate.rs` | No live lease still allows the start | 7: the two stopped ones with no live lease, the `stopping` one, the two of a release during the wait, the other platform's and the other project's | `no_live_lease_starts_nothing_and_waits_for_nothing` and 6 more of `gate.rs`; the program's test |
+| `sl2-after-wait` | `agentspace-box/src/wait.rs` | The gate is not asked after the wait for `stopped` (#0467) | 2: the release during the wait, through each alias | `a_stopping_instance_refused_after_the_wait_is_not_started` and 1 more of `wait.rs`; `a_lease_released_while_the_host_stops_starts_nothing` and 1 more of `gate.rs`; the program's test |
+| `sl3-pending` | `agentspace-ssh-proxy/src/gate.rs` | Only a `ready` lease counts as live | 1: the `pending` lease | `a_live_lease_starts_the_host_pending_included` and 1 more of `gate.rs` |
+| `sl4-unreadable` | `agentspace-ssh-proxy/src/gate.rs` | A lease state file that cannot be read allows the start | 2: the file that is not valid, without and with `AGENTSPACE_DIAGNOSTIC` | `lease_records_that_cannot_be_read_start_nothing` and 1 more of `gate.rs` |
+| `sl5-no-start-nested` | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NESTED` is looked at before `AGENTSPACE_NO_START` | 1: the two variables set together | `no_start_refuses_whatever_the_leases_and_nested_say`; the program's test |
+| `sl6-push` | `agentspace-ssh-proxy/src/lib.rs` | The push's ssh does not carry `AGENTSPACE_NO_START` | 1: the token push's ssh | `the_token_pushs_ssh_may_not_start_the_host` |
+| `sl7-nested` | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NESTED` does not skip the lease read | 1: the nested connection with no lease state file | `a_nested_connection_starts_its_host_and_reads_no_lease`; the program's test |
+| `sl8-wait-first` | `agentspace-box/src/wait.rs` | The gate is not asked before the wait, so a refusal waits first | 2: the `stopping` host with no live lease, and with `AGENTSPACE_NO_START` | `a_stopping_instance_refused_before_the_wait_does_not_wait` and 2 more of `wait.rs`; 5 of `gate.rs`; the program's test |
+| `sl9-platform` | `agentspace-ssh-proxy/src/gate.rs` | A live lease of the project on another platform counts | 1: the other platform's lease | `a_live_lease_on_another_platform_starts_nothing` |
+| `sl10-project` | `agentspace-ssh-proxy/src/gate.rs` | A live lease of another project on the platform counts | 1: the other project's lease | `a_live_lease_of_another_project_starts_nothing` |
+| `sl11-no-start` | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NO_START` is ignored entirely | 4: it alone, set to `yes`, beside `AGENTSPACE_NESTED`, and with a `stopping` host | `no_start_refuses_whatever_the_leases_and_nested_say`; the program's test |
 
-- **The results of `AGENTSPACE_NO_START` alone have no plant**, since no plant of `sl1` to `sl10` reads it
-  alone: `sl5` reaches it only beside `AGENTSPACE_NESTED`. A plant that ignores it entirely would pass
-  those results, and the Rust tests of `agentspace-ssh-proxy` fail it.
+- **"The program's test"** is `the_program_starts_a_host_only_for_a_live_lease` of
+  `agentspace-ssh-proxy/tests/start_gate.rs`, which runs the built program and stops at its first failure.
+  A test of `gate.rs` or `wait.rs` is one of that file's own. `agentspace-ssh-proxy/tests/proxy.rs` holds
+  the same cases for Windows alone, and its comments name their plants.
+- **`sl11` is the plant of the results of `AGENTSPACE_NO_START` alone**: `sl5` reaches the variable only
+  beside `AGENTSPACE_NESTED`, so without `sl11` those results would have no plant.
+- **7 of the 23 results have no plant**: each is a control, which every plant leaves passing.
 - **A case whose condition cannot be set up MUST fail and say so**: a stand-in `aws` that was never
   called, or never read the instance's state, is a `FAIL`, never a pass for lack of a call.
 - **No earlier case besides `test-unmet-push-nested.ps1`'s third starts a stopped host through the
@@ -4978,7 +4987,10 @@ that a result tagged with it passes is refused; a result no plant reaches says `
   `AGENTSPACE_NESTED`, answer only a `running` instance, or refuse before any start.
 - **The lane runs only on Windows**, so the new file was parse-checked, alias-checked and checked for
   undefined commands on the EC2 host, its pure judging function was run there, and its `aws` stand-in's
-  rename step was run there; no case was run.
+  rename step was run there; no case was run. Every plant was caught there by the Rust tests above, and
+  each planted tree compiles for `x86_64-pc-windows-msvc`. The 21 results that need no token push were
+  also judged there by a throwaway script, not committed, on the `linux/arm64` program built with no
+  plant and with each plant but `sl6`: each failed under exactly the plants its tag names.
 
 ## The gaps
 
