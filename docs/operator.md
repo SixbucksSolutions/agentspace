@@ -999,8 +999,8 @@ whose ProxyCommand line names that alias, so the
 nested `up` acts on the same host ([From the ProxyCommand](#from-the-proxycommand)). That nested
 `up` is a full `up` but for the push: it reads the instance state, starts the host if needed and
 waits. **It starts the host with no lease read**, since `AGENTSPACE_NESTED` is set for it, and the
-operator's own caller has started the host already ([A host starts only for a live
-lease](#a-host-starts-only-for-a-live-lease)). **It runs inside a ProxyCommand, so it prints the
+connection belongs to a command a person or a provisioning run asked for ([A host starts only for a
+live lease](#a-host-starts-only-for-a-live-lease)). **It runs inside a ProxyCommand, so it prints the
 caller's lines, not a person's** ([What a caller sees](#what-a-caller-sees-d1-card-0087)): its last
 is `The host is ready.`, never `Ready: <id>`. So a `sync` prints one `The host is ready.` line per
 ssh or scp it starts, to stderr, and each one costs a Session Manager session. **The token push of
@@ -1496,8 +1496,8 @@ which add its platform's image, and on a platform other than `linux/arm64` its i
    name part that is neither of the two, `linux-arm64` and an upper-case one included, or a project
    with no record on that platform, fails the same way. **From v1.08 a host alias reaches a
    running host whatever the leases say, and starts a stopped one only for a live lease** of its
-   project and platform: no lease is read for a host that is `running` or `pending`, and for any
-   other state the start gate reads the lease state file as [A host starts only for a live
+   project and platform: no lease is read for a host that is `running` or `pending`, and for a
+   `stopped` or `stopping` one the start gate decides as [A host starts only for a live
    lease](#a-host-starts-only-for-a-live-lease) says (D171 G1; E1.08-T01-S01). A person starts a
    host with no lease with `agentspace-operator up -Host <project>`.
 3. **Any other argument: a lease alias.** The ProxyCommand reads the lease state file,
@@ -2447,7 +2447,8 @@ lists them. No test makes an AWS call: each runs against a stand-in `aws`, in a 
 | The ssh of the ProxyCommand's token push carrying `AGENTSPACE_NO_START=1`, the stand-in `ssh` recording whether the variable is `1` and no other value, and a person's `up` push carrying none | The same file, through `host-commands-common.ps1`'s stand-in `ssh` |
 | A connection with a current stamp that starts a stopped host with a live lease pushes nothing, as before the gate | `conformance/operator/test-unmet-push-nested.ps1`, case 3, given its live lease |
 | The start-and-wait step asking its gate with the instance ID right before each `ec2 start-instances` and before the wait for a `stopping` host, an error ending it with nothing started and no line printed for the start refused, `running` and `pending` asking nothing, the step reading no lease; `up`, `sync`, `bootstrap` and `provision` giving a gate that always allows | Crate tests of `agentspace-box`, `agentspace-operator` and `agentspace-sync` |
-| The ProxyCommand's gate: its four questions in order, the lease state file read again at each, the clock read after the read, `is_live`, the host's project and platform, the unreadable-file line, and the push's `AGENTSPACE_NO_START`; `choose` reading the host registry once (D171 G9) | Crate tests of `agentspace-ssh-proxy` and `agentspace-push` |
+| The ProxyCommand's gate: its four questions in order, the lease state file read again at each, the clock read after the read, `is_live`, the host's project and platform, the unreadable-file line, and the push's `AGENTSPACE_NO_START` | Crate tests of `agentspace-ssh-proxy` and `agentspace-push` |
+| `choose` giving the record its one look in the host registry found (D171 G9) | A crate test of `agentspace-ssh-proxy` for the record; that there is no second look is shown by reading, since a second look gave the same record |
 | A release that ends between the gate's read and `ec2 start-instances` leaving a started host for the length of one AWS call (D172 K5) | Not shown: no stand-in can end a release inside one call. The guard stops such a host ([guard](#guard)) |
 
 ## Commands
@@ -4360,9 +4361,9 @@ codes:** 0 and 1.
 Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
-sessions on it end. The next connection to it, a lease's or the operator's,
-starts it again. It needs -Host or -All; -Platform picks the host's platform
-(default: linux/arm64).
+sessions on it end. A connection starts it again only while a lease of its
+project on its platform is live; up starts it without one. It needs -Host or
+-All; -Platform picks the host's platform (default: linux/arm64).
 
 With -Unleased, which needs -Host and never -All, it stops the host only when
 no live lease of the project on that platform exists and no provisioning run
@@ -5871,7 +5872,7 @@ answered afresh, in this order, for every kind of alias:**
 1. **`AGENTSPACE_NO_START` set and not empty: refused**, whatever else is set. It is read as
    `AGENTSPACE_NESTED` is: unset and empty are the same, and any other value is set.
 2. **`AGENTSPACE_NESTED` set and not empty: allowed**, and no lease is read. A nested connection
-   belongs to an `up`, a `sync` or a provisioning run that started the host itself.
+   belongs to an operator command or a provisioning run that asked for the host.
 3. **The lease state file is read again**, whole, without its lock, with the retries that [From the
    ProxyCommand](#from-the-proxycommand), step 3, gives (3 attempts within 1 second, on a sharing
    violation alone). **The read MUST NOT be taken from the connection's earlier read**, since a
@@ -5922,8 +5923,11 @@ read needs.
 
 **What is left** (D172 K5): a release that ends between the gate's read and `ec2 start-instances`
 can still leave a started host, for the length of that one AWS call. The guard stops it
-([guard](#guard)). **A person starts a host that no lease holds with `agentspace-operator up
--Host <project>`**, whose gate always allows; no connection does.
+([guard](#guard)). A nested connection of an operator command or a provisioning run is let through,
+so one that finds its host stopped by a release that ended while the command ran starts it again,
+and the guard stops that host too. **A person starts a host that no lease holds with
+`agentspace-operator up -Host <project>`**, whose gate always allows; a connection that is not nested
+never does.
 
 **Shown by** `conformance/operator/test-proxy-start-needs-lease.ps1`, as [Which checks show
 it](#which-checks-show-it) gives it: a stopped host with no live lease, with the leases of another
@@ -7392,8 +7396,9 @@ SSH is what it is getting ready:
 ### Idle stop, as the laptop sees it
 
 **From v0.08 a host is stopped three ways, and the first is the laptop's** (D56, D57, D58). The
-instance's shutdown behavior is stop, so in each case the next connection starts it again. **All
-three apply to every host** (D56; Terry, 2026-11-21, closing Q9): `sync` installs
+instance's shutdown behavior is stop, so in each case a later connection starts it again while a
+lease of the project on its platform is live, and not otherwise ([A host starts only for a live
+lease](#a-host-starts-only-for-a-live-lease)). **All three apply to every host** (D56; Terry, 2026-11-21, closing Q9): `sync` installs
 the idle check on each, the guard reads every host in `hosts.json`, and each host's stack carries
 its own alarm (D44).
 
