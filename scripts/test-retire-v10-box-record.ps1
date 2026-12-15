@@ -192,7 +192,7 @@ function Test-Refusal([string]$Case, $Hosts, $Projects, [hashtable]$Extra = @{},
 # --- The registry: the record first, in the middle, last and alone, compact ------------------------------
 $projectsBefore = Join-Projects @($pa)
 $projectsAfter = $projectsBefore.Replace('}]}', '}' + $addedEntry + ']}')
-# A case that sees the list's insert or copy missing, or a file made beside them, fails on S3 (the add is skipped).
+# A case that sees the list's insert or its copy missing fails on S3 (the add is skipped).
 $addTags = @{ projects = 'S3-skip-the-add'; copy = 'S3-skip-the-add'; names = 'S3-skip-the-add' }
 Test-Done 'record-first' (Join-Registry @($box, $arm, $amd)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter $addTags
 Test-Done 'record-in-the-middle' (Join-Registry @($arm, $box, $amd)) $projectsBefore (Join-Registry @($arm, $amd)) $projectsAfter $addTags

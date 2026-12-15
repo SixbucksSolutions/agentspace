@@ -75,11 +75,11 @@ above) fails a case for one of two reasons, and every `FAIL` line of the planted
 - **A collateral case** fails on the plant because the plant breaks the run the case depends on, though the
   case checks something else. It carries no tag for the plant, and it is listed below, under the plant, by its
   whole name without any tag. **A case MUST NOT be tagged with a plant it fails only as collateral**, and no
-  assertion is loosened to make a case pass on a plant.
+  assertion MUST be loosened to make a case pass on a plant.
 - **A reader tells them apart by the tag:** a `FAIL` line whose name carries the plant's tag is tagged, one
   that does not is collateral and MUST be in the list below. **A `FAIL` line in neither is unexplained**: the
-  case is tagged, because the plant's edit is what it checks, or listed here with why, and a plant's PR body
-  shows both counts and an unexplained count of 0. A line tagged for another plant, such as an S2 case that
+  case MUST be tagged, because the plant's edit is what it checks, or listed here with why, and a plant's PR body
+  MUST show both counts and an unexplained count of 0. A line tagged for another plant, such as an S2 case that
   fails on S5, is collateral of S5.
 - **A name in a list below is the line's text between `FAIL ` and the colon, less its tag**: the case, then its
   check, as `record-first exit-0`. A case whose name is one word, such as `second-run-exit-4`, is listed as it is.
@@ -93,7 +93,7 @@ The plants S1, S2, S2b, S3, S6, S7, S8 and S9 have no collateral: every case eac
 ### S4 collateral
 
 S4 treats a project list that already holds swimcoach as one that does not, so the run adds a second entry, its
-read-back finds the list not as meant, and both files are put back. The four cases below check that the box record is
+read-back rejects the list because two entries share a name, and both files are put back. The four cases below check that the box record is
 removed from `hosts.json`, which the put-back undoes; none of them checks the add, so they are not tagged. The
 tagged cases are the ones that check the exit code, the output's words, and the absence of a list copy.
 
