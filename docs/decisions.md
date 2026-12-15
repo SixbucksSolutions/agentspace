@@ -8851,9 +8851,12 @@ approval putting #0453 In Progress.
 | E1.08-T02-S02 | #0474 | G7; K13 | #0446 | T02 | 2 h |
 
 - **L1, T01, cap 5 hours, on agentspace's `linux/arm64` host under an `m` plan lease** (D134, D139
-  E1): its five stories at once, three dev leads, the first with S01, the second with S02 and S05,
-  the third with S03 and S04. Its plan counts 8 agents at once. v1.07's T01, also five stories,
-  took 4 hours 21 minutes.
+  E1): its five stories at once, four dev leads: the first with S01, the second with S02, the third
+  with S04 and then S03, the fourth with S05. It was laid out with three, S02 and S05 under one;
+  the architect changed it as the turn started (2026-12-15), since one dev lead's stories run one
+  after the other, and those two would have filled the cap. The plan counts 8 agents at once, with
+  one dev lead; 11 with four, which `m` still holds. v1.07's T01, also five stories, took 4 hours
+  21 minutes.
 - **L2, T02, cap 4 hours, on the same host once every T01 PR is merged:** its two stories at once, a
   dev lead each. Its plan counts 4 agents at once. Both wait on S01, whose start seam they fill.
 - **L3, the release's cap is 9 hours**, the sum of its turns. Its plan is

@@ -259,7 +259,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   on agentspace's EC2 host: T01's five at once, #0468 to #0472, cap 5 hours, then T02's two, #0473 and
   #0474, cap 4 hours, once every T01 PR is merged. Its plan is
   [docs/plans/v1.08.json](docs/plans/v1.08.json). Each turn starts only when he says so, and the
-  `v1.08` milestone, cap 9 hours, waits on his approval putting #0453 In Progress. **The architect who
+  `v1.08` milestone's cap is 9 hours. **T01 started on his word** ("Start T01", 4:26pm Eastern,
+  2026-12-15), with four dev leads (D172 L1). **The architect who
   runs v1.08 reads [docs/handoff-v1.08.md](docs/handoff-v1.08.md) first, then D171 and D172**; where
   the handoff and D172 differ, D172 is right.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
