@@ -4035,14 +4035,15 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
   entry counts**: an untracked path with no such component, any tracked change under such a name
   (` M .github/x`, `A  _x.go`, `M  x/testdata/y`), and a rename, whichever of its two paths is
   under such a name. Output whose last byte is not NUL is not of its form and counts. **The rule
-  has three limits.** (1) Go does take in a file that a `//go:embed` pattern names, whatever its
-  folder; today localswim's one such line, in `web/assets.go`, names seven files under
-  `generated/`, none of them passed over, but a localswim that names a file under such a folder
-  makes the rule miss it. (2) A package under a folder named with a leading `_` or named `testdata`
-  is built when a tracked file imports it by its path; a localswim that does so makes the rule miss
-  that file. (3) Git lists a folder that is wholly untracked as one entry, so one that holds
-  nothing but such names still counts, which costs a full run and never a wrong quick start. The
-  parts are read in the table's order, and the first that could not be read gives the failure. **The checkout's
+  has three limits.** (1) Go does take in a file that a `//go:embed` pattern matches, whatever its
+  folder, and a pattern that names a folder takes in a `testdata` below it. At D172 (2026-12-15)
+  localswim's one such line, in `web/assets.go`, named seven files under `generated/`, none of
+  them passed over; a later pattern that matches an untracked file so named makes the rule miss
+  it. (2) A package under a folder named with a leading `_` or named `testdata` is built when a
+  tracked file imports it by its path; a localswim that does so makes the rule miss that file. (3)
+  Git lists a folder that is wholly untracked as one entry, so one that holds nothing but such
+  names still counts, which costs a full run and never a wrong quick start. The parts are read in
+  the table's order, and the first that could not be read gives the failure. **The checkout's
   changes are read after its commit and before Go's version**, so with an uncommitted change Go's
   version is never read, and an uncommitted change is the reason only when no other part failed to
   be read and the commit was read.
