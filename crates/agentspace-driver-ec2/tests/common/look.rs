@@ -1,0 +1,28 @@
+//! The look a release's line ends with (docs/driver.md, "Where the count is logged"; D172 K11,
+//! #0472): one reading of it for the crate's own tests (src/release_tests.rs, src/stop.rs and
+//! src/walk.rs) and its integration tests.
+//!
+//! RFC 2119 keywords, and the capitals are load-bearing.
+
+/// The text of one line of `release.log`, what follows `lease=<id> `, without its look, which is
+/// checked first:
+/// - **A stop's line**, `stop asked ...`, MUST have none on any platform.
+/// - **A release's line, on Windows,** MUST end with ` last-look=<digits>` after its final period,
+///   since a walk there reads the process list, and is given back without it.
+/// - **Off Windows** no walk reads a list, so the line MUST have none, and is given back whole.
+pub fn checked_text(text: &str) -> String {
+    const FIELD: &str = " last-look=";
+    if text.starts_with("stop asked ") || !cfg!(windows) {
+        assert!(!text.contains("last-look"), "The line has a look");
+        return text.to_string();
+    }
+    let (line, look) = text
+        .split_once(FIELD)
+        .expect("The release's line ends with its last look");
+    assert!(
+        !look.is_empty() && look.bytes().all(|b| b.is_ascii_digit()),
+        "The look is not decimal digits, the last thing on the line"
+    );
+    assert!(line.ends_with('.'), "The look follows the final period");
+    line.to_string()
+}

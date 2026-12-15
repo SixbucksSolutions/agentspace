@@ -6,7 +6,7 @@
 //! It is portable and holds no `unsafe`, so its rules are tested over a stand-in table and clock on
 //! every platform; `windows` gives it Windows.
 
-use crate::{EndError, Identity, Result, argv};
+use crate::{EndError, Identity, Walked, argv};
 use std::time::{Duration, Instant};
 
 /// One deadline for every wait of a call, counted from the call's start (driver.md, Each with its
@@ -46,12 +46,22 @@ pub(crate) struct Entry {
     pub parent: u32,
 }
 
+/// One read of the process list: the processes running, and when it was taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Look {
+    /// The system's precise time right after the list was taken, as FILETIME ticks in UTC. It MUST
+    /// NOT be a time before the list was taken, so that no process created after it is in the list.
+    pub at: u64,
+    pub entries: Vec<Entry>,
+}
+
 /// What the walk asks of the operating system. `Err` is a Windows error number.
 pub(crate) trait ProcessTable {
     /// An open process handle. Dropping it closes it.
     type Handle;
-    /// The processes running now, each with the parent process ID the list gives for it.
-    fn list(&self) -> std::result::Result<Vec<Entry>, u32>;
+    /// The processes running now, each with the parent process ID the list gives for it, and when
+    /// the list was taken.
+    fn list(&self) -> std::result::Result<Look, u32>;
     /// The process ID of the process the walk runs in.
     fn own_pid(&self) -> u32;
     /// Opens the process whose ID is `pid` exactly. The handle MUST NOT be inheritable. A number
@@ -420,17 +430,22 @@ fn leaves_first<H>(tree: &[Node<H>]) -> Vec<usize> {
 }
 
 /// `end_alias_clients`'s logic (driver.md, Ending a lease's connections). `in_scope` is given each
-/// client's image path, and a process whose path it refuses is not a client.
+/// client's image path, and a process whose path it refuses is not a client. The time it gives is
+/// its first list's, the one it finds clients in, whatever its later rounds list.
 pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
     t: &T,
     clock: &C,
     alias: &str,
     in_scope: &dyn Fn(&str) -> bool,
-) -> Result<usize> {
+) -> Walked {
     let deadline = clock.now() + DEADLINE;
-    let list = t
-        .list()
-        .map_err(|windows_error| EndError::ListUnreadable { windows_error })?;
+    let Look { at, entries: list } = match t.list() {
+        Ok(look) => look,
+        Err(windows_error) => {
+            return Walked::without_a_look(Err(EndError::ListUnreadable { windows_error }));
+        }
+    };
+    let looked = Some(at);
 
     // Every handle below is held until the call returns, so no process ID it names is reused
     // meanwhile.
@@ -581,7 +596,7 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
         }
         if round > 0 {
             // A list that cannot be read in a later round ends the call with what it has.
-            let Ok(list) = t.list() else {
+            let Ok(Look { entries: list, .. }) = t.list() else {
                 break;
             };
             let added: usize = trees
@@ -643,12 +658,13 @@ pub(crate) fn end_clients<T: ProcessTable, C: Clock>(
             not_ended.push(*id);
         }
     }
-    if not_ended.is_empty() {
+    let result = if not_ended.is_empty() {
         Ok(ended)
     } else {
         not_ended.sort_by_key(|id| (id.pid, id.created));
         Err(EndError::NotAllEnded { ended, not_ended })
-    }
+    };
+    Walked { result, looked }
     // Every handle the call opened is closed here, when it returns.
 }
 

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-driver-ec2/src/ops.rs b/crates/agentspace-driver-ec2/src/ops.rs
+index a2bc89b..5f733bd 100644
+--- a/crates/agentspace-driver-ec2/src/ops.rs
++++ b/crates/agentspace-driver-ec2/src/ops.rs
+@@ -366,7 +366,6 @@ fn after_first_walk(
+     // client (#0196): a client that no tree of that walk reached, below a program that had exited
+     // under the client it ended, is found on its own only by a later walk.
+     let mut walks = held.walks;
+-    walks.add(walk.end(&held.alias));
+     while walks.further_walk_due(held.started.elapsed()) {
+         walks.add(walk.end(&held.alias));
+     }

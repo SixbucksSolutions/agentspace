@@ -8,6 +8,8 @@
 //!   `end_alias_clients_under` for a scoped walker, and the line's text MUST come from
 //!   `agentspace_connections::line::release_text`, never re-derived here. A release of three walks
 //!   or more gives it two results that stand for all of them ([`release_line_text`]).
+//! - **The line ends with when the release's last walk looked** ([`Walks::log_text`]; D172 K11,
+//!   #0472): ` last-look=<n>` after `release_text`'s final period, when a walk read a process list.
 //! - **A walk MUST NOT fail the release**: its result is only counted, by `release_text`.
 //! - **After its second walk, a release MUST walk again while the walk before ended a client**
 //!   (#0196; [`further_walk_due`]), within [`MOST_WALKS`] walks and with no walk after the second
@@ -26,7 +28,7 @@ use std::time::Duration;
 
 use agentspace_connections::line::release_text;
 use agentspace_connections::{
-    EndError, Result as WalkResult, end_alias_clients, end_alias_clients_under,
+    EndError, Result as WalkResult, Walked, end_alias_clients, end_alias_clients_under,
 };
 use agentspace_state::{format_time, now};
 
@@ -119,6 +121,39 @@ pub(crate) fn release_line_text(walks: &[WalkResult<usize>]) -> String {
     }
 }
 
+/// A release's walks so far: each one's result, in order, and when the last of them that read a
+/// process list looked (driver.md, "Where the count is logged"; D172 K11, #0472).
+#[derive(Debug, Default)]
+pub(crate) struct Walks {
+    results: Vec<WalkResult<usize>>,
+    last_look: Option<u64>,
+}
+
+impl Walks {
+    /// Adds the release's next walk. A walk that could not read a list leaves the look of the walk
+    /// before.
+    pub(crate) fn add(&mut self, walk: Walked) {
+        self.last_look = walk.looked.or(self.last_look);
+        self.results.push(walk.result);
+    }
+
+    /// [`further_walk_due`], for these walks.
+    pub(crate) fn further_walk_due(&self, since_first: Duration) -> bool {
+        further_walk_due(&self.results, since_first)
+    }
+
+    /// The text of the release's one line: [`release_line_text`]'s and, when a walk read a process
+    /// list, ` last-look=<n>`, `<n>` the Windows file time, in decimal, of the last such walk's
+    /// first list.
+    pub(crate) fn log_text(&self) -> String {
+        let mut text = release_line_text(&self.results);
+        if let Some(look) = self.last_look {
+            text.push_str(&format!(" last-look={look}"));
+        }
+        text
+    }
+}
+
 /// How the release walks for an alias's clients.
 ///
 /// `Walker::default()` is the product's: every client of the alias on the laptop, found by
@@ -152,7 +187,7 @@ impl Walker {
     }
 
     /// One walk: one call of the connections crate.
-    pub(crate) fn end(&self, alias: &str) -> WalkResult<usize> {
+    pub(crate) fn end(&self, alias: &str) -> Walked {
         #[cfg(test)]
         if let Some(observer) = &self.observer {
             observer();
@@ -343,6 +378,75 @@ mod tests {
         );
     }
 
+    fn walked(result: WalkResult<usize>, looked: Option<u64>) -> Walked {
+        Walked { result, looked }
+    }
+
+    fn walks(all: Vec<Walked>) -> Walks {
+        let mut walks = Walks::default();
+        for walk in all {
+            walks.add(walk);
+        }
+        walks
+    }
+
+    #[test]
+    fn the_line_ends_with_the_last_walk_s_look() {
+        let w = walks(vec![
+            walked(Ok(1), Some(133_000_000_000_000_001)),
+            walked(Ok(1), Some(133_000_000_000_000_002)),
+            walked(Ok(0), Some(133_000_000_000_000_003)),
+        ]);
+        assert_eq!(
+            w.log_text(),
+            "Ended 2 of the lease's connections. last-look=133000000000000003"
+        );
+        // The field follows the final period, whatever the text before it.
+        let w = walks(vec![
+            walked(left(1, &[id(7, 70)]), Some(5)),
+            walked(left(0, &[id(7, 70)]), Some(6)),
+        ]);
+        assert_eq!(
+            w.log_text(),
+            "Ended 1 of the lease's connections; 1 could not be ended. last-look=6"
+        );
+    }
+
+    #[test]
+    fn a_last_walk_that_could_not_look_leaves_the_earlier_look() {
+        let w = walks(vec![walked(Ok(3), Some(41)), walked(unread(5), None)]);
+        assert_eq!(
+            w.log_text(),
+            "Ended 3 of the lease's connections; a look failed: Windows error 5. last-look=41"
+        );
+        // And one that looks after a walk that could not gives its own.
+        let w = walks(vec![walked(unread(5), None), walked(Ok(0), Some(42))]);
+        assert_eq!(
+            w.log_text(),
+            "Ended 0 of the lease's connections; a look failed: Windows error 5. last-look=42"
+        );
+    }
+
+    #[test]
+    fn walks_that_never_looked_give_no_field() {
+        let w = walks(vec![walked(unread(5), None), walked(unread(6), None)]);
+        assert_eq!(
+            w.log_text(),
+            "The lease's connections could not be looked for: Windows error 5."
+        );
+        // As on a platform that is not Windows, where a walk reads no list and ends none.
+        let w = walks(vec![walked(Ok(0), None), walked(Ok(0), None)]);
+        assert_eq!(w.log_text(), "Ended 0 of the lease's connections.");
+    }
+
+    #[test]
+    fn the_walks_are_due_by_their_results() {
+        let w = walks(vec![walked(Ok(0), Some(1)), walked(Ok(1), Some(2))]);
+        assert!(w.further_walk_due(SOON));
+        let w = walks(vec![walked(Ok(1), Some(1)), walked(Ok(0), Some(2))]);
+        assert!(!w.further_walk_due(SOON));
+    }
+
     /// The release over real stand-in processes (Windows only).
     ///
     /// **Process safety, and the rules every test here keeps** (driver.md, "How it is checked"):
@@ -358,6 +462,7 @@ mod tests {
     #[cfg(windows)]
     mod chain {
         use super::super::*;
+        use crate::look::checked_text;
         use crate::ops::release;
         use agentspace_driver_api::{Context, LeaseRef};
         use std::collections::hash_map::RandomState;
@@ -605,7 +710,8 @@ mod tests {
                 }
             }
 
-            /// The release's own `release.log` lines, each without its time and lease ID.
+            /// The release's own `release.log` lines, each without its time, its lease ID and its
+            /// look, which is checked.
             fn texts(&self) -> Vec<String> {
                 let prefix = format!(" lease={} ", self.id);
                 fs::read_to_string(self.ctx.state_dir.join("release.log"))
@@ -613,7 +719,7 @@ mod tests {
                     .lines()
                     .filter_map(|line| {
                         line.find(&prefix)
-                            .map(|at| line[at + prefix.len()..].to_string())
+                            .map(|at| checked_text(&line[at + prefix.len()..]))
                     })
                     .collect()
             }

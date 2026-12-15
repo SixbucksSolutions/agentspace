@@ -108,6 +108,7 @@ mod tests {
 
     use super::*;
     use crate::Ec2Driver;
+    use crate::look::checked_text;
 
     const ID: &str = "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
     const OTHER: &str = "4f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
@@ -272,13 +273,16 @@ mod tests {
             fs::read_to_string(self.ctx.state_dir.join("release.log")).unwrap_or_default()
         }
 
-        /// The log's lines, each without its time and lease ID.
+        /// The log's lines, each without its time and lease ID, and the release's own without its
+        /// look, which is checked: a stop's line MUST have none.
         fn log_texts(&self) -> Vec<String> {
             let prefix = format!(" lease={ID} ");
             self.log()
                 .lines()
                 .map(|l| {
-                    l[l.find(&prefix).expect("A line names the lease") + prefix.len()..].to_string()
+                    checked_text(
+                        &l[l.find(&prefix).expect("A line names the lease") + prefix.len()..],
+                    )
                 })
                 .collect()
         }

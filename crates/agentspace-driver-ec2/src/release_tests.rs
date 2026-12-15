@@ -28,6 +28,7 @@ use agentspace_alias::alias_name;
 use agentspace_connections::line::release_text;
 use agentspace_driver_api::{Context, LeaseRef};
 
+use crate::look::checked_text;
 use crate::ops::{release, release_pausing, remove_files};
 use crate::walk::Walker;
 
@@ -185,14 +186,15 @@ impl World {
         fs::read_to_string(self.log_path()).unwrap_or_default()
     }
 
-    /// The release's own `release.log` lines, each without its time and lease ID.
+    /// The release's own `release.log` lines, each without its time, its lease ID and its look,
+    /// which is checked.
     fn texts(&self) -> Vec<String> {
         let prefix = format!(" lease={} ", self.id);
         self.log()
             .lines()
             .map(|line| {
                 let at = line.find(&prefix).expect("A line names the lease");
-                line[at + prefix.len()..].to_string()
+                checked_text(&line[at + prefix.len()..])
             })
             .collect()
     }

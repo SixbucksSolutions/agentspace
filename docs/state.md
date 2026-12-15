@@ -2776,6 +2776,11 @@ owns the file as a file.
   ```
 
   `<id>` is the lease's normalized ID ([The lease state file](#the-lease-state-file)).
+- **From v1.08 the text ends with ` last-look=<n>`** when a walk of the release read the process list
+  (D172 K11, #0472): after driver.md's final period, the Windows file time, in decimal, at which the
+  last such walk looked for the lease's clients. What it means and when it is absent are driver.md's.
+  **No program of agentspace reads it**: conformance case R15 does, which tells a client started
+  after that look from one the release missed.
 - **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF. **Opened for append,
   sharing read, write and delete**, as the guard's log is, and each line written whole, in one
   write at the end of the file. **A reader SHOULD share the same.**
@@ -2787,7 +2792,8 @@ owns the file as a file.
   (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`, in the form
   above, written when the stop's start was begun, after the release step and its line, and not at
   all when no stop is asked, so a release writes one line or two. It carries the project and the
-  platform, which are names of the lease, and never the alias, a path or the stop's arguments
+  platform, which are names of the lease, and never the alias, a path or the stop's arguments, and it
+  has no `last-look`
   ([driver.md, The last release's stop](driver.md#the-last-releases-stop)).
 - **Written by the EC2 driver's `release` alone. Read by people**; no program of agentspace reads
   it.

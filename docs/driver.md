@@ -2239,7 +2239,8 @@ D158 U1), and renew reads it never.
 alias, and again after, once or, from v0.10, more times** (D59 and its changes, among them D59 as
 changed for v0.10-T03; D63; card #0064; [The order of a release](#the-order-of-a-release)). Each
 time it calls `end_alias_clients(<alias>)` of the crate `agentspace-connections` (D63), which
-returns `Result<usize>`, and it logs what the calls returned in one line. `<alias>`
+returns a `Result<usize>` and, from v1.08, when it looked ([The count](#the-count); D172 K11,
+#0472), and it logs what the calls returned in one line. `<alias>`
 is the lease's alias, `agentspace-<project>-<first 8 hex digits of the lease ID>`
 ([lease-api.md, Fields](lease-api.md#fields)), built from the request's project and normalized
 lease ID, as release builds it to find the alias file.
@@ -2546,9 +2547,15 @@ taking a holder's place:
 
 #### The count
 
-**`end_alias_clients` returns `Ok(<n>)` when every client it found was ended, or had exited, and
+**`end_alias_clients`'s result is `Ok(<n>)` when every client it found was ended, or had exited, and
 `<n>` is how many it ended** (D63; the rest of this section is architect, 2026-11-21, for
-v0.08-T01, S03 marks).
+v0.08-T01, S03 marks, but for the facts that carry another mark).
+- **From v1.08 the call also gives when it looked** (D172 K11, #0472), beside its result: the
+  system's precise time, as a Windows file time in UTC, read right after it took its first process
+  list. It finds its clients in that list alone, and its later rounds list the processes only to
+  find descendants, so a later list MUST NOT change the time. **A process created after it is in
+  no list the call looked for clients in.** The call gives none when it could not read that list,
+  and on a platform that is not Windows, where it reads no list.
 - **A client is ended** when the call terminated it and it exited within the deadline.
 - **A client gone already is not a failure, and is not counted**: one that exits before the call
   opens it, that has exited when it is opened, or whose termination is refused because it is
@@ -2579,7 +2586,7 @@ v0.08-T01, S03 marks).
 
 #### What cannot be ended
 
-**`end_alias_clients` returns an error in two cases, and the release goes on in both**
+**`end_alias_clients`'s result is an error in two cases, and the release goes on in both**
 (architect, 2026-11-21, for v0.08-T01):
 - **The process list cannot be read at all.** Nothing is ended, and the error says why, with
   Windows' error number and never its localized text.
@@ -2607,10 +2614,11 @@ and after its last walk it logs all its walks and deletes the key and the certif
   not release the lease until the client went. A client missed costs at most a grace of running
   time, since the guard stops a host whatever sessions it holds (D56, D59).
 - **What the call MUST NOT reveal:** neither its result nor its error, nor anything it logs, holds
-  a process's command line, image path, user or environment. Only counts, the lease ID and a
-  Windows error number leave it, bar the process IDs and creation times of the clients it could
-  not end, which go to the release and stop there. A command line holds a ProxyCommand's paths and, for the
-  operator's own calls, AWS parameters (AGENTS.md: a live run MUST mask what it reads).
+  a process's command line, image path, user or environment. Only counts, the lease ID, a
+  Windows error number and, from v1.08, when the call looked (D172 K11, #0472), which is a time of
+  the release's own and no process's, leave it, bar the process IDs and creation times of the
+  clients it could not end, which go to the release and stop there. A command line holds a
+  ProxyCommand's paths and, for the operator's own calls, AWS parameters (AGENTS.md: a live run MUST mask what it reads).
 - **It writes nothing to the CLI's standard output or standard error**, as no driver step does
   ([The boundary](#the-boundary)).
 
@@ -2629,8 +2637,8 @@ text of the row its own outcome matches.
   ending in one LF, created when missing, opened for append sharing read, write and delete, and
   never rotated or removed by agentspace.
 - **Each line is a UTC time, `YYYY-MM-DDTHH:MM:SSZ`, one space, `lease=<id>` with the normalized
-  lease ID, one space, then one of two forms** (architect, 2026-11-21, for v0.08-T01, pin P26;
-  the line's earlier rule, that either walk failing made the whole line "could not be looked for",
+  lease ID, one space, then one of two forms, the first with one more field after it from v1.08**
+  (architect, 2026-11-21, for v0.08-T01, pin P26; the line's earlier rule, that either walk failing made the whole line "could not be looked for",
   is replaced by it, so that no count is thrown away):
   - **When at least one walk read the process list**, the text is `Ended <n> of the lease's
     connections`, then `; <k> could not be ended` when `<k>` is above 0, then `; a look failed:
@@ -2659,10 +2667,24 @@ text of the row its own outcome matches.
     clients stay in `<n>` when the second walk could not read the list, the second's stay when the
     first could not, and every earlier walk's stay when a further walk could not (D59, as changed
     for v0.10-T03).
-  - **For example, with a made-up time and ID,** a release whose second walk could not read the
-    list, after a first that ended 3 clients and could not end 1, and the same one whose two walks
-    both could not read it, with an invented error number:
-    `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 Ended 3 of the lease's connections; 1 could not be ended; a look failed: Windows error 5.` and
+  - **From v1.08 the line of a release that looked ends with when it last looked** (D172 K11,
+    #0472): after the text's final `.`, one space and `last-look=<t>`, the last thing on the line.
+    `<t>` is the time that the last walk that read the process list gives ([The
+    count](#the-count)), a Windows file time (100-nanosecond ticks in UTC since 1601) in decimal
+    digits. A client created after `<t>` was in no list the release looked in, so it is outside
+    what the release claims ([Release a lease](#release-a-lease)).
+    - **A walk that could not read the list leaves the time of the walk before**, so a release
+      whose second walk failed logs its first walk's.
+    - **A release whose walks read no list has no such field**: the line that says the connections
+      could not be looked for, and every line of a release on a platform that is not Windows or of
+      a driver that does not call `end_alias_clients`.
+    - **It names no process**: it is the release's own time, and holds no process ID and no
+      creation time.
+  - **For example, with a made-up time and ID,** a release whose two walks ended 2 clients, one
+    whose second walk could not read the list, after a first that ended 3 clients and could not
+    end 1, and the same one whose two walks both could not read it, with an invented error number:
+    `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 Ended 2 of the lease's connections. last-look=125911584001234567`,
+    `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 Ended 3 of the lease's connections; 1 could not be ended; a look failed: Windows error 5. last-look=125911584001234567` and
     `2000-01-01T00:00:00Z lease=00000000-0000-4000-8000-000000000000 The lease's connections could not be looked for: Windows error 5.`
 - **The line is written once, after the last walk returns and before the lease's folder is
   deleted** ([The order of a release](#the-order-of-a-release)), under the lease state lock, so two
@@ -2693,6 +2715,13 @@ text of the row its own outcome matches.
   them a walk that could not read the list beside one that ended clients, and a process counted
   once whichever walk found it (architect, 2026-11-21, for v0.08-T01, pin P26); and, from v0.10,
   the line of three walks or more, summed and counted as that section says (E0.10-T03-S02).
+- **Through the crates' own tests for when a walk looked** (D172 K11, #0472): over the stand-in
+  process list, that the time is the first list's whatever the later rounds list, and that a list
+  that cannot be read gives none; over stand-in walk results, the line's field; and, over real
+  processes, that a walk's time lies between two precise reads around it, and that the kernel's
+  creation stamp of a process is never later than a precise read made right after its start, and
+  its exit stamp lies between precise reads made right before and right after its end. The last two
+  are what let R15 compare a process's times with a walk's.
 - **Through E0.08-T03-S04 (#0180)'s crate test for the second walk itself** (architect, 2026-11-21,
   for v0.08-T01, pin P26): a test-only pause between the first walk and the alias file's deletion,
   which exists only under `cfg(test)`, lets the test start a client in that gap and show that the
@@ -2772,7 +2801,8 @@ another command waits 30 seconds for.
 
 **What it logs** (D158 U6): **a second line in `release.log` after the release step's, in the
 form of [Where the count is logged](#where-the-count-is-logged)**, `<UTC time> lease=<id> stop
-asked project=<project> platform=<os/arch>`, written only when the start was begun. No line is
+asked project=<project> platform=<os/arch>`, written only when the start was begun. It has no
+`last-look`, which is the release step's line's alone (D172 K11). No line is
 written when no stop is asked, or when the start is not begun: the host's folder cannot be made, or
 the start's own thread cannot be started. A start that is begun and then fails, or is refused,
 still writes it (the driver crate's stop tests show both).
@@ -2818,7 +2848,8 @@ places and, from v0.09, of those it answers `unsatisfiable` (D68).
 **From v0.08, its release also appends one line to `<state folder>\release.log`**, how many of the
 lease's connections its walks ended ([Where the count is logged](#where-the-count-is-logged);
 architect, 2026-11-21, for v0.08-T01, and for the two walks, pin P23; from v0.10, for all of a
-release's walks, D59, as changed for v0.10-T03). It writes no other log.
+release's walks, D59, as changed for v0.10-T03), and from v1.08 when the last of them looked (D172
+K11, #0472). It writes no other log.
 
 **The driver keeps no other record.** Everything it needs to renew or release a lease comes from
 the lease's ID and project, from v0.12 its platform for renew's login user, the OpenSSH client
@@ -3007,7 +3038,7 @@ Each runs in the harness's throwaway home ([conformance.md](conformance.md)).
 - **A stand-in is told what to do by a file beside its program**, which the check writes before it
   starts it and the stand-in reads once, at its start: which children to start, each with its
   image file name and command line, for R2, the file to write and what to watch, and for R15, the
-  one child to start once its first is ended. Its command
+  one child to start once its first is ended, whose exit time the stand-in then records. Its command
   line is the case's alone, and tells it nothing; the file's form is the harness's.
 - **A stand-in's command line MAY name another program than its image**: a check starts it with
   its own image and the case's command line, first token included. So the quoted row of R3, whose
@@ -3042,7 +3073,7 @@ Each runs in the harness's throwaway home ([conformance.md](conformance.md)).
 | R12 | `release` with no client running succeeds as v0.07's did and logs `Ended 0 of the lease's connections.`, and an `unsatisfiable` lease's `release` logs no line | [The order of a release](#the-order-of-a-release) |
 | R13 | With ten stand-in clients of `<a>`, `release` returns within 15 seconds of its start, and ends all ten | [Each with its tree](#each-with-its-tree) |
 | R14 | `release` of an `expired` lease, one made with the shortest TTL, 60 seconds, and released once its `expires_at` has passed, with a stand-in `ssh.exe <a>` running: the stand-in is ended, exit 0, the lease is printed `released` with its `expires_at`, the alias file and the lease folder are gone, and `release.log` gains `Ended 1 of the lease's connections.` | [The order of a release](#the-order-of-a-release), for which leases |
-| R15 | The second walk (#0183), with no timing assumed (architect, 2026-11-21, for v0.08-T01, pin P26): a stand-in under another image file name, standing for the desktop app, which is itself no match, starts a stand-in `ssh.exe <a>` as its child and, once that child is ended, starts exactly one new matching client, a second `ssh.exe <a>`, outside the first one's tree, so that nothing respawns after the release. After one `release`: no stand-in `ssh.exe <a>` is running, the parent stand-in still is, exit 0, and `release.log` gains one line that is `Ended <n> of the lease's connections.` with `<n>` at least 2. The case never asserts which walk ended the second client, and never repeats a run to wait for a timing. **It holds only when the parent stand-in creates its second client at or before the case's cut-off, at best the release's own `release.log` write**, which a whole release, at about 150 milliseconds, makes a matter of milliseconds: that line is written after every walk has returned, so a second client created after it is outside what a release claims ([Ending a lease's connections](#ending-a-leases-connections)), and one still running after the release is reported SKIPPED, never as a failure, with a reason naming the cut-off used. The cut-off is the file's last write time when R15's own release appended its line and no other line was written (the lease's lines and the whole file's lines each rising by exactly 1) and the write time is at or before the release process's exit time; otherwise the release process's exit time plus one timer interval (15.625 ms), and then, when the exit time could not be read, the check's return of the release; a client created at or before the cut-off and still running is reported a failure, never SKIPPED (D147 E1, R5, R6, R9 and R13). The stand-in SHOULD start it with a direct process creation, warmed, not through a script (architect, 2026-11-22, for v0.08-T04, on #0183's finding). E0.08-T03-S04 (#0180)'s crate test proves the second walk itself, with a test-only pause between the first walk and the alias file's deletion that exists only under `cfg(test)` ([How it is checked](#how-it-is-checked)) | [The order of a release](#the-order-of-a-release), the second walk; [Where the count is logged](#where-the-count-is-logged) |
+| R15 | The second walk (#0183), with no timing assumed (architect, 2026-11-21, for v0.08-T01, pin P26): a stand-in under another image file name, standing for the desktop app, which is itself no match, starts a stand-in `ssh.exe <a>` as its child and, once that child is ended, starts exactly one new matching client, a second `ssh.exe <a>`, outside the first one's tree, so that nothing respawns after the release. After one `release`: no stand-in `ssh.exe <a>` is running, the parent stand-in still is, exit 0, and `release.log` gains one line that is `Ended <n> of the lease's connections.` with `<n>` at least 2. The case never asserts which walk ended the second client, and never repeats a run to wait for a timing. **The cut-off is the release's own look** (D172 K11, #0472): the `last-look` that ends its `release.log` line, the time its last walk that read the process list took the list it finds clients in, and nothing else. A second client still running after the release and created strictly after that time was in no list the release looked in, so it is outside what a release claims ([Release a lease](#release-a-lease)), and is reported SKIPPED, never as a failure, with a reason naming the cut-off; one created at or before it is reported a failure, never SKIPPED. **The case MUST also show that a walk looked after the first client was gone**, since a release that made no second walk leaves a second client that is always later than its only look: the parent stand-in records the first client's exit time once it has started the second, and a `last-look` at or before that time, a line with no `last-look`, or no such record, is a failure, never SKIPPED. That rule comes before the cut-off's, and the reason for a `last-look` at or before that exit names both causes: no second walk, or a last walk that could not read the process list. A client created in the moment between the list and the look's reading, or just before the list and missed by it or too new for its command line to be read, is reported a failure though the build is right: the error is toward failure. The stand-in SHOULD start it with a direct process creation, warmed, not through a script (architect, 2026-11-22, for v0.08-T04, on #0183's finding). E0.08-T03-S04 (#0180)'s crate test proves the second walk itself, with a test-only pause between the first walk and the alias file's deletion that exists only under `cfg(test)` ([How it is checked](#how-it-is-checked)) | [The order of a release](#the-order-of-a-release), the second walk; [Where the count is logged](#where-the-count-is-logged) |
 
 **What no stand-in shows,** and so the crate's own tests show
 ([How it is checked](#how-it-is-checked)): another user's process, a termination refused, a client

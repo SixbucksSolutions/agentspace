@@ -185,3 +185,23 @@ read with `scripts\plant-verdict.ps1`.
 | Plant | File | The fault | Its cases |
 |---|---|---|---|
 | x1 | `conformance/lease-cli/harness.ps1` | `Exit-ConformanceRun` exits 0, not 1, when any result was FAIL (`x1-fail-exits-0`) | The six fixtures that count a FAIL: `one-fail`, `caught-throw`, `no-result`, `fail-and-skipped`, `cannot-run-no-temp` and `cannot-run-default-temp`. The other five exit as before under it and carry no tag |
+
+## The last-look plants
+
+These are the plants of E1.08-T01-S05 (#0472; D171 G10, D172 K11), the look a release's line ends
+with. `ll2` is named in the header comment of
+`conformance/lease-cli/test-unmet-release-ends-connections.ps1`, whose case R15 it is for; `ll1`
+shows in crate tests alone, since no check through the lease CLI sees which of a walk's lists its
+look came from. The rules above apply to them as written: a plant is a test asset, applied only to a
+`git archive` extraction outside every worktree, with a `CARGO_TARGET_DIR` of its own, and `ll2`'s
+verdict is read with `scripts\plant-verdict.ps1`.
+
+- **`patches\ll1.patch` and `patches\ll2.patch` are the plants, made against the commit before the
+  one that added them**, each one fault in one file under `crates/`, as a diff relative to the
+  tree's root. No script makes them: the patch is each one's only definition, and one that no longer
+  applies is made again against the new text, never dropped.
+
+| Plant | File | The fault | Its cases |
+|---|---|---|---|
+| ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again`, `a_walk_that_finds_no_client_gives_its_look_too` and `a_walk_that_could_not_end_a_client_gives_its_look_too` |
+| ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays, created after the only look (`ll2-no-second-walk`) | R15's two results that judge the second client. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |

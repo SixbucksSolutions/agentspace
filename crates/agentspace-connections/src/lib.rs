@@ -57,15 +57,39 @@ impl std::error::Error for EndError {}
 
 pub type Result<T> = std::result::Result<T, EndError>;
 
+/// What one walk gives back: its result, and when it looked (driver.md, Where the count is logged;
+/// D172 K11, #0472).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Walked {
+    /// How many clients it ended, or why not every one it found.
+    pub result: Result<usize>,
+    /// When it read the process list its clients were found in, its first: the precise system time,
+    /// as FILETIME ticks in UTC, read right after that list was taken. A walk looks for clients in
+    /// that list alone, so a client created after this time is one it never saw, and its later
+    /// lists, which find only descendants, never change it. It names no process. `None` when the
+    /// walk took no list or could not read it, and on a platform that is not Windows.
+    pub looked: Option<u64>,
+}
+
+impl Walked {
+    /// A walk that read no process list.
+    fn without_a_look(result: Result<usize>) -> Walked {
+        Walked {
+            result,
+            looked: None,
+        }
+    }
+}
+
 /// Ends every client of `alias` on the laptop, each with its tree, and returns how many clients
-/// it ended (driver.md, Ending a lease's connections).
+/// it ended, with the time it looked for them (driver.md, Ending a lease's connections).
 ///
-/// `Ok(n)` counts the tops it ended, never descendants: a top is a client that no other client's
-/// tree holds, so one call ends a chain of clients below programs that have exited, whatever its
-/// depth, and counts each of its clients once (D99; #0228). A client gone already is neither a
-/// failure nor counted. The call returns within 10 seconds of its start. On a platform that is not
-/// Windows it returns `Ok(0)`.
-pub fn end_alias_clients(alias: &str) -> Result<usize> {
+/// The result's `Ok(n)` counts the tops it ended, never descendants: a top is a client that no
+/// other client's tree holds, so one call ends a chain of clients below programs that have exited,
+/// whatever its depth, and counts each of its clients once (D99; #0228). A client gone already is
+/// neither a failure nor counted. The call returns within 10 seconds of its start. On a platform that is not
+/// Windows it returns `Ok(0)`, and no time.
+pub fn end_alias_clients(alias: &str) -> Walked {
     end_matching(alias, &|_| true)
 }
 
@@ -76,10 +100,10 @@ pub fn end_alias_clients(alias: &str) -> Result<usize> {
 /// A test that walks the laptop's real process list MUST call this, over a throwaway folder and
 /// with an alias built from a UUIDv4 drawn at random for the run, and never `end_alias_clients`.
 #[doc(hidden)]
-pub fn end_alias_clients_under(alias: &str, dir: &std::path::Path) -> Result<usize> {
+pub fn end_alias_clients_under(alias: &str, dir: &std::path::Path) -> Walked {
     let roots = folder_forms(dir);
     if roots.is_empty() {
-        return Ok(0);
+        return Walked::without_a_look(Ok(0));
     }
     end_matching(alias, &|image: &str| {
         let image = image.to_lowercase();
@@ -121,19 +145,23 @@ fn strip_verbatim(text: &str) -> String {
 }
 
 #[cfg(windows)]
-fn end_matching(alias: &str, in_scope: &dyn Fn(&str) -> bool) -> Result<usize> {
+fn end_matching(alias: &str, in_scope: &dyn Fn(&str) -> bool) -> Walked {
     if alias.is_empty() {
-        return Ok(0);
+        return Walked::without_a_look(Ok(0));
     }
     let clock = walk::RealClock::new();
-    let table =
-        windows::WinTable::new().map_err(|e| EndError::ListUnreadable { windows_error: e })?;
+    let table = match windows::WinTable::new() {
+        Ok(table) => table,
+        Err(windows_error) => {
+            return Walked::without_a_look(Err(EndError::ListUnreadable { windows_error }));
+        }
+    };
     walk::end_clients(&table, &clock, alias, in_scope)
 }
 
 #[cfg(not(windows))]
-fn end_matching(_alias: &str, _in_scope: &dyn Fn(&str) -> bool) -> Result<usize> {
-    Ok(0)
+fn end_matching(_alias: &str, _in_scope: &dyn Fn(&str) -> bool) -> Walked {
+    Walked::without_a_look(Ok(0))
 }
 
 #[cfg(test)]
@@ -170,10 +198,13 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_alias_ends_nothing() {
+    fn an_empty_alias_ends_nothing_and_takes_no_look() {
         assert_eq!(
             end_alias_clients_under("", &std::env::temp_dir().join("agentspace-none")),
-            Ok(0)
+            Walked {
+                result: Ok(0),
+                looked: None
+            }
         );
     }
 }

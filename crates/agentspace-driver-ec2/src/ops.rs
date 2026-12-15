@@ -24,7 +24,6 @@ use agentspace_alias::{
     default_proxy_command, ensure_include, find_proxy_program, is_valid_alias, known_hosts_text,
     lease_file_text, remove_alias, write_alias,
 };
-use agentspace_connections::Result as WalkResult;
 use agentspace_credential::{
     CredFailure, RenewGuard, issue, remove_lease_folder, renew as renew_guard,
 };
@@ -36,7 +35,7 @@ use crate::text::{
     capitalize, delete_failed, failure, lease_file_name, lease_folder_name, still_there,
     transport_failed,
 };
-use crate::walk::{Walker, append_release_line, further_walk_due, release_line_text};
+use crate::walk::{Walker, Walks, append_release_line};
 
 /// The comment of an alias file's owner mark line (state.md, "The alias file").
 const COMMENT: &str = "written by agentspace. Do not edit.";
@@ -325,11 +324,11 @@ pub fn remove_files(ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
 }
 
 /// What release's step 3 holds between its first walk and the alias file's deletion: the alias,
-/// when the first walk started, and its result.
+/// when the first walk started, and the walks, the first alone.
 struct FirstWalk {
     alias: String,
     started: Instant,
-    first: WalkResult<usize>,
+    walks: Walks,
 }
 
 /// Release's step 3, up to the alias file's deletion (docs/driver.md, "The order of a release"):
@@ -341,11 +340,12 @@ fn first_walk(ctx: &Context, lease: &LeaseRef, walk: &Walker) -> Result<FirstWal
     let alias = alias_name(lease.project, lease.id);
     check_alias_owner(&ctx.ssh_dir, &alias, lease.id).map_err(|f| check_failure(&f))?;
     let started = Instant::now();
-    let first = walk.end(&alias);
+    let mut walks = Walks::default();
+    walks.add(walk.end(&alias));
     Ok(FirstWalk {
         alias,
         started,
-        first,
+        walks,
     })
 }
 
@@ -365,14 +365,15 @@ fn after_first_walk(
     // the first walk ran is ended here. Then the release walks again while the walk before ended a
     // client (#0196): a client that no tree of that walk reached, below a program that had exited
     // under the client it ended, is found on its own only by a later walk.
-    let mut walks = vec![held.first, walk.end(&held.alias)];
-    while further_walk_due(&walks, held.started.elapsed()) {
-        walks.push(walk.end(&held.alias));
+    let mut walks = held.walks;
+    walks.add(walk.end(&held.alias));
+    while walks.further_walk_due(held.started.elapsed()) {
+        walks.add(walk.end(&held.alias));
     }
 
     // One line for every walk, written before the lease folder is deleted. A log that cannot be
     // written is ignored.
-    append_release_line(&ctx.state_dir, lease.id, &release_line_text(&walks));
+    append_release_line(&ctx.state_dir, lease.id, &walks.log_text());
 
     // When the alias file could not be deleted, the lease folder is left alone.
     removed?;

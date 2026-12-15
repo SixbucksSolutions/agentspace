@@ -3,7 +3,8 @@
 //! RFC 2119 keywords; the capitals are load-bearing. The rules are docs/driver.md, "The count" and
 //! "Where the count is logged". This module is pure: it counts what two walks returned and writes
 //! the text that follows `lease=<id> ` in `release.log`, and it never reads a process, a file or the
-//! clock. The EC2 driver's release calls it, so the counting rule has one home.
+//! clock. The EC2 driver's release calls it, so the counting rule has one home, and adds after the
+//! text when its last walk looked (D172 K11).
 
 use std::collections::HashSet;
 
