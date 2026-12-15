@@ -146,6 +146,66 @@
      ]
     }
    ]
+  },
+  {
+   "name": "T03",
+   "budget_minutes": 180,
+   "stories": [
+    {
+     "name": "E1.07-T03-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.07-T03-S02",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "E1.07-T03-S03",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    }
+   ]
   }
  ]
 }

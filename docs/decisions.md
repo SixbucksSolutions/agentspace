@@ -8715,6 +8715,35 @@ keywords; the capitals are load-bearing.
   it or Terry moves it to another release; a story for it MUST wait on his word, as every layout
   does.
 
+### D169. v1.07 gets a third turn for its three found cards
+
+**Decided 2026-12-14 on Terry's word** (6:58pm Eastern, typed to the architect: "whatever you
+recommend is fine", in answer to whether #0461, #0462 and #0463 become a T03 in v1.07 or move to
+v1.08; the architect's recommendation was a T03). RFC 2119 keywords; the capitals are
+load-bearing. It adds to D165's layout, under D166.
+
+- **X1. T03 is three stories at once, on two sides, 3 hours:** on agentspace's EC2 host,
+  E1.07-T03-S01 (#0464, carrying #0461) and E1.07-T03-S02 (#0465, carrying #0462), a dev lead
+  each; on the laptop, E1.07-T03-S03 (#0466, carrying #0463), since
+  `scripts\test-retire-v10-box-record.ps1` runs only on Windows and the story has no
+  Linux-testable part (D139 E1). Its plan is [docs/plans/v1.07.json](plans/v1.07.json): 4 agents
+  at once, an `m` plan lease. The `v1.07` milestone's cap goes from 8 hours to 11. The turn starts
+  only when Terry says so.
+- **X2. S01 has no Windows runner.** Its diff under `crates/` is comment lines alone, as D165 R1
+  ruled for #0454, and rustdoc's link check for the Windows target is its gate.
+- **X3. The forms the box-wording check MUST catch** (the ruling #0462 asked for), where the host
+  is the bare alias `agentspace`, with or without `user@` and a trailing `:path`: a host in single
+  or double quotes; an option value in quotes before the host; the host in any letter case; and
+  the same forms after `scp`, `sftp`, `rsync`, `ssh-copy-id` and `autossh`. Rust's
+  `Command::new("ssh")` with the host as a later `.arg(...)` is out of the check's reach: its
+  header MUST say so, and its test MUST show that line not caught, so the header claims no more
+  than the test shows. A new form that hits an allowed line of `main` goes to the architect.
+- **X4. S03 tags or lists, and loosens nothing.** Each case an operator plant fails is tagged with
+  the plant, where the plant's edit is what the case checks, or listed in the plants README as
+  that plant's collateral with why. No patch is regenerated (R10a).
+- **It replaces D167's and D168's "not laid out"**: the three cards now have stories, and v1.07's
+  epic follows its last story to Ready For Review.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
