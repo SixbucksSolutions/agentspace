@@ -30,7 +30,7 @@
 #                                 sentence's end; (c) `ssh ubuntu@agentspace`; (d) `ssh -oBatchMode=yes
 #                                 agentspace`, in a .md file and in a Rust string; (e) `ssh agentspace;`;
 #                                 (f) `ssh agentspace|`.
-#   left <form>                   The ssh form's left boundary, widened after review, each a hit: `ssh` after a
+#   left <form>                   The command form's left boundary, widened after review, each a hit: `ssh` after a
 #                                 `\n` escape (`let s = "set -e\nssh agentspace true\n";`), a `\r` escape, a
 #                                 `\t` escape (`"\tssh agentspace"`) and an escaped backslash then a `\n`
 #                                 escape (`"a\\\nssh agentspace"`), each in a .rs file; and `x;ssh agentspace`,
@@ -44,33 +44,58 @@
 #                                 `format!("ssh agentspace{}", "-host.x")` in a .rs file (D144 C1).
 #   X3 <form>                     The forms D169 X3 added, each a hit that the check at main misses, each name
 #                                 starting `X3 `. A quoted host: single quotes, double quotes, `user@` inside
-#                                 the quotes and before them, and escaped quotes in a Rust string (.rs). An
-#                                 option value in quotes before the host, with two to four words: double,
-#                                 single and escaped quotes (.rs), and glued to its flag (`-o"A B C"`,
-#                                 `-oProxyCommand="a b c"`). The host capitalized and in all capitals,
-#                                 with `user@` and in quotes; `Host Agentspace` and `Host AGENTSPACE` in a
-#                                 config block (.md) and `Host Agentspace` in a Rust string. For each of
-#                                 `sftp`, `ssh-copy-id`, `autossh`, `scp` and `rsync`: the plain form, a
-#                                 quoted host, a quoted option value before the host, and another form
-#                                 (`ssh-copy-id agentspace`, `autossh agentspace` and `scp agentspace`,
+#                                 the quotes and before them, and escaped quotes in a Rust string (.rs). A
+#                                 quote that closes before the colon: `scp x "agentspace":/tmp`, the same in
+#                                 single quotes, with `user@` before the quote and inside it, and in escaped
+#                                 quotes (.rs). Escaped single quotes (.rs): around the host, around `user@`
+#                                 and the host, and around a host and its path after `scp`. A quoted user
+#                                 before the host: `ssh "$USER"@agentspace`, `ssh 'ubuntu'@agentspace`, `ssh
+#                                 "ubuntu"@"agentspace"` and `scp x "$USER"@agentspace:/tmp`. A whole option
+#                                 in quotes: `ssh "-oBatchMode=yes" agentspace`, `ssh "-o" "A B"
+#                                 agentspace` and `ssh "-o" "A B C" agentspace` (also in escaped quotes,
+#                                 .rs). An option value in quotes before the host, with two to four words:
+#                                 double, single and escaped quotes (.rs), and glued to its flag (`-o"A B
+#                                 C"`, `-oProxyCommand="a b c"`). The host capitalized and in all
+#                                 capitals, with `user@` and in quotes; `Host Agentspace` and `Host
+#                                 AGENTSPACE` in a config block (.md) and `Host Agentspace` in a Rust string.
+#                                 For each of `sftp`, `ssh-copy-id`, `autossh`, `scp` and `rsync`: the plain
+#                                 form, a quoted host, a quoted option value before the host, and another
+#                                 form (`ssh-copy-id agentspace`, `autossh agentspace` and `scp agentspace`,
 #                                 which were not a hit before X3, a host with a `:path`, an option and
 #                                 `user@`); `scp` and `rsync` also after one or more operands, with the
 #                                 host's `:` (bare, capitalized, in quotes, with `user@`, and in a Rust
-#                                 string after a `\n` escape and in escaped quotes).
+#                                 string after a `\n` escape and in escaped quotes). What the header states of
+#                                 the operand form: `scp -r dir agentspace` and `rsync -a target/ agentspace`
+#                                 (a flag's word is read as its value), `scp it's agentspace:/tmp` (a stray
+#                                 quote before the host) and the prose `scp copies it to agentspace: the
+#                                 host`.
 #   kept (glued option)           `ssh -o"A B" agentspace` and `ssh -oProxyCommand="a b" agentspace`, which
 #                                 the check at main caught by chance, each a hit.
 #   not a hit (X3's bounds)       Each exits 0 with 0 hits: `ssh "agentspace is a word"`, `ssh
-#                                 "agentspace-project.x"`, `ssh "agentspace.example.com"`, `scp copies it to
-#                                 agentspace`, `scp x agentspace`, `scp target/agentspace host:/x`, `scp x
-#                                 agentspace-project.y:/tmp`, `rsync x agentspace.example.com:/tmp`, a `|`,
-#                                 `;`, `&` or backtick between the tool and `agentspace:`, `SSH agentspace`
-#                                 (the tool's name stays lower case), `host agentspace` (so does `Host`),
-#                                 `sftp agentspace-project.x`, `openscp` and `xrsync`.
-#   not caught                    Four lines the check does not catch, each named `not caught` so that its
+#                                 "agentspace-project.x"`, `ssh "agentspace.example.com"`, `ssh
+#                                 "agentspace"-project.x`, `ssh "agentspace"-host.x` and `ssh
+#                                 "agentspace".example.com` (the shell joins the closing quote to what
+#                                 follows), `scp copies it to agentspace`, `scp x agentspace`, `scp
+#                                 target/agentspace host:/x`, `scp x agentspace-project.y:/tmp`, `rsync x
+#                                 agentspace.example.com:/tmp`, a `|`, `;`, `&` or backtick between the tool
+#                                 and `agentspace:`, `SSH agentspace` (the tool's name stays lower case),
+#                                 `host agentspace` (so does `Host`), `sftp agentspace-project.x`, `openscp`
+#                                 and `xrsync`; and the lines that tell a loosened check apart: `ssh x
+#                                 agentspace:/tmp` and `sftp x agentspace:/tmp` (the operand form is scp's
+#                                 and rsync's alone), ``scp `x` agentspace:/tmp`` (a backtick among the
+#                                 operands), `ssh "agentspace'` and `ssh 'agentspace"` (a quote of the other
+#                                 kind does not close it), `ssh agentspace-host-x` and `ssh - agentspace` (a
+#                                 dash alone is no option).
+#   not caught                    Nine cases of lines the check does not catch, each named `not caught` so that its
 #                                 name says it is a limit and not a wanted answer, and each in the check's
 #                                 header: Rust's `Command::new("ssh").arg("agentspace")` (.rs); `Host
 #                                 "agentspace"` in a config block; `ssh \` then `agentspace` on the next
-#                                 line; and `ssh $OPTS agentspace`.
+#                                 line; `ssh $OPTS agentspace`, and the same after `sftp`, `ssh-copy-id`,
+#                                 `autossh`, `scp` and `rsync` (the last two with no `:`); escaped quotes
+#                                 nested in a quoted value, `ssh -o "a \"b c\" d" agentspace`;
+#                                 twice-escaped quotes in a Rust string (.rs); a quoted tool name, `"ssh"
+#                                 agentspace`; and a stray quote that pairs with a later one, `scp it's
+#                                 agentspace:/tmp isn't`.
 #   not a hit                     Each exits 0 with 0 hits: `ssh agentspace-project.x`, `ssh
 #                                 agentspace-host.x`, `ssh agentspace.example.com`, `ssh agentspace_x`,
 #                                 `ssh agentspace2`, the word agentspace in prose, the operator's status
@@ -218,7 +243,7 @@ $cases = @(
   @{ Name = 'gap (f) ssh agentspace|'; File = 'plant.md'; Hit = 3; Lines = @(
       '# A plant', '', '    ssh agentspace| tee out.log') }
 
-  # The left boundary of the ssh form, widened after review: `ssh` after an escape or a separator.
+  # The left boundary of the command form, widened after review: `ssh` after an escape or a separator.
   @{ Name = 'left ssh after a \n escape in a Rust string (.rs)'; File = 'plant.rs'; Hit = 3; Lines = @(
       '// A plant: read by the check, never run.', 'fn plant() {', '    let s = "set -e\nssh agentspace true\n";', '}') }
   @{ Name = 'left ssh after a \r escape in a Rust string (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
@@ -380,6 +405,48 @@ $cases = @(
   @{ Name = 'X3 rsync after operands, escaped quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
       '// A plant: read by the check, never run.', 'const CMD: &str = "rsync -a -e \"ssh -i k\" x/ ubuntu@agentspace:/tmp";') }
 
+  # D169 X3, found in review: a quote with the colon outside, an escaped single quote, a quoted user, a quoted option, and what the header states of a flag's word, a stray quote and prose.
+  @{ Name = 'X3 scp after an operand, a double-quoted host with the colon outside: scp x "agentspace":/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x "agentspace":/tmp') }
+  @{ Name = 'X3 scp after an operand, a single-quoted host with the colon outside: scp x ''agentspace'':/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x ''agentspace'':/tmp') }
+  @{ Name = 'X3 scp after an operand, user@ before a quoted host with the colon outside: scp x ubuntu@"agentspace":/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x ubuntu@"agentspace":/tmp') }
+  @{ Name = 'X3 scp after an operand, user@ inside the quotes and the colon outside: scp x "ubuntu@agentspace":/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x "ubuntu@agentspace":/tmp') }
+  @{ Name = 'X3 scp after an operand, escaped quotes and the colon outside (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "scp x \"agentspace\":/tmp";') }
+  @{ Name = 'X3 escaped single quotes around the host (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh \''agentspace\'' true";') }
+  @{ Name = 'X3 escaped single quotes around user@ and the host (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh ubuntu@\''agentspace\'' true";') }
+  @{ Name = 'X3 scp with a host and its path in escaped single quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "scp x \''agentspace:/tmp\''";') }
+  @{ Name = 'X3 quoted user before the host: ssh "$USER"@agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "$USER"@agentspace') }
+  @{ Name = 'X3 single-quoted user before the host: ssh ''ubuntu''@agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh ''ubuntu''@agentspace') }
+  @{ Name = 'X3 quoted user before a quoted host: ssh "ubuntu"@"agentspace"'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "ubuntu"@"agentspace"') }
+  @{ Name = 'X3 scp after an operand, a quoted user: scp x "$USER"@agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp x "$USER"@agentspace:/tmp') }
+  @{ Name = 'X3 a whole option in quotes: ssh "-oBatchMode=yes" agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "-oBatchMode=yes" agentspace') }
+  @{ Name = 'X3 a whole option and its value in quotes: ssh "-o" "A B" agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "-o" "A B" agentspace') }
+  @{ Name = 'X3 a whole option and a value of three words in quotes: ssh "-o" "A B C" agentspace'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    ssh "-o" "A B C" agentspace') }
+  @{ Name = 'X3 a whole option and a value of three words in escaped quotes (.rs)'; File = 'plant.rs'; Hit = 2; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "ssh \"-o\" \"A B C\" agentspace";') }
+  @{ Name = 'X3 scp after a flag, the host without a colon: scp -r dir agentspace (the flag''s word is read as its value)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp -r dir agentspace') }
+  @{ Name = 'X3 rsync after a flag, the host without a colon: rsync -a target/ agentspace (the flag''s word is read as its value)'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    rsync -a target/ agentspace') }
+  @{ Name = 'X3 scp with a stray quote before the host: scp it''s agentspace:/tmp'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp it''s agentspace:/tmp') }
+  @{ Name = 'X3 prose that names agentspace: after scp is a hit: scp copies it to agentspace: the host'; File = 'plant.md'; Hit = 3; Lines = @(
+      '# A plant', '', '    scp copies it to agentspace: the host') }
+
   # The glued spellings main's check caught before D169 X3, which MUST stay caught.
   @{ Name = 'kept ssh -o"A B" agentspace (an option glued to a two-word value)'; File = 'plant.md'; Hit = 3; Lines = @(
       '# A plant', '', '    ssh -o"A B" agentspace') }
@@ -460,6 +527,27 @@ $cases = @(
   @{ Name = 'not a hit: xrsync x agentspace:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
       '# A plant', '', '    xrsync x agentspace:/tmp') }
 
+  @{ Name = 'not a hit: ssh "agentspace"-project.x (the shell joins the quote and the rest)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace"-project.x') }
+  @{ Name = 'not a hit: ssh "agentspace"-host.x'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace"-host.x') }
+  @{ Name = 'not a hit: ssh "agentspace".example.com'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace".example.com') }
+  @{ Name = 'not a hit: ssh - agentspace (a dash alone is no option)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh - agentspace') }
+  @{ Name = 'not a hit: ssh x agentspace:/tmp (the operand form is scp''s and rsync''s alone)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh x agentspace:/tmp') }
+  @{ Name = 'not a hit: sftp x agentspace:/tmp (the operand form is scp''s and rsync''s alone)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    sftp x agentspace:/tmp') }
+  @{ Name = 'not a hit: a backtick among the operands: scp `x` agentspace:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp `x` agentspace:/tmp') }
+  @{ Name = 'not a hit: ssh "agentspace'' (a quote of the other kind does not close it)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "agentspace''') }
+  @{ Name = 'not a hit: ssh ''agentspace" (a quote of the other kind does not close it)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh ''agentspace"') }
+  @{ Name = 'not a hit: ssh agentspace-host-x'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh agentspace-host-x') }
+
   # Known limits, each a line the check does not catch; the header says so (D169 X3).
   @{ Name = 'not caught: Rust Command::new("ssh") with .arg("agentspace") (a limit, not a wanted answer)'; File = 'plant.rs'; Hit = 0; Lines = @(
       '// A plant: read by the check, never run.', 'fn plant() {', '    let _c = std::process::Command::new("ssh").arg("agentspace");', '}') }
@@ -469,6 +557,16 @@ $cases = @(
       '# A plant', '', '```', 'ssh \', '  agentspace', '```') }
   @{ Name = 'not caught: a word before the host that is not an option, ssh $OPTS agentspace (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
       '# A plant', '', '    ssh $OPTS agentspace') }
+  @{ Name = 'not caught: escaped quotes nested in a quoted value, ssh -o "a \"b c\" d" agentspace (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh -o "a \"b c\" d" agentspace') }
+  @{ Name = 'not caught: twice-escaped quotes in a Rust string, "bash -c \"ssh \\\"agentspace\\\"\"" (a limit, not a wanted answer)'; File = 'plant.rs'; Hit = 0; Lines = @(
+      '// A plant: read by the check, never run.', 'const CMD: &str = "bash -c \"ssh \\\"agentspace\\\"\"";') }
+  @{ Name = 'not caught: a quoted tool name, "ssh" agentspace (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    "ssh" agentspace') }
+  @{ Name = 'not caught: a stray quote that pairs with a later one, scp it''s agentspace:/tmp isn''t (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp it''s agentspace:/tmp isn''t') }
+  @{ Name = 'not caught: a word before the host that is not an option, after sftp, ssh-copy-id, autossh, scp and rsync (the last two with no colon) (a limit, not a wanted answer)'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    sftp $OPTS agentspace', '    ssh-copy-id $OPTS agentspace', '    autossh $OPTS agentspace', '    scp $OPTS agentspace', '    rsync $OPTS agentspace') }
 )
 
 $phase = 'setup'
