@@ -171,13 +171,14 @@ fn a_plan_no_size_holds_is_plan_too_large_alone_at_xl_and_no_driver_places_it() 
     assert_eq!(r.state, "unsatisfiable");
     assert_eq!(r.driver.as_deref(), Some("fake"));
     assert!(r.plan.is_some());
-    // No file was made for it: the throwaway home holds the state folder and the plan alone.
+    // No file was made for it: the throwaway home holds the state folder, the plan and the world's
+    // own tripwire alone.
     let mut names: Vec<String> = std::fs::read_dir(env.dir.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, [".agentspace", "big.json"]);
+    assert_eq!(names, [".agentspace", "big.json", "ssh-tripwire"]);
 }
 
 #[test]
