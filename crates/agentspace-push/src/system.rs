@@ -235,6 +235,16 @@ fn abandon(child: &mut Child) {
     platform::terminate_tree(child);
 }
 
+/// Stops `child` as the push stops its own ssh: on Windows its whole tree, `child` last, and no
+/// other process, through the Windows API; on any other system `child` alone, waited for a moment.
+/// On Windows the caller MUST still wait for `child` to finish ending, for a bounded time.
+///
+/// For a caller that starts an ssh of its own under a bound: the lease CLI's `touch` and `renew`
+/// (docs/lease-api.md; E1.08-T01-S02, #0469).
+pub fn end_process_tree(child: &mut Child) {
+    platform::terminate_tree(child);
+}
+
 impl SshRun for SystemSsh {
     fn run(&self, args: &[&str], stdin: &[u8]) -> SshResult {
         if !args.iter().all(|arg| survives_the_command_line(arg)) {
