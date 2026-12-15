@@ -667,7 +667,8 @@ function Get-CeLineProblems {
   # second, so a time that reads as equal to it is inside.
   if ($t -lt $From.AddSeconds(-1) -or $t -gt $To.AddSeconds(1)) { $p.Add("The time is not within the release's run: read $($m.Groups[1].Value), the run's window is $(ConvertTo-CcTime $From.AddSeconds(-1)) to $(ConvertTo-CcTime $To.AddSeconds(1))") }
   # The reason carries the text as read. The line holds a time, the lease's ID and the release's text, which has
-  # counts and a Windows error number and no path or user name (agentspace-connections line.rs, release_text);
+  # counts, a Windows error number and the look's time, and no path or user name (agentspace-connections
+  # line.rs, release_text; agentspace-driver-ec2 walk.rs, Walks::log_text);
   # it is masked all the same, since a product that broke its form could write anything.
   $parts = Split-CeLook $m.Groups[2].Value
   if ($m.Groups[2].Value.StartsWith('Ended ', [StringComparison]::Ordinal)) {
