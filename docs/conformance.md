@@ -921,7 +921,7 @@ check this: a home that was inside one would fail at the CA step, with the opera
 | `Get-ConformanceTripwireStarts -ConformanceHome <h>` | The number of times the provisioning-run tripwire was started in the home |
 | `Get-ConformanceSshTripwirePath -ConformanceHome <h>` | `<Root>\tripwire\ssh-tripwire.cmd`, the ssh tripwire (E1.08-T01-S02, #0469; D172 K7). `New-ConformanceHome` writes it: it appends one line to `ssh-tripwire-started.txt` beside itself and exits 1 |
 | `Get-ConformanceSshTripwireStarts -ConformanceHome <h>` | The number of times the ssh tripwire was started in the home |
-| `New-ConformanceSshStandIn -ConformanceHome <h> -Name <n> [-Body <string[]>]` | Writes `<Root>\tripwire\ssh-<n>.cmd` and returns its path: a stand-in ssh that records one line per start in `ssh-<n>-calls.txt` beside it, holding the raw `%*` and whether `AGENTSPACE_NESTED` and `AGENTSPACE_NO_PROOF` were defined, never a value, and then runs `-Body` (default `exit /b 0`) |
+| `New-ConformanceSshStandIn -ConformanceHome <h> -Name <n> [-Body <string[]>]` | Writes `<Root>\tripwire\ssh-<n>.cmd` and returns its path: a stand-in ssh that records one line per start in `ssh-<n>-calls.txt` beside it, holding the raw `%*`, in which Rust has quoted an argument that holds a character such as `=`, and whether `AGENTSPACE_NESTED` and `AGENTSPACE_NO_PROOF` were defined, never a value, and then runs `-Body` (default `exit /b 0`) |
 | `Get-ConformanceSshStandInCalls -ConformanceHome <h> -Name <n>` | The calls of stand-in `<n>`, in order, as objects with `Nested`, `NoProof` and `Arguments`. **A caller MUST NOT wrap the call in `@()`**: it returns its array whole, so that a stand-in never started gives a count of 0 |
 | `Enable-ConformanceQuietSsh -ConformanceHome <h>` | Makes the home's quiet stand-in, `ssh-quiet.cmd`, which exits 0, and so the default `AGENTSPACE_SSH_CMD` of every later lease CLI run in the home. A check opts in with this one line after `New-ConformanceHome`; `Get-ConformanceQuietSshCalls` gives its calls |
 
@@ -5045,9 +5045,12 @@ fails the file's `Remove-ConformanceHome` result.**
 | `conformance/keeper/test-unmet-keeper-idle.ps1` (A14), changed | A14 names its own quiet stand-in, and has one result more | [keeper.md, The idle backstop](keeper.md#the-idle-backstop) | #0469 |
 | `conformance/lease-cli/plants/patches/rh1.patch` to `rh12.patch` | No case: the plants below, one edit under `crates/` each, written against E1.08-T01-S02's own commit | As above | #0469 |
 
-**The plants** (one edit each; a result's tag names the plants it MUST fail under):
+**The plants** (one edit each; a result's tag names the plants it MUST fail under). The last column
+is the results tagged with the plant, and others MAY fail as its collateral: under `rh1`, every other
+result that needs the touch's ssh to start, `rh2` the same for the renew, and under `rh7` the
+warning-line results as well.
 
-| Plant | The fault | The results that fail |
+| Plant | The fault | The results tagged with it |
 |---|---|---|
 | `rh1-touch-no-ssh` | `touch` never starts the ssh | The touch's start-once and arguments results, and A14's start |
 | `rh2-renew-no-ssh` | `renew` never starts the ssh | The renew's start-once and arguments results |

@@ -71,8 +71,13 @@ function New-RhRecord {
   $rec
 }
 
-# What B2 gives, exactly: the raw argument text of the one ssh call, for a lease's host alias.
+# What B2 gives, exactly: the arguments of the one ssh call, for a lease's host alias, as Get-RhArgumentText gives a call's.
 function Get-RhArguments([Parameter(Mandatory)][string]$Alias) { "-o BatchMode=yes -o ClearAllForwardings=yes $Alias true" }
+
+# A call's raw argument text with the quotes off each argument that is quoted whole and holds no space and no quote. Rust quotes an argument of a
+# .cmd program that holds a character such as =, so the stand-in records "BatchMode=yes" where a real ssh.exe is given BatchMode=yes. An argument
+# that holds a space keeps its quotes, so two arguments made one never read as two.
+function Get-RhArgumentText([string]$Raw) { $Raw -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1' }
 
 # The one warning line of B6, exactly, with its one line feed. $Sub is touch or renew, and $Why is the words of the reason.
 function Get-RhWarning([Parameter(Mandatory)][string]$Sub, [Parameter(Mandatory)][string]$Why) {
@@ -139,7 +144,7 @@ function Get-RhWarningProblem($Run, [string]$Sub, [string]$Why) {
 # both undefined. $null when none.
 function Get-RhCallsProblem($Calls, [string]$Alias) {
   if ($Calls.Count -ne 1) { return "The stand-in was started $($Calls.Count) time(s), not once." }
-  if ($Calls[0].Arguments -cne (Get-RhArguments $Alias)) { return 'The ssh was given other arguments than -o BatchMode=yes -o ClearAllForwardings=yes, the lease''s host alias and true.' }
+  if ((Get-RhArgumentText $Calls[0].Arguments) -cne (Get-RhArguments $Alias)) { return 'The ssh was given other arguments than -o BatchMode=yes -o ClearAllForwardings=yes, the lease''s host alias and true.' }
   $null
 }
 
@@ -283,7 +288,7 @@ try {
     if ($p) { return $p }
     $true
   }
-  Test-Cc "$touch`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, as one raw argument text (plants rh1-touch-no-ssh, rh11-arguments)" {
+  Test-Cc "$touch`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, in that order and no others (plants rh1-touch-no-ssh, rh11-arguments)" {
     $p = Get-RhCallsProblem $t1.Calls $aliasA
     if ($p) { return $p }
     $true
@@ -397,7 +402,7 @@ try {
       if ($p) { return $p }
       $true
     }
-    Test-Cc "$renew`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, as one raw argument text (plants rh2-renew-no-ssh, rh11-arguments)" {
+    Test-Cc "$renew`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, in that order and no others (plants rh2-renew-no-ssh, rh11-arguments)" {
       $p = Get-RhCallsProblem $q1.Calls $ralias
       if ($p) { return $p }
       $true

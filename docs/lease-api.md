@@ -349,9 +349,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   with no terminal. The one file a command reads that the caller names is the plan of
   `create --plan` ([Plan](#plan)), and `--plan -` names a file called `-`, never standard input.
 - **`create --board <id> --epic <ticket>` also reads files the caller does not name, and makes the
-  CLI's only network requests** (D86): localswim's service receipt and its Bot credential, then
+  CLI's only HTTP requests** (D86): localswim's service receipt and its Bot credential, then
   one or two reads of the caller's own localswim board, all on the caller's machine, as
-  [The board read](#the-board-read) says. No other command reads them or makes a request.
+  [The board read](#the-board-read) says. No other command reads them or makes such a request.
 
 ### Output
 
@@ -764,8 +764,9 @@ and P17; localswim's `docs/openapi.yaml`, operation `readBoard`):
   `Application/Problem+JSON; charset=utf-8` is that media type. Any other 404
   is the "did not answer" case below, so a path localswim later retires reads as a failure of
   agentspace's, never as an unknown board or ticket.
-- **No other request is made**, to the board or anywhere else. These two are the only network
-  requests the lease CLI makes.
+- **No other request is made**, to the board or anywhere else. These two are the only
+  HTTP requests the lease CLI makes; its one other use of the network is the ssh that a `touch` or a
+  `renew` starts ([`touch`](#agentspace-lease-touch)).
 
 **The client only reads** (D86):
 - **Every request is a GET**, made through one function that takes no method and has no way to

@@ -3245,8 +3245,9 @@ pin S-RETIRE (P11)). A provisioning run that `get` starts writes it through `pla
 code and every other file it changes are as they would be without it, and a failed write changes
 nothing of the stable alias, which stays as it was. **It is reported, and the next write repairs
 it**, whichever of the four makes it.
-- **The lease CLI reports it on stderr as one line**, the one warning a command that succeeds MAY
-  write there ([lease-api.md, Output](lease-api.md#output)), exactly (architect, 2026-11-29, for
+- **The lease CLI reports it on stderr as one line**, one of the two warnings a command that
+  succeeds MAY write there (the other, from v1.08, is a `touch`'s or a `renew`'s that could not
+  reach the host; [lease-api.md, Output](lease-api.md#output)), exactly (architect, 2026-11-29, for
   v1.0-T00b, pin S-WARN (P11)):
 
   ```
