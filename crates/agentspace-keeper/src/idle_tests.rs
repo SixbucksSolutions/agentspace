@@ -2182,6 +2182,8 @@ mod beside {
         steps: Mutex<Receiver<Step>>,
         /// How each program that ended did: `answered`, or `cut` by the keeper's end.
         ended: Mutex<Vec<(&'static str, &'static str)>>,
+        /// How many times a program under way has looked for the keeper's end and gone on.
+        looks: AtomicU64,
     }
 
     impl IdleRunner for Stepped {
@@ -2207,6 +2209,7 @@ mod beside {
                     self.ended.lock().unwrap().push((kind, "cut"));
                     return Err(IdleRunError::Ended);
                 }
+                self.looks.fetch_add(1, Ordering::SeqCst);
                 assert!(Instant::now() < until, "no step came in time");
             }
         }
@@ -2245,6 +2248,7 @@ mod beside {
             started: Mutex::new(started_tx),
             steps: Mutex::new(steps_rx),
             ended: Mutex::new(Vec::new()),
+            looks: AtomicU64::new(0),
         });
         let clock = Arc::new(StillClock {
             mono_s: AtomicU64::new(100),
@@ -2294,7 +2298,8 @@ mod beside {
             self.runner.ended.lock().unwrap().clone()
         }
         /// Ends the keeper's checks on another thread while a release is under way: once the end has
-        /// begun, the release gets `answer`. Says whether the end was still waiting until then.
+        /// begun and the release has looked twice since, so that one that could be cut short has
+        /// been, it gets `answer`. Says whether the end was still waiting until then.
         fn end_during_release(&self, answer: Answer) -> bool {
             let checks = &self.checks;
             std::thread::scope(|s| {
@@ -2302,6 +2307,12 @@ mod beside {
                 let until = Instant::now() + LIMIT;
                 while !checks.is_ending() {
                     assert!(Instant::now() < until, "the end never began");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                let (looks, ended) = (&self.runner.looks, self.programs().len());
+                let from = looks.load(Ordering::SeqCst);
+                while looks.load(Ordering::SeqCst) < from + 2 && self.programs().len() == ended {
+                    assert!(Instant::now() < until, "the release never looked");
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 let waited = !end.is_finished();
@@ -2357,7 +2368,9 @@ mod beside {
         assert_eq!(b.others(), Vec::<&str>::new());
     }
 
-    /// A check after one that has ended runs, and each end is the clock's time then.
+    /// A check after one that has ended runs, and each end is the clock's time then, not the time the
+    /// check began.
+    // Plant: `run_check` gives the time the check began.
     #[test]
     fn a_start_after_an_ended_check_runs_another() {
         let b = beside(stale_place());
@@ -2366,8 +2379,10 @@ mod beside {
         assert_eq!(b.ended_at(), Duration::from_secs(100));
         b.clock.mono_s.store(160, Ordering::SeqCst);
         b.start();
-        b.step("status-all", exit(1));
-        assert_eq!(b.ended_at(), Duration::from_secs(160));
+        assert_eq!(b.next(), "status-all");
+        b.clock.mono_s.store(175, Ordering::SeqCst);
+        b.steps.send(Step::Answer(exit(1))).unwrap();
+        assert_eq!(b.ended_at(), Duration::from_secs(175));
         assert_eq!(b.p.lines().len(), 2);
     }
 
@@ -2418,11 +2433,11 @@ mod beside {
 
     /// D172 K8: a release that was its host's last has the host's `alive acted` line, and no program
     /// is started for the next host.
-    // Plants: ka23-end-cuts-a-release, ka24-end-starts-more.
+    // Plants: ka23-end-cuts-a-release, and ka24-end-starts-more by the next host.
     #[test]
     fn an_end_during_a_hosts_last_release_writes_its_line_and_goes_no_further() {
         let b = at_a_release(&[lease(1), lease(2).on("other")], &["demo", "other"]);
-        b.end_during_release(exit(0));
+        assert!(b.end_during_release(exit(0)), "the end waits");
         assert_eq!(b.others(), Vec::<&str>::new());
         assert_eq!(
             b.p.lines(),
@@ -2437,7 +2452,7 @@ mod beside {
     #[test]
     fn a_release_that_fails_during_the_end_writes_its_line() {
         let b = at_a_release(&[lease(1)], &["demo"]);
-        b.end_during_release(exit(1));
+        assert!(b.end_during_release(exit(1)), "the end waits");
         assert_eq!(
             b.p.lines(),
             vec!["idle failed step=release host=demo reason=lease release exited 1."]
