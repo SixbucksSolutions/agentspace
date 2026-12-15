@@ -74,8 +74,8 @@ above) fails a case for one of two reasons, and every `FAIL` line of the planted
   the plant, and no tagged case MAY pass on it.
 - **A collateral case** fails on the plant because the plant breaks the run the case depends on, though the
   case checks something else. It carries no tag for the plant, and it is listed below, under the plant, by its
-  whole name without any tag. **A case MUST NOT be tagged with a plant it fails only as collateral**, and no
-  assertion MUST be loosened to make a case pass on a plant.
+  whole name without any tag. **A case MUST NOT be tagged with a plant it fails only as collateral**, and an
+  assertion MUST NOT be loosened to make a case pass on a plant.
 - **A reader tells them apart by the tag:** a `FAIL` line whose name carries the plant's tag is tagged, one
   that does not is collateral and MUST be in the list below. **A `FAIL` line in neither is unexplained**: the
   case MUST be tagged, because the plant's edit is what it checks, or listed here with why, and a plant's PR body
@@ -93,8 +93,9 @@ The plants S1, S2, S2b, S3, S6, S7, S8 and S9 have no collateral: every case eac
 ### S4 collateral
 
 S4 treats a project list that already holds swimcoach as one that does not, so the run adds a second entry, its
-read-back rejects the list because two entries share a name, and both files are put back. The four cases below check that the box record is
-removed from `hosts.json`, which the put-back undoes; none of them checks the add, so they are not tagged. The
+read-back rejects the list because two entries share a name, and both files are put back. The four cases below
+check that the box record is removed from `hosts.json`, which the put-back undoes; none of them checks the add,
+so they are not tagged. The
 tagged cases are the ones that check the exit code, the output's words, and the absence of a list copy.
 
 - `swimcoach-already-listed-a-plain-entry-compact removes-the-record`
@@ -105,11 +106,17 @@ tagged cases are the ones that check the exit code, the output's words, and the 
 ### S5 collateral
 
 S5 appends a line to `~/.ssh/known_hosts` after both writes. A throwaway home holds no `.ssh` folder, so the
-append throws; the script reads it as an error after it began to write, puts both files back to their saved
-copies and exits 5. So every case that expects a finished run, an exit 0 or the files as the run leaves them,
-fails on S5, though none of them checks the `.ssh` folder. The one case that does, `ssh-folder-is-untouched`, is
-tagged (it makes the `.ssh` folder, so the append reaches a file), and the cases that expect a refusal never
-reach the writes and pass.
+append throws before the read-back; the script reads it as an error after it began to write, puts both files
+back to their saved copies and exits 5. So a case below fails because it checks one of these, and none of them
+checks the `.ssh` folder:
+
+- The exit code 0, the output or the files of a finished run. `second-run-exit-4` is one, since it also checks that
+  the first run exited 0.
+- The exact line of a failed read-back, in the two `readback-failure` cases: the run exits 5 as they expect, and
+  its line names the error instead.
+
+The one case that checks the folder, `ssh-folder-is-untouched`, is tagged: it makes `.ssh`, so the append reaches
+the file. A case that expects a refusal in its first run never reaches the writes, and passes. The list:
 
 - `record-first exit-0`
 - `record-first hosts-bytes-are-the-splice`
