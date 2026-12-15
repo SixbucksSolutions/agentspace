@@ -8935,6 +8935,9 @@ approval putting #0453 In Progress.
   this rule passes over can reach the CLI. operator.md names that limit, for a later embed line. The
   same read found `git status --porcelain` empty there, so the `.worktrees/` that #0451 met no longer
   shows; the rule stands, and its live check is made only if an untracked path of that kind is there.
+  - **Added 2026-12-15, in T01 (S04, #287):** an untracked `.gitignore`, `.gitattributes` or
+    `.gitmodules`, in any folder, counts as a change, though its name starts with a dot. Git reads
+    these three, and an untracked `.gitignore` can hide a new file that Go builds. This narrows G8.
 - **K11, `release.log`'s field (S05):** the release's line ends ` last-look=<n>` after its final
   period, `<n>` the Windows file time, in decimal, read by the precise clock right after the process
   list of the last walk that read one was taken, its first look. A release whose walks read none has
