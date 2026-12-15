@@ -1752,7 +1752,8 @@ fresh one-hour certificate for it** (P13 and P15, architect, 2026-11-20, for v0.
 or not it reaches the host over SSH, so that any such command leaves a person an hour to sign in.
 **`retire` is the one exception** (D104): it signs nothing, makes no key and writes no alias, and
 removes the host's key, certificate, alias and host key instead ([retire](#retire), step 9).
-Every other such command does these, in this order, once per command:
+Every other such command does these, in this order, once per command, except that a full `provision`
+does them for its `sync`, its `bootstrap` and its second `sync` ([provision](#provision), steps 6 and 7):
 - **Before its first ssh or scp to the host**, for a command that reaches it: `sync`, `bootstrap`,
   `grow` (before its online step, or after its step 2 when the host is not running), a person's
   `up` (before its push), and `deploy` and `provision` through their `sync` step.
