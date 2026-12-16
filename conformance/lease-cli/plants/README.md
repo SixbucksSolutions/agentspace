@@ -127,7 +127,7 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
   fails their cases too, and the crate tests show it; the others are controls, or results that each
   plant near them leaves passing.
 - **From E1.08-T02-S04 (#0478) the operator's file also holds J14 to J22**, the line `down -Unleased` adds
-  to `release.log`. Their own plants are `ul1` to `ul12` of `conformance/operator/plants/README.md`, "The
+  to `release.log`. Their own plants are `ul1` to `ul13` of `conformance/operator/plants/README.md`, "The
   v1.08 stop line plants"; the table below names the `su` plants that fail them too, and each of those
   results is tagged with every plant it fails under. That story wrote `su1`, `su2`, `su6`, `su7` and
   `su14` again for the code it moved, with the same faults.

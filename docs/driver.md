@@ -2817,8 +2817,8 @@ holds the one writer of the log, and the operator calls it.
 - **How to read the pair:** a `stop asked` line, then a `host=` line for that project's host on that
   platform. **`stop accepted` means EC2 took the request**, not that the host is stopped, which
   `agentspace-operator status` shows.
-- **A `stop asked` with no `host=` line near it means the stop did not finish**: its program could not be
-  started or was ended, or it had no `USERPROFILE` or `SystemRoot`. It can also mean that the log could not
+- **A `stop asked` with no `host=` line for that host near it means the stop did not finish**: its program
+  could not be started or was ended, or it had no `USERPROFILE` or `SystemRoot`. It can also mean that the log could not
   be written, which is ignored. The host's status MUST then be read.
 - **The `host=` line usually comes after `stop asked`, and not always.** The release holds the lease state
   lock until after it has written `stop asked`, and a stop that reads the lease state file waits for that

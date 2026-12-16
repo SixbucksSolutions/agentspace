@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **Three stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S04's, `ul1` to
-`ul12`, [The v1.08 stop line plants](#the-v108-stop-line-plants). Everything else on this page is
+`ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants). Everything else on this page is
 E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all three.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -207,7 +207,7 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 
 These are the plants of cases J14 to J22 of `conformance/operator/test-unmet-host-down-unleased.ps1`
 (E1.08-T02-S04, #0478; D175 K14): the one line `down -Unleased` adds to `release.log` as it ends. Their
-tags, `ul1-accepted-unlogged` to `ul12-breaks-kept`, and the results each one MUST fail are in
+tags, `ul1-accepted-unlogged` to `ul12-breaks-kept`, with `ul13`, which no case shows, and the results each one MUST fail are in
 [conformance.md](../../../docs/conformance.md), "v1.08-T02-S04's cases and plants".
 
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
@@ -234,6 +234,7 @@ tags, `ul1-accepted-unlogged` to `ul12-breaks-kept`, and the results each one MU
 | ul10 | `agentspace-operator/src/unleased.rs` | A host with no record, or a registry that cannot be read, adds no line | `a_host_with_no_record_is_logged`, `a_registry_that_cannot_be_read_is_logged` |
 | ul11 | `agentspace-driver-ec2/src/walk.rs` | The line names the project, not the host, off `linux/arm64` | `walk.rs`'s `both_subjects_lines_are_appended_by_the_one_writer`; `a_host_off_linux_arm64_is_logged_by_its_host_name` |
 | ul12 | `agentspace-operator/src/unleased.rs` | A message's line breaks and other control characters reach the line | `a_message_of_several_lines_is_logged_on_one_line` |
+| ul13 | `agentspace-driver-ec2/src/walk.rs` | The writer finds the log's end and then writes there, in two steps, so two writers at once lose lines | `walk.rs`'s `two_writers_at_once_each_add_every_line_whole_and_in_order` |
 
 A test named with no file is one of `agentspace-operator/src/commands/tests/unleased_log.rs`.
 

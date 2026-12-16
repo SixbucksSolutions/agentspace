@@ -2829,8 +2829,9 @@ owns the file as a file.
 
   Plain `down`, `down -All` and a usage error of `-Unleased` write no line. **A run started with no
   `USERPROFILE` or no `SystemRoot` writes none either**: it fails before it knows its state folder.
-  How to read the line beside a release's `stop asked` is
-  [driver.md's](driver.md#the-last-releases-stop).
+  **A `stop asked` with no `host=` line for that host near it means the stop did not finish.** The
+  `host=` line usually comes after `stop asked` and can come just before it; when, and the rest of how
+  to read the two, is [driver.md's](driver.md#the-last-releases-stop).
 - **Written by the EC2 driver's `release` and by `down -Unleased`**, through one writer in the EC2
   driver's crate. **Read by people**; no program of agentspace reads it.
 - **A log that cannot be written is ignored**: `release` goes on to step 4 and does not fail for

@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-driver-ec2/src/walk.rs b/crates/agentspace-driver-ec2/src/walk.rs
-index 06cd81a..1d240e7 100644
+index 9577c9d..06a7b98 100644
 --- a/crates/agentspace-driver-ec2/src/walk.rs
 +++ b/crates/agentspace-driver-ec2/src/walk.rs
 @@ -225,7 +225,7 @@ pub(crate) fn append_release_line(state_dir: &Path, subject: &str, text: &str) {

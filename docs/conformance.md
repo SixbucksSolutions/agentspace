@@ -5177,14 +5177,14 @@ warning-line results as well.
 **RFC 2119 keywords again.** E1.08-T02-S04 (#0478; D175 K14) makes every `down -Unleased` past its checks of
 the command line add one line to `release.log` as it ends, `<UTC time> host=<host name> <text>`
 ([state.md, The release log](state.md#the-release-log), [operator.md, down](operator.md#down)), and adds
-cases J14 to J22 to the operator's `test-unmet-host-down-unleased.ps1`, with the plants `ul1` to `ul12`.
+cases J14 to J22 to the operator's `test-unmet-host-down-unleased.ps1`, with the plants `ul1` to `ul13`.
 **A build older than this story's fails J14 to J19**, since it writes no such line; **a v1.08 build
 MUST pass every result line.**
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
 | `conformance/operator/test-unmet-host-down-unleased.ps1`, changed | J14 to J22 below, each naming its plants, read from the log's bytes; no earlier result is weakened, and one of J10 and one of J11 now name `ul7` too | [operator.md, down](operator.md#down) | #0478 |
-| `conformance/operator/plants/patches/ul1.patch` to `ul12.patch`, `make-plants.ps1` and the plants README | No case: the plants below, one edit under `crates/` each, written against E1.08-T02-S04's own commit | As above | #0478 |
+| `conformance/operator/plants/patches/ul1.patch` to `ul13.patch`, `make-plants.ps1` and the plants README | No case: the plants below, one edit under `crates/` each, written against E1.08-T02-S04's own commit | As above | #0478 |
 | `conformance/lease-cli/plants/make-stop-plants.ps1` and its README, changed | No case: `su1`, `su2`, `su6`, `su7` and `su14` written again for the code that moved, with the same faults, and the J14 to J22 results each `su` plant fails | [operator.md, down](operator.md#down) | #0478 |
 
 | Case | What it shows |
@@ -5222,6 +5222,7 @@ of 0.
 | `ul10-no-record-unlogged` | `agentspace-operator/src/unleased.rs` | A host with no record, or a registry that cannot be read, adds no line | 2: J19, both | `a_host_with_no_record_is_logged`, `a_registry_that_cannot_be_read_is_logged` |
 | `ul11-project-name` | `agentspace-driver-ec2/src/walk.rs` | The line names the project, not the host, off `linux/arm64` | 4: J14 on `linux/amd64` and `windows/amd64`; J15 and J16 on `windows/amd64` | `walk.rs`'s `both_subjects_lines_are_appended_by_the_one_writer`; `a_host_off_linux_arm64_is_logged_by_its_host_name` |
 | `ul12-breaks-kept` | `agentspace-operator/src/unleased.rs` | A message's line breaks and other control characters reach the line | 1: J17's refusal of two lines | `a_message_of_several_lines_is_logged_on_one_line` |
+| `ul13-two-step-write` | `agentspace-driver-ec2/src/walk.rs` | The writer finds the log's end and then writes there, so two writers at once lose lines | None: no case makes two writers meet | `walk.rs`'s `two_writers_at_once_each_add_every_line_whole_and_in_order` |
 
 - **A Rust test named with no file is one of
   `agentspace-operator/src/commands/tests/unleased_log.rs`.**
@@ -5229,7 +5230,8 @@ of 0.
   the three usage errors, which `su11` to `su13` fail.
 - **Shown by Rust tests alone, since no stand-in shows them**: a lease state lock that cannot be taken, a
   `provision.lock` that cannot be taken, a state folder named by `AGENTSPACE_STATE_DIR` beside the home's own,
-  and that the line is written after AWS has answered and not before.
+  that the line is written after AWS has answered and not before, and that two writers at once, a
+  release's and a stop's, each add every line whole (`ul13`).
 - **No case shows a run with no `USERPROFILE` or no `SystemRoot`**, which writes no line ([state.md, The release
   log](state.md#the-release-log)): the harness refuses to run a program without them.
 - **The lane runs only on Windows**, so the file was parse-checked, alias-checked and checked for undefined

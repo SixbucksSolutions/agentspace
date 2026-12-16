@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
 # for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; sl1 to sl11, the plants of
-# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and ul1 to ul12, the
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and ul1 to ul13, the
 # plants of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
@@ -29,7 +29,7 @@ param(
   [switch]$FromWorktree,
   [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
-    'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12')
+    'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -82,8 +82,8 @@ $defs = [ordered]@{
   sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
   # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
   sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
-  # ul1 to ul12: the one line `down -Unleased` adds to release.log as it ends (E1.08-T02-S04, #0478; D175 K14),
-  # each tagged in test-unmet-host-down-unleased.ps1 and caught by the crates' tests.
+  # ul1 to ul13: the one line `down -Unleased` adds to release.log as it ends (E1.08-T02-S04, #0478; D175 K14),
+  # each but ul13 tagged in test-unmet-host-down-unleased.ps1, and each caught by the crates' tests.
   # ul1: a stop EC2 accepted writes no line.
   ul1  = @{ File = $unleased; Old = "        Ok(End::Accepted) => `"stop accepted`".to_string(),`n"; New = "        Ok(End::Accepted) => return,`n" }
   # ul2: a live lease is logged as an accepted stop.
@@ -108,6 +108,12 @@ $defs = [ordered]@{
   ul11 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Old = "&format!(`"host={}`", key.host_name())"; New = "&format!(`"host={}`", key.project)" }
   # ul12: a failure's line breaks and other control characters reach the log.
   ul12 = @{ File = $unleased; Old = "        .map(|c| if c.is_control() { '?' } else { c })`n"; New = "" }
+  # ul13: the writer finds the log's end and then writes there, in two steps, so two writers at once lose lines. No
+  # case can show it; walk.rs's two-writers test fails it.
+  ul13 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Edits = @(
+      @{ Old = "    options.create(true).append(true);`n"; New = "    options.create(true).write(true).truncate(false);`n" },
+      @{ Old = "        let _ = file.write_all(line.as_bytes());`n"; New = "        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));`n        let _ = file.write_all(line.as_bytes());`n" }
+    ) }
 }
 # S1 to S9 plant the script of D128's one write to Terry's real files, whose text is the implementer's:
 # the edits are in script-plants.psd1 beside this script, written from the committed script.

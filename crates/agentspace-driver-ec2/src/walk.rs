@@ -286,6 +286,44 @@ mod tests {
         );
     }
 
+    /// A release writes the log under the lease state lock and a stop writes it under none, so both
+    /// can write it at the same moment, each through a handle of its own.
+    #[test]
+    fn two_writers_at_once_each_add_every_line_whole_and_in_order() {
+        const EACH: usize = 300;
+        // Lines of many lengths, so that one written over another's end shows.
+        let text = |what: &str, i: usize| format!("{what} {i} {}.", "x".repeat(i * 37 % 400));
+        let dir = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                for i in 0..EACH {
+                    append_release_line(dir.path(), "lease=a-lease", &text("stop asked", i));
+                }
+            });
+            scope.spawn(|| {
+                let key = HostKey::linux_arm64("swim");
+                start.wait();
+                for i in 0..EACH {
+                    append_host_line(dir.path(), &key, &text("stop accepted", i));
+                }
+            });
+        });
+        let log = untimed(dir.path());
+        let of = |subject: &str| -> Vec<&str> {
+            log.lines().filter(|l| l.starts_with(subject)).collect()
+        };
+        let want = |subject: &str, what: &str| -> Vec<String> {
+            (0..EACH)
+                .map(|i| format!("{subject}{}", text(what, i)))
+                .collect()
+        };
+        assert_eq!(log.lines().count(), 2 * EACH, "No line is lost or broken");
+        assert!(of("lease=a-lease ") == want("lease=a-lease ", "stop asked"));
+        assert!(of("host=swim ") == want("host=swim ", "stop accepted"));
+    }
+
     #[test]
     fn a_line_makes_no_state_folder_and_a_folder_at_the_logs_path_is_left() {
         let dir = tempfile::tempdir().unwrap();
