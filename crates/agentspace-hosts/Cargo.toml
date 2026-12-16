@@ -2,7 +2,7 @@
 name = "agentspace-hosts"
 version = "0.7.0"
 edition.workspace = true
-description = "The host registry, the project list, a host's provisioning run lock and the guard's files (docs/state.md; D45, D54, D55, D56)"
+description = "The host registry, the project list, a host's provisioning run lock, the guard's files and the log of what asked for each start (docs/state.md; D45, D54, D55, D56, D171)"
 publish = false
 
 [lib]
@@ -31,6 +31,12 @@ agentspace-state = { path = "../agentspace-state" }
 # were read; serde is only the Visitor and DeserializeSeed traits, for the repeated-member check.
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 serde = { version = "=1.0.229", default-features = false }
+
+# The Windows half alone uses this: src/process_table.rs, the only module with unsafe code, which
+# reads the running processes for start.log's names. The version the workspace's other crates pin,
+# with what a process snapshot and a process's times need, and no more.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Throwaway folders for the unit tests; the version agentspace-state's tests use.

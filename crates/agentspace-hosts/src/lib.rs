@@ -1,9 +1,10 @@
 //! agentspace-hosts (docs/decisions.md, D45, D54, D55, D56, D63).
 //!
 //! The host registry (`hosts.json`) and its lock, the project list (`projects.json`), every path of
-//! a host's folder, a host's provisioning run lock, and the guard's log and lock (docs/state.md,
-//! The host registry, The project list, A host's folder, The guard's files and Concurrency). RFC
-//! 2119 keywords in this crate's comments, and the capitals are load-bearing.
+//! a host's folder, a host's provisioning run lock, the guard's log and lock, and the log of what
+//! asked for each start, `start.log` ([`log_start`]; docs/state.md, The host registry, The project
+//! list, A host's folder, The guard's files and Concurrency; D171 G3, D172 K12). RFC 2119 keywords
+//! in this crate's comments, and the capitals are load-bearing.
 //!
 //! A library crate: it never writes to stdout or stderr, and it never panics on bad input. Every
 //! function takes the home folder, which is the value of `USERPROFILE` made full by the caller: the
@@ -18,9 +19,15 @@
 //!
 //! The Windows locks are the contract's: a file opened with share mode 0. On any other system the
 //! same interface builds with an advisory lock, which is not the contract's (docs/state.md, D8).
+//!
+//! **Only `process_table` MAY use `unsafe`**: it reads the running processes on Windows, for the
+//! names `start.log` gives, and every other module has none.
 
 #![deny(unsafe_code)]
 
+// Built on every system so that its tests run on each, and called on Windows alone.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod ancestors;
 mod error;
 mod folder;
 mod guardlock;
@@ -28,9 +35,13 @@ mod json;
 mod key;
 mod model;
 mod paths;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod process_table;
 mod projects;
 mod registry;
 mod runlock;
+mod startlog;
 mod sys;
 
 pub use error::{Failure, HostsError, Invalid};
@@ -45,6 +56,7 @@ pub use paths::{
     host_dir, host_dir_keyed, host_key_path, host_key_path_keyed, host_log_path,
     host_log_path_keyed, host_run_lock_path, host_run_lock_path_keyed, host_stamp_path,
     host_stamp_path_keyed, hosts_dir, hosts_lock_path, hosts_path, known_hosts_path, projects_path,
+    start_log_path,
 };
 pub use projects::{ApprovedPlatform, Project, Projects, is_approved, is_listed, read_projects};
 pub use registry::{
@@ -55,3 +67,4 @@ pub use registry::{
 pub use runlock::{
     RunLock, run_is_running, run_is_running_keyed, try_run_lock, try_run_lock_keyed,
 };
+pub use startlog::{StartAlias, StartAsked, StartProgram, log_start};

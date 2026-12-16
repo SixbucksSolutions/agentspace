@@ -37,6 +37,12 @@ pub fn guard_log_path(home: &Path) -> PathBuf {
     agentspace_dir(home).join("guard.log")
 }
 
+/// `<home>\.agentspace\start.log`, the log of what asked for each start (D171 G3, D172 K12).
+/// `AGENTSPACE_STATE_DIR` does not move it.
+pub fn start_log_path(home: &Path) -> PathBuf {
+    agentspace_dir(home).join("start.log")
+}
+
 /// `<home>\.agentspace\projects.json`, the project list (D54).
 pub fn projects_path(home: &Path) -> PathBuf {
     agentspace_dir(home).join("projects.json")
@@ -127,6 +133,7 @@ mod tests {
         assert_eq!(hosts_lock_path(home), a.join("hosts.lock"));
         assert_eq!(guard_lock_path(home), a.join("guard.lock"));
         assert_eq!(guard_log_path(home), a.join("guard.log"));
+        assert_eq!(start_log_path(home), a.join("start.log"));
         assert_eq!(projects_path(home), a.join("projects.json"));
         assert_eq!(known_hosts_path(home), a.join("known_hosts"));
         let d = a.join("hosts").join("p");
