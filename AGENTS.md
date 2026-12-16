@@ -268,7 +268,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   one Windows runner. It merged #0472 (aadfe80), #0471 (dac90b6), #0468 (3a097ce), #0469 (f6eb447)
   and #0470 (3d63cc4), each after its Windows check; its rulings are in D172, and its run record is
   [docs/runs/v1.08-t01.md](docs/runs/v1.08-t01.md). 3d63cc4 was installed on the laptop at 10:16pm (8
-  files, 0 mismatched). Its found card, #0475, is folded into v1.08 (#0453) and not laid out (D173).
+  files, 0 mismatched). The keeper program was restarted on it at 11:00pm, on Terry's typed word. Its found card, #0475, is folded into v1.08 (#0453) and not laid out (D173).
   **T02 (#0473, #0474) starts only when Terry says so.**
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
