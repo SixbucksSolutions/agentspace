@@ -5629,8 +5629,10 @@ that failure: nothing is started, and the step prints no line for the start it w
      they start from then on.
    - **When it is forgotten.** The command MUST forget it before its next start and wait, so that a
      step that fails leaves none; as each host's part of `sync -All` begins; before it asks EC2 to
-     stop a host; and as soon as `sync`'s staged install has exited 0, since the install starts this
-     boot's patch run when its marker is missing, and that run may reboot the host.
+     stop a host; and as soon as the ssh of `sync`'s staged install has returned, before its exit
+     code is looked at, since the install starts this boot's patch run when its marker is missing,
+     and that run may reboot the host. A failed install MUST leave it forgotten too: starting the
+     patch run is the install's last step, so an ssh cut off after it reads as a failure.
    - **When it is given again.** `sync` MUST note it again once [the patch wait](#the-patch-wait) has
      ended, `patched` or `failed`. So the read-back of the install's warnings, which comes between
      the two, waits as it always did.

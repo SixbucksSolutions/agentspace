@@ -5175,7 +5175,7 @@ warning-line results as well.
 ### v1.08-T02-S02's cases and plants
 
 **RFC 2119 keywords again.** E1.08-T02-S02 (#0474; D171 G7, D172 K13) adds one operator file,
-`test-ready-instance.ps1`, with the plants `ri1` to `ri17` below, and one field to what the stand-ins of
+`test-ready-instance.ps1`, with the plants `ri1` to `ri18` below, and one field to what the stand-ins of
 `host-provision-common.ps1` log. **The programs installed before it fail the new file**, since they give no
 program `AGENTSPACE_READY_INSTANCE` and read none; **a v1.08 build MUST pass every result line.** From it a
 nested `up` does not wait again for the running instance its command has already found ready
@@ -5189,9 +5189,9 @@ is never waited for, so such a case would pass whatever the build does.
 | `conformance/operator/host-provision-common.ps1`, changed | No case of its own: the stand-ins log, with each call, whether `AGENTSPACE_READY_INSTANCE` was `match` (the instance the scenario's `readyInstance` names), `other` or `none`, as `ready`, and never its value | [operator.md, The test seam](operator.md#the-test-seam) | #0474 |
 
 **The plants.** Each is one edit of one file under `crates/`, kept as
-`conformance/operator/plants/patches/ri1.patch` to `ri17.patch` and made by `make-plants.ps1` there
+`conformance/operator/plants/patches/ri1.patch` to `ri18.patch` and made by `make-plants.ps1` there
 ([the plants' README](../conformance/operator/plants/README.md#the-v108-ready-instance-plants)). The new
-file is run against each but the four that only the Rust tests catch, and `scripts\plant-verdict.ps1` reads
+file is run against each but the five that only the Rust tests catch, and `scripts\plant-verdict.ps1` reads
 the run. **A result is tagged with every plant that makes it fail, and with no other**, so a planted run
 MUST show an untagged `FAIL` count of 0 beside the tagged count below.
 
@@ -5205,7 +5205,7 @@ MUST show an untagged `FAIL` count of 0 beside the tagged count below.
 | `ri6-not-nested` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand reads the variable when it is not nested | 1: the connection that is not nested | `any_other_value_and_a_connection_that_is_not_nested_wait_as_before` of `gate.rs` |
 | `ri7-up-not-nested` | `agentspace-operator/src/commands.rs` | The operator's `up` reads the variable when it is not nested | 1: the `up` that is not nested | `a_nested_up_does_not_wait_again_for_the_instance_found_ready` |
 | `ri8-sync-no-note` | `agentspace-sync/src/syncing.rs` | `sync` does not note the instance after its own start and wait | 1: the full run's ssh and scp up to the install | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and 2 more |
-| `ri9-install-keeps` | `agentspace-sync/src/syncing.rs` | The instance is not forgotten after the install | 1: the full run's read-back and patch waits | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and `a_sync_whose_wait_fails_leaves_no_instance_noted` |
+| `ri9-install-keeps` | `agentspace-sync/src/syncing.rs` | The instance is not forgotten after the install | 1: the full run's read-back and patch waits | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back`, `a_sync_whose_wait_fails_leaves_no_instance_noted` and `a_failed_install_starts_nothing_more` |
 | `ri10-next-host-keeps` | `agentspace-sync/src/syncing.rs` | It is not forgotten as the next host's part of `sync -All` begins | None: Rust tests alone | `sync_all_gives_no_host_the_one_before_its_instance`; on Windows `sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails` too |
 | `ri11-stop-keeps` | `agentspace-operator/src/commands.rs` | It is not forgotten by a stop | None: Rust tests alone | `a_stop_forgets_the_instance_found_ready` |
 | `ri12-no-note-again` | `agentspace-sync/src/syncing.rs` | It is not noted again after the patch wait | 1: the full run's ssh and scp after each patch wait | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` |
@@ -5214,10 +5214,12 @@ MUST show an untagged `FAIL` count of 0 beside the tagged count below.
 | `ri15-bootstrap-none` | `agentspace-sync/src/bootstrap.rs` | `bootstrap` does not note it after its own start and wait | 1: the full run's `bootstrap` ssh | `bootstraps_programs_after_its_wait_are_given_its_instance` |
 | `ri16-up-none` | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait | 1: the person's `up` | `up_notes_the_instance_it_found_ready_and_a_failed_up_leaves_none` |
 | `ri17-start-keeps` | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait | 1: the full run's stack calls, starts and waits | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and `a_sync_whose_wait_fails_leaves_no_instance_noted` |
+| `ri18-failed-keeps` | `agentspace-sync/src/syncing.rs` | The instance is forgotten only after an install that exited 0, so a failed one keeps it | None: Rust tests alone | `a_failed_install_starts_nothing_more` |
 
-- **The four plants that only Rust tests catch** are `ri10`, `ri11`, `ri13` and `ri14`. Between each fault and
+- **The five plants that only Rust tests catch** are `ri10`, `ri11`, `ri13`, `ri14` and `ri18`. Between each fault and
   the next start and wait, the only program the operator starts is the real ssh-keygen, which has no seam,
-  so no stand-in can see what it is given. Under each of them every result of the file MUST pass.
+  so no stand-in can see what it is given. After a failed install, `ri18`'s, a run starts no program on the
+  host at all. Under each of them every result of the file MUST pass.
 - **1 of the 17 results has no plant**: the nested connection told nothing, a control that shows the cases
   beside it could have waited.
 - **A case whose stand-ins were never called MUST fail and say so**, and the five results of the full run and
@@ -5578,7 +5580,7 @@ instance hours are asked for, and nothing costs money):
 | state.md: What a plan lease adds, a board lease's `plan_source` and the plan as read (D86) | `test-state-schemas.ps1`: the lease state file's `plan_source` sample and its invalid ones | **No lease CLI case reads the stored record** ([the gaps table](#the-gaps)): `agentspace-state`'s `tests/plan_source.rs` and `agentspace-cli`'s `tests/lease_board.rs` show what `create` writes |
 | operator.md: the ProxyCommand refuses a lease alias whose lease is not `ready`, and one whose lease records cannot be read (#0229; D49 as changed for v0.11-T01, pins P21 to P23) | `conformance/operator/test-unmet-proxy-not-ready.ps1` (E0.11-T02-S04, #0237) and the cases of `test-unmet-host-proxy-lookup.ps1` that #0237 changed | Nothing more is claimed: D88's live check does not include it, and the refusal is made before any call, so the case's recording stand-in `aws` and its tripwires show that nothing ran |
 | operator.md: the ProxyCommand starts a stopped host only for a live lease (#0468; D171 G1, G2 and G9, D172 K1 to K5) | `conformance/operator/test-proxy-start-needs-lease.ps1` and case 3 of `test-unmet-push-nested.ps1` ([v1.08-T01-S01's cases and plants](#v108-t01-s01s-cases-and-plants)) | A release between the gate's read and `ec2 start-instances` (D172 K5): no stand-in can end a lease inside one AWS call, and the guard stops such a host |
-| operator.md: a nested `up` does not wait again for the running instance its command has found ready (#0474; D171 G7, D172 K13) | `conformance/operator/test-ready-instance.ps1` ([v1.08-T02-S02's cases and plants](#v108-t02-s02s-cases-and-plants)) | `sync -All`'s next host, a stop, a full run's step 5 and a quick start: the tests of `agentspace-sync` and `agentspace-operator`, with `ri10`, `ri11`, `ri13` and `ri14`. The seconds saved on a real host, and a patch run that reboots it between the install and the patch wait: no check shows them |
+| operator.md: a nested `up` does not wait again for the running instance its command has found ready (#0474; D171 G7, D172 K13) | `conformance/operator/test-ready-instance.ps1` ([v1.08-T02-S02's cases and plants](#v108-t02-s02s-cases-and-plants)) | `sync -All`'s next host, a stop, a full run's step 5, a quick start and a failed install: the tests of `agentspace-sync` and `agentspace-operator`, with `ri10`, `ri11`, `ri13`, `ri14` and `ri18`. The seconds saved on a real host, and a patch run that reboots it between the install and the patch wait: no check shows them |
 | The suite's own files: a provision case's failure quoting a log line it cannot parse (#0230) | `test-unmet-host-provision.ps1`'s reason, and `Get-HpLogShape` through `ConvertTo-HpMasked` (E0.11-T04-S02, #0240); the mask's own proof is S02's planted checks under its `target\`, not committed | The rest of the captured output a failure's reason quotes: [the shared mask](#the-shared-mask) (#0243; [the gaps table](#the-gaps)) |
 
 **v0.12's rows for the shared and Linux parts: a host per project and platform** (E0.12-T01-S04, #0248;

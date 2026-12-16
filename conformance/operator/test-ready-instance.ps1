@@ -45,10 +45,10 @@
 #
 # NOT COVERED, with its reason: `sync -All`'s next host, a stop, step 5's own note and a quick start's. The only
 # program of the operator that runs between each of those and its next start and wait is the real ssh-keygen, which has
-# no seam (operator.md, Q30), so no stand-in sees what it is given. The crates' tests show them, with ri10, ri11, ri13
-# and ri14.
+# no seam (operator.md, Q30), so no stand-in sees what it is given. Nor is a failed install, after which the run starts
+# no program on the host at all. The crates' tests show them, with ri10, ri11, ri13, ri14 and ri18.
 #
-# The plants are one edit under crates\ each, conformance\operator\plants\patches\ri1.patch to ri17.patch, made by
+# The plants are one edit under crates\ each, conformance\operator\plants\patches\ri1.patch to ri18.patch, made by
 # make-plants.ps1 there; their table is in docs/conformance.md, "v1.08-T02-S02's cases and plants". A result is tagged
 # with every plant that makes it fail and with no other, and `scripts\plant-verdict.ps1` refuses a plant that a result
 # tagged with it passes.

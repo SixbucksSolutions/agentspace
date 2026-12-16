@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
-index f8219af..117e9e8 100644
+index ce13045..f27839a 100644
 --- a/crates/agentspace-sync/src/syncing.rs
 +++ b/crates/agentspace-sync/src/syncing.rs
 @@ -434,7 +434,6 @@ pub(crate) fn start_step(

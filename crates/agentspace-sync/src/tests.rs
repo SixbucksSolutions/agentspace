@@ -4974,7 +4974,9 @@ mod ready_instance {
         assert_eq!(given(), "none");
     }
 
-    /// An install that failed ends the part, and nothing is read back. (plant ri8-sync-no-note)
+    /// An install that failed ends the part, nothing is read back, and the instance is forgotten all the
+    /// same, since the install may have started the patch run before it failed.
+    /// (plants ri8-sync-no-note, ri9-install-keeps, ri18-failed-keeps)
     #[test]
     fn a_failed_install_starts_nothing_more() {
         let _clean = Clean::start();
@@ -4982,6 +4984,7 @@ mod ready_instance {
         let seen = Seen::default();
         assert!(from_start(&w, &seen, &young(), FakeRemote::failing(4, 1)).is_err());
         assert_eq!(seen.take().last().unwrap(), "ssh first");
+        assert_eq!(given(), "none");
     }
 
     /// `sync -All`: each host's part begins with nothing noted, so the programs before its own wait,

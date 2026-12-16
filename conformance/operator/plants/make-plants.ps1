@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
 # for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; and sl1 to sl11, the plants of
-# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and ri1 to ri17, the
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and ri1 to ri18, the
 # plants of E1.08-T02-S02 (#0474; D171 G7, D172 K13) for the instance a command has found ready
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
@@ -30,7 +30,7 @@ param(
   [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
     'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri9', 'ri10', 'ri11', 'ri12', 'ri13', 'ri14', 'ri15',
-    'ri16', 'ri17')
+    'ri16', 'ri17', 'ri18')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -86,7 +86,7 @@ $defs = [ordered]@{
   sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
   # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
   sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
-  # ri1 to ri17: the instance a command has found ready (E1.08-T02-S02, #0474; D171 G7, D172 K13). ri3 leaves an
+  # ri1 to ri18: the instance a command has found ready (E1.08-T02-S02, #0474; D171 G7, D172 K13). ri3 leaves an
   # argument that is never read, which the build warns of and does not refuse.
   # ri1: no program is given the variable.
   ri1  = @{ File = $run; Old = "        Some(id) => cmd.env(READY_INSTANCE_VAR, id),`n"; New = "        Some(_) => cmd.env_remove(READY_INSTANCE_VAR),`n" }
@@ -105,7 +105,7 @@ $defs = [ordered]@{
   # ri8: sync does not note the instance after its own start and wait.
   ri8  = @{ File = $syncing; Old = "    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "    )`n" }
   # ri9: the instance is not forgotten after the install.
-  ri9  = @{ File = $syncing; Old = "        INSTALL_FAILED,`n    )?;`n    agentspace_run::forget_ready_instance();`n"; New = "        INSTALL_FAILED,`n    )?;`n" }
+  ri9  = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n" }
   # ri10: the next host's part of sync -All begins with the last one's instance.
   ri10 = @{ File = $syncing; Old = "        // The programs of this host's part MUST NOT be given the last one's instance.`n        agentspace_run::forget_ready_instance();`n"; New = "" }
   # ri11: a stop does not forget the instance.
@@ -122,6 +122,8 @@ $defs = [ordered]@{
   ri16 = @{ File = $commands; Old = "        known_ready.as_deref(),`n    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "        known_ready.as_deref(),`n    )`n" }
   # ri17: sync does not forget the earlier instance before its own start and wait.
   ri17 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    start_and_wait_on(`n"; New = "    start_and_wait_on(`n" }
+  # ri18: the instance is forgotten only after an install that exited 0, so a failed one keeps it.
+  ri18 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n    agentspace_run::forget_ready_instance();`n" }
 }
 # S1 to S9 plant the script of D128's one write to Terry's real files, whose text is the implementer's:
 # the edits are in script-plants.psd1 beside this script, written from the committed script.

@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **Three stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so do E1.08-T02-S02's, `ri1` to
-`ri17`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants). Everything else on this
+`ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants). Everything else on this
 page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all three.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -207,16 +207,16 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 
 These are the plants of `conformance/operator/test-ready-instance.ps1` and of the crates' tests
 (E1.08-T02-S02, #0474; D171 G7, D172 K13): the connections of a command that has itself waited for its
-host do not wait for it again. Their tags, `ri1-never-set` to `ri17-start-keeps`, the results each one
+host do not wait for it again. Their tags, `ri1-never-set` to `ri18-failed-keeps`, the results each one
 MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs/conformance.md),
 "v1.08-T02-S02's cases and plants".
 
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
   programs under test are `agentspace-operator` and `agentspace-ssh-proxy`, both built from the planted
   tree.
-- **`ri10`, `ri11`, `ri13` and `ri14` are caught by the crates' Rust tests alone**, and no result of the file
+- **`ri10`, `ri11`, `ri13`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no result of the file
   carries their tags: between the fault and the next start and wait, the operator starts no program but
-  the real ssh-keygen, which has no seam. A planted run of the file MUST show 0 failures under each.
+  the real ssh-keygen, which has no seam, and after a failed install (`ri18`) it starts none. A planted run of the file MUST show 0 failures under each.
 - **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
   untagged `FAIL`, and these plants have no collateral list.
 - **`ri3` leaves an argument that is never read.** The build warns of it and MUST NOT be given
@@ -241,6 +241,7 @@ MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs
 | ri15 | `agentspace-sync/src/bootstrap.rs` | `bootstrap` does not note it after its own start and wait |
 | ri16 | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait |
 | ri17 | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait |
+| ri18 | `agentspace-sync/src/syncing.rs` | The instance is forgotten only after an install that exited 0, so a failed one keeps it |
 
 ## Retired by #0308
 

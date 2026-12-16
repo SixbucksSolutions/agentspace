@@ -26,9 +26,9 @@
 //! - **The instance a part's own start and wait found ready is noted for the programs after it**
 //!   (`agentspace_run::note_ready_instance`; D171 G7, D172 K13), so their nested `up` does not wait
 //!   for it again. It is forgotten as each host's part of `sync -All` begins, before the start step,
-//!   and once the install has exited 0, since an install can start a patch run that reboots the
-//!   host; it is noted again when the patch wait has returned, so the warnings' read-back between
-//!   the two waits as it always did.
+//!   and once the install's ssh has returned, however it ended, since an install can start a patch
+//!   run that reboots the host; it is noted again when the patch wait has returned, so the warnings'
+//!   read-back between the two waits as it always did.
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -456,20 +456,20 @@ const INSTALL_FAILED: &str = "agentspace: Install on the instance failed.";
 /// file, are the install's warnings read back from the host ([`read_back_warnings`]; D138 S1,
 /// "Ruled a third time for #0350"). A failed install copies nothing back.
 ///
-/// **The instance noted ready is forgotten as soon as the install has exited 0**, so the read-back's
-/// connection waits as it always did: the install can have started this boot's patch run, which may
-/// reboot the host. The caller MUST note it again only once the patch wait has returned.
+/// **The instance noted ready is forgotten as soon as the install's ssh has returned, before its exit
+/// code is looked at**, so the read-back's connection waits as it always did: the install can have
+/// started this boot's patch run, which may reboot the host. A failed install can have started it too,
+/// since that is its last step and an ssh cut off after it reads as a failure, so one leaves nothing
+/// noted. The caller MUST note the instance again only once the patch wait has returned.
 pub(crate) fn install_step(
     remote: &dyn Remote,
     alias: &str,
     rows: &SyncPlan,
     watch: Option<&InstallWatch<'_>>,
 ) -> Result<(), Failure> {
-    check(
-        ssh_to(remote, alias, &rows.install_command)?,
-        INSTALL_FAILED,
-    )?;
+    let installed = ssh_to(remote, alias, &rows.install_command);
     agentspace_run::forget_ready_instance();
+    check(installed?, INSTALL_FAILED)?;
     if let (Some(watch), Some(path)) = (watch, rows.install_warnings_path.as_deref()) {
         read_back_warnings(remote, alias, path, watch);
     }
