@@ -272,7 +272,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   are folded into v1.08 (#0453; D173, D174).
 - **v1.08-T02 is four stories at once** (Terry, 2026-12-16: "Add wherever you recommend"; D175): #0473,
   #0474, #0477 (#0475) and #0478 (#0476), in Ready For Work, a dev lead each on agentspace's EC2 host,
-  cap 6 hours, the release's 14. **It starts only when Terry says so.** Until #0478 is installed, after
+  cap 6 hours, the release's 14. **It started on his word** ("Start T02",
+  1:19pm Eastern, 2026-12-16). Until #0478 is installed, after
   a project's last release the keeper MUST read the host's status, since `release.log` does not say how
   the stop ended.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
