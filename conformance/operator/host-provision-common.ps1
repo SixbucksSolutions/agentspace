@@ -17,8 +17,7 @@
 #     records an ssh's standard input, and answers from scenario.json: the AWS CLI by
 #     `<service> <operation>`, one answer per call with the last one repeating, and ssh, scp and go by
 #     rules. A rule MAY make the stand-in stop at a named hook until the check releases it, so that a
-#     check can change the throwaway home at a given point
-#     of a run.
+#     check can change the throwaway home at a given point of a run.
 #     The three `ssm` calls of a finished patch check have default answers, `Online`, a command ID of
 #     zeros and `patched` (docs/operator.md, The patch wait), which a scenario's own key replaces.
 #     A download `scp`, whose arguments hold `<alias>:<remote path>` and then a local path, is logged with the
@@ -295,8 +294,9 @@ function New-HpStandIns {
 
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
-# scp), go (one step), zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step is @{ out; err; code; hook }, and a rule for a download scp (class
-# 'download') MAY add file, the text the local copy holds when the scp exits 0.
+# scp), go (one step), zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
+# is @{ out; err; code; hook }, and a rule for a download scp (class 'download') MAY add file, the text the
+# local copy holds when the scp exits 0.
 function Set-HpScenario {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [hashtable]$Scenario = @{}, [string]$LockProject = '')
   foreach ($f in @(Get-ChildItem -LiteralPath $S.Dir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'calls.jsonl', 'seq.txt' -or $_.Name -like '*-calls.log' -or $_.Name -like 'hook-*' -or $_.Name -in 'snap', 'stdin' })) {

@@ -214,9 +214,9 @@ MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
   programs under test are `agentspace-operator` and `agentspace-ssh-proxy`, both built from the planted
   tree.
-- **`ri10`, `ri11`, `ri13`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no result of the file
-  carries their tags: between the fault and the next start and wait, the operator starts no program but
-  the real ssh-keygen, which has no seam, and after a failed install (`ri18`) it starts none. A planted run of the file MUST show 0 failures under each.
+- **`ri10`, `ri11`, `ri13`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no
+  result of the file carries their tags, since no stand-in is started where it could see them:
+  conformance.md says why for each. A planted run of the file MUST show 0 failures under each.
 - **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
   untagged `FAIL`, and these plants have no collateral list.
 - **`ri3` leaves an argument that is never read.** The build warns of it and MUST NOT be given

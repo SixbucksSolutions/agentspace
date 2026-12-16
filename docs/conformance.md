@@ -5216,10 +5216,15 @@ MUST show an untagged `FAIL` count of 0 beside the tagged count below.
 | `ri17-start-keeps` | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait | 1: the full run's stack calls, starts and waits | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and `a_sync_whose_wait_fails_leaves_no_instance_noted` |
 | `ri18-failed-keeps` | `agentspace-sync/src/syncing.rs` | The instance is forgotten only after an install that exited 0, so a failed one keeps it | None: Rust tests alone | `a_failed_install_starts_nothing_more` |
 
-- **The five plants that only Rust tests catch** are `ri10`, `ri11`, `ri13`, `ri14` and `ri18`. Between each fault and
-  the next start and wait, the only program the operator starts is the real ssh-keygen, which has no seam,
-  so no stand-in can see what it is given. After a failed install, `ri18`'s, a run starts no program on the
-  host at all. Under each of them every result of the file MUST pass.
+- **The five plants that only Rust tests catch** are `ri10`, `ri11`, `ri13`, `ri14` and `ri18`. Between
+  the fault of `ri10`, `ri13` or `ri14` and the next start and wait, the operator starts no program at all:
+  the CA check, the key and the certificate are made in its own process. A command that stops a host
+  (`ri11`) has noted none before, and after a failed install (`ri18`) a run starts no program on the host.
+  So no stand-in can see what one would be given, and under each of them every result of the file MUST pass.
+- **The ProxyCommand noting an instance has no plant and no case**: the token push's ssh that would be given
+  it needs a localswim receipt, which the file's one connection that is not nested does not have.
+  `agentspace-ssh-proxy`'s
+  `a_connection_never_notes_the_instance_it_waited_for` shows it.
 - **1 of the 17 results has no plant**: the nested connection told nothing, a control that shows the cases
   beside it could have waited.
 - **A case whose stand-ins were never called MUST fail and say so**, and the five results of the full run and

@@ -942,6 +942,42 @@ mod tests {
         assert_eq!(seen.events, ["describe-instances", "describe-instances"]);
     }
 
+    /// A connection leaves no instance noted, whether it waited or was told its instance is ready,
+    /// nested or not: the note is the operator's own wait's (D172 K13).
+    #[test]
+    fn a_connection_never_notes_the_instance_it_waited_for() {
+        let now = Cell::new(0);
+        for (what, nested, value) in [
+            ("nested, told nothing", true, None),
+            ("nested, told its own", true, Some(ID)),
+            ("not nested", false, None),
+        ] {
+            agentspace_run::forget_ready_instance();
+            let home = Home::new();
+            let seen = young("running", nested, value, &now).run(&home);
+            assert!(seen.result.is_ok(), "{what}");
+            assert!(agentspace_run::ready_instance().is_none(), "{what}");
+        }
+    }
+
+    /// A value that is not text names no instance.
+    #[cfg(unix)]
+    #[test]
+    fn a_value_that_is_not_text_names_no_instance() {
+        use std::os::unix::ffi::OsStringExt;
+        let ctx = Context {
+            home: std::path::PathBuf::from("no-home"),
+            local_app_data: None,
+            system_root: std::path::PathBuf::from("no-system-root"),
+            nested: true,
+        };
+        let name = agentspace_run::READY_INSTANCE_VAR;
+        let not_text = Env::from_pairs([(name, OsString::from_vec(vec![0xff]))]);
+        assert!(crate::known_ready(&ctx, &not_text).is_none());
+        let text = Env::from_pairs([(name, ID)]);
+        assert!(crate::known_ready(&ctx, &text).is_some());
+    }
+
     /// The program reads the variable as it starts, and its [`Env`] never shows a value.
     #[test]
     fn the_program_reads_the_instance_found_ready() {

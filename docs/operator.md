@@ -7431,12 +7431,15 @@ SSH is what it is getting ready:
   **`up` reads `failed` as ready, as it reads `unknown`: its wait ends, it prints `Ready: <id>`, and
   it adds no message of its own** (P21; architect, 2026-11-21, for v0.08-T01, pin P24). Before
   v0.08 a failed run
-  answered `pending`, and `up` waited out its 15 minutes and failed. **The reason is `sync`'s
-  nested connections**: once `sync`'s patch wait goes on past a failed run, as P21 requires, each
-  of rows 5 to 9 runs a nested ProxyCommand whose `up` asks the same question of a host launched
-  less than 20 minutes ago, a new host in its provisioning run among them. Waiting there would fail
-  `sync` on the patch run's failure after all, which P21 forbids. `up` starts no patch run, so a
-  wait against a failed unit could only run out; the next `sync` starts the run again.
+  answered `pending`, and `up` waited out its 15 minutes and failed. **The reason is what asks the
+  same question once `sync`'s patch wait has gone on past a failed run**, as P21 requires, of a host
+  launched less than 20 minutes ago, a new host in its provisioning run among them: `sync`'s
+  read-back, whose connection waits again, the start and wait of `bootstrap` and of the resync that
+  follow it, and any other command's connection. Waiting there would fail the run on the patch run's
+  failure after all, which P21 forbids. `up` starts no patch run, so a wait against a failed unit
+  could only run out; the next `sync` starts the run again. **From v1.08 the nested connections of
+  `sync`'s rows 5 to 9 no longer ask**: they are given the instance `sync` has found ready
+  ([Starting a host](#starting-a-host-and-waiting-for-it), step 2; D172 K13).
   **`sync`'s patch wait reads `failed` its own way**: it ends the wait with a warning, and is never
   read as `patched` ([The patch wait](#the-patch-wait)).
 - **What the host does at boot, as far as `up` can see:** the patch unit runs once, after the
