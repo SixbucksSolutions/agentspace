@@ -5172,6 +5172,66 @@ warning-line results as well.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2
   host, and not run there. Their runs, plants included, are the turn's Windows runner's.
 
+### v1.08-T02-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.08-T02-S02 (#0474; D171 G7, D172 K13) adds one operator file,
+`test-ready-instance.ps1`, with the plants `ri1` to `ri17` below, and one field to what the stand-ins of
+`host-provision-common.ps1` log. **The programs installed before it fail the new file**, since they give no
+program `AGENTSPACE_READY_INSTANCE` and read none; **a v1.08 build MUST pass every result line.** From it a
+nested `up` does not wait again for the running instance its command has already found ready
+([operator.md, Starting a host and waiting for it](operator.md#starting-a-host-and-waiting-for-it), step
+2). **Every case of the file MUST answer a launch time less than 20 minutes old**: a host launched earlier
+is never waited for, so such a case would pass whatever the build does.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-ready-instance.ps1` | 17 results. A full provisioning run, judged in five parts by what each program was given: nothing for the stack's calls and every start and wait, the host's instance for `sync`'s and the resync's ssh and scp up to the install, nothing for the read-back of the install's warnings and the patch waits, the instance again for what follows each patch wait, the token push included, and the instance for `bootstrap`'s ssh; the same run started with another instance in the variable, which no program is given; the ProxyCommand with `AGENTSPACE_NESTED` set for the running instance named (one `ec2 describe-instances`, then the tunnel), the same with `provision.lock` held (two), for another instance, for a stopped one and with no variable, and with `AGENTSPACE_NESTED` unset; the operator's `up`, nested for that instance, for another and for a stopped one, and not nested; and a person's `up`, whose token push's ssh is given the instance | [operator.md, Starting a host and waiting for it](operator.md#starting-a-host-and-waiting-for-it), [Every ssh runs the ProxyCommand](operator.md#every-ssh-runs-the-proxycommand), [Environment variables](operator.md#environment-variables) | #0474 |
+| `conformance/operator/host-provision-common.ps1`, changed | No case of its own: the stand-ins log, with each call, whether `AGENTSPACE_READY_INSTANCE` was `match` (the instance the scenario's `readyInstance` names), `other` or `none`, as `ready`, and never its value | [operator.md, The test seam](operator.md#the-test-seam) | #0474 |
+
+**The plants.** Each is one edit of one file under `crates/`, kept as
+`conformance/operator/plants/patches/ri1.patch` to `ri17.patch` and made by `make-plants.ps1` there
+([the plants' README](../conformance/operator/plants/README.md#the-v108-ready-instance-plants)). The new
+file is run against each but the four that only the Rust tests catch, and `scripts\plant-verdict.ps1` reads
+the run. **A result is tagged with every plant that makes it fail, and with no other**, so a planted run
+MUST show an untagged `FAIL` count of 0 beside the tagged count below.
+
+| Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| `ri1-never-set` | `agentspace-run/src/lib.rs` | No program is given the variable | 4: the full run's ssh and scp up to the install, those after the patch wait, and `bootstrap`'s ssh, and the person's `up` | `a_noted_instance_reaches_the_next_command_and_a_new_note_replaces_it` and 1 more of `lib.rs`; `prepare_child_env_gives_the_noted_instance_and_removes_any_other` of `tests/prepare_env.rs` |
+| `ri2-inherited-kept` | `agentspace-run/src/lib.rs` | An inherited value is not removed when no instance is noted | 1: the full run that inherits another instance | `with_none_noted_the_variable_is_removed_inherited_or_set_on_the_command` and 2 more of `lib.rs`; the same test of `tests/prepare_env.rs` |
+| `ri3-step-ignores` | `agentspace-box/src/wait.rs` | The start-and-wait step ignores the instance it is told is ready | 3: the nested connection, the same with `provision.lock` held, and the nested `up` | `a_running_instance_known_to_be_ready_is_read_once_and_not_waited_for` of `wait.rs` and 1 of `lib.rs`; 2 of `gate.rs`; `a_nested_up_does_not_wait_again_for_the_instance_found_ready` |
+| `ri4-any-instance` | `agentspace-box/src/wait.rs` | The step takes any instance for the one it is told is ready | 2: another instance, to the ProxyCommand and to `up` | `another_instance_known_to_be_ready_changes_nothing`; `any_other_value_and_a_connection_that_is_not_nested_wait_as_before` of `gate.rs`; `a_nested_up_does_not_wait_again_for_the_instance_found_ready` |
+| `ri5-any-state` | `agentspace-box/src/wait.rs` | The step does not look at the state of that instance | 2: the stopped host, to the ProxyCommand and to `up` | `an_instance_known_to_be_ready_that_is_not_running_changes_nothing`; `the_instance_found_ready_is_waited_for_again_unless_it_is_running` of `gate.rs`; `a_nested_up_starts_and_waits_for_the_instance_found_ready_when_it_is_stopped` |
+| `ri6-not-nested` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand reads the variable when it is not nested | 1: the connection that is not nested | `any_other_value_and_a_connection_that_is_not_nested_wait_as_before` of `gate.rs` |
+| `ri7-up-not-nested` | `agentspace-operator/src/commands.rs` | The operator's `up` reads the variable when it is not nested | 1: the `up` that is not nested | `a_nested_up_does_not_wait_again_for_the_instance_found_ready` |
+| `ri8-sync-no-note` | `agentspace-sync/src/syncing.rs` | `sync` does not note the instance after its own start and wait | 1: the full run's ssh and scp up to the install | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and 2 more |
+| `ri9-install-keeps` | `agentspace-sync/src/syncing.rs` | The instance is not forgotten after the install | 1: the full run's read-back and patch waits | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and `a_sync_whose_wait_fails_leaves_no_instance_noted` |
+| `ri10-next-host-keeps` | `agentspace-sync/src/syncing.rs` | It is not forgotten as the next host's part of `sync -All` begins | None: Rust tests alone | `sync_all_gives_no_host_the_one_before_its_instance`; on Windows `sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails` too |
+| `ri11-stop-keeps` | `agentspace-operator/src/commands.rs` | It is not forgotten by a stop | None: Rust tests alone | `a_stop_forgets_the_instance_found_ready` |
+| `ri12-no-note-again` | `agentspace-sync/src/syncing.rs` | It is not noted again after the patch wait | 1: the full run's ssh and scp after each patch wait | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` |
+| `ri13-step5-no-note` | `agentspace-sync/src/provision.rs` | A full run does not note it after its step 5 | None: Rust tests alone | `a_full_run_gives_nothing_before_its_wait_and_its_instance_after_it` |
+| `ri14-quick-no-note` | `agentspace-sync/src/provision.rs` | A quick start does not note it | None: Rust tests alone | `a_quick_start_notes_its_instance_and_a_failed_one_leaves_none` |
+| `ri15-bootstrap-none` | `agentspace-sync/src/bootstrap.rs` | `bootstrap` does not note it after its own start and wait | 1: the full run's `bootstrap` ssh | `bootstraps_programs_after_its_wait_are_given_its_instance` |
+| `ri16-up-none` | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait | 1: the person's `up` | `up_notes_the_instance_it_found_ready_and_a_failed_up_leaves_none` |
+| `ri17-start-keeps` | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait | 1: the full run's stack calls, starts and waits | `a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back` and `a_sync_whose_wait_fails_leaves_no_instance_noted` |
+
+- **The four plants that only Rust tests catch** are `ri10`, `ri11`, `ri13` and `ri14`. Between each fault and
+  the next start and wait, the only program the operator starts is the real ssh-keygen, which has no seam,
+  so no stand-in can see what it is given. Under each of them every result of the file MUST pass.
+- **1 of the 17 results has no plant**: the nested connection told nothing, a control that shows the cases
+  beside it could have waited.
+- **A case whose stand-ins were never called MUST fail and say so**, and the five results of the full run and
+  the one of the run that inherits a value MUST each fail when the run's calls are not the wanted ones in
+  order, so a run that ended early shows nothing as a pass.
+- **The note is the calling thread's alone**, so a program another thread starts is given none and waits as
+  before. Every ssh, scp, AWS call and push the crates' tests observe runs on the test's own thread.
+- **The lane runs only on Windows**, so the new file was parse-checked, alias-checked and checked for
+  undefined commands on the EC2 host, and prints its one `SKIPPED` line there. A throwaway script, not
+  committed, ran 10 of its 17 results on the `linux/arm64` programs with the file's own functions and
+  stand-in: the six of the ProxyCommand and the four of `up`. They passed with no plant, and failed under
+  exactly the plants their tags name. The judging of the full run's five parts was run there on made-up
+  call lists, one for each plant it names. The two full runs and the person's `up` were not run.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -5518,6 +5578,7 @@ instance hours are asked for, and nothing costs money):
 | state.md: What a plan lease adds, a board lease's `plan_source` and the plan as read (D86) | `test-state-schemas.ps1`: the lease state file's `plan_source` sample and its invalid ones | **No lease CLI case reads the stored record** ([the gaps table](#the-gaps)): `agentspace-state`'s `tests/plan_source.rs` and `agentspace-cli`'s `tests/lease_board.rs` show what `create` writes |
 | operator.md: the ProxyCommand refuses a lease alias whose lease is not `ready`, and one whose lease records cannot be read (#0229; D49 as changed for v0.11-T01, pins P21 to P23) | `conformance/operator/test-unmet-proxy-not-ready.ps1` (E0.11-T02-S04, #0237) and the cases of `test-unmet-host-proxy-lookup.ps1` that #0237 changed | Nothing more is claimed: D88's live check does not include it, and the refusal is made before any call, so the case's recording stand-in `aws` and its tripwires show that nothing ran |
 | operator.md: the ProxyCommand starts a stopped host only for a live lease (#0468; D171 G1, G2 and G9, D172 K1 to K5) | `conformance/operator/test-proxy-start-needs-lease.ps1` and case 3 of `test-unmet-push-nested.ps1` ([v1.08-T01-S01's cases and plants](#v108-t01-s01s-cases-and-plants)) | A release between the gate's read and `ec2 start-instances` (D172 K5): no stand-in can end a lease inside one AWS call, and the guard stops such a host |
+| operator.md: a nested `up` does not wait again for the running instance its command has found ready (#0474; D171 G7, D172 K13) | `conformance/operator/test-ready-instance.ps1` ([v1.08-T02-S02's cases and plants](#v108-t02-s02s-cases-and-plants)) | `sync -All`'s next host, a stop, a full run's step 5 and a quick start: the tests of `agentspace-sync` and `agentspace-operator`, with `ri10`, `ri11`, `ri13` and `ri14`. The seconds saved on a real host, and a patch run that reboots it between the install and the patch wait: no check shows them |
 | The suite's own files: a provision case's failure quoting a log line it cannot parse (#0230) | `test-unmet-host-provision.ps1`'s reason, and `Get-HpLogShape` through `ConvertTo-HpMasked` (E0.11-T04-S02, #0240); the mask's own proof is S02's planted checks under its `target\`, not committed | The rest of the captured output a failure's reason quotes: [the shared mask](#the-shared-mask) (#0243; [the gaps table](#the-gaps)) |
 
 **v0.12's rows for the shared and Linux parts: a host per project and platform** (E0.12-T01-S04, #0248;

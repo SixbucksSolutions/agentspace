@@ -726,6 +726,7 @@ operation is `wait`**, and `instance-stopped` is the first of its own arguments,
 |---|---|---|
 | `AGENTSPACE_NESTED` | Read at start; set to `1` for everything the operator starts | When it is set to a non-empty value as the operator starts, `up` does not push the token. Every ssh the operator starts runs the ProxyCommand and so `up` again ([below](#every-ssh-runs-the-proxycommand)), and this keeps that nested `up` from pushing a second time. **From v1.08 the ProxyCommand's start gate allows a start when it is set and `AGENTSPACE_NO_START` is not, and reads no lease** ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease)). |
 | `AGENTSPACE_NO_START` | Read by the ProxyCommand; set to `1` for the ssh of its token push | When it is set to a non-empty value as the ProxyCommand starts, nothing that ProxyCommand does starts a stopped host or waits for a `stopping` one, whatever `AGENTSPACE_NESTED` and the leases say, and it prints `agentspace: The host is not running, and this connection may not start it; no connection was opened.` and exits 1 instead ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease); D171 G2; D172 K3). A host that is `running` is still reached. It is read as `AGENTSPACE_NESTED` is, so unset and empty are the same. The ProxyCommand sets it to `1` for its token push's ssh ([What the laptop sends](#what-the-laptop-sends), step 2), and the keeper for its proof read's ssh (D171 G2; D172 K3); `up`, `sync`, `bootstrap` and `provision` never read it and never set it. |
+| `AGENTSPACE_READY_INSTANCE` | Read by a nested `up`; set for, or removed from, everything the operator and the ProxyCommand start | The ID of the instance that the operator's own start and wait has found ready in this command, so that the nested `up` of each connection it makes does not wait for that instance again ([Starting a host and waiting for it](#starting-a-host-and-waiting-for-it), step 2; D171 G7; D172 K13; E1.08-T02-S02). **A nested `up`, the ProxyCommand's and the operator's, MUST read it only when `AGENTSPACE_NESTED` is set**, and an empty value is an unset one. **The operator MUST set it only for the programs it starts after that wait, and MUST remove it from the environment of every program it starts while it has found no instance ready**, an inherited value included. The ProxyCommand MUST NOT set it: it removes it from everything it starts. **Its value is an instance ID, so it MUST NOT be printed or logged.** |
 | `*_POSIX_FD_STATE` | Removed at start | Windows OpenSSH gives each process it starts, the ProxyCommand included, a variable named `<GUID>_POSIX_FD_STATE`. Inherited by an ssh that the operator starts, it makes that ssh never read its stdin, so the token push never sent its input and hung (card #0026). **The operator MUST remove every variable whose name ends `_POSIX_FD_STATE`, whatever the GUID, before it starts any program.** The rewrite MAY meet this, and `AGENTSPACE_NESTED`'s row, on each program's own environment rather than its own: the environment every program it starts sees is what this row binds (architect, 2026-11-19, for E0.06-T01-S01 and S02: Rust edition 2024 makes changing a process's own environment `unsafe`). `agentspace-run` gives every crate that starts a program one function that applies both rules to it (D42). |
 | `GOOS`, `GOARCH`, `CGO_ENABLED` | Set for `go build` only | The host's platform's `<os>` and `<arch>`, and `0`, while `sync` builds the localswim CLI, and removed afterwards: `linux` and `arm64` for a `linux/arm64` host, as before v0.12, and `linux` and `amd64` for a `linux/amd64` host (D94; [The platform seam](#the-platform-seam)). |
 | `USERPROFILE`, `LOCALAPPDATA`, `SystemRoot` | Read | Where the laptop files and Windows programs are. `LOCALAPPDATA` is the only way the operator finds localswim's receipt ([Secrecy](#secrecy)); unset or empty, there is no receipt, so the push is skipped and no command fails ([The receipt](#the-receipt)). |
@@ -998,7 +999,13 @@ which runs `up` again.** That alias is the host's own:
 whose ProxyCommand line names that alias, so the
 nested `up` acts on the same host ([From the ProxyCommand](#from-the-proxycommand)). That nested
 `up` is a full `up` but for the push: it reads the instance state, starts the host if needed and
-waits. **It starts the host with no lease read**, since `AGENTSPACE_NESTED` is set for it, and the
+waits. **From v1.08 it does not wait again for the instance its command has already found ready**
+(`AGENTSPACE_READY_INSTANCE`, [Environment variables](#environment-variables); D171 G7; D172 K13):
+while that instance is `running`, it makes the one `ec2 describe-instances` that reads the state,
+or two while a run holds the host's `provision.lock` ([up](#up), step 1a), and no Session Manager
+call before the tunnel. It goes in full, as before, for a connection made before the command's own
+wait, and for the read-back of an install's warnings ([Starting a host and waiting for
+it](#starting-a-host-and-waiting-for-it), step 2). **It starts the host with no lease read**, since `AGENTSPACE_NESTED` is set for it, and the
 connection belongs to a command a person or a provisioning run asked for ([A host starts only for a
 live lease](#a-host-starts-only-for-a-live-lease)). **It runs inside a ProxyCommand, so it prints the
 caller's lines, not a person's** ([What a caller sees](#what-a-caller-sees-d1-card-0087)): its last
@@ -2451,6 +2458,22 @@ lists them. No test makes an AWS call: each runs against a stand-in `aws`, in a 
 | The ProxyCommand's gate: its four questions in order, the lease state file read again at each, the clock read after the read, `is_live`, the host's project and platform, the unreadable-file line, and the push's `AGENTSPACE_NO_START` | Crate tests of `agentspace-ssh-proxy` and `agentspace-push` |
 | `choose` giving the record its one look in the host registry found (D171 G9) | A crate test of `agentspace-ssh-proxy` for the record; that there is no second look is shown by reading, since a second look gave the same record |
 | A release that ends between the gate's read and `ec2 start-instances` leaving a started host for the length of one AWS call (D172 K5) | Not shown: no stand-in can end a release inside one call. The guard stops such a host ([guard](#guard)) |
+
+**What E1.08-T02-S02 adds, `AGENTSPACE_READY_INSTANCE` (#0474), is shown by conformance cases against
+stand-ins and by crate tests** (D171 G7; D172 K13), as [conformance.md, v1.08-T02-S02's cases and
+plants](conformance.md#v108-t02-s02s-cases-and-plants) lists them. No test makes an AWS call. Every
+host in them was launched less than 20 minutes ago, so that a connection that is told nothing waits.
+
+| Behavior | Shown by |
+|---|---|
+| A full provisioning run, its stand-ins logging only `none`, `match` or `other` for the variable: nothing given to the stack's calls nor to any start and wait, the host's instance given to every ssh and scp of `sync`, `bootstrap` and the resync after its own wait, and nothing given to the read-back of the install's warnings nor to a patch wait | Conformance case, `conformance/operator/test-ready-instance.ps1` |
+| The same run started with the variable set to another instance, which no program is given | The same file |
+| The ProxyCommand with `AGENTSPACE_NESTED` set: for the running instance it names, one `ec2 describe-instances` and the tunnel, and two with `provision.lock` held; for another instance, for a stopped one, with no variable, and with `AGENTSPACE_NESTED` unset, the whole start and wait | The same file |
+| The operator's `up`, nested and not nested, the same; and a person's `up` giving the instance to its token push's ssh | The same file |
+| The start-and-wait step told of a ready instance: one read and the `Ready` line while it is `running`, and call for call, question for question and line for line the step told nothing for another ID and for `pending`, `stopped`, `stopping` and `terminated` | Crate tests of `agentspace-box`, `agentspace-ssh-proxy` and `agentspace-operator` |
+| The variable given to a started program, replaced, forgotten, removed when inherited, and never given by another thread | Crate tests of `agentspace-run` |
+| `sync`, `bootstrap`, `provision`'s step 5 and a quick start noting their instance, a failed wait leaving none, `sync -All`'s next host never given the last one's, and a stop forgetting it | Crate tests of `agentspace-sync` and `agentspace-operator`. `sync -All` over two hosts whole is a Windows test (`sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails`), since no host's access can be prepared off Windows |
+| The seconds a real run saves, and a real install's patch run rebooting the host between the install and the patch wait | Not shown by a check: no stand-in is a real host. A provisioning run after the install shows the first in `provision.log` |
 
 ## Commands
 
@@ -5595,6 +5618,22 @@ that failure: nothing is started, and the step prints no line for the start it w
    FB-09). EC2 resets the launch time at
    every start, and the patch unit's own time limit is 20 minutes, so such a host has finished its
    boot-time patch run, or failed it, long ago.
+   **A nested `up` MUST NOT wait again for the instance its command has found ready** (D171 G7;
+   D172 K13; E1.08-T02-S02, #0474). When `AGENTSPACE_NESTED` is set, the state read in step 1 was
+   `running`, and the instance's ID is exactly the one `AGENTSPACE_READY_INSTANCE` holds, the step
+   MUST make no launch-time read and no wait, and goes to step 4. **For any other instance, and for
+   any other state, the variable MUST change nothing**: the gate's questions, the launch-time read,
+   the wait and every line are those of a command that was told nothing.
+   - **Who gives it.** `up`, `sync`, `bootstrap` and `provision` MUST each note the instance once
+     their own start and wait has succeeded, a quick start's included, and give it to every program
+     they start from then on.
+   - **When it is forgotten.** The command MUST forget it before its next start and wait, so that a
+     step that fails leaves none; as each host's part of `sync -All` begins; before it asks EC2 to
+     stop a host; and as soon as `sync`'s staged install has exited 0, since the install starts this
+     boot's patch run when its marker is missing, and that run may reboot the host.
+   - **When it is given again.** `sync` MUST note it again once [the patch wait](#the-patch-wait) has
+     ended, `patched` or `failed`. So the read-back of the install's warnings, which comes between
+     the two, waits as it always did.
 3. **Waits**, for at most 15 minutes from the start of the wait, checking every 5 seconds:
    - **Is Session Manager's agent `Online`?** If not, the message is `Waiting for Session
      Manager...`.
@@ -5618,7 +5657,8 @@ step 1's start, with the refusal's own line.
 
 **`up` MUST NOT print `Ready` before the host's patch run has finished**, because the host MUST be
 fully patched at every start before it is used ([What up waits for](#what-up-waits-for)), within
-four exceptions: a host running for 20 minutes is not asked, an answer of `unknown` counts as
+five exceptions: a host running for 20 minutes is not asked, a nested `up` does not ask the instance
+that the command it belongs to has already waited for (step 2), an answer of `unknown` counts as
 finished, so does an empty or unexpected answer from a failed check
 ([What up waits for](#what-up-waits-for); [Q6](#open-questions)), and so does `failed`, a patch
 run that ended this boot without the marker (P21; architect, 2026-11-21, for v0.08-T01, pin
