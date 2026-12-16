@@ -57,7 +57,8 @@ const SEND_COMMAND: &str = "ssm send-command";
 ///    `agentspace: Instance <id> is <state>.`
 /// 2. Waits unless the state was `running` and the launch time, read by a second
 ///    `ec2 describe-instances` that runs only for a `running` box (FB-09), is 20 minutes ago or
-///    more.
+///    more. (This crate's `start_and_wait_known_ready_on` adds one exception, for the instance a
+///    caller knows is ready; D172 K13.)
 /// 3. Waits for at most 15 minutes, checking every 5 seconds, printing each message only when it
 ///    differs from the last one printed. At the deadline it fails with `agentspace: <id> was not
 ///    ready within 15 minutes; check: ssh <alias> <log command>`, `alias` being the host's
@@ -130,10 +131,17 @@ pub fn start_and_wait_for_on(
     gate: &dyn StartGate,
 ) -> Result<(), Failure> {
     let check = PatchCheck::of(platform)?;
-    start_and_wait_with(aws, say, clock, instance_id, alias, &check, gate)
+    start_and_wait_with(aws, say, clock, instance_id, alias, &check, gate, None)
 }
 
 /// [`start_and_wait_for_on`] with the platform's patch check already read.
+///
+/// `known_ready` is the instance the command that started this one has already started and waited
+/// for, if any (operator.md, Starting a host and waiting for it, step 2; D171 G7, D172 K13). **The
+/// step skips the launch time's read and the wait for that instance alone, and only when the state
+/// it has just read is `running`.** Every other instance and every other state goes as with `None`,
+/// the gate's questions included, and the state's own read is always made.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn start_and_wait_with(
     aws: &dyn Aws,
     say: &dyn Say,
@@ -142,6 +150,7 @@ pub(crate) fn start_and_wait_with(
     alias: &str,
     check: &PatchCheck,
     gate: &dyn StartGate,
+    known_ready: Option<&str>,
 ) -> Result<(), Failure> {
     let id = instance_id;
     let state = describe_instance(aws, id, STATE_NAME)?;
@@ -179,7 +188,8 @@ pub(crate) fn start_and_wait_with(
         }
     }
 
-    if state != "running" || !running_long_enough(aws, clock, id)? {
+    let known = state == "running" && known_ready == Some(id);
+    if !known && (state != "running" || !running_long_enough(aws, clock, id)?) {
         wait(aws, say, clock, id, alias, check)?;
     }
 
@@ -1330,11 +1340,15 @@ esac\n";
         }
     }
 
-    /// An AWS CLI whose instance is in `state`, ready at its first check once started, and whose
-    /// `ec2 wait` fails, which the step does not check.
+    /// A launch time long ago, so that a `running` instance is not waited for.
+    const LONG_AGO: &str = "2020-01-01T00:00:00Z";
+
+    /// An AWS CLI whose instance is in `state`, launched at `launched`, ready at its first check once
+    /// started, and whose `ec2 wait` fails, which the step does not check.
     struct LoggedAws {
         log: Log,
         state: &'static str,
+        launched: &'static str,
     }
 
     impl Aws for LoggedAws {
@@ -1343,7 +1357,7 @@ esac\n";
             match call.operation {
                 "describe-instances" if call.args == ["--instance-ids", ID] => Ok(
                     json!({"Reservations":[{"Instances":[{"State":{"Name":self.state},
-                        "LaunchTime":"2020-01-01T00:00:00Z"}]}]}),
+                        "LaunchTime":self.launched}]}]}),
                 ),
                 "start-instances" => Ok(json!({})),
                 "wait" => Err(AwsError::Failed("Waiter InstanceStopped failed".into())),
@@ -1413,6 +1427,7 @@ esac\n";
         let aws = LoggedAws {
             log: log.share(),
             state,
+            launched: LONG_AGO,
         };
         let gate = LoggedGate {
             log: log.share(),
@@ -1528,6 +1543,90 @@ esac\n";
                 format!("agentspace: Instance {ID} is terminated.")
             );
             assert_eq!(log, ["aws describe-instances"]);
+        }
+    }
+
+    // The instance known to be ready (D171 G7, D172 K13; #0474).
+
+    /// 10 minutes before [`fake`]'s clock: a `running` instance launched then is waited for.
+    const YOUNG: &str = "2026-11-19T08:02:34Z";
+
+    /// The whole step on a young instance in `state`, told `known_ready`: what it gave and the log of
+    /// its calls, questions and lines.
+    fn told(
+        state: &'static str,
+        known_ready: Option<&str>,
+        refuses: Option<&'static str>,
+    ) -> (Result<(), Failure>, Vec<String>) {
+        let log = Log::default();
+        let aws = LoggedAws {
+            log: log.share(),
+            state,
+            launched: YOUNG,
+        };
+        let gate = LoggedGate {
+            log: log.share(),
+            refuses,
+        };
+        let check = PatchCheck::of(&agentspace_platforms::LINUX_ARM64).unwrap();
+        let result =
+            start_and_wait_with(&aws, &log, &fake(), ID, ALIAS, &check, &gate, known_ready);
+        let lines = log.0.borrow().clone();
+        (result, lines)
+    }
+
+    /// A running instance known to be ready costs its state's read alone, and the Ready line is
+    /// printed as always. Told nothing, the same young instance is asked for its launch time and
+    /// waited for. (plant ri3-step-ignores)
+    #[test]
+    fn a_running_instance_known_to_be_ready_is_read_once_and_not_waited_for() {
+        let ready = format!("say Ready: {ID}");
+        let (result, log) = told("running", Some(ID), None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(log, ["aws describe-instances", ready.as_str()]);
+        let (result, log) = told("running", None, None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            log,
+            [
+                "aws describe-instances",
+                "aws describe-instances",
+                "aws describe-instance-information",
+                "aws send-command",
+                "aws get-command-invocation",
+                ready.as_str(),
+            ]
+        );
+    }
+
+    /// Only the exact instance counts: another one, an empty one, a longer and a shorter ID, and one
+    /// in capitals, wait as if nothing were known. (plant ri4-any-instance)
+    #[test]
+    fn another_instance_known_to_be_ready_changes_nothing() {
+        let as_before = told("running", None, None);
+        let (longer, upper) = (format!("{ID}0"), ID.to_uppercase());
+        for other in ["i-0fedcba9876543210", "", &longer, &ID[..10], &upper] {
+            assert!(
+                told("running", Some(other), None) == as_before,
+                "An ID of {} characters that is not the instance's changed the step",
+                other.len()
+            );
+        }
+    }
+
+    /// Only `running` counts: an instance known to be ready that is `pending`, `stopped` or
+    /// `stopping` by now, or in a state the step fails on, goes call for call, question for question
+    /// and line for line as if nothing were known, a refusal included. (plant ri5-any-state)
+    #[test]
+    fn an_instance_known_to_be_ready_that_is_not_running_changes_nothing() {
+        for state in ["pending", "stopped", "stopping", "terminated"] {
+            for refuses in [None, Some("before_wait"), Some("before_start")] {
+                let known = told(state, Some(ID), refuses);
+                assert_eq!(known, told(state, None, refuses), "{state}, {refuses:?}");
+                if refuses.is_none() && state != "terminated" {
+                    assert!(known.1.iter().any(|l| l == "aws send-command"), "{state}");
+                }
+            }
         }
     }
 

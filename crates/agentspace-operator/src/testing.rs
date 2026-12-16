@@ -219,6 +219,8 @@ pub(crate) struct FakeReach {
     pub(crate) seam: Option<StandinSeam>,
     /// The lease state folder, in place of `<home>\.agentspace`, as `AGENTSPACE_STATE_DIR` moves it.
     pub(crate) state_dir: Option<PathBuf>,
+    /// What `AGENTSPACE_READY_INSTANCE` would give, as [`Reach::ready_instance`] answers it.
+    pub(crate) ready_instance: Option<String>,
 }
 
 /// A stand-in for one platform's seam: its online grow, its remote command form and, when
@@ -359,6 +361,9 @@ fn target_text(project: &str) -> String {
 }
 
 impl Reach for FakeReach {
+    fn ready_instance(&self) -> Option<String> {
+        self.ready_instance.clone()
+    }
     fn lease_state_dir(&self, ctx: &Context) -> PathBuf {
         self.state_dir
             .clone()

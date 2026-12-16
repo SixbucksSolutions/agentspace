@@ -99,6 +99,14 @@ pub trait Reach {
         remote: &dyn Remote,
     ) -> Result<(), Failure>;
 
+    /// The instance that the command which started this program has already started and waited for:
+    /// `AGENTSPACE_READY_INSTANCE` as the program started, or `None` when it was unset or empty
+    /// (D171 G7, D172 K13). **`up` MUST ask only when it is nested**, and the value MUST NOT be
+    /// printed. The default is none, so a stand-in that does not answer waits as before.
+    fn ready_instance(&self) -> Option<String> {
+        None
+    }
+
     /// The platform seam's rows for a normalized platform (operator.md, The platform seam), or
     /// `None` for one agentspace does not support. The default is
     /// [`agentspace_platforms::for_platform`], the one function that picks a host's rows (D101);
@@ -589,7 +597,13 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
 /// operator alias, `agentspace-host.<host name>`, which its deadline's message names whatever log
 /// command the host's seam names after it (operator.md, Starting a host and waiting for it, "At
 /// the deadline"; D91, D128, D144 C1); `-Alias`, the push's, never reaches it.
+///
+/// **What this command found ready is noted for the programs it starts from then on** (D172 K13):
+/// any earlier note is forgotten first, so a step that fails leaves none, and the instance is noted
+/// once the step has succeeded. **A nested `up` does not wait again** for the running instance its
+/// own command found ready ([`Reach::ready_instance`]); one that is not nested never asks.
 fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<String, Failure> {
+    agentspace_run::forget_ready_instance();
     let seam = parts.reach.seam(&host.key.platform).ok_or_else(not_built)?;
     // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
     // waiting, before a stopped host is started. The try is here, in `up`'s own start, and never in
@@ -601,7 +615,12 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
         cache,
         &host.stack,
     )?;
-    agentspace_box::start_and_wait_on(
+    let known_ready = if parts.ctx.nested {
+        parts.reach.ready_instance()
+    } else {
+        None
+    };
+    agentspace_box::start_and_wait_known_ready_on(
         parts.aws,
         parts.say,
         parts.clock,
@@ -611,7 +630,9 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
         seam,
         // A person's `up` starts its host whatever the leases say (D171 G1).
         &agentspace_box::AlwaysStart,
+        known_ready.as_deref(),
     )
+    .inspect(|id| agentspace_run::note_ready_instance(id))
 }
 
 /// The host's instance ID: from its record, or from its stack's output when the record has none,
@@ -648,9 +669,11 @@ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 
 /// The stop alone: asks EC2 to stop the instance, whatever state it is in, and prints
 /// `Stopping <id>.` once the request is accepted. It does not wait. `down -All` runs it for each
-/// host, and signs nothing.
+/// host, and signs nothing. Before the request, it forgets any instance noted ready, whether or not
+/// the request is accepted (D172 K13).
 pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
+    agentspace_run::forget_ready_instance();
     parts.aws.call(&Call {
         service: "ec2",
         operation: "stop-instances",

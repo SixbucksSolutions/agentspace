@@ -28,7 +28,10 @@
 //!    host in its own process, in caller mode (D42): the instance ID from the host's record in the
 //!    host registry or its stack, the start-and-wait step of `agentspace-box`, which starts a host
 //!    that is not running only for a lease live at that moment, or for a nested connection, and
-//!    never while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and, unless
+//!    never while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and which does not wait
+//!    again for the running instance that the command which started this connection has already
+//!    found ready (`AGENTSPACE_READY_INSTANCE`, read only when nested; `known_ready`; D172 K13),
+//!    and, unless
 //!    `AGENTSPACE_NESTED` was set as the program started, the token push of `agentspace-push` over
 //!    the alias, with that host's push stamp (D50). The push's ssh is given
 //!    `AGENTSPACE_NO_START=1`, so the push never starts the host again ([`push_ssh`]). Anything
@@ -47,7 +50,9 @@
 //!
 //! **The program reads its environment once**, in `main`, into an [`Env`]. Every program it starts
 //! gets its environment through `agentspace-run`'s `prepare_child_env`: every `*_POSIX_FD_STATE`
-//! variable removed and `AGENTSPACE_NESTED` set to `1`.
+//! variable removed, `AGENTSPACE_NESTED` set to `1`, and `AGENTSPACE_READY_INSTANCE` removed. **The
+//! ProxyCommand MUST NOT note a ready instance**: that is the operator's own wait's (D172 K13), so
+//! its token push's connection waits as it always did.
 
 #![deny(unsafe_code)]
 
@@ -70,12 +75,12 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use agentspace_box::{Clock, SystemClock, start_and_wait_on};
+use agentspace_box::{Clock, SystemClock, start_and_wait_known_ready_on};
 use agentspace_hosts::{Host, host_for_keyed};
 use agentspace_operator::{Parsed, Printer, context_from, diagnostic_from, parse};
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Mode, Say};
 use agentspace_push::{Lookup, NO_START_VAR, SshStderr, StderrSink, SystemSsh, push_to_host_using};
-use agentspace_run::Runner;
+use agentspace_run::{READY_INSTANCE_VAR, Runner};
 
 pub use agentspace_operator::COULD_NOT_REACH;
 pub use host::{HOST_ALIAS_PREFIX, HostCache};
@@ -88,12 +93,13 @@ pub const PLUGIN_FOLDER: &str = r"C:\Program Files\Amazon\SessionManagerPlugin\b
 pub const AWS_FOLDER: &str = r"C:\Program Files\Amazon\AWSCLIV2";
 
 /// The variables the program reads, once, as it starts (operator.md, Environment variables).
-const NAMES: [&str; 11] = [
+const NAMES: [&str; 12] = [
     "USERPROFILE",
     "LOCALAPPDATA",
     "SystemRoot",
     "AGENTSPACE_NESTED",
     NO_START_VAR,
+    READY_INSTANCE_VAR,
     "AGENTSPACE_STATE_DIR",
     "AGENTSPACE_DIAGNOSTIC",
     "AGENTSPACE_AWS_CMD",
@@ -229,6 +235,19 @@ pub fn push_ssh(ssh: SystemSsh, stderr: &SshStderr) -> SystemSsh {
     ssh.with_stderr(stderr.clone()).with_no_start()
 }
 
+/// The instance the command that started this connection has already started and waited for
+/// (`AGENTSPACE_READY_INSTANCE`; operator.md, Starting a host and waiting for it, step 2; D171 G7,
+/// D172 K13). **It is read only when the connection is nested**, so a value a person's shell holds
+/// means nothing. An empty value is an unset one, and one that is not text names no instance. Its
+/// value MUST NOT be printed.
+fn known_ready(ctx: &Context, env: &Env) -> Option<String> {
+    if !ctx.nested {
+        return None;
+    }
+    let id = env.get(READY_INSTANCE_VAR)?.into_string().ok()?;
+    (!id.is_empty()).then_some(id)
+}
+
 /// Prints a failure as a caller sees it: the caller's line, then, only under
 /// `AGENTSPACE_DIAGNOSTIC`, the person's message after it.
 fn report(say: &Printer, failure: &Failure) {
@@ -311,7 +330,9 @@ fn up_over(
     // the host's own operator alias, never the connection's (D144 C1). The gate is asked about a
     // host that is not running, each time from a fresh read of the lease records (D171 G1).
     let gate = gate::LiveLeaseGate::new(ctx, env, alias, host.key(), say, lease_clock);
-    let id = start_and_wait_on(
+    // A nested connection does not wait again for the instance its command has found ready.
+    let ready = known_ready(ctx, env);
+    let id = start_and_wait_known_ready_on(
         aws,
         say,
         clock,
@@ -320,6 +341,7 @@ fn up_over(
         &host.key().operator_alias(),
         platform,
         &gate,
+        ready.as_deref(),
     )?;
     if !ctx.nested {
         let lookup_env = Arc::clone(env);
