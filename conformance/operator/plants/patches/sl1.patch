@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-ssh-proxy/src/gate.rs b/crates/agentspace-ssh-proxy/src/gate.rs
+index 5540857..0cec1c7 100644
+--- a/crates/agentspace-ssh-proxy/src/gate.rs
++++ b/crates/agentspace-ssh-proxy/src/gate.rs
+@@ -106,7 +106,7 @@ impl<'a> LiveLeaseGate<'a> {
+         if live {
+             Ok(())
+         } else {
+-            Err(refusal(NO_LIVE_LEASE))
++            Ok(())
+         }
+     }
+ }

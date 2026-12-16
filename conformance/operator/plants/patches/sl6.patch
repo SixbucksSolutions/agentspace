@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-ssh-proxy/src/lib.rs b/crates/agentspace-ssh-proxy/src/lib.rs
+index 91aeaab..7727d6f 100644
+--- a/crates/agentspace-ssh-proxy/src/lib.rs
++++ b/crates/agentspace-ssh-proxy/src/lib.rs
+@@ -226,7 +226,7 @@ pub fn push_stderr(stderr: StderrSink, diagnostic: bool) -> SshStderr {
+ /// ([`push_stderr`]), and it is given `AGENTSPACE_NO_START=1`. That ssh is nested, so without the
+ /// variable its ProxyCommand would start a host released during the push (D172 K3).
+ pub fn push_ssh(ssh: SystemSsh, stderr: &SshStderr) -> SystemSsh {
+-    ssh.with_stderr(stderr.clone()).with_no_start()
++    ssh.with_stderr(stderr.clone())
+ }
+ 
+ /// Prints a failure as a caller sees it: the caller's line, then, only under

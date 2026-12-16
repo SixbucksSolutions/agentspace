@@ -17,6 +17,7 @@
 mod common;
 use common::*;
 
+use agentspace_box::AlwaysStart;
 use agentspace_operator_api::{
     Bootstrap, CallerFailure, Failure as SeamFailure, HostPlatform, PatchMessages, SyncPlan,
 };
@@ -138,6 +139,7 @@ fn run_named(sim: &Sim, alias: &str, platform: &dyn HostPlatform) -> Result<Stri
         "agentspace-host-swimcoach",
         alias,
         platform,
+        &AlwaysStart,
     )
 }
 
@@ -154,6 +156,7 @@ fn both_linux_platforms_make_the_calls_and_say_the_lines_start_and_wait_does() {
         &cache(&reference),
         "agentspace-host-swimcoach",
         ALIAS,
+        &AlwaysStart,
     )
     .unwrap();
     assert_eq!(id, ID);

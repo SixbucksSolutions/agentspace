@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-ssh-proxy/src/gate.rs b/crates/agentspace-ssh-proxy/src/gate.rs
+index 5540857..3092405 100644
+--- a/crates/agentspace-ssh-proxy/src/gate.rs
++++ b/crates/agentspace-ssh-proxy/src/gate.rs
+@@ -90,9 +90,6 @@ impl<'a> LiveLeaseGate<'a> {
+ 
+     /// The module's four questions, in order, each time from the start.
+     fn may_start(&self) -> Result<(), Failure> {
+-        if self.no_start {
+-            return Err(refusal(START_NOT_ALLOWED));
+-        }
+         if self.nested {
+             return Ok(());
+         }

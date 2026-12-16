@@ -399,6 +399,12 @@ fn run(case: Case) -> Out {
         ),
     )
     .unwrap();
+    // A live lease of the host's, which a connection starts a stopped host for (D171 G1).
+    fs::write(
+        sb.state_dir().join("leases.json"),
+        "{\"version\":0,\"leases\":[{\"id\":\"aaaaaaaa-1111-4111-8111-111111111111\",\"project\":\"swimcoach\",\"state\":\"ready\",\"platform\":\"linux/arm64\",\"profile\":\"base\",\"size\":\"small\",\"ttl_seconds\":3600,\"created_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"2999-01-01T00:00:00Z\",\"ssh\":{\"host_alias\":\"agentspace-swimcoach-aaaaaaaa\",\"user\":\"ubuntu\"},\"driver\":\"ec2\"}]}\n",
+    )
+    .unwrap();
     if let Stamp::Bytes(bytes) = &case.stamp {
         fs::create_dir_all(sb.stamp_path().parent().unwrap()).unwrap();
         fs::write(sb.stamp_path(), bytes).unwrap();

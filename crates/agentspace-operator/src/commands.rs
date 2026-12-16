@@ -609,6 +609,8 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
         &host.stack,
         &host.alias,
         seam,
+        // A person's `up` starts its host whatever the leases say (D171 G1).
+        &agentspace_box::AlwaysStart,
     )
 }
 

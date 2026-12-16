@@ -9,7 +9,7 @@
 //!
 //! The host comes from the ProxyCommand's one argument, in this order:
 //! 1. **No argument: refused** ([`NO_ALIAS_REFUSAL`]; D128).
-//! 2. **`agentspace-host.<host name>`: that host**, whatever its state. The host name is
+//! 2. **`agentspace-host.<host name>`: that host**, whatever its record's state. The host name is
 //!    `<project>`, the project's `linux/arm64` host, or `<project>.<os>-<arch>`, its host on that
 //!    platform, the name part being `linux-amd64` or `windows-amd64` exactly (pins P1 and P12 of
 //!    v0.12-T01). A rest that is not a host name, and a host with no record, fail the connection.
@@ -24,6 +24,9 @@
 //!    lease's host, its record's `project` on its record's `platform`, is then looked up in the
 //!    registry: a `ready` host is that host. Otherwise the lease is refused, with no tunnel, on
 //!    every platform (pin P13 of v0.12-T01; D128).
+//!
+//! **Reaching a host is not starting it.** Whichever alias found the host, a host that is not running
+//! is started only for a lease that is live at that moment, which [`crate::gate`] reads for itself.
 //!
 //! The ProxyCommand never writes the lease state file and never takes its lock.
 
@@ -356,6 +359,26 @@ fn read_leases(
     }
 }
 
+/// The lease records as they are now, for a connection through `alias`: `read_leases`' one read,
+/// with its retries, a missing file being no leases. A file that cannot be read or is not valid
+/// gives `say` a line that names the file and the problem, which only `AGENTSPACE_DIAGNOSTIC` shows,
+/// and is then [`unreadable_refusal`]. [`lease_key`] and [`crate::gate::LiveLeaseGate`] both read
+/// through this, so that the two refuse such a file in the same words.
+pub(crate) fn leases_now(
+    alias: &str,
+    state_dir: &Path,
+    say: &dyn Say,
+    clock: &dyn LeaseClock,
+) -> Result<StateFile, Failure> {
+    read_leases(state_dir, say, clock).map_err(|why| {
+        say.detail(&format!(
+            "agentspace: The lease state file {} cannot be used: {why}.",
+            state_dir.join(LEASE_FILE).display()
+        ));
+        unreadable_refusal(alias)
+    })
+}
+
 /// Step 3 of From the ProxyCommand for a lease alias, made before the host registry is read: the
 /// key of `alias`'s `ready` lease's host, its project and platform, or the refusal of a lease that
 /// is not `ready` (#0229; pins P21 to P23 and P27; D91), or of an alias no lease record has, the
@@ -378,18 +401,10 @@ pub fn lease_key(
     if alias.starts_with(HOST_ALIAS_PREFIX) {
         return Ok(None);
     }
-    match read_leases(state_dir, say, clock) {
-        Ok(file) => match decide(&file.leases, alias, clock.now())? {
-            Some(key) => Ok(Some(key)),
-            None => Err(no_lease_refusal(alias)),
-        },
-        Err(why) => {
-            say.detail(&format!(
-                "agentspace: The lease state file {} cannot be used: {why}.",
-                state_dir.join(LEASE_FILE).display()
-            ));
-            Err(unreadable_refusal(alias))
-        }
+    let file = leases_now(alias, state_dir, say, clock)?;
+    match decide(&file.leases, alias, clock.now())? {
+        Some(key) => Ok(Some(key)),
+        None => Err(no_lease_refusal(alias)),
     }
 }
 
@@ -410,9 +425,9 @@ pub fn host_alias_key(rest: &str) -> Option<HostKey> {
 /// lease's host key, its record's project and platform.
 ///
 /// No argument is refused ([`NO_ALIAS_REFUSAL`]; D128). A `ready` lease whose host record is
-/// `ready` reaches that host; and a lease with no `ready` record on its platform is refused
-/// ([`no_ready_host_refusal`]) on every platform, before anything is started (pin P13 of v0.12-T01;
-/// D128).
+/// `ready` reaches that host, the record this one look in `hosts` found; and a lease with no `ready`
+/// record on its platform is refused ([`no_ready_host_refusal`]) on every platform, before anything
+/// is started (pin P13 of v0.12-T01; D128).
 pub fn choose<'a>(
     alias: Option<&str>,
     hosts: &'a Hosts,
@@ -430,12 +445,7 @@ pub fn choose<'a>(
     let Some(key) = lease else {
         return Err(no_lease_refusal(alias));
     };
-    match target_for_keyed(hosts, key) {
-        Some(_) => host_for_keyed(hosts, key).ok_or_else(|| {
-            could_not_reach("agentspace: The host registry changed while it was read.".into())
-        }),
-        None => Err(no_ready_host_refusal(alias)),
-    }
+    target_for_keyed(hosts, key).ok_or_else(|| no_ready_host_refusal(alias))
 }
 
 /// The instance ID as a member of a host's record in the registry, which replaces the instance-ID
@@ -951,6 +961,32 @@ mod tests {
                 &clock
             ),
             Err(no_ready_host_refusal("agentspace-other-dddddddd"))
+        );
+    }
+
+    /// The record a `ready` lease's host was found as is the answer: `choose` hands back that
+    /// record itself, and looks in the registry no second time (D171 G9, #0420).
+    #[test]
+    fn a_ready_leases_host_is_the_record_the_first_read_found() {
+        let key = HostKey::new("agentspace", "windows/amd64");
+        let hosts = registry(&[
+            host("agentspace", HostState::Ready),
+            host_on("agentspace", "windows/amd64", HostState::Ready),
+        ]);
+        let chosen = choose(Some(WINDOWS_LEASE), &hosts, Some(&key)).unwrap();
+        assert!(std::ptr::eq(
+            chosen,
+            target_for_keyed(&hosts, &key).unwrap()
+        ));
+        assert!(std::ptr::eq(chosen, &hosts.hosts[2]));
+        // With the same record not `ready`, the answer is the refusal, and no other line.
+        let hosts = registry(&[
+            host("agentspace", HostState::Ready),
+            host_on("agentspace", "windows/amd64", HostState::Creating),
+        ]);
+        assert_eq!(
+            choose(Some(WINDOWS_LEASE), &hosts, Some(&key)),
+            Err(no_ready_host_refusal(WINDOWS_LEASE))
         );
     }
 

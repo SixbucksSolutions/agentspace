@@ -95,8 +95,8 @@ pub use receipt::{Receipt, parse_receipt};
 pub use relay::{HOST_READY_LINE, SshStderr, StderrFilter, StderrSink};
 pub use stamp::{content, parse_stamp_file, stamp, stamp_file_bytes};
 pub use system::{
-    DpapiUnprotect, Lookup, SSH_LIMIT, STDOUT_WAIT, SystemFiles, SystemSsh, push_to_host,
-    push_to_host_using, push_using_with_host,
+    DpapiUnprotect, Lookup, NO_START_VAR, SSH_LIMIT, STDOUT_WAIT, SystemFiles, SystemSsh,
+    push_to_host, push_to_host_using, push_using_with_host,
 };
 pub use zeroize::Zeroizing;
 pub use zone::check_zone;

@@ -26,6 +26,8 @@ const COULD_NOT_REACH: &str = "agentspace: Could not reach the host. Set AGENTSP
 const NOT_AVAILABLE: &str = "agentspace: The host is not available, and could not be started.";
 const CONN_FAILED: &str = "agentspace: The connection to the host failed. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.";
 const BAD_ALIAS: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
+const NO_LIVE_LEASE: &str = "agentspace: No lease is live for this host; it was not started, and no connection was opened. Create a new lease.";
+const START_NOT_ALLOWED: &str = "agentspace: The host is not running, and this connection may not start it; no connection was opened.";
 const TAKES_ONE: &str =
     "agentspace: agentspace-ssh-proxy.exe takes at most one argument, the SSH host alias.";
 
@@ -173,6 +175,9 @@ struct Aws {
     tunnel_stderr: bool,
     noise: bool,
     wait_code: i32,
+    /// `ec2 wait` removes the lease state file before it ends, as if the last lease had been
+    /// released and its record were gone by then.
+    wait_ends_leases: bool,
 }
 
 impl Default for Aws {
@@ -189,6 +194,7 @@ impl Default for Aws {
             tunnel_stderr: false,
             noise: false,
             wait_code: 0,
+            wait_ends_leases: false,
         }
     }
 }
@@ -288,6 +294,9 @@ fn aws_script(c: &Aws) -> String {
     line(&mut s, ":wait");
     line(&mut s, "echo WAIT-STDOUT-MARKER");
     line(&mut s, "1>&2 echo WAIT-STDERR-MARKER");
+    if c.wait_ends_leases {
+        line(&mut s, "del /q \"%USERPROFILE%\\.agentspace\\leases.json\"");
+    }
     line(&mut s, &format!("exit /b {}", c.wait_code));
 
     line(&mut s, ":ssminfo");
@@ -573,6 +582,24 @@ impl Case {
     }
     fn cache(mut self, c: Cache) -> Case {
         self.cache = c;
+        self
+    }
+    /// Gives `project`'s `linux/arm64` host one live lease, in the default state folder, after any
+    /// setup the case has so far: what a connection starts a host for (D171 G1). It replaces a lease
+    /// state file the case was seeded with.
+    fn live_lease(mut self, project: &'static str) -> Case {
+        let before = self.setup.take();
+        self.setup = Some(Box::new(move |sb: &Sandbox| {
+            if let Some(before) = before {
+                before(sb);
+            }
+            fs::create_dir_all(sb.state_dir()).unwrap();
+            fs::write(
+                sb.leases_path(),
+                lease_file(&[ready_lease(project, LEASE_PREFIX, LEASE_FUTURE)]),
+            )
+            .unwrap();
+        }));
         self
     }
     fn env(mut self, k: &str, v: &str) -> Case {
@@ -1226,9 +1253,11 @@ fn every_started_program_sees_nested_and_no_posix_fd_state() {
             })
             .env(POSIX_A, "1")
             .env(POSIX_B, "x");
-        if let Some(n) = nested {
-            c = c.env("AGENTSPACE_NESTED", n);
-        }
+        // A nested connection starts its host with no lease (D171 G1), and any other for a live one.
+        c = match nested {
+            Some(n) => c.env("AGENTSPACE_NESTED", n),
+            None => c.live_lease("swimcoach"),
+        };
         let o = run(c);
         assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
         let recs = o.env_recs();
@@ -1309,11 +1338,13 @@ fn nothing_but_the_tunnel_writes_to_stdout_even_when_other_programs_do() {
     // Every up step prints to stdout in this scenario: start-instances (JSON with a marker),
     // and the wait for a stopping box.
     for (i, state) in ["stopped", "stopping", "pending"].into_iter().enumerate() {
-        let o = run(Case::new(&format!("stdout-{i}")).aws(Aws {
-            state,
-            noise: true,
-            ..Aws::default()
-        }));
+        let o = run(Case::new(&format!("stdout-{i}"))
+            .live_lease("swimcoach")
+            .aws(Aws {
+                state,
+                noise: true,
+                ..Aws::default()
+            }));
         assert_eq!(o.code, Some(0), "{state}; stderr:\n{}", o.err_text());
         assert_stdout_empty(&o);
         let e = o.err_text();
@@ -1424,7 +1455,7 @@ fn up_calls_for_stopped(o: &Out) {
 
 #[test]
 fn a_stopped_box_prints_starting_then_ready() {
-    let o = run(Case::new("stopped").aws(Aws {
+    let o = run(Case::new("stopped").live_lease("swimcoach").aws(Aws {
         state: "stopped",
         noise: true,
         ..Aws::default()
@@ -1441,12 +1472,14 @@ fn a_stopped_box_prints_starting_then_ready() {
 #[test]
 fn a_stopping_box_waits_ignores_the_waits_exit_code_and_prints_starting_once() {
     for (i, wait_code) in [0, 255].into_iter().enumerate() {
-        let o = run(Case::new(&format!("stopping-{i}")).aws(Aws {
-            state: "stopping",
-            wait_code,
-            noise: true,
-            ..Aws::default()
-        }));
+        let o = run(Case::new(&format!("stopping-{i}"))
+            .live_lease("swimcoach")
+            .aws(Aws {
+                state: "stopping",
+                wait_code,
+                noise: true,
+                ..Aws::default()
+            }));
         assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
         assert_stdout_empty(&o);
         assert_stderr_is(&o, &[STARTING, READY]);
@@ -1566,7 +1599,10 @@ fn any_other_failed_call_is_the_could_not_reach_line_with_no_backend_text() {
         ),
     ];
     for (name, aws) in steps {
-        let o = run(Case::new(&format!("generic-{name}")).aws(aws));
+        // The failed start is of a host a live lease is for; the other calls need none.
+        let o = run(Case::new(&format!("generic-{name}"))
+            .live_lease("swimcoach")
+            .aws(aws));
         assert_failure(&o, COULD_NOT_REACH);
         assert_eq!(
             o.err_lines().last().map(String::as_str),
@@ -2569,6 +2605,7 @@ fn no_argument_reaches_no_host_whatever_the_leases_and_agentspace_is_no_lease_al
 #[test]
 fn a_stopped_host_is_started_and_waited_for_by_its_own_instance_and_its_calls_name_no_host() {
     let o = run(Case::seeded("host-stopped", two_hosts(), None)
+        .live_lease(PROJ_A)
         .args(&[&format!("agentspace-host.{PROJ_A}")])
         .aws(Aws {
             state: "stopped",
@@ -2592,6 +2629,141 @@ fn a_stopped_host_is_started_and_waited_for_by_its_own_instance_and_its_calls_na
         "no call names another host's instance"
     );
     assert_eq!(o.target().as_deref(), Some(ID_C));
+}
+
+// What a connection starts a host for: a lease live at that moment (D171 G1 and G2; D172 K2 to K4).
+
+/// The host was not started, and nothing was connected to: exit 1, nothing on stdout, exactly
+/// `lines` on stderr, exactly `calls` by service and operation, and no ssh.
+fn assert_not_started(o: &Out, lines: &[&str], calls: &[&str]) {
+    assert_eq!(o.code, Some(1), "stderr:\n{}", o.err_text());
+    assert_stdout_empty(o);
+    let want: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    assert_eq!(o.err_text(), want);
+    let made: Vec<String> = o
+        .calls()
+        .iter()
+        .map(|c| c.split(' ').take(2).collect::<Vec<_>>().join(" "))
+        .collect();
+    assert_eq!(made, calls);
+    assert!(o.no_ssh_or_scp());
+    assert_names_no_host(o);
+}
+
+#[test]
+fn a_host_alias_starts_no_host_that_no_live_lease_is_for() {
+    // No lease state file, none in it, one that ended, and one of another project's host.
+    // (plant sl1-no-lease) (plant sl10-project)
+    for (i, leases) in [
+        None,
+        Some(lease_file(&[])),
+        Some(lease_file(&[released_lease(PROJ_A, "aaaaaaaa")])),
+        Some(lease_file(&[ready_lease(
+            PROJ_A,
+            "aaaaaaaa",
+            "2020-01-01T00:00:00Z",
+        )])),
+        Some(lease_file(&[ready_lease(PROJ_B, "bbbbbbbb", LEASE_FUTURE)])),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for state in ["stopped", "stopping"] {
+            let o = run(Case::seeded(
+                &format!("no-live-lease-{i}-{state}"),
+                two_hosts(),
+                leases.clone(),
+            )
+            .args(&[&format!("agentspace-host.{PROJ_A}")])
+            .aws(Aws {
+                state,
+                ..Aws::default()
+            }));
+            assert_not_started(&o, &[NO_LIVE_LEASE], &["ec2 describe-instances"]);
+        }
+    }
+}
+
+#[test]
+fn a_lease_that_ends_while_the_host_stops_starts_nothing() {
+    // #0467: past its lease check, the connection waits for the host the last release is stopping.
+    // (plant sl2-after-wait)
+    for (i, alias) in [
+        format!("agentspace-host.{PROJ_A}"),
+        lease_alias(PROJ_A, LEASE_PREFIX),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let o = run(
+            Case::seeded(&format!("ended-in-wait-{i}"), two_hosts(), None)
+                .live_lease(PROJ_A)
+                .args(&[alias])
+                .aws(Aws {
+                    state: "stopping",
+                    wait_ends_leases: true,
+                    ..Aws::default()
+                }),
+        );
+        assert_not_started(
+            &o,
+            &[STARTING, NO_LIVE_LEASE],
+            &["ec2 describe-instances", "ec2 wait"],
+        );
+        assert!(
+            !o.sb.leases_path().exists(),
+            "the stand-in removed the file"
+        );
+    }
+}
+
+#[test]
+fn lease_records_that_are_not_valid_start_no_host_for_a_host_alias() {
+    // (plant sl4-unreadable)
+    let alias = format!("agentspace-host.{PROJ_A}");
+    let c = Case::seeded("unreadable-start", two_hosts(), None)
+        .args(&[&alias])
+        .aws(Aws {
+            state: "stopped",
+            ..Aws::default()
+        });
+    let o = run(after_seeding(c, write_not_json));
+    assert_eq!(o.code, Some(1), "stderr:\n{}", o.err_text());
+    assert_stdout_empty(&o);
+    assert_eq!(o.err_text(), format!("{}\n", unreadable_line(&alias)));
+    assert_eq!(o.calls().len(), 1, "the state's read alone");
+    assert!(o.no_ssh_or_scp());
+}
+
+#[test]
+fn no_start_keeps_a_stopped_host_stopped_and_still_reaches_a_running_one() {
+    let alias = format!("agentspace-host.{PROJ_A}");
+    let case = |name: &str, state: &'static str, value: &str| {
+        Case::seeded(name, two_hosts(), None)
+            .live_lease(PROJ_A)
+            .args(&[&alias])
+            .env("AGENTSPACE_NO_START", value)
+            .aws(Aws {
+                state,
+                ..Aws::default()
+            })
+    };
+    // A live lease and AGENTSPACE_NESTED change nothing. (plant sl5-no-start-nested)
+    // (plant sl11-no-start)
+    for state in ["stopped", "stopping"] {
+        let o = run(case(&format!("no-start-{state}"), state, "1"));
+        assert_not_started(&o, &[START_NOT_ALLOWED], &["ec2 describe-instances"]);
+        let o = run(
+            case(&format!("no-start-nested-{state}"), state, "1").env("AGENTSPACE_NESTED", "1")
+        );
+        assert_not_started(&o, &[START_NOT_ALLOWED], &["ec2 describe-instances"]);
+    }
+    // A running host is connected to, and an empty value is an unset one.
+    let o = run(case("no-start-running", "running", "1"));
+    assert_reached(&o, ID_C, &[ID_A]);
+    let o = run(case("no-start-empty", "stopped", ""));
+    assert_eq!(o.code, Some(0), "stderr:\n{}", o.err_text());
+    assert_eq!(o.count("ec2 start-instances"), 1);
 }
 
 #[test]
@@ -2635,6 +2807,7 @@ fn every_failure_of_a_hosts_connection_names_no_project_stack_or_instance() {
     for (name, aws, last) in cases {
         let o = run(
             Case::seeded(&format!("host-fail-{name}"), two_hosts(), None)
+                .live_lease(PROJ_A)
                 .args(&[&format!("agentspace-host.{PROJ_A}")])
                 .aws(aws),
         );
@@ -2727,7 +2900,7 @@ fn no_scenario_shows_backend_text_to_the_caller() {
     for (name, mut aws, expect) in scenarios {
         aws.noise = true;
         aws.tunnel_stderr = true;
-        let o = run(Case::new(name).aws(aws));
+        let o = run(Case::new(name).live_lease("swimcoach").aws(aws));
         assert_stderr_is(&o, &expect);
         assert_no_backend(&o, &o.err_text());
         assert!(
@@ -2852,6 +3025,10 @@ fn push_setup(sb: &Sandbox) {
     );
     line(
         &mut s,
+        ">>\"%~dp0ssh-env.txt\" echo NO_START=%AGENTSPACE_NO_START%",
+    );
+    line(
+        &mut s,
         "for /f \"delims==\" %%V in ('set') do >>\"%~dp0ssh-env.txt\" echo NAME=%%V",
     );
     line(&mut s, "exit /b 0");
@@ -2893,6 +3070,12 @@ fn the_push_runs_over_the_alias_and_warns_in_the_callers_words() {
         assert!(
             env.lines().any(|l| l.trim_end() == "NESTED=1"),
             "the push's ssh MUST see AGENTSPACE_NESTED set to 1"
+        );
+        // Its ProxyCommand is nested, so without this it would start a host released during the
+        // push (D172 K3). (plant sl6-push)
+        assert!(
+            env.lines().any(|l| l.trim_end() == "NO_START=1"),
+            "the push's ssh MUST see AGENTSPACE_NO_START set to 1"
         );
         assert!(
             !env.lines()

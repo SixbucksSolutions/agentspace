@@ -489,8 +489,15 @@ fn the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held() {
         ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
     ]);
     let _held = hold_swimcoach_lock(&rig);
-    agentspace_box::start_and_wait_for(&aws, &rig.say, &rig.clock, ID, "agentspace-host.swimcoach")
-        .unwrap();
+    agentspace_box::start_and_wait_for(
+        &aws,
+        &rig.say,
+        &rig.clock,
+        ID,
+        "agentspace-host.swimcoach",
+        &agentspace_box::AlwaysStart,
+    )
+    .unwrap();
     assert_eq!(
         aws.calls()[..2],
         [

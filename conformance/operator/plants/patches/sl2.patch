@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
+index 23bb241..fcaafbb 100644
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -166,8 +166,6 @@ pub(crate) fn start_and_wait_with(
+                 args: &["instance-stopped", "--instance-ids", id],
+                 output: Output::Ignore,
+             });
+-            // Asked again: a release can have come while the host was stopping (#0467).
+-            gate.before_start(id)?;
+             say.progress(&format!("Starting {id}..."), Some(CallerLine::Starting));
+             start_instance(aws, id)?;
+         }

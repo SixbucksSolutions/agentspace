@@ -46,6 +46,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use agentspace_box::AlwaysStart;
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
 use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock};
@@ -854,8 +855,16 @@ pub(crate) fn run_keyed(
     // its own operator alias, which the step is given (operator.md, From the command line, "What a
     // command takes from its host"; D144 C1).
     let alias = key.operator_alias();
-    agentspace_box::start_and_wait_for_on(aws, say, seams.clock, &instance_id, &alias, platform)
-        .map_err(|f| fail("start", f))?;
+    agentspace_box::start_and_wait_for_on(
+        aws,
+        say,
+        seams.clock,
+        &instance_id,
+        &alias,
+        platform,
+        &AlwaysStart,
+    )
+    .map_err(|f| fail("start", f))?;
     log.line("start", "done", None);
 
     // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
@@ -994,6 +1003,7 @@ fn quick_start(
         &record.stack,
         &alias,
         platform,
+        &AlwaysStart,
     );
     let instance_id = match started {
         Ok(id) => id,

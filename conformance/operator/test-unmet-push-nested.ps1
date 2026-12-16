@@ -31,7 +31,7 @@
 #   1. A ProxyCommand connection whose push is due: one `The host is ready.`, one push, one nested
 #      run; ssh's own line passes through once and no `Sending` line is printed; the stamp is written.
 #   2. A current stamp, the ProxyCommand: no push, and one `The host is ready.`.
-#   3. A current stamp, a stopped host, the ProxyCommand: the host is started, and no push.
+#   3. A current stamp, a stopped host with a live lease, the ProxyCommand: the host is started, and no push.
 #   4. A current stamp, a stopped host, a person's `up`: the host is started, and no push.
 #   5. AGENTSPACE_DIAGNOSTIC set: two `The host is ready.` lines, and ssh's own line once; set and
 #      empty, one.
@@ -266,7 +266,10 @@ try {
       Write-HpProblems "${stampSec}: A ProxyCommand connection with a current stamp pushes nothing and prints The host is ready. once" $p
 
       # ---- 3. A current stamp, a stopped host, the ProxyCommand ----
+      # A connection starts a stopped host only for a live lease (E1.08-T01-S01; D171 G1), so the host has one: a ready lease of
+      # swimcoach's project on linux/arm64 that does not expire for years. The case still shows that a start does not make a push due.
       Initialize-Case -Stopped
+      Set-HpLeases $h @((New-HpLeaseRecord 'abc10003-0000-4000-8000-000000000003' 'swimcoach' 'agentspace-swimcoach-abc10003'))
       Set-CurrentStamp $swimStamp $HpIdBox
       $before = Get-HpBytesHash $swimStamp
       $r = Invoke-HpProxy $h $S @('agentspace-host.swimcoach')$push -Push
@@ -277,6 +280,7 @@ try {
       if ($n -ne 1) { $p.Add("The connection printed 'The host is ready.' $n times, not once") }
       if ((Get-HpBytesHash $swimStamp) -cne $before) { $p.Add('The stamp changed') }
       Write-HpProblems "${stampSec}: A ProxyCommand connection that starts a stopped host with a current stamp pushes nothing (a start does not make the push due)" $p
+      Remove-HpPath $h (Get-HpLeasesPath $h)
 
       # ---- 4. A current stamp, a stopped host, a person's up ----
       Initialize-Case -Stopped

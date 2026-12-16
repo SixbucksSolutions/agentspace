@@ -131,8 +131,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   ([README, Lease host aliases](../README.md#lease-host-aliases)). **A script or an agent that
   needs one lease SHOULD use it**, and MUST read it from the lease, never build it. The login user
   is `ssh.user`: `ubuntu` on a Linux host and `agent` on a Windows one.
-- **The first connection after the host has stopped starts it again** and waits for its patch run,
-  which can take a few minutes. A caller SHOULD allow for that in its SSH timeouts
+- **The first connection after the host has stopped starts it again, while a lease of the project is
+  live (from v1.08),** and waits for its patch run, which can take a few minutes. A caller SHOULD
+  allow for that in its SSH timeouts
   ([lease-api.md, States](lease-api.md#states)).
 - **Nothing connects through a lease that is not `ready`.** The alias of a released, expired,
   unsatisfiable or `pending` lease is refused, and with no `ready` lease the stable alias is gone

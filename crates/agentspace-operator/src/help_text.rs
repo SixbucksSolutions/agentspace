@@ -166,9 +166,9 @@ Exit codes: 0 the CA exists and is sound, 1 failure.
 pub(crate) const DOWN: &str = r##"Usage: agentspace-operator down (-Host <project> [-Unleased] | -All) [-Platform <os/arch>] [-Quiet]
 
 Stops a host, or with -All every host. Does not wait for it to stop. Open
-sessions on it end. The next connection to it, a lease's or the operator's,
-starts it again. It needs -Host or -All; -Platform picks the host's platform
-(default: linux/arm64).
+sessions on it end. A connection starts it again only while a lease of its
+project on its platform is live; up starts it without one. It needs -Host or
+-All; -Platform picks the host's platform (default: linux/arm64).
 
 With -Unleased, which needs -Host and never -All, it stops the host only when
 no live lease of the project on that platform exists and no provisioning run

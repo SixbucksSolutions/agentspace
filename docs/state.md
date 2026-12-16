@@ -784,9 +784,12 @@ horizon](#live-leases-and-the-lease-horizon); architect, 2026-11-21, for v0.08-T
 **The guard and `status -All` MUST NOT take a file that is not valid, or that cannot be read, for
 no live lease**, and neither takes a missing one for no leases
 ([Live leases and the lease horizon](#live-leases-and-the-lease-horizon)).
-The ProxyCommand reads it only to find the lease its argument is the alias of, and so whether to
+The ProxyCommand reads it to find the lease its argument is the alias of, and so whether to
 refuse the connection and which host that lease is on
-([Which host a connection reaches](#which-host-a-connection-reaches)). **From v0.11 a record is
+([Which host a connection reaches](#which-host-a-connection-reaches)), and, from v1.08 and for
+either kind of alias, again before it starts a stopped host, which it does only for a live lease of
+that host ([operator.md, A host starts only for a live
+lease](operator.md#a-host-starts-only-for-a-live-lease); D171 G1). **From v0.11 a record is
 the argument's when the alias built from its stored `project` and `id`,
 `agentspace-<project>-<first 8 characters of id>`, is the argument, in any state, or when it is
 stored `ready` and its `ssh.host_alias` is the argument**, both compared exactly; until v0.11 only

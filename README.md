@@ -1,10 +1,10 @@
 # agentspace
 
 A Graviton EC2 instance in us-east-2 for running coding agents off the laptop. It is stopped
-most of the time: connecting starts it, and it stops itself when it has had no proof of life for an
-hour. Once v0.08 is installed, it is also stopped once its project holds no live lease, and from
-v1.05 the last release of a project's leases on its platform stops it at once, when its host is
-ready ([A host's life](#a-hosts-life)). Lead
+most of the time: connecting starts it while a lease of its project is live (from v1.08), and it
+stops itself when it has had no proof of life for an hour. Once v0.08 is installed, it is also
+stopped once its project holds no live lease, and from v1.05 the last release of a project's leases
+on its platform stops it at once, when its host is ready ([A host's life](#a-hosts-life)). Lead
 agents are told to "run this in agentspace".
 
 **A project that uses agentspace reads [docs/using-agentspace.md](docs/using-agentspace.md)**, the
@@ -55,12 +55,14 @@ ssh agentspace-project.<project>
 A project's stable alias, `agentspace-project.<project>`, reaches that project's host under its
 `ready` lease that expires last ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias);
 D118): swimcoach's is `agentspace-project.swimcoach`. Its ProxyCommand, `agentspace-ssh-proxy.exe`,
-starts the instance if it is stopped, waits until its boot-time patch run has finished, and
-tunnels SSH through Session Manager. **From v1.05 a lease is `ready` only when its host takes SSH
-now** (D153 F1), so a connection under a `ready` lease finds the host running, unless it stopped
-since for want of proof of life ([A host's life](#a-hosts-life)); the first connection after such a
-stop takes under a minute, longer when a new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH
-connections can use the same host name. The operator reaches a host over its operator alias,
+starts the instance if it is stopped and a lease of the project is live (from v1.08; [operator.md, A
+host starts only for a live lease](docs/operator.md#a-host-starts-only-for-a-live-lease)), waits
+until its boot-time patch run has finished, and tunnels SSH through Session Manager. **From v1.05 a
+lease is `ready` only when its host takes SSH now** (D153 F1), so a connection under a `ready`
+lease finds the host running, unless it stopped since for want of proof of life ([A host's
+life](#a-hosts-life)); the first connection after such a stop takes under a minute, longer when a
+new kernel means a reboot. VS Code Remote-SSH and the Claude desktop app's SSH connections can use
+the same host name. The operator reaches a host over its operator alias,
 `agentspace-host.<project>` ([A host's life](#a-hosts-life)).
 
 **Every connection is made under a live lease of the host's project** (D56; Terry, 2026-11-21), or
@@ -306,11 +308,12 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    in a home that every lease shares, and it outlives the lease.
 3. **Connect** with `ssh <alias>`, or in the Claude desktop app add an SSH environment whose host
    is the alias and open a session in the project's folder on the box (`/home/ubuntu/swimcoach`).
-   The first connection after a stop starts the box, and any connection may push the Bot token,
-   over the alias that connection used. **The desktop app's Test connection does not show the
-   proxy's output**, so `Sending the localswim Bot token to the instance...` never appears there
-   (E0.02-T03-S01). A push from the app MUST be confirmed on the box, by `bot.env`'s modification
-   time, or by the laptop's stamp coming back, never from the app's output.
+   The first connection after a stop starts the box, when a lease of the project is live (from
+   v1.08), and any connection may push the Bot token, over the alias that connection used. **The
+   desktop app's Test connection does not show the proxy's output**, so `Sending the localswim Bot
+   token to the instance...` never appears there (E0.02-T03-S01). A push from the app MUST be
+   confirmed on the box, by `bot.env`'s modification time, or by the laptop's stamp coming back,
+   never from the app's output.
    From cmd or PowerShell, `ssh` is Windows OpenSSH. From Git Bash it MUST be called by its full
    path, `C:\Windows\System32\OpenSSH\ssh.exe`, because MSYS ssh mangles the ProxyCommand.
 

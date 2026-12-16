@@ -1,6 +1,10 @@
-# The plants of E1.0-T04-S01
+# The plants of E1.0-T04-S01 and E1.08-T01-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
+
+**Two stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+[The v1.08 start gate plants](#the-v108-start-gate-plants). Everything else on this page is
+E1.0-T04-S01's, and its rules for a tag, a patch and a run bind both.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -168,6 +172,35 @@ the file. A case that expects a refusal in its first run never reaches the write
 - `provision-lock-free-exit-0`
 - `readback-failure-output-is-the-fixed-line`
 - `readback-failure-swimcoach-listed-output-is-the-fixed-line`
+
+## The v1.08 start gate plants
+
+These are the plants of `conformance/operator/test-proxy-start-needs-lease.ps1` (E1.08-T01-S01, #0468;
+D171 G1 and G2, D172 K1 to K5): the ProxyCommand starts a stopped host only for a live lease. Their
+tags, `sl1-no-lease` to `sl11-no-start`, the results each one MUST fail and the Rust tests that catch it
+are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases and plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
+  program under test is `agentspace-ssh-proxy`, built from the planted tree; `sl2` and `sl8` are in
+  `agentspace-box`, which it is built with.
+- **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
+  untagged `FAIL`, and these plants have no collateral list.
+- **`sl7` and `sl11` leave a field of the gate that is never read.** The build warns of it and MUST NOT be
+  given `-D warnings`.
+
+| Plant | File | The fault |
+|---|---|---|
+| sl1 | `agentspace-ssh-proxy/src/gate.rs` | No live lease still allows the start |
+| sl2 | `agentspace-box/src/wait.rs` | The gate is not asked after the wait for `stopped` (#0467) |
+| sl3 | `agentspace-ssh-proxy/src/gate.rs` | Only a `ready` lease counts as live |
+| sl4 | `agentspace-ssh-proxy/src/gate.rs` | A lease state file that cannot be read allows the start |
+| sl5 | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NESTED` is looked at before `AGENTSPACE_NO_START` |
+| sl6 | `agentspace-ssh-proxy/src/lib.rs` | The push's ssh does not carry `AGENTSPACE_NO_START` |
+| sl7 | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NESTED` does not skip the lease read |
+| sl8 | `agentspace-box/src/wait.rs` | The gate is not asked before the wait, so a refusal waits first |
+| sl9 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of the project on another platform counts |
+| sl10 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of another project on the platform counts |
+| sl11 | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NO_START` is ignored entirely |
 
 ## Retired by #0308
 
