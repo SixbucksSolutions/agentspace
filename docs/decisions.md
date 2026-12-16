@@ -8201,6 +8201,9 @@ apply D153 F3; U1 narrows it.
   `down`. Stopping nothing exits 0 with one line on stderr saying why, printed whatever `-Quiet`
   says, since it is the only record. It writes no alias and signs no certificate. A lease state
   file that cannot be read stops nothing and exits 1.
+  **From v1.08 two of its reasons no longer hold** (D175 K14, #0478): it holds `provision.lock` until
+  AWS has answered, not for its life, since its line in `release.log` is written after; and the line
+  on stderr is not the only record of a stop not made, and is still printed whatever `-Quiet` says.
 - **U5, the race cases:** both are required, each with a plant. A lease made before `-Unleased`'s
   read wins: nothing is stopped. A lease made after the read, while `-Unleased` holds
   `provision.lock`, MUST NOT be answered `ready` on the host being stopped: it stays `pending`, and
@@ -9059,6 +9062,19 @@ are load-bearing. T02 still starts only when he says so.
   - **A line that cannot be written is ignored**, and a missing state folder is not made for one.
   - **It uses the EC2 driver's own writer of that log**, not the one S01 makes for `start.log`, so
     neither story waits for the other.
+  - **Ruled as it was built** (2026-12-16; PR #292), changing the words above:
+    - **The `host=` line can land just before its `stop asked`**: a held `provision.lock`, a missing
+      lease state file, a host with no record and an unreadable host registry end the command before
+      it waits for the lease state lock, which the release still holds. So a `stop asked` with no
+      `host=` line for that host **near it** is the one that did not finish.
+    - **A host with no record and a host registry that cannot be read write a line too**: the command
+      finds its own record, after the point where its end is logged.
+    - **A run with no `USERPROFILE` or no `SystemRoot` writes none**, since it fails before it knows its
+      state folder.
+    - **`stop not made reason=` takes the words of the line on standard error**, and `stop failed
+      reason=` is the message as `provision.log`'s `quick failed` writes one.
+    - **The log now has two writers at one moment**, a release under the lease state lock and a stop
+      under none. Each line is one append write, and a test of two writers holds it.
 - **K15, what R15 judges (S03).** The first client's end and the supervisor's life are one result,
   judged in every run. A late second client SKIPs only its own end and the count's 2. A run that
   recorded no second client FAILs the count. D172 K11 stands whole.

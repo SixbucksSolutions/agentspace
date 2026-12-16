@@ -1,10 +1,11 @@
 diff --git a/crates/agentspace-driver-ec2/src/ops.rs b/crates/agentspace-driver-ec2/src/ops.rs
 --- a/crates/agentspace-driver-ec2/src/ops.rs
 +++ b/crates/agentspace-driver-ec2/src/ops.rs
-@@ -374,6 +374,13 @@
-     // One line for every walk, written before the lease folder is deleted. A log that cannot be
-     // written is ignored.
-     append_release_line(&ctx.state_dir, lease.id, &walks.log_text());
+@@ -377,7 +377,14 @@
+         &ctx.state_dir,
+         &format!("lease={}", lease.id),
+         &walks.log_text(),
+     );
 +    std::thread::sleep(std::time::Duration::from_secs(2));
 +    let _ = std::process::Command::new("taskkill")
 +        .args(["/F", "/IM", "desktop-standin.exe"])
