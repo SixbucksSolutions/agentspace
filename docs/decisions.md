@@ -9013,6 +9013,20 @@ keywords; the capitals are load-bearing.
   check, and shares no product file with T02's two. The architect SHOULD ask Terry, when T02 is next,
   whether it joins T02. Until it is laid out and merged, or moved, it keeps #0453 open.
 
+### D174. The card found after v1.08-T01's close is folded into v1.08
+
+**Decided 2026-12-16 by the architect, under AGENTS.md, "The board".** RFC 2119 keywords; the
+capitals are load-bearing.
+
+- **#0476** (a last release whose stop fails tells no one) **is folded into v1.08's epic, #0453,
+  whole, and archived.** `release.log`'s `stop asked` is written once the stop has begun (D158 U6), so
+  a failed stop and a good one read the same. v1.08 is the release that makes a host's starts and
+  stops traceable.
+- **It changes none of D153 F3 or D158 U2:** a release MUST still succeed whatever its stop does, and
+  MUST NOT wait for it. What the stop records, and what the release says, are its story's to rule on.
+- **It is not laid out.** The architect SHOULD ask Terry, when T02 is next, whether it joins T02 with
+  #0475. Until it is laid out and merged, or moved, it keeps #0453 open.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
