@@ -142,6 +142,7 @@ function Get-StLineProblems {
     elseif ($names[0] -ine $Facts.FirstImage) { $p.Add("$at's above= does not begin with the image name of the process that started the program") }
     if (@($names | Where-Object { $_ -ceq '' }).Count -gt 0) { $p.Add("$at's above= holds an empty name") }
     if (@($names | Where-Object { $_ -match '[\\/:]' }).Count -gt 0) { $p.Add("$at's above= holds a name with a backslash, a slash or a colon, so it is not an image file name alone") }
+    if (@($names | Select-Object -SkipLast 1 | Where-Object { $_ -ceq '?' }).Count -gt 0) { $p.Add("$at's above= holds a ? that is not its last name") }
   }
   $p.ToArray()
 }

@@ -5248,10 +5248,11 @@ tagged with it passes is refused. A result no plant reaches says `(no plant: <wh
   `test-unmet-host-retire.ps1`) run on cases that start no host: a refusal, a running instance, a
   `grow`, a `retire` or a deploy that calls no `start-instances`. `windows-common.ps1` scans every
   file of the `.agentspace` folder for the token, and `start.log` holds none.
-- **The lane runs only on Windows**, so the new file was parse-checked, alias-checked and checked for
-  undefined commands on the EC2 host, and its pure judging functions were run there against made-up
-  good and bad facts, each bad fact failing for its own reason alone; no case was run. Its runs,
-  plants included, are the turn's Windows runner's.
+- **The lane runs only on Windows**, and the new file has not run there yet: its runs, plants
+  included, are the turn's Windows runner's. On the EC2 host a throwaway copy of the harness, not
+  committed, ran the whole file against the `linux/arm64` programs, with `above=-` accepted there:
+  its 28 results passed, and `st1` to `st12` and `st15` each failed exactly the results tagged with
+  them. That shows nothing of `above=`, of `start.log`'s share modes or of the keys' access rules.
 
 ## The gaps
 
