@@ -278,7 +278,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Windows runner. It merged #0477 (6155a54), #0478 (9b913cb), #0474 (dd3faad) and #0473 (89dd3de), each
   after its Windows check, the last two tested at stacked heads. Its rulings are in D172 and D175, and
   its run record is [docs/runs/v1.08-t02.md](docs/runs/v1.08-t02.md). Its found card, #0479, is folded
-  into v1.09 (#0334; D176). Until 89dd3de is installed, after a project's last release the keeper MUST
+  into v1.09 (#0334; D176). **v1.08's epic, #0453, is in Ready For Review**, all nine of its stories
+  merged, and its `v1.08` milestone is ended. Until 89dd3de is installed, after a project's last release the keeper MUST
   read the host's status, since the installed `release.log` does not say how the stop ended.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
