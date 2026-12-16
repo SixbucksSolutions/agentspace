@@ -268,6 +268,10 @@ mod tests {
             fs::read_to_string(agentspace_dir(t.path())).unwrap(),
             "A file"
         );
+        // With the file gone, the next line is written.
+        fs::remove_file(agentspace_dir(t.path())).unwrap();
+        log_start(t.path(), &an_up());
+        assert!(start_log_path(t.path()).is_file());
     }
 
     /// While the writer has the log open, others can read it, append to it and remove it.

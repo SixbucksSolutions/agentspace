@@ -139,6 +139,14 @@ mod tests {
         )
     }
 
+    /// A start that is allowed in the same home leaves its line, so a test that found none did not
+    /// pass for want of a writer.
+    fn assert_a_start_is_logged(ctx: &Context) {
+        let inner = Inner::new(ctx, Ok(()));
+        assert_eq!(logged(ctx, &inner).before_start(ID), Ok(()));
+        assert_eq!(lines(ctx).len(), 1);
+    }
+
     /// (plant st7-before-gate)
     #[test]
     fn a_start_the_inner_gate_refuses_gets_its_refusal_and_no_line() {
@@ -148,6 +156,7 @@ mod tests {
         assert_eq!(logged(&ctx, &inner).before_start(ID), Err(refusal()));
         assert_eq!(*inner.asked.borrow(), [format!("start {ID}, 0 lines")]);
         assert!(!ctx.home.exists(), "Nothing is made");
+        assert_a_start_is_logged(&ctx);
     }
 
     #[test]
@@ -159,6 +168,7 @@ mod tests {
             assert_eq!(logged(&ctx, &inner).before_wait(ID), answer);
             assert_eq!(*inner.asked.borrow(), [format!("wait {ID}, 0 lines")]);
             assert!(!ctx.home.exists(), "Nothing is made");
+            assert_a_start_is_logged(&ctx);
         }
     }
 
@@ -210,5 +220,7 @@ mod tests {
         let gate = LoggedStart::operator(&ctx, &HostKey::linux_arm64("example"));
         assert_eq!(gate.before_start(ID), Ok(()));
         assert!(start_log_path(&ctx.home).is_dir());
+        std::fs::remove_dir(start_log_path(&ctx.home)).unwrap();
+        assert_a_start_is_logged(&ctx);
     }
 }

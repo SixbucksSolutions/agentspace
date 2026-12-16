@@ -4923,6 +4923,10 @@ mod host_deploy_and_provision {
             // It was started once, with no line there to count.
             assert_eq!(*aws.at_start.borrow(), [0]);
             assert!(log.is_dir());
+            // With the folder gone, the next start's line is written.
+            std::fs::remove_dir(&log).unwrap();
+            provision_of(&w, &key, &aws, &FakeRemote::default()).unwrap();
+            assert_eq!(*aws.at_start.borrow(), [0, 1]);
         }
     }
 }

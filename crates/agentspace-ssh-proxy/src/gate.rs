@@ -912,6 +912,9 @@ mod tests {
             "A line names the log"
         );
         assert!(log.is_dir());
+        // With the folder gone, the next start's line is written.
+        std::fs::remove_dir(&log).unwrap();
+        case.run(&home).assert_started("The folder is gone");
     }
 
     /// The lease records are those of the state folder `AGENTSPACE_STATE_DIR` names, as for a lease
