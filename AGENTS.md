@@ -281,7 +281,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   into v1.09 (#0334; D176). **v1.08's epic, #0453, is in Ready For Review**, all nine of its stories
   merged, and its `v1.08` milestone is ended. **89dd3de's programs were installed on the laptop at 6:00pm**
   that day, built from 9f16ef1. After a project's last release the keeper reads `release.log`'s `host=`
-  line, as [docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md) says.
+  line, as [docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md) says. v1.09 (#0334) is next in
+  order; it MUST NOT be laid out until v1.08 is in Completed and Terry says so. **The architect who lays
+  out v1.09 reads [docs/handoff-v1.09.md](docs/handoff-v1.09.md) first**; it stands alone.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
