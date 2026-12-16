@@ -932,6 +932,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
+| `%USERPROFILE%\.agentspace\start.log` | People | The ProxyCommand, and `up`, `sync`, `bootstrap` and `provision`, one line right before each `ec2 start-instances` they ask for, created at the first line; never read by a program (D171 G3, D172 K12; E1.08-T02-S01) | The start log: the time, the host's name, the program, the kind of alias, whether the call was nested, and the image names of the processes above the program. A line that cannot be written is dropped, and the start goes on ([state.md, The start log](state.md#the-start-log)) |
 | `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
 | `%USERPROFILE%\.agentspace\known_hosts`, and `known_hosts.old` beside it | The ssh client, through a host alias; `retire`'s `ssh-keygen -F` | The ssh client, never the operator (D47), but for the lines of a host `retire` removes, through `ssh-keygen -R`, which leaves `known_hosts.old` and which `retire` then removes (D104; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) | The host keys of every host, each under its `<host alias>` ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)) |
 | `%USERPROFILE%\.agentspace\ca\agentspace_ca` | `ca`, `sync`; `deploy` and every command that signs the operator's certificate | `ca`, once | The CA's private key (D17), one for every host (D50) |
@@ -1693,7 +1694,10 @@ registry](state.md#the-host-registry)'s.
   [state.md, The host registry](state.md#the-host-registry)). **A write of the
   ProxyCommand's that fails, or a registry that has become not valid by then, does not fail the
   connection**, which uses the ID it read (architect, 2026-11-20, for v0.07-T01; [state.md, The
-  instance ID](state.md#the-instance-id)).
+  instance ID](state.md#the-instance-id)). **Apart from the registry, the ProxyCommand's `up`
+  appends one line to `start.log` right before each `ec2 start-instances` it asks for**, and a
+  line that cannot be written never fails the connection ([state.md, The start
+  log](state.md#the-start-log)).
 - **What the operator writes in the registry, and nothing more:** a record's `instance_id`, as above
   and as `deploy` removes and writes it again ([deploy](#deploy), step 5); a record's
   `instance_type`, which `deploy` alone writes, `provision`'s deploy step included, and removes
@@ -3680,7 +3684,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    pin P30), whether it was to pass a type or none; the next run records it.
 
 5. **Starts the host and waits for it** ([Starting a host](#starting-a-host-and-waiting-for-it)),
-   as `up` does, with no push.
+   as `up` does, with no push. **A start it asks for gets one line in `start.log`, right before
+   the call**, as a quick start's does; a start that CloudFormation makes, with a new stack or a
+   resize, is no `ec2 start-instances` and gets none ([state.md, The start
+   log](state.md#the-start-log)).
 6. **Runs `sync`**: every step of [sync](#sync), with `-Host <project>`, its patch wait and its
    forced push included. So a new host's first run has its patch run before its first lease is
    placed, with no 15-minute wait of `up`'s (D61's change, #0163); a wait that runs out fails the
