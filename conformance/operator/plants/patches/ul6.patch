@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..12398b1 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -57,6 +57,9 @@ pub(crate) fn run_unleased(request: &Request, parts: &Parts) -> Result<(), Failu
+     let key = named_key(request)?;
+     let ended = down_unleased(parts, &key);
+     log_end(parts, &key, &ended);
++    if parts.reach.lease_state_dir(parts.ctx).join("release.log").is_dir() {
++        return Err(fail("agentspace: Cannot write release.log.".to_string()));
++    }
+     ended.map(|_| ())
+ }
+ 

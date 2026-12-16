@@ -21,7 +21,9 @@
 //!   only.
 //! - **A stop that cannot be asked, or whose start fails, fails nothing**: the release's answer
 //!   does not change (D153 F3). One line is added to `release.log` only when the start was begun
-//!   (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`.
+//!   (D158 U6): `<time> lease=<id> stop asked project=<project> platform=<os/arch>`. How the stop
+//!   ended is the stop's own line, `<time> host=<host name> <text>`, which `down -Unleased` adds
+//!   through [`crate::append_host_line`] (D175 K14); the release never waits for it.
 
 use std::time::Duration;
 
@@ -85,7 +87,7 @@ pub(crate) fn ask_after_release(ctx: &Context, lease: &LeaseRef, detach: &Shared
     }
     append_release_line(
         &ctx.state_dir,
-        lease.id,
+        &format!("lease={}", lease.id),
         &format!(
             "stop asked project={} platform={}",
             lease.project, lease.platform

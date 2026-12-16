@@ -1292,8 +1292,8 @@ ssh agentspace-project.<project> journalctl -u agentspace-patch -b
 ```
 
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
-([A host's life](#a-hosts-life)). How many connections each release ended is in
-`%USERPROFILE%\.agentspace\release.log`.
+([A host's life](#a-hosts-life)). How many connections each release ended, and how each
+stop that a last release asked for ended, is in `%USERPROFILE%\.agentspace\release.log`.
 
 ### Which lease connected
 

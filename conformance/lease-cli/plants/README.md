@@ -126,8 +126,13 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
   count as live is decided by the code `status` and the guard share, so a one-edit plant of it
   fails their cases too, and the crate tests show it; the others are controls, or results that each
   plant near them leaves passing.
+- **From E1.08-T02-S04 (#0478) the operator's file also holds J14 to J22**, the line `down -Unleased` adds
+  to `release.log`. Their own plants are `ul1` to `ul13` of `conformance/operator/plants/README.md`, "The
+  v1.08 stop line plants"; the table below names the `su` plants that fail them too, and each of those
+  results is tagged with every plant it fails under. That story wrote `su1`, `su2`, `su6`, `su7` and
+  `su14` again for the code it moved, with the same faults.
 - **A plant that shows on one platform only is carried by that platform's result alone**: `sp8` by
-  J1 on linux/arm64, `sp9` by J1 on linux/amd64, and `su8` by J9 off linux/arm64.
+  J1 on linux/arm64, `sp9` by J1 on linux/amd64, and `su8` by J9 and J15 off linux/arm64.
 
 | Plant | Crate | The fault | Its cases |
 |---|---|---|---|
@@ -148,20 +153,20 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | sp15 | `agentspace-driver-ec2` | The release asks no stop | J1, J5 |
 | sp16 | `agentspace-driver-ec2` | A run is started while the host's provision.lock is held | J7's first result |
 | sp17 | `agentspace-driver-ec2` | The stop starts the provisioning run's own arguments, not down's | J1 |
-| su1 | `agentspace-operator` | -Unleased is read and ignored: down stops as plain down does | J8, J9 |
-| su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10 |
-| su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9 |
+| su1 | `agentspace-operator` | -Unleased is read and ignored: down stops as plain down does | J8, J9; every result of J14 to J19, and J20's with a live lease |
+| su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10, J16 |
+| su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9, J15, and J20's with a live lease |
 | su4 | `agentspace-operator` | The lease state lock is held across the call to AWS | J8 |
-| su5 | `agentspace-operator` | The provision.lock is let go at once, not held for the command's life | J8 |
+| su5 | `agentspace-operator` | The provision.lock is let go at once, not held until AWS has answered | J8 |
 | su6 | `agentspace-operator` | The stop writes an alias and signs a certificate after it | J8 |
 | su7 | `agentspace-operator` | The line of a stop not made is hidden by -Quiet | J9 |
-| su8 | `agentspace-operator` | The live lease is judged on linux/arm64, whatever the host's platform | J8 |
+| su8 | `agentspace-operator` | The live lease is judged on linux/arm64, whatever the host's platform | J8, and J15 on windows/amd64 |
 | su9 | `agentspace-operator` | A missing lease state file is not checked before the lock, so its lock and folder are made | J11 |
-| su10 | `agentspace-operator` | A lease state file that cannot be read is read as no leases | J11 |
-| su11 | `agentspace-operator` | -Unleased is accepted with -All | J13 |
-| su12 | `agentspace-operator` | -Unleased is accepted by every command | J13 |
-| su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13 |
-| su14 | `agentspace-operator` | -Unleased of a host with no record succeeds and says nothing | None: Rust only, `unleased_for_a_host_with_no_record_fails_as_down_does` |
+| su10 | `agentspace-operator` | A lease state file that cannot be read is read as no leases | J11, and J18's file that is not JSON |
+| su11 | `agentspace-operator` | -Unleased is accepted with -All | J13, J22 |
+| su12 | `agentspace-operator` | -Unleased is accepted by every command | J13, J22 |
+| su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13, J22 |
+| su14 | `agentspace-operator` | -Unleased of a host with no record succeeds and says nothing | J19's host with no record, and J21. Until E1.08-T02-S04 a Rust test alone, `unleased_for_a_host_with_no_record_fails_as_down_does`, showed it |
 
 ## The exit-code plant
 

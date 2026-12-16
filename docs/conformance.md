@@ -5057,10 +5057,11 @@ starts it.
   held open with no sharing fails the release step itself after the record is written `released`,
   as `test-unmet-release-partial.ps1` makes a release fail part way, so no live lease is left and
   only D158 U3 keeps the stop from being asked: that result MUST fail under `sp14`.
-- **Two plants have no case at all and are caught by a Rust test alone**: `sp3`, the stop asked
-  when the lease state file cannot be read (the CLI reads the file before it asks the driver), and
-  `su14`, `-Unleased` of a host with no record succeeding and saying nothing, which the operator
-  crate's `unleased_for_a_host_with_no_record_fails_as_down_does` fails.
+- **One plant has no case at all and is caught by a Rust test alone**: `sp3`, the stop asked
+  when the lease state file cannot be read (the CLI reads the file before it asks the driver).
+  `su14`, `-Unleased` of a host with no record succeeding and saying nothing, had none either until
+  E1.08-T02-S04, whose J19 and J21 fail under it, beside the operator crate's
+  `unleased_for_a_host_with_no_record_fails_as_down_does`.
 - **The lane runs only on Windows**, so these files were parse-checked, alias-checked and checked
   for undefined commands on the EC2 host, and not run there. Every plant was caught by a Rust test
   of its crate on `linux/arm64`.
@@ -5177,6 +5178,75 @@ warning-line results as well.
   tripwire, so a build that starts the ssh fails that file's last result, and `rh10` fails it.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2
   host, and not run there. Their runs, plants included, are the turn's Windows runner's.
+
+### v1.08-T02-S04's cases and plants
+
+**RFC 2119 keywords again.** E1.08-T02-S04 (#0478; D175 K14) makes every `down -Unleased` past its checks of
+the command line add one line to `release.log` as it ends, `<UTC time> host=<host name> <text>`
+([state.md, The release log](state.md#the-release-log), [operator.md, down](operator.md#down)), and adds
+cases J14 to J22 to the operator's `test-unmet-host-down-unleased.ps1`, with the plants `ul1` to `ul13`.
+**A build older than this story's fails J14 to J19**, since it writes no such line; **a v1.08 build
+MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-host-down-unleased.ps1`, changed | J14 to J22 below, each naming its plants, read from the log's bytes; no earlier result is weakened, and one of J10 and one of J11 now name `ul7` too | [operator.md, down](operator.md#down) | #0478 |
+| `conformance/operator/plants/patches/ul1.patch` to `ul13.patch`, `make-plants.ps1` and the plants README | No case: the plants below, one edit under `crates/` each, written against E1.08-T02-S04's own commit | As above | #0478 |
+| `conformance/lease-cli/plants/make-stop-plants.ps1` and its README, changed | No case: `su1`, `su2`, `su6`, `su7` and `su14` written again for the code that moved, with the same faults, and the J14 to J22 results each `su` plant fails | [operator.md, down](operator.md#down) | #0478 |
+
+| Case | What it shows |
+|---|---|
+| J14 | A stop EC2 accepted adds `stop accepted`, on each of the three platforms by the host's own name, and with `-Quiet` after the `stop asked` line that is there, which stays as it was |
+| J15 | A live lease adds `stop not made reason=<why>` with the words of the stderr line: `ready` and `pending` on `linux/arm64`, and `pending` on `windows/amd64` |
+| J16 | A held `provision.lock` adds the same with its own words, on `linux/arm64` and `windows/amd64` |
+| J17 | An expired sign-in, a refusal by AWS and a refusal of two lines each fail the command as before and add `stop failed reason=<message>`, the second line's break written `?` |
+| J18 | A lease state file that is not valid, and one missing from a state folder that is there, fail the command as before and add its own message |
+| J19 | A host with no record, and a host registry that is not valid, do the same |
+| J20 | With `release.log` a folder, a stop is still made, a stop not made still says so, and nothing is written in the folder |
+| J21 | A missing state folder is not made for the line |
+| J22 | Plain `down`, `down -All` and three usage errors of `-Unleased` write no line |
+
+**In each, the exit code, stdout, stderr and the AWS calls are judged too**, and are what they were before the
+line existed. A failure reason names the difference and MUST NOT quote a line of the log, which can hold a path.
+
+**The plants.** Each is one edit of one file under `crates/`, kept in
+`conformance/operator/plants/patches/` and made by `make-plants.ps1` there ([the plants'
+README](../conformance/operator/plants/README.md#the-v108-stop-line-plants)). **A result is tagged with every
+plant that makes it fail, and with no other**, so a planted run of the file MUST show an untagged `FAIL` count
+of 0.
+
+| Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| `ul1-accepted-unlogged` | `agentspace-operator/src/unleased.rs` | An accepted stop adds no line | 4: J14, all | `an_accepted_stop_is_logged_as_accepted_after_the_lines_there` and 3 more |
+| `ul2-live-accepted` | `agentspace-operator/src/unleased.rs` | A live lease is logged as an accepted stop | 3: J15, all | `a_live_lease_is_logged_in_the_words_of_the_stderr_line` |
+| `ul3-held-accepted` | `agentspace-operator/src/unleased.rs` | A held `provision.lock` is logged as an accepted stop | 2: J16, both | `a_held_provision_lock_is_logged_in_the_words_of_the_stderr_line` |
+| `ul4-aws-unlogged` | `agentspace-operator/src/unleased.rs` | A failure of the call to AWS, the expired sign-in included, adds no line | 3: J17, all | `an_expired_sign_in_is_logged_as_its_own_message`, `a_stop_that_ec2_refuses_is_logged_with_its_text` and 2 more |
+| `ul5-leases-unlogged` | `agentspace-operator/src/unleased.rs` | A lease state file that is missing or not valid adds no line | 2: J18, both | `a_lease_state_file_that_is_not_valid_or_is_missing_is_logged` |
+| `ul6-log-fails` | `agentspace-operator/src/unleased.rs` | A `release.log` that cannot be written fails the command | 2: J20, both | `a_log_that_cannot_be_written_changes_nothing_of_the_command` |
+| `ul7-folder-made` | `agentspace-operator/src/unleased.rs` | A missing state folder is made for the line | 3: J21; the J10 result with no lease state file; the J11 result with the file missing | `a_missing_state_folder_is_not_made_for_the_line` |
+| `ul8-prefix-kept` | `agentspace-operator/src/unleased.rs` | A failure keeps its `agentspace: ` prefix in the line | 7: J17, J18 and J19, all | `a_host_with_no_record_is_logged` and 7 more |
+| `ul9-plain-down-line` | `agentspace-operator/src/commands.rs` | Plain `down` adds a line too | 1: J22's plain `down` | `a_down_without_unleased_writes_no_line` |
+| `ul10-no-record-unlogged` | `agentspace-operator/src/unleased.rs` | A host with no record, or a registry that cannot be read, adds no line | 2: J19, both | `a_host_with_no_record_is_logged`, `a_registry_that_cannot_be_read_is_logged` |
+| `ul11-project-name` | `agentspace-driver-ec2/src/walk.rs` | The line names the project, not the host, off `linux/arm64` | 4: J14 on `linux/amd64` and `windows/amd64`; J15 and J16 on `windows/amd64` | `walk.rs`'s `both_subjects_lines_are_appended_by_the_one_writer`; `a_host_off_linux_arm64_is_logged_by_its_host_name` |
+| `ul12-breaks-kept` | `agentspace-operator/src/unleased.rs` | A message's line breaks and other control characters reach the line | 1: J17's refusal of two lines | `a_message_of_several_lines_is_logged_on_one_line` |
+| `ul13-two-step-write` | `agentspace-driver-ec2/src/walk.rs` | The writer finds the log's end and then writes there, so two writers at once lose lines | None: no case makes two writers meet | `walk.rs`'s `two_writers_at_once_each_add_every_line_whole_and_in_order` |
+
+- **A Rust test named with no file is one of
+  `agentspace-operator/src/commands/tests/unleased_log.rs`.**
+- **Four results of J22 have no `ul` plant**: `down -All`, since `ul9` plants plain `down` of one host, and
+  the three usage errors, which `su11` to `su13` fail.
+- **Shown by Rust tests alone, since no stand-in shows them**: a lease state lock that cannot be taken, a
+  `provision.lock` that cannot be taken, a state folder named by `AGENTSPACE_STATE_DIR` beside the home's own,
+  that the line is written after AWS has answered and not before, and that two writers at once, a
+  release's and a stop's, each add every line whole (`ul13`).
+- **No case shows a run with no `USERPROFILE` or no `SystemRoot`**, which writes no line ([state.md, The release
+  log](state.md#the-release-log)): the harness refuses to run a program without them.
+- **The lane runs only on Windows**, so the file was parse-checked, alias-checked and checked for undefined
+  commands on the EC2 host, and its judging functions were run there on planted text; no case was run. Every
+  plant was caught there by the Rust tests above. The conditions of J14 to J22 were also judged there by a throwaway
+  script, not committed, on the `linux/arm64` program built with no plant and with each `ul` and `su` plant:
+  each `ul` plant failed exactly the results that name it. A `linux/arm64` operator signs no certificate, so
+  what `su1` and `su6` do to a result after they sign was read from the code, not run.
 
 ## The gaps
 

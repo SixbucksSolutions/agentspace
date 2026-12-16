@@ -1,7 +1,8 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
-# for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; and sl1 to sl11, the plants of
-# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease
+# for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; sl1 to sl11, the plants of
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and ul1 to ul13, the
+# plants of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -27,7 +28,8 @@ param(
   [string]$Ref = 'HEAD',
   [switch]$FromWorktree,
   [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
-    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11')
+    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
+    'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -37,6 +39,7 @@ $script = 'scripts/retire-v10-box-record.ps1'
 $gate = 'crates/agentspace-ssh-proxy/src/gate.rs'
 $wait = 'crates/agentspace-box/src/wait.rs'
 $proxy = 'crates/agentspace-ssh-proxy/src/lib.rs'
+$unleased = 'crates/agentspace-operator/src/unleased.rs'
 
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = [ordered]@{
@@ -79,6 +82,38 @@ $defs = [ordered]@{
   sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
   # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
   sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
+  # ul1 to ul13: the one line `down -Unleased` adds to release.log as it ends (E1.08-T02-S04, #0478; D175 K14),
+  # each but ul13 tagged in test-unmet-host-down-unleased.ps1, and each caught by the crates' tests.
+  # ul1: a stop EC2 accepted writes no line.
+  ul1  = @{ File = $unleased; Old = "        Ok(End::Accepted) => `"stop accepted`".to_string(),`n"; New = "        Ok(End::Accepted) => return,`n" }
+  # ul2: a live lease is logged as an accepted stop.
+  ul2  = @{ File = $unleased; Old = "            key.project, key.platform`n        );`n        parts.report.report(&nothing(&why));`n        return Ok(End::NotMade(why));`n"; New = "            key.project, key.platform`n        );`n        parts.report.report(&nothing(&why));`n        return Ok(End::Accepted);`n" }
+  # ul3: a held provision.lock is logged as an accepted stop.
+  ul3  = @{ File = $unleased; Old = "                key.host_name()`n            );`n            parts.report.report(&nothing(&why));`n            return Ok(End::NotMade(why));`n"; New = "                key.host_name()`n            );`n            parts.report.report(&nothing(&why));`n            return Ok(End::Accepted);`n" }
+  # ul4: a failure of the call to AWS, the expired sign-in included, writes no line.
+  ul4  = @{ File = $unleased; Old = "        Err(failure) => format!(`"stop failed"; New = "        Err(failure)`n            if failure.message == agentspace_operator_api::SIGN_IN_MESSAGE`n                || (failure.caller == agentspace_operator_api::CallerFailure::CouldNotReach`n                    && !failure.message.contains(`"host registry`")) =>`n        {`n            return;`n        }`n        Err(failure) => format!(`"stop failed" }
+  # ul5: a lease state file that is missing or cannot be read writes no line.
+  ul5  = @{ File = $unleased; Old = "        Err(failure) => format!(`"stop failed"; New = "        Err(failure) if failure.message.contains(`"The lease state file `") => return,`n        Err(failure) => format!(`"stop failed" }
+  # ul6: a release.log that cannot be written fails the command.
+  ul6  = @{ File = $unleased; Old = "    log_end(parts, &key, &ended);`n"; New = "    log_end(parts, &key, &ended);`n    if parts.reach.lease_state_dir(parts.ctx).join(`"release.log`").is_dir() {`n        return Err(fail(`"agentspace: Cannot write release.log.`".to_string()));`n    }`n" }
+  # ul7: a missing state folder is made for the line.
+  ul7  = @{ File = $unleased; Old = "    agentspace_driver_ec2::append_host_line("; New = "    let _ = fs::create_dir_all(&state_dir);`n    agentspace_driver_ec2::append_host_line(" }
+  # ul8: a failure's message keeps its `agentspace: ` prefix in the line.
+  ul8  = @{ File = $unleased; Old = "        .strip_prefix(`"agentspace: `")`n        .unwrap_or(message)`n"; New = "" }
+  # ul9: plain `down` adds a line too.
+  ul9  = @{ File = 'crates/agentspace-operator/src/commands.rs'; Old = "    stop(parts, host)?;`n    sign(parts, host)`n"; New = "    stop(parts, host)?;`n    let state_dir = parts.reach.lease_state_dir(parts.ctx);`n    agentspace_driver_ec2::append_host_line(&state_dir, &host.key, `"stop accepted`");`n    sign(parts, host)`n" }
+  # ul10: a registry that cannot be read, and a host with no record, fail before anything is logged.
+  ul10 = @{ File = $unleased; Old = "    let ended = down_unleased(parts, &key);`n"; New = "    resolve(&read_registry(&parts.ctx.home)?, &key)?;`n    let ended = down_unleased(parts, &key);`n" }
+  # ul11: the line names the project, not the host, for a host off linux/arm64.
+  ul11 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Old = "&format!(`"host={}`", key.host_name())"; New = "&format!(`"host={}`", key.project)" }
+  # ul12: a failure's line breaks and other control characters reach the log.
+  ul12 = @{ File = $unleased; Old = "        .map(|c| if c.is_control() { '?' } else { c })`n"; New = "" }
+  # ul13: the writer finds the log's end and then writes there, in two steps, so two writers at once lose lines. No
+  # case can show it; walk.rs's two-writers test fails it.
+  ul13 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Edits = @(
+      @{ Old = "    options.create(true).append(true);`n"; New = "    options.create(true).write(true).truncate(false);`n" },
+      @{ Old = "        let _ = file.write_all(line.as_bytes());`n"; New = "        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));`n        let _ = file.write_all(line.as_bytes());`n" }
+    ) }
 }
 # S1 to S9 plant the script of D128's one write to Terry's real files, whose text is the implementer's:
 # the edits are in script-plants.psd1 beside this script, written from the committed script.

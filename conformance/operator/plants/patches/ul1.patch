@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..a01c181 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -64,7 +64,7 @@ pub(crate) fn run_unleased(request: &Request, parts: &Parts) -> Result<(), Failu
+ /// folder the command reads `leases.json` from (docs/state.md, "The release log"; D175 K14).
+ fn log_end(parts: &Parts, key: &HostKey, ended: &Result<End, Failure>) {
+     let text = match ended {
+-        Ok(End::Accepted) => "stop accepted".to_string(),
++        Ok(End::Accepted) => return,
+         Ok(End::NotMade(why)) => format!("stop not made reason={why}"),
+         Err(failure) => format!("stop failed reason={}", one_line(&failure.message)),
+     };
