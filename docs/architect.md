@@ -587,6 +587,10 @@ deliberately red tests green.** A dev lead's brief carries these.
     build, so cargo compiles nothing: #0478's ul13 passed 20 of 20 that way, and failed 20 of 20 in a
     target folder of its own. Where a target folder is shared, every planted file MUST be touched
     after its patch, and a plant run whose output shows no compile of the planted crate MUST be void.
+    **A merge of two branches has the same trap** (the same day): #0474's stacked head, given the
+    target folder its own branch had just built in, passed 2,054 tests that were the branch's. A
+    stacked head MUST get an empty target folder, and its output MUST show a new test of each
+    branch it holds.
 - **`Copy-Item -Recurse -Exclude` copies whole build trees**; copy a tree with `robocopy /E /XD
   target debug release`. `cargo fmt --all --check` fails with os error 206 in a deep folder, and a
   check that reads only the exit code cannot tell that from a formatting difference (#0288): a runner
