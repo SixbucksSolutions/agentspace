@@ -8982,6 +8982,17 @@ approval putting #0453 In Progress.
   alias's ProxyCommand is given its lease's alias, so it reads `lease`. **A start CloudFormation
   makes**, a new stack's or a resize's, is no `start-instances` and gets no line; `provision.log`
   holds it, and the docs say so.
+  - **Ruled as it was built** (2026-12-16; PR #294), changing the words above:
+    - **A parent that is running, and whose creation time this user may not read, ends the names with
+      a `?`.** A start by WMI or Task Scheduler, whose parent is a service's process, most often reads
+      so. `-` stays for no parent read at all.
+    - **The line is written once the start gate has allowed the start**, in one wrapper that every
+      program's gate goes through, so a refused start leaves none and a `stopping` host leaves one,
+      after its wait.
+    - **A line that cannot be written is dropped in silence** after `guard.log`'s retries, and the start
+      goes on.
+    - **Its writers are** the ProxyCommand, and the operator's `up`, `sync`, `deploy` in its `sync` step,
+      `bootstrap` and `provision`, a quick start included.
 - **K13, `AGENTSPACE_READY_INSTANCE` (T02-S02):** the instance the operator's own start and wait found
   ready in this command, given to every program it starts from then on and never before. A nested
   `up` reads it only when `AGENTSPACE_NESTED` is set, and for that instance alone, in state
