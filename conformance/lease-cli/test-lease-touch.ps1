@@ -13,7 +13,10 @@
 #   be made.
 # - A record is compared member by member through ConvertTo-CcCanonical, never printed: a reason names a member or a
 #   count, never a value.
-# - Nothing connects anywhere, and nothing here needs a box or AWS.
+# - From v1.08 a touch or a renew of a ready Linux lease makes one ssh connection to the lease's host (D171 G4), so this check's
+#   home opts in to the harness's quiet ssh stand-in (Enable-ConformanceQuietSsh; D172 K7), which exits 0 and records its calls:
+#   nothing here reaches a real host, and nothing here needs a box or AWS. The cases of that connection, its arguments, its
+#   environment, its failures and its bound, are test-lease-reach.ps1's.
 #
 # Plants (docs/conformance.md, "v1.05-T01-S03's proof-of-life cases and plants", kt1 to kt7): each result names the
 # plant it MUST fail on as (plant kt<n>-<name>), or says (no plant: <why>).
@@ -78,6 +81,7 @@ function Get-TcTouchedProblem($Record, [DateTime]$T0, [DateTime]$T1) {
 function Get-TcVerdict($Problem) { if ($Problem) { return $Problem } $true }
 
 $lab = New-ConformanceHome
+[void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
 try {
   # ---- touch: a ready lease, and the other lease of its host -----------------------------------------------------
   Add-CcRecord $lab (New-TcRecord $idA 'ready')

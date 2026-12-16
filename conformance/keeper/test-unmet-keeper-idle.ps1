@@ -57,7 +57,10 @@
 #   A14 (the architect's addition to #0432's touch, D156 T10) Two leases of host p, both stale by their records, and a stale host read; the
 #       build's real lease CLI, the program AGENTSPACE_CMD names as the lease-cli lane names it, runs `lease touch` on the first lease alone in
 #       the case's home: that record gains touched_at and the other is unchanged, member by member; then the keeper's check, with the
-#       stand-ins, releases neither lease and writes no alive acted line; the control, both records stale again, releases both.
+#       stand-ins, releases neither lease and writes no alive acted line; the control, both records stale again, releases both. From v1.08
+#       (E1.08-T01-S02, #0469; D171 G4, D172 K7) the touch of a ready Linux lease makes one ssh connection, so that one process start alone is
+#       given its own quiet ssh stand-in through AGENTSPACE_SSH_CMD (put back right after), and the check counts its starts as one check, one
+#       start; the keeper's own runs keep keeper-common.ps1's ssh tripwire, which A14 still asserts was started 0 times.
 #
 # Controls: a case that shows that nothing happened (A4, A11) is followed by a control, a second keeper over the same fixture changed so that
 # an act is due, which shows the keeper was checking. A control is named (no plant: control) and proves nothing about a plant.
@@ -444,14 +447,40 @@ function ConvertTo-IdleCanonical($Value) {
   ConvertTo-Json -InputObject $Value -Compress
 }
 
+# A quiet ssh stand-in for A14's touch alone (E1.08-T01-S02, #0469; D171 G4, D172 K7): from v1.08 a touch of a ready Linux lease makes one ssh
+# connection to its host, and keeper-common.ps1 names an ssh tripwire for every case, which Add-IdleTripwires counts. It is a .cmd in the case's
+# stand-in folder that appends one line to a14-ssh-quiet-calls.txt beside itself before it exits 0: two characters, y or n for whether
+# AGENTSPACE_NESTED was defined and whether AGENTSPACE_NO_PROOF was (never a value), a space, and the raw %* of the call. Returns its path.
+function New-IdleQuietSsh {
+  $path = Join-Path $script:stand.Dir 'a14-ssh-quiet.cmd'
+  $lines = @('@echo off', 'setlocal DisableDelayedExpansion', 'set "AsN=n"', 'set "AsP=n"', 'if defined AGENTSPACE_NESTED set "AsN=y"', 'if defined AGENTSPACE_NO_PROOF set "AsP=y"',
+    ">>`"%~dp0a14-ssh-quiet-calls.txt`" echo(%AsN%%AsP% %*", 'exit /b 0')
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $runHome -Path $path), [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n")))
+  return $path
+}
+
+# The number of calls A14's quiet ssh stand-in recorded: 0 when it never ran.
+function Get-IdleQuietSshStarts {
+  $p = Join-Path $script:stand.Dir 'a14-ssh-quiet-calls.txt'
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return 0 }
+  return @([IO.File]::ReadAllLines($p) | Where-Object { $_ -ne '' }).Count
+}
+
 # Runs the build's real lease CLI, `lease touch <id>`, in the case's home: the process's environment is the case's (New-CaseHome), so
 # its records are the case's <state>\leases.json. Its output goes to files in <state>, never to this run's output. Returns its exit code,
-# or -999 when it did not end within 60 seconds.
-function Invoke-RealTouch([string]$Id) {
+# or -999 when it did not end within 60 seconds. $SshStandIn, when given, is AGENTSPACE_SSH_CMD for this one process start alone: it is set
+# on this process just before Start-Process and put back as it was right after, so the keeper's own runs keep keeper-common.ps1's ssh tripwire.
+function Invoke-RealTouch([string]$Id, [string]$SshStandIn = '') {
   $out = Join-Path $script:caseHome.StateDir 'touch.out'
   $err = Join-Path $script:caseHome.StateDir 'touch.err'
-  $proc = Start-Process -FilePath $cliProgram -ArgumentList (ConvertTo-ArgString @('lease', 'touch', $Id)) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
-  $null = $proc.Handle
+  $savedSsh = [Environment]::GetEnvironmentVariable('AGENTSPACE_SSH_CMD')
+  try {
+    if ($SshStandIn) { Set-ProcessVariable 'AGENTSPACE_SSH_CMD' $SshStandIn }
+    $proc = Start-Process -FilePath $cliProgram -ArgumentList (ConvertTo-ArgString @('lease', 'touch', $Id)) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
+    $null = $proc.Handle
+  } finally {
+    if ($SshStandIn) { Set-ProcessVariable 'AGENTSPACE_SSH_CMD' $savedSsh }
+  }
   Register-OwnRoot $proc
   if (-not $proc.WaitForExit(60000)) { Stop-OwnTree -Roots $proc; return -999 }
   $proc.ExitCode
@@ -728,11 +757,16 @@ function Write-StaleThree {
     Add-IdleCheck $haveCli 'The program that AGENTSPACE_CMD names, the build''s lease CLI, exists' -NoPlant 'the case''s setup' -Why 'Neither AGENTSPACE_CMD nor its default names a file.'
     if (-not $haveCli) { return }
     $before = Read-IdleLeases
+    # The touch of a ready Linux lease makes one ssh (D171 G4): this one start is given its own quiet stand-in, and the keeper's own runs keep
+    # keeper-common.ps1's ssh tripwire, so Add-IdleTripwires still counts 0.
+    $quietSsh = New-IdleQuietSsh
     $t0 = Get-WholeNow
-    $code = Invoke-RealTouch (Get-TestId 'a')
+    $code = Invoke-RealTouch (Get-TestId 'a') -SshStandIn $quietSsh
     $t1 = (Get-WholeNow).AddSeconds(1)
     $after = Read-IdleLeases
     Add-IdleCheck ($code -eq 0) 'The build''s lease CLI runs lease touch on the first lease in the case''s home, with exit 0' -NoPlant 'kt1 still exits 0' -Why "The exit code was $code (-999 means it did not end in time)."
+    $quietStarts = Get-IdleQuietSshStarts
+    Add-IdleCheck ($quietStarts -eq 1) 'The touch starts the ssh stand-in it was given exactly once (one start)' -Plants 'rh1-touch-no-ssh' -Why "The stand-in was started $quietStarts time(s)."
     $ra = Get-IdleLease $after 'a'
     $touchTime = $null
     if ($ra -and $ra.ContainsKey('touched_at') -and [string]$ra['touched_at'] -cmatch ('\A' + $timeRx + '\z')) {

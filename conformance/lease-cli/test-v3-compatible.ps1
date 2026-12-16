@@ -183,6 +183,7 @@ $lab = $null
 $savedCwd = [Environment]::CurrentDirectory
 try {
   $lab = New-ConformanceHome
+  [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
   $script:V3Lab = $lab
   $script:V3StandIn = New-PvStandIn -Lab $lab -Name 'v3-compatible'
   $script:V3Dir = Join-Path $lab.Root 'plans'

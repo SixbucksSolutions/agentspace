@@ -15,6 +15,12 @@ use serde_json::Value;
 
 use crate::{Outcome, World, execute_in};
 
+/// The stand-in for ssh that every world here is given (D172 K7), shared with the integration tests.
+#[path = "../../tests/common/ssh_stand_in.rs"]
+mod ssh_stand_in;
+
+use ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
+
 const NOW: i64 = 1_800_000_000;
 const ID_A: &str = "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f";
 const ID_B: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -185,11 +191,18 @@ impl Driver for Fake {
 }
 
 /// A throwaway home, and the variables that point into it.
+///
+/// `AGENTSPACE_SSH_CMD` names a [`Tripwire`] in it, which fails a test whose command starts an ssh
+/// the test did not name ([`Env::quiet_ssh`] and [`Env::name_ssh`] name one; D172 K7). It is the
+/// first field, so that it is checked before the folder it records in is removed.
 struct Env {
+    tripwire: Tripwire,
     dir: tempfile::TempDir,
     vars: HashMap<String, OsString>,
     /// The world's own executable: `agentspace`, relative, unless a test sets a full one.
     own_exe: PathBuf,
+    /// The world's bound on reaching a host: long, unless a test sets a short one.
+    reach_bound: std::time::Duration,
 }
 
 impl Env {
@@ -197,10 +210,14 @@ impl Env {
         let dir = tempfile::TempDir::new().unwrap();
         let mut vars = HashMap::new();
         vars.insert("USERPROFILE".to_owned(), dir.path().as_os_str().to_owned());
+        let tripwire = Tripwire::new(&dir.path().join("ssh-tripwire"));
+        vars.insert(SSH_VAR.to_owned(), tripwire.value());
         Env {
+            tripwire,
             dir,
             vars,
             own_exe: PathBuf::from("agentspace"),
+            reach_bound: std::time::Duration::from_secs(60),
         }
     }
 
@@ -212,6 +229,24 @@ impl Env {
         env.vars
             .insert("AGENTSPACE_STATE_DIR".to_owned(), state.into_os_string());
         env
+    }
+
+    /// Names the stand-in `ssh` as the one this world's commands start.
+    fn name_ssh(&mut self, ssh: &SshStandIn) {
+        self.vars.insert(SSH_VAR.to_owned(), ssh.value());
+    }
+
+    /// A folder of this world for a stand-in that a test makes itself.
+    fn ssh_folder(&self) -> PathBuf {
+        self.dir.path().join("ssh-stand-in")
+    }
+
+    /// Names a stand-in that records its starts and exits 0, as a host that is reached does: for a
+    /// test that renews or touches a ready lease on a Linux host and is about something else.
+    fn quiet_ssh(&mut self) -> SshStandIn {
+        let ssh = SshStandIn::exiting(&self.ssh_folder(), 0);
+        self.name_ssh(&ssh);
+        ssh
     }
 
     fn state_dir(&self) -> PathBuf {
@@ -244,6 +279,7 @@ impl Env {
             own_exe: &self.own_exe,
             now: &now,
             sleep: &|_: std::time::Duration| {},
+            reach_bound: self.reach_bound,
             new_id: &new_id,
             drivers,
         };
@@ -743,6 +779,7 @@ fn list_decides_every_state_at_one_instant() {
         own_exe: Path::new("agentspace"),
         now: &now,
         sleep: &|_: std::time::Duration| {},
+        reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
     };
@@ -764,7 +801,8 @@ fn list_decides_every_state_at_one_instant() {
 
 #[test]
 fn renew_writes_the_record_then_commits() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![record(ID_A, "ready", Some("fake"))]);
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
@@ -784,7 +822,8 @@ fn renew_writes_the_record_then_commits() {
 
 #[test]
 fn renew_without_a_ttl_uses_the_leases_own() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![record(ID_A, "ready", Some("fake"))]);
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("fake", &log))];
@@ -841,7 +880,8 @@ fn renew_says_so_when_the_rollback_fails_too() {
 
 #[test]
 fn a_ready_record_without_a_driver_is_the_default_drivers() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![record(ID_A, "ready", None)]);
     let log = Log::default();
     let drivers: Vec<Box<dyn Driver>> = vec![Box::new(Fake::new("ec2", &log))];
@@ -1109,6 +1149,8 @@ fn operator_program_of(
         .iter()
         .map(|(k, v)| ((*k).to_owned(), OsString::from(*v)))
         .collect();
+    // No ssh is named and no `SystemRoot` is given, so this world can find no ssh; and no command
+    // runs in it.
     let var = move |name: &str| map.get(name).cloned();
     let now = || NOW;
     let new_id = String::new;
@@ -1118,6 +1160,7 @@ fn operator_program_of(
         own_exe,
         now: &now,
         sleep: &|_: std::time::Duration| {},
+        reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
     };
@@ -1180,6 +1223,8 @@ mod touch;
 mod board;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
+/// How `touch` and `renew` reach the lease's host (E1.08-T01-S02, #0469).
+mod reach;
 /// The lease CLI's `--resident` (E1.2-T03-S03, #0352).
 mod resident;
 /// The lease CLI's `--wait` (E1.05-T01-S01, #0429).

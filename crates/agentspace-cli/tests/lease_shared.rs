@@ -158,7 +158,8 @@ fn release_waits_30_seconds_for_the_lock_and_then_fails_busy() {
 #[cfg(windows)]
 #[test]
 fn a_command_that_waits_for_the_lock_goes_on_when_it_is_freed_in_time() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     let held = lab::LockHold::take(&lab);
     let freer = std::thread::spawn(move || {
@@ -353,6 +354,7 @@ fn with_no_working_folder_a_relative_folder_that_is_needed_fails_and_writes_noth
     ];
     for (var, unset_state, needed) in cases {
         let mut lab = Lab::new();
+        lab.quiet_ssh();
         let h = lab.fake("fake");
         if var != "AGENTSPACE_STATE_DIR" {
             lab.seed(&[Rec::ready(ID1, "swim")]);
@@ -385,6 +387,7 @@ fn with_no_working_folder_a_relative_folder_that_is_needed_fails_and_writes_noth
 #[test]
 fn with_no_working_folder_absolute_folders_still_run() {
     let mut lab = Lab::new();
+    lab.quiet_ssh();
     let h = lab.fake("fake");
     lab.lose_cwd();
     lab.script_ids(&[ID2]);

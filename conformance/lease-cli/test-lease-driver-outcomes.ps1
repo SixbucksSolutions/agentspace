@@ -44,6 +44,7 @@ function Test-CcCleanMessage($Lab, [string]$Message) {
 }
 
 $lab = New-ConformanceHome
+[void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
 try {
 
   # ---- Unsatisfiable requests (driver.md#unsatisfiable-requests) -----------------------------------

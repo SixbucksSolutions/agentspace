@@ -94,6 +94,8 @@ fn read_bounded(path: &Path) -> Result<Vec<u8>, &'static str> {
 mod tests {
     use super::*;
 
+    /// No variable is set, so this world names no ssh and has no `SystemRoot` to find Windows'
+    /// own under: it can start none (D172 K7).
     fn world_at<R>(cwd: Option<&Path>, f: impl FnOnce(&World<'_>) -> R) -> R {
         let var = |_: &str| None;
         let now = || 0;
@@ -104,6 +106,7 @@ mod tests {
             own_exe: Path::new(""),
             now: &now,
             sleep: &|_: std::time::Duration| {},
+            reach_bound: std::time::Duration::from_secs(60),
             new_id: &new_id,
             drivers: &[],
         };

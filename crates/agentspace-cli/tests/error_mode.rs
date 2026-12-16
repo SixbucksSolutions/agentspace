@@ -24,7 +24,8 @@
 //! before the start, so that a program that never reached the start cannot pass.
 //!
 //! Every variable the child reads is passed through `Command::env`, `USERPROFILE`, `HOME`,
-//! `LOCALAPPDATA` and `APPDATA` point into the throwaway home, and a test never prints an
+//! `LOCALAPPDATA` and `APPDATA` point into the throwaway home, `AGENTSPACE_SSH_CMD` names a
+//! tripwire beside it, which a test fails for starting (D172 K7), and a test never prints an
 //! environment. The whole suite is run again by the isolation guard with the process's own home
 //! moved away, and a test here MUST NOT read the process's environment for a home.
 #![cfg(windows)]
@@ -32,6 +33,7 @@
 
 mod common;
 
+use common::ssh_stand_in::{SSH_VAR, Tripwire};
 use common::{BIN, ID};
 use serde_json::Value;
 use std::ffi::c_void;
@@ -58,6 +60,8 @@ const HOST_READY: &str =
 
 /// A throwaway home and a file that is no program, under the temp folder.
 struct Throwaway {
+    /// The first field, so that it is checked before the folder goes.
+    tripwire: Tripwire,
     _tmp: tempfile::TempDir,
     home: PathBuf,
     not_a_program: PathBuf,
@@ -83,6 +87,7 @@ impl Throwaway {
         let not_a_program = bin.join("not-a-program.exe");
         fs::write(&not_a_program, b"This is not a program.").unwrap();
         Throwaway {
+            tripwire: Tripwire::new(&root.join("ssh-tripwire")),
             _tmp: tmp,
             home,
             not_a_program,
@@ -115,7 +120,8 @@ impl Throwaway {
             .env("HOME", &self.home)
             .env("LOCALAPPDATA", self.home.join("AppData").join("Local"))
             .env("APPDATA", self.home.join("AppData").join("Roaming"))
-            .env("AGENTSPACE_PROVISION_CMD", &self.not_a_program);
+            .env("AGENTSPACE_PROVISION_CMD", &self.not_a_program)
+            .env(SSH_VAR, self.tripwire.value());
         for var in [
             "AGENTSPACE_STATE_DIR",
             "AGENTSPACE_SSH_DIR",

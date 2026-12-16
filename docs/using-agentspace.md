@@ -195,8 +195,8 @@ that was directed has landed.
 |---|---|
 | Work by any Claude Code session on the host | The session itself: the newest line of any transcript on the host counts, a subagent's included. **A working session proves life with nothing more** |
 | `agentspace-touch` on the host | A session or a script on the host, as below |
-| `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases; the host never reads it**, so it does not hold off the host's own proof stop (D158 U8; see the bullet "What `lease touch` reaches" below) |
-| A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **Like a `lease touch`, it holds off the keeper's release, and the host never reads it** (D158 U8) |
+| `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases. From v1.08, for a `ready` lease on a Linux host it also makes one ssh connection to the host, which the host reads as proof**, so it holds off the host's own proof stop too; a `pending` lease, a `windows/amd64` lease and a host that cannot be reached leave the gap (D158 U8, D171 G4; see the bullet "What `lease touch` reaches" below) |
+| A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **A `create` holds off the keeper's release, and the host never reads it** (D158 U8). **From v1.08 a `renew` of a `ready` lease on a Linux host also makes one ssh connection, as a `lease touch` does** (D171 G4) |
 | The host's boot, and each SSH connection to a Linux host | The host itself: once at each boot, and once at each connection, when it is made |
 
 - **`agentspace-touch -- <command> [args...]` SHOULD wrap a long job that goes quiet**, such as a
@@ -205,15 +205,21 @@ that was directed has landed.
   `agentspace-touch` stamps once and prints nothing.
 - **An open SSH session is not proof.** A connection stamps once, when it is made, and a session
   that is idle writes no transcript line.
-- **What `lease touch` reaches** (D158 U8), in three points.
+- **What `lease touch` reaches** (D158 U8, changed by D171 G4 from v1.08), in three points.
   `agentspace lease touch <id>` records proof in the lease's record on the laptop, and that holds
-  off the keeper's release (D153 F13). The host never reads it: the host's own proof stop (D153
-  F14) reads only proof on the host, which is its proof file, the transcripts under its Claude
-  projects folder and its boot. A touch needs a live lease: a `ready` one not past its
-  `expires_at`, or a `pending` one. Any other state is `invalid_state`, exit 4. One touch is
-  proof for every lease of the host ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
-  1. **`lease touch` holds off the keeper's release, and not the host's own proof stop.** A host
-     whose only proof for an hour is a `lease touch` stops itself, while its lease stays `ready`.
+  off the keeper's release (D153 F13). **For a `ready` lease on a Linux host it then also makes one
+  ssh connection to the host**, for up to 90 seconds, which stamps the host's own proof file and
+  starts the host if it is stopped; a host it cannot reach is one warning on stderr, and the lease
+  is still touched. A `renew` of such a lease does the same. **A `pending` lease and a
+  `windows/amd64` lease start no connection**, and a `create` reaches no host, so for them the proof
+  is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
+  is its proof file, the transcripts under its Claude projects folder and its boot. A touch needs a
+  live lease: a `ready` one not past its `expires_at`, or a `pending` one. Any other state is
+  `invalid_state`, exit 4. One touch is proof for every lease of the host
+  ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
+  1. **A `lease touch` that reached no host holds off the keeper's release, and not the host's own
+     proof stop.** A host whose only proof for an hour is such a touch stops itself, while its
+     lease stays live.
   2. **A host stopped that way is started again by the next connection through the lease's
      alias**, since the alias's ProxyCommand runs `up` before each connection (D156 T9; D153 F6).
      That connection can take a few minutes, and a caller SHOULD allow for that in its SSH

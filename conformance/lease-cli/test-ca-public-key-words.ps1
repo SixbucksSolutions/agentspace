@@ -56,6 +56,7 @@ function ConvertTo-SwappedCase([string]$Text) {
 $lab = $null
 try {
   $lab = New-ConformanceHome
+  [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
   if (-not $lab.CaReady) {
     Write-ConformanceResult -Name "$sec`: The CA check compares the public key's two words exactly" -Status SKIPPED -Reason "No throwaway CA could be made: $($lab.CaReason)"
   } else {

@@ -925,6 +925,7 @@ function Invoke-TtReadyHalf {
   $savedCwd = [Environment]::CurrentDirectory
   try {
     $h = New-ConformanceHome
+    [void](Enable-ConformanceQuietSsh -ConformanceHome $h)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
     if (-not $h.CaReady) {
       Write-TtResult -Name 'lease-api.md#ttl: A lease that is ready has the TTL its turn gives, as expires_at minus created_at' -Status SKIPPED -Reason "No throwaway CA could be made: $($h.CaReason)"
       return
@@ -1033,6 +1034,7 @@ function Invoke-TtBoardHalf {
   $board = $null
   try {
     $h = New-ConformanceHome
+    [void](Enable-ConformanceQuietSsh -ConformanceHome $h)  # A ready lease's touch or renew makes one ssh (D171 G4); the quiet stand-in is this home's ssh (D172 K7)
     Initialize-TtLab -Lab $h -Name 'turn-ttl-board' -KeepCa
     if (-not (Test-TtDpapi -Lab $h)) {
       Write-TtResult -Name 'lease-api.md#the-board-read: The cases of a plan read from an epic' -Status SKIPPED -Reason 'DPAPI does not work under the moved home, so no stand-in credential can be made (docs/conformance.md, The stand-in credential)'

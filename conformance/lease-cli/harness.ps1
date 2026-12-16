@@ -43,6 +43,24 @@
 # ProxyCommand or the keeper, which never start a run, so that no other suite's view of its
 # environment changes. Remove-ConformanceHome reports FAIL when the tripwire was ever started, because
 # a check then reached a run it had not named a stand-in for.
+#
+# The ssh tripwire (E1.08-T01-S02, #0469; D172 K7, D171 G4). From v1.08 `agentspace lease touch` and `renew` of a
+# ready lease on a Linux platform make one ssh connection to the lease's host, so a check that runs either of them
+# MUST NOT reach Terry's real ssh configuration. So every lease CLI run the harness starts also gets
+# AGENTSPACE_SSH_CMD set to a second tripwire in the home, tripwire\ssh-tripwire.cmd, a .cmd that appends one line to
+# ssh-tripwire-started.txt beside itself and exits 1, unless the check names another value through -Environment
+# (a stand-in of its own, an empty value, or $null to remove the variable). Remove-ConformanceHome reports FAIL by
+# count when it was ever started. The provisioning tripwire's behavior, name and count are as they were.
+# - A check whose home runs a touch or a renew that succeeds, and whose ssh the CLI is MEANT to start, opts in with
+#   one line after New-ConformanceHome: Enable-ConformanceQuietSsh. It makes a quiet stand-in in the home, ssh-quiet.cmd,
+#   which records each call (Get-ConformanceSshStandInCalls: whether AGENTSPACE_NESTED and AGENTSPACE_NO_PROOF were
+#   defined, never a value, and the raw %* line) and exits 0, and it is the home's default ssh from then on. The
+#   default is read from the home's root, so a home object copied into another runspace needs no extra member.
+# - A check that needs a stand-in with another behavior makes it with New-ConformanceSshStandIn, and names it through
+#   -Environment @{ AGENTSPACE_SSH_CMD = <its path> }.
+# - The tripwires and the stand-ins are given to the lease CLI alone, as the provisioning tripwire is, so no other
+#   suite's view of its environment changes (the operator lane, the keeper lane, the schemas lane and box\windows\tests
+#   load this file too, and none of them runs the lease CLI through Invoke-ConformanceProgram).
 
 $script:ConformanceRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script:ConformanceSchemas = Join-Path $script:ConformanceRepo 'schemas'
@@ -145,6 +163,108 @@ function Get-ConformanceTripwireStarts {
   $marker = Join-Path (Split-Path -Parent (Get-ConformanceTripwirePath -ConformanceHome $ConformanceHome)) 'tripwire-started.txt'
   if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 0 }
   return @([IO.File]::ReadAllLines($marker) | Where-Object { $_ -ne '' }).Count
+}
+
+# The ssh tripwire's place, beside the provisioning tripwire and derived from the home's root alike.
+function Get-ConformanceSshTripwirePath {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  Join-Path ([string]$ConformanceHome.Root) 'tripwire\ssh-tripwire.cmd'
+}
+
+# Makes the ssh tripwire if it is not there: a .cmd that appends one line to ssh-tripwire-started.txt beside itself
+# and exits 1 at once. It prints nothing and records no argument or variable. Called by New-ConformanceHome while it
+# is the only code running, as Initialize-ConformanceTripwire is.
+function Initialize-ConformanceSshTripwire {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $path = Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome
+  if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Split-Path -Parent $path)) | Out-Null
+  $text = "@echo off`r`n" +
+    "rem A conformance check reached an ssh connection without naming its own stand-in.`r`n" +
+    "echo started>>`"%~dp0ssh-tripwire-started.txt`"`r`n" +
+    "exit /b 1`r`n"
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.Encoding]::ASCII.GetBytes($text))
+  return $path
+}
+
+# How many times the ssh tripwire has been started in this home. Remove-ConformanceHome reports any start as a FAIL.
+function Get-ConformanceSshTripwireStarts {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $marker = Join-Path (Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)) 'ssh-tripwire-started.txt'
+  if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 0 }
+  return @([IO.File]::ReadAllLines($marker) | Where-Object { $_ -ne '' }).Count
+}
+
+# The name the quiet default ssh stand-in has, and so the file whose presence makes it the home's default.
+$script:ConformanceQuietSshName = 'quiet'
+
+# Makes an ssh stand-in in the home's tripwire folder, tripwire\ssh-<Name>.cmd, and returns its full path. Each call
+# of it appends one line to ssh-<Name>-calls.txt beside it, BEFORE the body runs: two characters, y or n for whether
+# AGENTSPACE_NESTED was defined and whether AGENTSPACE_NO_PROOF was (never a value), one space, and the raw %* of the
+# call. The raw %* is recorded, never %1 or %2, because cmd.exe splits an argument at an equals sign. $Body holds the
+# .cmd lines that run after the record; with none the stand-in exits 0. A name is letters, digits and hyphens.
+# A raw %* that holds a cmd metacharacter would be mangled by the echo, which no argument of an ssh call holds.
+function New-ConformanceSshStandIn {
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Name, [string[]]$Body = @('exit /b 0'))
+  if ($Name -cnotmatch '\A[A-Za-z0-9-]+\z') { throw 'Refusing an ssh stand-in name that is not letters, digits and hyphens.' }
+  $dir = Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
+  $path = Join-Path $dir "ssh-$Name.cmd"
+  $lines = @(
+    '@echo off',
+    'setlocal DisableDelayedExpansion',
+    'set "AsN=n"',
+    'set "AsP=n"',
+    'if defined AGENTSPACE_NESTED set "AsN=y"',
+    'if defined AGENTSPACE_NO_PROOF set "AsP=y"',
+    ">>`"%~dp0ssh-$Name-calls.txt`" echo(%AsN%%AsP% %*") + @($Body)
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n")))
+  return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path)
+}
+
+# The calls a stand-in of New-ConformanceSshStandIn recorded, in order, each as Nested (true when AGENTSPACE_NESTED was
+# defined), NoProof (the same for AGENTSPACE_NO_PROOF) and Arguments (the raw %* line). An empty array when it never
+# ran. A line that is not of the recorded shape is read as Nested and NoProof true and its text whole, so it fails a
+# check that wants both false, never passes one. The array comes back whole (return , ...), so a caller assigns it as it is
+# and MUST NOT wrap the call in @(): that makes an array of one array, whose Count is 1 even when no call was recorded.
+function Get-ConformanceSshStandInCalls {
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Name)
+  $log = Join-Path (Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)) "ssh-$Name-calls.txt"
+  if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return , @() }
+  $calls = [System.Collections.Generic.List[object]]::new()
+  foreach ($line in [IO.File]::ReadAllLines($log)) {
+    if ($line -eq '') { continue }
+    $m = [regex]::Match($line, '\A([yn])([yn]) (.*)\z')
+    if ($m.Success) { $calls.Add([pscustomobject]@{ Nested = ($m.Groups[1].Value -ceq 'y'); NoProof = ($m.Groups[2].Value -ceq 'y'); Arguments = $m.Groups[3].Value }) }
+    else { $calls.Add([pscustomobject]@{ Nested = $true; NoProof = $true; Arguments = $line }) }
+  }
+  return , @($calls)
+}
+
+# Opts the home in: makes the quiet ssh stand-in (New-ConformanceSshStandIn, name quiet, exits 0), which makes it the
+# home's default AGENTSPACE_SSH_CMD for every lease CLI run from then on, unless a check names another value. Returns
+# its path. A check calls it once, right after New-ConformanceHome, and reads its calls with Get-ConformanceQuietSshCalls.
+function Enable-ConformanceQuietSsh {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  return (New-ConformanceSshStandIn -ConformanceHome $ConformanceHome -Name $script:ConformanceQuietSshName)
+}
+
+# The calls the quiet stand-in recorded (Get-ConformanceSshStandInCalls). Like it, it returns the array whole, so a caller
+# assigns it as it is ($calls = Get-ConformanceQuietSshCalls ...) and MUST NOT wrap the call in @(): that makes an array of one
+# array, whose Count is 1 even when no call was recorded.
+function Get-ConformanceQuietSshCalls {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $calls = Get-ConformanceSshStandInCalls -ConformanceHome $ConformanceHome -Name $script:ConformanceQuietSshName
+  return , $calls
+}
+
+# The ssh a lease CLI run of this home gets by default: the quiet stand-in when the home opted in (its file is in the
+# home's tripwire folder), and otherwise the ssh tripwire, made now when it is not there.
+function Get-ConformanceDefaultSsh {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $quiet = Join-Path (Split-Path -Parent (Get-ConformanceSshTripwirePath -ConformanceHome $ConformanceHome)) "ssh-$($script:ConformanceQuietSshName).cmd"
+  if (Test-Path -LiteralPath $quiet -PathType Leaf) { return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $quiet) }
+  return (Initialize-ConformanceSshTripwire -ConformanceHome $ConformanceHome)
 }
 
 # Starts a program as a separate process, captures its output as bytes, and returns the result.
@@ -252,10 +372,15 @@ function Invoke-ConformanceProgram {
       StdoutBytes = [byte[]]@(); StderrBytes = [byte[]]@(); TimedOut = $false; Json = $null; ErrorJson = $null
     }
   }
-  # The lease CLI, and only it, gets the provisioning-run tripwire unless the check names another
-  # value (a stand-in of its own, an empty value, or $null to remove the variable).
+  # The lease CLI, and only it, gets the provisioning-run tripwire and the ssh's default (the ssh tripwire, or the
+  # home's quiet stand-in) unless the check names another value (a stand-in of its own, an empty value, or $null to
+  # remove the variable).
   $runEnvironment = @{}
-  if ($Variable -ceq 'AGENTSPACE_CMD') { $runEnvironment['AGENTSPACE_PROVISION_CMD'] = Initialize-ConformanceTripwire -ConformanceHome $ConformanceHome }
+  if ($Variable -ceq 'AGENTSPACE_CMD') {
+    $runEnvironment['AGENTSPACE_PROVISION_CMD'] = Initialize-ConformanceTripwire -ConformanceHome $ConformanceHome
+    # The ssh a touch or a renew makes (D172 K7): the home's quiet stand-in when it opted in, else the ssh tripwire.
+    $runEnvironment['AGENTSPACE_SSH_CMD'] = Get-ConformanceDefaultSsh -ConformanceHome $ConformanceHome
+  }
   foreach ($key in $Environment.Keys) { $runEnvironment[$key] = $Environment[$key] }
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $ConformanceHome -Override $runEnvironment
   $splat = @{ FilePath = $program; Arguments = $Arguments; ChildEnvironment = $childEnv; TimeoutSeconds = $TimeoutSeconds }
@@ -598,6 +723,7 @@ function New-ConformanceHome {
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $userProfile 'AppData\Roaming')) | Out-Null
     # The provisioning-run tripwire, made here while nothing else runs (see the header).
     [void](Initialize-ConformanceTripwire -ConformanceHome $h)
+    [void](Initialize-ConformanceSshTripwire -ConformanceHome $h)
     $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('ca', '-Quiet') -TimeoutSeconds 120
   } catch {
     # The caller never gets the object, so it could not remove the folder: this MUST. The check that
@@ -635,6 +761,13 @@ function Remove-ConformanceHome {
   if ($starts -gt 0) {
     Write-ConformanceResult -Name 'Remove-ConformanceHome: No provisioning run was started without a stand-in' -Status FAIL `
       -Reason "A program started the provisioning-run tripwire $starts time(s): a check reached a run without naming its own AGENTSPACE_PROVISION_CMD stand-in"
+  }
+  # The same for the ssh tripwire (D172 K7): a start means a touch or a renew reached an ssh the check had named no
+  # stand-in for, so it could have reached Terry's real ssh configuration. Counted and reported by number alone.
+  $sshStarts = Get-ConformanceSshTripwireStarts -ConformanceHome $ConformanceHome
+  if ($sshStarts -gt 0) {
+    Write-ConformanceResult -Name 'Remove-ConformanceHome: No ssh was started without a stand-in' -Status FAIL `
+      -Reason "A program started the ssh tripwire $sshStarts time(s): a check reached an ssh connection without naming its own AGENTSPACE_SSH_CMD stand-in"
   }
   # A home this run locked is emptied while the lock is held, so no sweep takes it meanwhile, and the lock is
   # then released for the removal below (D147 E3). A home with no lock of this run's, one whose lock could not be

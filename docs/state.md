@@ -1012,6 +1012,17 @@ byte for byte.
 `created_at` where it is absent) of a host's live leases as that host's recorded proof
 ([keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). Nothing else reads it.
 
+**What a touch or a renew also does from v1.08, and what it does not** (D171 G4, D172 K6; E1.08-T01-S02,
+#0469): the time above is recorded on the caller's machine, and a `lease touch` or a `lease renew`
+of a `ready` lease on a Linux host then also makes one ssh connection to the lease's host, once the
+record is written and the lease state lock is free
+([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)). The host's `/etc/ssh/sshrc` stamps
+its own proof file on that connection, so the proof is on the host too, where the host's own proof
+stop reads it. **The connection writes nothing to this file:** `touched_at` is the same string
+whether the host was reached or not, and a host that could not be reached is one warning line on
+stderr and no change to a record. **A `pending` lease and, until v1.12, a `windows/amd64` lease
+start no connection**, so for them a touch is still a time in this file alone, as v1.05 made it.
+
 **Its form, and programs built before v1.05:** **the file's `version` stays `0`.** A program built
 before v1.05 refuses a lease state file that holds `touched_at` as not valid, by its schema, as one
 built before v1.2 refuses `resident` ([What a resident lease adds](#what-a-resident-lease-adds)).
@@ -3234,8 +3245,9 @@ pin S-RETIRE (P11)). A provisioning run that `get` starts writes it through `pla
 code and every other file it changes are as they would be without it, and a failed write changes
 nothing of the stable alias, which stays as it was. **It is reported, and the next write repairs
 it**, whichever of the four makes it.
-- **The lease CLI reports it on stderr as one line**, the one warning a command that succeeds MAY
-  write there ([lease-api.md, Output](lease-api.md#output)), exactly (architect, 2026-11-29, for
+- **The lease CLI reports it on stderr as one line**, one of the two warnings a command that
+  succeeds MAY write there (the other, from v1.08, is a `touch`'s or a `renew`'s that could not
+  reach the host; [lease-api.md, Output](lease-api.md#output)), exactly (architect, 2026-11-29, for
   v1.0-T00b, pin S-WARN (P11)):
 
   ```

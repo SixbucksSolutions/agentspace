@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 5096fa8..7051a0c 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -52,6 +52,7 @@ pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
+              of life is recorded on this machine only.",
+             sub.name()
+         ));
++        panic!("The host could not be reached");
+     }
+ }
+ 

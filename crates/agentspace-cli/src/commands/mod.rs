@@ -7,6 +7,8 @@
 //!   here calls `std::env` (the architect's conditions on the seam, 2026-11-19).
 //! - **`create`, `renew`, `release` and `touch` take the lease state lock before they read the
 //!   records, and hold it until the outcome is recorded; `get` and `list` MUST NOT take it.**
+//! - **`touch` and `renew` MUST free it before they reach the lease's host over ssh**, which they do
+//!   once, under a bound, and whose failure is a warning and fails neither (`reach.rs`).
 //! - **Each command checks its values in its table's order, after the parser's usage errors, and
 //!   reports errors in lease-api.md's order** (Exit codes and errors): the values, then the records
 //!   or the no-home failure, then `not_found`, then `invalid_state`, then any other `internal`.
@@ -16,6 +18,7 @@
 mod board;
 mod create;
 mod plan;
+mod reach;
 mod release;
 mod renew;
 mod show;
@@ -29,6 +32,8 @@ use agentspace_driver_api::Driver;
 use serde_json::Value;
 
 use crate::{LeaseError, ParsedCommand, Sub, World};
+
+pub(crate) use reach::REACH_BOUND;
 
 /// The drivers this build has: the EC2 driver, the one v0 driver (docs/driver.md, The EC2 driver;
 /// D38). It was empty in E0.05-T03-S02, and E0.05-T04-S01 registers the EC2 driver.

@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 5096fa8..98a456b 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -57,8 +57,8 @@ pub fn reach(sub: Sub, record: &Record, world: &World<'_>) {
+ 
+ /// The alias to connect to: the lease's own, when it is `ready` and on a Linux host.
+ fn target(record: &Record) -> Option<String> {
+-    if record.state != "ready" {
+-        return None;
++    if record.state == "pending" {
++        return Some(super::support::alias_of(&record.project, &record.id));
+     }
+     if !record.platform.starts_with("linux/") {
+         return None;

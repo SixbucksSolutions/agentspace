@@ -171,13 +171,14 @@ fn a_plan_no_size_holds_is_plan_too_large_alone_at_xl_and_no_driver_places_it() 
     assert_eq!(r.state, "unsatisfiable");
     assert_eq!(r.driver.as_deref(), Some("fake"));
     assert!(r.plan.is_some());
-    // No file was made for it: the throwaway home holds the state folder and the plan alone.
+    // No file was made for it: the throwaway home holds the state folder, the plan and the world's
+    // own tripwire alone.
     let mut names: Vec<String> = std::fs::read_dir(env.dir.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, [".agentspace", "big.json"]);
+    assert_eq!(names, [".agentspace", "big.json", "ssh-tripwire"]);
 }
 
 #[test]
@@ -333,7 +334,8 @@ fn planned(id: &str, state: &str) -> Record {
 
 #[test]
 fn get_list_renew_and_release_print_sized_for_as_create_did_and_keep_the_plan() {
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     env.put(vec![planned(ID_A, "ready"), planned(ID_B, "pending")]);
     let log = Log::default();
     let drivers = fake(&log);
@@ -384,7 +386,8 @@ fn a_command_line_with_no_plan_prints_documents_v0s_schemas_accept() {
         "A plan lease's document MUST fail v0's schema"
     );
 
-    let env = Env::new();
+    let mut env = Env::new();
+    env.quiet_ssh();
     let log = Log::default();
     let drivers = fake(&log);
     let mut docs = Vec::new();

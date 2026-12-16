@@ -449,10 +449,14 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   released by the keeper, and powers itself off ([A host's life](#a-hosts-life)). The host's own
   proof is any session's work on it, a stamp of `agentspace-touch` (`agentspace-touch -- <command>`
   for a long quiet job), a Linux host's SSH connection, and its boot; the keeper also counts a
-  `lease touch`, a `create` or a `renew` of the host's leases. **The host never reads those three**
-  (D158 U8): a host whose only proof for an hour is one of them stops itself while its lease stays
-  `ready`, and the next connection through the lease's alias starts it again, so a long quiet job
-  SHOULD run under `agentspace-touch --` on the host.
+  `lease touch`, a `create` or a `renew` of the host's leases. **From v1.08 a `lease touch` or a
+  `renew` of a `ready` lease on a Linux host also makes one ssh connection to it** (D171 G4), which
+  the host reads as proof and which starts a stopped host; a host it cannot reach is one warning
+  on stderr. **The host still never reads a `create`'s record**, nor a `touch` of a `pending` or a
+  `windows/amd64` lease, which reach no host (D158 U8; a Windows host's waits for v1.12): a host
+  whose only proof for an hour is one of those stops itself while its lease stays live, and the next connection through
+  the lease's alias starts it again, so a long quiet job SHOULD run under `agentspace-touch --` on
+  the host.
 - **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
   agentspace state file** (D153 F9, D155): it asks agentspace's keeper for a host's status, a disk
   grow or a host check.
@@ -679,9 +683,13 @@ asks of it:
   ([operator.md, The proof of life](docs/operator.md#the-proof-of-life); [keeper.md, The idle
   backstop](docs/keeper.md#the-idle-backstop)). **The keeper releases; it stops no host.** A
   resident lease is no exception, and an open session and CPU work are not proof: a connection
-  stamps once, when it is made. **The host never reads a recorded `lease touch`, `create` or
-  `renew`** (D158 U8), so a host whose only proof for an hour is one stops itself while its lease
-  stays `ready`, and the next connection through the lease's alias starts it again (D153 F6).
+  stamps once, when it is made. **The host never reads a recorded `create`, nor a `lease touch` or
+  `renew` that reached no host** (D158 U8), so a host whose only proof for an hour is one stops
+  itself while its lease stays `ready`, and the next connection through the lease's alias starts it
+  again (D153 F6). **From v1.08 a `lease touch` and a `renew` of a `ready` lease on a Linux host
+  each make one ssh connection to it** (D171 G4), which stamps the host's own proof, so those two
+  reach the host's stop; a `pending` lease and a failed connection keep the gap, and a
+  `windows/amd64` lease keeps it until v1.12.
 
 Four things stop a host:
 

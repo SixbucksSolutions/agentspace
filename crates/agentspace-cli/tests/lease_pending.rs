@@ -106,7 +106,8 @@ fn get_of_a_lease_in_any_other_state_asks_no_driver_and_so_does_list() {
 
 #[test]
 fn create_renew_and_release_never_ask_check_pending() {
-    let (lab, h) = Lab::with_fake();
+    let (mut lab, h) = Lab::with_fake();
+    lab.quiet_ssh();
     lab.seed(&[Rec::ready(ID1, "swim")]);
     lab.run(&["lease", "create", "--project", "swim"])
         .lease_doc();

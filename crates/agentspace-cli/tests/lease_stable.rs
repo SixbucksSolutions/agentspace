@@ -164,7 +164,8 @@ fn two_platforms_of_one_project_have_two_stable_files() {
 /// the stable alias at the renewed lease.
 #[test]
 fn renew_to_a_later_expiry_points_the_stable_alias_at_the_renewed_lease() {
-    let (lab, _h) = ec2_lab();
+    let (mut lab, _h) = ec2_lab();
+    lab.quiet_ssh();
     let a = ec2_ready(ID1, NOW + 1800);
     let b = ec2_ready(ID2, NOW + 600);
     lab.seed(&[a.clone(), b.clone()]);
@@ -186,7 +187,8 @@ fn renew_to_a_later_expiry_points_the_stable_alias_at_the_renewed_lease() {
 /// `AGENTSPACE_SSH_DIR` names, and makes nothing in the home's own `.ssh`.
 #[test]
 fn renew_keeps_the_stable_alias_in_the_folder_agentspace_ssh_dir_names() {
-    let (lab, _h) = ec2_lab();
+    let (mut lab, _h) = ec2_lab();
+    lab.quiet_ssh();
     let a = ec2_ready(ID1, NOW + 1800);
     lab.seed(std::slice::from_ref(&a));
     lab.seed_alias(&a);
@@ -324,8 +326,10 @@ fn create_twins() -> (RunResult, RunResult) {
 fn renew_twins() -> (RunResult, RunResult) {
     let line = ["lease", "renew", ID1];
     let a = ec2_ready(ID1, NOW + 1800);
-    let (clear, _h1) = ec2_lab();
-    let (blocked, _h2) = ec2_lab();
+    let (mut clear, _h1) = ec2_lab();
+    let (mut blocked, _h2) = ec2_lab();
+    clear.quiet_ssh();
+    blocked.quiet_ssh();
     for lab in [&clear, &blocked] {
         lab.seed(std::slice::from_ref(&a));
         lab.seed_alias(&a);
