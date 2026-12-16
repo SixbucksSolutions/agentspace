@@ -57,7 +57,7 @@
 #   su2-held-stops            A held provision.lock stops the host all the same.
 #   su3-live-never            A live lease of the project on the platform stops nothing no more.
 #   su4-leaselock-held        The lease state lock is held across the call to AWS.
-#   su5-runlock-dropped       The provision.lock is let go at once, not held for the command's life.
+#   su5-runlock-dropped       The provision.lock is let go at once, not held until AWS has answered.
 #   su6-signs-after           The stop writes an alias and signs a certificate after it.
 #   su7-line-quiet            The line of a stop not made is hidden by `-Quiet`.
 #   su8-platform-arm64        A live lease is judged on linux/arm64, whatever the host's platform.

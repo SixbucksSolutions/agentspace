@@ -207,8 +207,9 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 
 These are the plants of cases J14 to J22 of `conformance/operator/test-unmet-host-down-unleased.ps1`
 (E1.08-T02-S04, #0478; D175 K14): the one line `down -Unleased` adds to `release.log` as it ends. Their
-tags, `ul1-accepted-unlogged` to `ul12-breaks-kept`, with `ul13`, which no case shows, and the results each one MUST fail are in
-[conformance.md](../../../docs/conformance.md), "v1.08-T02-S04's cases and plants".
+tags, `ul1-accepted-unlogged` to `ul12-breaks-kept`, with `ul13`, which no case shows, and the results
+each one MUST fail are in [conformance.md](../../../docs/conformance.md), "v1.08-T02-S04's cases and
+plants".
 
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
   program under test is `agentspace-operator`, built from the planted tree; `ul11` is in

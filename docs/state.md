@@ -2799,8 +2799,9 @@ owns the file as a file.
 - **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF. **Opened for append,
   sharing read, write and delete**, as the guard's log is, and each line written whole, in one
   write at the end of the file. **A reader SHOULD share the same.**
-- **It is created when the driver writes its first line**, if it is missing, in the `<state
-  folder>`, which `release` has already made by writing the record. **It follows
+- **It is created when the driver writes its first line**, a release's or, from v1.08, a
+  `down -Unleased`'s, if it is missing, in the `<state folder>`. `release` has already made that
+  folder by writing the record, and `down -Unleased` never makes it. **It follows
   `AGENTSPACE_STATE_DIR`**, as `leases.json` does ([What moves which
   files](#what-moves-which-files)), so a check that sets the variable gets a log of its own.
 - **From v1.05 a release that asks the last release's stop appends a second line after the first**

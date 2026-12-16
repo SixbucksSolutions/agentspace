@@ -2823,8 +2823,8 @@ holds the one writer of the log, and the operator calls it.
 - **The `host=` line usually comes after `stop asked`, and not always.** The release holds the lease state
   lock until after it has written `stop asked`, and a stop that reads the lease state file waits for that
   lock, so an accepted stop, a live lease, a refusal by AWS and a lease state file that is not valid
-  are logged after it. A held `provision.lock`, a missing lease state file, a host with no record
-  and a host registry that cannot be read end the stop before it waits, so its line can land just
+  are logged after it. A held `provision.lock`, or one that cannot be taken, a missing lease
+  state file, a host with no record and a host registry that cannot be read end the stop before it waits, so its line can land just
   before `stop asked`.
 - **A `host=` line with no `stop asked` near it** is a person's run of the command.
 

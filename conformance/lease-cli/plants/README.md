@@ -157,7 +157,7 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10, J16 |
 | su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9, J15, and J20's with a live lease |
 | su4 | `agentspace-operator` | The lease state lock is held across the call to AWS | J8 |
-| su5 | `agentspace-operator` | The provision.lock is let go at once, not held for the command's life | J8 |
+| su5 | `agentspace-operator` | The provision.lock is let go at once, not held until AWS has answered | J8 |
 | su6 | `agentspace-operator` | The stop writes an alias and signs a certificate after it | J8 |
 | su7 | `agentspace-operator` | The line of a stop not made is hidden by -Quiet | J9 |
 | su8 | `agentspace-operator` | The live lease is judged on linux/arm64, whatever the host's platform | J8, and J15 on windows/amd64 |

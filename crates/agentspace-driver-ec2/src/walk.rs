@@ -290,7 +290,7 @@ mod tests {
     /// can write it at the same moment, each through a handle of its own.
     #[test]
     fn two_writers_at_once_each_add_every_line_whole_and_in_order() {
-        const EACH: usize = 300;
+        const EACH: usize = 2000;
         // Lines of many lengths, so that one written over another's end shows.
         let text = |what: &str, i: usize| format!("{what} {i} {}.", "x".repeat(i * 37 % 400));
         let dir = tempfile::tempdir().unwrap();

@@ -5051,10 +5051,11 @@ starts it.
   held open with no sharing fails the release step itself after the record is written `released`,
   as `test-unmet-release-partial.ps1` makes a release fail part way, so no live lease is left and
   only D158 U3 keeps the stop from being asked: that result MUST fail under `sp14`.
-- **Two plants have no case at all and are caught by a Rust test alone**: `sp3`, the stop asked
-  when the lease state file cannot be read (the CLI reads the file before it asks the driver), and
-  `su14`, `-Unleased` of a host with no record succeeding and saying nothing, which the operator
-  crate's `unleased_for_a_host_with_no_record_fails_as_down_does` fails.
+- **One plant has no case at all and is caught by a Rust test alone**: `sp3`, the stop asked
+  when the lease state file cannot be read (the CLI reads the file before it asks the driver).
+  `su14`, `-Unleased` of a host with no record succeeding and saying nothing, had none either until
+  E1.08-T02-S04, whose J19 and J21 fail under it, beside the operator crate's
+  `unleased_for_a_host_with_no_record_fails_as_down_does`.
 - **The lane runs only on Windows**, so these files were parse-checked, alias-checked and checked
   for undefined commands on the EC2 host, and not run there. Every plant was caught by a Rust test
   of its crate on `linux/arm64`.

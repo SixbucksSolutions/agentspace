@@ -268,7 +268,7 @@ $defs = [ordered]@{
     New = @'
     let _ = match
 '@
-    Fault = 'The provision.lock is let go at once, not held for the command''s life'
+    Fault = 'The provision.lock is let go at once, not held until AWS has answered'
   }
   su6 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
