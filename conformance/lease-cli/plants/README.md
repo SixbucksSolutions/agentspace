@@ -226,9 +226,9 @@ worktree, with a `CARGO_TARGET_DIR` of its own, and a verdict is read with `scri
 - **`sc1` and `sc2` MUST be applied in an extraction with `git apply --ignore-whitespace`**, as `x1` is.
 - **`sc3` ends every process on the machine named `desktop-standin.exe`**, the image name only this
   test's supervisor has, so a run with it MUST NOT overlap another run of the file.
-- **No Rust test fails on `sc3`**, so R15 is its only check. `sc4` fails 31 tests of
-  `agentspace-connections`' `walk::tests`, and `sc5` 22 of that crate's and 6 of
-  `agentspace-driver-ec2`'s `walk::tests`, counted on `linux/arm64`.
+- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 31
+  tests of `agentspace-connections`' `walk::tests`, and `sc5` 22 of that crate's and 6 of
+  `agentspace-driver-ec2`'s `walk::tests`, all counted there.
 
 In the table, R15's results are 1, the first client's end and the supervisor's life; 2, the second
 client's end; and 4, the count. Result 3, the document, passes on each of them.

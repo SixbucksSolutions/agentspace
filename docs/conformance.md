@@ -455,11 +455,12 @@ Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
   - **A run that recorded no second client MUST `FAIL` the second client's result and the count's**,
     each saying so, since the count of 2 was never tried (plant `sc2-no-second-client`).
   - **Both results that judge the second client MUST `FAIL` when no walk is shown to have looked after
-    the first client was gone**: the `last-look` is at or before the exit time the stand-in recorded of that client, or
-    there is no such record. **This rule comes before the cut-off's.** The reason for a `last-look`
-    at or before that exit MUST name both causes: no second walk, or a last walk that could not read
-    the process list. A release that makes no second walk leaves a second client later than its only
-    look, which the cut-off alone would report `SKIPPED` (plant `ll2-no-second-walk`).
+    the first client was gone**: the `last-look` is at or before the exit time the stand-in recorded
+    of that client, or there is no such record. **This rule comes before the cut-off's.** The reason
+    for a `last-look` at or before that exit MUST name both causes: no second walk, or a last walk
+    that could not read the process list. A release that makes no second walk leaves a second client
+    later than its only look, which the cut-off alone would report `SKIPPED` (plant
+    `ll2-no-second-walk`).
   - **What it compares is sound only where a process's kernel stamps agree with the precise clock**,
     which two tests of `agentspace-connections`' `end_clients.rs` show, and which MUST pass on a
     Windows machine before R15 is believed there.
