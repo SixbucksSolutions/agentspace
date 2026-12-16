@@ -84,20 +84,29 @@
 #   The case never asserts which of the two walks ended the second client, and runs once. The stand-in
 #   starts its second client by direct process creation, warmed first, so that it is created within the
 #   release's run, about 150 milliseconds, as often as it can be.
+#   - Its four results (D175 K15, #0477): the first client was ended and the supervisor, which is no client,
+#     keeps running (plants sc3-ends-supervisor, sc4-spares-ssh); the second client was ended (plants
+#     ll2-no-second-walk, sc2-no-second-client); the document; and the line with its count of at least 2
+#     (plants ll2-no-second-walk, sc2-no-second-client, sc5-count-short). The first of them MUST be judged
+#     in every run and MUST NOT be SKIPPED, however late the second client is.
+#   - A late second client skips its own end and the count's 2, and nothing else: the first client's 1 is
+#     still owed, so a late run's count under 1 is a FAIL, and so is any other fault of the line.
+#   - A run that recorded no second client never tried the count of 2, so it is a FAIL on the second client's
+#     result and on the count's, and each says so.
 #   - The cut-off is the release's own ` last-look=<n>`, the last field of its release.log line, and
 #     nothing else (D172 K11, #0472): the file time, by the precise clock, right after the release's last
 #     walk that read a process list took its first, the only list it finds clients in. A second client
 #     still running after the release, whose creation time is strictly later than it, is in no list that
-#     walk looked in, so it is outside what a release claims (driver.md, "Release a lease"), and the two
-#     results that depend on it are SKIPPED with that reason. One created at or before it MUST NOT be
+#     walk looked in, so it is outside what a release claims (driver.md, "Release a lease"), and its own
+#     end and the count's 2 are SKIPPED with that reason. One created at or before it MUST NOT be
 #     reported SKIPPED: an equal reading does not show that the client came after the look. A line with no
 #     last-look is a FAIL, never SKIPPED.
 #   - A walk MUST also be shown to have looked after the first client was gone. The second client is always
 #     created after that, so a release that made no second walk would otherwise read as a late client, and
 #     be SKIPPED. The stand-in records the first client's exit time, the kernel's, once it has started the
-#     second; a last-look at or before it, or no such record, is a FAIL on both results, and this rule comes
-#     before the SKIP above: the release made no second walk, or its last walk could not read the process
-#     list (plant ll2-no-second-walk).
+#     second; a last-look at or before it, or no such record, is a FAIL on the two results that judge the
+#     second client, and this rule comes before the SKIP above: the release made no second walk, or its
+#     last walk could not read the process list (plant ll2-no-second-walk).
 #   - The FAIL that is left to a right build: the look is read just after the list is taken, so a client
 #     created between the two, or just before the list and missed by it, is not in the list and not later
 #     than the look; nor is one that is in the list ended when it is so new that its command line cannot be
@@ -831,6 +840,22 @@ function Get-CeSecondVerdict {
   [pscustomobject]@{ Late = $late; Why = $why }
 }
 
+# The problems with the count of R15's line (D175 K15): 2 are owed, and 1, the first client's, when the second
+# client was late. With no second client recorded, the count of 2 was never tried, which is a problem whatever
+# was counted. Count is $null when none could be read, which is a problem the line's own checks report.
+function Get-CeCountProblems {
+  param($Count, [bool]$SecondRecorded, [bool]$Late)
+  $p = New-CeProblems
+  if (-not $SecondRecorded) {
+    $seen = if ($null -eq $Count) { 'no count could be read' } else { "the count read is $Count" }
+    $p.Add("No second client was recorded, so the count of 2 was never tried: $seen")
+  } elseif ($null -ne $Count) {
+    if ($Late -and $Count -lt 1) { $p.Add("The count is $Count, and 1 was owed, the first client's, though the second client was late") }
+    if (-not $Late -and $Count -lt 2) { $p.Add("The count is $Count, under 2") }
+  }
+  return , $p
+}
+
 # R15's measurement: when the second client was created and when the release last looked, in milliseconds, as
 # numbers alone. One fixed form, which a runner counts by an anchored pattern, the last part of a reason:
 #   Second client created ms: from release start <n>, from release exit <n>, from last-look <n>; last-look ms: from first client exit <n>
@@ -1402,37 +1427,42 @@ try {
         if ($null -ne $secondRec) { $secondStart = [long]$secondRec.Start }
         $verdict = Get-CeSecondVerdict -SecondAlive $secondAlive -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
         $measured = Get-CeMeasureText -Run $rel.Run -SecondStart $secondStart -LastLook $lastLook -FirstExit $firstExit
-        $lateReason = "The stand-in started its second client after the release's last walk looked for clients, and the build was not shown wrong (cut-off: the line's last-look); $measured"
-        if ($verdict.Late) {
-          Write-ConformanceResult -Name (Get-CeName $aOrder 'R15' 'A client that came back while the release ran is ended too, and no matching client is left (plant ll2-no-second-walk)') -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason)
-        } else {
+        $lateText = "The stand-in started its second client after the release's last walk looked for clients, which does not show the build wrong (cut-off: the line's last-look)"
+        # The first client's end and the supervisor's life, judged in every run, late or not (D175 K15).
+        $p = New-CeProblems
+        if (Test-CeStandAlive $first) { $p.Add('The first client is still running') }
+        if (-not (Test-CeStandAlive $sup)) { $p.Add('The supervisor, which is no client, was ended') }
+        if ($p.Count -gt 0) { $p.Add($measured) }
+        Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and starts one new ssh.exe <a> once its first is ended, the release ends the first and the supervisor keeps running (plants sc3-ends-supervisor, sc4-spares-ssh)') -Problems $p
+        $secondName = Get-CeName $aOrder 'R15' 'The ssh.exe <a> that came back while the release ran is ended too, by a release whose last walk looked after the first was gone (plants ll2-no-second-walk, sc2-no-second-client)'
+        if ($verdict.Late) { Write-ConformanceResult -Name $secondName -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "$lateText; $measured") }
+        else {
           $p = New-CeProblems
           if ($null -eq $secondRec) { $p.Add('No second client was recorded, which the supervisor starts only once its first is ended') }
-          if (Test-CeStandAlive $first) { $p.Add('The first client is still running') }
           if ($verdict.Why) { $p.Add($verdict.Why) }
           # A correct build can miss a second client under load, so this reason says so at once (architect,
           # 2026-11-22, for v0.08-T04: R15 is in #0189's family, and is rerun alone before it is a finding).
           if ($secondAlive) { $p.Add('The second client is still running. This MAY be timing under load: rerun this file alone before calling it a finding (#0189)') }
-          if (-not (Test-CeStandAlive $sup)) { $p.Add('The supervisor, which is no client, was ended') }
           if ($p.Count -gt 0) { $p.Add($measured) }
-          Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'With a supervisor that is no match and starts one new ssh.exe <a> once its first is ended, no ssh.exe <a> is left after the release, a walk looked after the first was gone, and the supervisor keeps running (plant ll2-no-second-walk)') -Problems $p
+          Add-CeProblemResult -Name $secondName -Problems $p
         }
         Add-CeProblemResult -Name (Get-CeName $aOrder 'R15' 'Release of the lease whose client came back exits 0 with the lease document as v0.07''s') -Problems (Get-CeDocProblems -Run $rel.Run -Id $l.Id -Created $l.Doc -Expires $true)
         $p = New-CeProblems
+        $count = $null
         if ($gained -ne 1) { $p.Add("release.log gained $gained lines for the lease, not 1") }
         else {
           foreach ($q in (Get-CeLineProblems -Line $lines[$lines.Count - 1] -Id $l.Id -TextPattern '\AEnded (\d+) of the lease''s connections\.\z' -From $rel.From -To $rel.To)) { $p.Add($q) }
           $nm = [regex]::Match($lines[$lines.Count - 1], 'Ended (\d+) of')
-          if ($nm.Success -and [int]$nm.Groups[1].Value -lt 2 -and $null -ne $secondRec -and -not $verdict.Late) { $p.Add("The count is $([int]$nm.Groups[1].Value), under 2") }
+          if ($nm.Success) { $count = [int]$nm.Groups[1].Value }
         }
+        foreach ($q in (Get-CeCountProblems -Count $count -SecondRecorded ($null -ne $secondRec) -Late $verdict.Late)) { $p.Add($q) }
         if ($verdict.Why) { $p.Add($verdict.Why) }
-        $countText = 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part'
-        # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED with the first R15
-        # result's reason; a problem the line has apart from the count is still a FAIL.
-        if ($verdict.Late -and $p.Count -eq 0) { Write-ConformanceResult -Name (Get-CeName $aLog 'R15' "$countText (plant ll2-no-second-walk)") -Status SKIPPED -Reason (ConvertTo-ConformanceMasked $lateReason) }
+        $countName = Get-CeName $aLog 'R15' 'The release.log line is Ended <n> of the lease''s connections. with <n> at least 2, and no could-not-be-ended part (plants ll2-no-second-walk, sc2-no-second-client, sc5-count-short)'
+        # Late, the count of 2 was never owed, so a result that would be PASS is SKIPPED.
+        if ($verdict.Late -and $p.Count -eq 0) { Write-ConformanceResult -Name $countName -Status SKIPPED -Reason (ConvertTo-ConformanceMasked "$lateText; the count read is $count, and only 1 was owed, the first client's; $measured") }
         else {
           if ($p.Count -gt 0) { $p.Add($measured) }
-          Add-CeProblemResult -Name (Get-CeName $aLog 'R15' "$countText (plant ll2-no-second-walk)") -Problems $p
+          Add-CeProblemResult -Name $countName -Problems $p
         }
       }
 

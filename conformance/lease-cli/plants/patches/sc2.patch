@@ -1,0 +1,11 @@
+diff --git a/conformance/lease-cli/test-unmet-release-ends-connections.ps1 b/conformance/lease-cli/test-unmet-release-ends-connections.ps1
+--- a/conformance/lease-cli/test-unmet-release-ends-connections.ps1
++++ b/conformance/lease-cli/test-unmet-release-ends-connections.ps1
+@@ -218,7 +218,6 @@
+     static void Respawn(Process watched, string watchedLabel, string label, string program, string arguments)
+     {
+         watched.WaitForExit();
+-        LaunchNative(label, program, arguments);
+         long creation, exit, kernel, user;
+         bool timed = GetProcessTimes(watched.Handle, out creation, out exit, out kernel, out user);
+         GC.KeepAlive(watched);
