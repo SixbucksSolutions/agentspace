@@ -9109,6 +9109,24 @@ are load-bearing. T02 still starts only when he says so.
 - **Until S04 is installed, after a project's last release the keeper MUST read the host's status**, and
   bring an expired sign-in to Terry, since `release.log` does not say how the stop ended.
 
+### D176. The card found in v1.08-T02 is folded into v1.09, and v1.08's nine stories are merged
+
+**Decided 2026-12-16 by the architect, at v1.08-T02's close, under AGENTS.md, "The board" (a card
+found during a turn is folded into the release epic it fits when that turn closes).** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **#0479** (the operator's no-dialog test is slower than its 10-second bound) **is folded into v1.09's
+  epic, #0334, whole with its comments, and archived.** That epic already carries the tests that fail
+  under load (#0381, #0384, #0385). It is not laid out.
+- **It changes no program of agentspace's**, and `main` had it before v1.08 changed anything: 3 of 10
+  runs of 51e9ec0's code took more than 10 seconds (docs/runs/v1.08-t02.md). So it does not keep
+  v1.08's epic open.
+- **D141 A1 rules its fix:** a run that failed means the case is made to tell slow process creation from
+  a dialog. A bound far above the slowest start measured, 16.66 seconds, with the dialog plant shown to
+  fail the case, meets it.
+- **Until it is fixed, a Windows run whose only failure is that test, at its bound, is reported and
+  MUST NOT hold a merge.** Any other failure does.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

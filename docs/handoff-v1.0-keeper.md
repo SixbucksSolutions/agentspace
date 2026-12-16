@@ -224,10 +224,12 @@ pwsh -NoProfile -Command '$p = Join-Path $env:USERPROFILE ".agentspace\idle.log"
   does from #0430's install (7:48am Eastern, 2026-12-12; D153 F3), and the guard still stops a
   host no live lease explains, within 25 minutes (D56). Confirm
   with `status -All` and `lease list`; those are your steps, and no part of the message.
-- **After a project's last release you MUST read its host's status** (D175), until #0478 is installed:
-  `release.log`'s `stop asked` does not say whether the stop happened. On 2026-12-15 it did not, most
-  likely for an expired AWS sign-in, and the log read the same as for a good one. Bring an expired
-  sign-in to Terry.
+- **After a project's last release you MUST read `release.log`'s `host=` line for its host** (D175 K14,
+  from #0478's install), which lands near the `stop asked`: `stop accepted` means EC2 took the request,
+  `stop not made reason=` that a live lease or a held lock kept the host up, and `stop failed reason=`
+  that the stop did not happen. **A `stop asked` with no `host=` line near it is a stop that did not
+  finish**, and then you MUST read the host's status. Bring an expired sign-in to Terry. Until that
+  install you MUST read the host's status after every last release.
 - **Every message you send a project's keeper MUST follow the same rule**: it cites
   [using-agentspace.md](using-agentspace.md), names no `agentspace-operator` command and no `aws`,
   and gives a project what it needs as a lease command or as your own act on request. A project that

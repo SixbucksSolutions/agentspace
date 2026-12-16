@@ -273,9 +273,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.08-T02 is four stories at once** (Terry, 2026-12-16: "Add wherever you recommend"; D175): #0473,
   #0474, #0477 (#0475) and #0478 (#0476), in Ready For Work, a dev lead each on agentspace's EC2 host,
   cap 6 hours, the release's 14. **It started on his word** ("Start T02",
-  1:19pm Eastern, 2026-12-16). Until #0478 is installed, after
-  a project's last release the keeper MUST read the host's status, since `release.log` does not say how
-  the stop ended.
+  1:19pm Eastern, 2026-12-16).
+- **v1.08-T02 ran 1:21pm to 5:58pm Eastern, 2026-12-16,** four dev leads on agentspace's EC2 host and one
+  Windows runner. It merged #0477 (6155a54), #0478 (9b913cb), #0474 (dd3faad) and #0473 (89dd3de), each
+  after its Windows check, the last two tested at stacked heads. Its rulings are in D172 and D175, and
+  its run record is [docs/runs/v1.08-t02.md](docs/runs/v1.08-t02.md). Its found card, #0479, is folded
+  into v1.09 (#0334; D176). Until 89dd3de is installed, after a project's last release the keeper MUST
+  read the host's status, since the installed `release.log` does not say how the stop ended.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

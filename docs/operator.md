@@ -623,7 +623,7 @@ Windows' execution-speed power throttling turned off** (D161 P1).
 | Program | Found as | Used by |
 |---|---|---|
 | Windows OpenSSH `ssh.exe`, `scp.exe` | `%SystemRoot%\System32\OpenSSH\`, by full path (#0027) | `sync`, `bootstrap`, `provision`, `grow`, the token push |
-| `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. From v0.12-T06, `retire`'s `-F` and `-R` of a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) |
+| `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. **The product starts it for none of these**: it looks for the file, and makes and reads them itself. From v0.12-T06, `retire`'s `-F` and `-R` of a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) |
 | AWS CLI v2 | `C:\Program Files\Amazon\AWSCLIV2\aws.exe`; when that file is missing, `aws` on `PATH`. The tunnel alone has no fallback ([The ProxyCommand](#the-proxycommand), step 6) | Every command but `ca`, and `retire` only for a host that has a record ([retire](#retire)); the ProxyCommand's tunnel |
 | Session Manager plugin | Found by the AWS CLI on `PATH`; the ProxyCommand puts `C:\Program Files\Amazon\SessionManagerPlugin\bin` first | The ProxyCommand's tunnel |
 | `icacls.exe`, `taskkill.exe` | `%SystemRoot%\System32\`, by full path | `ca`; the token push's time limit. **The rewrite MAY reach either outcome through the Windows API instead, and starts neither then** (architect, 2026-11-19, for v0.06, gap FB-15): `ca`'s steps and the push's step 4 define the outcome, and this row only says how each is found when it is started |
@@ -899,11 +899,11 @@ by a real host.
   `deploy` cannot write, when it removes the record's instance ID or writes it again, fails with
   `agentspace: Cannot write <path>.`; a record with no instance ID at the removal is not an error.
   (Before v0.07 this rule named the instance-ID cache, which `hosts.json` replaced, D45.)
-- **`ssh-keygen` has no variable, so a test of a host runs the real
-  `ssh-keygen.exe`** for the operator's key and certificate, against the throwaway CA in the
-  throwaway home. That signs nothing with the real CA, and reaches no host. **So does a test of
-  `retire`**, whose `ssh-keygen -F` and `-R` run against the throwaway home's
-  `known_hosts` alone ([retire](#retire), step 9); v0.12-T06 adds no seam variable.
+- **`ssh-keygen` has no variable, and `retire` alone starts it**, so a test of `retire` runs the real
+  `ssh-keygen.exe`, whose `-F` and `-R` run against the throwaway home's `known_hosts` alone
+  ([retire](#retire), step 9); v0.12-T06 adds no seam variable. **The operator's key and certificate
+  are made inside the program**, against the throwaway CA in the throwaway home, which signs nothing
+  with the real CA and reaches no host; `ca` only looks for `ssh-keygen.exe` (its step 1).
 
 ### Laptop files
 
