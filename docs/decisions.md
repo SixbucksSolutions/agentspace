@@ -9027,6 +9027,44 @@ capitals are load-bearing.
 - **It is not laid out.** The architect SHOULD ask Terry, when T02 is next, whether it joins T02 with
   #0475. Until it is laid out and merged, or moved, it keeps #0453 open.
 
+### D175. #0475 and #0476 join v1.08-T02 as two stories, and T02's cap is 6 hours
+
+**Decided 2026-12-16 on Terry's word** ("Add wherever you recommend", typed to the architect in answer
+to whether the two join T02; the architect's recommendation was yes). RFC 2119 keywords; the capitals
+are load-bearing. T02 still starts only when he says so.
+
+| Story | Card | Ruling | Carries | Turn | Estimate |
+|---|---|---|---|---|---|
+| E1.08-T02-S03 | #0477 | K15 | #0475 | T02 | 1.5 h |
+| E1.08-T02-S04 | #0478 | K14 | #0476 | T02 | 2 h |
+
+- **T02 is now four stories at once, a dev lead each** (D166; D172 L1's reason), on agentspace's
+  `linux/arm64` host. Its plan counts 6 agents at once, and 9 with four dev leads, which `m` holds.
+  **This replaces D172 L2's two stories.**
+- **T02's cap is 6 hours, not 4, and the release's 14, not 12.** Four stories' code fits 4 hours; their
+  Windows time does not. T01's five stories had a cap of 5 hours and took 5 hours 44 minutes, its
+  operator lane alone 1 hour 45 minutes.
+- **The turn's Windows runner starts with the turn** (D172 L4). The whole operator lane is run once, at
+  the head of the last of S01, S02 and S04 to merge; every other check names its own files. S03 touches
+  no product code, so it SHOULD be the runner's first.
+- **K14, what the last release's stop records (S04).** Every run of `down -Unleased` past its usage
+  checks adds one line to `release.log` as it ends, `<time> host=<host name> <text>`, in `guard.log`'s
+  form, since the command knows its host and no lease: `stop accepted`, `stop not made reason=<why>` or
+  `stop failed reason=<message>`, the message on one line without its `agentspace: ` prefix.
+  - **It says `accepted` and not `stopped`**, because the command returns once EC2 takes the request.
+  - **A `stop asked` with no `host=` line after it** means the stop did not finish.
+  - **A release says nothing more on standard error.** It cannot know how its stop ends without waiting,
+    which D153 F3 forbids, and cannot know that the AWS sign-in has expired without a call to AWS under
+    the lease state lock. No exit code and no output of either command changes.
+  - **A line that cannot be written is ignored**, and a missing state folder is not made for one.
+  - **It uses the EC2 driver's own writer of that log**, not the one S01 makes for `start.log`, so
+    neither story waits for the other.
+- **K15, what R15 judges (S03).** The first client's end and the supervisor's life are one result,
+  judged in every run. A late second client SKIPs only its own end and the count's 2. A run that
+  recorded no second client FAILs the count. D172 K11 stands whole.
+- **Until S04 is installed, after a project's last release the keeper MUST read the host's status**, and
+  bring an expired sign-in to Terry, since `release.log` does not say how the stop ended.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

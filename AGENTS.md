@@ -269,8 +269,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   and #0470 (3d63cc4), each after its Windows check; its rulings are in D172, and its run record is
   [docs/runs/v1.08-t01.md](docs/runs/v1.08-t01.md). 3d63cc4 was installed on the laptop at 10:16pm (8
   files, 0 mismatched). The keeper program was restarted on it at 11:00pm, on Terry's typed word. Its found cards, #0475 and #0476,
-  are folded into v1.08 (#0453) and not laid out (D173, D174).
-  **T02 (#0473, #0474) starts only when Terry says so.**
+  are folded into v1.08 (#0453; D173, D174).
+- **v1.08-T02 is four stories at once** (Terry, 2026-12-16: "Add wherever you recommend"; D175): #0473,
+  #0474, #0477 (#0475) and #0478 (#0476), in Ready For Work, a dev lead each on agentspace's EC2 host,
+  cap 6 hours, the release's 14. **It starts only when Terry says so.** Until #0478 is installed, after
+  a project's last release the keeper MUST read the host's status, since `release.log` does not say how
+  the stop ended.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
