@@ -12,8 +12,13 @@
 //! | `Matcher` | `agentspace-keeper-files`' `HolderMatcher`, for the system folder Windows reports |
 //! | `Records` | `FileRecords`, the holder record's file |
 //! | `Clock` | the system's |
-//! | `IdleRunner` | `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1) |
+//! | `IdleChecks` | `ThreadIdleChecks`, which runs each proof-of-life check on a thread of its own (D171 G5), over `ProcessIdleRunner`, which runs each child in a job object of its own and kills the job at the child's bound (D130; D138, J1), and over the system's clocks |
 //! | `GuardStarter` | `DetachGuard` over `agentspace-detach`'s `WmiDetach` (Windows; `NoDetach` elsewhere), with the names of the keeper's own environment variables |
+//!
+//! **The program runs unthrottled, in either role** (D161 P1, D171 G6). `main` turns Windows'
+//! execution-speed power throttling off for its own process, beside the error mode it sets. The state
+//! is not inherited: the proof check's programs and the holder get it from their starters, and the
+//! guard, an operator, sets its own.
 //!
 //! **The launcher role comes first.** The keeper's own program is the launcher a start creates, run
 //! as `agentspace-keeper -Launch <request>` (D42): exactly those two arguments go to
@@ -30,7 +35,9 @@
 
 #![forbid(unsafe_code)]
 
-use agentspace_keeper::{Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, run};
+use agentspace_keeper::{
+    Deps, DetachGuard, Env, FileRecords, PROGRAM, ProcessIdleRunner, ThreadIdleChecks, run,
+};
 use agentspace_keeper_api::Clock;
 use agentspace_keeper_files::HolderMatcher;
 use agentspace_launch::{WmiStarter, launcher_request, run_launcher};
@@ -39,10 +46,11 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The real clocks.
+/// The real clocks. Every value of it reads the same monotonic clock, so the check's thread and the
+/// loop agree on when a check ended.
 struct SystemClock;
 
 impl Clock for SystemClock {
@@ -198,11 +206,11 @@ fn keeper(args: &[String]) -> i32 {
     // AGENTSPACE_*_CMD the keeper has (keeper.md, The guard's environment).
     let names: Vec<OsString> = std::env::vars_os().map(|(name, _)| name).collect();
     #[cfg(windows)]
-    let detach = std::sync::Arc::new(agentspace_detach::WmiDetach);
+    let detach = Arc::new(agentspace_detach::WmiDetach);
     #[cfg(not(windows))]
-    let detach = std::sync::Arc::new(agentspace_detach::NoDetach);
+    let detach = Arc::new(agentspace_detach::NoDetach);
     let guard = DetachGuard::new(detach, names);
-    let idle = ProcessIdleRunner::new();
+    let idle = ThreadIdleChecks::new(Arc::new(ProcessIdleRunner::new()), Arc::new(SystemClock));
     let deps = Deps {
         processes: &processes,
         matcher: &matcher,
@@ -267,6 +275,9 @@ fn main() {
     // mode 0 that starts a file that is not a program waits for a person at a modal dialog (#0225,
     // D81); its children inherit this mode.
     agentspace_launch::quiet_hard_errors();
+    // Beside it, and before the role is known, so the launcher has it too (D161 P1, D171 G6): a
+    // keeper that no foreground app owns otherwise runs throttled.
+    agentspace_run::unthrottle_current_process();
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
     std::process::exit(program(&raw, &keeper, &run_launcher));
 }
@@ -353,20 +364,13 @@ mod tests {
         }
     }
 
-    /// The idle check's programs for these tests: it starts nothing, and no test here runs a
-    /// keeper.
-    impl agentspace_keeper::IdleRunner for Fake {
-        fn run(
-            &self,
-            _: &Path,
-            _: &[String],
-            _: &Path,
-            _: Duration,
-        ) -> Result<agentspace_keeper::IdleRun, agentspace_keeper::IdleRunError> {
-            Err(agentspace_keeper::IdleRunError::CannotStart(
-                "Not started.".to_string(),
-            ))
+    /// The idle check for these tests: it starts nothing, and no test here runs a keeper.
+    impl agentspace_keeper::IdleChecks for Fake {
+        fn start(&self, _: &agentspace_keeper::IdleSetup) {}
+        fn state(&self) -> agentspace_keeper::IdleState {
+            agentspace_keeper::IdleState::Never
         }
+        fn end(&self) {}
     }
 
     /// Runs `guarded_run` over the fake in a throwaway home; gives the code, stdout and stderr.
@@ -452,6 +456,22 @@ mod tests {
         let (code, _, err) = run_fake(&Fake(Panic::Nothing), &["-Now", "2026-11-19T12:00:00Z"]);
         assert_eq!(code, 0);
         assert_eq!(err, "");
+    }
+
+    /// D171 G6: `main` turns throttling off before it knows its role, so the launcher has it too. The
+    /// launcher ends too soon for its state to be read from outside, so this reads the order in the
+    /// source; tests/throttling.rs reads a running keeper's state.
+    // Plants: the call is removed, or moved after the role's run.
+    #[test]
+    fn main_turns_throttling_off_before_it_knows_its_role() {
+        let source = include_str!("main.rs");
+        let from = source.find("\nfn main() {").expect("There is a main");
+        let body = &source[from..];
+        let body = &body[..body.find("\n}\n").expect("It ends")];
+        let call = body.find("\n    agentspace_run::unthrottle_current_process();");
+        let role = body.find("std::process::exit(program(");
+        assert!(call.is_some() && role.is_some(), "Both are in main");
+        assert!(call < role, "The call comes before the role");
     }
 
     #[test]

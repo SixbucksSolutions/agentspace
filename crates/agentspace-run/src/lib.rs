@@ -21,14 +21,18 @@
 //!   `go build`, the task launcher's keeper) are covered by their program's process error mode,
 //!   which each program's `main` sets first (#0226); a start that WMI makes gets WMI's own mode.
 //! - [`unthrottle_current_process`]: turns Windows' execution-speed power throttling off for this
-//!   process (D161 P1). The operator's and the ProxyCommand's `main` MUST call it first thing,
-//!   beside the error mode they set.
+//!   process (D161 P1). The operator's, the ProxyCommand's and the keeper's `main` MUST call it
+//!   first thing, beside the error mode they set (the keeper's: D171 G6).
 //! - [`unthrottle_child`]: the same for a started [`std::process::Child`], through its handle.
 //!   **Every start the operator or the ProxyCommand makes outside this crate (the push's ssh, the
 //!   tunnel, `go build`) MUST call it right after its spawn**, before it waits (D161 P1); every
-//!   start of this crate, [`start_guarded`] included, already does.
+//!   start of this crate, [`start_guarded`] included, already does. The keeper MUST call it on each
+//!   program its proof check starts (D171 G6).
+//! - `unthrottle_handle`, on Windows only: the same through a process handle, for a start that has no
+//!   [`std::process::Child`]: the holder `agentspace-launch` creates (D171 G6).
 //! - [`throttling_of`] and [`Throttling`]: a running child's execution-speed throttling state, read
-//!   through its handle, for the checks of the two above (D161 P2).
+//!   through its handle, for the checks of the calls above (D161 P2); `throttling_of_handle`, on
+//!   Windows only, and [`throttling_of_current_process`] read another process's and this one's.
 //!
 //! # What this crate guarantees
 //!
@@ -416,8 +420,9 @@ fn start(cmd: &mut Command) -> std::io::Result<Child> {
     Ok(child)
 }
 
-/// Turns Windows' execution-speed power throttling off for this process (D161 P1): the operator's
-/// and the ProxyCommand's `main` MUST call it first thing, beside the error mode they set. A
+/// Turns Windows' execution-speed power throttling off for this process (D161 P1; D171 G6): the
+/// operator's, the ProxyCommand's and the keeper's `main` MUST call it first thing, beside the error
+/// mode they set. A
 /// process tree that no foreground app owns, such as the detached provisioning run, otherwise runs
 /// throttled; `aws --version` took 1.71 to 2.02 s there against 0.38 to 0.43 s by hand.
 ///
@@ -438,11 +443,20 @@ pub fn unthrottle_current_process() {
 pub fn unthrottle_child(child: &Child) {
     #[cfg(windows)]
     {
-        use std::os::windows::io::AsRawHandle;
-        win::unthrottle(child.as_raw_handle());
+        use std::os::windows::io::AsHandle;
+        unthrottle_handle(child.as_handle());
     }
     #[cfg(not(windows))]
     let _ = child;
+}
+
+/// [`unthrottle_child`] for a process known by its handle alone, which MUST have the right to set
+/// its information, as the handle `CreateProcessW` gives has (D171 G6). The holder's creator in
+/// `agentspace-launch` MUST call it while the holder is still suspended.
+#[cfg(windows)]
+pub fn unthrottle_handle(process: std::os::windows::io::BorrowedHandle<'_>) {
+    use std::os::windows::io::AsRawHandle;
+    win::unthrottle(process.as_raw_handle());
 }
 
 /// A process's execution-speed throttling state, as Windows reports it (D161 P2).
@@ -472,17 +486,45 @@ impl Throttling {
 pub fn throttling_of(child: &Child) -> Option<Throttling> {
     #[cfg(windows)]
     {
-        use std::os::windows::io::AsRawHandle;
-        win::throttling(child.as_raw_handle()).map(|(control_mask, state_mask)| Throttling {
-            control_mask,
-            state_mask,
-        })
+        use std::os::windows::io::AsHandle;
+        throttling_of_handle(child.as_handle())
     }
     #[cfg(not(windows))]
     {
         let _ = child;
         None
     }
+}
+
+/// [`throttling_of`] for a process known by its handle alone, which MUST have the right to query
+/// its information. For checks of [`unthrottle_handle`].
+#[cfg(windows)]
+pub fn throttling_of_handle(
+    process: std::os::windows::io::BorrowedHandle<'_>,
+) -> Option<Throttling> {
+    use std::os::windows::io::AsRawHandle;
+    state_of(win::throttling(process.as_raw_handle()))
+}
+
+/// This process's own execution-speed throttling state, or `None` when it cannot be read and on
+/// other systems: what a stand-in reports of itself to a check whose program's handle the check
+/// cannot have.
+pub fn throttling_of_current_process() -> Option<Throttling> {
+    #[cfg(windows)]
+    {
+        state_of(win::throttling_current())
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// The two masks Windows gave, as a [`Throttling`].
+#[cfg(windows)]
+fn state_of(masks: Option<(u32, u32)>) -> Option<Throttling> {
+    masks.map(|(control_mask, state_mask)| Throttling {
+        control_mask,
+        state_mask,
+    })
 }
 
 /// Starts `cmd`, a command its caller has prepared (its arguments, its streams, and the

@@ -3,8 +3,9 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # THE PROOF-OF-LIFE CHECK (v1.05-T01, docs/keeper.md, "The idle backstop": "A host's proof of life", "A running host's read", "When it runs",
-# "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A14, written by
-# E1.05-T01-S03, card #0432; D153 F10, F11, F13; D156 T10, T11). It replaces the cases I1 to I39 of the idle backstop that read Terry's input,
+# "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A17, and "The keeper's
+# end"; A1 to A14 written by E1.05-T01-S03, card #0432; D153 F10, F11, F13; D156 T10, T11; A15 to A17 by E1.08-T01-S03, card #0470; D171 G2,
+# G5; D172 K3, K8). It replaces the cases I1 to I39 of the idle backstop that read Terry's input,
 # which D153 F13 retired. A keeper's check reads <state>\leases.json and groups its live leases by host. A host whose newest recorded proof
 # (each live lease's touched_at, or its created_at where it has none) is under an hour old is kept with no program started. For the others it
 # runs one `status -All`: a stopped host is judged by its records, a running linux/arm64 host is read by `status -Host <name> -Quiet` and one
@@ -14,14 +15,19 @@
 #
 # Each case runs against the program that AGENTSPACE_KEEPER_CMD names (or its default, through the harness) with the keeper's own arguments
 # unchanged: <program> -SshExe <stub> -Watch -IntervalSeconds 1 -MaxPasses <n> -IdleIntervalSeconds 2. Each runs with a throwaway USERPROFILE
-# and state folder, and no host registry, so no holder is started and the keeper's passes do nothing. The three seams,
+# and state folder, and no host registry, so no holder is started and the keeper's passes do nothing. A15, A16, A17d and A17e alone write one,
+# with swimcoach's host in it, and name an -SshExe that does not exist, so each pass logs one `failed` line for its holder and starts nothing:
+# their cases count passes by those lines. The three seams,
 # AGENTSPACE_IDLE_OPERATOR_CMD, AGENTSPACE_IDLE_LEASE_CMD and AGENTSPACE_IDLE_SSH_CMD, name the stand-ins idle-operator-stub.cmd,
 # idle-lease-stub.cmd and idle-ssh-stub.cmd, copied into the case's home. Each prints to the stream the real program prints to (the operator's
 # report to stderr, the lease CLI's document to stdout, ssh's remote output to stdout), records the time and the raw argument text of each call
 # to a file of its own beside it (op-calls.txt, lease-calls.txt, ssh-calls.txt) and to order.txt, which the three share, and exits with the
 # code the case scripted in a file beside it. The ssh stand-in finds its answer by the host alias, the ninth argument since D156 T11 added the
 # fourth `-o` pair. The case reads each call's arguments from the raw text with the argument rules of the C runtime, so a check asserts the
-# program and every argument, never the quoting (keeper.md, "Its programs"). keeper-common.ps1 also names tripwires for aws, ssh and scp; every
+# program and every argument, never the quoting (keeper.md, "Its programs"). Each also records to no-start.txt whether AGENTSPACE_NO_START is 1,
+# is unset or is something else, never its value. A stand-in hangs at a call only when the case put a .hang file beside it for that call
+# (status-all, status-host-<host name>, release-<id> or ssh-<alias>), until the case writes go.txt or for at least 150 seconds, past every
+# bound of keeper.md; while it or a program it started runs, held.txt beside it is held open. keeper-common.ps1 also names tripwires for aws, ssh and scp; every
 # case asserts that each was started 0 times. A seam stand-in's own times are the system's local times of day; a log time is UTC.
 #
 # The host's proof is what the ssh stand-in prints: at most one transcript time line, `"timestamp":"<time>"`, then at most one
@@ -61,26 +67,42 @@
 #       (E1.08-T01-S02, #0469; D171 G4, D172 K7) the touch of a ready Linux lease makes one ssh connection, so that one process start alone is
 #       given its own quiet ssh stand-in through AGENTSPACE_SSH_CMD (put back right after), and the check counts its starts as one check, one
 #       start; the keeper's own runs keep keeper-common.ps1's ssh tripwire, which A14 still asserts was started 0 times.
+#   A15 (D171 G5) status -All hangs: at least 3 more passes run while it does. A check never holds a pass.
+#   A16 (D171 G5) status -All hangs over at least 7 passes a second apart, so 3 intervals of 2 seconds: it is the only program started. Once it
+#       has ended, the next check's status -All comes, no sooner than 2 seconds later.
+#   A17 (D172 K8) The keeper's end by -MaxPasses with a program under way. status -All (A17a), status -Host (A17b) and ssh (A17c) hang: the
+#       keeper exits 0 well inside the program's bound, nothing the stand-in started is left, no line is written and no later program was
+#       started. A17d: two stale leases of one host, the first release hangs: the keeper waits for it, then exits 0; the second release is
+#       never started and no line is written. A17e: one stale lease, its release hangs: the keeper waits, then writes the host's alive acted
+#       line and exits 0.
 #
 # Controls: a case that shows that nothing happened (A4, A11) is followed by a control, a second keeper over the same fixture changed so that
 # an act is due, which shows the keeper was checking. A control is named (no plant: control) and proves nothing about a plant.
 #
-# Timing: every wait is on what a case checks for, with a deadline, never a fixed sleep. A case that shows that nothing happened lets its
-# keeper end by -MaxPasses, at least three checks (a check is due every 2 seconds). The stand-ins never change leases.json, so a keeper's later
+# Timing: every wait is on what a case checks for, with a deadline, never a fixed sleep. A keeper's end cuts its check short (D172 K8), so a
+# case MUST NOT count on a check that starts a program to end within a number of passes: A2, A3, A7, A8b, A8c, A9 and A13 wait until a third
+# status -All is recorded, which shows two whole checks, since a check starts only after the one before it ended, take what they read, and
+# stop the keeper; the last group of calls MAY be part of a check. A4, A11 and A14 let their first keeper end by -MaxPasses, at least two
+# checks: their checks start no program, so each ends in milliseconds. A17 needs its keeper to end while a call hangs, so it judges only a
+# keeper whose check reached that call, and tries once more, with 35 passes in place of 15, when the keeper ended before it (Start-HeldKeeper).
+# A17d and A17e then give a keeper that MUST NOT end yet 5 seconds to end: a window no wait can replace, which can miss a fault under load and
+# never invents one. The stand-ins never change leases.json, so a keeper's later
 # checks release the same leases again; a case that waits for an act reads what it holds at once when the first line it waits for is seen.
 #
 # Gaps: the parts of keeper.md's rows that no line of this file asserts, each with its reason.
-#   - "Its programs": the four bounds, the kill of a program's whole tree at its bound, a .cmd run through cmd.exe, the working folder, the
+#   - "The keeper's end" and "When it runs": a release that fails during the end, a check that panics, and a thread that cannot be started are
+#     the crate's own tests (ThreadIdleChecks, idle_tests.rs, mod beside).
+#   - "Its programs": the four bounds, the kill of a program's whole tree at its bound, the throttling of each program (D171 G6), a .cmd run through cmd.exe, the working folder, the
 #     empty standard input, the hidden window and the panic's catch are the keeper crate's own tests (through its IdleRunner seam). No
-#     stand-in here waits past a bound. The stand-ins are .cmd files, so every call here goes through cmd.exe.
+#     stand-in here is let run to a bound: A17's hang, and the keeper's end comes first. The stand-ins are .cmd files, so every call here goes through cmd.exe.
 #   - "A check": the hour's exact edge (a proof exactly 60 minutes old releases, one a second younger keeps), a ready lease past its
 #     expires_at, an unreadable leases.json, and each unreadable read but ssh's exit (status -Host's failure, a read past its bound, no
 #     read-ok, a line that is not a time, a bad alive line) are the crate's own tests: the edge needs a clock the case does not hold.
 #   - "Its log": the five tries of a locked log, and the bytes (no BOM, one LF); the line forms are asserted.
 #
-# THE PLANT TABLE. Each plant is one edit to crates/agentspace-keeper/src/idle.rs, made in a copy of the tree (a `git archive` of the head),
-# never in a worktree. Each plant's old text MUST be found once in the file. A result line carries the ids of the plants it MUST fail on;
-# a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka17, exactly", gives each edit.
+# THE PLANT TABLE. Each plant is one edit to crates/agentspace-keeper/src/idle.rs (ka21's is two, the second in watch.rs), made in a copy of the
+# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. A result line carries the ids of the plants it MUST fail on;
+# a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka24, exactly", gives each edit.
 #
 #   id                         The edit, and the results that carry it
 #   ka1-stale-kept             check: `if !self.release(host, proof, now) { return; }` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a and A10.
@@ -103,6 +125,13 @@
 #                              target; here every read through the batch stand-in then cannot start.
 #   ka17-no-reread             release: the host's first read stands in for the second. No case here: a stand-in cannot write leases.json
 #                              while a check runs, so the crate's own test shows it.
+#   ka18-no-start-missing      read_host: the ssh read is not given AGENTSPACE_NO_START. A13.
+#   ka19-no-start-everywhere   run: every program is given AGENTSPACE_NO_START=1. A1 (the lease CLI) and A13 (the operator).
+#   ka20-check-on-the-loop     start: the check has ended before it returns. A15 (and A17, whose keepers then end late, with no result naming it).
+#   ka21-second-check          start, and watch.rs's idle_due_at: a check under way does not stop another. A16.
+#   ka22-end-leaves-a-read     is_ending: a program's waits do not see the keeper's end. A17a, A17b and A17c.
+#   ka23-end-cuts-a-release    release: the keeper's end cuts a release short. A17d and A17e.
+#   ka24-end-starts-more       run: a program is started though the keeper is ending. A17d.
 #
 # A14 carries a plant of the lease CLI, not of idle.rs: kt1-touch-writes-nothing, one edit to crates/agentspace-cli/src/commands/touch.rs
 # (docs/conformance.md, "The edits of kt1 to kt7, exactly"), under which the touch exits 0 and writes nothing, so the keeper releases both.
@@ -267,6 +296,69 @@ function Start-IdleKeeper([int]$Passes, [string]$Tag = 'watch') {
   Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', "$Passes", '-IdleIntervalSeconds', '2') $stub -Tag $Tag
 }
 
+# Waits up to 60 seconds for what shows two whole checks: the third status -All, since a check starts only after the one before it ended
+# (D171 G5). True when it comes.
+function Wait-TwoChecks($Process) { Wait-Until { @(Read-IdleCalls | Where-Object { (Format-Call $_) -ceq 'op status -All' }).Count -ge 3 } 60 $Process }
+
+# Makes each pass log one line and hold nothing: swimcoach's host in a registry of the case's home, and a keeper whose -SshExe names no file,
+# so each pass with a ready lease there logs one `failed` line for its holder and starts nothing (keeper.md, Before the start). With both
+# backoffs at 1 second a pass comes every second.
+function Start-CountingKeeper([int]$Passes) {
+  $dir = Join-Path $script:caseHome.UserProfile '.agentspace'
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $runHome -Path $dir) | Out-Null
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path (Join-Path $dir 'hosts.json')), $script:boxRegistryJson + "`n", [Text.UTF8Encoding]::new($false))
+  $missing = Join-Path $script:caseHome.UserProfile 'no-ssh.cmd'
+  Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', "$Passes", '-IdleIntervalSeconds', '2', '-BackoffBaseSeconds', '1', '-BackoffMaxSeconds', '1') $missing
+}
+# The passes a counting keeper has logged: one `failed` line that names a lease each.
+function Get-PassCount { @((Read-LogLines) | Where-Object { $_ -cmatch '\A\S+ failed lease=[0-9a-f]{8}-' }).Count }
+
+# A stand-in's hang at the call that -Name names, until Set-Go (the stand-ins' own headers).
+function Set-Hang([string]$Name) { Set-StandFile "$Name.hang" "hang`n" }
+function Set-Go { Set-StandFile 'go.txt' "go`n" }
+# Whether the stand-in that hangs, or a program it started, still runs: each holds held.txt open, so an open that shares nothing is refused.
+function Test-StandHeld {
+  $heldFile = Join-Path $script:stand.Dir 'held.txt'
+  if (-not (Test-Path -LiteralPath $heldFile)) { return $false }
+  try { $fs = [IO.File]::Open($heldFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None); $fs.Dispose(); $false } catch [IO.FileNotFoundException] { $false } catch { $true }
+}
+
+# Starts a keeper that ends by -MaxPasses while a stand-in of its check hangs, and waits for that hang. A keeper's end cuts its check short
+# (D172 K8), so on a loaded laptop one can end, rightly, before its check has reached the call that hangs: then nothing is judged, and the
+# fixture is made again in a fresh home for a keeper with more passes. Both counts end a keeper inside every bound of keeper.md, which starts
+# at the call. A keeper that never reaches the call in either fails the case. -Fixture writes the home; -Start is given the count of passes
+# and starts the keeper.
+function Start-HeldKeeper([scriptblock]$Fixture, [scriptblock]$Start) {
+  foreach ($passCount in 15, 35) {
+    if ($passCount -ne 15) {
+      Stop-RunProcesses
+      $script:caseHome = New-CaseHome
+      New-IdleStandIns | Out-Null
+    }
+    & $Fixture | Out-Null
+    $keeper = & $Start $passCount
+    $reached = Wait-Until { Test-StandHeld } 60 $keeper
+    if ($reached -or -not $keeper.HasExited -or $keeper.ExitCode -ne 0) { break }
+  }
+  [pscustomobject]@{ Process = $keeper; Held = $reached; Passes = $passCount }
+}
+
+# What the calls of one program recorded of AGENTSPACE_NO_START: 1, unset or other, one for each call, in order.
+function Read-NoStart([string]$Prog) {
+  $noStartFile = Join-Path $script:stand.Dir 'no-start.txt'
+  if (-not (Test-Path -LiteralPath $noStartFile)) { return }
+  try {
+    $fs = [IO.File]::Open($noStartFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try { $content = [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() } finally { $fs.Dispose() }
+  } catch { return }
+  foreach ($l in ($content -split "`r?`n")) { if ($l -cmatch "\A$Prog (1|unset|other)\z") { $Matches[1] } }
+}
+# Whether a program's every recorded call saw -Want, with at least one call.
+function Test-NoStart([string[]]$Seen, [string]$Want) { $Seen.Count -ge 1 -and @($Seen | Where-Object { $_ -cne $Want }).Count -eq 0 }
+
+# Seconds from one local time of day to another, across midnight.
+function Get-SecondsBetween([double]$From, [double]$To) { (($To - $From) % 86400 + 86400) % 86400 }
+
 # The keeper's exit, 0 when it ended by -MaxPasses.
 function Add-IdleExit($Code) {
   Add-IdleCheck ($Code -eq 0) 'The keeper ends after its passes with exit 0' -NoPlant 'no plant of the table changes an exit code' -Why "The exit code was $Code (-999 means it did not end in time)."
@@ -405,11 +497,12 @@ find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -
 $usageLines = @('Usage: agentspace-keeper [-SshExe <full path>] [-Now <YYYY-MM-DDTHH:MM:SSZ>]',
   '       agentspace-keeper -Watch [-SshExe <full path>] [-IntervalSeconds <n>] [-MaxPasses <n>] [-BackoffBaseSeconds <n>] [-BackoffMaxSeconds <n>] [-ReleaseGraceSeconds <n>]')
 
-# The calls of a check that reads host p and keeps it, repeated: status -All, status -Host p -Quiet, ssh, and nothing else.
+# The calls of checks that read host p and keep it: status -All, status -Host p -Quiet, ssh, repeated, and nothing else. At least two whole
+# checks; the last group MAY be part of a third, which was under way when the calls were read.
 function Test-ReadTriples($Calls) {
   $triple = @('op status -All', 'op status -Host p -Quiet', 'ssh')
   $texts = @($Calls | ForEach-Object { if ($_.Prog -ceq 'ssh') { 'ssh' } else { Format-Call $_ } })
-  $ok = $texts.Count -ge 3 -and $texts.Count % 3 -eq 0
+  $ok = $texts.Count -ge 6
   for ($i = 0; $ok -and $i -lt $texts.Count; $i++) { if ($texts[$i] -cne $triple[$i % 3]) { $ok = $false } }
   $ok
 }
@@ -499,6 +592,7 @@ function Write-StaleThree {
     $p = Start-IdleKeeper 60
     $null = Wait-ForLines 1 $p
     $snap = Get-ActSnapshot
+    $noStart = @(Read-NoStart 'cli')
     Stop-Watch $p
     $first = if ($snap.Entries.Count -ge 1) { $snap.Entries[0] } else { $null }
     $want = "alive acted project=p platform=linux/arm64 last=$(Format-IdleTime $base.AddMinutes(-90)) released=2 of=2"
@@ -507,6 +601,7 @@ function Write-StaleThree {
     $wantCalls = @('op status -All', 'op status -Host p -Quiet', 'ssh', "cli lease release $(Get-TestId 'a')", "cli lease release $(Get-TestId 'c')")
     $got = @($calls | Select-Object -First 5 | ForEach-Object { if ($_.Prog -ceq 'ssh') { 'ssh' } else { Format-Call $_ } })
     Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) 'The check runs status -All, status -Host p -Quiet and ssh, then releases the ready and the pending lease in the file''s order' -Plants 'ka1-stale-kept' -Why "Calls: $($calls.Count)."
+    Add-IdleCheck (Test-NoStart $noStart 'unset') 'lease release is not given AGENTSPACE_NO_START' -Plants 'ka1-stale-kept', 'ka19-no-start-everywhere' -Why "Releases recorded: $($noStart.Count); with it unset: $(@($noStart | Where-Object { $_ -ceq 'unset' }).Count)."
     Add-IdleCheck ((Get-Downs $calls).Count -eq 0) 'No host is stopped: the check only releases' -NoPlant 'no plant of the table adds a down' -Why "down calls: $((Get-Downs $calls).Count)."
     Add-IdleCheck ($snap.Lines.Count -ge 1 -and @(Get-IdentityLines $snap.Lines).Count -eq 0) 'No line holds a lease ID, an alias or a path' -Plants 'ka1-stale-kept' -Why "Lines: $($snap.Lines.Count); lines holding an ID, an alias or a path: $(@(Get-IdentityLines $snap.Lines).Count)."
     Add-IdleTripwires
@@ -517,12 +612,13 @@ function Write-StaleThree {
     $base = Get-WholeNow
     Write-StaleThree
     Set-HostRead 'p' -Time $base.AddMinutes(-10)
-    $p = Start-IdleKeeper 6
-    $code = Wait-Watch $p 120
-    Add-IdleExit $code
-    $calls = @(Read-IdleCalls)
-    Add-IdleCheck (@(Read-IdleLog).Count -eq 0) 'No line is written: the transcript time keeps the host' -Plants 'ka2-transcript-ignored' -Why (Get-IdleLogReason)
-    Add-IdleCheck (Test-ReadTriples $calls) 'Each check runs status -All, status -Host p -Quiet and ssh, and nothing else: no release' -Plants 'ka2-transcript-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $calls = @($snap.Calls)
+    Add-IdleCheck ($two -and $snap.Lines.Count -eq 0) 'No line is written: the transcript time keeps the host' -Plants 'ka2-transcript-ignored' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and (Test-ReadTriples $calls)) 'Each check runs status -All, status -Host p -Quiet and ssh, and nothing else: no release' -Plants 'ka2-transcript-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -531,12 +627,13 @@ function Write-StaleThree {
     $base = Get-WholeNow
     Write-StaleThree
     Set-HostRead 'p' -Time $base.AddHours(-3) -Alive $base.AddMinutes(-10)
-    $p = Start-IdleKeeper 6
-    $code = Wait-Watch $p 120
-    Add-IdleExit $code
-    $calls = @(Read-IdleCalls)
-    Add-IdleCheck (@(Read-IdleLog).Count -eq 0) 'No line is written: the proof file keeps the host' -Plants 'ka3-alive-ignored' -Why (Get-IdleLogReason)
-    Add-IdleCheck (Test-ReadTriples $calls) 'Each check runs status -All, status -Host p -Quiet and ssh, and nothing else: no release' -Plants 'ka3-alive-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $calls = @($snap.Calls)
+    Add-IdleCheck ($two -and $snap.Lines.Count -eq 0) 'No line is written: the proof file keeps the host' -Plants 'ka3-alive-ignored' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and (Test-ReadTriples $calls)) 'Each check runs status -All, status -Host p -Quiet and ssh, and nothing else: no release' -Plants 'ka3-alive-ignored' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -598,14 +695,15 @@ function Write-StaleThree {
   if (Test-Selected 'A7') { Invoke-IdleCase 'A7' {
     Write-Leases @(New-IdleRecord 'a' -Platform 'windows/amd64')
     Set-StandFile 'status-all.txt' (Get-HostReport 'p' -Platform 'windows/amd64')
-    $p = Start-IdleKeeper 6
-    $code = Wait-Watch $p 120
-    Add-IdleExit $code
-    $entries = @(Get-IdleEntries)
-    $calls = @(Read-IdleCalls)
-    $all = $entries.Count -ge 1 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p.windows-amd64 reason=The host is not linux/arm64.' }).Count -eq 0
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $entries = @($snap.Entries)
+    $calls = @($snap.Calls)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p.windows-amd64 reason=The host is not linux/arm64.' }).Count -eq 0
     Add-IdleCheck $all 'Every line is idle failed step=host host=p.windows-amd64 reason=The host is not linux/arm64.' -Plants 'ka14-windows-host-read' -Why (Get-IdleLogReason)
-    Add-IdleCheck ($calls.Count -ge 1 -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: no status -Host, no ssh, no release' -Plants 'ka14-windows-host-read' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: no status -Host, no ssh, no release' -Plants 'ka14-windows-host-read' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -632,14 +730,15 @@ function Write-StaleThree {
     Invoke-IdleCase $c.Id {
       Write-Leases @(New-IdleRecord 'a')
       Set-StandFile 'status-all.txt' $report
-      $p = Start-IdleKeeper 6
-      $code = Wait-Watch $p 120
-      Add-IdleExit $code
-      $entries = @(Get-IdleEntries)
-      $calls = @(Read-IdleCalls)
-      $all = $entries.Count -ge 1 -and @($entries | Where-Object { (Get-LineText $_) -cne "idle failed step=host host=p reason=$reason" }).Count -eq 0
+      $p = Start-IdleKeeper 90
+      $two = Wait-TwoChecks $p
+      $snap = Get-ActSnapshot
+      Stop-Watch $p
+      $entries = @($snap.Entries)
+      $calls = @($snap.Calls)
+      $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne "idle failed step=host host=p reason=$reason" }).Count -eq 0
       Add-IdleCheck $all "For $text every line is idle failed step=host host=p reason=$reason" -NoPlant 'no plant of the table reads such a host' -Why (Get-IdleLogReason)
-      Add-IdleCheck ($calls.Count -ge 1 -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) "For $text only status -All runs: nothing is read or released" -NoPlant 'no plant of the table reads such a host' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+      Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) "For $text only status -All runs: nothing is read or released" -NoPlant 'no plant of the table reads such a host' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
       Add-IdleTripwires
     }
   }
@@ -649,14 +748,15 @@ function Write-StaleThree {
     Write-Leases @(New-IdleRecord 'a')
     Set-StandFile 'status-all.txt' "The operator could not read a host.`n"
     Set-StandFile 'status-all.exit' "1`n"
-    $p = Start-IdleKeeper 6
-    $code = Wait-Watch $p 120
-    Add-IdleExit $code
-    $entries = @(Get-IdleEntries)
-    $calls = @(Read-IdleCalls)
-    $all = $entries.Count -ge 1 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=status reason=status -All exited 1.' }).Count -eq 0
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $entries = @($snap.Entries)
+    $calls = @($snap.Calls)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=status reason=status -All exited 1.' }).Count -eq 0
     Add-IdleCheck $all 'Every line is idle failed step=status reason=status -All exited 1.' -Plants 'ka15-act-on-status-fail' -Why (Get-IdleLogReason)
-    Add-IdleCheck ($calls.Count -ge 1 -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released' -NoPlant 'with ka15 the report names no host, so nothing is read either' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released' -NoPlant 'with ka15 the report names no host, so nothing is read either' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -735,16 +835,19 @@ function Write-StaleThree {
     $base = Get-WholeNow
     Write-Leases @(New-IdleRecord 'a')
     Set-HostRead 'p' -Time $base.AddMinutes(-10)
-    $p = Start-IdleKeeper 6
-    $code = Wait-Watch $p 120
-    Add-IdleExit $code
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
     $calls = @(Read-IdleCalls)
-    Add-IdleCheck (Test-ReadTriples $calls) 'Each check runs status -All, then status -Host p -Quiet, then ssh, and nothing else' -Plants 'ka2-transcript-ignored' -Why "Calls: $($calls.Count)."
     $sshCalls = @(Read-IdleCalls 'ssh-calls.txt' 'ssh')
+    $noStartSsh = @(Read-NoStart 'ssh'); $noStartOp = @(Read-NoStart 'op')
+    Stop-Watch $p
+    Add-IdleCheck ($two -and (Test-ReadTriples $calls)) 'Each check runs status -All, then status -Host p -Quiet, then ssh, and nothing else' -Plants 'ka2-transcript-ignored' -Why "Calls: $($calls.Count)."
     $want = @('-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=30', '-o', 'SetEnv=AGENTSPACE_NO_PROOF=1', 'agentspace-host.p', $remoteText)
     $same = $sshCalls.Count -ge 1
     foreach ($sshCall in $sshCalls) { if ($sshCall.Args.Count -ne $want.Count) { $same = $false } else { for ($i = 0; $i -lt $want.Count; $i++) { if ($sshCall.Args[$i] -cne $want[$i]) { $same = $false } } } }
     Add-IdleCheck $same 'ssh receives exactly ten arguments: -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1, the alias agentspace-host.p and the remote command' -Plants 'ka8-no-setenv' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
+    Add-IdleCheck (Test-NoStart $noStartSsh '1') 'ssh is given AGENTSPACE_NO_START=1 in its environment, so its ProxyCommand starts no host' -Plants 'ka18-no-start-missing' -Why "ssh calls recorded: $($noStartSsh.Count); with it 1: $(@($noStartSsh | Where-Object { $_ -ceq '1' }).Count)."
+    Add-IdleCheck (Test-NoStart $noStartOp 'unset') 'status -All and status -Host are not given AGENTSPACE_NO_START' -Plants 'ka19-no-start-everywhere' -Why "Operator calls recorded: $($noStartOp.Count); with it unset: $(@($noStartOp | Where-Object { $_ -ceq 'unset' }).Count)."
     Add-IdleTripwires
   } }
   # A14 (the architect's addition, D156 T10). Two leases of host p, both stale by their records; the build's real lease CLI touches the first
@@ -797,6 +900,115 @@ function Write-StaleThree {
     Add-IdleCheck ($seen -and $first.Count -eq 1 -and $first[0].Released -eq 2 -and $first[0].Of -eq 2) 'Control: with both records stale again the same fixture releases both, released=2 of=2, so the keeper was checking' -NoPlant 'control' -Why (Get-IdleLogReason)
     Add-IdleTripwires
   } }
+
+  # A15 (D171 G5). status -All hangs, and the passes go on: the check runs on a thread of its own.
+  if (Test-Selected 'A15') { Invoke-IdleCase 'A15' {
+    Write-Leases @(New-IdleRecord 'a' -Project 'swimcoach')
+    Set-Hang 'status-all'
+    $p = Start-CountingKeeper 120
+    $held = Wait-Until { Test-StandHeld } 40 $p
+    Add-IdleCheck $held 'The check''s status -All is under way' -NoPlant 'the case''s setup' -Why "Calls recorded: $(Get-CallCount)."
+    $before = Get-PassCount
+    $more = Wait-Until { (Get-PassCount) -ge ($before + 3) } 40 $p
+    $after = Get-PassCount
+    $still = Test-StandHeld
+    Add-IdleCheck ($held -and $more -and $still) 'At least 3 more passes run while status -All still hangs' -Plants 'ka20-check-on-the-loop' -Why "Passes logged: $before, then $after; status -All still hangs: $still."
+    Stop-Watch $p
+    Add-IdleTripwires
+  } }
+
+  # A16 (D171 G5, D172 K8). status -All hangs over more than 3 idle intervals, counted by passes a second apart: no second check runs beside
+  # it. Once it has ended, the next check comes, no sooner than the interval after that end.
+  if (Test-Selected 'A16') { Invoke-IdleCase 'A16' {
+    Write-Leases @(New-IdleRecord 'a' -Project 'swimcoach')
+    Set-StandFile 'status-all.exit' "1`n"
+    Set-Hang 'status-all'
+    $p = Start-CountingKeeper 120
+    $held = Wait-Until { Test-StandHeld } 40 $p
+    Add-IdleCheck $held 'The first check''s status -All is under way' -NoPlant 'the case''s setup' -Why "Calls recorded: $(Get-CallCount)."
+    $before = Get-PassCount
+    $more = Wait-Until { (Get-PassCount) -ge ($before + 7) } 60 $p
+    $during = @(Read-IdleCalls)
+    $still = Test-StandHeld
+    Add-IdleCheck ($held -and $more -and $still -and (Get-CallJoin $during) -ceq 'op status -All') 'One status -All is the only program started while it hangs over 7 passes a second apart, 3 idle intervals' -Plants 'ka21-second-check' -Why "Passes logged: $before, then $(Get-PassCount); calls: $($during.Count); status -All still hangs: $still."
+    # The check cannot have ended before this moment, so an interval from it is the least the next check can wait.
+    $goAt = [DateTime]::Now.TimeOfDay.TotalSeconds
+    Set-Go
+    $next = Wait-Until { @(Read-IdleCalls).Count -ge 2 } 40 $p
+    $calls = @(Read-IdleCalls)
+    Stop-Watch $p
+    $gap = if ($calls.Count -ge 2) { Get-SecondsBetween $goAt $calls[1].At } else { -1 }
+    # cmd's time of day is cut to the hundredth, hence the margin.
+    Add-IdleCheck ($next -and (Format-Call $calls[1]) -ceq 'op status -All' -and $gap -ge 1.98 -and $gap -lt 43200) 'Once it has ended, the next check''s status -All comes, no sooner than 2 seconds later' -Plants 'ka21-second-check' -Why "Calls: $($calls.Count); seconds from the first one's release to the second: $([Math]::Round($gap, 2))."
+    Add-IdleTripwires
+  } }
+
+  # A17a to A17c (D172 K8). The keeper ends by -MaxPasses, about 15 seconds in (Start-HeldKeeper), with a read of its check under way: the read is ended at once.
+  # -Bound is the program's own (keeper.md, Its programs); an end within 15 seconds of it would be the bound's, not the keeper's.
+  $read3 = @('op status -All', 'op status -Host p -Quiet', 'ssh')
+  $a17 = @(
+    @{ Id = 'A17a'; Hang = 'status-all'; Name = 'status -All'; Bound = 120; Calls = 1 },
+    @{ Id = 'A17b'; Hang = 'status-host-p'; Name = 'status -Host'; Bound = 60; Calls = 2 },
+    @{ Id = 'A17c'; Hang = 'ssh-agentspace-host.p'; Name = 'ssh'; Bound = 90; Calls = 3 })
+  foreach ($c in $a17) {
+    if (-not (Test-Selected $c.Id)) { continue }
+    $hangAt = $c.Hang; $readName = $c.Name; $bound = $c.Bound; $wantCalls = @($read3 | Select-Object -First $c.Calls)
+    Invoke-IdleCase $c.Id {
+      $run = Start-HeldKeeper -Fixture {
+        Write-Leases @(New-IdleRecord 'a')
+        Set-HostRead 'p'
+        Set-Hang $hangAt
+      } -Start { param($Count) Start-IdleKeeper $Count }
+      $p = $run.Process; $held = $run.Held
+      Add-IdleCheck $held "The check's $readName is under way" -NoPlant 'the case''s setup' -Why "Calls recorded: $(Get-CallCount)."
+      $code = Wait-Watch $p 180
+      $calls = @(Read-IdleCalls)
+      $took = if ($code -ne -999 -and $calls.Count -ge 1) { Get-SecondsBetween $calls[-1].At $p.ExitTime.TimeOfDay.TotalSeconds } else { -1 }
+      Add-IdleCheck ($held -and $code -eq 0 -and $took -ge 0 -and $took -lt ($bound - 15)) "The keeper ends with exit 0, well inside the $bound seconds of $readName" -Plants 'ka22-end-leaves-a-read' -Why "The exit code was $code (-999 means it did not end in time), $([Math]::Round($took, 1)) seconds after the call."
+      Add-IdleCheck ($held -and (Wait-Until { -not (Test-StandHeld) } 15)) "Nothing of $readName's is left: the stand-in and the program it started have ended" -NoPlant 'the job ends them with the keeper, whatever a plant does' -Why 'The stand-in''s file is still held open 15 seconds after the keeper''s end.'
+      Add-IdleCheck ($held -and @(Read-IdleLog).Count -eq 0) "No line is written for a $readName the keeper's end cut short" -Plants 'ka22-end-leaves-a-read' -Why (Get-IdleLogReason)
+      $got = @($calls | ForEach-Object { if ($_.Prog -ceq 'ssh') { 'ssh' } else { Format-Call $_ } })
+      Add-IdleCheck (($got -join '|') -ceq ($wantCalls -join '|')) "No program is started after the $readName" -NoPlant 'a read that is cut short ends the check, so ka24 starts nothing after one' -Why "Calls: $($calls.Count), where $($wantCalls.Count) are expected."
+      Add-IdleTripwires
+    }
+  }
+
+  # A17d and A17e (D172 K8). The keeper's passes are over while a lease release is under way: the keeper waits for it. With a second lease on
+  # the host (A17d) that one is never tried and no line is written; with none (A17e) the host's line is written.
+  foreach ($id in 'A17d', 'A17e') {
+    if (-not (Test-Selected $id)) { continue }
+    $second = $id -ceq 'A17d'
+    Invoke-IdleCase $id {
+      $records = @(New-IdleRecord 'a' -Project 'swimcoach')
+      if ($second) { $records += New-IdleRecord 'b' -Project 'swimcoach' }
+      $run = Start-HeldKeeper -Fixture {
+        Write-Leases $records
+        Set-StandFile 'status-all.txt' (Get-HostReport 'swimcoach' -State 'stopped')
+        Set-Hang "release-$(Get-TestId 'a')"
+      } -Start { param($Count) Start-CountingKeeper $Count }
+      $p = $run.Process; $held = $run.Held
+      Add-IdleCheck $held 'The first lease release is under way' -NoPlant 'the case''s setup' -Why "Calls recorded: $(Get-CallCount)."
+      $over = Wait-Until { (Get-PassCount) -ge $run.Passes } 90 $p
+      # The keeper's last pass is logged, so one that did not wait ends now: 5 seconds in which it MUST NOT.
+      $ended = Wait-Until { $p.HasExited } 5
+      $still = Test-StandHeld
+      Add-IdleCheck ($held -and $over -and -not $ended -and $still) 'Its passes over, the keeper still runs, and so does the release' -Plants 'ka23-end-cuts-a-release' -Why "Passes logged: $(Get-PassCount) of $($run.Passes); the keeper ended: $ended; the release still runs: $still."
+      Set-Go
+      $code = Wait-Watch $p 60
+      Add-IdleCheck ($held -and $code -eq 0) 'Once the release has ended the keeper ends with exit 0' -NoPlant 'no plant of the table changes an exit code' -Why "The exit code was $code (-999 means it did not end in time)."
+      $calls = @(Read-IdleCalls)
+      $wantCalls = "op status -All|cli lease release $(Get-TestId 'a')"
+      if ($second) {
+        Add-IdleCheck ((Get-CallJoin $calls) -ceq $wantCalls) 'The second lease''s release is never started' -Plants 'ka24-end-starts-more' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+        Add-IdleCheck ($held -and @(Read-IdleLog).Count -eq 0) 'No line is written: the host still has a lease, which the next keeper''s check finds' -Plants 'ka24-end-starts-more' -Why (Get-IdleLogReason)
+      } else {
+        $texts = @(Get-IdleEntries | ForEach-Object { Get-LineText $_ })
+        Add-IdleCheck (($texts -join '|') -ceq "alive acted project=swimcoach platform=linux/arm64 last=$created released=1 of=1") 'The release was the host''s last, so its alive acted line is written, and no other' -Plants 'ka23-end-cuts-a-release' -Why (Get-IdleLogReason)
+        Add-IdleCheck ((Get-CallJoin $calls) -ceq $wantCalls) 'No program is started after the release' -NoPlant 'the host has no other lease' -Why "Calls: $($calls.Count)."
+      }
+      Add-IdleTripwires
+    }
+  }
 } finally {
   try {
     Restore-CaseEnvironment

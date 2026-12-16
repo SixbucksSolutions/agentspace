@@ -6,7 +6,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 project's hosts, one for each platform it has (D91), for as long as a lease on that host is ready (D30, D50).** It is written so that the keeper can be rebuilt
 without reading any of its code (D20, D34). It names every argument, decision, timing, lock, log
 line and exit code, the handshake that starts a holder, when and how the keeper starts the guard
-(v0.08, D56), the idle backstop it runs between passes (#0297, D130; the proof-of-life check from #0432, D156 T10), and the logon task that
+(v0.08, D56), the idle backstop it runs beside its passes (#0297, D130; the proof-of-life check from #0432, D156 T10; on a thread of its own from #0470, D171 G5), and the logon task that
 runs the keeper unattended. The reasoning behind each rule is
 in [decisions.md](decisions.md), cited as `D<n>`.
 
@@ -110,8 +110,8 @@ in [decisions.md](decisions.md), cited as `D<n>`.
     <host name> -Quiet`, the read of a running host's proof and `lease release <id>`, and from
     #0432 no `down` (D156 T10; [The idle backstop](#the-idle-backstop)). **It still makes no AWS call and opens
     no connection of its own**: every AWS call and every connection is one of those programs'.
-    Each of them runs synchronously, bounded and killed with its tree at its bound, at a due point
-    between passes, never inside a pass and never in a one-pass run
+    They run one at a time, each bounded and killed with its tree at its bound, on the check's own
+    thread, which holds no pass and no wait (#0470, D171 G5), and never in a one-pass run
     ([When it runs](#when-it-runs)).
 - **A host's platform is a parameter of the contract (D4).** Nothing here depends on the host's OS,
   with one exception, marked "v0.06's box" where it appears: the default release grace is derived
@@ -168,7 +168,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 | The guard's start | A keeper's start of the guard: due at its first iteration and then once every `-GuardIntervalSeconds` (300), never while `guard.lock` is held, through the detached start (D63; [Starting the guard](#starting-the-guard)). |
 | Attempt | Of the guard's start: one that the keeper made or tried and failed. A time the keeper found `guard.lock` held is not an attempt ([When the keeper starts it](#when-the-keeper-starts-it)). |
 | The idle backstop | From #0432 the proof-of-life check (D153 F10, F11, F13; D156 T10): a host none of whose proof is under an hour old has every live lease on it released ([The idle backstop](#the-idle-backstop)). Until #0432 it was D122's rule, carried into the keeper by D130, which D153 F13 retired. |
-| A check | Of the idle backstop: one run of its steps, due at a keeper's first iteration and then once every `-IdleIntervalSeconds` (300) ([A check](#a-check)). It is not a pass, and a pass is not one. |
+| A check | Of the idle backstop: one run of its steps, due at a keeper's first iteration and then `-IdleIntervalSeconds` (300) after the end of the last one ([A check](#a-check)). It runs on a thread of its own, at most one at a time (D171 G5). It is not a pass, and a pass is not one. |
 | A host's proof | The newest of a running host's latest transcript time, its proof file's time and its live leases' recorded proof, `touched_at` or `created_at` ([A host's proof of life](#a-hosts-proof-of-life)). Terry's input, a line with the human-origin mark, is no longer read from #0432 ([Terry's input](#terrys-input)). |
 
 ### What the keeper does with its files
@@ -195,8 +195,8 @@ share modes and access rules. This table says only what the keeper does with it.
 | `milestones\`, the milestones copies | A folder in the state folder. From #0432 a keeper never reads, lists, writes, creates or removes it or a file in it (D156 T10, S6); until then its check read every `.json` file in it ([Terry's input](#terrys-input); [state.md, The milestones copies](state.md#the-milestones-copies)). |
 | Claude Code's transcripts, `<home>\.claude\projects\` | From #0432 never read, listed, written, created or removed by a keeper (D156 T10, S6); until then its check read them ([Terry's input](#terrys-input); [state.md, Files agentspace reads and never writes](state.md#files-agentspace-reads-and-never-writes)). `<home>` is the keeper's `USERPROFILE`. A running host's transcripts are read through ssh ([A running host's read](#a-running-hosts-read)). |
 
-**The keeper keeps no file for the idle backstop's state either.** The time of its last check
-lives in the keeper's process alone ([When it runs](#when-it-runs)); `idle.log` is written for
+**The keeper keeps no file for the idle backstop's state either.** Whether a check is under way, and
+the time the last one ended, live in the keeper's process alone ([When it runs](#when-it-runs)); `idle.log` is written for
 people and is never read back.
 
 **The keeper keeps no file for the guard's start.** The time of its last attempt lives in the
@@ -440,8 +440,9 @@ keeps one holder running on that host through a ready lease's alias
   never while a guard runs, so that a host no live lease explains is stopped without anyone asking
   ([Starting the guard](#starting-the-guard)). A one-pass run does not.
 - **A keeper runs the idle backstop's check (D130; from #0432, D153 F10 and D156 T10)**, at its
-  first iteration and then once every 300 seconds, between passes: a host none of whose proof is
-  under an hour old has every live lease on it released ([The idle backstop](#the-idle-backstop)).
+  first iteration and then 300 seconds after the end of the last one, on a thread of its own beside
+  the passes (D171 G5): a host none of whose proof is under an hour old has every live lease on it
+  released ([The idle backstop](#the-idle-backstop)).
   A one-pass run does not.
 - **It MUST NOT stop a process it did not start.** A recorded PID is trusted only when the
   process's start time and command line match the record ([Trusting the record](#trusting-the-record)).
@@ -501,13 +502,13 @@ prints.
 | `-Now` | `YYYY-MM-DDTHH:MM:SSZ` | The current second | One pass | The pass time: which leases are ready, and the time on the pass's line. For checks. |
 | `-Watch` | None | Off | | Run as a keeper ([Watching](#watching)). |
 | `-IntervalSeconds` | 1 to 86400 | `30` | `-Watch` | The wait after each pass, and the floor under every wait. |
-| `-MaxPasses` | 1 to 86400 | No limit | `-Watch` | Exit 0 after this many passes. For checks. |
+| `-MaxPasses` | 1 to 86400 | No limit | `-Watch` | Exit 0 after this many passes, and after the end of the idle backstop's check, when one is under way then ([The keeper's end](#the-keepers-end); D172 K8). For checks. |
 | `-BackoffBaseSeconds` | 1 to 86400 | `30` | `-Watch` | The backoff after the first fast failure in a row. |
 | `-BackoffMaxSeconds` | 1 to 86400 | `300` | `-Watch` | The longest backoff. MUST NOT be less than `-BackoffBaseSeconds`. |
 | `-ReleaseGraceSeconds` | 1 to 86400 | `95` | `-Watch` | The wait after a tracked holder ends ([Release grace](#release-grace)). |
 | `-FastFailureSeconds` | 1 to 86400 | `60` | `-Watch` | Hidden, for checks only: how long a tracked holder must have lived to be proven. It is not in the usage text. |
 | `-GuardIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time between two attempts of the guard's start ([When the keeper starts it](#when-the-keeper-starts-it)). It is not in the usage text. D63 pins 300 seconds; the argument exists so a check can see a second attempt without waiting 5 minutes (architect, 2026-11-21, for v0.08-T01, pin P18). |
-| `-IdleIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time from the end of one check of the idle backstop to the start of the next ([When it runs](#when-it-runs); pin P8). It is not in the usage text. `-IdleSeconds`, `-IdleWarnSeconds` and `-ResidentSeconds` are removed from #0432, and each is an unknown argument ([Its arguments](#its-arguments); D156 T10). |
+| `-IdleIntervalSeconds` | 1 to 86400 | `300` | `-Watch` | Hidden, for checks only: the least time from the end of one check of the idle backstop to the start of the next, however long that check ran ([When it runs](#when-it-runs); pin P8; D172 K8). It is not in the usage text. `-IdleSeconds`, `-IdleWarnSeconds` and `-ResidentSeconds` are removed from #0432, and each is an unknown argument ([Its arguments](#its-arguments); D156 T10). |
 
 **A number is a whole number from 1 to 86400**, written in decimal digits only: no sign, no
 blanks, no separators. Leading zeros are allowed.
@@ -592,7 +593,7 @@ because it would end a quoted path early, or be expanded by cmd.
 
 | Exit | One pass | `-Watch` |
 |---|---|---|
-| 0 | The pass ran, whatever each host's action, `failed` starts and stops included; or it was skipped because another pass held `board-holder.lock` | `-MaxPasses` passes ran; or another keeper holds `board-holder-keeper.lock` |
+| 0 | The pass ran, whatever each host's action, `failed` starts and stops included; or it was skipped because another pass held `board-holder.lock` | `-MaxPasses` passes ran, and a check of the idle backstop under way then has ended ([The keeper's end](#the-keepers-end)); or another keeper holds `board-holder-keeper.lock` |
 | 1 | The lease state or the host registry could not be read, the pass or any host's turn met an error it does not handle, or a line of the pass or of any host's turn could not be logged | `board-holder-keeper.lock` could not be taken for a reason other than another keeper holding it; or an error before the first pass |
 | 2 | A usage error | A usage error |
 
@@ -606,7 +607,8 @@ pass ran and logged what happened; the next pass tries again.
   ([What a failed start changes](#what-a-failed-start-changes)).
 - **The idle backstop never changes an exit code** (D130, pin P0): a check that fails, releases or
   meets an error writes its line to `idle.log` and the keeper goes on, and no exit code of a
-  program the check runs is ever the keeper's ([What a check changes](#what-a-check-changes)).
+  program the check runs is ever the keeper's ([What a check changes](#what-a-check-changes)). A
+  check the keeper's end cuts short changes none either ([The keeper's end](#the-keepers-end)).
 - **An error before the first pass, such as a state folder that cannot be created, ends any run
   with exit 1 and nothing logged**, since there may be nowhere to log. The prototype then prints its
   runtime's error record on stderr; the rewrite SHOULD print one line starting with its own name
@@ -640,6 +642,18 @@ pass ran and logged what happened; the next pass tries again.
   anything** (#0225, D81): a process at error mode 0 (one started hidden, say) that starts a file
   that is not a program would otherwise wait at a modal "Unsupported 16-Bit Application" dialog
   for a person, and its children inherit the mode.
+- **The keeper's `main` MUST turn Windows' execution-speed power throttling off for its own process,
+  beside the error mode and before it knows its role**, so in the launcher's role too (D161 P1,
+  D171 G6, #0470). Windows runs a program throttled when no foreground app owns its tree, as a
+  program that Windows Management Instrumentation (WMI) creates is. Measured on the laptop on
+  2026-12-15, fixed work in such a program took 4.2 times as long as by hand, and 1.2 times with the
+  throttling turned off. **The state is not inherited**, so each process sets its own or has it set
+  by its starter:
+  - Each program of the idle backstop's check, by the keeper, while it is still suspended
+    ([Its programs](#its-programs)).
+  - The holder, by the launcher, while it is still suspended ([The handshake](#the-handshake)).
+  - The guard, an operator, by itself ([operator.md](operator.md)).
+  - A failure to set it is ignored, with no line: the program runs as it would have.
 - **`AGENTSPACE_STATE_DIR`**, when set and not empty, names the state folder; a check MUST set it
   to a throwaway folder ([Checking the keeper](#checking-the-keeper)). The keeper creates the state
   folder if it is missing.
@@ -681,6 +695,10 @@ pass ran and logged what happened; the next pass tries again.
   variables the keeper has, so a check's keeper runs them in the check's home with the check's
   stand-ins ([Its programs](#its-programs)). They are neither the holder nor the guard, and
   outlive nothing: each ends, or is killed, within the check that started it.
+  - **The ssh read alone is given one variable more, `AGENTSPACE_NO_START=1`** (D171 G2, D172 K3,
+    #0470), with which the alias's ProxyCommand MUST NOT start the host
+    ([A running host's read](#a-running-hosts-read)). The other three MUST NOT be given it, and the
+    keeper's own environment MUST NOT be changed for it.
 
 ## A pass
 
@@ -735,10 +753,12 @@ It comes before step 1, or during a keeper's wait, never between step 1 and step
 runs while the pass holds `board-holder.lock`, never delays a host's turn, and never changes the
 pass time. A one-pass run never starts the guard.
 
-**Nor is a check of the idle backstop** ([When it runs](#when-it-runs); D130, pin P8). It comes at
-the same points as the guard's start, after it when both are due, never between step 1 and step
-9, so it never runs while the pass holds `board-holder.lock`, never delays a host's turn, and never
-changes the pass time or what a pass logs. A one-pass run never runs one.
+**Nor is a check of the idle backstop** ([When it runs](#when-it-runs); D130, pin P8). It is started
+at the same points as the guard's start, after it when both are due, never between step 1 and step
+9, and then runs on a thread of its own beside the loop (#0470, D171 G5). **So a check MAY be under
+way while a pass runs and holds `board-holder.lock`**, but it takes no lock of the keeper's, and the
+pass never waits for it: it never delays a host's turn, and never changes the pass time or what a
+pass logs. A one-pass run never runs one.
 
 **One host's turn never changes another's.** A turn reads and writes only its own host's record,
 starts and stops only its own host's holder, and gives a holder only its own host's log.
@@ -1281,6 +1301,11 @@ order; the first that fails is reported.
      #0217's finding; #0225; D81's change during T02). A program Windows refuses to start, such as
      a file named `.exe` that is not a program, answers with Windows' error at once, never after
      a person presses a button, whatever error mode the launcher inherited.
+   - **The launcher MUST turn Windows' execution-speed power throttling off for the holder while it
+     is still suspended**, between its creation and its start (D161 P1, D171 G6, #0470). The
+     launcher is created by WMI, so without this the holder runs throttled whatever started the
+     keeper ([Streams and environment](#streams-and-environment)). A failure to set it is ignored,
+     and changes no answer.
    - **The launcher then exits 0**, whatever its answer said. If it cannot write the result, it
      exits non-zero, and its pass sees no answer (step 5). It logs nothing. The holder runs on with
      no parent.
@@ -1751,10 +1776,11 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
    `-GuardIntervalSeconds`. When it falls due during a wait instead, the keeper makes it there and
    the wait runs on to its end ([When the keeper starts it](#when-the-keeper-starts-it)). It
    changes no host's state, whatever it logs.
-   **Then the idle backstop's check, when it is due** (#0297; D130, pins P0 and P8): due at the
-   first iteration and then once `-IdleIntervalSeconds` have passed since the end of the last
-   check, at the same points as the guard's start, after the guard's start when both are due
-   ([When it runs](#when-it-runs)). It runs synchronously, and its slow steps are bounded
+   **Then the start of the idle backstop's check, when one is due** (#0297; D130, pins P0 and P8):
+   due at the first iteration and then once `-IdleIntervalSeconds` have passed since the end of the
+   last check, never while one is under way, at the same points as the guard's start, after the
+   guard's start when both are due ([When it runs](#when-it-runs)). The keeper starts it and goes on
+   at once: the check runs on a thread of its own (#0470, D171 G5), and its slow steps are bounded
    ([A check](#a-check)). It changes no host's state, no hold-off and no exit code, whatever it
    does or logs.
 3. **The pass**, with the pass time taken now ([A pass](#a-pass)). It counts toward `-MaxPasses`
@@ -1785,7 +1811,8 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
 
    A pass that logged `skipped`, or failed before any host's turn, changes no host's state; a pass
    that worked out its hosts still resets K2's count, as the paragraph above says.
-5. **If `-MaxPasses` passes have run, exit 0.**
+5. **If `-MaxPasses` passes have run, end the check under way, if any, then exit 0**
+   ([The keeper's end](#the-keepers-end)).
 6. **The hold-offs the pass set**, each counted from the end of the pass, one per host whose turn
    calls for one, logged in the order of the turns:
 
@@ -1798,7 +1825,8 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
 
 7. **The wait**, as [The keeper's wait](#the-keepers-wait) says. With one host, it is v0.06's:
    that host's hold-off when the pass set one, else `-IntervalSeconds`. A guard's start that falls
-   due during it is made then, and the wait ends when it would have (step 2).
+   due during it is made then, and the wait ends when it would have (step 2). So does a check of the
+   idle backstop: it is started then, and the wait never ends later for it.
 
 **A new hold-off on a host replaces any that is running there.** A hold-off ends once its seconds
 have passed on the clock the keeper measures durations on ([Times](#times)); while it runs, no
@@ -1845,16 +1873,41 @@ the log can be written, and the loop goes on. For the guard's start, `<text>` is
 an attempt ([The keeper's lines for it](#the-keepers-lines-for-it)). The idle backstop's check
 is the exception to where its error goes: an error that escapes it, a panic included, is written
 to `idle.log` as `idle failed step=check reason=The check stopped on an error: <error>`, never to
-`board-holder.log`, and counts as a check ([A check](#a-check)). **Every iteration MUST wait at least `-IntervalSeconds`, on every
+`board-holder.log`, and counts as a check ([A check](#a-check)). The check's own thread writes it, or
+the loop when the error is in the check's start. **Every iteration MUST wait at least `-IntervalSeconds`, on every
 path, the error paths included**, so no failure can make a tight loop (D14). A wait whose line
 cannot be logged still waits its full time.
 
 **The keeper's state lives only in its process.** Each host's count of fast failures, tracked
 holder, proof and hold-off start empty in a new keeper, and so does the time of its last attempt
 of the guard's start, so a new keeper's first iteration starts the guard
-([When the keeper starts it](#when-the-keeper-starts-it)). So do the end of its last check of the
-idle backstop, so a new keeper's first iteration runs a check ([When it runs](#when-it-runs)). What a new keeper inherits is the
+([When the keeper starts it](#when-the-keeper-starts-it)). So does what it knows of the idle
+backstop's checks, the one under way and the end of the last, so a new keeper's first iteration
+starts a check ([When it runs](#when-it-runs)). What a new keeper inherits is the
 records, and its first pass adopts the holder each host's record names, if it is trusted.
+
+### The keeper's end
+
+**A keeper that has run `-MaxPasses` passes ends its idle backstop's check before it exits**
+(#0470, D171 G5, D172 K8). With none under way it exits at once. With one under way:
+- **No further program is started**, of any of the check's four kinds
+  ([Its programs](#its-programs)).
+- **A `status -All`, a `status -Host` or an ssh read under way is ended at once**, with its whole
+  tree, as at its bound, whether the keeper waits for its exit or for an output a descendant still
+  holds.
+- **A `lease release` under way MUST NOT be cut short.** The keeper waits for its end, or for its
+  bound of 120 seconds. A release cut off part way could leave its host's stop unasked, with no
+  later check to try it again.
+- **A check cut short writes no `idle failed` line for it**, since nothing failed. A release that
+  ended stands. When it was the last of its host's, the host's `alive acted` line is written; when
+  the host still has leases to release, no line is written, and the next keeper's first check finds
+  them. A release that failed, or passed its bound, has its `idle failed` line as ever.
+
+**So a keeper run with `-MaxPasses 1` starts one check, and its end can cut that check short.** A
+check that starts no program ends within milliseconds, and the keeper waits for that. **A keeper
+that is killed ends nothing in order**: Windows closes the job of the program under way with the
+keeper's process, so the program and its tree end with it, a `lease release` included
+([Its programs](#its-programs)).
 
 ### Fast failures and backoff
 
@@ -2108,12 +2161,16 @@ whole second:
 3. **Its recorded proof**: the newest, over the host's live leases, of each lease's `touched_at`,
    or its `created_at` where it has none ([state.md, What a recorded touch adds](state.md#what-a-recorded-touch-adds)).
    `agentspace lease touch` and a renew write `touched_at`; a lease's creation is its first proof,
-   so a host just started is not released before it has been used (D153 F10). **It holds off this
-   check's releases alone: the host never reads it** (D158 U8), since the host's own proof stop
-   reads only the proof file, its transcripts and its boot ([operator.md, The proof of
-   life](operator.md#the-proof-of-life)). So a host whose only proof for an hour is recorded stops
-   itself while its leases stay `ready`, and the next connection through a lease's alias starts it
-   again.
+   so a host just started is not released before it has been used (D153 F10).
+   **The host never reads it**: the host's own proof stop reads only the proof file, its transcripts
+   and its boot ([operator.md, The proof of life](operator.md#the-proof-of-life)). From v1.08 a
+   `lease touch` or a renew of a `ready` lease on a Linux host also makes one ssh connection through
+   the lease's alias, and that connection stamps the host's proof file, so it is proof there too
+   (D171 G4, D172 K6, which replace D158 U8 for them). **Recorded proof alone still holds off only
+   this check's releases** in four cases: a lease's creation, a touch of a `pending` lease, a
+   `windows/amd64` host, and a connection that failed, which the command reports as a warning. A
+   host whose only proof for an hour is of that kind stops itself while its leases stay live, and
+   the next connection through a `ready` lease's alias starts it again.
 
 **A host here is a host key's host** ([A host's key and name](#a-hosts-key-and-name)): the live
 leases whose project and platform name it, whatever the registry says of it. **The live leases**
@@ -2145,7 +2202,12 @@ ssh** (D156 T10, S4 and S5; D156 T11):
    the crate's own test checks every argument of the read against that rule on every target.
    **`SetEnv=AGENTSPACE_NO_PROOF=1` MUST be sent** (D156
    T11): the host's own proof MUST NOT count the keeper's read as a session's work, or every read
-   would keep its host alive.
+   would keep its host alive. **ssh MUST also be started with `AGENTSPACE_NO_START=1` in its own
+   environment, which reaches the alias's ProxyCommand on the laptop** (D171 G2, D172 K3, #0470): a
+   host that stopped after `status -All` reported it running MUST NOT be started by the keeper's
+   read of it, live lease or not. The ProxyCommand then opens no connection, ssh exits other than 0,
+   and the host is unreadable. The two are told apart by whom they tell: `SetEnv` tells the host,
+   and the environment variable tells the ProxyCommand.
 3. **Its stdout, split into lines at each line feed**, a carriage return before the line feed
    dropped and an empty piece after the last line feed ignored, MUST be, in this order: at most one
    line `"timestamp":"<t>"`, where `<t>` is a UTC time `YYYY-MM-DDTHH:MM:SS`, optionally a `.` and
@@ -2163,34 +2225,46 @@ not of its form or comes twice; or when any other line is not one time line of t
 
 **Only a keeper runs a check; a one-pass run never does** (D130, pin P8), so a person's or a
 check's one-pass run beside the keeper never starts a program for it.
+- **A check runs on a thread of its own, and the loop only starts it** (#0470, D171 G5). Until then
+  it ran in the loop, and held its passes and waits for as long as its programs ran. Nothing but the
+  check runs there: the passes, the looks, the waits, the guard's start and `board-holder.log` stay
+  the loop's.
+- **At most one check runs at a time.** A check that would fall due while one is under way is
+  skipped, with no line.
 - **A check is due at a keeper's first iteration, and after that once `-IdleIntervalSeconds`, 300
   by default, have passed since the end of the last check**, measured on the clock every other
   duration of the keeper is measured on ([Times](#times)). A check ends when its last line has been
-  written or dropped, or, for a check that writes no line, when its last step ends.
-- **It comes at the guard's start's points** ([When the keeper starts it](#when-the-keeper-starts-it);
-  pin P8), after the guard's start when both are due at one point:
+  written or dropped, or, for a check that writes no line, when its last step ends. A check whose
+  thread Windows cannot start is one `idle failed step=check` line ([Its log](#its-log)), and counts
+  as a check that has ended.
+- **It is started at the guard's start's points** ([When the keeper starts
+  it](#when-the-keeper-starts-it); pin P8), after the guard's start when both are due at one point:
   1. **Just before each pass**, after the look, any wait after the look and the guard's start, and
-     before the pass time is taken. So the first iteration's check comes before the keeper's
-     first pass, and a keeper run with `-MaxPasses 1` makes one.
+     before the pass time is taken. So the first iteration's check starts before the keeper's
+     first pass, and a keeper run with `-MaxPasses 1` starts one.
   2. **During a wait, once: at the moment it falls due, or at the wait's beginning when it is
-     already due.** The wait then runs on to the end it had. **A check that runs past that end
-     ends the wait when it ends**: the wait never ends sooner for a check, and runs longer only by
-     the check's own overrun, which every program's bound limits. Its `grace` or `backoff` line,
-     already written, is unchanged.
-- **It never comes inside a pass**, never holds or waits for any lock of the keeper's, and never
-  delays a host's turn. A check that finds a stale host holds the loop for one bounded run (pin
+     already due.** The wait then ends when it would have: a wait never ends sooner or later for a
+     check. **The moment is planned when the wait begins, and again after a guard's start made in
+     it**, so a check under way then is not followed by another in that wait: its end is seen at the
+     next of these points, just before the next pass or in the next wait.
+- **It is never started inside a pass**, never holds or waits for any lock of the keeper's, and
+  never delays a host's turn. **A check that finds a stale host still ends**, in a bounded time (pin
   P0): at most each bound, plus the kill of a tree that reaches it (up to 15 seconds): 120 seconds
   for `status -All`, 150 for each running host read and 120 for each release
-  ([Its programs](#its-programs)). **The records come first** (D156 T10, S2), so a check in which
-  every host's recorded proof is fresh starts no program at all.
-- **`-MaxPasses` counts passes alone**, never checks.
-- **The end of the last check lives in the keeper's process alone** (pin P8), as the time of the
-  guard's last attempt does. A new keeper starts with none, and a check keeps nothing from one
+  ([Its programs](#its-programs)). Passes go on meanwhile, at their own times. **The records come
+  first** (D156 T10, S2), so a check in which every host's recorded proof is fresh starts no program
+  at all.
+- **`-MaxPasses` counts passes alone**, never checks, and the keeper's end ends a check under way
+  ([The keeper's end](#the-keepers-end)).
+- **Whether a check is under way, and the end of the last one, live in the keeper's process alone**
+  (pin P8), as the time of the guard's last attempt does. A new keeper starts with none, and a check keeps nothing from one
   check to the next.
 
 ### A check
 
-**One check, in this order** (D156 T10, S2 to S7). **The check's time, `now`, is the current UTC
+**One check, in this order** (D156 T10, S2 to S7), from its first step to its last on its own
+thread ([When it runs](#when-it-runs)). A keeper that ends stops it between any two programs, or in
+a read ([The keeper's end](#the-keepers-end)). **The check's time, `now`, is the current UTC
 second when step 1 begins**, and every host is judged against it, as a pass uses its pass time.
 
 1. **Read the lease state file**, `<state folder>\leases.json`, as a pass reads it, without a lock
@@ -2245,9 +2319,9 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
 
 **A lease made after step 1 is not judged by that check**; the next check finds it. A lease that
 step 7 no longer finds live is not released, and `of=` does not count it. **An error
-that escapes the check, a panic included, is caught** and written as `idle failed step=check
-reason=The check stopped on an error: <error>` (pin P8), and the check counts as one for the next
-due time.
+that escapes the check, a panic included, is caught** on the check's thread and written there as
+`idle failed step=check reason=The check stopped on an error: <error>` (pin P8), the loop goes on,
+and the check counts as one for the next due time.
 
 ### What a check changes
 
@@ -2259,16 +2333,18 @@ host no live lease explains, within 25 minutes of its last lease's end (D56).
   failures, hold-off or record, on any host. A release that ends a holder is a release like any
   other, and the keeper's next look finds the holder gone and waits the grace
   ([Release grace](#release-grace)).
-- **No pass or wait changes**, but a wait that a check overruns ([When it runs](#when-it-runs)).
-  No line of `board-holder.log` and nothing on stdout is written for it.
+- **No pass or wait changes** ([When it runs](#when-it-runs)), but the keeper's end waits for what
+  [The keeper's end](#the-keepers-end) says. No line of `board-holder.log` and nothing on stdout is
+  written for it.
 - **The keeper never exits for it, and no exit code changes** ([Exit codes](#exit-codes)).
 - **A line that cannot be written is dropped**, after the log's tries ([Its log](#its-log)), and
   what the check did stands: a lease it released stays released.
 
 ### Its programs
 
-**A check starts at most four kinds of program, each synchronously, each bounded, and each killed
-with its whole tree when it passes its bound** (D130, pins P0, P2 and P7; D156 T10, T11):
+**A check starts at most four kinds of program, one at a time, each waited for on the check's
+thread, each bounded, and each killed with its whole tree when it passes its bound** (D130, pins P0,
+P2 and P7; D156 T10, T11; D171 G5):
 
 | # | Command | What the keeper reads | Bound |
 |---|---|---|---|
@@ -2298,7 +2374,9 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7; D156 T
   unset or empty makes it a program that cannot be found. What the program MUST receive is
   exactly its arguments above, a path with a space included.
 - **Each program inherits the keeper's own environment** (pin P7;
-  [Streams and environment](#streams-and-environment)). **Its working folder is the home folder,
+  [Streams and environment](#streams-and-environment)), and row 3's alone is given
+  `AGENTSPACE_NO_START=1` beside it (D171 G2, D172 K3; [A running host's
+  read](#a-running-hosts-read)). **Its working folder is the home folder,
   its standard input is empty, and it opens no window**: it is created with no console window of
   its own, since under the installed task the keeper has none to share (R4 of v1.0-T03). Its
   stdout and stderr are read through pipes, both at once, so neither
@@ -2311,7 +2389,13 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7; D156 T
   program that cannot be started, with its Windows error, and a program that never ran is ended.
   So every process the program starts, and every process those start, is in the job, whatever its
   parent did.
-- **Killed with its tree**: at its bound, the job is ended, and with it the program and every
+- **The keeper MUST turn Windows' execution-speed power throttling off for each program while it is
+  still suspended** (D161 P1, D171 G6, #0470; [Streams and environment](#streams-and-environment)):
+  the state is not inherited, so a program of a keeper that no foreground app owns would otherwise
+  start throttled. Measured on the laptop, the three reads took about 5 times as long under such a
+  keeper as by hand, and a program that turns it off only for itself still took twice as long.
+- **Killed with its tree**: at its bound, or at the keeper's end for rows 1 to 3 ([The keeper's
+  end](#the-keepers-end)), the job is ended, and with it the program and every
   process it started, such as the AWS CLI or the ProxyCommand (pin P2), a process whose parent has
   already ended included; the step fails as one that passed its bound. **A program that ended
   within its bound while a descendant still holds its stdout or stderr open past the bound is past
@@ -2324,7 +2408,9 @@ with its whole tree when it passes its bound** (D130, pins P0, P2 and P7; D156 T
   WMI outside the job and is not one.
 - **The crate's own tests show each bound and kill, a `.cmd` run through `cmd.exe`, and the
   panic's catch** (pin P9), through a seam of the keeper's dependencies that runs a program with
-  its arguments and bound and returns its exit, stdout and stderr, or an error (pin P7). **The
+  its arguments, the variables given to it and its bound, and returns its exit, stdout and stderr,
+  or an error (pin P7), and through a second seam that starts a check, says where it stands and ends
+  it, so the loop's own tests need no thread (D171 G5). **The
   kill's tests MUST include a grandchild that holds the program's stdout after the program itself
   has ended, shown ended by the kill** (J1), and a control showing that the fixture's tree
   outlives a kill of its root alone, which waits on a marker the tree writes at its start, never
@@ -2386,6 +2472,7 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `host` | ssh's stdout holds an `alive` line not of its form, or two | `The read gave an alive line that is not a time.` |
 | `host` | ssh's stdout holds another line that is not one time line | `The read gave a line that is not a time.` |
 | `check` | An error escaped the check, a panic included | `The check stopped on an error: <error>` (pin P8) |
+| `check` | Windows could not start the check's thread (#0470) | `The check could not be started: Windows error <n>.` |
 
 `<command>` is `status -All`, `status -Host`, `ssh` or `lease release`, never a full command line,
 a host's name, an alias or a lease ID; `<s>` is the bound in seconds. The texts are this page's,
@@ -2421,7 +2508,8 @@ it.
 
 **Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
 keeper, in `conformance/keeper/test-unmet-keeper-idle.ps1`** (D156 T10, T11; E1.05-T01-S03,
-#0432). Each case's result is named `keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
+#0432; A15 to A17 from E1.08-T01-S03, #0470). Each case's result is named
+`keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
 are [conformance.md](conformance.md)'s. They replace I1 to I39, which tested the backstop D153 F13
 retired. How every case runs:
 - **It dot-sources `keeper-common.ps1`, with a throwaway `USERPROFILE` and state folder**, written
@@ -2435,6 +2523,9 @@ retired. How every case runs:
   `touched_at` relative to the real clock, or the fixed `2026-11-17T08:00:00Z`, long stale.
 - **The keeper runs with `-Watch -IntervalSeconds 1 -IdleIntervalSeconds 2 -MaxPasses <n>`**, and
   the case reads `<state>\idle.log`, sharing read, write and delete.
+- **A case that needs a check's work waits for what shows it, then stops its keeper**, since a keeper
+  that ends by `-MaxPasses` cuts its check short ([The keeper's end](#the-keepers-end)). The cases
+  whose checks start no program (A4, A11, A14) let the keeper end.
 - **Every other keeper case's check starts no program, though it runs**: their fixtures hold a
   ready lease with the fixed, long-stale `created_at`, so a check finds a stale host and goes on to
   step 4, and `keeper-common.ps1` names, for each of the three seams, a path that does not exist,
@@ -2455,8 +2546,11 @@ retired. How every case runs:
 | A10 | Two stale leases on `alpha`, one on `beta`, both stopped; the first release exits 1 (A10a) or 3 (A10b) | A10a: `idle failed step=release host=alpha reason=lease release exited 1.`, `alpha`'s second lease not tried, no `alive acted` line for `alpha`, `beta` released; A10b: exit 3 counts, `released=2 of=2` |
 | A11 | A lease created 50 minutes ago, no touch, host `p` running with no host proof | No line and no stand-in started: a host just started is kept (D153 F10); the control, a lease created 2 hours ago, is released |
 | A12 | `-Watch -IdleSeconds 60`, `-Watch -IdleWarnSeconds 60`, `-Watch -ResidentSeconds 60` | `Unknown argument '<name>'.` on stderr with the usage lines, exit 2 and nothing logged |
-| A13 | Host `p` running, kept by a transcript time 10 minutes ago | `status -Host p -Quiet` before ssh, and ssh's exactly ten arguments, `SetEnv=AGENTSPACE_NO_PROOF=1` among them (D156 T11) |
-| A14 | Two leases of host `p`, both stale by their records, and a stale host read; the build's real lease CLI, the program `AGENTSPACE_CMD` names, runs `lease touch` on the first alone in the case's home | That record gains `touched_at` and the other is unchanged; then no line, no release and no stand-in started: a touch of one lease is proof for every lease of its host (D153 F11); the control, both records stale again, releases both |
+| A13 | Host `p` running, kept by a transcript time 10 minutes ago | `status -Host p -Quiet` before ssh, and ssh's exactly ten arguments, `SetEnv=AGENTSPACE_NO_PROOF=1` among them (D156 T11). ssh's environment holds `AGENTSPACE_NO_START=1`, and `status -All`'s and `status -Host`'s hold none (D171 G2); A1 shows the same of `lease release` |
+| A14 | Two leases of host `p`, both stale by their records, and a stale host read; the build's real lease CLI, the program `AGENTSPACE_CMD` names, runs `lease touch` on the first alone in the case's home | That record gains `touched_at` and the other is unchanged. The real `lease touch` starts its own quiet ssh stand-in exactly once (D171 G4, #0469), and the keeper's own ssh tripwire is started 0 times. Then no line, no release and none of the keeper's stand-ins started: a touch of one lease is proof for every lease of its host (D153 F11); the control, both records stale again, releases both |
+| A15 | `status -All` hangs, on a host whose every pass logs one line | At least 3 more passes run while it hangs: a check holds no pass (D171 G5) |
+| A16 | As A15, over more than 3 idle intervals; then `status -All` ends | It is the only program started while it hangs; the next check's `status -All` comes no sooner than `-IdleIntervalSeconds` after it ended |
+| A17 | The keeper ends by `-MaxPasses` while `status -All` (A17a), `status -Host` (A17b), ssh (A17c) or a `lease release` (A17d, A17e) hangs | A17a to A17c: exit 0 well inside the program's bound, nothing of the program left, no line and no later program. A17d, two stale leases: the keeper waits for the first release, then exits 0; the second is never started, and no line is written. A17e, one stale lease: the keeper waits, then the host's `alive acted` line is written, and exit 0 (D172 K8) |
 
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
 exactly 60 minutes old is released, one a second younger kept), a ready lease past its
@@ -2464,7 +2558,9 @@ exactly 60 minutes old is released, one a second younger kept), a ready lease pa
 read form, the exact remote command and that every argument of the read can be given to a batch
 (no `%`), the second read of step 7 (a touch, a release by hand and an unreadable file written
 while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a check
-runs), and the panic's catch. The crate's tests T1 to T17 are E1.05-T01-S03's, and the `reread_`
+runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be started,
+and the throttling of the keeper and of each program it starts (D171 G6). The crate's tests T1 to T17
+are E1.05-T01-S03's, and the `reread_`
 tests and the read's cmd quoting test are from its review.
 
 **A14 runs only on Windows, as every case here does; on Linux the same chain is shown by two crate
@@ -3175,6 +3271,10 @@ page documents:
   each, so a case's check writes `idle failed step=status` and starts nothing;
   `test-unmet-keeper-idle.ps1` names its stand-ins ([Its conformance cases](#its-conformance-cases)).
   Until #0432 a check with no `<home>\.claude\projects` folder needed none.
+- **From #0470, a check that needs the idle backstop's work done MUST NOT count on it within a number
+  of passes** (D171 G5, D172 K8): it waits, with a deadline, for the calls or the line that show it,
+  and then stops its keeper, since a keeper that ends by `-MaxPasses` cuts the check short
+  ([The keeper's end](#the-keepers-end)).
 - **From v0.08, every check that runs a keeper (`-Watch`) MUST set `AGENTSPACE_GUARD_CMD` to a
   stand-in**, which touches nothing outside the check's home, and SHOULD set the operator's test
   seam (`AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`) to stand-ins as well. The

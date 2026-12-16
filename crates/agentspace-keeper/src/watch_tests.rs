@@ -72,6 +72,16 @@ struct World {
     guard_panics: Cell<bool>,
     /// `AGENTSPACE_GUARD_CMD` names a file that does not exist.
     guard_cmd_missing: Cell<bool>,
+    /// How many seconds each idle check runs beside the loop, in the order of the starts; 0 when
+    /// the list runs out.
+    idle_takes: RefCell<Vec<u64>>,
+    /// The monotonic second of each start of an idle check, and of the keeper's end of them.
+    idle_starts: RefCell<Vec<u64>>,
+    idle_ends: RefCell<Vec<u64>>,
+    /// The monotonic time at which the last idle check ends.
+    idle_until: Cell<Option<Duration>>,
+    /// A start of an idle check panics.
+    idle_panics: Cell<bool>,
 }
 
 /// One start of the guard the fake was asked for.
@@ -108,6 +118,11 @@ impl World {
             guard_starts: RefCell::new(Vec::new()),
             guard_panics: Cell::new(false),
             guard_cmd_missing: Cell::new(false),
+            idle_takes: RefCell::new(Vec::new()),
+            idle_starts: RefCell::new(Vec::new()),
+            idle_ends: RefCell::new(Vec::new()),
+            idle_until: Cell::new(None),
+            idle_panics: Cell::new(false),
         })
     }
 
@@ -246,17 +261,29 @@ impl GuardStarter for W {
     }
 }
 
-/// The idle check's programs: it starts nothing. Every run here has no transcripts folder, so a
-/// check ends at its step 4 before it would start one.
-impl crate::IdleRunner for W {
-    fn run(
-        &self,
-        _: &Path,
-        _: &[String],
-        _: &Path,
-        _: Duration,
-    ) -> Result<crate::IdleRun, crate::IdleRunError> {
-        Err(crate::IdleRunError::CannotStart("Not started.".to_string()))
+/// The idle check, on the loop's own thread: each start records when it came, and the check then
+/// runs, by the fake clock, for the seconds its test scripted (D171 G5). It runs no check and starts
+/// no program.
+impl crate::IdleChecks for W {
+    fn start(&self, _: &crate::IdleSetup) {
+        if self.0.idle_panics.get() {
+            panic!("The idle check's start fell over.");
+        }
+        let mut starts = self.0.idle_starts.borrow_mut();
+        let takes = self.0.idle_takes.borrow().get(starts.len()).copied();
+        starts.push(self.0.second());
+        let runs = Duration::from_secs(takes.unwrap_or(0));
+        self.0.idle_until.set(Some(self.0.clock.mono.get() + runs));
+    }
+    fn state(&self) -> crate::IdleState {
+        match self.0.idle_until.get() {
+            None => crate::IdleState::Never,
+            Some(until) if until > self.0.clock.mono.get() => crate::IdleState::Running,
+            Some(until) => crate::IdleState::Ended(until),
+        }
+    }
+    fn end(&self) {
+        self.0.idle_ends.borrow_mut().push(self.0.second());
     }
 }
 
@@ -330,6 +357,8 @@ struct Ran {
     /// The throwaway home and the stand-in guard it names.
     home: PathBuf,
     stand_in: PathBuf,
+    /// `idle.log`'s lines, without their times.
+    idle: Vec<String>,
 }
 
 /// A line of the guard's start: `guard started` or its `failed` line.
@@ -430,10 +459,13 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
     let code = run(&args, &env, &deps, &mut out, &mut err);
     assert!(err.is_empty(), "Nothing is written to stderr");
     let log = std::fs::read_to_string(state.join("board-holder.log")).unwrap_or_default();
-    let all: Vec<String> = log
-        .lines()
-        .map(|l| l.split_once(' ').unwrap().1.to_string())
-        .collect();
+    let timeless = |log: &str| -> Vec<String> {
+        log.lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect()
+    };
+    let all = timeless(&log);
+    let idle = std::fs::read_to_string(state.join("idle.log")).unwrap_or_default();
     Ran {
         code,
         lines: all.iter().filter(|l| !is_guard_line(l)).cloned().collect(),
@@ -442,6 +474,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         stdout: String::from_utf8(out).unwrap(),
         home,
         stand_in,
+        idle: timeless(&idle),
     }
 }
 
@@ -976,4 +1009,105 @@ fn a_keeper_refused_its_lock_starts_no_guard() {
     assert_eq!(ran.all, vec!["another keeper is running pid=4242"]);
     assert!(w.guard_tries.borrow().is_empty());
     assert!(w.guard_starts.borrow().is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// The idle check beside the loop (keeper.md, When it runs; D171 G5, D172 K8).
+
+/// A pass each 10 seconds, and a check due 60 seconds after the end of the last.
+const CADENCE: [&str; 4] = ["-IntervalSeconds", "10", "-IdleIntervalSeconds", "60"];
+
+/// A keeper's run at [`CADENCE`] of `passes` passes.
+fn watch_idle(w: &Rc<World>, passes: &str) -> Ran {
+    let mut args = CADENCE.to_vec();
+    args.extend(["-MaxPasses", passes]);
+    watch(w, &args)
+}
+
+/// A check that runs 45 seconds holds no pass and no wait: every wait is the interval, and every
+/// pass after the first logs its `kept` line.
+// Plant: `idle_attempt` sleeps on the keeper's clock until the check it started has ended.
+#[test]
+fn passes_and_waits_keep_their_times_while_a_check_runs() {
+    let w = World::new();
+    *w.idle_takes.borrow_mut() = vec![45];
+    let ran = watch_idle(&w, "6");
+    assert_eq!(ran.code, 0);
+    assert_eq!(*w.idle_starts.borrow(), vec![0]);
+    assert_eq!(ran.sleeps, vec![10; 5]);
+    let mut want = vec![started(101)];
+    want.extend(std::iter::repeat_n(kept(101), 5));
+    assert_eq!(ran.lines, want);
+}
+
+/// None is started while one runs, however many intervals it runs for, and no line says so; the
+/// next start is the first due point 60 seconds after the END of the last: the check that began at
+/// 0 ended at 135, so the next is due at 195, inside the wait from 190, and starts there.
+#[test]
+fn the_next_check_comes_an_interval_after_the_end_of_the_last() {
+    let w = World::new();
+    *w.idle_takes.borrow_mut() = vec![135];
+    let ran = watch_idle(&w, "22");
+    assert_eq!(*w.idle_starts.borrow(), vec![0, 195]);
+    assert_eq!(ran.idle, Vec::<String>::new());
+    // The wait from 190 is split at the start, and keeps its end.
+    let mut want = vec![10; 19];
+    want.extend([5, 5, 10]);
+    assert_eq!(ran.sleeps, want);
+}
+
+/// A check that ends during a wait is seen at the next due point after it, though its interval had
+/// passed before that wait's end: with waits of 100 seconds, a check that ended at 10 is due at 70,
+/// and starts at the pass at 100.
+#[test]
+fn a_check_that_ends_during_a_wait_is_seen_at_the_next_due_point() {
+    let w = World::new();
+    *w.idle_takes.borrow_mut() = vec![10];
+    let args = [
+        "-IntervalSeconds",
+        "100",
+        "-IdleIntervalSeconds",
+        "60",
+        "-MaxPasses",
+        "2",
+    ];
+    let ran = watch(&w, &args);
+    assert_eq!(*w.idle_starts.borrow(), vec![0, 100]);
+    assert_eq!(ran.sleeps, vec![100]);
+}
+
+/// The keeper ends its check once, after its last pass.
+#[test]
+fn the_keeper_ends_its_check_once_after_its_last_pass() {
+    let w = World::new();
+    *w.idle_takes.borrow_mut() = vec![1000];
+    let ran = watch_idle(&w, "3");
+    assert_eq!((ran.code, ran.lines.len()), (0, 3));
+    assert_eq!(*w.idle_ends.borrow(), vec![20]);
+}
+
+/// A keeper refused its lock starts no check, and has none to end.
+#[test]
+fn a_keeper_refused_its_lock_neither_starts_nor_ends_a_check() {
+    let w = World::new();
+    *w.keeper_lock.borrow_mut() = Some(Taken::Busy(Some(77)));
+    watch_idle(&w, "3");
+    assert_eq!(
+        (w.idle_starts.borrow().len(), w.idle_ends.borrow().len()),
+        (0, 0)
+    );
+}
+
+/// A start that panics is the check's error: one line of step `check` in `idle.log`, and it counts
+/// as a check, so the next is due an interval later. The loop goes on.
+#[test]
+fn a_start_of_a_check_that_panics_is_one_line_and_counts_as_a_check() {
+    let w = World::new();
+    w.idle_panics.set(true);
+    let ran = watch_idle(&w, "7");
+    let line = "idle failed step=check reason=The check stopped on an error: The idle check's \
+                start fell over.";
+    // At 0, and at 60, the seventh pass.
+    assert_eq!(ran.idle, vec![line, line]);
+    assert_eq!((ran.code, ran.lines.len()), (0, 7));
 }

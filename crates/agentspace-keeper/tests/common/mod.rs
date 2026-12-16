@@ -525,23 +525,25 @@ pub fn mirror_record(state_dir: &Path, present: bool) {
     }
 }
 
-/// The idle check's programs (`Deps::idle`, D130) in every world of these tests: it starts
-/// nothing. No world here has a transcripts folder in its throwaway home, so a check ends at its
-/// step 4, before it would start a program (#0297's pin P9: every existing keeper case stays inert).
-pub struct NoIdleRun;
+/// The idle check (`Deps::idle`, D130; D171 G5) in every world of these tests: it runs nothing, and
+/// each check ends at the moment it starts, so every case keeps a keeper's cadence of checks and
+/// stays on one thread (#0297's pin P9: every existing keeper case stays inert).
+pub struct InertChecks<'a> {
+    clock: &'a dyn Clock,
+    ended: Cell<Option<Duration>>,
+}
 
-impl agentspace_keeper::IdleRunner for NoIdleRun {
-    fn run(
-        &self,
-        _: &Path,
-        _: &[String],
-        _: &Path,
-        _: Duration,
-    ) -> Result<agentspace_keeper::IdleRun, agentspace_keeper::IdleRunError> {
-        Err(agentspace_keeper::IdleRunError::CannotStart(
-            "Not started.".to_string(),
-        ))
+impl agentspace_keeper::IdleChecks for InertChecks<'_> {
+    fn start(&self, _: &agentspace_keeper::IdleSetup) {
+        self.ended.set(Some(self.clock.monotonic()));
     }
+    fn state(&self) -> agentspace_keeper::IdleState {
+        match self.ended.get() {
+            None => agentspace_keeper::IdleState::Never,
+            Some(at) => agentspace_keeper::IdleState::Ended(at),
+        }
+    }
+    fn end(&self) {}
 }
 
 /// What a run in process gave back.
@@ -576,7 +578,10 @@ pub fn keeper_run(
         cwd,
         own_exe,
     };
-    let idle = NoIdleRun;
+    let idle = InertChecks {
+        clock,
+        ended: Cell::new(None),
+    };
     let deps = agentspace_keeper::Deps {
         processes,
         matcher,

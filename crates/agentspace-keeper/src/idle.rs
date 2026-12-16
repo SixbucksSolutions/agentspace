@@ -3,10 +3,20 @@
 //!
 //! RFC 2119 keywords in this file's comments, and the capitals are load-bearing.
 //!
-//! **This module decides what a check does; `watch` decides when** (D130, pin P8): at a keeper's
-//! first iteration, then every `-IdleIntervalSeconds` from the end of the last check, at the
-//! guard's due points, never inside a pass and never in a one-pass run. A check changes no host's
-//! state, no hold-off and no exit code.
+//! **This module decides what a check does; `watch` decides when one starts** (D130, pin P8): at a
+//! keeper's first iteration, then every `-IdleIntervalSeconds` from the end of the last check, at
+//! the guard's due points, never inside a pass and never in a one-pass run. A check changes no
+//! host's state, no hold-off and no exit code.
+//!
+//! **A check runs on a thread of its own, one at a time** (D171 G5, D172 K8; #0470), so no pass and
+//! no wait is held by one. The loop starts it, asks where it stands and ends it through
+//! [`IdleChecks`], one of [`crate::Deps`]. The real one is [`ThreadIdleChecks`]; the loop's tests
+//! give one that stays on their own thread.
+//!
+//! **A keeper that ends by `-MaxPasses` ends its check** (D172 K8): from then on the check starts no
+//! program of any kind, a status or ssh read under way is ended at once with its tree, and a
+//! `lease release` under way runs to its end or its bound, since one cut off part way could leave
+//! its host's stop unasked. A check cut short writes no line for it: nothing failed.
 //!
 //! **One check, in order** (D156 T10):
 //! 1. `leases.json`, read without a lock; not readable or not valid: one `step=leases` line, and
@@ -36,27 +46,34 @@
 //! (#0430) is installed; until then the guard stops a host no live lease explains, within 25
 //! minutes of its last lease's end (D56). The check never runs `down`.
 //!
-//! **Every program is started through [`IdleRunner`]**, one of [`crate::Deps`], so no test starts
-//! a process unless it means to. The real one is [`ProcessIdleRunner`]: it runs each child in a
+//! **Every program is started through [`IdleRunner`]**, so no test starts a process unless it means
+//! to. The real one is [`ProcessIdleRunner`]: it runs each child in a
 //! Windows job object of its own that kills on close, joined before the child can start a process
 //! (D138, ruling J1), bounds it, and kills it with its tree at the bound by ending the job, so every
-//! descendant ends, a descendant whose parent has already ended included (#0316).
+//! descendant ends, a descendant whose parent has already ended included (#0316). **Each child runs
+//! unthrottled** (D161 P1, D171 G6): Windows' execution-speed power throttling is turned off for it
+//! while it is still suspended, since a keeper that no foreground app owns, as the installed one is,
+//! starts programs that Windows otherwise runs about four times slower.
 //!
 //! **The lines go to `idle.log` in the keeper's state folder (P3)**, never to `board-holder.log`
 //! or stdout, and carry UTC times, counts and project, platform or host names only: never a lease
 //! ID, an alias or a path.
 
-use crate::Deps;
 use crate::args::is_batch;
 use crate::guard::{NO_INTERPRETER, full, non_empty};
 use crate::log::reason_text;
 use agentspace_keeper_api::Clock;
+use std::any::Any;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------------------------
@@ -118,6 +135,12 @@ pub(crate) const SSH_OPTIONS: &[&str] = &[
     "SetEnv=AGENTSPACE_NO_PROOF=1",
 ];
 
+/// What the ssh read alone has in its environment beside the keeper's own (D171 G2, D172 K3):
+/// `AGENTSPACE_NO_START=1`, under which the ProxyCommand starts no host, whatever the leases say. A
+/// host that is stopped between `status -All` and the read is left stopped, and the read fails. No
+/// other program of the check is given it, and the keeper's own environment is never changed.
+pub(crate) const SSH_ENV: &[(&str, &str)] = &[("AGENTSPACE_NO_START", "1")];
+
 /// An open of `idle.log` that fails is tried up to 5 times, 50 ms apart (P3).
 const OPEN_TRIES: u32 = 5;
 const OPEN_GAP: Duration = Duration::from_millis(50);
@@ -162,21 +185,31 @@ pub enum IdleRunError {
     CannotStart(String),
     /// It had not ended, or its streams had not closed, by its bound; it was killed with its tree.
     PastBound,
+    /// The keeper is ending (D172 K8): it was killed with its tree, or never started.
+    Ended,
 }
 
-/// The keeper's seam for the idle check's programs (P7): one run of `program` with `args` in the
-/// working folder `cwd` (the home folder, keeper.md, Its programs), its stdin empty, its stdout and
-/// stderr read whole, inheriting the keeper's environment, bounded at `bound` and killed with its
-/// tree when it reaches it. The real one is [`ProcessIdleRunner`]; a test gives a fake, which
+/// One run the check asks its [`IdleRunner`] for.
+pub struct IdleCall<'a> {
+    pub program: &'a Path,
+    pub args: &'a [String],
+    /// Variables the child has beside the keeper's own environment, which it inherits whole.
+    pub env: &'a [(&'a str, &'a str)],
+    /// The working folder: the home folder (keeper.md, Its programs).
+    pub cwd: &'a Path,
+    pub bound: Duration,
+    /// Set when the keeper is ending, for a run that MAY be cut short: the run is then killed with
+    /// its tree, as at its bound, and answers [`IdleRunError::Ended`]. `None` for a `lease release`,
+    /// which a keeper's end MUST NOT cut short (D172 K8).
+    pub ending: Option<&'a AtomicBool>,
+}
+
+/// The keeper's seam for the idle check's programs (P7): one run of a program, its stdin empty, its
+/// stdout and stderr read whole, inheriting the keeper's environment, bounded and killed with its
+/// tree when it reaches its bound. The real one is [`ProcessIdleRunner`]; a test gives a fake, which
 /// starts nothing.
 pub trait IdleRunner {
-    fn run(
-        &self,
-        program: &Path,
-        args: &[String],
-        cwd: &Path,
-        bound: Duration,
-    ) -> Result<IdleRun, IdleRunError>;
+    fn run(&self, call: &IdleCall) -> Result<IdleRun, IdleRunError>;
 }
 
 /// The real [`IdleRunner`]: a child started by `std::process`, with no window of its own, in a job
@@ -305,6 +338,33 @@ fn read_whole(stream: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<
     rx
 }
 
+/// Whether the keeper is ending, for a run that MAY be cut short.
+fn is_ending(ending: Option<&AtomicBool>) -> bool {
+    ending.is_some_and(|e| e.load(Ordering::SeqCst))
+}
+
+/// A stream's bytes once it closes, waited for until `deadline`, or why they did not come: the
+/// keeper is ending, or the bound was reached. A stream whose reader is gone reads as past the
+/// bound.
+pub(crate) fn stream_whole(
+    stream: &mpsc::Receiver<Vec<u8>>,
+    deadline: Instant,
+    ending: Option<&AtomicBool>,
+) -> Result<Vec<u8>, IdleRunError> {
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match stream.recv_timeout(POLL.min(left)) {
+            Ok(bytes) => return Ok(bytes),
+            Err(RecvTimeoutError::Disconnected) => return Err(IdleRunError::PastBound),
+            Err(RecvTimeoutError::Timeout) if is_ending(ending) => return Err(IdleRunError::Ended),
+            Err(RecvTimeoutError::Timeout) if left.is_zero() => {
+                return Err(IdleRunError::PastBound);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
 /// Whether a run is `cmd.exe /d /c <batch> ...`, the form [`IdleSetup::program`] gives a `.cmd` or
 /// `.bat`.
 fn is_cmd_form(program: &Path, args: &[String]) -> bool {
@@ -339,15 +399,10 @@ pub(crate) fn cmd_line(batch_and_args: &[String]) -> Option<String> {
 }
 
 impl IdleRunner for ProcessIdleRunner {
-    fn run(
-        &self,
-        program: &Path,
-        args: &[String],
-        cwd: &Path,
-        bound: Duration,
-    ) -> Result<IdleRun, IdleRunError> {
+    fn run(&self, call: &IdleCall) -> Result<IdleRun, IdleRunError> {
+        let IdleCall { program, args, .. } = *call;
         let mut cmd = Command::new(program);
-        cmd.current_dir(cwd);
+        cmd.current_dir(call.cwd).envs(call.env.iter().copied());
         if is_cmd_form(program, args) {
             let Some(line) = cmd_line(&args[2..]) else {
                 return Err(IdleRunError::CannotStart(
@@ -385,10 +440,11 @@ impl IdleRunner for ProcessIdleRunner {
         // The job is made first, so a job that cannot be made starts nothing. It is dropped, and
         // its handle closed, when the run returns, which ends any process still in it.
         let job = new_job()?;
-        let deadline = Instant::now() + bound;
+        let deadline = Instant::now() + call.bound;
         let mut child = cmd
             .spawn()
             .map_err(|e| IdleRunError::CannotStart(windows_error(&e)))?;
+        agentspace_run::unthrottle_child(&child);
         join_job(&job, &mut child)?;
         let out = read_whole(child.stdout.take());
         let err = read_whole(child.stderr.take());
@@ -401,6 +457,10 @@ impl IdleRunner for ProcessIdleRunner {
                     return Err(IdleRunError::PastBound);
                 }
             }
+            if is_ending(call.ending) {
+                kill_tree(&job, &mut child);
+                return Err(IdleRunError::Ended);
+            }
             let now = Instant::now();
             if now >= deadline {
                 kill_tree(&job, &mut child);
@@ -408,23 +468,23 @@ impl IdleRunner for ProcessIdleRunner {
             }
             std::thread::sleep(POLL.min(deadline - now));
         };
-        // A stream a descendant still holds open after the child ended is past the bound too, and
-        // that descendant is killed with the job, though its parent has ended (#0316).
-        let streams = out
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .and_then(|stdout| {
-                err.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .map(|stderr| (stdout, stderr))
-            });
-        let Ok((stdout, stderr)) = streams else {
-            kill_tree(&job, &mut child);
-            return Err(IdleRunError::PastBound);
-        };
-        Ok(IdleRun {
-            exit,
-            stdout,
-            stderr,
-        })
+        // A stream a descendant still holds open after the child ended is past the bound too, or
+        // cut short by the keeper's end, and that descendant is killed with the job, though its
+        // parent has ended (#0316).
+        let streams = stream_whole(&out, deadline, call.ending).and_then(|stdout| {
+            stream_whole(&err, deadline, call.ending).map(|stderr| (stdout, stderr))
+        });
+        match streams {
+            Ok((stdout, stderr)) => Ok(IdleRun {
+                exit,
+                stdout,
+                stderr,
+            }),
+            Err(why) => {
+                kill_tree(&job, &mut child);
+                Err(why)
+            }
+        }
     }
 }
 
@@ -432,6 +492,7 @@ impl IdleRunner for ProcessIdleRunner {
 // The programs (P7).
 
 /// Where one program comes from.
+#[derive(Clone)]
 enum Source {
     /// Its seam, set and not empty, made full against the keeper's working folder.
     Named { var: &'static str, path: PathBuf },
@@ -446,8 +507,10 @@ enum Source {
 
 /// What the keeper resolves once, when its loop starts, for every check: the three programs, the
 /// interpreter for a batch, the home folder and the state folder. Each program's file is looked for
-/// at each use. It has no `Debug`, as the guard's setup has none.
-pub(crate) struct IdleSetup {
+/// at each use. Opaque outside this crate: it is public only for [`IdleChecks`]'s sake. It has no
+/// `Debug`, as the guard's setup has none.
+#[derive(Clone)]
+pub struct IdleSetup {
     pub(crate) state_dir: PathBuf,
     pub(crate) home: PathBuf,
     operator: Source,
@@ -866,13 +929,31 @@ pub(crate) fn live_hosts(leases: &[agentspace_state::Record], now_ms: i64) -> Ve
     hosts
 }
 
-/// The words a call's failure is said with.
-fn call_reason(what: &str, bound: Duration, e: &IdleRunError) -> String {
+/// Why a call of the check gave nothing.
+enum NoAnswer {
+    /// The keeper is ending: the check stops here, and writes no line for it (D172 K8).
+    Ending,
+    /// It failed, with the reason its line gives.
+    Failed(String),
+}
+
+impl From<String> for NoAnswer {
+    fn from(reason: String) -> NoAnswer {
+        NoAnswer::Failed(reason)
+    }
+}
+
+/// What a call that gave no run means, with the words its failure is said with.
+fn no_answer(what: &str, bound: Duration, e: &IdleRunError) -> NoAnswer {
     match e {
-        IdleRunError::CannotStart(why) => format!("{what} could not be started: {why}"),
-        IdleRunError::PastBound => {
-            format!("{what} did not end within {} seconds.", bound.as_secs())
+        IdleRunError::CannotStart(why) => {
+            NoAnswer::Failed(format!("{what} could not be started: {why}"))
         }
+        IdleRunError::PastBound => NoAnswer::Failed(format!(
+            "{what} did not end within {} seconds.",
+            bound.as_secs()
+        )),
+        IdleRunError::Ended => NoAnswer::Ending,
     }
 }
 
@@ -885,50 +966,78 @@ const NOT_RUNNING_OR_STOPPED: &str = "The host is neither running nor stopped.";
 /// The reason of a host off `linux/arm64` (D130).
 const NOT_READABLE_PLATFORM: &str = "The host is not linux/arm64.";
 
-/// The check's context: the setup, the runner and the clock, and the place to log.
+/// The check's context: the setup, the clock and the runner, and whether the keeper is ending.
 struct Check<'a> {
     setup: &'a IdleSetup,
-    deps: &'a Deps<'a>,
+    clock: &'a dyn Clock,
+    runner: &'a dyn IdleRunner,
+    ending: &'a AtomicBool,
 }
 
 impl Check<'_> {
     fn failed(&self, step: Step, host: Option<&str>, reason: &str) {
         let _ = write_line(
             &self.setup.state_dir,
-            self.deps.clock,
+            self.clock,
             &failed_text(step, host, reason),
         );
     }
 
+    /// One read: a `status -All`, a `status -Host` or the ssh read, with `env` beside the keeper's
+    /// own environment. A keeper that is ending ends it at once.
+    fn read(
+        &self,
+        program: &(PathBuf, Vec<String>),
+        args: &[&str],
+        env: &[(&str, &str)],
+        bound: Duration,
+    ) -> Result<IdleRun, IdleRunError> {
+        self.run(program, args, env, bound, Some(self.ending))
+    }
+
+    /// One program, run to its end or its bound, and cut short by `ending` when it is given. None
+    /// is started once the keeper is ending (D172 K8).
     fn run(
         &self,
         program: &(PathBuf, Vec<String>),
         args: &[&str],
+        env: &[(&str, &str)],
         bound: Duration,
+        ending: Option<&AtomicBool>,
     ) -> Result<IdleRun, IdleRunError> {
+        if self.ending.load(Ordering::SeqCst) {
+            return Err(IdleRunError::Ended);
+        }
         let mut all = program.1.clone();
         all.extend(args.iter().map(|a| (*a).to_string()));
-        self.deps
-            .idle
-            .run(&program.0, &all, &self.setup.home, bound)
+        self.runner.run(&IdleCall {
+            program: &program.0,
+            args: &all,
+            env,
+            cwd: &self.setup.home,
+            bound,
+            ending,
+        })
     }
 
     /// A running host's read (D156 T10, S4 and S5): `status -Host <name> -Quiet`, which signs the
     /// operator's certificate for it and writes its alias, then one ssh read through that alias.
-    /// The reason it is unreadable otherwise.
+    /// The ssh read alone has [`SSH_ENV`], so it starts no host (D171 G2). The reason it is
+    /// unreadable otherwise, or that the keeper is ending.
     fn read_host(
         &self,
         operator: &(PathBuf, Vec<String>),
         host: &HostLeases,
-    ) -> Result<HostRead, String> {
-        match self.run(
+    ) -> Result<HostRead, NoAnswer> {
+        match self.read(
             operator,
             &["status", "-Host", &host.name, "-Quiet"],
+            &[],
             STATUS_HOST_BOUND,
         ) {
             Ok(r) if r.exit == 0 => {}
-            Ok(r) => return Err(format!("status -Host exited {}.", r.exit)),
-            Err(e) => return Err(call_reason("status -Host", STATUS_HOST_BOUND, &e)),
+            Ok(r) => return Err(format!("status -Host exited {}.", r.exit).into()),
+            Err(e) => return Err(no_answer("status -Host", STATUS_HOST_BOUND, &e)),
         }
         let ssh = self.setup.program(&self.setup.ssh)?;
         let alias = format!("agentspace-host.{}", host.name);
@@ -936,10 +1045,10 @@ impl Check<'_> {
         let mut args: Vec<&str> = SSH_OPTIONS.to_vec();
         args.push(&alias);
         args.push(&remote);
-        match self.run(&ssh, &args, SSH_BOUND) {
-            Ok(r) if r.exit == 0 => parse_remote(&r.stdout),
-            Ok(r) => Err(format!("ssh exited {}.", r.exit)),
-            Err(e) => Err(call_reason("ssh", SSH_BOUND, &e)),
+        match self.read(&ssh, &args, SSH_ENV, SSH_BOUND) {
+            Ok(r) if r.exit == 0 => Ok(parse_remote(&r.stdout)?),
+            Ok(r) => Err(format!("ssh exited {}.", r.exit).into()),
+            Err(e) => Err(no_answer("ssh", SSH_BOUND, &e)),
         }
     }
 
@@ -984,8 +1093,14 @@ impl Check<'_> {
     /// no line. Each release that fails writes one `step=release` line, and the host's later leases
     /// are not tried, and no `alive acted` line is written for it.
     ///
-    /// Says whether the check goes on: a state file that cannot be read at that point writes one
-    /// `step=leases` line, and the check releases nothing more (D153 F13: no act on a guess).
+    /// **A keeper that is ending never cuts a release short** (D172 K8): the one under way runs to
+    /// its end or its bound, and no later one is started. One that failed has its line as ever, and
+    /// a host whose last live lease it released has its `alive acted` line. A host that still has
+    /// leases has none: the releases that ended stand, and the next keeper's check finds the rest.
+    ///
+    /// Says whether the check goes on: it does not once the keeper is ending, nor past a state file
+    /// that cannot be read at that point, which writes one `step=leases` line, and the check
+    /// releases nothing more (D153 F13: no act on a guess).
     fn release(&self, host: &HostLeases, proof: i64, now: i64) -> bool {
         let current = match self.host_again(host, now) {
             Ok(Some(current)) => current,
@@ -1010,11 +1125,15 @@ impl Check<'_> {
         };
         let mut released = 0;
         for id in &host.ids {
-            let failure = match self.run(&cli, &["lease", "release", id], RELEASE_BOUND) {
+            let args = ["lease", "release", id.as_str()];
+            let failure = match self.run(&cli, &args, &[], RELEASE_BOUND, None) {
                 // 3 is `not_found`: nothing left to release (lease-api.md, release).
                 Ok(r) if r.exit == 0 || r.exit == 3 => None,
                 Ok(r) => Some(format!("lease release exited {}.", r.exit)),
-                Err(e) => Some(call_reason("lease release", RELEASE_BOUND, &e)),
+                Err(e) => match no_answer("lease release", RELEASE_BOUND, &e) {
+                    NoAnswer::Ending => return false,
+                    NoAnswer::Failed(why) => Some(why),
+                },
             };
             if let Some(why) = failure {
                 self.failed(Step::Release, Some(&host.name), &why);
@@ -1024,7 +1143,7 @@ impl Check<'_> {
         }
         let _ = write_line(
             &self.setup.state_dir,
-            self.deps.clock,
+            self.clock,
             &alive_acted_text(
                 &host.project,
                 &host.platform,
@@ -1040,7 +1159,7 @@ impl Check<'_> {
     fn check(&self) {
         // The check's time: the current UTC second when it begins, read once; every host is
         // judged against it.
-        let now = whole_second(self.deps.clock.utc_now_ms());
+        let now = whole_second(self.clock.utc_now_ms());
 
         // 1. The lease state, read without a lock.
         let Some(leases) = self.read_leases() else {
@@ -1065,7 +1184,7 @@ impl Check<'_> {
                 return;
             }
         };
-        let reported = match self.run(&operator, &["status", "-All"], STATUS_ALL_BOUND) {
+        let reported = match self.read(&operator, &["status", "-All"], &[], STATUS_ALL_BOUND) {
             Ok(r) if r.exit == 0 => parse_status_all(&r.stderr),
             // An expired AWS sign-in included.
             Ok(r) => {
@@ -1077,11 +1196,9 @@ impl Check<'_> {
                 return;
             }
             Err(e) => {
-                self.failed(
-                    Step::Status,
-                    None,
-                    &call_reason("status -All", STATUS_ALL_BOUND, &e),
-                );
+                if let NoAnswer::Failed(why) = no_answer("status -All", STATUS_ALL_BOUND, &e) {
+                    self.failed(Step::Status, None, &why);
+                }
                 return;
             }
         };
@@ -1111,7 +1228,8 @@ impl Check<'_> {
                     }
                     match self.read_host(&operator, host) {
                         Ok(read) => read,
-                        Err(reason) => {
+                        Err(NoAnswer::Ending) => return,
+                        Err(NoAnswer::Failed(reason)) => {
                             self.failed(Step::Host, Some(&host.name), &reason);
                             continue;
                         }
@@ -1134,8 +1252,172 @@ impl Check<'_> {
     }
 }
 
-/// One check (D156 T10). It never panics out: the caller catches a panic and logs it as step
-/// `check`.
-pub(crate) fn check(setup: &IdleSetup, deps: &Deps) {
-    Check { setup, deps }.check();
+/// One check (D156 T10), on the calling thread, until it ends or `ending` is set (D172 K8). A panic
+/// in it escapes: [`run_check`] catches it and logs it as step `check`.
+pub(crate) fn check(
+    setup: &IdleSetup,
+    clock: &dyn Clock,
+    runner: &dyn IdleRunner,
+    ending: &AtomicBool,
+) {
+    Check {
+        setup,
+        clock,
+        runner,
+        ending,
+    }
+    .check();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The check's thread (D171 G5, D172 K8).
+
+/// The `<error>` of a reason, for a panic whose payload is neither a `&str` nor a `String`.
+const NO_MESSAGE: &str = "The panic carried no message.";
+
+/// A panic's message: its payload when that is a `&str` or a `String`, else a fixed text.
+pub(crate) fn panic_message(payload: &(dyn Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        NO_MESSAGE.to_string()
+    }
+}
+
+/// Runs `f`, and gives its value, or the message of a panic that escaped it.
+pub(crate) fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| panic_message(&*payload))
+}
+
+/// `idle failed step=check reason=<reason>`, dropped when it cannot be logged, a panic while it is
+/// logged included (pin P8).
+pub(crate) fn check_failed(state_dir: &Path, clock: &dyn Clock, reason: &str) {
+    let _ = guarded(|| write_line(state_dir, clock, &failed_text(Step::Check, None, reason)));
+}
+
+/// One whole check, as its thread runs it: [`check`], a panic in it caught and logged as one line of
+/// step `check`; then the monotonic time of its end, or of its beginning when the clock cannot be
+/// read at its end.
+pub(crate) fn run_check(
+    setup: &IdleSetup,
+    clock: &dyn Clock,
+    runner: &dyn IdleRunner,
+    ending: &AtomicBool,
+) -> Duration {
+    let began = guarded(|| clock.monotonic()).unwrap_or_default();
+    if let Err(message) = guarded(|| check(setup, clock, runner, ending)) {
+        check_failed(&setup.state_dir, clock, &panic_reason(&message));
+    }
+    guarded(|| clock.monotonic()).unwrap_or(began)
+}
+
+/// Where a keeper's check stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleState {
+    /// No check has been started.
+    Never,
+    /// One is under way.
+    Running,
+    /// None is under way, and the last one ended at this time of the keeper's monotonic clock.
+    Ended(Duration),
+}
+
+/// The keeper's seam for its check's thread (D171 G5): at most one check at a time, beside the
+/// loop. Nothing else of [`crate::Deps`] leaves the loop's thread. The real one is
+/// [`ThreadIdleChecks`]; a test of the loop gives one that runs or scripts a check inside
+/// [`IdleChecks::start`].
+pub trait IdleChecks {
+    /// Starts one check beside the caller, and returns at once. Nothing is started while one runs,
+    /// nor once the keeper is ending.
+    fn start(&self, setup: &IdleSetup);
+    /// Where the check stands.
+    fn state(&self) -> IdleState;
+    /// The keeper is ending (D172 K8): no further program is started, a read under way is ended, and
+    /// the check under way is waited for, a `lease release` in it to its end or its bound. With no
+    /// check under way it returns at once.
+    fn end(&self);
+}
+
+/// The real [`IdleChecks`]: each check on a thread of its own, which owns a copy of the setup and
+/// shares the runner and the clock. The thread logs a panic in the check itself, so the loop only
+/// ever reads where the check stands.
+pub struct ThreadIdleChecks {
+    runner: Arc<dyn IdleRunner + Send + Sync>,
+    /// The keeper's clock: its monotonic time is the loop's.
+    clock: Arc<dyn Clock + Send + Sync>,
+    ending: Arc<AtomicBool>,
+    state: Arc<Mutex<IdleState>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// A lock's value, whatever a thread that held it did: no code here panics while it holds one.
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl ThreadIdleChecks {
+    /// The keeper's checks over `runner` and `clock`, which MUST be the clock the loop waits on.
+    pub fn new(
+        runner: Arc<dyn IdleRunner + Send + Sync>,
+        clock: Arc<dyn Clock + Send + Sync>,
+    ) -> ThreadIdleChecks {
+        ThreadIdleChecks {
+            runner,
+            clock,
+            ending: Arc::new(AtomicBool::new(false)),
+            state: Arc::new(Mutex::new(IdleState::Never)),
+            thread: Mutex::new(None),
+        }
+    }
+
+    /// Whether [`IdleChecks::end`] has been called.
+    pub(crate) fn is_ending(&self) -> bool {
+        self.ending.load(Ordering::SeqCst)
+    }
+
+    /// A check whose thread the system could not start: one line of step `check`, which names no
+    /// path, and it counts as a check that has ended, so the next is due an interval later.
+    pub(crate) fn not_started(&self, setup: &IdleSetup, e: &io::Error) {
+        let reason = format!("The check could not be started: {}", windows_error(e));
+        check_failed(&setup.state_dir, &*self.clock, &reason);
+        let at = guarded(|| self.clock.monotonic()).unwrap_or_default();
+        *locked(&self.state) = IdleState::Ended(at);
+    }
+}
+
+impl IdleChecks for ThreadIdleChecks {
+    fn start(&self, setup: &IdleSetup) {
+        if self.is_ending() || self.state() == IdleState::Running {
+            return;
+        }
+        *locked(&self.state) = IdleState::Running;
+        let own = setup.clone();
+        let (runner, clock) = (Arc::clone(&self.runner), Arc::clone(&self.clock));
+        let (ending, state) = (Arc::clone(&self.ending), Arc::clone(&self.state));
+        let started = std::thread::Builder::new()
+            .name("agentspace-keeper-idle-check".to_string())
+            .spawn(move || {
+                let at = run_check(&own, &*clock, &*runner, &ending);
+                *locked(&state) = IdleState::Ended(at);
+            });
+        match started {
+            // A thread that ran before has ended, or is past its last act: its handle goes.
+            Ok(thread) => *locked(&self.thread) = Some(thread),
+            Err(e) => self.not_started(setup, &e),
+        }
+    }
+
+    fn state(&self) -> IdleState {
+        *locked(&self.state)
+    }
+
+    fn end(&self) {
+        self.ending.store(true, Ordering::SeqCst);
+        let thread = locked(&self.thread).take();
+        if let Some(thread) = thread {
+            let _ = thread.join();
+        }
+    }
 }
