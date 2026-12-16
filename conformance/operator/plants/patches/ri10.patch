@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index f8219af..b0180a8 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -234,8 +234,6 @@ pub(crate) fn sync_all(
+     let shared = Shared::new();
+     let mut failed = 0usize;
+     for record in &hosts.hosts {
+-        // The programs of this host's part MUST NOT be given the last one's instance.
+-        agentspace_run::forget_ready_instance();
+         // Whatever `-Quiet` says, so every line after it is that host's. The host is named by its
+         // host name, which on `linux/arm64` is its project (pins P12 and P44 of v0.12-T01).
+         let _ = writeln!(

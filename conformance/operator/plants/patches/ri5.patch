@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
+index 8d51fa8..457054f 100644
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -188,7 +188,7 @@ pub(crate) fn start_and_wait_with(
+         }
+     }
+ 
+-    let known = state == "running" && known_ready == Some(id);
++    let known = known_ready == Some(id);
+     if !known && (state != "running" || !running_long_enough(aws, clock, id)?) {
+         wait(aws, say, clock, id, alias, check)?;
+     }
